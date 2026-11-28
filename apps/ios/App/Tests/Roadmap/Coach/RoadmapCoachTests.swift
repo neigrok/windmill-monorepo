@@ -503,6 +503,23 @@ import WindmillPlatform
     #expect(events(phone, "roadmap_proposal_decided") == [["door": "review", "code": "gone"]])
   }
 
+  // 11.14b through the real flow: a proposal about a roadmap this phone has not brought yet keeps its rows from the record, and
+  // its review says the roadmap is still arriving with Apply on.
+  @Test func theReviewOfAProposalAboutARoadmapStillArrivingKeepsItsRowsAndSaysSo() async throws {
+    let phone = try await phone()
+    guard case .committed(let turn, _) = try phone.runner.runAct(RoadmapDomain.OpenTurn(about: .init(treeId: phone.planted.tree.description), question: "And the other one?")),
+          case .committed = try phone.runner.runAct(MintProposal(proposal: ID(RecordID("proposalarriving")), treeId: "t_0000000000000099", thread: turn.thread,
+                                                                  message: turn.coach, changes: [["op": "add_step", "nodeId": "n000000000000001", "label": "Watch the tide"]],
+                                                                  base: [])) else {
+      throw AppFailure(message: "no proposal")
+    }
+    let record = try #require(try phone.runner.read(CoachProposal.scope) { try $0.repository(CoachProposal.self).find(ID(RecordID("proposalarriving")), in: .drawn) })
+    phone.coach.review(record)
+    let read = phone.coach.reviewed()
+    #expect(phone.coach.reviewing?.refused == .arriving && read?.state == .pending && read?.review == nil)
+    #expect(read?.rows.map { ProposalWords.headline($0).0 } == ["Add Watch the tide"])
+  }
+
   // A pull while the review is open: once its changes stop folding, the proposal is out of date at once, and the foot says so.
   @Test func aChangeUnderAnOpenReviewMakesItsProposalOutOfDateAtOnce() async throws {
     let phone = try await phone()

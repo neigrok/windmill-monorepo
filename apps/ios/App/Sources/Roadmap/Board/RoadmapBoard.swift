@@ -6,17 +6,10 @@ import RoadmapDomain
 // groups, Up next first, each folding under its header, as the Board's reading keeps them. A row opens its step's page,
 // slides right for Complete, or for Open into the roadmap its step opens, and left for Delete, and a long press lists Complete, Edit, Open in Graph, Select and Delete Step. A narrowed
 // Board says what it shows in its first rows, with Clear, and one left with nothing says why. Find's field stands at the
-// foot while Find is up. With no step yet, or with every step done, the Board says so. A step the form made, or the first a
-// Coach proposal's Apply added, which the reading shows, is scrolled to once the list holds it, a proposal's to the top over
-// the conversation sheet standing at the Board's foot (11.12). While several steps are selected the list is in the system's
+// foot while Find is up. With no step yet, or with every step done, the Board says so. A step the form made, which the
+// reading shows, is scrolled to once the list holds it. While several steps are selected the list is in the system's
 // edit mode. On a reader's cover the same list offers no act: nothing slides, presses or selects, and nothing adds a step.
 struct RoadmapBoard: View {
-  // A step just added that the list brings into view, and where in the list it stands once there.
-  struct Made: Equatable {
-    let step: String
-    let anchor: UnitPoint
-  }
-
   let roadmap: RoadmapModel
   let open: RoadmapModel.OpenRoadmap
 
@@ -44,12 +37,9 @@ struct RoadmapBoard: View {
   }
 
   func list(_ shown: BoardReading.Shown) -> some View {
-    let made = roadmap.band.flatMap { (band: RoadmapModel.Band) -> Made? in
-      switch band.says {
-      case .created: band.arrived.first { open.step($0) != nil }.map { Made(step: $0, anchor: .center) }
-      case .applied: band.arrived.first { open.step($0) != nil }.map { Made(step: $0, anchor: .top) }
-      default: nil
-      }
+    let made = roadmap.band.flatMap { (band: RoadmapModel.Band) -> String? in
+      guard case .created = band.says else { return nil }
+      return band.arrived.first { open.step($0) != nil }
     }
     let selection = roadmap.selection
     let chosen = selection.map { (selection: BoardSelection) -> Binding<Set<String>> in
@@ -83,10 +73,9 @@ struct RoadmapBoard: View {
         .onChange(of: kept) { _, shown in selection?.keep(shown) }
         .onAppear { roadmap.boardFrames.appeared(steps: open.board.overall.total) }
         .onScrollPhaseChange { _, phase in roadmap.boardFrames.scroll(moving: phase.isScrolling, steps: open.board.overall.total) }
-        .onChange(of: made, initial: true) { _, made in
-          guard let made else { return }
-          // The list takes the new row in its own update after this one: the scroll waits for it.
-          DispatchQueue.main.async { withAnimation { list.scrollTo(made.step, anchor: made.anchor) } }
+        .onChange(of: made, initial: true) { _, step in
+          guard let step else { return }
+          withAnimation { list.scrollTo(step, anchor: .center) }
         }
     }
   }

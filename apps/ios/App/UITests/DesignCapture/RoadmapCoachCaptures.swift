@@ -17,8 +17,10 @@ final class RoadmapCoachCaptures: DesignCapture {
     field(app).typeText(question + "\n")
   }
 
+  // The answer has come and its turn has ended: the line of what Coach read stands under it once the turn's end is written.
   func answered(_ app: XCUIApplication) {
     XCTAssertTrue(app.staticTexts.matching(identifier: "roadmap-coach-answer").firstMatch.waitForExistence(timeout: 30))
+    XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-read"].firstMatch.waitForExistence(timeout: 30))
   }
 
   // 11.1: the composer focused, its suggestions above it and New step gone.
