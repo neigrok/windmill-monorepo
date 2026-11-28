@@ -271,7 +271,18 @@ def live_event(value):
             require((value['stop'] == 'completed') == (value['code'] is None), 'live stop/code differ')
             require(value['code'] in {None, 'subject_exhausted', 'funding_required', 'paused', 'session_limit', 'idle', 'went_away', 'restarting'}, 'unknown live cut')
         else:
-            require(value['code'] in {'provider_failed', 'provider_unavailable', 'accounting_unavailable', 'invalid_request', 'funding_required', 'conflict', 'rate_limited', 'busy', 'paused', 'concurrency_exhausted', 'subject_exhausted'}, 'unknown live failure')
+            require(value['code'] in {'provider_failed', 'provider_unavailable', 'accounting_unavailable', 'invalid_request', 'funding_required'}, 'unknown live failure')
+
+
+def live_first_failure(code, value):
+    fields(value, 'type code text seconds charged allowance')
+    require(value['type'] == 'failed' and value['code'] == code, 'first failure differs from its name')
+    require(value['charged'] is None and value['seconds'] == 0 and value['text'] == '', 'first failure must be uncharged')
+    allowance(value['allowance'], nullable=True)
+    require((value['allowance'] is None) == (code == 'accounting_unavailable'), 'first failure allowance differs')
+    if value['allowance'] is not None:
+        require(value['allowance']['code'] == (code if code in {'concurrency_exhausted', 'subject_exhausted'} else 'ok'), 'first failure allowance code differs')
+        require(value['allowance']['capabilities']['transcription'] == (code != 'funding_required'), 'first failure allowance tier differs')
 
 
 def check(fixture):
@@ -317,13 +328,11 @@ def check(fixture):
     for value in fixture['textEvents'] + list(fixture['textTerminals'].values()):
         text_event(value)
     require(set(fixture['liveTerminals']) == {'completed', 'subject_exhausted', 'funding_required', 'paused', 'session_limit', 'idle', 'went_away', 'restarting', 'provider_failed', 'accounting_unavailable', 'invalid_request', 'provider_unavailable', 'null_charged'}, 'live terminal coverage differs')
-    for value in fixture['liveEvents'] + list(fixture['liveTerminals'].values()) + list(fixture['liveFirstFailures'].values()):
+    for value in fixture['liveEvents'] + list(fixture['liveTerminals'].values()):
         live_event(value)
     require(set(fixture['liveFirstFailures']) == {'invalid_request', 'conflict', 'rate_limited', 'busy', 'accounting_unavailable', 'funding_required', 'concurrency_exhausted', 'subject_exhausted', 'paused', 'provider_unavailable'}, 'live first failure coverage differs')
     for code, value in fixture['liveFirstFailures'].items():
-        require(value['code'] == code, 'first failure code differs from its name')
-        require(value['charged'] is None and value['seconds'] == 0 and value['text'] == '', 'first failure must be uncharged')
-        require((value['allowance'] is None) == (code == 'accounting_unavailable'), 'first failure allowance differs')
+        live_first_failure(code, value)
     require(set(fixture['liveDispatchFailures']) == {'accounting_unavailable', 'busy'}, 'live dispatch failure coverage differs')
     for code, value in fixture['liveDispatchFailures'].items():
         fields(value, 'type code text seconds charged allowance')
@@ -405,6 +414,14 @@ def negative_probes(fixture):
         ('unknown control field', lambda f: f['liveFrames'][1].update(language='en')),
         ('missing first failure', lambda f: f['liveFirstFailures'].pop('concurrency_exhausted')),
         ('charged first failure', lambda f: f['liveFirstFailures']['busy'].update(charged='0')),
+        ('first failure typed as a cut', lambda f: f['liveFirstFailures']['paused'].update(type='ended', stop='cut')),
+        ('terminal failure with a first failure code', lambda f: f['liveTerminals']['provider_failed'].update(code='busy')),
+        ('terminal failure renamed conflict', lambda f: f['liveTerminals']['provider_failed'].update(code='conflict')),
+        ('terminal cut sent as a failure', lambda f: f['liveTerminals']['subject_exhausted'].update(type='failed') or f['liveTerminals']['subject_exhausted'].pop('stop')),
+        ('mid-session failure rate_limited', lambda f: f['liveTerminals']['invalid_request'].update(code='rate_limited')),
+        ('event failure concurrency_exhausted', lambda f: f['liveEvents'].append(dict(f['liveTerminals']['provider_failed'], code='concurrency_exhausted'))),
+        ('funding first failure with a transcription tier', lambda f: f['liveFirstFailures']['funding_required'].update(allowance=f['allowances']['one_owner'])),
+        ('exhausted first failure with an ok allowance', lambda f: f['liveFirstFailures']['subject_exhausted'].update(allowance=f['allowances']['one_owner'])),
         ('dispatch failure with an allowance', lambda f: f['liveDispatchFailures']['busy'].update(allowance=f['allowances']['one_owner'])),
         ('uncharged dispatch failure', lambda f: f['liveDispatchFailures']['accounting_unavailable'].update(charged=None)),
         ('missing tool answer', lambda f: f['textRequest']['messages'][2].update(results=[])),
