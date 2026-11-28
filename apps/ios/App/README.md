@@ -1033,8 +1033,24 @@ source-scroll Reduce Motion path, including Back to tonight. The source quote si
 the echo flows use the Debug simulator's UIKit quote rectangle to check that the exact passage reaches the
 visible canvas centre above the lowered sheet and remains read-only. `JournalEchoFlowTests` walks the light flow;
 the larger-type, Reduce Motion and canvas-end checks run in the opt-in `NightlyFlowTests`.
+
 Journal's principles are in `docs/design/brand-foundations.md`; the room's boards are the Journal file
 `pC6ciOUnfLmI42oMihd7l3`, iOS page `202:2`, sections 01 and 02 ([the flow index](../../../docs/index.md)).
+
+Talk's microphone capture lives in `Sources/Journal/Talk` ([Journal Talk](../../../docs/foundation/journal-talk.md)
+§5.2). `MicrophoneCapture` owns its take: it starts only in the foreground with the microphone granted, tells frames of
+2,400 16-bit samples at 24 kHz mono in the order they are heard, and then one stop: its owner's (a stop, a reader that
+stops reading, or the capture let go), the system taking the microphone for a call, an alarm or the assistant, the
+microphone's device going, the app going into the background, or a failure. An app made inactive, under Control Centre
+or in the App Switcher, keeps its take. At most 20 frames, two seconds, wait for their reader; the frame that finds them
+waiting ends the take as an overflow, and an input silent for two seconds ends it as stalled. The session records in
+category Record, mode Measurement, so the system adds no voice processing, automatic gain, noise suppression or echo
+cancellation; Bluetooth earbuds worn are heard through their own microphone, and haptics still play. Starting a take
+stops other apps' audio, and ending it tells them they may resume. `FrameConverter` mixes the input's channels to one and
+converts any rate. A frame is held only until its reader takes it, and the samples short of a frame are dropped when the
+capture ends. The microphone is asked for through `AVAudioApplication`, with the purpose the owner approved for Talk,
+kept in `project.yml` and `Resources/InfoPlist.xcstrings` like the app's name. Nothing in the app starts a capture yet.
+The app declares no audio background mode, and a unit test holds that.
 
 Fonts are bundled from official OFL sources, with licences alongside each family:
 

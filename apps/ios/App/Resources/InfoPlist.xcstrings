@@ -12,6 +12,18 @@
           }
         }
       }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "comment" : "Why the app asks for the microphone, shown in the system's request and in Settings: Talk in the journal",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Talk uses the microphone to write what you say on today's page. Windmill keeps no audio. The service that writes it down keeps it for 30 days."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

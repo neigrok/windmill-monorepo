@@ -167,6 +167,13 @@ jobs:
           xcodebuild build -project SyncProbe.xcodeproj -scheme SyncProbe -destination 'generic/platform=iOS Simulator' \
             -clonedSourcePackagesDirPath "$WM_SOURCE_PACKAGES/SyncProbe" ARCHS=arm64
 
+      # The probe's own tests, a bundle with no host app: the pause recorder's energy at the values the rule pins.
+      - name: Run the SyncProbe app's own tests
+        working-directory: apps/ios/SyncProbe
+        run: |
+          xcodebuild test -project SyncProbe.xcodeproj -scheme SyncProbe -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.0' \
+            -clonedSourcePackagesDirPath "$WM_SOURCE_PACKAGES/SyncProbe"
+
       # Sources/GymDomain/Coach/Catalog.generated.swift and Sources/RoadmapDomain/Coach/Catalog.generated.swift are generated
       # from the gym and roadmap ability catalogs and checked in; a stale file fails here.
       - name: Check the generated ability catalogs
