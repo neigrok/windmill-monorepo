@@ -70,7 +70,7 @@
   "roadmap.coach.change.mergedSubtitle": "Takes in {merged}",
   "roadmap.coach.change.more": "and {count} more",
   "roadmap.coach.change.followerFollows": "Follows {steps}",
-  "roadmap.coach.change.followsNothing": "Follows nothing",
+  "roadmap.coach.change.followsNothing": "Follows no step",
   "roadmap.coach.change.notDone": "Mark {step} not done",
   "roadmap.coach.change.notDoneSubtitle": "Marked not done",
   "roadmap.coach.change.progressLabel": "Progress",
