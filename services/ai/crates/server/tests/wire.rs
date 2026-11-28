@@ -1324,6 +1324,198 @@ async fn live_context_commit_end_disconnect_and_restart_match_complete_contract(
 }
 
 #[tokio::test]
+async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_gone() {
+    let scenario = async {
+        let Some(test) = TestService::new(None, None).await else {
+            return;
+        };
+        let fixture = fixtures();
+        let now = 1800000000000;
+        let authorization = format!("Bearer {}", signed_pass("settling", "one", true));
+        let identity = Identity {
+            principal: Principal::Account("settling".to_owned()),
+            plan: Plan::One,
+            owner_grant: true,
+            installation: None,
+            client: Client::Web,
+        };
+        let ledger = &test.service.ledger;
+        let results = &test.service.results;
+        let read = |caller: &str| {
+            public_router(test.service.clone()).oneshot(
+                Request::get(format!("/v1/calls/{caller}/result"))
+                    .header(header::AUTHORIZATION, &authorization)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+        };
+        ledger.prepare(&identity, now).await.unwrap();
+
+        let live = match ledger
+            .admit(
+                Admission {
+                    expected_route: ModelRoute {
+                        provider: Provider::OpenAi,
+                        model: "gpt-live-transcribe".to_owned(),
+                        served: ModelClass::Small,
+                    },
+                    identity: identity.clone(),
+                    caller_id: CallerId::new("a_settled_live_session".to_owned()).unwrap(),
+                    label: "talk".to_owned(),
+                    requested: ModelClass::Small,
+                    reservation: Reservation::Transcription,
+                },
+                now,
+            )
+            .await
+            .unwrap()
+        {
+            AdmissionOutcome::Admitted(call) => call,
+            AdmissionOutcome::Existing(_) => panic!("a fresh callId attached to a call"),
+        };
+        ledger.dispatch(live.id, now).await.unwrap();
+        let session = results.create(
+            live.id.to_string(),
+            ai_server::principal_key(&live.principal),
+            true,
+        );
+        let session_producer = session.producer();
+        ledger
+            .settle(
+                live.id,
+                Settlement {
+                    charge: Charge::Audio {
+                        bytes: 48000,
+                        seconds: 1,
+                        turns: 1,
+                    },
+                    stop: Some(Stop::Completed),
+                    code: None,
+                    provider_request_id: None,
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        let settling = read("a_settled_live_session").await.unwrap();
+        assert_eq!(
+            (
+                settling.status(),
+                serde_json::from_slice::<Value>(
+                    &to_bytes(settling.into_body(), 65536).await.unwrap()
+                )
+                .unwrap()
+            ),
+            (
+                StatusCode::CONFLICT,
+                json!({"code":"conflict","allowance":fixture["liveTerminals"]["completed"]["allowance"]})
+            )
+        );
+        results.push(
+            &session,
+            "ended",
+            fixture["liveTerminals"]["completed"].clone(),
+            true,
+        );
+        let stored = read("a_settled_live_session").await.unwrap();
+        assert_eq!(
+            (
+                stored.status(),
+                serde_json::from_slice::<Value>(
+                    &to_bytes(stored.into_body(), 65536).await.unwrap()
+                )
+                .unwrap()
+            ),
+            (
+                StatusCode::OK,
+                fixture["liveTerminals"]["completed"].clone()
+            )
+        );
+        drop(session_producer);
+
+        let text = match ledger
+            .admit(
+                Admission {
+                    expected_route: ModelRoute {
+                        provider: Provider::Anthropic,
+                        model: "claude-haiku-4-5".to_owned(),
+                        served: ModelClass::Small,
+                    },
+                    identity: identity.clone(),
+                    caller_id: CallerId::new("a_settled_text_call_00".to_owned()).unwrap(),
+                    label: "coach".to_owned(),
+                    requested: ModelClass::Small,
+                    reservation: Reservation::Text(TextBudget {
+                        input_tokens: 10,
+                        max_tokens: 100,
+                        min_tokens: None,
+                        cache: false,
+                    }),
+                },
+                now,
+            )
+            .await
+            .unwrap()
+        {
+            AdmissionOutcome::Admitted(call) => call,
+            AdmissionOutcome::Existing(_) => panic!("a fresh callId attached to a call"),
+        };
+        ledger.dispatch(text.id, now).await.unwrap();
+        let answer = results.create(
+            text.id.to_string(),
+            ai_server::principal_key(&text.principal),
+            false,
+        );
+        let answer_producer = answer.producer();
+        results.push(
+            &answer,
+            "started",
+            fixture["textEvents"][0]["data"].clone(),
+            false,
+        );
+        ledger
+            .settle(
+                text.id,
+                Settlement {
+                    charge: Charge::Usage(TokenUsage {
+                        input: 10,
+                        output: 1,
+                        cache_write: 0,
+                        cache_write_1h: 0,
+                        cache_read: 0,
+                    }),
+                    stop: Some(Stop::Completed),
+                    code: None,
+                    provider_request_id: None,
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        let streaming = read("a_settled_text_call_00").await.unwrap();
+        assert_eq!(streaming.status(), StatusCode::OK);
+        results.push(
+            &answer,
+            "ended",
+            fixture["textTerminals"]["completed"]["data"].clone(),
+            true,
+        );
+        assert_eq!(
+            text_events(&to_bytes(streaming.into_body(), 65536).await.unwrap()),
+            vec![
+                fixture["textEvents"][0].clone(),
+                fixture["textTerminals"]["completed"].clone()
+            ]
+        );
+        drop(answer_producer);
+        test.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(30), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn rejected_count_is_a_complete_prestream_http_refusal_without_a_call() {
     let scenario = async {
         let status = Arc::new(Mutex::new(StatusCode::BAD_REQUEST));
