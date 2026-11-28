@@ -17,10 +17,11 @@ import XCTest
 
   func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)[identifier].firstMatch }
 
-  // A question typed into the composer and sent from the keyboard.
+  // A question typed into the composer and sent from the keyboard. The field stands only once the turn before has ended,
+  // which a loaded runner can take twelve seconds to stream after its card shows.
   func ask(_ question: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
     let field = element("roadmap-coach-field", in: app)
-    XCTAssertTrue(field.waitForHittable(timeout: 10), file: file, line: line)
+    XCTAssertTrue(field.waitForHittable(timeout: 30), file: file, line: line)
     field.tap()
     field.typeText(question + "\n")
   }
