@@ -147,18 +147,28 @@ enum ProposalWords {
     return (String(localized: "Mark \(step) not done", comment: "A proposal's change: the step marked not done"), String(localized: "Marked not done"))
   }
 
-  // The facts under a row's section, each a label and its value, in the order a person reads them.
+  // The facts under a row's section, each a label and its value, in the order a person reads them: every fact Apply writes that
+  // the row's line does not say already. A fact with no value of its own is its words alone, with an empty value.
   static func details(_ row: ProposalReview.Row) -> [Section.Detail] {
-    guard row.subject == .step else { return [] }
+    let (_, subtitle) = headline(row)
     var said: [Section.Detail] = []
+    guard row.subject == .step else {
+      let recolored = String(localized: "Kind recolored")
+      if !row.added, row.hue != nil, subtitle != recolored { said.append(Section.Detail(label: recolored, value: "")) }
+      return said
+    }
     if let kind = row.kind { said.append(Section.Detail(label: String(localized: "Kind"), value: kind.label)) }
     if !row.requires.isEmpty { said.append(Section.Detail(label: String(localized: "Requires"), value: names(row.requires))) }
     for drop in row.drops {
       said.append(Section.Detail(label: String(localized: "Removes"), value: String(localized: "Link from \(drop.label)", comment: "A proposal's section: the link it removes, by the step it comes from")))
     }
     if let renamed = row.renamed { said.append(Section.Detail(label: String(localized: "Was"), value: renamed)) }
+    let links = String(localized: "Links changed")
+    if row.linksChanged, subtitle != links { said.append(Section.Detail(label: links, value: "")) }
     if !row.merged.isEmpty { said.append(Section.Detail(label: String(localized: "Takes in"), value: names(row.merged))) }
     if !row.parts.isEmpty { said.append(Section.Detail(label: String(localized: "Becomes"), value: names(row.parts))) }
+    let marked = row.status.map { $0 == "complete" ? String(localized: "Marked done") : String(localized: "Marked not done") }
+    if let marked, subtitle != marked { said.append(Section.Detail(label: String(localized: "Progress"), value: marked)) }
     if row.cost?.done == true { said.append(Section.Detail(label: String(localized: "Progress"), value: String(localized: "Your Done mark goes"))) }
     for follower in row.cost?.followers ?? [] {
       let value = follower.follows.isEmpty ? String(localized: "Follows no step")

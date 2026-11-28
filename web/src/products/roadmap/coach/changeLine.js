@@ -60,18 +60,27 @@ function headline(row) {
   return { line: t('roadmap.coach.change.notDone', { step }), subtitle: t('roadmap.coach.change.notDoneSubtitle') };
 }
 
-// The facts under a row's section, each a label and its value, in the order a person reads them.
+// The facts under a row's section, each a label and its value, in the order a person reads them: every fact Apply writes that
+// the row's line does not say already. A fact with no value of its own is its words alone, with an empty value.
 /** @param {Row} row @returns {{ label: string, value: string }[]} */
 function details(row) {
-  if (row.subject === 'kind') return [];
+  const { subtitle } = headline(row);
   /** @type {{ label: string, value: string }[]} */
   const said = [];
+  if (row.subject === 'kind') {
+    const recolored = t('roadmap.coach.change.kindRecoloredSubtitle');
+    if (!row.added && row.hue !== null && subtitle !== recolored) said.push({ label: recolored, value: '' });
+    return said;
+  }
   if (row.kind !== null) said.push({ label: t('roadmap.coach.change.kindLabel'), value: row.kind.label });
   if (row.requires.length) said.push({ label: t('roadmap.coach.change.requiresLabel'), value: labels(row.requires) });
   for (const drop of row.drops) said.push({ label: t('roadmap.coach.change.removesLabel'), value: t('roadmap.coach.change.linkFrom', { step: drop.label }) });
   if (row.renamed !== null) said.push({ label: t('roadmap.coach.change.wasLabel'), value: row.renamed });
+  if (row.linksChanged && subtitle !== t('roadmap.coach.change.linksSubtitle')) said.push({ label: t('roadmap.coach.change.linksSubtitle'), value: '' });
   if (row.merged.length) said.push({ label: t('roadmap.coach.change.takesInLabel'), value: labels(row.merged) });
   if (row.parts.length) said.push({ label: t('roadmap.coach.change.becomesLabel'), value: labels(row.parts) });
+  const marked = row.status === null ? null : row.status === 'complete' ? t('roadmap.coach.change.doneSubtitle') : t('roadmap.coach.change.notDoneSubtitle');
+  if (marked !== null && subtitle !== marked) said.push({ label: t('roadmap.coach.change.progressLabel'), value: marked });
   if (row.cost?.done) said.push({ label: t('roadmap.coach.change.progressLabel'), value: t('roadmap.coach.change.markGoes') });
   for (const follower of row.cost?.followers ?? []) {
     const value = follower.follows.length ? t('roadmap.coach.change.followerFollows', { steps: labels(follower.follows) }) : t('roadmap.coach.change.followsNothing');

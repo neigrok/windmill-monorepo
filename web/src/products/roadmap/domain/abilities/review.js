@@ -64,7 +64,7 @@ export class ProposalReview {
       const was = before.shown(id);
       const now = after.shown(id);
       const shown = /** @type {NonNullable<typeof was>} */ (now ?? was);
-      const fields = was && now ? differing(was, now) : [];
+      const fields = was && now ? [...differing(was, now), ...((before.state(id) === 'complete') !== (after.state(id) === 'complete') ? ['status'] : [])].sort() : [];
       const mark = was === undefined ? 'added' : now === undefined ? 'removed' : fields.length ? 'changed' : 'kept';
       const old = followed(before, id);
       const fresh = followed(after, id);
@@ -131,6 +131,16 @@ export function reviewRows(changes, before, after) {
   const kindLabel = (id) => after?.tree.kinds.find((kind) => kind.id === id)?.label ?? givenKinds.get(id) ?? before.tree.kinds.find((kind) => kind.id === id)?.label ?? '';
   /** @param {string} id */
   const kindBefore = (id) => before.tree.kinds.find((kind) => kind.id === id);
+  // The steps that followed `id` as the proposal means them: those that did in the copy, and those it adds after it.
+  /** @param {string} id */
+  const followersOf = (id) => [...kept.filter((each) => followed(before, each).includes(id)),
+    ...changes.filter((change) => (change.op === 'add_step' && (change.prerequisites ?? []).includes(id)) || (change.op === 'connect' && change.prerequisiteId === id && made.has(change.nodeId)))
+      .map((change) => change.nodeId)].filter((each, at, all) => all.indexOf(each) === at);
+  // §7 11.11b: what a step going costs, read after the whole proposal: its Done mark, and of each step that followed it and
+  // stays, what it follows then. The step a merge folds `into` is none of them.
+  /** @param {string} id @param {string | null} into @param {StandingRoadmap} roadmap */
+  const cost = (id, into, roadmap) => ({ done: before.state(id) === 'complete', followers: followersOf(id).filter((each) => each !== into && present(roadmap, each))
+    .map((follower) => ({ id: follower, label: label(follower), follows: followed(roadmap, follower).map(named) })) });
   /** @type {any[]} */
   const rows = [];
   for (const change of changes) {
@@ -145,17 +155,13 @@ export function reviewRows(changes, before, after) {
     switch (change.op) {
       case 'add_step':
         row.added = true;
-        row.requires.push(...(change.prerequisites ?? []).map(named));
+        row.requires.push(...(after === null ? change.prerequisites ?? [] : followed(after, id)).map(named));
         if (change.kind !== undefined) row.kind = { id: change.kind, label: kindLabel(change.kind), added: false };
         break;
-      case 'remove_step': {
+      case 'remove_step':
         row.removed = true;
-        if (after === null) break;
-        const followers = kept.filter((each) => followed(before, each).includes(id) && present(after, each));
-        row.cost = { done: before.state(id) === 'complete', followers: followers.map((follower) => ({ id: follower, label: label(follower),
-          follows: followed(after, follower).map(named) })) };
+        if (after !== null) row.cost = cost(id, null, after);
         break;
-      }
       case 'rename': row.renamed ??= before.tree.nodesById.get(id)?.label ?? null; break;
       case 'describe':
         if (change.description !== undefined) row.described = { from: before.tree.nodesById.get(id)?.description ?? '', to: after?.shown(id)?.description ?? change.description };
@@ -166,6 +172,7 @@ export function reviewRows(changes, before, after) {
       case 'disconnect': row.drops.push(named(change.prerequisiteId)); break;
       case 'merge':
         row.merged.push({ id: change.removeId, label: before.tree.nodesById.get(change.removeId)?.label ?? '', added: false });
+        if (after !== null) row.cost = cost(change.removeId, id, after);
         if (change.label !== undefined) row.renamed ??= before.tree.nodesById.get(id)?.label ?? null;
         if (change.description !== undefined) row.described = { from: before.tree.nodesById.get(id)?.description ?? '', to: after?.shown(id)?.description ?? change.description };
         break;
@@ -181,7 +188,7 @@ export function reviewRows(changes, before, after) {
       case 'rename_kind': row.renamed ??= kindBefore(id)?.label ?? null; break;
       default: row.hue = { from: row.hue?.from ?? kindBefore(id)?.hue ?? null, to: change.hue };
     }
-    if (row.drops.length && after !== null) row.unlocks = after.tree.nodes.filter((node) => node.present && followed(after, node.id).includes(id)).length;
+    if (row.drops.length && after !== null) row.unlocks = present(after, id) ? after.graph.unlocks(id).length : 0;
   }
   return rows;
 }

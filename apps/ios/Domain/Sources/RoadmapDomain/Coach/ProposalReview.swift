@@ -85,7 +85,7 @@ public struct ProposalReview: Sendable, Equatable {
     // A kind's hue before and after.
     public var hue: (from: String?, to: String)?
     public var cost: Cost?
-    // Where it no longer follows a step: how many steps follow it after.
+    // Where it no longer follows a step: how many steps finishing it alone opens after, as the room's Unlocks counts them.
     public var unlocks: Int?
 
     public static func == (a: Row, b: Row) -> Bool { a.json == b.json }
@@ -153,7 +153,8 @@ public struct ProposalReview: Sendable, Equatable {
     steps = (kept + came).map { id in
       let (was, now) = (before.shown(id), after.shown(id))
       let shown = now ?? was!
-      let fields = was.flatMap { was in now.map { Self.differing(was, $0) } } ?? []
+      let doneMoved = (before.state(id) == .complete) != (after.state(id) == .complete)
+      let fields = was.flatMap { was in now.map { (Self.differing(was, $0) + (doneMoved ? ["status"] : [])).sorted() } } ?? []
       let mark: Mark = was == nil ? .added : now == nil ? .removed : fields.isEmpty ? .kept : .changed
       let (old, new) = (followed(before, id), followed(after, id))
       let follows = new.map { Step.Follows(id: $0, mark: holds(old, $0) ? .kept : .added) }
@@ -197,6 +198,22 @@ public struct ProposalReview: Sendable, Equatable {
     let kindOf = { (tree: RoadmapTree, id: String) in tree.kinds.first { $0.id.utf8.elementsEqual(id.utf8) } }
     let kindLabel = { (id: String) in after.flatMap { kindOf($0.tree, id) }?.label ?? givenKinds[id] ?? kindOf(before.tree, id)?.label ?? "" }
     let kept = before.tree.nodes.filter(\.present).map(\.id)
+    let recorded = changes.compactMap { (try? $0.asObject()).map(ProposalChange.init(json:)) }
+    // The steps that followed `id` as the proposal means them: those that did in the copy, and those it adds after it.
+    let followers = { (id: String) -> [String] in
+      let adds = recorded.filter {
+        ($0.op == "add_step" && holds($0.texts("prerequisites"), id))
+          || ($0.op == "connect" && $0.text("prerequisiteId").map { $0.utf8.elementsEqual(id.utf8) } == true && made.contains(Array(($0.text("nodeId") ?? "").utf8)))
+      }.compactMap { $0.text("nodeId") }
+      return (kept.filter { holds(followed(before, $0), id) } + adds).map { Array($0.utf8) }.unique.map { String(decoding: $0, as: UTF8.self) }
+    }
+    // §7 11.11b: what a step going costs, read after the whole proposal: its Done mark, and of each step that followed it and
+    // stays, what it follows then. The step a merge folds `into` is none of them.
+    let cost = { (id: String, into: String?, roadmap: StandingRoadmap) in
+      Cost(done: before.state(id) == .complete, followers: followers(id).filter { each in into.map { !$0.utf8.elementsEqual(each.utf8) } ?? true && present(roadmap, each) }.map {
+        Cost.Follower(id: $0, label: label($0), follows: followed(roadmap, $0).map(named))
+      })
+    }
     var rows: [Row] = []
     for case .object(let object) in changes {
       let change = ProposalChange(json: object)
@@ -210,15 +227,11 @@ public struct ProposalReview: Sendable, Equatable {
       switch change.op {
       case "add_step":
         row.added = true
-        row.requires = row.requires + change.texts("prerequisites").map(named)
+        row.requires = row.requires + (after.map { followed($0, id) } ?? change.texts("prerequisites")).map(named)
         if let kind = change.text("kind") { row.kind = Named(id: kind, label: kindLabel(kind), added: false) }
       case "remove_step":
         row.removed = true
-        guard let after else { break }
-        let followers = kept.filter { holds(followed(before, $0), id) && present(after, $0) }
-        row.cost = Cost(done: before.state(id) == .complete, followers: followers.map { follower in
-          Cost.Follower(id: follower, label: label(follower), follows: followed(after, follower).map(named))
-        })
+        if let after { row.cost = cost(id, nil, after) }
       case "rename": row.renamed = row.renamed ?? before.tree.step(id)?.label
       case "describe":
         if change.json["description"] != nil { row.described = (before.tree.step(id)?.description ?? "", after?.shown(id)?.description ?? change.text("description") ?? "") }
@@ -228,6 +241,7 @@ public struct ProposalReview: Sendable, Equatable {
       case "disconnect": row.drops.append(named(change.text("prerequisiteId") ?? ""))
       case "merge":
         row.merged.append(Named(id: change.text("removeId") ?? "", label: before.tree.step(change.text("removeId") ?? "")?.label ?? "", added: false))
+        if let after { row.cost = cost(change.text("removeId") ?? "", id, after) }
         if change.json["label"] != nil { row.renamed = row.renamed ?? before.tree.step(id)?.label }
         if change.json["description"] != nil { row.described = (before.tree.step(id)?.description ?? "", after?.shown(id)?.description ?? change.text("description") ?? "") }
       case "split":
@@ -240,7 +254,7 @@ public struct ProposalReview: Sendable, Equatable {
       case "rename_kind": row.renamed = row.renamed ?? before.tree.kinds.first { $0.id.utf8.elementsEqual(id.utf8) }?.label
       default: row.hue = (row.hue?.from ?? before.tree.kinds.first { $0.id.utf8.elementsEqual(id.utf8) }?.hue, change.text("hue") ?? "")
       }
-      if !row.drops.isEmpty, let after { row.unlocks = after.tree.nodes.filter { $0.present && holds(followed(after, $0.id), id) }.count }
+      if !row.drops.isEmpty, let after { row.unlocks = present(after, id) ? after.graph.unlocks(id).count : 0 }
       rows[at] = row
     }
     return rows
