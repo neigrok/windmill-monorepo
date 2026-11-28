@@ -767,7 +767,7 @@ mod tests {
 
     #[tokio::test]
     async fn audio_timeout_counts_the_attempted_frame_and_drops_provider_socket() {
-        use ai_providers::{LiveAuth, LiveClient, LiveConfig, Secret};
+        use ai_providers::{LiveClient, LiveConfig, Secret};
         use tokio_tungstenite::tungstenite::Message as ProviderMessage;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -792,7 +792,6 @@ mod tests {
         let client = LiveClient::new(LiveConfig {
             url: format!("ws://{address}/realtime?intent=transcription"),
             key: Secret::new("fixture".to_owned()),
-            auth: LiveAuth::Bearer,
             model: "gpt-live-transcribe".to_owned(),
             delay: "low".to_owned(),
         })

@@ -273,7 +273,7 @@ struct BusyWindow {
 
 #[derive(Default)]
 pub struct ProviderHealth {
-    busy: std::sync::Mutex<[Option<BusyWindow>; 3]>,
+    busy: std::sync::Mutex<[Option<BusyWindow>; 2]>,
 }
 
 impl ProviderHealth {
@@ -283,7 +283,6 @@ impl ProviderHealth {
         let index = match provider {
             Provider::Anthropic => 0,
             Provider::OpenAi => 1,
-            Provider::Azure => 2,
         };
         let label = match status {
             Some(429) => Some("rate_limited"),

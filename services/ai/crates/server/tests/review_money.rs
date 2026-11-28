@@ -1,5 +1,5 @@
 use ai_domain::*;
-use ai_providers::{Anthropic, CarryKey, LiveAuth, LiveClient, LiveConfig, Secret};
+use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
     config::Config,
@@ -211,7 +211,6 @@ async fn service(
                 LiveClient::new(LiveConfig {
                     url,
                     key: Secret::new("fake".into()),
-                    auth: LiveAuth::Bearer,
                     model: "gpt-live-transcribe".into(),
                     delay: "low".into(),
                 })

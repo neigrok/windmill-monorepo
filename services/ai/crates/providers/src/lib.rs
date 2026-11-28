@@ -5,7 +5,7 @@ mod text;
 pub use anthropic::{
     Anthropic, CarryKey, CountSource, InputCount, ModelProfile, PreparedText, Reasoning,
 };
-pub use realtime::{LiveAuth, LiveClient, LiveConfig, LiveEvent, LiveSession};
+pub use realtime::{LiveClient, LiveConfig, LiveEvent, LiveSession};
 pub use text::{
     AssistantMessage, Effort, Image, Message, Output, Part, Picture, TextClass, TextRequest, Tool,
     ToolCall, ToolResult, ValidationError,

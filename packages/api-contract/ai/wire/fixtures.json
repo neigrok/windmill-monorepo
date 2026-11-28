@@ -2228,12 +2228,6 @@
         "spent": "0",
         "limit": "20",
         "paused": false
-      },
-      {
-        "provider": "azure",
-        "spent": "0",
-        "limit": "20",
-        "paused": false
       }
     ],
     "backgroundHour": {

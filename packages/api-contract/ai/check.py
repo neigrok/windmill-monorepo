@@ -94,7 +94,7 @@ def call(value):
     require(value['tier'] in {'anonymous', 'free', 'one', 'background'}, 'unknown call tier')
     require((value['tier'] == 'background') == (value['client'] == 'server'), 'background differs from a server pass')
     require(value['requested'] in {'large', 'medium', 'small'}, 'unknown requested class')
-    require(value['provider'] in {'anthropic', 'openai', 'azure'}, 'unknown provider')
+    require(value['provider'] in {'anthropic', 'openai'}, 'unknown provider')
     require(value['client'] in {'ios', 'android', 'web', 'server'}, 'unknown client')
     for key in ['model', 'priceVersion', 'label']:
         require(isinstance(value[key], str) and value[key], 'missing metadata label')
@@ -363,7 +363,7 @@ def check(fixture):
         require(value['kind'] in {'free_month', 'free_day', 'background_month', 'background_day'}, 'shared budget kind differs')
     for value in fixture['shared']['fuses']:
         fields(value, 'provider spent limit paused')
-        require(value['provider'] in {'anthropic', 'openai', 'azure'}, 'unknown fuse provider')
+        require(value['provider'] in {'anthropic', 'openai'}, 'unknown fuse provider')
         require(type(value['paused']) is bool and value['paused'] == (money(value['spent']) > money(value['limit'])), 'fuse threshold differs')
 
 
