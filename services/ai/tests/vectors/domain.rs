@@ -343,6 +343,7 @@ fn a_period_starting_inside_a_held_grant_is_funded_for_the_rest_of_it() {
         ..held.clone()
     };
     let later = grant(3, december_15, january_15, GrantSource::Subscription);
+    let renewed = grant(4, december, renewal_end, GrantSource::Subscription);
     let elsewhere = [
         Grant {
             account_id: "other".to_owned(),
@@ -380,6 +381,12 @@ fn a_period_starting_inside_a_held_grant_is_funded_for_the_rest_of_it() {
             november_25,
             december_25,
             funded(november_25, december_25),
+        ),
+        (
+            vec![held.clone(), renewed.clone()],
+            december,
+            january_15,
+            funded(renewal_end, january_15),
         ),
         (
             vec![held.clone()],

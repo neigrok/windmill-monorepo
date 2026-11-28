@@ -757,6 +757,34 @@ async fn a_close_moves_where_the_rest_starts_and_no_rest_or_an_overlap_funds_not
         ),
         (GrantOutcome::Ok, GrantOutcome::Ok)
     );
+    assert_eq!(
+        (
+            ledger
+                .fund(fund("seam", "seam-november", november, december), november)
+                .await
+                .unwrap(),
+            ledger
+                .fund(
+                    fund("seam", "seam-december", december, renewal_end),
+                    december
+                )
+                .await
+                .unwrap(),
+            ledger
+                .fund(fund("seam", "seam-january", december, january_15), december)
+                .await
+                .unwrap(),
+        ),
+        (GrantOutcome::Ok, GrantOutcome::Ok, GrantOutcome::Ok)
+    );
+    assert_eq!(
+        StoredGrant::of(&ledger, "seam").await,
+        [
+            StoredGrant::funded("seam", "seam-november", (november, december), None),
+            StoredGrant::funded("seam", "seam-december", (december, renewal_end), None),
+            StoredGrant::funded("seam", "seam-january", (renewal_end, january_15), None),
+        ]
+    );
     let mut answers = Vec::new();
     for (start, end) in [
         (november_5, november_25),
