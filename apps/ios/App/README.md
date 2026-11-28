@@ -198,8 +198,11 @@ recovered by its mark and a turn nobody ends ended stale, holding a question in 
 seat changes, each direct write offered in the room's band with its Undo, which records the receipt's fate, each turn's
 tool host kept while a write of it can still be undone, the conversation, History and its delete, held with the room's
 band, read from the phone's copy, a photo in the draft, and each proposal: its card and review read from the domain's
-`ProposalReview`, the review opened (which marks a proposal that no longer folds out of date), Apply as one act settled with
-the room's band offering its Undo, Reject, and a row found applying settled as Coach starts; `RoadmapTurnHost` is the Coach
+`ProposalReview`, read once a revision, the review opened over the proposal's roadmap, which the room brings up first, a
+subtree through its parent's step (`bringUp`), the opening marking a proposal that no longer folds out of date and keeping
+why a roadmap still arriving, held deletes or a roadmap gone stop it, and run again where the copy changes under it, Apply
+as one act with the room's band offering its Undo and then settled, Reject, a row found applying settled and stray photo
+rows swept as Coach starts, and the draft cleared as the seat changes; `RoadmapTurnHost` is the Coach
 engine's tool host over the room's runner and `RoadmapToolHost`, writing the turn's records as roadmap's acts under the
 turn's lease, the text at most once a second, a proposal through the tool host's propose route, and at the end the facts of
 its calls and receipts; `CoachProfile` reads the words the bundle carries from `packages/api-contract/roadmap/coach/` and

@@ -4905,6 +4905,9 @@
     "This phone’s AI access couldn’t be verified. Your draft is kept." : {
 
     },
+    "This photo couldn’t be loaded. Try again." : {
+      "comment" : "Coach's notice when the library, a file or the camera could not hand over a photo"
+    },
     "This proposal has already been answered." : {
 
     },

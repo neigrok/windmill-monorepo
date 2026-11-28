@@ -37,18 +37,23 @@ struct CoachComposer: View {
       .onChange(of: library) { _, item in
         guard let item else { return }
         Task {
-          if let data = try? await item.loadTransferable(type: Data.self) { coach.attach(data, from: .library) } else { coach.notice = .photo }
-          library = nil
+          defer { library = nil }
+          do {
+            guard let data = try await item.loadTransferable(type: Data.self) else { return coach.photoFailed(from: .library, unexpected: false) }
+            await coach.attach(data, from: .library)
+          } catch { coach.photoFailed(from: .library, unexpected: true) }
         }
       }
       .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.image]) { chosen in
-        guard case .success(let url) = chosen else { return }
+        guard case .success(let url) = chosen else { return coach.photoFailed(from: .file, unexpected: true) }
         let opened = url.startAccessingSecurityScopedResource()
         defer { if opened { url.stopAccessingSecurityScopedResource() } }
-        if let data = try? Data(contentsOf: url) { coach.attach(data, from: .file) } else { coach.notice = .photo }
+        guard let data = try? Data(contentsOf: url) else { return coach.photoFailed(from: .file, unexpected: true) }
+        Task { await coach.attach(data, from: .file) }
       }
       .fullScreenCover(isPresented: $takingPhoto) {
-        CameraPicker(took: { data in coach.attach(data, from: .camera) }, close: { takingPhoto = false }).ignoresSafeArea()
+        CameraPicker(took: { data in Task { await coach.attach(data, from: .camera) } }, failed: { coach.photoFailed(from: .camera, unexpected: true) },
+                     close: { takingPhoto = false }).ignoresSafeArea()
       }
       .onChange(of: coach.focused, initial: true) { _, focused in focus = focused }
       .onChange(of: focus) { _, focused in
@@ -68,7 +73,10 @@ struct CoachComposer: View {
         case .file:
           Button("Choose File", systemImage: "folder") {
             #if DEBUG && targetEnvironment(simulator)
-            if let handed = PlayedAiService.photo() { return coach.attach(handed, from: .file) }
+            if let handed = PlayedAiService.photo() {
+              Task { await coach.attach(handed, from: .file) }
+              return
+            }
             #endif
             choosingFile = true
           }
@@ -99,7 +107,7 @@ struct CoachComposer: View {
   // The photo in the draft, with its own remove mark.
   func draft(_ picture: CoachPictureRow) -> some View {
     Group {
-      if let image = UIImage(data: picture.original) {
+      if let image = coach.image(of: picture) {
         Image(uiImage: image).resizable().scaledToFill()
       } else {
         Image(systemName: "photo").foregroundStyle(RoadmapPalette.inkDim)
@@ -107,7 +115,7 @@ struct CoachComposer: View {
     }
     .frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     .overlay(alignment: .topTrailing) {
-      Button { coach.picture = nil } label: { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(RoadmapPalette.ink, RoadmapPalette.raised) }
+      Button { coach.removePhoto() } label: { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(RoadmapPalette.ink, RoadmapPalette.raised) }
         .accessibilityLabel(Text("Remove photo")).offset(x: 6, y: -6).accessibilityIdentifier("roadmap-coach-photo-remove")
     }
     .padding(.leading, 12).padding(.top, 10).accessibilityIdentifier("roadmap-coach-photo")
@@ -223,6 +231,7 @@ struct CoachNoticeBand: View {
     case .switchedOff: String(localized: "This Windmill does not have Coach. You can still read your roadmap.")
     case .didNotAnswer: String(localized: "Coach didn’t answer. Try again in a moment")
     case .photo: String(localized: "Choose a supported photo.")
+    case .photoUnloaded: String(localized: "This photo couldn’t be loaded. Try again.", comment: "Coach's notice when the library, a file or the camera could not hand over a photo")
     }
   }
 
@@ -243,6 +252,7 @@ struct CameraPicker: UIViewControllerRepresentable {
   static var available: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
 
   let took: (Data) -> Void
+  let failed: () -> Void
   let close: () -> Void
 
   func makeUIViewController(context: Context) -> UIImagePickerController {
@@ -262,7 +272,7 @@ struct CameraPicker: UIViewControllerRepresentable {
     init(_ picker: CameraPicker) { self.picker = picker }
 
     func imagePickerController(_ controller: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-      if let image = info[.originalImage] as? UIImage, let data = image.jpegData(compressionQuality: 0.9) { picker.took(data) }
+      if let image = info[.originalImage] as? UIImage, let data = image.jpegData(compressionQuality: 0.9) { picker.took(data) } else { picker.failed() }
       picker.close()
     }
 

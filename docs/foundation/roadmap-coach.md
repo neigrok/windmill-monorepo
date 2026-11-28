@@ -597,13 +597,16 @@ A proposal is a record (§9): `{id, treeId, threadId, messageId, base, changes[]
   `applying` row, and else its record's state.
 - **The review** reads a record's changes folded over the standing roadmap as it is now (`ProposalReview`, beside the fold,
   proven by `packages/api-contract/roadmap/domain/proposal-review.json`): the union of the roadmap before and after, each
-  step and each link it follows marked kept, added, changed or removed, so the review's Graph draws a removed step and a
-  dropped link where they stood; the kinds the changes add or change; one row for each step or kind the changes touch, in
-  the order they first touch it, with what its changes do to it and, for a removed step, its cost, its done mark and the
-  steps after it that no longer need it; and the roadmap's counts after. A set that no longer folds is refused as the fold
-  refuses it, and the review shows the record's changes with nothing drawn on the Graph; Apply then marks it out of date.
-  The rows are also read from the record and the copy alone, without folding, naming each step as the changes or the copy
-  name it and stating no cost: what a card says of a proposal the copy no longer folds, an applied one among them.
+  step and each link it follows marked kept, added, changed or removed (a step whose Done mark moves among the changed), so
+  the review's Graph draws a removed step and a dropped link where they stood; the kinds the changes add or change; one row
+  for each step or kind the changes touch, in the order they first touch it, with every fact its changes write, a step it
+  adds naming what it follows after the fold, and, for a step a removal or a merge takes, its cost: its done mark, and each
+  step that followed it, those the set adds among them, with what it follows after the whole set; a step that leaves a link
+  says how many steps finishing it alone opens, the room's Unlocks; and the roadmap's counts after. A set that no longer
+  folds is refused as the fold refuses it, and the review shows the record's changes with nothing drawn on the Graph. The
+  rows are also read from the record and what the copy holds of the roadmap, whole or not, without folding, naming each step
+  as the changes or the copy name it and stating no cost: what a card says of a proposal the copy no longer folds, an
+  applied one among them, or one about a roadmap still arriving or gone.
 - **A person counts a proposal's changes as its review's rows:** one for each step or kind the changes touch. A step's
   `connect` and `disconnect` are one change, an `add_step`'s prerequisites are part of it, and a kind's changes are the
   kind's. A change (D-6) stays one entry of the record. The card, the review and History count the same rows, and their
@@ -661,7 +664,10 @@ A proposal is a record (§9): `{id, treeId, threadId, messageId, base, changes[]
 - The review opening (`ReviewProposal`, board 11.11c, R-17) folds a pending proposal's changes
   over the copy as Apply does, and marks it `stale` at once where they no longer fold, so the card and History say out of
   date. Changes that still fold leave it pending: only Apply checks the base. Apply's guards hold, so a roadmap still
-  arriving or a cap held by pending deletes refuses and writes nothing, and the review never marks such a proposal stale.
+  arriving or a cap held by pending deletes refuses and writes nothing, and the review never marks such a proposal stale:
+  it says why, with Apply on, and draws a proposal only held deletes keep from folding as it folds once they end; a roadmap
+  gone is refused `gone`, with Apply off. Where the copy changes under an open review and its changes stop folding, the
+  opening runs again, so the proposal is out of date at once.
   The steps the changes name that were deleted since are the review's to say (`ProposalReview.deleted`), read from the
   records the copy holds: a step deleted on the device stays one until the server confirms the delete, and a confirmed
   delete, the device's or another's, leaves no record, so the review then says only that the roadmap changed since.
@@ -738,7 +744,9 @@ composition. (R-4) They join the registry that holds a roadmap's structure
 
 A device also keeps rows of its own, which do not sync: the mark (§8), `applying` (§7) and a
 picture's original and the copy the model reads, as gym keeps one, written by the turn's opening with its records and
-forgotten by its withdrawal.
+forgotten by its withdrawal, by the conversation's delete and by its roadmap's, at once though the delete is held, so an
+Undo brings back the conversation and not the photo; and, as Coach starts, every picture row no message names any more,
+as a conversation deleted on another device leaves (`SweepPictures`).
 
 A Coach message's `calls` and `receipts` are facts, written once with the turn's end, never a sentence and never a word of
 what a call answered (INV-5):
@@ -836,10 +844,14 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
   - `roadmap_coach_ability`, with the ability and its outcome or refusal code, told by the turn's
     engine for each call it runs, as it tells gym's Coach's; the tool host tells none;
   - `roadmap_coach_stopped`; `roadmap_coach_picture_added`, with `source`, where the photo came from: `library`, `camera`
-    or `file`; and `roadmap_proposal_review_opened`, with no property, since one door opens it;
+    or `file`; `roadmap_coach_picture_failed`, with `source` and `reason`, `unloaded` where the library, the file or the
+    camera could not hand the photo over and `unsupported` where it is no photo the phone reads; `roadmap_coach_picture_removed`,
+    with no property, as the photo is taken out of the draft; and `roadmap_proposal_review_opened`, with no property, since
+    one door opens it;
   - `roadmap_proposal_decided`, with `decision`, the state a person's Apply or Reject, or the review's opening, left the
     proposal in (`applied`, `rejected`, `stale`, `replaced`), and `door`, where it was decided (`card`, `review`); an Apply
-    refused, which writes nothing, tells it with `door` alone; and
+    that writes nothing tells it with `door` and `code`: the refusal's (`roadmap-unavailable`, `roadmap-not-ready`, `gone`),
+    or `already-decided` where another device decided the proposal first; and
     `roadmap_coach_write_undone`, which the tool host tells for each Undo of a direct write, since an
     Undo runs outside a turn, with the ability and what the Undo came to once the engine has settled
     it: `undone`, `skipped` where a later write stood in its way, or `unavailable` where the room no

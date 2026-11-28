@@ -34,8 +34,8 @@ import WindmillPlatform
 
   // A signed-in phone on the model server with *Learn to sail* open, two of its steps done, and Coach on the played service;
   // `seat` reads the seat a turn runs under, the account's by default.
-  func phone(allowance: PlayedAiService.Allowance = .ok, online: Bool = true,
-             seat read: (@MainActor () throws -> Agent.Seat)? = nil) async throws -> Phone {
+  func phone(allowance: PlayedAiService.Allowance = .ok, online: Bool = true, seat read: (@MainActor () throws -> Agent.Seat)? = nil,
+             installation: @escaping @MainActor () async throws -> Void = {}) async throws -> Phone {
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, seed: 1, account: "acct-1",
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: true)
@@ -52,7 +52,7 @@ import WindmillPlatform
                                  credentials: { _ in AiCredentials(session: "session") }, connection: { online })
     let turn = Turn(host: host, client: client, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: NoLease(), expired: {}))
     let coach = RoadmapCoach(runner: runner, engine: .init(turn: turn, client: client, host: host), profile: profile, telemetry: telemetry,
-                             seat: seat, installation: {}, online: { online }, freshness: { SyncFreshness() })
+                             seat: seat, installation: installation, online: { online }, freshness: { SyncFreshness() })
     coach.room = room
     room.coach = coach
     let planted = try RoadmapFixture.plantLearnToSail(runner, done: ["choose", "parts"])
@@ -350,7 +350,7 @@ import WindmillPlatform
   // MARK: - Proposals
 
   func proposals(_ phone: Phone) -> [RoadmapCoach.Proposal] {
-    (phone.coach.conversation?.proposals ?? []).compactMap(phone.coach.proposal)
+    (phone.coach.conversation?.proposals ?? []).compactMap { phone.coach.proposal($0) }
   }
 
   func labels(_ phone: Phone) throws -> [String] {
@@ -428,6 +428,105 @@ import WindmillPlatform
     phone.coach.review(proposal)
     await settle(phone) { phone.room.shown?.id == spanish.tree }
     #expect(phone.room.shown?.id == spanish.tree && phone.coach.reviewing?.proposal == id)
+  }
+
+  // §6.1: a proposal about a roadmap the phone does not hold in the person's list is answered as the domain answers it, unknown
+  // or still arriving, never as another's.
+  @Test func aProposalAboutARoadmapNotInThePersonsListIsAnsweredAsTheDomainAnswersIt() async throws {
+    let phone = try await phone()
+    let unknown = "t_0000000000000099"
+    let input: JSON = ["treeId": .string(unknown), "changes": [["op": "add_step", "ref": "new:one", "label": "One"]]]
+    guard case .refused(let refusal) = RoadmapProposals.answer(input, over: try StandingRoadmaps(reading: phone.runner), about: nil, ids: { _ in "" }) else {
+      throw AppFailure(message: "the domain proposed about a roadmap it does not hold")
+    }
+    phone.coach.open(in: phone.room, from: .foot)
+    await phone.coach.send("Plan a supervised sail in \(unknown)")
+    let told = events(phone, "roadmap_coach_ability")
+    #expect(refusal.code != .notOwner && told == [["name": RoadmapProposals.name, "outcome": refusal.code.rawValue]], "\(told)")
+    #expect(proposals(phone).isEmpty)
+  }
+
+  // A proposal about `tree`, minted as Coach's answer in a conversation of its own.
+  func proposal(_ changes: JSON, about tree: ID<RoadmapEntry>, on phone: Phone) throws -> CoachProposal {
+    guard case .committed(let turn, _) = try phone.runner.runAct(RoadmapDomain.OpenTurn(about: .init(treeId: tree.description), question: "Tidy this")) else {
+      throw AppFailure(message: "no turn")
+    }
+    let id = try RoadmapFixture.mint(changes, about: tree, in: turn, by: phone.runner)
+    return try #require(try phone.runner.read(CoachProposal.scope) { try $0.repository(CoachProposal.self).find(id, in: .drawn) })
+  }
+
+  // §10: the review of a proposal about a subtree goes into it through its parent's step, from the roadmap the room shows.
+  @Test func theReviewOfAProposalAboutASubtreeGoesIntoItThroughItsParentsStep() async throws {
+    let phone = try await phone()
+    let sail = phone.planted
+    let wind = try #require(sail.steps.first { $0.key == "read" }?.id)
+    guard case .committed(let made, _) = try phone.runner.runAct(CreateSubtree(tree: sail.tree, step: wind)),
+          case .committed = try phone.runner.runAct(CreateStep(tree: made.subtree, step: RoadmapStep.Changes(label: "Watch the flag"), prerequisites: [])) else {
+      throw AppFailure(message: "no subtree")
+    }
+    await settle(phone) { phone.room.shown?.rows.values.contains { $0.opening?.tree == made.subtree.description } == true }
+    let proposal = try proposal([["op": "add_step", "ref": "new:telltales", "label": "Read the telltales"]], about: made.subtree, on: phone)
+    phone.coach.review(proposal)
+    await settle(phone) { phone.room.deepest.standing == made.subtree.description }
+    #expect(phone.room.deepest.standing == made.subtree.description && phone.room.deepest.depth == 1 && phone.room.standing == sail.tree.description)
+  }
+
+  // §10: the review of a proposal about the roadmap the room stands on lets a roadmap gone into from it go.
+  @Test func theReviewOfAProposalAboutTheRootLetsARoadmapVisitedFromItGo() async throws {
+    let phone = try await phone()
+    let sail = phone.planted
+    let spanish = try RoadmapFixture.plant(RoadmapFixture.others[0], opening: sail.tree, by: phone.runner)
+    let wind = try #require(sail.steps.first { $0.key == "read" }?.id)
+    guard case .committed = try phone.runner.runAct(PointStep.set(tree: sail.tree, step: wind, opens: spanish.tree)) else { throw AppFailure(message: "no pointer") }
+    await settle(phone) { phone.room.shown?.rows.values.contains { $0.opening?.tree == spanish.tree.description } == true }
+    let row = try #require(phone.room.shown?.rows.values.first { $0.opening?.tree == spanish.tree.description })
+    phone.room.goIn(row, by: .swipe)
+    await settle(phone) { phone.room.deepest.shown != nil }
+    #expect(phone.room.deepest.standing == spanish.tree.description)
+    let proposal = try proposal([["op": "rename", "nodeId": .string(wind.description), "label": "Read the sky"]], about: sail.tree, on: phone)
+    phone.coach.review(proposal)
+    #expect(phone.room.deepest.standing == sail.tree.description && phone.room.inside == nil)
+  }
+
+  // 11.14d through the real flow: the review of a proposal about a roadmap deleted since keeps its rows and says the roadmap is
+  // gone, Apply off; an Apply anyway is told with its code.
+  @Test func theReviewOfAProposalAboutADeletedRoadmapKeepsItsRowsAndSaysItIsGone() async throws {
+    let phone = try await phone()
+    phone.coach.open(in: phone.room, from: .foot)
+    await phone.coach.send("Plan a supervised sail")
+    let card = try #require(proposals(phone).first)
+    _ = try phone.runner.runAct(LeavesTheList(tree: phone.planted.tree))
+    await settle(phone)
+    phone.coach.review(card.record)
+    #expect(phone.coach.reviewing?.refused == .gone && phone.coach.reviewed()?.rows.count == 3 && phone.coach.reviewed()?.state == .pending)
+    phone.coach.apply(card.record.id)
+    #expect(events(phone, "roadmap_proposal_decided") == [["door": "review", "code": "gone"]])
+  }
+
+  // A pull while the review is open: once its changes stop folding, the proposal is out of date at once, and the foot says so.
+  @Test func aChangeUnderAnOpenReviewMakesItsProposalOutOfDateAtOnce() async throws {
+    let phone = try await phone()
+    phone.coach.open(in: phone.room, from: .foot)
+    await phone.coach.send("Plan a supervised sail")
+    let card = try #require(proposals(phone).first)
+    phone.coach.review(card.record)
+    #expect(phone.coach.reviewed()?.state == .pending)
+    let rig = try #require(phone.planted.steps.first { $0.key == "rig" }?.id)
+    guard case .committed = try phone.runner.runAct(DeleteStep(tree: phone.planted.tree, step: rig)) else { throw AppFailure(message: "not deleted") }
+    await settle(phone) { phone.coach.reviewed()?.state == .stale }
+    #expect(phone.coach.reviewed()?.state == .stale && phone.coach.reviewed()?.outcome == .stale)
+  }
+
+  // An Apply that finds the proposal decided on another device writes nothing and is told with its own code.
+  @Test func anApplyOfAProposalDecidedElsewhereIsToldAsAlreadyDecided() async throws {
+    let phone = try await phone()
+    phone.coach.open(in: phone.room, from: .foot)
+    await phone.coach.send("Plan a supervised sail")
+    let card = try #require(proposals(phone).first)
+    phone.coach.review(card.record)
+    guard case .committed = try phone.runner.runAct(RejectProposal(card.record.id)) else { throw AppFailure(message: "not rejected") }
+    phone.coach.apply(card.record.id)
+    #expect(events(phone, "roadmap_proposal_decided") == [["door": "review", "code": "already-decided"]])
   }
 
   // 11.13: Reject on the card writes nothing to the roadmap, and the card says so quietly.
@@ -542,7 +641,7 @@ import WindmillPlatform
   @Test func aPhotoGoesWithItsQuestionStaysOnThisPhoneAndBecomesAProposal() async throws {
     let phone = try await phone()
     phone.coach.open(in: phone.room, from: .foot)
-    phone.coach.attach(Self.photo(), from: .library)
+    await phone.coach.attach(Self.photo(), from: .library)
     let picture = try #require(phone.coach.picture)
     #expect(picture.width == 64 && picture.height == 48 && picture.model.count <= CoachPhotoPreparation.modelBytes)
     #expect(events(phone, "roadmap_coach_picture_added") == [["source": "library"]])
@@ -565,11 +664,113 @@ import WindmillPlatform
   // photo is, and Take Photo is offered only where the phone has a camera.
   @Test func aFileThatIsNoPhotoIsRefusedAndTheCamerasPhotoIsPreparedAsALibrarysIs() async throws {
     let phone = try await phone()
-    phone.coach.attach(Data("not a photo".utf8), from: .file)
+    await phone.coach.attach(Data("not a photo".utf8), from: .file)
     #expect(phone.coach.picture == nil && phone.coach.notice == .photo)
-    phone.coach.attach(Self.photo(), from: .camera)
+    await phone.coach.attach(Self.photo(), from: .camera)
     #expect(phone.coach.picture?.width == 64 && phone.coach.notice == nil)
     #expect(events(phone, "roadmap_coach_picture_added") == [["source": "camera"]])
+    #expect(events(phone, "roadmap_coach_picture_failed") == [["source": "file", "reason": "unsupported"]])
     #expect(CoachComposer.sources(camera: false) == [.library, .file] && CoachComposer.sources(camera: true) == [.library, .camera, .file])
+  }
+
+  // A photo the library, a file or the camera could not hand over says so, and an error the phone did not expect reports; a
+  // photo taken out of the draft is told.
+  @Test func aPhotoThatCannotBeLoadedSaysSoAndOneRemovedFromTheDraftIsTold() async throws {
+    let phone = try await phone()
+    phone.coach.photoFailed(from: .library, unexpected: true)
+    #expect(phone.coach.notice == .photoUnloaded && phone.coach.picture == nil)
+    #expect(events(phone, "roadmap_coach_picture_failed") == [["source": "library", "reason": "unloaded"]])
+    #expect(events(phone, "client_error") == [["operation": "roadmap-coach-photo", "failure_kind": "unexpected"]])
+    await phone.coach.attach(Self.photo(), from: .library)
+    #expect(phone.coach.notice == nil && phone.coach.picture != nil)
+    phone.coach.removePhoto()
+    #expect(phone.coach.picture == nil && events(phone, "roadmap_coach_picture_removed") == [[:]])
+  }
+
+  // The first question signed out waits for the installation: the draft as it stands once it is taken goes, a photo removed
+  // meanwhile with it no longer, and one added meanwhile with it.
+  @Test func theFirstQuestionSignedOutSendsTheDraftAsItStandsOnceThePhoneMayAsk() async throws {
+    let installing = AsyncStream<Void>.makeStream()
+    let phone = try await phone(seat: { Agent.Seat(kind: .anon, key: "installation") }, installation: { for await _ in installing.stream { return } })
+    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.field = "What’s next?"
+    let sending = Task { await phone.coach.send() }
+    await Task.yield()
+    await phone.coach.attach(Self.photo(), from: .library)
+    let added = try #require(phone.coach.picture)
+    installing.continuation.yield()
+    await sending.value
+    let question = try #require(phone.coach.conversation?.messages.first)
+    #expect(question.pictures.map(\.id) == [added.id] && phone.coach.picture == nil)
+  }
+
+  // Sign-out takes the room's Coach draft with the seat: its words, its photo, the conversation and the review open.
+  @Test func aSeatChangeClearsTheDraftTheConversationAndTheReview() async throws {
+    let phone = try await phone()
+    phone.coach.open(in: phone.room, from: .foot)
+    await phone.coach.send("Plan a supervised sail")
+    let card = try #require(proposals(phone).first)
+    phone.coach.review(card.record)
+    phone.coach.field = "Half a question"
+    await phone.coach.attach(Self.photo(), from: .library)
+    await phone.coach.seatWillChange()
+    phone.coach.seatChangeFinished()
+    #expect(phone.coach.field.isEmpty && phone.coach.picture == nil && phone.coach.thread == nil && phone.coach.reviewing == nil && !phone.coach.sheet)
+  }
+
+  // A conversation deleted forgets at once the photo its question kept on this phone; its Undo brings the conversation back,
+  // whose question then shows the photo as not on this phone.
+  @Test func aDeletedConversationsPhotoIsForgottenAndItsUndoBringsTheConversationBackWithoutIt() async throws {
+    let phone = try await phone()
+    phone.coach.open(in: phone.room, from: .foot)
+    await phone.coach.attach(Self.photo(), from: .library)
+    phone.coach.field = "What is this?"
+    await phone.coach.send()
+    let thread = try #require(phone.coach.thread)
+    let picture = try #require(phone.coach.conversation?.messages.first?.pictures.first)
+    #expect(phone.coach.kept(picture) != nil)
+    phone.room.letBandGo()
+    phone.coach.delete(thread)
+    #expect(phone.coach.kept(picture) == nil)
+    phone.room.undo()
+    phone.coach.show(thread)
+    #expect(phone.coach.conversation?.messages.first?.pictures == [picture] && phone.coach.kept(picture) == nil && phone.coach.image(picture) == nil)
+  }
+
+  // As Coach starts, the photo of a conversation deleted on another device, whose message left by a pull, leaves this phone.
+  @Test func coachStartingSweepsThePhotosNoMessageNames() async throws {
+    let phone = try await phone()
+    _ = try phone.runner.runAct(StrayPicture(id: "stray0000000001"))
+    #expect(try phone.runner.read(CoachMessage.scope) { try $0.device(CoachPicture.rowKey("stray0000000001")) } != nil)
+    phone.coach.start()
+    phone.coach.stopSweeping()
+    #expect(try phone.runner.read(CoachMessage.scope) { try $0.device(CoachPicture.rowKey("stray0000000001")) } == nil)
+  }
+}
+
+// A picture row no message names, as a conversation deleted on another device leaves one once its messages are pulled away.
+struct StrayPicture: ActAction {
+  let id: String
+
+  func load(_ read: ActReader) throws {}
+
+  func decide(_ loaded: Void, ids: ActIDSource) -> ActDecision<Void, RoadmapRefusal> {
+    var plan = Plan()
+    plan.device(CoachPicture.rowKey(id), ["mediaType": "image/png", "width": 4, "height": 3, "original": "iVBORw0KGgo=", "model": "/9j/4AAQ"])
+    return .write(ActPlan([ScopedPlan(Roadmap.scope, plan)]), ())
+  }
+}
+
+// The roadmap's record leaving the person's list alone, as another device's delete of it arrives before the proposals the
+// server takes with it.
+struct LeavesTheList: ActAction {
+  let tree: ID<RoadmapEntry>
+
+  func load(_ read: ActReader) throws {}
+
+  func decide(_ loaded: Void, ids: ActIDSource) -> ActDecision<Void, RoadmapRefusal> {
+    var plan = Plan()
+    plan.remove(tree)
+    return .write(ActPlan([ScopedPlan(Roadmap.scope, plan)]), ())
   }
 }

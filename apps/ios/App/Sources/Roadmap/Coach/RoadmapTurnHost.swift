@@ -220,12 +220,11 @@ import WindmillPlatform
     case .seat: return nil
     case .shape: return JSONSchema(ability.input).fault(in: call.input) == nil ? nil : CoachRefusal.Code.invalidInput.rawValue
     case .product:
-      // §8 Owner: a write or a proposal names a roadmap of the person's own list. Scope: a direct write names the
-      // conversation's roadmap; a proposal may name any of theirs (§10).
+      // §8 Scope: a direct write names the conversation's roadmap; a proposal may name any of the person's own (§10). Owner:
+      // a roadmap not on the person's list is the domain's to answer, as unknown, still arriving or another's (§6.1).
       guard ability.kind != .read, let named = try? call.input.member("treeId").asString() else { return nil }
       let listed = try runner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).find(ID(RecordID(named)), in: .drawn) }
-      if listed == nil { return CoachRefusal.Code.notOwner.rawValue }
-      guard ability.agent == .runs, let about = writing?.opened.about else { return nil }
+      guard listed != nil, ability.agent == .runs, let about = writing?.opened.about else { return nil }
       return named.utf8.elementsEqual(about.utf8) ? nil : CoachRefusal.Code.outOfScope.rawValue
     }
   }

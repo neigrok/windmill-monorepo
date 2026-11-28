@@ -79,8 +79,8 @@ struct CoachProposalCard: View {
 }
 
 // The review sheet (11.10, 11.11, 11.11b, 11.11c, 11.14b to 11.14d): the roadmap's name over how many changes, Graph and
-// Changes one segment apart, a band saying why nothing was written where it says so, and Reject and Apply in the bottom
-// safe area, never in a toolbar.
+// Changes one segment apart, a band saying why nothing was written where it says so, and Reject and Apply in the room's foot,
+// never in a toolbar, under the room's own band, so a receipt's Undo stands while the review is up.
 struct CoachReviewSheet: View {
   enum Segment: Hashable {
     case graph, changes
@@ -116,23 +116,26 @@ struct CoachReviewSheet: View {
             .tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-review-close")
         }
       }
-      .safeAreaInset(edge: .bottom) { if let proposal { foot(proposal) } }
+      .roadmapFoot(roadmap, inSheet: true) { if let proposal { foot(proposal) } }
     }
     .tint(RoadmapPalette.accent)
     .sensoryFeedback(.warning, trigger: coach.reviewing?.refused) { _, refused in refused != nil }
   }
 
-  // The band's reason, where there is one, over Reject and Apply. Over changes that no longer fold the band says which steps
-  // went and the suggestion is out of date: nothing is offered (11.11c). The roadmap gone, Apply is off (11.14d).
+  // The band's reason, where there is one, over Reject and Apply: over changes that no longer fold, out of date, the steps that
+  // went or that the roadmap changed, with nothing offered (11.11c); a proposal decided otherwise meanwhile says how, and
+  // nothing is offered; one the review's opening or its last Apply could not write says why, with Apply on but where the
+  // roadmap is gone (11.14b to 11.14d).
   @ViewBuilder func foot(_ proposal: RoadmapCoach.Proposal) -> some View {
     let refused = coach.reviewing?.refused
-    let reason = proposal.review == nil ? (proposal.deleted.isEmpty ? ProposalWords.outcome(.stale) : ProposalWords.deleted(proposal.deleted))
-      : refused.map(ProposalWords.refused)
+    let changed = proposal.deleted.isEmpty ? ProposalWords.outcome(.stale) : ProposalWords.deleted(proposal.deleted)
+    let reason = proposal.state == .stale ? changed : proposal.outcome.map(ProposalWords.outcome) ?? refused.map(ProposalWords.refused)
+      ?? (proposal.review == nil ? changed : nil)
     VStack(spacing: RoomSpace.related) {
       if let reason {
         RoomTransient(message: reason, room: .roadmap, type: .subheadline).accessibilityIdentifier("roadmap-review-band")
       }
-      if proposal.review != nil && proposal.state == .pending {
+      if proposal.state == .pending && (proposal.review != nil || refused != nil) {
         ViewThatFits(in: .horizontal) {
           HStack(spacing: RoomSpace.related) { reject(proposal); apply(proposal, off: refused == .gone) }
           VStack(spacing: RoomSpace.related) { apply(proposal, off: refused == .gone); reject(proposal) }
@@ -191,7 +194,7 @@ struct ReviewGraph: View {
   }
 
   // The union's steps as the layout seats them: each with the stamp of its creation the copy holds, a step the set adds with
-  // none; over changes that no longer fold, the roadmap as the copy holds it.
+  // none and seated between the steps it links to; over changes that no longer fold, the roadmap as the copy holds it.
   var steps: GraphPicture.Steps {
     let tree = roadmap.account.trees.first { $0.id == treeId }
     guard let review else { return tree.flatMap { roadmap.account.graph($0.id) }.map(GraphPicture.Steps.init(of:)) ?? GraphPicture.Steps(seated: [], done: []) }
@@ -199,7 +202,7 @@ struct ReviewGraph: View {
       GraphPicture.Seated(id: UTF16Text(step.id), label: UTF16Text(step.label), ord: UTF16Text(step.ord), born: tree?.step(step.id)?.born ?? .unset,
                           follows: step.follows.map { UTF16Text($0.id) }, hue: UTF16Text(step.color))
     }
-    return GraphPicture.Steps(seated: seated, done: review.steps.map(\.done))
+    return GraphPicture.Steps(seated: seated, done: review.steps.map(\.done), beside: review.steps.filter { $0.mark == .added }.map { UTF16Text($0.id) })
   }
 
   // The legend under the picture: what each mark means.

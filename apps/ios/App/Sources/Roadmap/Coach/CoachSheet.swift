@@ -86,10 +86,12 @@ struct CoachSheetTitle: ViewModifier {
 
 // The thread (11.5, 11.6, 11.6b, 11.6c): each question as a bubble, each answer as text with its steps as links, its line of
 // what Coach read, and its receipts, one row each, Undone where its write was taken back. A short thread starts under the
-// bar; one that overflows keeps its bottom in view.
+// bar; one that overflows keeps its bottom in view, as its content grows and as the space it shows in shrinks: the sheet
+// settling at medium as the review gives way to it, the keyboard, or the room's band coming into the foot (11.12).
 struct CoachThreadView: View {
   let coach: RoadmapCoach
   let roadmap: RoadmapModel
+  @State private var position = ScrollPosition(edge: .bottom)
 
   var body: some View {
     let _ = coach.revision
@@ -101,9 +103,13 @@ struct CoachThreadView: View {
         }
       }.padding(.horizontal, RoomSpace.inset).padding(.vertical, 12)
     }
+    .scrollPosition($position)
     .defaultScrollAnchor(.top, for: .alignment)
     .defaultScrollAnchor(.bottom, for: .initialOffset)
     .defaultScrollAnchor(.bottom, for: .sizeChanges)
+    .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom } action: { shown, showing in
+      if showing < shown { position.scrollTo(edge: .bottom) }
+    }
     // A scroll of the thread puts the keyboard away, so a card's decisions under it come into reach.
     .scrollDismissesKeyboard(.immediately)
     .background(RoadmapPalette.canvas)
@@ -120,7 +126,7 @@ struct CoachThreadView: View {
     VStack(alignment: .trailing, spacing: 6) {
       ForEach(message.pictures, id: \.id) { picture in
         Group {
-          if let kept = coach.kept(picture), let image = UIImage(data: kept.original) {
+          if let image = coach.image(picture) {
             Image(uiImage: image).resizable().scaledToFill()
           } else {
             Image(systemName: "photo").foregroundStyle(RoadmapPalette.inkDim).frame(maxWidth: .infinity, maxHeight: .infinity).background(RoadmapPalette.raised)
@@ -163,7 +169,7 @@ struct CoachThreadView: View {
         Text("Answering on another device…").font(.footnote).foregroundStyle(RoadmapPalette.inkDim)
       }
       // Each proposal the answer minted, as its card (11.9).
-      ForEach((conversation?.proposals(of: message.id) ?? []).compactMap(coach.proposal), id: \.record.id) { proposal in
+      ForEach((conversation?.proposals(of: message.id) ?? []).compactMap { coach.proposal($0) }, id: \.record.id) { proposal in
         CoachProposalCard(coach: coach, proposal: proposal)
       }
     }
@@ -254,7 +260,7 @@ struct CoachHistoryView: View {
   }
 
   // A row's tag: what the conversation is about, and the proposal it minted, its changes counted and its state where it is
-  // not pending.
+  // not pending; one out of date by its state alone, as 11.7 draws it, since nothing of it can be applied.
   func tag(_ row: CoachHistory.Row) -> String {
     let about: String
     if let treeId = row.thread.treeId, let step = row.thread.stepId, let label = roadmap.label(of: step, in: treeId) {
@@ -265,11 +271,12 @@ struct CoachHistoryView: View {
       about = String(localized: "All roadmaps")
     }
     guard let proposal = row.proposal else { return about }
+    if proposal.state == .stale { return [about, String(localized: "Out of date")].joined(separator: " · ") }
     var parts = [about, String(localized: "\(proposal.changes) changes", locale: .copy, comment: "A History row: how many changes the conversation's proposal holds")]
     switch proposal.state {
     case .applied: parts.append(proposal.undone ? String(localized: "Undone") : String(localized: "Applied"))
     case .rejected: parts.append(String(localized: "Rejected"))
-    case .stale: parts.append(String(localized: "Out of date"))
+    case .stale: break
     case .replaced: parts.append(String(localized: "Replaced"))
     case .pending: break
     }

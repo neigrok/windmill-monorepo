@@ -551,6 +551,9 @@ final class RoadmapModel {
   // was gone into from.
   var inside: RoadmapModel?
   @ObservationIgnored weak var outside: RoadmapModel?
+  // The roadmaps still to go into, one under the other, on the way `bringUp` set to a Coach proposal's roadmap; none while
+  // the room is not on its way to one.
+  @ObservationIgnored var bringing: [String]?
   // The observation now live; one begun later ends the one before it.
   @ObservationIgnored var watch = 0
   @ObservationIgnored var reportedFailures: Set<String> = []
@@ -688,8 +691,10 @@ final class RoadmapModel {
       for type in [CoachThread.type, CoachMessage.type, CoachProposal.type, CoachWriteFate.type] { _ = try? snapshot(CoachThread.scope, type) }
       coach.revision += 1
       coach.follow()
+      coach.reviewAgain()
     }
     inside?.observe()
+    root.goOnBringing()
     links?.followPending(in: self)
     withObservationTracking {
       for view in views.values { _ = view.state }

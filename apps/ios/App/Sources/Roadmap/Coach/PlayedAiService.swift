@@ -13,7 +13,8 @@ import WindmillPlatform
 // your time" begins its words six seconds late and answers slowly enough to Stop; "plan a supervised sail" proposes the
 // boards' three changes to Learn to sail (11.9), "add a night sail too" a fourth with them (11.9b), "remove rig the boat"
 // that step's removal (11.11b), and a question with a photo four new steps after Leave the dock (11.16c), each then answering
-// in words; anything else answers in words that name the roadmap's first steps.
+// in words, and to the roadmap "in t_<id>" names where the question names one; anything else answers in words that name the
+// roadmap's first steps.
 @MainActor final class PlayedAiService: AiTransport {
   enum Allowance: String {
     case ok, spent, capacity
@@ -90,7 +91,8 @@ import WindmillPlatform
     let lowered = question.lowercased()
     let photo = parts.contains { $0["image"] != nil }
     if let proposal = proposal(lowered, photo: photo, steps: steps, kinds: (try? context?.member("tree").member("kinds").asArray()) ?? [], step: step) {
-      guard answered else { return events(callId: callId, deltas: [], ending: .tool(name: "propose_roadmap_change", input: ["treeId": .string(treeId), "changes": .array(proposal.changes)]), after: 0) }
+      let named = lowered.range(of: " in t_").map { "t_" + lowered[$0.upperBound...].prefix(16) } ?? treeId
+      guard answered else { return events(callId: callId, deltas: [], ending: .tool(name: "propose_roadmap_change", input: ["treeId": .string(named), "changes": .array(proposal.changes)]), after: 0) }
       let pieces = proposal.words.split(separator: " ").map(String.init)
       return events(callId: callId, deltas: pieces.enumerated().map { $0.offset == pieces.count - 1 ? $0.element : $0.element + " " }, ending: .completed, after: 0)
     }
