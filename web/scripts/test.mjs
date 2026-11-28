@@ -1,6 +1,6 @@
-import { readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { availableParallelism } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { run } from 'node:test';
 import { spec } from 'node:test/reporters';
@@ -14,6 +14,21 @@ if (requestedConcurrency !== undefined && !['1', '2', '3', '4'].includes(request
   process.exit(1);
 }
 
+const shardOfTotal = /^([1-9]\d*)\/([1-9]\d*)$/.exec(process.env.WM_TEST_SHARD ?? '1/1');
+const shard = Number(shardOfTotal?.[1]);
+const total = Number(shardOfTotal?.[2]);
+if (!shardOfTotal || shard > total) {
+  console.error('WM_TEST_SHARD must be shard/total with 1 <= shard <= total, such as 2/4');
+  process.exit(1);
+}
+
+// One directory for the run, where test files leave what one of them builds for the rest (WM_TEST_RUN_DIR). A runner
+// told to stop exits, so the directory goes then too.
+const runDirectory = mkdtempSync(join(tmpdir(), 'windmill-test-run-'));
+process.env.WM_TEST_RUN_DIR = runDirectory;
+process.on('exit', () => rmSync(runDirectory, { recursive: true, force: true }));
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
+
 const files = [];
 function discover(directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -25,9 +40,13 @@ function discover(directory) {
 const selected = process.argv[2] ?? 'test';
 discover(selected);
 if (resolve(selected).startsWith(resolve('test/platform/sync') + sep)) files.push('test/platform/sync/corpus.test.js');
-const performanceFiles = files.filter((file) => /\.perf\.test\.(js|mjs)$/.test(file)).sort();
-const runtimeFuzzFiles = files.filter((file) => file.endsWith('platform/sync/fuzz/runtime.test.js'));
-const ordinaryFiles = files.filter((file) => !performanceFiles.includes(file) && !runtimeFuzzFiles.includes(file)).sort();
+// Every shard of a total deals the same sorted list, so each file runs in exactly one of them: a folder is not read
+// in the same order on every machine.
+const shardFiles = files.sort().filter((_, index) => index % total === shard - 1);
+if (process.env.WM_TEST_SHARD !== undefined) console.log(`shard ${shard}/${total}: ${shardFiles.length} of ${files.length} files`);
+const performanceFiles = shardFiles.filter((file) => /\.perf\.test\.(js|mjs)$/.test(file));
+const runtimeFuzzFiles = shardFiles.filter((file) => file.endsWith('platform/sync/fuzz/runtime.test.js'));
+const ordinaryFiles = shardFiles.filter((file) => !performanceFiles.includes(file) && !runtimeFuzzFiles.includes(file));
 if (ordinaryFiles.length) {
   const concurrency = Math.min(Number(requestedConcurrency ?? 4), Math.max(1, availableParallelism() - 1));
   const runner = run({ files: ordinaryFiles, concurrency, timeout: 120000 });
