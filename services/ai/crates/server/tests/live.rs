@@ -285,7 +285,7 @@ async fn a_callers_ping_is_answered_and_the_session_goes_on_to_settle() {
 }
 
 #[tokio::test]
-async fn a_ping_while_the_last_text_is_awaited_is_answered_before_the_session_ends() {
+async fn a_caller_that_closes_after_end_still_reads_the_last_turn_and_the_end() {
     let scenario = async {
         let release_final = Arc::new(Notify::new());
         let live = Live::start(release_final.clone(), true).await;
@@ -304,13 +304,12 @@ async fn a_ping_while_the_last_text_is_awaited_is_answered_before_the_session_en
             .await
             .unwrap();
         assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
-        caller
-            .send(Message::Ping(b"after end".to_vec().into()))
-            .await
-            .unwrap();
-        assert_eq!(
-            next(&mut caller).await,
-            Message::Pong(b"after end".to_vec().into())
+        caller.close(None).await.unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(500), caller.next())
+                .await
+                .is_err(),
+            "the service answered the caller's close before its last message"
         );
         release_final.notify_one();
         assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);

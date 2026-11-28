@@ -616,9 +616,10 @@ Turns:
 - Any other frame, a field this section does not name, an empty or odd-length audio frame, and one
   above `MAX_AUDIO_FRAME` end the session as `failed` with `invalid_request`.
 - A WebSocket ping from the caller is answered with a pong and counts for nothing: it is not audio
-  and keeps no session open. The service answers it when it next reads the socket, from `started`
-  until the connection closes, so a ping sent behind a frame that waits for its slice or for
-  `LIVE_BURST` waits with that frame.
+  and keeps no session open. The service answers a ping when it next reads the socket. It reads
+  nothing while a frame waits for its slice or for `LIVE_BURST`, so a ping sent after that frame
+  waits with it, and nothing once the session has stopped taking audio, after `end` or a cut, so a
+  caller that closes then still receives the last `turn` and `ended`.
 
 Money:
 

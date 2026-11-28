@@ -678,8 +678,6 @@ async fn session(
     };
     let mut final_code = code;
     let mut final_failed = failed;
-    let answering_pings =
-        tokio::spawn(async move { while let Some(Ok(_)) = source.next().await {} });
     if !provider.is_closed()
         && transcript.commit(&mut provider, true).await.is_err()
         && !final_failed
@@ -770,7 +768,6 @@ async fn session(
     let _ = sender.try_send(Message::Text(message.to_string().into()));
     drop(sender);
     let _ = tokio::time::timeout(Duration::from_secs(3), writer).await;
-    answering_pings.abort();
 }
 
 #[cfg(test)]
