@@ -251,6 +251,13 @@ class Stack:
         if seeded.returncode != 0:
             raise SystemExit("the browser could not seed the account; see " + str(self.scratch / "seed.log"))
 
+    # Once the suite has run, a second browser of the account reads by sync the proposal the phone applied.
+    def read_back(self):
+        with (self.scratch / "seed.log").open("a") as log:
+            read = subprocess.run(["node", str(ROOT / "tools/coach-e2e/room_seed.mjs"), "read-back"], env={**os.environ, "PORT": str(self.backend_port),
+                                  "WM_COACH_E2E_SESSION": str(self.session_file)}, stdout=log, stderr=subprocess.STDOUT, timeout=150)
+        return read.returncode == 0
+
     def run_suite(self):
         command = json.loads(self.args.command_file.read_text())
         env = {**os.environ, "WM_COACH_E2E_SERVER": "http://127.0.0.1:" + str(self.origin_port), "WM_COACH_E2E_SESSION": str(self.session_file),
@@ -282,7 +289,7 @@ class Stack:
     def evidence(self):
         backend = (self.scratch / "backend.log").read_text(errors="replace")
         ai = (self.scratch / "ai.log").read_text(errors="replace")
-        coach = sorted(name for name in set(self.events) if name.startswith("roadmap_coach_"))
+        coach = sorted(name for name in set(self.events) if name.startswith(("roadmap_coach_", "roadmap_proposal_")))
         return {"leaks": self.leaks, "sessionLogged": self.session in backend or self.session in ai,
                 "passesSigned": backend.count("ai.pass.sign"), "calls": sum(1 for request in self.requests if request.startswith("PUT /v1/calls/")),
                 "requests": len(self.requests), "coachEvents": {name: self.events.count(name) for name in coach}}
@@ -304,12 +311,13 @@ def main():
     try:
         stack.start()
         code = stack.run_suite()
+        read_back = stack.read_back()
     finally:
         stack.close()
-    evidence = stack.evidence()
+    evidence = {**stack.evidence(), "browserReadsApplied": read_back}
     (stack.scratch / "evidence.json").write_text(json.dumps(evidence, indent=1))
     print("suite exit", code, json.dumps(evidence))
-    if evidence["leaks"] or evidence["sessionLogged"] or not evidence["passesSigned"]:
+    if evidence["leaks"] or evidence["sessionLogged"] or not evidence["passesSigned"] or not evidence["browserReadsApplied"]:
         raise SystemExit("the stack's evidence fails: " + json.dumps(evidence))
     raise SystemExit(code)
 
