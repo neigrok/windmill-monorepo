@@ -15,14 +15,24 @@ promotion or container replacement. Any change to the minimum accepted schema ne
 acknowledgement described below; ordinary backend batches cannot make that cutoff.
 
 Deploys, Web Deploy's `build-and-deploy` job, the production backup, the digest resum, the roadmap copy, roadmap's
-cutover and its restore door run one at a time under the `deploy-vps` lock; a pull request's runs never take it. GitHub
-keeps one waiting run or job per lock and cancels it when another arrives. A newer backend deploy replaces an older one
-safely. Web Deploy's runs that can reach the VPS go one at a time, in the order they were pushed, under a lock of their
-own, `deploy-vps-web`: a waiting run is replaced by the next, and a later push carries its commits. Only the
-`build-and-deploy` job of the run in turn takes `deploy-vps`, once the type check and the suite have passed, and holds
-it from reading the host's switch to the rsync. A `build-and-deploy` job cancelled while it waited for `deploy-vps` is
-not replaced: after merges that land close together, check the Web Deploy run of the last merge that touched the web and
-re-run its `build-and-deploy` job if it was cancelled.
+cutover and its restore door run one at a time under the `deploy-vps` lock. A pull request's runs never take it, and
+neither does a `build-and-deploy` job whose type check or suite did not pass. GitHub keeps one waiting run or job per
+lock and cancels it when another arrives, in both directions: a `build-and-deploy` job arriving to wait cancels a
+waiting backend deploy or backup, as one of those arriving cancels a waiting `build-and-deploy`. A newer backend deploy
+replaces an older one safely.
+
+Web Deploy's runs that can reach the VPS go one at a time under a lock of their own, `deploy-vps-web`, in the order they
+began to wait, which for pushes that are not simultaneous is the order they were pushed. A waiting run is replaced by
+the next to wait, and a later push carries its commits. Such a run tests the suite with roadmap's room `on`, the
+reading production serves, and its `build-and-deploy` job stops before it builds where the running server's room is
+anything else. Only that job takes `deploy-vps`, once the type check and the suite have passed, and keeps it from
+reading the host's switch to the rsync.
+
+A Web Deploy run on `main` ends `cancelled` in three ways. One replaced while it waited in `deploy-vps-web` ran no
+jobs, and the later push carries its commits: nothing to do. One with a `test` leg that hit its time limit skipped
+`build-and-deploy`, and one whose `build-and-deploy` was cancelled while it waited for `deploy-vps` built nothing: for
+either, on the run of the last merge that touched the web, re-run its failed jobs. Never re-run an older run once a
+newer one has deployed: nothing holds a re-run behind a newer release, and its build would land over the newer one.
 
 ```
  push to main ─▶ test (ctest in builder image)
@@ -978,9 +988,10 @@ the restore door seals them.
   ([What a deploy replaces](#what-a-deploy-replaces)) runs every check here as one that replaces it: the floor is
   checked against the `image_tag` dispatched, whose backend inputs the kept image was built from, and the kept server's
   switch and `410` are checked after `up` like a new one's.
-- **The web**: Web Deploy reads the running server's switch before it builds, and builds `VITE_ROADMAP_REPLICA_ROOM` `on`
-  or `off` from it, `on` in production; a pull request's build reaches no host and builds it off. Its preflight holds any
-  release whose room the running server's is not, the cutover's own among them.
+- **The web**: Web Deploy reads the running server's switch before it builds. A run that can deploy has tested the
+  suite with the room `on` alone, so it holds its release there unless the switch reads `on`, and builds
+  `VITE_ROADMAP_REPLICA_ROOM` `on`; a pull request's build reaches no host and builds it off, after its suite ran under
+  both readings. Its preflight holds any release whose room the running server's is not, the cutover's own among them.
 
 No GitHub variable names the switch, and `deploy.yml` never renders or ships either file. `test/deploy/deploy_production_test.py`
 pins all three, and `test/deploy/roadmap_cutover_test.py` the cutover: the order of its stages, the probe of the image,

@@ -194,8 +194,9 @@ With `APPLE_TEAM_ID` in its environment the build writes `dist/.well-known/apple
 build writes no file and says so, and an identifier that is not ten capitals and digits stops the build. Web Deploy
 passes the secret and holds a release that carries no file.
 
-Web Deploy's `test` job runs the suite under both readings of `VITE_ROADMAP_REPLICA_ROOM`, `on` as production's build
-sets it and `off`, each in four shards; `VITE_ROADMAP_REPLICA_ROOM=on npm test` runs the `on` reading locally. Only
+Web Deploy's `test` job runs the suite in four shards: a pull request's under both readings of
+`VITE_ROADMAP_REPLICA_ROOM`, and a run that can deploy under `on`, the reading production serves, which
+`build-and-deploy` holds its release to. `VITE_ROADMAP_REPLICA_ROOM=on npm test` runs the `on` reading locally. Only
 Vite-served tests read the switch, so a browser test about one reading pins `replicaRoom.js` in its fixture and says which
 in its name.
 
@@ -230,8 +231,9 @@ The setting accepts exactly `1`, `2`, `3` or `4`; empty or invalid values fail b
 The CPU limit still applies. Omitting it preserves the default; test coverage and timeouts do not change.
 
 `WM_TEST_SHARD=2/4 npm test` runs the second of four shards: the sorted test files are dealt to the shards in turn, so
-each file runs in exactly one shard of a total. The setting is `shard/total` with 1 ≤ shard ≤ total; empty or invalid
-values fail before any tests run, and omitting it runs every file.
+each file runs in exactly one shard of a total, and the run says first how many it took (`shard 2/4: 126 of 504 files`).
+The setting is `shard/total` with 1 ≤ shard ≤ total; empty or invalid values fail before any tests run, and omitting it
+runs every file.
 
 The runner makes one directory for the run, names it to the test files in `WM_TEST_RUN_DIR` and removes it when it exits.
 The roadmap test host (`test/products/roadmap/skillTreeViewHost.js`) leaves each of its two bundles there for the files

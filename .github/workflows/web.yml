@@ -38,10 +38,14 @@ on:
       - 'web/emails/README.md'
   workflow_dispatch:
 
-# Runs that can reach the VPS go one at a time, in the order they were pushed, so an older build never lands after a
-# newer one; a waiting run is replaced by the next to wait, and a later push carries its commits. A pull request's runs
-# only replace each other. The group's name keeps this workflow among those the ops guards read as deploys:
-# ops-roadmap-copy.yml and ops-subtree-inventory.yml look for `deploy-vps` in a top-level concurrency block.
+permissions:
+  contents: read
+
+# Runs that can reach the VPS go one at a time in the order they began to wait, which for pushes that are not
+# simultaneous is the order they were pushed; a waiting run is replaced by the next to wait, and a later push carries its
+# commits. Nothing holds a re-run of an older run behind a newer release. A pull request's runs only replace each other.
+# The group's name keeps this workflow among those the ops guards read as deploys: ops-roadmap-copy.yml and
+# ops-subtree-inventory.yml look for `deploy-vps` in a top-level concurrency block.
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('web-pr-{0}', github.ref) || 'deploy-vps-web' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -51,7 +55,8 @@ defaults:
     working-directory: web
 
 jobs:
-  # Apart from the suite, so a type error or a broken deploy guard fails without waiting for a shard.
+  # Apart from the suite, so a type error or a broken deploy guard fails without waiting for a shard. The guard also
+  # holds this workflow's own gate, and the two after it are the other tests that read this workflow and package.json.
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -60,6 +65,12 @@ jobs:
 
       - name: Verify web sync deployment guard
         run: python3 ../backend/test/deploy/deploy_production_test.py WebCompatibilityTest -v
+
+      - name: Verify the cutover builds the web as this workflow does
+        run: python3 ../backend/test/deploy/roadmap_cutover_test.py WorkflowShapeTest -v
+
+      - name: Verify the roadmap copy's guard reads this workflow as a deploy
+        run: python3 ../backend/test/deploy/ops_roadmap_copy_test.py -v
 
       - uses: actions/setup-node@v5
         with:
@@ -72,8 +83,8 @@ jobs:
       - name: Type-check the domain
         run: npm run check:domain
 
-  # The suite, dealt over four runners and run under both readings of roadmap's room, on every event: on, as
-  # production's build reads the device's copy, and off. A change that breaks either reading fails before it merges.
+  # The suite, dealt over four runners. A pull request is tested under both readings of roadmap's room; a run that can
+  # reach the VPS under on, the one production serves, which build-and-deploy holds its release to.
   test:
     name: test (room ${{ matrix.room }}, shard ${{ matrix.shard }})
     runs-on: ubuntu-24.04
@@ -81,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        room: ['on', 'off']
+        room: ${{ fromJSON(github.event_name == 'pull_request' && '["on", "off"]' || '["on"]') }}
         shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v5
@@ -118,10 +129,11 @@ jobs:
     needs: [check, test]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # Only a job that can reach the VPS takes the deploy lock, and holds it from reading the host's switch to the rsync,
-    # so the release is built and promoted against one state of the server.
+    # The deploy lock, held from reading the host's switch to the rsync so the release is built and promoted against one
+    # state of the server. It is named under the condition the job runs under: a job entering a lock to wait cancels the
+    # one waiting there, so a pull request's job and one a red gate skips name a group of their own.
     concurrency:
-      group: ${{ github.event_name == 'pull_request' && format('web-pr-build-{0}', github.ref) || 'deploy-vps' }}
+      group: ${{ github.event_name != 'pull_request' && needs.check.result == 'success' && needs.test.result == 'success' && 'deploy-vps' || format('web-no-deploy-{0}', github.run_id) }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
@@ -167,6 +179,16 @@ jobs:
           fi
           echo "Roadmap's room: $room"
           echo "room=$room" >> "$GITHUB_OUTPUT"
+
+      - name: Hold a release whose room the suite did not run
+        if: github.event_name != 'pull_request'
+        env:
+          ROADMAP_ROOM: ${{ steps.roadmap.outputs.room }}
+        run: |
+          if [ "$ROADMAP_ROOM" != on ]; then
+            echo "HOLD web deployment: the suite ran with roadmap's room on and the running server's is $ROADMAP_ROOM" >&2
+            exit 1
+          fi
 
       # Single origin: no API host is baked in — apiBase.js resolves the backend as same-origin.
       # Set VITE_API_BASE_URL only for a preview build that must reach a remote backend.

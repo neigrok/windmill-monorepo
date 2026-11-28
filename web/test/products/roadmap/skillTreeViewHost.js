@@ -226,7 +226,7 @@ const HOST_PLUGIN = { name: 'roadmap-host-contract-test', enforce: 'pre',
 };
 
 // One development bundle served from memory: a fresh browser context has no cache, so a dev server would answer every
-// module again for every page. A run of scripts/test.mjs builds each variant once, in WM_TEST_RUN_DIR; a lone file, its own.
+// module again for every page. A run shares each variant in WM_TEST_RUN_DIR, built once by each worker that starts together.
 async function bundleHost(realScene) {
   const shared = process.env.WM_TEST_RUN_DIR && join(process.env.WM_TEST_RUN_DIR, realScene ? 'roadmap-host-scene' : 'roadmap-host-stub');
   if (shared && existsSync(shared)) return deserialize(readFileSync(shared));

@@ -1078,6 +1078,10 @@ class WebCompatibilityTest(unittest.TestCase):
         step = text.split("      - name: " + name + "\n", 1)[1]
         return textwrap.dedent(step.split("        run: |\n", 1)[1].split("\n      - ", 1)[0])
 
+    def jobs(self):
+        text = (SCRIPT.parents[2] / ".github/workflows/web.yml").read_text()
+        return dict(re.findall(r"^  ([\w-]+):\n((?:    .*\n|\n)+)", text.split("\njobs:\n", 1)[1], re.M))
+
     def live_files(self):
         return {str(path.relative_to(self.remote)): path.read_bytes() for path in self.remote.rglob("*") if path.is_file()}
 
@@ -1209,19 +1213,75 @@ class WebCompatibilityTest(unittest.TestCase):
         promotion = text.split("      - name: Rsync dist to the VPS\n", 1)[1]
         self.assertIn("if: github.event_name != 'pull_request'", promotion)
 
-    def test_runs_that_can_reach_the_host_go_in_order_and_only_the_job_that_reaches_it_takes_the_deploy_lock_once_the_gate_passes(self):
+    def test_runs_that_can_reach_the_host_go_one_at_a_time_and_only_the_job_that_reaches_it_takes_the_deploy_lock_once_the_gate_passes(self):
         text = (SCRIPT.parents[2] / ".github/workflows/web.yml").read_text()
         self.assertIn("\nconcurrency:\n"
                       "  group: ${{ github.event_name == 'pull_request' && format('web-pr-{0}', github.ref) || 'deploy-vps-web' }}\n"
                       "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", text)
-        jobs = dict(re.findall(r"^  ([\w-]+):\n((?:    .*\n|\n)+)", text.split("\njobs:\n", 1)[1], re.M))
+        jobs = self.jobs()
         self.assertEqual({name: "deploy-vps" in job for name, job in jobs.items()},
                          {"check": False, "test": False, "build-and-deploy": True})
         self.assertEqual(re.findall(r"^    (?:needs|concurrency):.*\n(?:      .*\n)*", jobs["build-and-deploy"], re.M), [
             "    needs: [check, test]\n",
             "    concurrency:\n"
-            "      group: ${{ github.event_name == 'pull_request' && format('web-pr-build-{0}', github.ref) || 'deploy-vps' }}\n"
+            "      group: ${{ github.event_name != 'pull_request' && needs.check.result == 'success' && needs.test.result == 'success'"
+            " && 'deploy-vps' || format('web-no-deploy-{0}', github.run_id) }}\n"
             "      cancel-in-progress: false\n"])
+
+    def test_the_gate_is_the_type_check_and_every_shard_of_the_suite_and_no_job_or_step_goes_on_past_a_failure(self):
+        jobs = self.jobs()
+        self.assertEqual({name: set(re.findall(r"^    ([\w-]+):", job, re.M)) for name, job in jobs.items()}, {
+            "check": {"runs-on", "timeout-minutes", "steps"},
+            "test": {"name", "runs-on", "timeout-minutes", "strategy", "steps"},
+            "build-and-deploy": {"needs", "runs-on", "timeout-minutes", "concurrency", "steps"}})
+        steps = {name: jobs[name].split("    steps:\n", 1)[1] for name in ("check", "test")}
+        self.assertEqual({name: set(re.findall(r"^(?:      - |        )([\w-]+):", listed, re.M)) for name, listed in steps.items()},
+                         {"check": {"uses", "name", "run", "with"}, "test": {"uses", "name", "run", "with", "env"}})
+        self.assertEqual({name: re.findall(r"^(?:      - |        )run: (.+)$", listed, re.M) for name, listed in steps.items()}, {
+            "check": ["python3 ../backend/test/deploy/deploy_production_test.py WebCompatibilityTest -v",
+                      "python3 ../backend/test/deploy/roadmap_cutover_test.py WorkflowShapeTest -v",
+                      "python3 ../backend/test/deploy/ops_roadmap_copy_test.py -v", "npm ci", "npm run check:domain"],
+            "test": ["npm ci", "node scripts/fetch-model.mjs", "npm test"]})
+        self.assertEqual(re.search(r"^    strategy:\n((?:      .*\n)+)", jobs["test"], re.M).group(1),
+                         "      fail-fast: false\n"
+                         "      matrix:\n"
+                         "        room: ${{ fromJSON(github.event_name == 'pull_request' && '[\"on\", \"off\"]' || '[\"on\"]') }}\n"
+                         "        shard: [1, 2, 3, 4]\n")
+        suite = jobs["test"].split("      - name: Test\n", 1)[1].rstrip("\n")
+        self.assertEqual(suite, "        env:\n"
+                                "          VITE_ROADMAP_REPLICA_ROOM: ${{ matrix.room }}\n"
+                                "          WM_TEST_SHARD: ${{ matrix.shard }}/4\n"
+                                "        run: npm test")
+        total = int(re.search(r"WM_TEST_SHARD: \$\{\{ matrix\.shard \}\}/(\d+)$", suite, re.M).group(1))
+        self.assertEqual(json.loads(re.search(r"^        shard: (.+)$", jobs["test"], re.M).group(1)), list(range(1, total + 1)))
+
+    def test_the_scripts_the_jobs_run_are_the_ones_the_local_gate_runs(self):
+        scripts = json.loads((SCRIPT.parents[2] / "web/package.json").read_text())["scripts"]
+        self.assertEqual({name: scripts[name] for name in ("build", "bundle", "prebuild", "prebundle", "pretest", "test", "check:domain")}, {
+            "build": "npm run check:domain && node scripts/install-sync-browser.mjs && node scripts/test.mjs && npm run bundle",
+            "bundle": "node scripts/check-sync-browser.mjs && vite build && node scripts/build-landing-shells.mjs",
+            "prebuild": "node scripts/fetch-model.mjs", "prebundle": "node scripts/fetch-model.mjs",
+            "pretest": "node scripts/install-sync-browser.mjs", "test": "node scripts/test.mjs",
+            "check:domain": "node --test test/domain-layering.test.js && tsc -p tsconfig.domain.json"})
+
+    def test_a_run_that_can_deploy_tests_the_room_on_and_holds_a_release_where_the_running_server_s_is_not(self):
+        text = (SCRIPT.parents[2] / ".github/workflows/web.yml").read_text()
+        after = text.split("      - name: Read roadmap's switch on the host\n", 1)[1].split("\n      - ", 2)[1]
+        self.assertTrue(after.startswith("name: Hold a release whose room the suite did not run\n"
+                                         "        if: github.event_name != 'pull_request'\n"
+                                         "        env:\n"
+                                         "          ROADMAP_ROOM: ${{ steps.roadmap.outputs.room }}\n"
+                                         "        run: |\n"))
+        self.assertLess(text.index("name: Hold a release whose room the suite did not run"), text.index("      - name: Build\n"))
+        readings = re.search(r"^        room: \$\{\{ fromJSON\(github\.event_name == 'pull_request' && '(.+)' \|\| '(.+)'\) \}\}$", text, re.M)
+        proposed, deployed = json.loads(readings.group(1)), json.loads(readings.group(2))
+        self.assertEqual((proposed, deployed), (["on", "off"], ["on"]))
+        for room in proposed:
+            with self.subTest(room=room):
+                result = subprocess.run(["bash", "-euc", self.block("Hold a release whose room the suite did not run")], cwd=self.web,
+                                        env={**self.environment, "ROADMAP_ROOM": room}, capture_output=True, text=True)
+                held = (1, "", "HOLD web deployment: the suite ran with roadmap's room on and the running server's is " + room + "\n")
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", "") if room in deployed else held)
 
     def test_inconsistent_composed_metadata_or_an_empty_dist_cannot_be_retained_for_promotion(self):
         contract = self.web.parent / "packages/api-contract/sync"

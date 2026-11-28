@@ -22,10 +22,12 @@ if (!shardOfTotal || shard > total) {
   process.exit(1);
 }
 
-// One directory for the run, where test files leave what one of them builds for the rest (WM_TEST_RUN_DIR).
+// One directory for the run, where test files leave what one of them builds for the rest (WM_TEST_RUN_DIR). A runner
+// told to stop exits, so the directory goes then too.
 const runDirectory = mkdtempSync(join(tmpdir(), 'windmill-test-run-'));
 process.env.WM_TEST_RUN_DIR = runDirectory;
 process.on('exit', () => rmSync(runDirectory, { recursive: true, force: true }));
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 
 const files = [];
 function discover(directory) {
@@ -38,8 +40,10 @@ function discover(directory) {
 const selected = process.argv[2] ?? 'test';
 discover(selected);
 if (resolve(selected).startsWith(resolve('test/platform/sync') + sep)) files.push('test/platform/sync/corpus.test.js');
-// Every shard of a total deals the same sorted list, so each file runs in exactly one of them.
+// Every shard of a total deals the same sorted list, so each file runs in exactly one of them: a folder is not read
+// in the same order on every machine.
 const shardFiles = files.sort().filter((_, index) => index % total === shard - 1);
+if (process.env.WM_TEST_SHARD !== undefined) console.log(`shard ${shard}/${total}: ${shardFiles.length} of ${files.length} files`);
 const performanceFiles = shardFiles.filter((file) => /\.perf\.test\.(js|mjs)$/.test(file));
 const runtimeFuzzFiles = shardFiles.filter((file) => file.endsWith('platform/sync/fuzz/runtime.test.js'));
 const ordinaryFiles = shardFiles.filter((file) => !performanceFiles.includes(file) && !runtimeFuzzFiles.includes(file));

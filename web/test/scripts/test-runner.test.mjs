@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 test('CLI caps actual worker overlap, executes every case, each in exactly one shard of a total, gives each run one directory that goes when it exits, and rejects invalid settings before execution', { timeout: 90000 }, async (t) => {
@@ -19,9 +20,12 @@ test('CLI caps actual worker overlap, executes every case, each in exactly one s
     await rm(temporary, { recursive: true, force: true });
   });
 
+  // ordinary-2 lies in a folder named as ordinary-1's file begins: the folder is found before that file and sorts after it.
+  await mkdir(join(directory, 'ordinary-1'));
   for (const stage of ['ordinary', 'performance']) {
     for (let file = 0; file < (stage === 'ordinary' ? 4 : 2); file += 1) {
-      await writeFile(join(directory, `${stage}-${file}${stage === 'performance' ? '.perf' : ''}.test.mjs`), `
+      const name = `${stage}-${file}${stage === 'performance' ? '.perf' : ''}.test.mjs`;
+      await writeFile(join(directory, name === 'ordinary-2.test.mjs' ? 'ordinary-1' : '', name), `
 import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -98,6 +102,7 @@ for (let index = 0; index < 2; index += 1) {
     runDirectories.push(result.runDirectory);
     assert.equal(result.code, 0, result.output);
     assert.equal(result.signal, null);
+    assert.doesNotMatch(result.output, /^shard /m);
     const active = new Set();
     const peak = { ordinary: 0, performance: 0 };
     for (const event of result.events) {
@@ -146,17 +151,17 @@ for (let index = 0; index < 2; index += 1) {
     const result = await run({ setting: '1', shard });
     assert.equal(result.code, 0, result.output);
     assert.equal(result.signal, null);
-    shards.push(result.events.filter((event) => event.phase === 'end').map((event) => event.name).sort());
+    shards.push({ said: result.output.split('\n', 1)[0], ran: result.events.filter((event) => event.phase === 'end').map((event) => event.name).sort() });
   }
   assert.deepEqual(shards, [
-    ['ordinary-0-0', 'ordinary-0-1', 'performance-0-0', 'performance-0-1'],
-    ['ordinary-1-0', 'ordinary-1-1', 'performance-1-0', 'performance-1-1'],
-    ['ordinary-2-0', 'ordinary-2-1'],
-    ['ordinary-3-0', 'ordinary-3-1'],
+    { said: 'shard 1/4: 2 of 6 files', ran: ['ordinary-0-0', 'ordinary-0-1', 'performance-0-0', 'performance-0-1'] },
+    { said: 'shard 2/4: 2 of 6 files', ran: ['ordinary-1-0', 'ordinary-1-1', 'performance-1-0', 'performance-1-1'] },
+    { said: 'shard 3/4: 1 of 6 files', ran: ['ordinary-2-0', 'ordinary-2-1'] },
+    { said: 'shard 4/4: 1 of 6 files', ran: ['ordinary-3-0', 'ordinary-3-1'] },
   ]);
   const beyond = await run({ setting: '1', shard: '7/7' });
   assert.deepEqual({ code: beyond.code, signal: beyond.signal, output: beyond.output, events: beyond.events },
-    { code: 0, signal: null, output: '', events: [] });
+    { code: 0, signal: null, output: 'shard 7/7: 0 of 6 files\n', events: [] });
 
   for (const shard of ['', '0/4', '5/4', '1/0', '01/4', '1/4 ', 'a/b', '2', '-1/4']) {
     const result = await run({ shard, TMPDIR: join(temporary, 'absent') });
@@ -167,10 +172,52 @@ for (let index = 0; index < 2; index += 1) {
   }
 });
 
-test('Web CI\'s test job runs every shard of the total it names', async () => {
-  const workflow = await readFile(new URL('../../../.github/workflows/web.yml', import.meta.url), 'utf8');
-  const job = workflow.split('\n  test:\n')[1].split(/\n {2}(?=\S)/)[0];
-  const shards = JSON.parse(job.match(/^ {8}shard: (\[.+\])$/m)[1]);
-  const total = Number(job.match(/^ {10}WM_TEST_SHARD: \$\{\{ matrix\.shard \}\}\/(\d+)$/m)[1]);
-  assert.deepEqual(shards, Array.from({ length: total }, (_, index) => index + 1));
+test('CLI told to stop by an interrupt, a termination or a hangup exits and takes its run directory with it', { timeout: 60000 }, async (t) => {
+  const scratch = fileURLToPath(new URL('../../../.claude/scratch/concurrency/', import.meta.url));
+  await mkdir(scratch, { recursive: true });
+  const directory = await mkdtemp(join(scratch, 'stopped-'));
+  const temporary = await mkdtemp(join(scratch, 'temporary-'));
+  const groups = new Set();
+  t.after(async () => {
+    for (const group of groups) {
+      try { process.kill(-group, 'SIGKILL'); } catch { /* every process of the group has gone */ }
+    }
+    await rm(directory, { recursive: true, force: true });
+    await rm(temporary, { recursive: true, force: true });
+  });
+  await writeFile(join(directory, 'held.test.mjs'), `
+import { renameSync, writeFileSync } from 'node:fs';
+import test from 'node:test';
+import { setTimeout } from 'node:timers/promises';
+
+test('held', async () => {
+  writeFileSync(process.env.WM_RUNNER_MARK + '.partial', process.env.WM_TEST_RUN_DIR);
+  renameSync(process.env.WM_RUNNER_MARK + '.partial', process.env.WM_RUNNER_MARK);
+  await setTimeout(20000);
+});
+`);
+
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    const mark = join(directory, `${signal}.mark`);
+    const env = { ...process.env, TMPDIR: temporary, WM_RUNNER_MARK: mark };
+    delete env.NODE_TEST_CONTEXT;
+    delete env.WM_TEST_CONCURRENCY;
+    delete env.WM_TEST_SHARD;
+    const child = spawn(process.execPath, [fileURLToPath(new URL('../../scripts/test.mjs', import.meta.url)), directory],
+      { env, detached: true, stdio: 'ignore' });
+    groups.add(child.pid);
+    const closed = new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', (code, by) => resolve({ code, signal: by }));
+    });
+    const deadline = Date.now() + 15000;
+    let runDirectory;
+    while (!(runDirectory = await readFile(mark, 'utf8').catch(() => null))) {
+      assert.ok(Date.now() < deadline, 'the synthetic case did not start within 15 seconds');
+      await delay(20);
+    }
+    assert.deepEqual(await readdir(temporary), [basename(runDirectory)]);
+    child.kill(signal);
+    assert.deepEqual({ ...await closed, left: await readdir(temporary) }, { code: 1, signal: null, left: [] });
+  }
 });
