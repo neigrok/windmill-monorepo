@@ -121,6 +121,10 @@ rules refuse, records `journal_save_refused` with its reason alone.
 | Roadmap Coach, a turn | `roadmap_coach_turn` | the engine's turn outcome: state (completed, declined, failed, stopped, interrupted), seat (anon, bound), truncated (true, false: the turn's own, false where it reached no end), code (bounded: the engine's codes and §6.1's, `unknown` past them), ability_calls, refusals and answer_bytes as bounded counts, duration_ms. Never the question, the answer or a result. Roadmap Coach §13 |
 | Roadmap Coach, an ability | `roadmap_coach_ability` | name (catalog roadmap/1's ability, `unoffered` for any other), outcome (ok, or the gate's or §6.1's refusal code), one for each call the engine runs, a direct write's one product event. Roadmap Coach §13 |
 | Roadmap Coach, Stop | `roadmap_coach_stopped` | common metadata alone, as Stop is pressed on a running turn. Roadmap Coach §13 |
+| Roadmap Coach, a photo | `roadmap_coach_picture_added` | source: library, camera, file; emitted once a photo chosen in the composer's attach menu is prepared into the draft. Never the photo, its id, its size or its type. Roadmap Coach §13 |
+| Roadmap Coach, a review | `roadmap_proposal_review_opened` | common metadata alone, as Review is pressed on a pending card. Roadmap Coach §13 |
+| Roadmap Coach, a proposal decided | `roadmap_proposal_decided` | decision: applied, rejected, stale (Apply, or the review's opening, found its changes out of date), replaced; door: card, review. An Apply refused (the roadmap still arriving, a cap held by pending deletes, the roadmap gone) writes nothing and tells door alone. Roadmap Coach §13 |
+| Roadmap Coach, an Apply's Undo | `roadmap_proposal_undone` | outcome: undone, skipped, unavailable, what the band's Undo of an applied proposal came to. Roadmap Coach §13 |
 | Roadmap Coach, a direct write's Undo | `roadmap_coach_write_undone` | ability (set_progress, update_node, create_node, connect), outcome (undone, skipped, unavailable), told by the tool host once the engine has settled the band's *Undo*. Roadmap Coach §13 |
 | Roadmap room | `roadmap_room_opened` | common metadata alone; emitted each time the room comes to the front, from its door, the room menu or a launch that reopens it. No title, step text, count or id of a roadmap or a step is sent |
 | Roadmap Board, completing | `roadmap_board_complete` | door: swipe (the row's leading action), menu (the long-press menu); emitted once the mark is written on the phone. The web's event |
@@ -582,7 +586,11 @@ routes them (`App/Sources/Roadmap/Coach/RoadmapTurnHost.swift`, `CoachTelemetry`
 cannot read, its records written or withdrawn before the engine runs, or a profile that cannot be built) reports
 `roadmap-coach-turn` (kind storage or unexpected), and an Undo of a direct write that throws, or a settling Undo's read,
 once for each kind while the room lives, reports `roadmap_write` with write coachUndo, as History's delete reports it with
-write coachDelete. History's delete is held with the room's band and its Undo, and tells no event: Roadmap Coach §13 names
+write coachDelete, and an Apply's Undo that throws reports it with write coachUndo too. A proposal's decisions report
+`roadmap-coach-apply` (kind storage or unexpected) where the review's opening, Apply, its settling, Reject or the mark of an
+Undo throws, and where Coach settles a row found applying as it starts; a refused Apply is an event, never an Issue.
+A photo stays on the phone in its picture row and leaves it only as the model copy the AI service holds for the turn; a
+file that is no photo is a notice in the composer, never an Issue. History's delete is held with the room's band and its Undo, and tells no event: Roadmap Coach §13 names
 none. The App's gym Coach keeps its own event and failure routes above. `Agent.Telemetry`
 receives one ability outcome with a profile-allowlisted name (unknown names become `unoffered`)
 and bounded refusal code, and one turn outcome with state, seat kind, bounded code, rounds,

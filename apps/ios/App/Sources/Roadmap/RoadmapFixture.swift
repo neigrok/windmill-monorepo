@@ -247,7 +247,8 @@ enum RoadmapFixture {
                      "roadmap-first-read": ["choose", "parts", "rig"], "roadmap-guide": ["choose", "parts", "rig"],
                      "roadmap-guide-long": ["choose", "parts", "rig"], "roadmap-guide-above": ["choose", "parts", "rig"],
                      "roadmap-sign-in": ["choose", "parts", "rig"], "roadmap-unconfirmed": ["choose", "parts", "rig"],
-                     "roadmap-coach-history": ["choose", "parts", "rig"],
+                     "roadmap-coach-history": ["choose", "parts", "rig"], "roadmap-coach-proposal": ["choose", "parts", "rig"],
+                     "roadmap-coach-proposal-changed": ["choose", "parts", "rig"], "roadmap-coach-proposal-deleted": ["choose", "parts", "rig"],
                      "roadmap-all-done": ["choose", "parts", "rig", "read", "tie", "leave", "tri", "solo"]][board]
     // The guide each board's *Learn to sail* holds.
     let guide = ["roadmap-guide": Guides.sail, "roadmap-guide-above": Guides.sail, "roadmap-guide-long": Guides.long][board]
@@ -297,7 +298,9 @@ enum RoadmapFixture {
         try? remote.tokens.delete(for: identity.account)
         try? FileManager.default.removeItem(at: directory)
       }
-      defer { if board != "roadmap-two-phones" { retire() } }
+      // The other phone of roadmap-coach-proposal-changed writes once the launched phone holds the proposal.
+      let since = ["roadmap-two-phones", "roadmap-coach-proposal-changed"].contains(board)
+      defer { if !since { retire() } }
       _ = try await remote.engine.signIn(account: identity.account, token: identity.token)
       // The board's clock stands still, so the other phone makes each sending a second after the one before, and the
       // server receives it so: Done, newest first, and the account's roadmaps, most recent first, have an order.
@@ -346,6 +349,10 @@ enum RoadmapFixture {
           try converse(about: sail, spanish: spanish, skipper: skipper, clock: clock, by: remote.roadmapRunner)
           try await sent()
         }
+        if board.hasPrefix("roadmap-coach-proposal") {
+          try propose(about: sail, by: remote.roadmapRunner)
+          try await sent()
+        }
       } else {
         guard case .committed = try remote.roadmapRunner.runAct(CreateRoadmap(title: "Night sailing")) else {
           throw AppFailure(message: "Night sailing was not planted.")
@@ -367,6 +374,34 @@ enum RoadmapFixture {
           server.state.withLock { $0.pushesUnansweredAfter = 3_600 }
           for step in ["read", "tie", "leave", "tri", "solo"] {
             do { try complete(step, of: sail, by: runner) } catch { NSLog("Roadmap fixture: %@", String(describing: error)) }
+          }
+        }
+      }
+      // Once the launched phone holds *Learn to sail* and its proposal, the other phone rewrites *Rig the boat*'s description
+      // (11.14), or the launched phone deletes the step and the server answers none of what it sends (11.11c): the copy keeps
+      // a step deleted on it until the server confirms the delete, and the review names it while it does.
+      if board == "roadmap-coach-proposal-changed" || board == "roadmap-coach-proposal-deleted", let sail = planted,
+         let rig = sail.steps.first(where: { $0.key == "rig" })?.id, let runtime = model.runtime {
+        Task { @MainActor in
+          let held = { ((try? runtime.roadmapRunner.read(CoachProposal.scope) { try $0.repository(CoachProposal.self).all(in: .drawn).count }) ?? 0) > 0 }
+          for _ in 0..<600 where !held() { try? await Task.sleep(for: .milliseconds(100)) }
+          if board == "roadmap-coach-proposal-deleted" {
+            server.state.withLock { $0.pushesUnansweredAfter = 3_600 }
+            guard case .committed? = try? runtime.roadmapRunner.runAct(DeleteStep(tree: sail.tree, step: rig)) else {
+              return NSLog("Roadmap fixture: Rig the boat was not deleted.")
+            }
+            // The held delete let go into the queue, as leaving the app lets it go.
+            try? runtime.engine.leave()
+            runtime.engine.foreground()
+            return
+          }
+          defer { retire() }
+          guard case .committed? = try? remote.roadmapRunner.runAct(ChangeStep(tree: sail.tree, step: rig, changes: .init(description: "Rig it on the trailer first."))) else {
+            return NSLog("Roadmap fixture: the other phone's change to Rig the boat was not written.")
+          }
+          try? remote.engine.leave()
+          for _ in 0..<40 where (try? remote.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } })) == true {
+            await remote.engine.flushOnLeave()
           }
         }
       }
@@ -1052,6 +1087,35 @@ enum RoadmapFixture {
             case .committed = try runner.runAct(RoadmapDomain.EndTurn(turn.coach, state: .completed, text: "Start with the first open step.")) else {
         throw AppFailure(message: "A conversation was not planted.")
       }
+    }
+  }
+
+  // roadmap-coach-proposal's conversation, had on the account's other device: a question about *Learn to sail* answered with the
+  // boards' proposal of three changes (Roadmap · iOS 11.9): *Sail with an instructor* added after *Sail a triangle*, *Sail
+  // solo* following it in place of *Sail a triangle*, and *Rig the boat*'s description rewritten.
+  static func propose(about sail: CreateRoadmap.Result, by runner: ActionRunner) throws {
+    let step = { (key: String) -> JSON in .string(sail.steps.first { $0.key == key }?.id.description ?? "") }
+    let changes: JSON = [
+      ["op": "add_step", "ref": "new:instructor", "label": "Sail with an instructor", "kind": "build", "prerequisites": [step("tri")]],
+      ["op": "connect", "nodeId": step("solo"), "prerequisiteId": "new:instructor"],
+      ["op": "disconnect", "nodeId": step("solo"), "prerequisiteId": step("tri")],
+      ["op": "describe", "nodeId": step("rig"), "description": "Step the mast, bend on the sails, then check every line before launch."],
+    ]
+    let tree = sail.tree.description
+    let answer = RoadmapProposals.answer(["treeId": .string(tree), "changes": changes], over: try StandingRoadmaps(reading: runner), about: tree) { mint in
+      switch mint {
+      case .coachProposal: runner.mint(CoachProposal.self).description
+      case .node: runner.mint(RoadmapStep.self, in: sail.tree.tree).description
+      case .kind: runner.mint(RoadmapKind.self, in: sail.tree.tree).description
+      }
+    }
+    guard case .minted(let record, let result) = answer,
+          case .committed(let turn, _) = try runner.runAct(RoadmapDomain.OpenTurn(about: .init(treeId: tree), question: "Plan a supervised sail")),
+          case .committed = try runner.runAct(RoadmapDomain.EndTurn(turn.coach, state: .completed,
+                                                                    text: "Sail solo comes soon after your first triangle. Add a supervised sail first, and rewrite Rig the boat’s description.")),
+          case .committed = try runner.runAct(MintProposal(proposal: ID(RecordID(try result.member("proposalId").asString())), treeId: tree, thread: turn.thread,
+                                                           message: turn.coach, changes: record.changes, base: record.base.map(\.json))) else {
+      throw AppFailure(message: "The proposal was not planted.")
     }
   }
 

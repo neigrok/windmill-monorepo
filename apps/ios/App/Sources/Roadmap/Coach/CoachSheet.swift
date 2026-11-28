@@ -104,6 +104,8 @@ struct CoachThreadView: View {
     .defaultScrollAnchor(.top, for: .alignment)
     .defaultScrollAnchor(.bottom, for: .initialOffset)
     .defaultScrollAnchor(.bottom, for: .sizeChanges)
+    // A scroll of the thread puts the keyboard away, so a card's decisions under it come into reach.
+    .scrollDismissesKeyboard(.immediately)
     .background(RoadmapPalette.canvas)
     .environment(\.openURL, OpenURLAction { url in
       guard url.scheme == "windmill-step", let step = url.host() else { return .systemAction }

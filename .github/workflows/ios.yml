@@ -334,6 +334,7 @@ jobs:
           - shard: gym-journal
             tests: >-
               -only-testing:WindmillUITests/RoadmapCoachFlowTests
+              -only-testing:WindmillUITests/RoadmapProposalFlowTests
               -only-testing:WindmillUITests/GymCoachFlowTests
               -only-testing:WindmillUITests/GymAnonymousCoachFlowTests
               -only-testing:WindmillUITests/GymWorkoutFlowTests

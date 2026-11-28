@@ -292,7 +292,8 @@ step page and the step form, and a sheet for its answers.
   Debug launch on a simulator turns it on only with `-roadmap-coach on`; switched off, the room is as without it (11.22a).
   Its composer, a turn on the engine, a direct write's receipt and Undo, the conversation sheet, New Chat, History, What
   Coach Read, Ask Coach from a Board row and a step's page, and the access states are built (`App/Sources/Roadmap/Coach/`);
-  the proposal card, its review and a photo are not, and the step form has no composer.
+  the proposal card, its review on the Graph and in a list, Apply as one act with Undo, and a photo are built too; the step form
+  has no composer.
 
 ## §9 Forms, colour and words
 
@@ -392,7 +393,7 @@ makes it false.
   land are listed in *Set Aside*, from the title menu's first row, with *Copy*, *Discard* and *Discard All*. The Graph draws the picture, pans and zooms it, selects a step and opens its page,
   lists the Up next steps under *Next*, brings the one chosen there or by *Open in Graph* into view, and shows the whole
   roadmap alone under
-  *Fit*; it has no Find and draws no proposal; Coach is §8's. A roadmap's link opens the room in Debug builds alone,
+  *Fit*; it has no Find. A proposal's review draws its changes over the same picture (§8); Coach is §8's. A roadmap's link opens the room in Debug builds alone,
   whose entitlements claim the site's addresses: Release's entitlements and the App ID carry no associated domain. The
   app's onboarding says roadmap is on the web.
 - `RoadmapDomain` holds the pure reads, the entities, the rule book, the replica read and every action of the
