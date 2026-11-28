@@ -83,6 +83,8 @@ public final class RoadmapToolHost {
         hold(committed.undo.actId)
         let receipt = WriteReceipt(ability: name, treeId: try input.text("treeId"), nodeId: try result.text(ifAny: "nodeId") ?? named ?? "",
                                    undo: committed.undo)
+        // §7 The step the turn wrote is what the turn holds since: a proposal over the field it just wrote folds.
+        seen += RecordStamps.seen(by: ["steps": [["id": .string(receipt.nodeId)]]], of: receipt.treeId, over: try self.standing())
         return (.success(result), receipt)
       case .unchanged: return (.failure(CoachRefusal(.noChange, named)), nil)
       case .refused: return (.failure(CoachRefusal(.roadmapNotReady, named)), nil)

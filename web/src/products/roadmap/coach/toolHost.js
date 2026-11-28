@@ -58,13 +58,14 @@ export class WriteReceipt {
 
 // `session` is the room's session open on the conversation's roadmap (`ReplicaSession`), `standing` reads the standing
 // roadmap as the room shows it now, `activity` is the room's Activity (`useActivity`'s `emit`), `about` is the roadmap
-// the conversation is about, null for all of the person's, and `records` the person's Coach records, whose `mint` writes a
-// proposal as `MintProposal` does and says whether it wrote it. A host serves one turn: it keeps what the turn's context
-// and reads saw (§5) and the roadmaps the turn has proposed about (§8).
+// the conversation is about, null for all of the person's, `records` the person's Coach records, whose `mint` writes a
+// proposal as `MintProposal` does and says whether it wrote it, and `mintProposalIds` the device's random source of the ids
+// a proposal mints, its own and one for each new step or kind, by type. A host serves one turn: it keeps what the turn's
+// context and reads saw (§5) and the roadmaps the turn has proposed about (§8).
 export class RoadmapToolHost {
-  constructor({ session, standing, activity, about, records = null, catalog = new Catalog(catalogFile), abilities = { ...ReadAbilities, ...WriteAbilities },
-    mint = () => session.mintStepId(), mintProposalIds = (type) => (type === 'node' ? session.mintStepId() : precondition(false, `the host mints no ${type}`)),
-    track = trackEvent }) {
+  constructor({ session, standing, activity, about, mintProposalIds, records = null, catalog = new Catalog(catalogFile),
+    abilities = { ...ReadAbilities, ...WriteAbilities }, mint = () => session.mintStepId(), track = trackEvent }) {
+    precondition(typeof mintProposalIds === 'function', 'a tool host is given the source of a proposal\'s ids');
     this.session = session;
     this.standing = standing;
     this.activity = activity;
@@ -121,6 +122,8 @@ export class RoadmapToolHost {
     }
     this.tellActivity(name, input, standing);
     const nodeId = decided.result.nodeId ?? input.nodeId;
+    // §7 The step the turn wrote is what the turn holds since: a proposal over the field it just wrote folds.
+    this.seen.push(...seenStamps(this.standing(), input.treeId, { steps: [{ id: nodeId }] }));
     return { answer: { result: decided.result }, receipt: new WriteReceipt({ ability: name, treeId: input.treeId, nodeId, room }) };
   }
 

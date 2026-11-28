@@ -324,6 +324,20 @@ struct ToolHostTests {
     #expect(proposal.state == CoachProposalState.pending && proposal.treeId == tree && message?.proposalId == id)
     #expect(try host.propose(rename("Sail with a friend"), thread: turn.thread, message: turn.coach).failure == CoachRefusal(.oneProposal, tree))
   }
+
+  // §7: a register the turn wrote itself is what the turn holds since, so a proposal over the field it just wrote folds.
+  @Test func aProposalOverAFieldTheTurnWroteItselfFolds() throws {
+    let (phone, tree, steps, host, _) = try Self.sailing()
+    guard case .committed(let turn, _) = try phone.runner.runAct(OpenTurn(about: .init(treeId: tree), question: "Tidy it")) else {
+      throw ContractError("the turn did not open")
+    }
+    let sail = try #require(steps["sail"])
+    _ = try host.run("get_nodes", ["treeId": .string(tree), "nodeIds": .array([.string(sail)])])
+    let wrote = try host.run("update_node", ["treeId": .string(tree), "nodeId": .string(sail), "label": "Sail with a teacher"])
+    #expect(wrote.receipt != nil)
+    let rename: JSON = ["treeId": .string(tree), "changes": .array([["op": "rename", "nodeId": .string(sail), "label": "Sail with a coach"]])]
+    #expect(try host.propose(rename, thread: turn.thread, message: turn.coach).success != nil)
+  }
 }
 
 // A phone's replica that keeps note of each act it journals for Undo, the Undos' own among them, and fails the next release
