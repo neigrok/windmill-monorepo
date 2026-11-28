@@ -20,14 +20,17 @@ nonisolated struct GraphPicture: Sendable {
     let hue: UTF16Text
   }
 
-  // The steps the layout reads, in the roadmap's order: what seats each, and whether it is done.
+  // The steps the layout reads, in the roadmap's order: what seats each, and whether it is done; and the steps a review
+  // proposes, each seated between the steps it links to rather than where the layout grows the roadmap (11.10).
   struct Steps: Sendable, Equatable {
     let seated: [Seated]
     let done: [Bool]
+    let beside: [UTF16Text]
 
-    init(seated: [Seated], done: [Bool]) {
+    init(seated: [Seated], done: [Bool], beside: [UTF16Text] = []) {
       self.seated = seated
       self.done = done
+      self.beside = beside
     }
 
     // A roadmap's present steps as the domain reads them: each following what it follows through any step that is
@@ -105,7 +108,7 @@ nonisolated struct GraphPicture: Sendable {
       }()
       let seating = try Seating(of: tree, by: engine)
       self.engine = seating.engine
-      seats = seating.seats
+      seats = Self.seated(steps.beside, between: steps, on: seating.seats)
       metrics = await captions
     }
     let model = RenderModel(of: tree, seats: seats)
@@ -129,6 +132,23 @@ nonisolated struct GraphPicture: Sendable {
     self.hues = hues
     placeOf = Dictionary(steps.seated.enumerated().map { ($0.element.id, $0.offset) }) { first, _ in first }
     grid = SpatialGrid(model.nodes, cellSize: Theme.nodeSize * 2)
+  }
+
+  // The seats with each of `beside` moved to the centre of the steps it links to, those it follows and those that follow it,
+  // of which none is moved itself; one linked to none of them keeps the layout's seat.
+  static func seated(_ beside: [UTF16Text], between steps: Steps, on seats: [Point]) -> [Point] {
+    guard !beside.isEmpty else { return seats }
+    let moving = Set(beside)
+    let place = Dictionary(steps.seated.enumerated().map { ($0.element.id, $0.offset) }) { first, _ in first }
+    var moved = seats
+    for id in beside {
+      guard let at = place[id] else { continue }
+      let linked = steps.seated[at].follows + steps.seated.filter { $0.follows.contains(id) }.map(\.id)
+      let points = linked.filter { !moving.contains($0) }.compactMap { place[$0] }.map { seats[$0] }
+      guard !points.isEmpty else { continue }
+      moved[at] = Point(x: points.map(\.x).reduce(0, +) / Double(points.count), y: points.map(\.y).reduce(0, +) / Double(points.count))
+    }
+    return moved
   }
 
   // How many steps are seated inside a world rectangle.

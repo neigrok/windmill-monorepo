@@ -37,7 +37,9 @@ import XCTest
     field.typeText("What’s next?\n")
     let answer = app.staticTexts.matching(identifier: "roadmap-coach-answer").firstMatch
     XCTAssertTrue(answer.waitForExistence(timeout: 90), "the turn's answer streams into the sheet")
-    XCTAssertTrue(answer.label.contains("open now"))
+    // The answer streams in word by word, so it is read once its words have come.
+    let said = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "open now"), object: answer)
+    XCTAssertEqual(XCTWaiter().wait(for: [said], timeout: 30), .completed)
 
     app.buttons["roadmap-coach-history"].tap()
     let browsers = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row",
@@ -73,7 +75,7 @@ import XCTest
     browsers.tap()
     let card = app.descendants(matching: .any)["roadmap-coach-proposal"].firstMatch
     XCTAssertTrue(card.waitForExistence(timeout: 10))
-    XCTAssertTrue(app.staticTexts["2 suggested changes"].exists)
+    XCTAssertTrue(app.staticTexts["2 suggested changes"].waitForExistence(timeout: 10))
     card.swipeUp()
     XCTAssertTrue(app.buttons["roadmap-coach-review"].firstMatch.waitForHittable(timeout: 10))
     app.buttons["roadmap-coach-review"].firstMatch.tap()
