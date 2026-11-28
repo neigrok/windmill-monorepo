@@ -1,0 +1,327 @@
+use ai_providers::{LiveAuth, LiveClient, LiveConfig, Secret};
+use ai_server::{
+    Service,
+    config::Config,
+    guards::{Rates, Refusals},
+    policy::Policy,
+    public_router,
+    results::Results,
+};
+use ai_storage::Ledger;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use ed25519_dalek::{Signer, SigningKey};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, HashSet},
+    net::SocketAddr,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{
+    net::{TcpListener, TcpStream},
+    sync::{Notify, Semaphore},
+};
+use tokio_tungstenite::{
+    MaybeTlsStream, WebSocketStream,
+    tungstenite::{Message, client::IntoClientRequest, http::header},
+};
+use tokio_util::sync::CancellationToken;
+
+type Caller = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+struct Live {
+    service: Arc<Service>,
+    address: SocketAddr,
+    server: tokio::task::JoinHandle<()>,
+    provider: tokio::task::JoinHandle<()>,
+    admin: sqlx::PgPool,
+    database: String,
+}
+
+impl Live {
+    async fn start(release_final: Arc<Notify>, hold_final: bool) -> Self {
+        let source = std::env::var("AI_TEST_DATABASE_URL")
+            .expect("AI_TEST_DATABASE_URL is required for live session tests");
+        let admin = sqlx::PgPool::connect(&source).await.unwrap();
+        let database = format!("ai_live_{}", uuid::Uuid::new_v4().simple());
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {database}")))
+            .execute(&admin)
+            .await
+            .unwrap();
+        let mut url = url::Url::parse(&source).unwrap();
+        url.set_path(&database);
+        let provider_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let provider_address = provider_listener.local_addr().unwrap();
+        let provider = tokio::spawn(async move {
+            let (socket, _) = provider_listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(socket).await.unwrap();
+            while let Some(Ok(message)) = socket.next().await {
+                if message.is_close() {
+                    break;
+                }
+                if !message.is_text() {
+                    continue;
+                }
+                let value: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+                let events = match value["type"].as_str().unwrap() {
+                    "session.update" => {
+                        vec![json!({"type":"session.updated","session":value["session"]})]
+                    }
+                    "input_audio_buffer.commit" => vec![
+                        json!({"type":"input_audio_buffer.committed","item_id":"item-1","previous_item_id":null}),
+                        json!({"type":"conversation.item.input_audio_transcription.delta","item_id":"item-1","delta":"Hello"}),
+                    ],
+                    _ => vec![],
+                };
+                for event in events {
+                    socket
+                        .send(Message::Text(event.to_string().into()))
+                        .await
+                        .unwrap();
+                }
+                if value["type"] == "input_audio_buffer.commit" {
+                    if hold_final {
+                        release_final.notified().await;
+                    }
+                    socket
+                        .send(Message::Text(
+                            json!({"type":"conversation.item.input_audio_transcription.completed","item_id":"item-1","transcript":"Hello"})
+                                .to_string()
+                                .into(),
+                        ))
+                        .await
+                        .unwrap();
+                }
+            }
+        });
+        let variables = HashMap::from([
+            ("AI_ENVIRONMENT", "development".to_owned()),
+            ("AI_DATABASE_URL", url.to_string()),
+            (
+                "AI_PASS_KEYS",
+                r#"{"test-rfc8032":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}"#.to_owned(),
+            ),
+            ("AI_CARRY_KEY", URL_SAFE_NO_PAD.encode([42; 32])),
+            ("AI_FUNDING_SECRET", "f".repeat(32)),
+            ("AI_OPERATOR_SECRET", "o".repeat(32)),
+        ]);
+        let policy = Arc::new(
+            Policy::parse(
+                include_str!("../../../config/tiers.toml"),
+                include_str!("../../../config/prices.toml"),
+            )
+            .unwrap(),
+        );
+        let ledger = Ledger::connect(url.as_ref(), policy.tiers.clone(), policy.prices.clone())
+            .await
+            .unwrap();
+        assert!(ledger.acquire_lock().await.unwrap());
+        let service = Arc::new(Service {
+            config: Arc::new(Config::from_environment(|key| variables.get(key).cloned()).unwrap()),
+            ledger,
+            policy,
+            text: None,
+            live: Some(Arc::new(
+                LiveClient::new(LiveConfig {
+                    url: format!("ws://{provider_address}/v1/realtime?intent=transcription"),
+                    key: Secret::new("fixture".to_owned()),
+                    auth: LiveAuth::Bearer,
+                    model: "gpt-live-transcribe".to_owned(),
+                    delay: "low".to_owned(),
+                })
+                .unwrap(),
+            )),
+            results: Results::default(),
+            pictures: ai_server::pictures::Pictures::default(),
+            rates: Rates::default(),
+            refusals: Refusals::default(),
+            provider_health: Default::default(),
+            calls: Arc::new(Semaphore::new(256)),
+            sessions: Arc::new(Semaphore::new(64)),
+            active: Mutex::new(HashSet::new()),
+            drain: CancellationToken::new(),
+            lifecycle: tokio::sync::Mutex::new(()),
+            clock: Arc::new(|| 1800000000000),
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = public_router(service.clone());
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        Self {
+            service,
+            address,
+            server,
+            provider,
+            admin,
+            database,
+        }
+    }
+
+    async fn open(&self) -> Caller {
+        let key = SigningKey::from_bytes(
+            &URL_SAFE_NO_PAD
+                .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
+                .unwrap()
+                .try_into()
+                .unwrap(),
+        );
+        let payload = json!({"aud":"ai","env":"development","iat":1800000000000i64,"exp":1800000600000i64,"sub":{"account":"pinging"},"plan":"one","ownerGrant":true,"client":"ios"});
+        let signed = format!(
+            "wm-pass.v1.test-rfc8032.{}",
+            URL_SAFE_NO_PAD.encode(payload.to_string())
+        );
+        let pass = format!(
+            "{signed}.{}",
+            URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
+        );
+        let mut request = format!(
+            "ws://{}/v1/calls/a_session_that_pings_0/transcription?label=talk",
+            self.address
+        )
+        .into_client_request()
+        .unwrap();
+        request.headers_mut().insert(
+            header::AUTHORIZATION,
+            format!("Bearer {pass}").parse().unwrap(),
+        );
+        request.headers_mut().insert(
+            header::SEC_WEBSOCKET_PROTOCOL,
+            "wm-live.v1".parse().unwrap(),
+        );
+        tokio_tungstenite::connect_async(request).await.unwrap().0
+    }
+
+    async fn finish(self) {
+        self.server.abort();
+        self.provider.abort();
+        self.service.drain.cancel();
+        drop(self.service);
+        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
+            .bind(&self.database)
+            .execute(&self.admin)
+            .await
+            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP DATABASE {}",
+            self.database
+        )))
+        .execute(&self.admin)
+        .await
+        .unwrap();
+        self.admin.close().await;
+    }
+}
+
+fn fixtures() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../../../packages/api-contract/ai/wire/fixtures.json"
+    ))
+    .unwrap()
+}
+
+async fn next(caller: &mut Caller) -> Message {
+    tokio::time::timeout(Duration::from_secs(10), caller.next())
+        .await
+        .expect("the service sent nothing within ten seconds")
+        .unwrap()
+        .unwrap()
+}
+
+fn text(message: Message) -> Value {
+    serde_json::from_str(message.to_text().unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn a_callers_ping_is_answered_and_the_session_goes_on_to_settle() {
+    let scenario = async {
+        let live = Live::start(Arc::new(Notify::new()), false).await;
+        let fixture = fixtures();
+        let mut caller = live.open().await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_session_that_pings_0","remainingSeconds":24705})
+        );
+        caller
+            .send(Message::Ping(b"liveness".to_vec().into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            next(&mut caller).await,
+            Message::Pong(b"liveness".to_vec().into())
+        );
+        caller
+            .send(Message::Binary(vec![0; 48000].into()))
+            .await
+            .unwrap();
+        caller
+            .send(Message::Ping(b"between frames".to_vec().into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            next(&mut caller).await,
+            Message::Pong(b"between frames".to_vec().into())
+        );
+        caller
+            .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
+            .await
+            .unwrap();
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
+        caller
+            .send(Message::Text(fixture["liveFrames"][2].to_string().into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            text(next(&mut caller).await),
+            fixture["liveTerminals"]["completed"]
+        );
+        live.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(30), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_ping_while_the_last_text_is_awaited_is_answered_before_the_session_ends() {
+    let scenario = async {
+        let release_final = Arc::new(Notify::new());
+        let live = Live::start(release_final.clone(), true).await;
+        let fixture = fixtures();
+        let mut caller = live.open().await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_session_that_pings_0","remainingSeconds":24705})
+        );
+        caller
+            .send(Message::Binary(vec![0; 48000].into()))
+            .await
+            .unwrap();
+        caller
+            .send(Message::Text(fixture["liveFrames"][2].to_string().into()))
+            .await
+            .unwrap();
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
+        caller
+            .send(Message::Ping(b"after end".to_vec().into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            next(&mut caller).await,
+            Message::Pong(b"after end".to_vec().into())
+        );
+        release_final.notify_one();
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
+        assert_eq!(
+            text(next(&mut caller).await),
+            fixture["liveTerminals"]["completed"]
+        );
+        live.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(30), scenario)
+        .await
+        .unwrap();
+}
