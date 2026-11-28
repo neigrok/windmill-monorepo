@@ -134,6 +134,12 @@ public struct StandingRoadmaps: Sendable {
   // §5 The roadmaps whose completion waits on a roadmap the device has not brought, by their ids.
   let uncertain: Set<[UInt8]>
 
+  // These standing roadmaps with every step under a delete the person can still undo gone, as once its hold ends: what the
+  // review draws of a proposal only those holds keep from folding (board 11.14c).
+  public var released: StandingRoadmaps {
+    StandingRoadmaps(trees: Array(account.trees), subtasks: subtasks, listRead: listRead, stamps: stamps)
+  }
+
   // `trees` is every roadmap the device holds. One the person only reads carries as its marks what the room shows of the
   // owner's: on a step that owns a subtree the device does not hold, the server's word of that subtree.
   public init(trees: [RoadmapTree], held: [Held] = [], subtasks: [ChecklistItem] = [], listRead: Bool = true, stamps: [RecordStamps] = []) {

@@ -19,8 +19,8 @@ struct ProposalReviewTests {
     let standing = StandingRoadmaps(trees: try given.member("trees").asArray().map(RoadmapTree.init(form:)), stamps: stamps)
     let changes = try input.member("changes").asArray()
     let treeId = try input.member("treeId").asString()
-    let recorded = JSON.array(try ProposalReview.recorded(standing, treeId: treeId, changes: changes).get().map(\.json))
-    let deleted = JSON.array(try ProposalReview.deleted(standing, treeId: treeId, changes: changes).get().map(\.json))
+    let recorded = JSON.array(ProposalReview.recorded(standing, treeId: treeId, changes: changes).map(\.json))
+    let deleted = JSON.array(ProposalReview.deleted(standing, treeId: treeId, changes: changes).map(\.json))
     let form: JSON = switch ProposalReview.over(standing, treeId: treeId, changes: changes) {
     case .success(let review): ["review": review.json, "recorded": recorded, "deleted": deleted]
     case .failure(let refusal): ["refused": refusal.form, "recorded": recorded, "deleted": deleted]

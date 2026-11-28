@@ -203,6 +203,12 @@ export class StandingRoadmaps {
     return { roadmap };
   }
 
+  // These standing roadmaps with every step under a delete the person can still undo gone, as once its hold ends: what the
+  // review draws of a proposal only those holds keep from folding (board 11.14c).
+  released() {
+    return new StandingRoadmaps({ trees: [], held: [], subtasks: this.subtasks, listRead: this.listRead }, this.account);
+  }
+
   // §5 A roadmap's completed steps and their dates as the room shows them: the domain's `progress` read, where a step
   // that opens a roadmap is complete when that roadmap is; and on a roadmap the person only reads, a step that opens one
   // the device holds no whole copy of, complete where the mark the room shows of it says so, the server's word.

@@ -457,8 +457,8 @@ import WindmillPlatform
       let standing = try standingRead ?? StandingRoadmaps(reading: runner)
       standingRead = standing
       let review = try? ProposalReview.over(standing, treeId: treeId, changes: record.changes).get()
-      let rows = try review?.rows ?? ProposalReview.recorded(standing, treeId: treeId, changes: record.changes).get()
-      let deleted = review == nil ? (try? ProposalReview.deleted(standing, treeId: treeId, changes: record.changes).get()) ?? [] : []
+      let rows = review?.rows ?? ProposalReview.recorded(standing, treeId: treeId, changes: record.changes)
+      let deleted = review == nil ? ProposalReview.deleted(standing, treeId: treeId, changes: record.changes) : []
       return Proposal(record: record, state: shown.state, review: review, rows: rows, deleted: deleted)
     } catch {
       return nil
