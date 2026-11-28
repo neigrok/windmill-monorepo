@@ -205,11 +205,9 @@ def last(key, words):
     return dict(copy.deepcopy(WIRE['liveTerminals'][key]), text=words)
 
 
-# A first message that refuses. A code the live fixtures do not hold yet takes their shape and the public refusal's allowance.
+# A first message that refuses: the fixture's.
 def refusal(code):
-    if code in WIRE['liveFirstFailures']: return copy.deepcopy(WIRE['liveFirstFailures'][code])
-    public = next(entry['body'] for entry in WIRE['refusals'] if entry['body']['code'] == code)
-    return {'type': 'failed', 'code': code, 'text': '', 'seconds': 0, 'charged': None, 'allowance': copy.deepcopy(public['allowance'])}
+    return copy.deepcopy(WIRE['liveFirstFailures'][code])
 
 
 def heard(call, message):

@@ -57,7 +57,7 @@
              "saved": {"body": "Up early.\n\nWalked to the river.", "source": "spoken"},
              "mark": {"day": "2026-10-01", "bytesBefore": 9, "pageDigest": "2b52e661f19e998f", "sessions": [{"callId": "AAAAAAAAAAAAAAAAAAAAAA", "bytesSaved": 20, "heardAt": 1790856004450}, {"callId": "BBBBBBBBBBBBBBBBBBBBBB", "bytesSaved": 0, "heardAt": 1790856004500}]},
              "wakeAt": 1790856014500}},
-    {"at": 1790856013000, "in": {"heard": {"callId": "BBBBBBBBBBBBBBBBBBBBBB", "message": {"type": "failed", "code": "concurrency_exhausted", "text": "", "seconds": 0, "charged": null, "allowance": {"tier": "free", "period": "calendar_month_utc", "limit": "0.5", "used": "0.01", "reserved": "0.02", "remaining": "0.47", "resetsAt": 1801440000000, "budgetResetsAt": null, "code": "ok", "capabilities": {"text": {"large": "large", "medium": "medium", "small": "small"}, "transcription": false}}}}},
+    {"at": 1790856013000, "in": {"heard": {"callId": "BBBBBBBBBBBBBBBBBBBBBB", "message": {"type": "failed", "code": "concurrency_exhausted", "text": "", "seconds": 0, "charged": null, "allowance": {"tier": "one", "period": "calendar_month_utc", "limit": "7", "used": "0", "reserved": "0.034", "remaining": "6.966", "resetsAt": 1801440000000, "budgetResetsAt": null, "code": "concurrency_exhausted", "capabilities": {"text": {"large": "large", "medium": "medium", "small": "small"}, "transcription": true}}}}},
      "out": {"phase": "ending", "do": [], "send": [],
              "page": {"text": "Up early.\n\nWalked to the river. Cold", "unsettled": [[32, 36]]},
              "saved": {"body": "Up early.\n\nWalked to the river.", "source": "spoken"},

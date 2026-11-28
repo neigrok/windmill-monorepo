@@ -473,9 +473,6 @@ Talk (R-6).
   `liveEvents`' but for its `callId`; a last message equals an entry of `liveTerminals` in every field but `text`,
   or of `liveFirstFailures` whole; a result's code is one the wire's `refusals` hold. The stories between them
   play every key of `liveTerminals` but those `NOT_PLAYED` names with its reason.
-- A first failure the live fixtures do not hold yet is held to their shape and to the fixtures' `refusals`. The
-  codes are listed once, `WAITING_FIRST_FAILURES`, and wait on the node `widen-live-first-failures` of the AI
-  service's tree; the check refuses a code there once the fixtures hold it.
 - Every mark a story or a scene writes matches the registry's `talkTake` row, names one to four sessions, has the
   digest of the page it was written with, and reads that page by its lengths. While
   `sync/journal.registry.json` holds no such row, a mark is held to the Talk contract's shape, stated once in

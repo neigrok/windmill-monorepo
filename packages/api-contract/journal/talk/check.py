@@ -40,10 +40,6 @@ CONTRACT_MARK = {
     },
 }
 
-# First failures §4 and §5.5 name that ai/wire/fixtures.json `liveFirstFailures` does not hold yet. They wait on the
-# node `widen-live-first-failures` of the AI service's tree. Until it lands such a message is held to that list's
-# shape and its code to the fixtures' `refusals`; once the fixtures hold a code, the check refuses it here.
-WAITING_FIRST_FAILURES = {'concurrency_exhausted'}
 # What `unopened` carries when no door of the AI wire answered.
 DOOR_CODES = {'offline'}
 # Last messages of the fixtures no story plays, and why.
@@ -273,15 +269,8 @@ def last_message(message, first, fixtures):
         if dict(fixture, text=message.get('text')) == message:
             return key
     require(first and message.get('text') == '', 'a last message the live fixtures do not hold')
-    code = message.get('code')
-    if code in fixtures['liveFirstFailures']:
-        require(message == fixtures['liveFirstFailures'][code], 'a first failure differs from its fixture')
-        return None
-    require(code in WAITING_FIRST_FAILURES, 'a first failure the live fixtures do not hold')
-    wire.fields(message, 'type code text seconds charged allowance')
-    require(message['type'] == 'failed' and message['seconds'] == 0 and message['charged'] is None, 'a first failure is uncharged')
-    require(code in {entry['body']['code'] for entry in fixtures['refusals']}, 'a first failure is a public refusal')
-    wire.allowance(message['allowance'], nullable=True)
+    require(message.get('code') in fixtures['liveFirstFailures'], 'a first failure the live fixtures do not hold')
+    require(message == fixtures['liveFirstFailures'][message['code']], 'a first failure differs from its fixture')
     return None
 
 
@@ -343,7 +332,6 @@ def check_take(story, shape, fixtures, played):
 
 def check_takes(documents, shape):
     fixtures = json.loads((CONTRACT / 'ai' / 'wire' / 'fixtures.json').read_text())
-    require(not WAITING_FIRST_FAILURES & set(fixtures['liveFirstFailures']), 'the live fixtures hold a waiting first failure now: take it off WAITING_FIRST_FAILURES')
     pinned = [name for clause in PINS['takes'].values() for name in clause]
     require(all(PINS['takes'].values()) and len(set(pinned)) == len(pinned), 'a clause has no story, or a story two clauses')
     require({f'takes/{name}.json' for name in pinned} == set(documents), 'clauses and stories differ: ' + ', '.join(sorted({f'takes/{name}.json' for name in pinned} ^ set(documents))))
