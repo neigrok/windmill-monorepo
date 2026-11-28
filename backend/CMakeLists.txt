@@ -299,6 +299,7 @@ add_executable(windmill_domain_tests
   test/platform/domain/MailArmingTest.cpp
   test/platform/domain/OAuthTest.cpp
   test/platform/subscriptions/FeedTest.cpp
+  test/platform/subscriptions/PeriodGrantsTest.cpp
   test/platform/subscriptions/WindmillOneTest.cpp
   test/platform/application/AuthServiceTest.cpp
   test/platform/application/AppleLinkingTest.cpp

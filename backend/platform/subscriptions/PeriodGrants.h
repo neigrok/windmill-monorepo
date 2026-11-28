@@ -1,10 +1,12 @@
 #pragma once
 
+#include "platform/ai_service/AiGrants.h"
 #include "platform/domain/Ids.h"
 #include "platform/domain/Owed.h"
 #include "platform/subscriptions/EntitlementCopy.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -12,8 +14,7 @@
 
 namespace wm::subscriptions {
 
-// The statement of a period a grant was brought to: the epoch of the ledger the page was read under and the entry's seq.
-// A statement in another epoch always counts as after: across a restored ledger no order holds (subscriptions.md §6.3).
+// The statement of a period a grant was brought to; one in another epoch always counts as after (subscriptions.md §6.3).
 struct PeriodStatement {
   std::string epoch;
   Seq seq = 0;
@@ -22,71 +23,86 @@ struct PeriodStatement {
   bool operator==(const PeriodStatement&) const = default;
 };
 
-// What an attempt brought the AI service to for a grant: the grant funded and in force, closed, nothing to close (a
-// close of a reference that funded nothing there), or a `conflict`, which leaves the paid period unfunded there.
+// What the AI service holds under a grant's reference by its door's last answer: in force, closed, nothing, or refused.
 enum class Settled { funded, closed, unchanged, conflict };
 
 std::string_view settledName(Settled settled);
 std::optional<Settled> settledFrom(std::string_view name);
 
-// What the AI service was last brought to for a grant, when, and the refund instant it was told of: none, told in force.
-struct Settlement {
+// What is known of the AI service for a grant: its last answer, when it came, and the close it was told of.
+struct Known {
   Settled answer = Settled::funded;
   std::int64_t atMs = 0;
-  std::optional<std::int64_t> refundedAtMs;
+  std::optional<std::int64_t> closedAtMs;
 
-  bool operator==(const Settlement&) const = default;
+  bool operator==(const Known&) const = default;
 };
+
+// A call of the grants door: Fund, Reopen where a Fund answers that the service funded the grant before, or Close.
+enum class GrantStep { fund, reopen, close };
+
+std::string_view stepName(GrantStep step);
 
 struct Restatement;
 
-// The grant one paid production period owes the AI service (ai-service.md I-7, R-16), one row of period_grants. Its
-// reference is the period's id, and its account and stretch are written once. `refundedAtMs` is what the newest statement
-// of the period it was brought to wants of it: none, in force; set, closed at the earlier of its end and that instant.
-// `owed` is a delivery to the service still due, and `settled` what the service was last brought to.
+// The grant one paid production period owes the AI service (ai-service.md I-7, R-16): one row of period_grants.
 struct PeriodGrant {
-  // A paid production period recorded, or its refund reversed, under an account, where no grant of it is recorded:
-  // wanted in force, owed from `nowMs`.
+  // A paid production period recorded, or its refund reversed, under an account, where no grant of it is recorded.
   PeriodGrant(const FeedEntry& entry, PeriodStatement statement, std::int64_t nowMs);
-  PeriodGrant(std::string periodId, UserId account, std::int64_t startMs, std::int64_t endMs,
-              std::optional<std::int64_t> refundedAtMs, PeriodStatement statement, std::optional<Owed> owed,
-              std::optional<Settlement> settled);
+  PeriodGrant(std::string periodId, std::optional<UserId> account, std::int64_t startMs, std::int64_t endMs,
+              Seq recordedSeq, std::optional<std::int64_t> refundedAtMs, std::optional<std::int64_t> erasedAtMs,
+              PeriodStatement statement, std::optional<Owed> owed, std::optional<Known> known);
 
-  // Whether `entry` records a grant where its period has none: a production period recorded, or its refund reversed,
-  // under an account, with a price above zero in any currency and no refund. A free trial is priced at nothing.
+  // Whether `entry` records a grant where its period has none: a paid period recorded or reversed under an account.
   static bool recordedBy(const FeedEntry& entry);
 
-  // The close the grant wants: none while it is wanted in force.
+  // The close the grant wants, the earliest of its end, its refund and its account's erasure; none while it is in force.
   std::optional<std::int64_t> closeAt() const;
 
-  // What a statement of the period makes of the grant. One no later than the grant's changes nothing. A recording under
-  // another account than the grant's is a conflict and changes nothing. A refund closes it at the refund's instant and a
-  // reversal reopens it; a recording never reopens or reshapes it. A grant that comes to want something else is owed from
-  // `nowMs`, unless it wants again what the service was last brought to.
+  // Whether what is known of the service is what the grant wants; a conflict counts, being asked again only slowly.
+  bool holdsWhatItWants() const;
+
+  // An erased account's grant the service no longer holds open: the backend keeps nothing of it.
+  bool forgotten() const { return !account && holdsWhatItWants(); }
+
+  // Whether the service's answer may have freed what its `conflict`s of the account's other grants met: a Close's.
+  bool freesConflicts() const;
+
+  // What a statement of the period makes of the grant; a grant that comes to want else is owed unless the service holds it.
   Restatement restatedBy(const FeedEntry& entry, PeriodStatement next, std::int64_t nowMs) const;
 
-  // The grant once the service was brought to `answer`, owing nothing.
-  PeriodGrant settledAs(Settled answer, std::int64_t nowMs) const;
+  // The order a pass delivers in: every close before any fund, then by period start and the statement that recorded it.
+  static bool deliveredBefore(const PeriodGrant& first, const PeriodGrant& second);
 
-  // The grant once an attempt at `nowMs` brought the service to nothing: still owed, or owed from then where it was not.
-  PeriodGrant afterAttempt(std::int64_t nowMs, const OwedPace& pace) const;
+  // The grant claimed for an attempt: nothing is known of the service until it answers, and it is owed meanwhile.
+  PeriodGrant claimed(std::int64_t nowMs) const;
+
+  GrantStep firstStep() const { return closeAt() ? GrantStep::close : GrantStep::fund; }
+  static std::optional<GrantStep> stepAfter(GrantStep step, GrantAnswer::Outcome outcome);
+
+  // What the service holds once it answered `outcome` to `step` of this grant; none where the answer says nothing of it.
+  std::optional<Known> knownAfter(GrantStep step, GrantAnswer::Outcome outcome, std::int64_t nowMs) const;
+
+  // The grant once an attempt left `known`: owing nothing where it is what it wants, else due, counting a silent attempt.
+  PeriodGrant brought(std::optional<Known> known, std::int64_t nowMs, const OwedPace& pace) const;
 
   bool reportDue(std::int64_t nowMs, const OwedPace& pace) const { return owed && owed->reportDue(nowMs, pace); }
 
   std::string periodId;
-  UserId account;
+  std::optional<UserId> account;  // none once its account was erased
   std::int64_t startMs = 0;
   std::int64_t endMs = 0;
+  Seq recordedSeq = 0;
   std::optional<std::int64_t> refundedAtMs;
+  std::optional<std::int64_t> erasedAtMs;
   PeriodStatement statement;
   std::optional<Owed> owed;
-  std::optional<Settlement> settled;
+  std::optional<Known> known;
 
   bool operator==(const PeriodGrant&) const = default;
 };
 
-// What a statement made of a recorded grant: `restated` when it wants something else of the service, `unchanged` when it
-// wants what it did, `conflict` for a recording under another account. `grant` is what to write; none leaves the row.
+// What a statement made of a recorded grant; `grant` is what to write, none leaving the row as it is.
 struct Restatement {
   enum class Verdict { restated, unchanged, conflict };
 
@@ -94,26 +110,26 @@ struct Restatement {
   std::optional<PeriodGrant> grant;
 };
 
-// period_grants (db/schema.sql): written in the page that reads each statement, and read and settled by the sweep, each
-// of its calls in a short transaction of its own.
+// period_grants (db/schema.sql): written in the page that reads each statement, and by the sweep in short transactions.
 struct PeriodGrants {
+  enum class Rewrite { written, held, gone };
+
   virtual ~PeriodGrants() = default;
 
-  // The period's grant in the page's transaction, held until the page commits: its account's users row is taken first,
-  // as an erasure takes it, so the two never deadlock.
+  // The period's grant in the page's transaction, held until it commits, its account's users row taken first.
   virtual std::optional<PeriodGrant> find(PageTxn& page, const std::string& periodId) = 0;
   // A grant recorded or restated, in the page's transaction.
   virtual void write(PageTxn& page, const PeriodGrant& grant) = 0;
 
-  // At most `limit` grants owed and due at `nowMs`, the earliest period first, and of two that start together the one
-  // the feed stated first, as the backend's ledger funds them.
+  // At most `limit` grants owed and due at `nowMs`, in the order a pass delivers them.
   virtual std::vector<PeriodGrant> due(std::int64_t nowMs, int limit) = 0;
-  // At most `limit` grants owing nothing, whose period still runs at `nowMs` and which the service was last brought to
-  // `funded` or `closed` at or before `settledByMs`, the earliest period first.
+  // At most `limit` grants owing nothing, of a running period, last answered funded, closed or conflict by `settledByMs`.
   virtual std::vector<PeriodGrant> settledBefore(std::int64_t settledByMs, std::int64_t nowMs, int limit) = 0;
-  // The grant as an attempt left it, owed or settled, written where its row still holds the statement the attempt
-  // delivered. False where a page restated it meanwhile, whose row then stands as the page left it.
-  virtual bool attempted(const PeriodGrant& grant) = 0;
+  // The grant changed and written in one short transaction, held past a brief wait for a page; forgotten() removes it.
+  virtual Rewrite rewrite(const std::string& periodId, const std::function<PeriodGrant(const PeriodGrant&)>& change,
+                          std::int64_t nowMs) = 0;
+  // How many grants have been owed since `sinceMs` or before.
+  virtual int owedSince(std::int64_t sinceMs) = 0;
 };
 
 }

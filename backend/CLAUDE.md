@@ -25,7 +25,8 @@ worker (`FeedFollower`), the Postgres copy, the recorder of the feed's lifecycle
 (`PgLifecycleEvents`, §10), the AI allowance each paid period funds (`PeriodFunding`, §6.3) and the grant it owes the
 AI service ([ai-service.md](../docs/foundation/ai-service.md) I-7): the row and its rules (`PeriodGrants.h`), recorded
 in the page (`GrantRecorder`, `PgPeriodGrants`) and brought to the service's grants door until it takes it
-(`GrantSweep`), which is off while `AI_INTERNAL_URL` and `AI_FUNDING_SECRET` are unset, one alone refusing to start, the client of the
+(`GrantSweep`), which only reports what waits while `AI_INTERNAL_URL` and `AI_FUNDING_SECRET` are unset, one alone refusing to start; an
+erasure keeps the account's grants without it until the service has taken their Close; the client of the
 service's internal doors, what the service's claim door answers (`AppStoreClaim.h`), an account's hold on Windmill One
 read from its row and what a device is shown of it (`WindmillOne.h`), which `Entitlements::hasWindmillOne` answers
 from, the doors a device calls (`SubscriptionApi`, §5.3): `GET /v1/subscription` and

@@ -356,7 +356,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                 {"org_members", "user_id"},
                 {"feedback", "user_id"},
                 {"account_entitlements", "account_id"},
-                {"period_grants", "account_id"},
+                {"period_grants", "account_id"},     // a fold would close its paid grants in the AI service
                 {"mcp_keys", "user_id"},              // platform
                 {"oauth_grants", "user_id"},          // platform
                 {"oauth_codes", "user_id"},
@@ -698,24 +698,20 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto eventRepo = std::make_shared<PgEventRepository>(pool);
   auto eventsApi = std::make_shared<EventsApi>(eventRepo, authService, amplitude, sentry);
 
-  // The grant each paid period owes the AI service (docs/foundation/ai-service.md I-7): recorded in the page of the feed
-  // that states the period, then brought to the service's grants door by the grant sweep until it takes it. With the
-  // door unset the grants are recorded owed and wait.
+  // The grant each paid period owes the AI service (docs/foundation/ai-service.md I-7): recorded in the page that states
+  // the period and brought to the service's grants door by the grant sweep, which only reports what waits while it is off.
   auto periodGrants = std::make_shared<subscriptions::PgPeriodGrants>(pool);
-  std::shared_ptr<subscriptions::GrantSweep> grantSweep;
-  if (aiGrantsAddress) {
-    auto aiGrants = std::make_shared<AiGrantsClient>(*aiGrantsAddress);
-    auto grantLock = std::make_shared<PgSweepMutex>(pool, "hashtext('subscription_grants')::bigint", "subscription grants");
-    grantSweep = std::make_shared<subscriptions::GrantSweep>(*periodGrants, *aiGrants, *grantLock, *systemClock);
-    lifetime.watch(grantSweep, periodGrants, aiGrants, grantLock, systemClock);
-    grantSweep->start();
-  } else {
+  std::shared_ptr<AiGrantsClient> aiGrants;
+  if (aiGrantsAddress) aiGrants = std::make_shared<AiGrantsClient>(*aiGrantsAddress);
+  else
     LOG_INFO << "subscriptions: the AI service's grants door is off (AI_INTERNAL_URL and AI_FUNDING_SECRET unset), and "
                 "each paid period's grant is recorded owed and waits until they are set";
-  }
-  auto grantRecorder = std::make_shared<subscriptions::GrantRecorder>(*periodGrants, *systemClock, [grantSweep] {
-    if (grantSweep) grantSweep->soon();
-  });
+  auto grantLock = std::make_shared<PgSweepMutex>(pool, "hashtext('subscription_grants')::bigint", "subscription grants");
+  auto grantSweep = std::make_shared<subscriptions::GrantSweep>(*periodGrants, aiGrants.get(), *grantLock, *systemClock);
+  lifetime.watch(grantSweep, periodGrants, aiGrants, grantLock, systemClock);
+  grantSweep->start();
+  auto grantRecorder =
+      std::make_shared<subscriptions::GrantRecorder>(*periodGrants, *systemClock, [grantSweep] { grantSweep->soon(); });
 
   // The subscription service's feed, followed into the backend's own copy of every Windmill One entitlement
   // (docs/foundation/subscriptions.md §6.1), its lifecycle events recorded into the events store (§10), and the claim

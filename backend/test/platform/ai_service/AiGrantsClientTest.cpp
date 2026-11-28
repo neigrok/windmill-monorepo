@@ -10,7 +10,9 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <chrono>
 #include <fstream>
 #include <optional>
 #include <stdexcept>
@@ -47,6 +49,7 @@ public:
         if (::poll(&waiting, 1, 15'000) != 1) return;
         const int peer = ::accept(listener_, nullptr, nullptr);
         if (peer < 0) return;
+        ++accepted_;
         requests_.push_back(read(peer));
         if (reply) {
           ::send(peer, reply->data(), reply->size(), 0);
@@ -65,6 +68,7 @@ public:
   }
 
   std::string url() const { return "http://127.0.0.1:" + std::to_string(port_); }
+  int accepted() const { return accepted_.load(); }
 
   std::vector<Request> requests() {
     if (server_.joinable()) server_.join();
@@ -104,6 +108,7 @@ private:
 
   int listener_;
   int port_ = 0;
+  std::atomic<int> accepted_{0};
   std::thread server_;
   std::vector<Request> requests_;
 };
@@ -135,6 +140,8 @@ std::string outcomeOf(const GrantAnswer& answer) {
 }
 
 constexpr const char* kSecret = "funding-secret-0123456789abcdefghij";
+constexpr const char* kVector = "e2b8f0a4-7c19-4d6e-a3f5-91c0d7b42e86";
+constexpr const char* kUnknown = "6a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 }
 
 TEST(ai_grants_client_funds_closes_and_reopens_as_the_contract_pins_under_the_funding_secret) {
@@ -147,23 +154,22 @@ TEST(ai_grants_client_funds_closes_and_reopens_as_the_contract_pins_under_the_fu
   AiGrantsClient client{AiGrantsAddress{door.url() + "/", kSecret}};
 
   const std::vector<std::string> answers{
-      outcomeOf(client.fund("period-vector", UserId{fund["accountId"].asString()}, fund["period"]["start"].asInt64(),
+      outcomeOf(client.fund(kVector, UserId{fund["accountId"].asString()}, fund["period"]["start"].asInt64(),
                             fund["period"]["end"].asInt64())),
-      outcomeOf(client.fund("period-vector", UserId{fund["accountId"].asString()}, fund["period"]["start"].asInt64(),
+      outcomeOf(client.fund(kVector, UserId{fund["accountId"].asString()}, fund["period"]["start"].asInt64(),
                             fund["period"]["end"].asInt64())),
-      outcomeOf(client.reopen("period-vector")),
-      outcomeOf(client.close("unknown", fixture["internalRequests"]["close"]["closedAt"].asInt64())),
-      outcomeOf(client.reopen("unknown"))};
+      outcomeOf(client.reopen(kVector)),
+      outcomeOf(client.close(kUnknown, fixture["internalRequests"]["close"]["closedAt"].asInt64())),
+      outcomeOf(client.reopen(kUnknown))};
 
   CHECK_EQ(answers, (std::vector<std::string>{"ok ok", "replay replay", "conflict conflict", "notFound not_found",
                                               "notFound not_found"}));
   const std::vector<PlayedDoor::Request> requests = door.requests();
   REQUIRE_EQ(requests.size(), std::size_t{5});
-  const std::vector<std::string> lines{"put /internal/v1/grants/period-vector http/1.1",
-                                       "put /internal/v1/grants/period-vector http/1.1",
-                                       "post /internal/v1/grants/period-vector/reopen http/1.1",
-                                       "post /internal/v1/grants/unknown/close http/1.1",
-                                       "post /internal/v1/grants/unknown/reopen http/1.1"};
+  const std::string vector = std::string("/internal/v1/grants/") + kVector, unknown = std::string("/internal/v1/grants/") + kUnknown;
+  const std::vector<std::string> lines{"put " + vector + " http/1.1", "put " + vector + " http/1.1",
+                                       "post " + vector + "/reopen http/1.1", "post " + unknown + "/close http/1.1",
+                                       "post " + unknown + "/reopen http/1.1"};
   for (std::size_t at = 0; at < requests.size(); ++at) {
     CHECK_EQ(requests[at].head.substr(0, requests[at].head.find("\r\n")), lines[at]);
     CHECK(requests[at].head.find("\r\nauthorization: bearer " + std::string(kSecret) + "\r\n") != std::string::npos);
@@ -189,7 +195,7 @@ TEST(ai_grants_client_reads_each_end_that_is_no_answer_as_a_bounded_word) {
   AiGrantsClient client{AiGrantsAddress{door.url(), kSecret}};
 
   std::vector<std::string> answers;
-  for (int call = 0; call < 7; ++call) answers.push_back(outcomeOf(client.close("period-vector", 1)));
+  for (int call = 0; call < 7; ++call) answers.push_back(outcomeOf(client.close(kVector, 1)));
 
   CHECK_EQ(answers, (std::vector<std::string>{"unanswered 401", "refused 400", "unanswered 503", "unanswered malformed",
                                               "unanswered malformed", "unanswered 502", "unanswered timeout"}));
@@ -203,22 +209,29 @@ TEST(ai_grants_client_reads_a_door_that_is_not_listening_as_unreachable) {
     url = gone.url();
   }
   AiGrantsClient client{AiGrantsAddress{url, kSecret}};
-  CHECK_EQ(outcomeOf(client.fund("period-vector", UserId{"account-vector"}, 1, 2)), std::string("unanswered unreachable"));
-  CHECK_EQ(outcomeOf(AiGrantsClient{AiGrantsAddress{"http://ai-internal.invalid:8085", kSecret}}.reopen("period-vector")),
+  CHECK_EQ(outcomeOf(client.fund(kVector, UserId{"account-vector"}, 1, 2)), std::string("unanswered unreachable"));
+  CHECK_EQ(outcomeOf(AiGrantsClient{AiGrantsAddress{"http://ai-internal.invalid:8085", kSecret}}.reopen(kVector)),
            std::string("unanswered unreachable"));
 }
 
-TEST(ai_grants_address_is_both_variables_or_neither_and_never_names_a_value) {
+TEST(ai_grants_address_is_both_variables_or_neither_an_origin_and_a_secret_and_never_names_a_value) {
   CHECK_FALSE(AiGrantsAddress::from(nullptr, nullptr).has_value());
   CHECK_FALSE(AiGrantsAddress::from("", "").has_value());
-  const std::optional<AiGrantsAddress> both = AiGrantsAddress::from("http://ai:8085", kSecret);
-  REQUIRE(both.has_value());
-  CHECK_EQ(both->url, std::string("http://ai:8085"));
-  CHECK_EQ(both->secret, std::string(kSecret));
+  std::vector<std::string> taken;
+  for (const char* url : {"http://ai:8085", "http://ai:8085/", "HTTPS://Ai-Internal.example:443", "http://127.0.0.1:8194",
+                          "http://[::1]:8085"})
+    taken.push_back(AiGrantsAddress::from(url, kSecret)->url);
+  CHECK_EQ(taken, (std::vector<std::string>{"http://ai:8085", "http://ai:8085", "https://Ai-Internal.example:443",
+                                            "http://127.0.0.1:8194", "http://[::1]:8085"}));
+  CHECK_EQ(AiGrantsAddress::from("http://ai:8085", kSecret)->secret, std::string(kSecret));
 
   std::vector<std::string> refused;
   for (const auto& [url, secret] : std::vector<std::pair<const char*, const char*>>{
-           {"http://ai:8085", nullptr}, {"http://ai:8085", ""}, {nullptr, kSecret}, {"", kSecret}, {"ai:8085", kSecret}}) {
+           {"http://ai:8085", nullptr}, {"http://ai:8085", ""}, {nullptr, kSecret}, {"", kSecret}, {"ai:8085", kSecret},
+           {"http://ai:8085 ", kSecret}, {" http://ai:8085", kSecret}, {"http://", kSecret}, {"ftp://ai:8085", kSecret},
+           {"http://u:p@ai:8085", kSecret}, {"http://ai:8085/base/", kSecret}, {"http://ai:8085?x=1", kSecret},
+           {"http://ai:8085#f", kSecret}, {"http://ai:0", kSecret}, {"http://ai:99999", kSecret}, {"http://ai:", kSecret},
+           {"http://ai:8085", "   "}, {"http://ai:8085", "secret with spaces"}, {"http://ai:8085", "secret\r\nX-Injected: 1"}}) {
     try {
       AiGrantsAddress::from(url, secret);
       refused.push_back("started");
@@ -226,8 +239,44 @@ TEST(ai_grants_address_is_both_variables_or_neither_and_never_names_a_value) {
       refused.push_back(missing.what());
     }
   }
+  const std::string origin = "AI_INTERNAL_URL must be an http or https origin";
+  const std::string blank = "AI_FUNDING_SECRET must hold no whitespace or control characters";
   CHECK_EQ(refused, (std::vector<std::string>{
       "AI_FUNDING_SECRET is required with AI_INTERNAL_URL", "AI_FUNDING_SECRET is required with AI_INTERNAL_URL",
       "AI_INTERNAL_URL is required with AI_FUNDING_SECRET", "AI_INTERNAL_URL is required with AI_FUNDING_SECRET",
-      "AI_INTERNAL_URL must be an http or https origin"}));
+      origin, origin, origin, origin, origin, origin, origin, origin, origin, origin, origin, origin, blank, blank, blank}));
+}
+
+TEST(ai_grants_client_sends_nothing_for_a_reference_that_is_not_a_period_id) {
+  PlayedDoor door{{}};
+  AiGrantsClient client{AiGrantsAddress{door.url(), kSecret}};
+  CHECK_EQ(outcomeOf(client.close("..", 1)), std::string("refused reference"));
+  CHECK_EQ(outcomeOf(client.reopen("a/../../b?c#d")), std::string("refused reference"));
+  CHECK_EQ(outcomeOf(client.fund("period-vector", UserId{"account-vector"}, 1, 2)), std::string("refused reference"));
+  CHECK(door.requests().empty());
+}
+
+TEST(ai_grants_client_reads_a_repeated_key_as_malformed_and_a_cut_body_as_the_transport_failing) {
+  PlayedDoor door{{PlayedDoor::raw(200, R"({"outcome":"conflict","outcome":"ok"})"),
+                   PlayedDoor::raw(200, R"({"outcome":"ok"} x)"),
+                   std::string("HTTP/1.1 200 OK\r\nContent-Length: 16\r\nConnection: close\r\n\r\n{\"outc")}};
+  AiGrantsClient client{AiGrantsAddress{door.url(), kSecret}};
+  std::vector<std::string> answers;
+  for (int call = 0; call < 3; ++call) answers.push_back(outcomeOf(client.close(kVector, 1)));
+  CHECK_EQ(answers, (std::vector<std::string>{"unanswered malformed", "unanswered malformed", "unanswered network"}));
+}
+
+TEST(ai_grants_client_stopped_ends_the_call_in_flight_at_once_and_sends_no_other) {
+  PlayedDoor door{{std::nullopt}};
+  AiGrantsClient client{AiGrantsAddress{door.url(), kSecret}};
+  std::string answer;
+  std::thread calling([&] { answer = outcomeOf(client.reopen(kVector)); });
+  for (int waited = 0; waited < 200 && door.accepted() == 0; ++waited) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  const auto began = std::chrono::steady_clock::now();
+  client.stop();
+  calling.join();
+  CHECK(std::chrono::steady_clock::now() - began < std::chrono::seconds(3));
+  CHECK_EQ(answer, std::string("unanswered stopping"));
+  CHECK_EQ(outcomeOf(client.close(kVector, 1)), std::string("unanswered stopping"));
+  CHECK_EQ(door.requests().size(), std::size_t{1});
 }
