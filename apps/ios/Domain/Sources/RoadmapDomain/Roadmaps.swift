@@ -257,13 +257,14 @@ public struct CreateRoadmap: ActAction {
 // it, so only a root's entry is deleted here. The device's notes (§6) of the roadmap and of every subtree under it go at
 // once, and an Undo within the hold does not bring them back. Roadmap Coach §9: the conversations about the roadmap and
 // about every subtree under it, and the proposals about them, go in the same hold; the server's rule takes their messages
-// and write fates.
+// and write fates. The photos those conversations kept on this device go at once, as the notes do.
 public struct DeleteRoadmap: ActAction {
   public struct Loaded {
     let roadmap: RoadmapEntry?
     // The roadmaps the device holds a note of: itself and each subtree under it.
     let noted: [ID<RoadmapEntry>]
     let conversations: [ID<CoachThread>]
+    let messages: [CoachMessage]
     let proposals: [ID<CoachProposal>]
   }
 
@@ -290,8 +291,9 @@ public struct DeleteRoadmap: ActAction {
         .compactMap { try? CoachThread(Fields($0)) }.filter { $0.treeId.map(trees.contains) ?? false }.map(\.id).sorted()
       let proposals = try account.repository(CoachProposal.self).records(in: .drawn).filter(\.isVisible)
         .compactMap { try? CoachProposal(Fields($0)) }.filter { $0.treeId.map(trees.contains) ?? false }.map(\.id).sorted()
+      let messages = try conversations.flatMap { try account.repository(CoachMessage.self).children(of: $0, via: "threadId", in: .stored) }
       return Loaded(roadmap: try entries.find(tree, in: .drawn), noted: try under.filter { try account.device(LandingNote.key(of: $0)) != nil },
-                    conversations: conversations, proposals: proposals)
+                    conversations: conversations, messages: messages, proposals: proposals)
     }
   }
 
@@ -305,6 +307,7 @@ public struct DeleteRoadmap: ActAction {
     for conversation in loaded.conversations { plan.remove(conversation) }
     for proposal in loaded.proposals { plan.remove(proposal) }
     for noted in loaded.noted { plan.note(LandingNote(), of: noted) }
+    plan.forgetPictures(of: loaded.messages)
     return .write(plan, in: RoadmapEntry.scope, ())
   }
 }

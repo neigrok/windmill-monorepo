@@ -609,6 +609,8 @@ import WindmillPlatform
     guard sweep == nil else { return }
     // §7: a row found `applying` names an act that landed; its proposal is settled applied.
     do { _ = try runner.runAct(SettleApplying()) } catch { telemetry.failure("roadmap-coach-apply", kind: Self.kind(error)) }
+    // The photos of a conversation deleted on another device, whose messages left by a pull, leave this phone too.
+    do { _ = try runner.runAct(SweepPictures()) } catch { telemetry.failure("roadmap-coach-turn", kind: Self.kind(error)) }
     sweep = Task { [weak self] in
       await self?.recover()
       while !Task.isCancelled {

@@ -513,11 +513,42 @@ public struct WithdrawTurn: ActAction {
     if withdrawn.isEmpty && !loaded.marked { return .unchanged([]) }
     var plan = Plan()
     for message in withdrawn { plan.remove(message.id) }
-    let pictures = withdrawn.flatMap(\.pictures).filter(\.localOnly).map(\.id)
-    for id in pictures { plan.device(CoachPicture.rowKey(id), nil) }
+    let pictures = plan.forgetPictures(of: withdrawn)
     if loaded.thread != nil && withdrawn.count == loaded.messages.count { plan.remove(turn.thread) }
     if loaded.marked { plan.device(TurnMark.key(turn.coach), nil) }
     return .write(plan, in: Roadmap.scope, pictures)
+  }
+}
+
+extension Plan {
+  // The rows of the pictures these messages kept on this device, forgotten, at once even where the plan is held, as gym's
+  // are: an Undo brings the messages back, not the photos. It answers their ids.
+  @discardableResult
+  mutating func forgetPictures(of messages: [CoachMessage]) -> [String] {
+    let kept = messages.flatMap(\.pictures).filter(\.localOnly).map(\.id)
+    for id in kept { device(CoachPicture.rowKey(id), nil) }
+    return kept
+  }
+}
+
+// The rows of pictures no message on this device names any more, forgotten: those of a conversation deleted on another
+// device, whose messages left by a pull. Coach runs it as it starts. It answers their ids.
+public struct SweepPictures: ActAction {
+  public init() {}
+
+  public func load(_ read: ActReader) throws -> (rows: [String], named: Set<String>) {
+    try read.inScope(Roadmap.scope) { account in
+      (try account.devices(prefix: CoachPicture.rowKey("")).members.map(\.key).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) },
+       Set(try account.repository(CoachMessage.self).all(in: .stored).flatMap { $0.pictures.map { CoachPicture.rowKey($0.id) } }))
+    }
+  }
+
+  public func decide(_ loaded: (rows: [String], named: Set<String>), ids: ActIDSource) -> ActDecision<[String], RoadmapRefusal> {
+    let stray = loaded.rows.filter { !loaded.named.contains($0) }
+    guard !stray.isEmpty else { return .unchanged([]) }
+    var plan = Plan()
+    for key in stray { plan.device(key, nil) }
+    return .write(plan, in: Roadmap.scope, stray.map { String($0.dropFirst(CoachPicture.rowKey("").count)) })
   }
 }
 

@@ -473,11 +473,45 @@ export class WithdrawTurn {
     if (withdrawn.length === 0 && !marked) return ActDecision.unchanged(/** @type {string[]} */ ([]));
     const plan = new Plan();
     for (const message of withdrawn) plan.remove(message.id);
-    const pictures = withdrawn.flatMap((message) => message.pictures).filter((picture) => picture.localOnly).map((picture) => picture.id);
-    for (const id of pictures) plan.device(CoachPicture.rowKey(id), null);
+    const pictures = forgetPictures(plan, withdrawn);
     if (thread !== null && withdrawn.length === messages.length) plan.remove(this.turn.thread);
     if (marked) plan.device(TurnMark.key(this.turn.coach), null);
     return writeIn(RoadmapScopes.account, plan, pictures);
+  }
+}
+
+// The rows of the pictures these messages kept on this device, forgotten in `plan`, at once even where the plan is held, as
+// gym's are: an Undo brings the messages back, not the photos. It answers their ids.
+/** @param {Plan} plan @param {readonly CoachMessageValue[]} messages @returns {string[]} */
+export function forgetPictures(plan, messages) {
+  const kept = messages.flatMap((message) => message.pictures).filter((picture) => picture.localOnly).map((picture) => picture.id);
+  for (const id of kept) plan.device(CoachPicture.rowKey(id), null);
+  return kept;
+}
+
+// The rows of pictures no message on this device names any more, forgotten: those of a conversation deleted on another
+// device, whose messages left by a pull. Coach runs it as it starts. It answers their ids.
+export class SweepPictures {
+  constructor() {
+    this.refusals = RoadmapRefusals;
+    Object.freeze(this);
+  }
+
+  /** @param {import('../../../platform/domain-kit/acts.js').ActReader} read */
+  load(read) {
+    return read.inScope(RoadmapScopes.account, (account) => ({
+      rows: Object.keys(account.devices(CoachPicture.rowKey(''))).sort(),
+      named: new Set(account.repository(CoachMessage).all('stored').flatMap((message) => message.pictures.map((picture) => CoachPicture.rowKey(picture.id)))),
+    }));
+  }
+
+  /** @param {ReturnType<SweepPictures['load']>} loaded */
+  decide({ rows, named }) {
+    const stray = rows.filter((key) => !named.has(key));
+    if (stray.length === 0) return ActDecision.unchanged(/** @type {string[]} */ ([]));
+    const plan = new Plan();
+    for (const key of stray) plan.device(key, null);
+    return writeIn(RoadmapScopes.account, plan, stray.map((key) => key.slice(CoachPicture.rowKey('').length)));
   }
 }
 

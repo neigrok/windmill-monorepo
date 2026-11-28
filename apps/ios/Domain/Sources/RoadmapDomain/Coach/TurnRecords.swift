@@ -379,7 +379,8 @@ public struct RecordWriteFate: ActAction {
 }
 
 // History's delete (board 11.7): a conversation and the proposals it minted go in one held write; its messages and their write
-// fates are the server's consequence of the conversation's removal (engine A.1).
+// fates are the server's consequence of the conversation's removal (engine A.1). The photos its questions kept on this device
+// are forgotten at once.
 public struct DeleteConversation: ActAction {
   public let thread: ID<CoachThread>
 
@@ -387,18 +388,20 @@ public struct DeleteConversation: ActAction {
     self.thread = thread
   }
 
-  public func load(_ read: ActReader) throws -> (thread: CoachThread?, proposals: [CoachProposal]) {
+  public func load(_ read: ActReader) throws -> (thread: CoachThread?, messages: [CoachMessage], proposals: [CoachProposal]) {
     try read.inScope(Roadmap.scope) { account in
       (try account.repository(CoachThread.self).find(thread, in: .drawn),
+       try account.repository(CoachMessage.self).children(of: thread, via: "threadId", in: .stored),
        try account.repository(CoachProposal.self).all(in: .drawn).filter { $0.threadId == thread })
     }
   }
 
-  public func decide(_ loaded: (thread: CoachThread?, proposals: [CoachProposal]), ids: ActIDSource) -> ActDecision<Void, RoadmapRefusal> {
+  public func decide(_ loaded: (thread: CoachThread?, messages: [CoachMessage], proposals: [CoachProposal]), ids: ActIDSource) -> ActDecision<Void, RoadmapRefusal> {
     guard loaded.thread != nil else { return .refuse(.gone(thread.ref, .predicted)) }
     var plan = Plan()
     plan.remove(thread)
     for proposal in loaded.proposals.sorted(by: { $0.id < $1.id }) { plan.remove(proposal.id) }
+    plan.forgetPictures(of: loaded.messages)
     return .write(plan, in: Roadmap.scope, ())
   }
 }

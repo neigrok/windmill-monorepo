@@ -11,7 +11,7 @@ import { Plan } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Valid } from '../../../platform/domain-kit/validation.js';
 import { precondition } from '../../../platform/domain-kit/values.js';
-import { CoachMessage, CoachProposal, CoachThread, CoachWriteFate, CoachWriteFateValue, TurnMark, changesCounted, shownProposal } from './conversation.js';
+import { CoachMessage, CoachProposal, CoachThread, CoachWriteFate, CoachWriteFateValue, TurnMark, changesCounted, forgetPictures, shownProposal } from './conversation.js';
 import { RoadmapRefusals, RoadmapScopes, gone, writeIn } from './roadmapRules.js';
 
 /** @typedef {import('../../../platform/domain-kit/values.js').Json} Json */
@@ -329,7 +329,8 @@ export class RecordWriteFate {
 }
 
 // History's delete (board 11.7): a conversation and the proposals it minted go in one held write; its messages and their
-// write fates are the server's consequence of the conversation's removal (engine A.1).
+// write fates are the server's consequence of the conversation's removal (engine A.1). The photos its questions kept on this
+// device are forgotten at once.
 export class DeleteConversation {
   /** @param {Id<CoachThreadValue>} thread */
   constructor(thread) {
@@ -342,16 +343,18 @@ export class DeleteConversation {
   load(read) {
     return read.inScope(RoadmapScopes.account, (account) => ({
       thread: account.repository(CoachThread).find(this.thread, 'drawn'),
+      messages: account.repository(CoachMessage).children(this.thread, 'threadId', 'stored'),
       proposals: account.repository(CoachProposal).all('drawn').filter((proposal) => proposal.threadId.equals(this.thread)),
     }));
   }
 
   /** @param {ReturnType<DeleteConversation['load']>} loaded */
-  decide({ thread, proposals }) {
+  decide({ thread, messages, proposals }) {
     if (thread === null) return gone(CoachThread.type, this.thread.record);
     const plan = new Plan();
     plan.remove(this.thread);
     for (const proposal of [...proposals].sort((a, b) => Id.compare(a.id, b.id))) plan.remove(proposal.id);
+    forgetPictures(plan, messages);
     return writeIn(RoadmapScopes.account, plan, null);
   }
 }
