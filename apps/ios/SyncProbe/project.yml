@@ -12,6 +12,9 @@ targets:
     platform: iOS
     sources:
       - path: Sources
+      # Talk's microphone capture, compiled from the journal room where it lives, for the Pauses screen.
+      - path: ../App/Sources/Journal/Talk
+        group: Talk
       - path: ../../../packages/api-contract/sync/probe.registry.json
         buildPhase: resources
     dependencies:
@@ -32,6 +35,7 @@ targets:
       properties:
         CFBundleDisplayName: Sync Probe
         UILaunchScreen: {}
+        NSMicrophoneUsageDescription: Sync Probe measures how loud each tenth of a second is, to tune Talk's pauses. It keeps no audio.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     settings:
