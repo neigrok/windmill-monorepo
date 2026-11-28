@@ -209,6 +209,18 @@ impl Transcript {
     }
 }
 
+fn slice_refusal(code: StaticCode) -> (StaticCode, bool) {
+    match code {
+        StaticCode::FundingRequired | StaticCode::SubjectExhausted | StaticCode::Paused => {
+            (code, false)
+        }
+        code => {
+            telemetry::report_failure("ledger.extend_live", code.as_str(), None);
+            (StaticCode::AccountingUnavailable, true)
+        }
+    }
+}
+
 async fn write_while_active(
     service: &Service,
     deadline: tokio::time::Instant,
@@ -641,7 +653,7 @@ async fn session(
                             if candidate>u64::from(call.slices)*LIVE_SLICE{
                                 let progress=LiveProgress{slice:call.slices+1,audio_bytes:transcript.bytes,audio_seconds:transcript.seconds(),turns:transcript.completed_turns()};
                                 match tokio::time::timeout(LIVE_EXTEND,service.ledger.extend_live(call.id,progress,service.now())).await{
-                                    Ok(Ok(value))=>call=value,Ok(Err(code))=>{fault=Some((code,code==StaticCode::AccountingUnavailable));break;},Err(_)=>{fault=Some((StaticCode::AccountingUnavailable,true));break;}
+                                    Ok(Ok(value))=>call=value,Ok(Err(code))=>{fault=Some(slice_refusal(code));break;},Err(_)=>{fault=Some(slice_refusal(StaticCode::AccountingUnavailable));break;}
                                 }
                             }
                             if let Err(code)=write_while_active(&service,deadline,transcript.forward(&mut provider,&bytes[offset..offset+length])).await{fault=Some((code,code==StaticCode::ProviderFailed));break;}
@@ -664,9 +676,6 @@ async fn session(
             }
         }
     };
-    if code == Some(StaticCode::AccountingUnavailable) {
-        telemetry::report_failure("ledger.extend_live", "accounting_unavailable", None);
-    }
     let mut final_code = code;
     let mut final_failed = failed;
     if !provider.is_closed()
@@ -816,6 +825,31 @@ mod tests {
         assert!(provider.is_closed());
         release.cancel();
         task.await.unwrap();
+    }
+
+    #[test]
+    fn a_slice_the_checks_refuse_cuts_the_session_and_any_other_refusal_fails_it() {
+        assert_eq!(
+            [
+                StaticCode::FundingRequired,
+                StaticCode::SubjectExhausted,
+                StaticCode::Paused,
+                StaticCode::AccountingUnavailable,
+                StaticCode::Conflict,
+                StaticCode::InvalidRequest,
+                StaticCode::CallUnknown,
+            ]
+            .map(slice_refusal),
+            [
+                (StaticCode::FundingRequired, false),
+                (StaticCode::SubjectExhausted, false),
+                (StaticCode::Paused, false),
+                (StaticCode::AccountingUnavailable, true),
+                (StaticCode::AccountingUnavailable, true),
+                (StaticCode::AccountingUnavailable, true),
+                (StaticCode::AccountingUnavailable, true),
+            ]
+        );
     }
 
     #[test]

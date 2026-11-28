@@ -118,6 +118,10 @@ def generate():
         'provider_unavailable': {'type': 'failed', 'code': 'provider_unavailable', 'text': '', 'seconds': 0, 'charged': None, 'allowance': allowances['one_owner']},
         'accounting_unavailable': {'type': 'failed', 'code': 'accounting_unavailable', 'text': '', 'seconds': 0, 'charged': None, 'allowance': None},
     }
+    for code in ['invalid_request', 'conflict', 'rate_limited', 'busy', 'paused']:
+        first_failures[code] = dict(first_failures['provider_unavailable'], code=code)
+    first_failures['concurrency_exhausted'] = dict(first_failures['provider_unavailable'], code='concurrency_exhausted', allowance=allowance('one', reserved='0.034', remaining='6.966', code='concurrency_exhausted', owner=True))
+    first_failures['subject_exhausted'] = dict(first_failures['provider_unavailable'], code='subject_exhausted', allowance=allowance('one', used='7', remaining='0', code='subject_exhausted', budget_reset=1801440000000, owner=True))
     metadata = internal_call()
     corrected = dict(metadata, state='assumed', charged='0.001', originalCharge='0.002', usage=None, stop=None, code='provider_failed')
     background_call = dict(metadata, id=43, callId='backgroundcallvector00', tier='background', requested='medium', served='medium', model='claude-sonnet-5', label='echoes', client='server')

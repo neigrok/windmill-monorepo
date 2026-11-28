@@ -1096,10 +1096,331 @@ async fn complete_text_streams_match_every_stop_and_provider_failure_fixture() {
         .unwrap();
 }
 
+fn live_admission(identity: &Identity, caller: &str) -> Admission {
+    Admission {
+        expected_route: ModelRoute {
+            provider: Provider::OpenAi,
+            model: "gpt-live-transcribe".to_owned(),
+            served: ModelClass::Small,
+        },
+        identity: identity.clone(),
+        caller_id: CallerId::new(caller.to_owned()).unwrap(),
+        label: "talk".to_owned(),
+        requested: ModelClass::Small,
+        reservation: Reservation::Transcription,
+    }
+}
+
+fn admitted(outcome: AdmissionOutcome) -> Call {
+    match outcome {
+        AdmissionOutcome::Admitted(call) => call,
+        AdmissionOutcome::Existing(_) => panic!("a fresh callId attached to a call"),
+    }
+}
+
+fn unconsumed() -> Settlement {
+    Settlement {
+        charge: Charge::Unconsumed,
+        stop: None,
+        code: Some(StaticCode::ProviderUnavailable),
+        provider_request_id: None,
+    }
+}
+
+async fn open_live(address: std::net::SocketAddr, caller: &str, pass: &str) -> LiveSocket {
+    let mut request = format!("ws://{address}/v1/calls/{caller}/transcription")
+        .into_client_request()
+        .unwrap();
+    request.headers_mut().insert(
+        header::AUTHORIZATION,
+        format!("Bearer {pass}").parse().unwrap(),
+    );
+    request.headers_mut().insert(
+        header::SEC_WEBSOCKET_PROTOCOL,
+        "wm-live.v1".parse().unwrap(),
+    );
+    let (socket, response) = tokio_tungstenite::connect_async(request).await.unwrap();
+    assert_eq!(
+        response.headers()[header::SEC_WEBSOCKET_PROTOCOL],
+        "wm-live.v1"
+    );
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "no-store, no-transform"
+    );
+    socket
+}
+
+type LiveSocket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn next_live_message(socket: &mut LiveSocket) -> Value {
+    serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap()
+}
+
 #[tokio::test]
-async fn live_first_refusals_match_uncharged_websocket_contract() {
+async fn every_live_first_refusal_matches_its_uncharged_websocket_fixture() {
     let scenario = async {
         let Some(test) = TestService::new(None, None).await else {
+            return;
+        };
+        let fixture = fixtures();
+        let now = 1800000000000;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = public_router(test.service.clone());
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        let codes = [
+            "invalid_request",
+            "conflict",
+            "rate_limited",
+            "busy",
+            "concurrency_exhausted",
+            "subject_exhausted",
+            "funding_required",
+            "provider_unavailable",
+            "paused",
+            "accounting_unavailable",
+        ];
+        assert_eq!(
+            fixture["liveFirstFailures"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect::<HashSet<_>>(),
+            HashSet::from(codes)
+        );
+        let ledger = &test.service.ledger;
+        for code in codes {
+            let owner = !matches!(code, "funding_required" | "accounting_unavailable");
+            let identity = Identity {
+                principal: Principal::Account(code.to_owned()),
+                plan: Plan::One,
+                owner_grant: owner,
+                installation: None,
+                client: Client::Web,
+            };
+            let mut caller = "abcdefghijklmnopqrstuv";
+            let mut held_sessions = None;
+            match code {
+                "invalid_request" => caller = "short",
+                "conflict" => {
+                    ledger.prepare(&identity, now).await.unwrap();
+                    let earlier = admitted(
+                        ledger
+                            .admit(
+                                Admission {
+                                    expected_route: ModelRoute {
+                                        provider: Provider::Anthropic,
+                                        model: "claude-haiku-4-5".to_owned(),
+                                        served: ModelClass::Small,
+                                    },
+                                    identity: identity.clone(),
+                                    caller_id: CallerId::new(caller.to_owned()).unwrap(),
+                                    label: "coach".to_owned(),
+                                    requested: ModelClass::Small,
+                                    reservation: Reservation::Text(TextBudget {
+                                        input_tokens: 10,
+                                        max_tokens: 100,
+                                        min_tokens: None,
+                                        cache: false,
+                                    }),
+                                },
+                                now,
+                            )
+                            .await
+                            .unwrap(),
+                    );
+                    ledger.dispatch(earlier.id, now).await.unwrap();
+                    ledger.settle(earlier.id, unconsumed(), now).await.unwrap();
+                }
+                "rate_limited" => {
+                    for _ in 0..60 {
+                        assert!(
+                            test.service
+                                .rates
+                                .allow(format!("account:{code}"), true, 60)
+                        );
+                    }
+                }
+                "busy" => {
+                    held_sessions = Some(
+                        test.service
+                            .sessions
+                            .clone()
+                            .try_acquire_many_owned(64)
+                            .unwrap(),
+                    );
+                }
+                "concurrency_exhausted" => {
+                    ledger.prepare(&identity, now).await.unwrap();
+                    for held in ["the_first_held_session", "the_second_held_sessio"] {
+                        admitted(
+                            ledger
+                                .admit(live_admission(&identity, held), now)
+                                .await
+                                .unwrap(),
+                        );
+                    }
+                }
+                "subject_exhausted" => {
+                    ledger.prepare(&identity, now).await.unwrap();
+                    sqlx::query("UPDATE ai_budgets SET spent=limit_nanos WHERE id=(SELECT budget_id FROM ai_grants WHERE account_id=$1)")
+                        .bind(code)
+                        .execute(&test.pool)
+                        .await
+                        .unwrap();
+                }
+                "paused" => {
+                    sqlx::query("INSERT INTO ai_spend_events(provider,at,delta) VALUES('openai',$1,20000000001)")
+                        .bind(now)
+                        .execute(&test.pool)
+                        .await
+                        .unwrap();
+                }
+                "accounting_unavailable" => {
+                    sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&test.pool).await.unwrap();
+                    assert!(!ledger.lock_alive().await);
+                }
+                _ => {}
+            }
+            let mut socket = open_live(address, caller, &signed_pass(code, "one", owner)).await;
+            assert_eq!(
+                next_live_message(&mut socket).await,
+                fixture["liveFirstFailures"][code],
+                "{code}"
+            );
+            drop(held_sessions);
+        }
+        server.abort();
+        test.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(60), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_call_id_refused_before_admission_opens_a_session_once_the_refusal_clears() {
+    let scenario = async {
+        let provider = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let provider_address = provider.local_addr().unwrap();
+        let provider_task = tokio::spawn(async move {
+            let (socket, _) = provider.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(socket).await.unwrap();
+            while let Some(Ok(message)) = socket.next().await {
+                if message.is_close() {
+                    break;
+                }
+                let value: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+                if value["type"] == "session.update" {
+                    socket
+                        .send(SocketMessage::Text(
+                            json!({"type":"session.updated","session":value["session"]})
+                                .to_string()
+                                .into(),
+                        ))
+                        .await
+                        .unwrap();
+                }
+            }
+        });
+        let Some(test) = TestService::new(
+            None,
+            Some(&format!(
+                "ws://{provider_address}/v1/realtime?intent=transcription"
+            )),
+        )
+        .await
+        else {
+            provider_task.abort();
+            return;
+        };
+        let fixture = fixtures();
+        let now = 1800000000000;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = public_router(test.service.clone());
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        let identity = Identity {
+            principal: Principal::Account("bridging".to_owned()),
+            plan: Plan::One,
+            owner_grant: true,
+            installation: None,
+            client: Client::Web,
+        };
+        let pass = signed_pass("bridging", "one", true);
+        let ledger = &test.service.ledger;
+        ledger.prepare(&identity, now).await.unwrap();
+        let mut held = Vec::new();
+        for caller in ["the_first_held_session", "the_second_held_sessio"] {
+            held.push(admitted(
+                ledger
+                    .admit(live_admission(&identity, caller), now)
+                    .await
+                    .unwrap(),
+            ));
+        }
+        let mut refused = open_live(address, "the_bridging_session_0", &pass).await;
+        assert_eq!(
+            next_live_message(&mut refused).await,
+            fixture["liveFirstFailures"]["concurrency_exhausted"]
+        );
+        ledger.dispatch(held[0].id, now).await.unwrap();
+        ledger.settle(held[0].id, unconsumed(), now).await.unwrap();
+        let mut admitted_again = open_live(address, "the_bridging_session_0", &pass).await;
+        assert_eq!(
+            next_live_message(&mut admitted_again).await,
+            json!({"type":"started","callId":"the_bridging_session_0","remainingSeconds":24645})
+        );
+        admitted_again
+            .send(SocketMessage::Text(
+                fixture["liveFrames"][2].to_string().into(),
+            ))
+            .await
+            .unwrap();
+        let mut allowance = fixture["allowances"]["one_owner"].clone();
+        allowance["reserved"] = json!("0.017");
+        allowance["remaining"] = json!("6.983");
+        assert_eq!(
+            next_live_message(&mut admitted_again).await,
+            json!({"type":"ended","stop":"completed","code":null,"text":"","seconds":0,"charged":"0","allowance":allowance})
+        );
+        server.abort();
+        provider_task.abort();
+        test.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(45), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_provider_session_that_does_not_open_ends_the_admitted_call_unconsumed_and_spends_its_call_id()
+ {
+    let scenario = async {
+        let refusing = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let refusing_address = refusing.local_addr().unwrap();
+        let refusing_task = tokio::spawn(async move {
+            loop {
+                let (socket, _) = refusing.accept().await.unwrap();
+                drop(socket);
+            }
+        });
+        let Some(test) = TestService::new(
+            None,
+            Some(&format!(
+                "ws://{refusing_address}/v1/realtime?intent=transcription"
+            )),
+        )
+        .await
+        else {
+            refusing_task.abort();
             return;
         };
         let fixture = fixtures();
@@ -1109,48 +1430,40 @@ async fn live_first_refusals_match_uncharged_websocket_contract() {
         let server = tokio::spawn(async move {
             axum::serve(listener, router).await.unwrap();
         });
-        for (code, owner) in [
-            ("funding_required", false),
-            ("provider_unavailable", true),
-            ("accounting_unavailable", false),
-        ] {
-            if code == "accounting_unavailable" {
-                sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&test.pool).await.unwrap();
-                assert!(!test.service.ledger.lock_alive().await);
-            }
-            let mut request =
-                format!("ws://{address}/v1/calls/abcdefghijklmnopqrstuv/transcription")
-                    .into_client_request()
-                    .unwrap();
-            request.headers_mut().insert(
-                header::AUTHORIZATION,
-                format!("Bearer {}", signed_pass(code, "one", owner))
-                    .parse()
-                    .unwrap(),
-            );
-            request.headers_mut().insert(
-                header::SEC_WEBSOCKET_PROTOCOL,
-                "wm-live.v1".parse().unwrap(),
-            );
-            let (mut socket, response) = tokio_tungstenite::connect_async(request).await.unwrap();
-            assert_eq!(
-                response.headers()[header::SEC_WEBSOCKET_PROTOCOL],
-                "wm-live.v1"
-            );
-            assert_eq!(
-                response.headers()[header::CACHE_CONTROL],
-                "no-store, no-transform"
-            );
-            let message = socket.next().await.unwrap().unwrap();
-            assert_eq!(
-                serde_json::from_str::<Value>(message.to_text().unwrap()).unwrap(),
-                fixture["liveFirstFailures"][code]
-            );
-        }
+        let pass = signed_pass("unopened", "one", true);
+        let mut socket = open_live(address, "abcdefghijklmnopqrstuv", &pass).await;
+        assert_eq!(
+            next_live_message(&mut socket).await,
+            fixture["liveTerminals"]["provider_unavailable"]
+        );
+        let call = test
+            .service
+            .ledger
+            .lookup(
+                &Principal::Account("unopened".to_owned()),
+                &CallerId::new("abcdefghijklmnopqrstuv".to_owned()).unwrap(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (call.state, call.charged, call.code),
+            (
+                CallState::Unconsumed,
+                Some(NanoUsd::ZERO),
+                Some(StaticCode::ProviderUnavailable)
+            )
+        );
+        let mut again = open_live(address, "abcdefghijklmnopqrstuv", &pass).await;
+        assert_eq!(
+            next_live_message(&mut again).await,
+            fixture["liveFirstFailures"]["conflict"]
+        );
         server.abort();
+        refusing_task.abort();
         test.finish().await;
     };
-    tokio::time::timeout(Duration::from_secs(30), scenario)
+    tokio::time::timeout(Duration::from_secs(45), scenario)
         .await
         .unwrap();
 }
