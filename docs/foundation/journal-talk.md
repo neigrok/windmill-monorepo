@@ -367,8 +367,7 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 - The iPhone app reads nothing about Windmill One or an allowance.
 - The web never marks a page `spoken`, though the journal's architecture says it does.
 - The web's copy says no audio is kept anywhere, which the provider's 30 days makes untrue.
-- The live door refuses every session in production until its audio billing is verified, and a paid
-  period funds no grant in the AI service yet.
+- The live door refuses every session in production until its audio billing is verified.
 - The floor of §5.2 as written stops counting speech once no whole quiet second is in the last ten.
   It is revised from recordings (roadmap node `m2-revise-the-pause-floor`).
 

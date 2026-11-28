@@ -128,6 +128,11 @@ services:
       # writer's background work under a pass the backend signs with AI_PASS_PRIVATE_SEED; without that seed, echoes
       # stay dark.
       AI_SERVICE_URL: http://ai:8084
+      # The AI service's internal listener and its grants door's bearer, which the server's grant sweep calls to fund
+      # each paid period's grant there (docs/foundation/ai-service.md I-7). The URL is set only with the secret: with the
+      # secret empty both arrive empty, which the server reads as unset, and each grant is recorded owed and waits.
+      AI_INTERNAL_URL: ${AI_FUNDING_SECRET:+http://ai:8085}
+      AI_FUNDING_SECRET: ${AI_FUNDING_SECRET:-}
       AI_INSTALLATIONS_ENABLED: ${AI_INSTALLATIONS_ENABLED:-false}
       AI_INSTALLATION_IP_HMAC_KEY: ${AI_INSTALLATION_IP_HMAC_KEY:-}
       AI_INSTALLATION_PROXY_MODE: cloudflare

@@ -2,25 +2,10 @@
 
 #include "platform/application/WriteObservation.h"
 
-#include <algorithm>
 #include <map>
 #include <stdexcept>
 
 namespace wm::subscriptions {
-
-namespace {
-// A period someone paid for and kept: a price above zero, in any currency, and no refund. A free trial is priced at
-// nothing, and grace adds no period at all.
-bool paidFor(const Period& period) {
-  return period.price && !period.refundedAt &&
-         std::any_of(period.price->amount.begin(), period.price->amount.end(), [](char c) { return c >= '1' && c <= '9'; });
-}
-
-// A production period's event, which states its refund time as it stands; a sandbox period funds no grant (§6.2).
-bool statesAProductionPeriod(const FeedEntry& entry) {
-  return entry.knownType && entry.period && entry.environment == "production";
-}
-}
 
 PeriodFunding::PeriodFunding(AiBudgetService& budgets, long long periodNanos)
     : budgets_(budgets), periodNanos_(periodNanos) {}
@@ -30,9 +15,9 @@ PeriodFunding::PeriodFunding(AiBudgetService& budgets, long long periodNanos)
 void PeriodFunding::consume(const PageTxn& page, const std::vector<FeedEntry>& entries) {
   std::map<std::string, Seq> lastEvent;
   for (const FeedEntry& entry : entries)
-    if (statesAProductionPeriod(entry)) lastEvent[entry.period->id] = entry.seq;
+    if (entry.statesAProductionPeriod()) lastEvent[entry.period->id] = entry.seq;
   for (const FeedEntry& entry : entries) {
-    if (!statesAProductionPeriod(entry) || lastEvent.at(entry.period->id) != entry.seq) continue;
+    if (!entry.statesAProductionPeriod() || lastEvent.at(entry.period->id) != entry.seq) continue;
     const AiBudgetStatement statement{page.target().epoch, static_cast<long long>(entry.seq)};
     if (entry.type == "period_recorded") {
       fund(page, entry, statement);
@@ -49,7 +34,7 @@ void PeriodFunding::consume(const PageTxn& page, const std::vector<FeedEntry>& e
 // it.
 void PeriodFunding::fund(const PageTxn& page, const FeedEntry& entry, const AiBudgetStatement& statement) {
   const Period& period = *entry.period;
-  if (!entry.accountId || !paidFor(period)) return;
+  if (!entry.accountId || !period.paid()) return;
   if (!page.accountStands(*entry.accountId)) {
     WriteObservation observation{"subscription.fund", "platform", "background", freshWriteRequestId()};
     observation.finish("no_account");

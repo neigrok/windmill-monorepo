@@ -75,6 +75,8 @@ jobs:
           AI_PASS_MIN_VERSIONS: ${{ vars.AI_PASS_MIN_VERSIONS || '{}' }}
           AI_PASS_ENVIRONMENT: production
           AI_CARRY_KEY: ${{ secrets.AI_CARRY_KEY }}
+          # The bearer of the AI service's grants door, handed to the ai service and to the server, whose grant sweep
+          # funds each paid period's grant there (backend/deploy/README.md).
           AI_FUNDING_SECRET: ${{ secrets.AI_FUNDING_SECRET }}
           AI_OPERATOR_SECRET: ${{ secrets.AI_OPERATOR_SECRET }}
           AI_ANTHROPIC_KEY: ${{ secrets.AI_ANTHROPIC_KEY }}

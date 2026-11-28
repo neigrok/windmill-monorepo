@@ -7,6 +7,7 @@
 #include "platform/application/AiBudgetHoldSweep.h"
 #include "platform/ai_installations/AiInstallationApi.h"
 #include "platform/ai_passes/AiPassApi.h"
+#include "platform/ai_service/AiGrantsClient.h"
 #include "platform/ai_service/AiServiceClient.h"
 #include "platform/ai_installations/PgAiInstallations.h"
 #include "products/gym/onboarding/PgOnboardingRepository.h"
@@ -119,10 +120,13 @@
 #include "platform/infra/SyncProducts.h"
 #include "products/gym/routes.h"
 #include "platform/subscriptions/FeedFollower.h"
+#include "platform/subscriptions/GrantRecorder.h"
+#include "platform/subscriptions/GrantSweep.h"
 #include "platform/subscriptions/PeriodFunding.h"
 #include "platform/subscriptions/PgEntitlementCopy.h"
 #include "platform/subscriptions/PgLifecycleEvents.h"
 #include "platform/subscriptions/PgOwedUnbinds.h"
+#include "platform/subscriptions/PgPeriodGrants.h"
 #include "platform/subscriptions/SubscriptionApi.h"
 #include "platform/subscriptions/SubscriptionServiceClient.h"
 #include "platform/subscriptions/UnbindSweep.h"
@@ -352,6 +356,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                 {"org_members", "user_id"},
                 {"feedback", "user_id"},
                 {"account_entitlements", "account_id"},
+                {"period_grants", "account_id"},     // a fold would close its paid grants in the AI service
                 {"mcp_keys", "user_id"},              // platform
                 {"oauth_grants", "user_id"},          // platform
                 {"oauth_codes", "user_id"},
@@ -369,6 +374,15 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
       subscriptionService = std::make_shared<subscriptions::SubscriptionServiceClient>(*address);
       lifetime.watch(subscriptionService);
     }
+  } catch (const std::invalid_argument& missing) {
+    std::fprintf(stderr, "refusing to start: %s\n", missing.what());
+    return 1;
+  }
+  // The AI service's grants door (docs/foundation/ai-service.md §6.5), which the grant sweep below calls for each paid
+  // period. Off while neither variable is set; one without the other refuses to start.
+  std::optional<AiGrantsAddress> aiGrantsAddress;
+  try {
+    aiGrantsAddress = AiGrantsAddress::from(std::getenv("AI_INTERNAL_URL"), std::getenv("AI_FUNDING_SECRET"));
   } catch (const std::invalid_argument& missing) {
     std::fprintf(stderr, "refusing to start: %s\n", missing.what());
     return 1;
@@ -684,6 +698,21 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto eventRepo = std::make_shared<PgEventRepository>(pool);
   auto eventsApi = std::make_shared<EventsApi>(eventRepo, authService, amplitude, sentry);
 
+  // The grant each paid period owes the AI service (docs/foundation/ai-service.md I-7): recorded in the page that states
+  // the period and brought to the service's grants door by the grant sweep, which only reports what waits while it is off.
+  auto periodGrants = std::make_shared<subscriptions::PgPeriodGrants>(pool);
+  std::shared_ptr<AiGrantsClient> aiGrants;
+  if (aiGrantsAddress) aiGrants = std::make_shared<AiGrantsClient>(*aiGrantsAddress);
+  else
+    LOG_INFO << "subscriptions: the AI service's grants door is off (AI_INTERNAL_URL and AI_FUNDING_SECRET unset), and "
+                "each paid period's grant is recorded owed and waits until they are set";
+  auto grantLock = std::make_shared<PgSweepMutex>(pool, "hashtext('subscription_grants')::bigint", "subscription grants");
+  auto grantSweep = std::make_shared<subscriptions::GrantSweep>(*periodGrants, aiGrants.get(), *grantLock, *systemClock);
+  lifetime.watch(grantSweep, periodGrants, aiGrants, grantLock, systemClock);
+  grantSweep->start();
+  auto grantRecorder =
+      std::make_shared<subscriptions::GrantRecorder>(*periodGrants, *systemClock, [grantSweep] { grantSweep->soon(); });
+
   // The subscription service's feed, followed into the backend's own copy of every Windmill One entitlement
   // (docs/foundation/subscriptions.md §6.1), its lifecycle events recorded into the events store (§10), and the claim
   // door's forwarding (§5.3). Off while the service's address is unset.
@@ -698,9 +727,9 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     auto periodFunding = std::make_shared<subscriptions::PeriodFunding>(*aiBudgets, aiLimits.paidPeriodNanos);
     auto feedFollower = std::make_shared<subscriptions::FeedFollower>(
         *subscriptionService, *entitlementCopy,
-        subscriptions::FurtherConsumers{.inPage = {*lifecycleEvents}, .beside = {*periodFunding}}, *sentry);
+        subscriptions::FurtherConsumers{.inPage = {*lifecycleEvents, *grantRecorder}, .beside = {*periodFunding}}, *sentry);
     lifetime.watch(feedFollower, subscriptionService, entitlementCopy, lifecycleEvents, eventRepo, amplitude, periodFunding,
-                   aiBudgets, aiBudgetRepo, sentry);
+                   aiBudgets, aiBudgetRepo, grantRecorder, periodGrants, sentry);
     feedFollower->start();
     unbindSweep->start();
     // A device's App Store claim, forwarded to the service and answered once the follower brings the copy to it (§5.3).

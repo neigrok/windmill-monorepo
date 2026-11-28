@@ -145,6 +145,7 @@ void eraseLeftovers(PgAuthRepository& repo) {
   PgLease c{*pgTestPool()};
   pqxx::work w{*c};
   w.exec(withAccounts("DELETE FROM owed_subscription_unbinds WHERE account_id IN ('SAM', 'EVE')"));
+  w.exec("DELETE FROM period_grants WHERE period_id = '6e7a5e00-0000-4000-8000-0000000e7a5e'");
   w.commit();
 }
 
@@ -261,6 +262,7 @@ INSERT INTO sync_replicas (replica, account, last_seen) VALUES ('erase-replica',
 INSERT INTO sync_results (replica, n, digest) VALUES ('erase-replica', 1, decode(repeat('00', 32), 'hex'));
 INSERT INTO sync_requests (account, request_id, digest, state, started_at) VALUES ('SAM', 'erase-request', decode(repeat('00', 32), 'hex'), 'done', 1);
 INSERT INTO account_entitlements (account_id, entitlement, seq) VALUES ('SAM', '{}', 1);
+INSERT INTO period_grants (period_id, account_id, period_start_ms, period_end_ms, recorded_seq, statement_epoch, statement_seq, owed_since_ms) VALUES ('6e7a5e00-0000-4000-8000-0000000e7a5e', 'SAM', 0, 1, 1, 'erase-pgtest', 1, 0);
 INSERT INTO journal_page (user_id, day, body) VALUES ('SAM', '2026-01-01', 'Sam'), ('EVE', '2026-01-01', 'Eve');
 INSERT INTO journal_page_revision (user_id, day, body) VALUES ('SAM', '2026-01-01', 'old');
 INSERT INTO journal_sync_state (user_id) VALUES ('SAM');
@@ -366,6 +368,9 @@ INSERT INTO ai_budget_device_accounts (device_id, account_id, bound_at_ms) VALUE
   CHECK_EQ(count("ai_budget_device_accounts WHERE account_id = 'SAM' AND device_id = 'erase-pgtest-device'"), 1);
   CHECK_EQ(count("account_closures WHERE account_id = 'SAM'"), 1);
   CHECK_EQ(count("owed_subscription_unbinds WHERE account_id = 'SAM' AND attempts = 0 AND next_attempt_ms IS NULL"), 1);
+  // The account's grant outlives it without its account, owed a close in the AI service (subscriptions.md §6.4).
+  CHECK_EQ(count("period_grants WHERE period_id = '6e7a5e00-0000-4000-8000-0000000e7a5e' AND account_id IS NULL "
+                 "AND erased_at_ms IS NOT NULL AND owed_since_ms IS NOT NULL"), 1);
   CHECK_EQ(unbindsOwed, 1);
   CHECK_EQ(count("users WHERE id = 'EVE'"), 1);
   CHECK_EQ(count("trees WHERE id = 't_erase_eve'"), 1);
