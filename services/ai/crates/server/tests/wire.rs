@@ -1,5 +1,5 @@
 use ai_domain::*;
-use ai_providers::{Anthropic, CarryKey, LiveAuth, LiveClient, LiveConfig, Secret, TextRequest};
+use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret, TextRequest};
 use ai_server::{
     Service,
     config::Config,
@@ -451,12 +451,6 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
                 limit: usd("20"),
                 paused: false,
             },
-            ProviderFuse {
-                provider: Provider::Azure,
-                spent: usd("0"),
-                limit: usd("20"),
-                paused: false,
-            },
         ],
         background_hour: BackgroundCeiling {
             spent: usd("0.4"),
@@ -551,7 +545,6 @@ impl TestService {
                     LiveClient::new(LiveConfig {
                         url: url.to_owned(),
                         key: Secret::new("mock".to_owned()),
-                        auth: LiveAuth::Bearer,
                         model: "gpt-live-transcribe".to_owned(),
                         delay: "low".to_owned(),
                     })

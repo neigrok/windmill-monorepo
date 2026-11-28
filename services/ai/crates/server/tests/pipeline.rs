@@ -1,4 +1,4 @@
-use ai_providers::{Anthropic, CarryKey, LiveAuth, LiveClient, LiveConfig, Secret};
+use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
     config::Config,
@@ -162,7 +162,6 @@ async fn detached_text_replay_and_internal_secrets_on_real_ledger() {
             LiveClient::new(LiveConfig {
                 url: format!("ws://{live_address}/v1/realtime?intent=transcription"),
                 key: Secret::new("mock".to_owned()),
-                auth: LiveAuth::Bearer,
                 model: "gpt-live-transcribe".to_owned(),
                 delay: "low".to_owned(),
             })

@@ -16,16 +16,9 @@ use crate::{
     Secret, request_id,
 };
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum LiveAuth {
-    Bearer,
-    ApiKey,
-}
-
 pub struct LiveConfig {
     pub url: String,
     pub key: Secret,
-    pub auth: LiveAuth,
     pub model: String,
     pub delay: String,
 }
@@ -98,17 +91,11 @@ impl LiveClient {
                 .as_str()
                 .into_client_request()
                 .map_err(|_| ProviderFailure::configuration())?;
-            let (header, value) = match self.config.auth {
-                LiveAuth::Bearer => (
-                    "authorization",
-                    format!("Bearer {}", self.config.key.expose()),
-                ),
-                LiveAuth::ApiKey => ("api-key", self.config.key.expose().to_owned()),
-            };
-            let mut value =
-                HeaderValue::from_str(&value).map_err(|_| ProviderFailure::configuration())?;
-            value.set_sensitive(true);
-            request.headers_mut().insert(header, value);
+            let mut authorization =
+                HeaderValue::from_str(&format!("Bearer {}", self.config.key.expose()))
+                    .map_err(|_| ProviderFailure::configuration())?;
+            authorization.set_sensitive(true);
+            request.headers_mut().insert("authorization", authorization);
             let config = WebSocketConfig::default()
                 .max_message_size(Some(MAX_PROVIDER_FRAME))
                 .max_frame_size(Some(MAX_PROVIDER_FRAME));

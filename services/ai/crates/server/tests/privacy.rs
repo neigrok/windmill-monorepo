@@ -1,4 +1,4 @@
-use ai_providers::{Anthropic, CarryKey, LiveAuth, LiveClient, LiveConfig, Secret};
+use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
     config::Config,
@@ -622,7 +622,6 @@ async fn privacy_pipeline(source: &str, probe_orphan: bool) {
             LiveClient::new(LiveConfig {
                 url: format!("ws://{live_address}/v1/realtime?intent=transcription"),
                 key: Secret::new(PROVIDER_KEY.to_owned()),
-                auth: LiveAuth::Bearer,
                 model: "gpt-live-transcribe".to_owned(),
                 delay: "low".to_owned(),
             })
