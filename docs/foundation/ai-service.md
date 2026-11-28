@@ -620,10 +620,10 @@ Turns:
 - A WebSocket ping from the caller is answered with a pong and counts for nothing: it is not audio
   and keeps no session open. The service answers a ping when it next reads the socket. It reads
   nothing while a frame waits for its slice or for `LIVE_BURST`, so a ping sent after that frame
-  waits with it. After the caller's `end` it reads nothing more, so a caller that closes then still
-  receives the last `turn` and `ended`. After a cut, the caller has not been told yet, so until the
-  last message is sent the service reads and discards every frame and its pings are answered; a
-  caller that closes then has gone, and its result is stored.
+  waits with it. Once the session stops taking audio, after `end` or a cut, the service reads and
+  discards every frame until it has sent its last message and the caller has closed, or for at
+  most 3 s after that message, so pings are answered there too, nothing it reads is forwarded, and
+  the connection closes without a reset.
 
 Money:
 
@@ -673,7 +673,9 @@ Afterwards:
 - A live session cannot be resumed, and a second connection for its `callId`, open or ended, is
   `conflict`. Its last message lingers as any answer does (§6.4): `GET /v1/calls/{callId}/result`
   returns it once the session has settled and stored it, and answers `conflict` until then. A
-  caller that lost the connection reads it there and starts a new call to go on.
+  caller that lost the connection, or closed it before the last message, reads it there and starts
+  a new call to go on. Only a caller that waits for `ended` or `failed` before it closes is sure to
+  receive the last message on the socket.
 - The service pings the caller after every `HEARTBEAT` in which it sent nothing.
 - A live session holds one of its principal's calls in flight while it is open. The process carries
   at most `LIVE_SESSIONS_MAX` of them, counted apart from `CALLS_IN_FLIGHT_MAX`; beyond that a new

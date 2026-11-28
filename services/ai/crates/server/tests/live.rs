@@ -1,3 +1,4 @@
+use ai_domain::{CallState, CallerId, Principal, Stop};
 use ai_providers::{LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
@@ -341,7 +342,8 @@ async fn a_callers_ping_is_answered_and_the_session_goes_on_to_settle() {
 }
 
 #[tokio::test]
-async fn a_caller_that_closes_after_end_still_reads_the_last_turn_and_the_end() {
+async fn a_caller_that_closes_before_ended_finds_its_last_message_in_the_result_and_the_socket_closes_cleanly()
+ {
     let scenario = async {
         let release_final = Arc::new(Notify::new());
         let live = Live::start(release_final.clone(), true).await;
@@ -360,19 +362,48 @@ async fn a_caller_that_closes_after_end_still_reads_the_last_turn_and_the_end() 
             .await
             .unwrap();
         assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
-        caller.close(None).await.unwrap();
-        assert!(
-            tokio::time::timeout(Duration::from_millis(500), caller.next())
-                .await
-                .is_err(),
-            "the service answered the caller's close before its last message"
-        );
-        release_final.notify_one();
-        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
+        caller
+            .send(Message::Ping(b"after end".to_vec().into()))
+            .await
+            .unwrap();
         assert_eq!(
-            text(next(&mut caller).await),
+            next(&mut caller).await,
+            Message::Pong(b"after end".to_vec().into())
+        );
+        caller.close(None).await.unwrap();
+        release_final.notify_one();
+        assert_eq!(
+            live.stored_result().await,
             fixture["liveTerminals"]["completed"]
         );
+        let call = live
+            .service
+            .ledger
+            .lookup(
+                &Principal::Account("pinging".to_owned()),
+                &CallerId::new("a_session_that_pings_0".to_owned()).unwrap(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (call.state, call.stop, call.audio_bytes, call.audio_seconds),
+            (CallState::Settled, Some(Stop::Completed), 48000, 1)
+        );
+        let MaybeTlsStream::Plain(connection) = caller.get_mut() else {
+            panic!("the test connection is plain TCP");
+        };
+        let mut rest = [0; 256];
+        loop {
+            match tokio::time::timeout(Duration::from_secs(10), connection.read(&mut rest))
+                .await
+                .expect("the service kept the socket open after the session ended")
+            {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(error) => panic!("the service did not close cleanly: {:?}", error.kind()),
+            }
+        }
         live.finish().await;
     };
     tokio::time::timeout(Duration::from_secs(30), scenario)

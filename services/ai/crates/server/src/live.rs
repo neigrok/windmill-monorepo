@@ -594,7 +594,7 @@ async fn session(
     let (sender, mut receiver) = mpsc::channel::<Message>(32);
     let disconnected = CancellationToken::new();
     let writer_disconnect = disconnected.clone();
-    let writer = tokio::spawn(async move {
+    let mut writer = tokio::spawn(async move {
         while let Some(message) = receiver.recv().await {
             if !matches!(
                 tokio::time::timeout(Duration::from_secs(2), sink.send(message)).await,
@@ -694,6 +694,7 @@ async fn session(
             }
         }
     };
+    let mut answering = true;
     {
         let mut tail = std::pin::pin!(async {
             let mut final_code = code;
@@ -788,7 +789,6 @@ async fn session(
             );
             let _ = sender.try_send(Message::Text(message.to_string().into()));
         });
-        let mut answering = code.is_some();
         loop {
             tokio::select! {
                 biased;
@@ -798,7 +798,16 @@ async fn session(
         }
     }
     drop(sender);
-    let _ = tokio::time::timeout(Duration::from_secs(3), writer).await;
+    let mut written = false;
+    let closing = tokio::time::sleep(Duration::from_secs(3));
+    tokio::pin!(closing);
+    while !written || answering {
+        tokio::select! {
+            _ = &mut writer, if !written => written = true,
+            frame = source.next(), if answering => answering = matches!(frame, Some(Ok(_))),
+            () = &mut closing => break,
+        }
+    }
 }
 
 #[cfg(test)]
