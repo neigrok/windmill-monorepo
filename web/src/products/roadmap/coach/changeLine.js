@@ -5,6 +5,7 @@
 // from the model's text.
 
 import { APP_LOCALE } from '../../../platform/i18n/index.js';
+import { AbilityCodes } from '../domain/abilities/answers.js';
 import { t } from '../i18n/index.js';
 
 /** @typedef {{ id: string, label: string, added: boolean }} Named */
@@ -108,13 +109,13 @@ export function outcomeLine(outcome) {
   }[outcome];
 }
 
-// Boards 11.14b to 11.14d: why an Apply wrote nothing, said in the review's band: the roadmap still arriving, changes that
-// fit only once a held delete is final, or the roadmap gone.
-/** @param {'roadmap-unavailable' | 'roadmap-not-ready' | 'gone'} refused */
+// Boards 11.14b to 11.14d: why an Apply wrote nothing, said in the review's band, by the refusal's code: the roadmap still
+// arriving, changes that fit only once a held delete is final, or the roadmap gone.
+/** @param {string} refused */
 export function refusedLine(refused) {
   return {
-    'roadmap-unavailable': t('roadmap.coach.change.arriving'),
-    'roadmap-not-ready': t('roadmap.coach.change.heldDelete'),
+    [AbilityCodes.roadmapUnavailable]: t('roadmap.coach.change.arriving'),
+    [AbilityCodes.roadmapNotReady]: t('roadmap.coach.change.heldDelete'),
     gone: t('roadmap.coach.change.roadmapGone'),
   }[refused];
 }
