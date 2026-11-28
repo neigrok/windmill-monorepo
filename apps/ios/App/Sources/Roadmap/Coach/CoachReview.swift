@@ -194,7 +194,8 @@ struct ReviewGraph: View {
   }
 
   // The union's steps as the layout seats them: each with the stamp of its creation the copy holds, a step the set adds with
-  // none and seated between the steps it links to; over changes that no longer fold, the roadmap as the copy holds it.
+  // none, seated in free room near the steps it links to with its caption leading; over changes that no longer fold, the
+  // roadmap as the copy holds it.
   var steps: GraphPicture.Steps {
     let tree = roadmap.account.trees.first { $0.id == treeId }
     guard let review else { return tree.flatMap { roadmap.account.graph($0.id) }.map(GraphPicture.Steps.init(of:)) ?? GraphPicture.Steps(seated: [], done: []) }
@@ -202,7 +203,7 @@ struct ReviewGraph: View {
       GraphPicture.Seated(id: UTF16Text(step.id), label: UTF16Text(step.label), ord: UTF16Text(step.ord), born: tree?.step(step.id)?.born ?? .unset,
                           follows: step.follows.map { UTF16Text($0.id) }, hue: UTF16Text(step.color))
     }
-    return GraphPicture.Steps(seated: seated, done: review.steps.map(\.done), beside: review.steps.filter { $0.mark == .added }.map { UTF16Text($0.id) })
+    return GraphPicture.Steps(seated: seated, done: review.steps.map(\.done), proposed: review.steps.filter { $0.mark == .added }.map { UTF16Text($0.id) })
   }
 
   // The legend under the picture: what each mark means.

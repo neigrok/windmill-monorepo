@@ -21,16 +21,17 @@ nonisolated struct GraphPicture: Sendable {
   }
 
   // The steps the layout reads, in the roadmap's order: what seats each, and whether it is done; and the steps a review
-  // proposes, each seated between the steps it links to rather than where the layout grows the roadmap (11.10).
+  // proposes, each seated in free room near the steps it links to rather than where the layout grows the roadmap, the first
+  // one's caption leading the captions (11.10).
   struct Steps: Sendable, Equatable {
     let seated: [Seated]
     let done: [Bool]
-    let beside: [UTF16Text]
+    let proposed: [UTF16Text]
 
-    init(seated: [Seated], done: [Bool], beside: [UTF16Text] = []) {
+    init(seated: [Seated], done: [Bool], proposed: [UTF16Text] = []) {
       self.seated = seated
       self.done = done
-      self.beside = beside
+      self.proposed = proposed
     }
 
     // A roadmap's present steps as the domain reads them: each following what it follows through any step that is
@@ -108,7 +109,7 @@ nonisolated struct GraphPicture: Sendable {
       }()
       let seating = try Seating(of: tree, by: engine)
       self.engine = seating.engine
-      seats = Self.seated(steps.beside, between: steps, on: seating.seats)
+      seats = Self.seated(steps.proposed, near: steps, on: seating.seats)
       metrics = await captions
     }
     let model = RenderModel(of: tree, seats: seats)
@@ -134,19 +135,37 @@ nonisolated struct GraphPicture: Sendable {
     grid = SpatialGrid(model.nodes, cellSize: Theme.nodeSize * 2)
   }
 
-  // The seats with each of `beside` moved to the centre of the steps it links to, those it follows and those that follow it,
-  // of which none is moved itself; one linked to none of them keeps the layout's seat.
-  static func seated(_ beside: [UTF16Text], between steps: Steps, on seats: [Point]) -> [Point] {
-    guard !beside.isEmpty else { return seats }
-    let moving = Set(beside)
+  // How far a proposed step's seat stands from every other step's: room for both discs and a caption between them.
+  static let clearance = Theme.nodeSize * 2
+
+  static func distance(_ a: Point, _ b: Point) -> Double { ((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)).squareRoot() }
+
+  // The seats with each proposed step moved to the free seat nearest the steps it links to, those it follows and those that
+  // follow it, of which none is proposed itself: of the layout's own seat and the seats on rings around their centre, each
+  // ring half a disc wider, those standing `clearance` from every other step, the one whose farthest link is nearest. One
+  // linked to none of them, or with no free seat near, keeps the layout's.
+  static func seated(_ proposed: [UTF16Text], near steps: Steps, on seats: [Point]) -> [Point] {
+    guard !proposed.isEmpty else { return seats }
+    let proposing = Set(proposed)
     let place = Dictionary(steps.seated.enumerated().map { ($0.element.id, $0.offset) }) { first, _ in first }
     var moved = seats
-    for id in beside {
+    for id in proposed {
       guard let at = place[id] else { continue }
       let linked = steps.seated[at].follows + steps.seated.filter { $0.follows.contains(id) }.map(\.id)
-      let points = linked.filter { !moving.contains($0) }.compactMap { place[$0] }.map { seats[$0] }
+      let points = linked.filter { !proposing.contains($0) }.compactMap { place[$0] }.map { seats[$0] }
       guard !points.isEmpty else { continue }
-      moved[at] = Point(x: points.map(\.x).reduce(0, +) / Double(points.count), y: points.map(\.y).reduce(0, +) / Double(points.count))
+      let centre = Point(x: points.map(\.x).reduce(0, +) / Double(points.count), y: points.map(\.y).reduce(0, +) / Double(points.count))
+      let others = moved.indices.filter { $0 != at }.map { moved[$0] }
+      let free = { (seat: Point) -> Bool in others.allSatisfy { (other: Point) -> Bool in distance(other, seat) >= clearance } }
+      let reach = { (seat: Point) -> Double in points.map { (point: Point) -> Double in distance(point, seat) }.max() ?? 0 }
+      let rings = (1...48).flatMap { (ring: Int) -> [Point] in
+        let radius = Double(ring) * Theme.nodeSize / 2
+        return (0..<24).map { (turn: Int) -> Point in
+          let angle = -Double.pi / 2 + Double(turn) * Double.pi / 12
+          return Point(x: centre.x + radius * cos(angle), y: centre.y + radius * sin(angle))
+        }
+      }
+      if let seat = ([seats[at], centre] + rings).filter(free).min(by: { reach($0) < reach($1) }) { moved[at] = seat }
     }
     return moved
   }

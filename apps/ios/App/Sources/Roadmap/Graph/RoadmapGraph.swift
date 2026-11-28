@@ -165,6 +165,8 @@ final class RoadmapGraph {
           (self.picture, unseated) = (picture, false)
           placer.setModel(picture.model, picture.grid)
           placer.setMetrics(picture.metrics)
+          // A review's proposed step leads the captions, as a selected step does on the room's Graph (11.10).
+          if let lead = picture.steps.proposed.first { placer.setContext(selected: lead, hovered: nil) }
           if picture.engine == .radial, reported.insert("fallback").inserted { telemetry.failure("roadmap_layout", kind: "fallback") }
           frame()
         case .failure:
