@@ -1408,6 +1408,74 @@ async fn a_call_id_refused_before_admission_opens_a_session_once_the_refusal_cle
 }
 
 #[tokio::test]
+async fn a_provider_session_that_does_not_open_ends_the_admitted_call_unconsumed_and_spends_its_call_id()
+ {
+    let scenario = async {
+        let refusing = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let refusing_address = refusing.local_addr().unwrap();
+        let refusing_task = tokio::spawn(async move {
+            loop {
+                let (socket, _) = refusing.accept().await.unwrap();
+                drop(socket);
+            }
+        });
+        let Some(test) = TestService::new(
+            None,
+            Some(&format!(
+                "ws://{refusing_address}/v1/realtime?intent=transcription"
+            )),
+        )
+        .await
+        else {
+            refusing_task.abort();
+            return;
+        };
+        let fixture = fixtures();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = public_router(test.service.clone());
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        let pass = signed_pass("unopened", "one", true);
+        let mut socket = open_live(address, "abcdefghijklmnopqrstuv", &pass).await;
+        assert_eq!(
+            next_live_message(&mut socket).await,
+            fixture["liveTerminals"]["provider_unavailable"]
+        );
+        let call = test
+            .service
+            .ledger
+            .lookup(
+                &Principal::Account("unopened".to_owned()),
+                &CallerId::new("abcdefghijklmnopqrstuv".to_owned()).unwrap(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (call.state, call.charged, call.code),
+            (
+                CallState::Unconsumed,
+                Some(NanoUsd::ZERO),
+                Some(StaticCode::ProviderUnavailable)
+            )
+        );
+        let mut again = open_live(address, "abcdefghijklmnopqrstuv", &pass).await;
+        assert_eq!(
+            next_live_message(&mut again).await,
+            fixture["liveFirstFailures"]["conflict"]
+        );
+        server.abort();
+        refusing_task.abort();
+        test.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(45), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn live_context_commit_end_disconnect_and_restart_match_complete_contract() {
     let scenario = async {
         let provider = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

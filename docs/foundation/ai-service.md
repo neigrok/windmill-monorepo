@@ -647,8 +647,8 @@ turn whose final text did not arrive in time is given as the words received for 
 
 A session ends as `failed` instead:
 
-- with `provider_unavailable`, when the provider's session did not open; the call ends `unconsumed`
-  and its `callId` is spent;
+- with `provider_unavailable`, when the provider's session did not open; the call ends `unconsumed`,
+  so `charged` is `0`, and its `callId` is spent;
 - with `provider_failed`, when that session broke, or a committed turn's final text did not arrive
   within `TURN_WAIT`;
 - with `accounting_unavailable`, when the next slice could not be written within `LIVE_EXTEND`, or

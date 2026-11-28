@@ -18,7 +18,10 @@ The compact page fixtures show the two cursor states; the server's HTTP tests ex
 1,000-row boundary and compare every returned field.
 
 `textTerminals` and `liveTerminals` name the outcomes a caller handles. `liveFirstFailures` are
-refusals before a session dispatches, with null `charged`. `prestreamRefusals` cover the counting
+refusals before admission: no call exists, so `charged` is null and the `callId` may be offered
+again. A live session can also fail before `started` once it is admitted:
+`liveTerminals.provider_unavailable` is a provider session that did not open, an unconsumed call
+whose `charged` is `0` and whose `callId` is spent. `prestreamRefusals` cover the counting
 provider's rejection or unavailability before a text stream starts. An allowance is null when
 accounting is unavailable and on every refusal and terminal event of background work, whose own
 code is `background_exhausted`. A terminal event's `charged` may be null while settlement retries.
