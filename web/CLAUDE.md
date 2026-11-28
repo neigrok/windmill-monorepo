@@ -233,6 +233,10 @@ The CPU limit still applies. Omitting it preserves the default; test coverage an
 each file runs in exactly one shard of a total. The setting is `shard/total` with 1 ≤ shard ≤ total; empty or invalid
 values fail before any tests run, and omitting it runs every file.
 
+The runner makes one directory for the run, names it to the test files in `WM_TEST_RUN_DIR` and removes it when it exits.
+The roadmap test host (`test/products/roadmap/skillTreeViewHost.js`) leaves each of its two bundles there for the files
+that start after it; a file run directly with `node --test` builds its own.
+
 `vite.config.js` checks that roadmap's `DEFAULT_KINDS` and `GENESIS_STAMP` match
 `packages/api-contract/genesis.js`, preserving agreement between device and server trees.
 

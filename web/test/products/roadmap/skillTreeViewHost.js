@@ -4,8 +4,9 @@ import { chromium } from 'playwright';
 import { build } from 'vite';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createServer } from 'node:http';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
+import { deserialize, serialize } from 'node:v8';
 import { beacon } from './browserFixture.js';
 
 // The real identity row exercises the host contract; HTTP and the default scene are deterministic fakes.
@@ -224,9 +225,11 @@ const HOST_PLUGIN = { name: 'roadmap-host-contract-test', enforce: 'pre',
   },
 };
 
-// One development bundle per file, served from memory: a fresh browser context has no cache, so a dev server would answer
-// every module of the host again for every page a test opens.
+// One development bundle served from memory: a fresh browser context has no cache, so a dev server would answer every
+// module again for every page. A run of scripts/test.mjs builds each variant once, in WM_TEST_RUN_DIR; a lone file, its own.
 async function bundleHost(realScene) {
+  const shared = process.env.WM_TEST_RUN_DIR && join(process.env.WM_TEST_RUN_DIR, realScene ? 'roadmap-host-scene' : 'roadmap-host-stub');
+  if (shared && existsSync(shared)) return deserialize(readFileSync(shared));
   const plugin = { ...HOST_PLUGIN, load(id) {
     if (realScene && id === '\0host-scene') return `
       import { SkillTreeScene as Scene, GraphUnavailable } from '/src/products/roadmap/scene/SkillTreeScene.js';
@@ -244,7 +247,14 @@ async function bundleHost(realScene) {
       rollupOptions: { input: '/roadmap-host-entry.js', output: { entryFileNames: 'host-entry.js' } },
     },
   });
-  return new Map(output.map((file) => ['/' + file.fileName, file.type === 'chunk' ? file.code : file.source]));
+  const files = new Map(output.map((file) => ['/' + file.fileName, file.type === 'chunk' ? file.code : file.source]));
+  if (shared) {
+    // Renamed into place, so a file that reads it never reads part of it.
+    const partial = `${shared}.${process.pid}`;
+    writeFileSync(partial, serialize(files));
+    renameSync(partial, shared);
+  }
+  return files;
 }
 
 const CONTENT_TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };

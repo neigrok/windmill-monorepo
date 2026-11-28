@@ -1,6 +1,6 @@
-import { readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { availableParallelism } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { run } from 'node:test';
 import { spec } from 'node:test/reporters';
@@ -21,6 +21,11 @@ if (!shardOfTotal || shard > total) {
   console.error('WM_TEST_SHARD must be shard/total with 1 <= shard <= total, such as 2/4');
   process.exit(1);
 }
+
+// One directory for the run, where test files leave what one of them builds for the rest (WM_TEST_RUN_DIR).
+const runDirectory = mkdtempSync(join(tmpdir(), 'windmill-test-run-'));
+process.env.WM_TEST_RUN_DIR = runDirectory;
+process.on('exit', () => rmSync(runDirectory, { recursive: true, force: true }));
 
 const files = [];
 function discover(directory) {
