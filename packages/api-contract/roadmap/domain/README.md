@@ -193,9 +193,10 @@ the registry its caller composes). Files:
 | `progress-actions.json` | Complete and Reset; a step that opens or owns a roadmap takes no mark; pointers |
 | `workspace-actions.json` | Subtasks and links in their step's order; the note saved as text |
 | `landing-actions.json` | The landing read and its clearing, by the server's order of a link and a delete; the one list of what cannot land |
-| `conversation-actions.json` | A Coach turn's records: its opening, its end and its withdrawal, a proposal minted, the read of one conversation and of a roadmap's pending proposal |
-| `turn-records-actions.json` | The rest of a turn's records: a round, its text, the marks read back and let go of, a turn nobody ends, a receipt's fate, the end with its calls and receipts, a conversation's delete, and History. The web runs it in `turnRecords.test.js`, Swift in `TurnRecordsTests.swift` |
+| `conversation-actions.json` | A Coach turn's records: its opening with what the device keeps of a picture, its end and its withdrawal, a proposal minted, the read of one conversation with each proposal in the state the device shows it, and of a roadmap's pending proposal |
+| `turn-records-actions.json` | The rest of a turn's records: a round, its text, the marks read back and let go of, a turn nobody ends, a receipt's fate, the end with its calls and receipts, a conversation's delete, and History with each proposal's changes counted as its review's rows. The web runs it in `turnRecords.test.js`, Swift in `TurnRecordsTests.swift` |
 | `apply-actions.json` | A proposal the person decides: Apply as one act and the stale, replaced and settled states around it, its row settled, Reject, and the mark of an Undo that took something back |
+| `proposal-review.json` | A proposal's record reviewed over the copy as it stands (`{given, treeId, changes}`, the roadmaps given as an ability's case gives them): the union of the roadmap before and after with each step's and link's mark, the kinds changed, one row for each step or kind the changes touch with each removal's cost, and the counts after; or the refusal of the first change that no longer folds. The web runs it in `corpus.test.js`, Swift in `ProposalReviewTests.swift` |
 | `undo.json` | Each gesture's Undo and Redo on the kit's harness over the reference server with roadmap's binding (K-3) |
 
 **Scenes.** An action case is, as the kit's act form reads it (`ProductCorpus.act`), `{action, input, scopes: {<scope>: {drawn, stored?, confirmed?, spent?}}, device?, ids?, now,

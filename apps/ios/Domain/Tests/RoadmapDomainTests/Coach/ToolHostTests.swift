@@ -301,6 +301,29 @@ struct ToolHostTests {
     #expect(try Self.drawn(tree, on: phone) == before)
     #expect(phone.undoOffers().count == offers, "nothing reached the engine")
   }
+
+  // §7, §8: a turn proposes through its host: the host notes what its reads saw, so a register written since is the roadmap
+  // changed; a proposal is minted in the person's records as Coach's message names it; and a turn proposes once a roadmap.
+  @Test func aTurnProposesThroughItsHostCheckedAgainstWhatItsReadsSawMintedInThePersonsRecordsOnceARoadmap() throws {
+    let (phone, tree, steps, host, _) = try Self.sailing()
+    guard case .committed(let turn, _) = try phone.runner.runAct(OpenTurn(about: .init(treeId: tree), question: "Tidy it")) else {
+      throw ContractError("the turn did not open")
+    }
+    let sail = try #require(steps["sail"])
+    let rename = { (label: String) -> JSON in ["treeId": .string(tree), "changes": .array([["op": "rename", "nodeId": .string(sail), "label": .string(label)]])] }
+    _ = try host.run("get_nodes", ["treeId": .string(tree), "nodeIds": .array([.string(sail)])])
+    #expect(host.seen.map { (stamps: RecordStamps) in stamps.t }.sorted() == ["edge", "edge", "node"])
+    _ = try phone.runner.runAct(ChangeStep(tree: ID(RecordID(tree)), step: ID(RecordID(sail)), changes: .init(label: "Sail with a teacher")))
+    #expect(try host.propose(rename("Sail with a coach"), thread: turn.thread, message: turn.coach).failure == CoachRefusal(.roadmapChanged, sail, at: 0))
+
+    _ = try host.run("get_nodes", ["treeId": .string(tree), "nodeIds": .array([.string(sail)])])
+    let minted = try #require(try host.propose(rename("Sail with a coach"), thread: turn.thread, message: turn.coach).success)
+    let id = ID<CoachProposal>(RecordID(try minted.member("proposalId").asString()))
+    let proposal = try #require(try phone.runner.read(CoachProposal.scope) { try $0.repository(CoachProposal.self).find(id, in: .drawn) })
+    let message = try phone.runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).find(turn.coach, in: .drawn) }
+    #expect(proposal.state == CoachProposalState.pending && proposal.treeId == tree && message?.proposalId == id)
+    #expect(try host.propose(rename("Sail with a friend"), thread: turn.thread, message: turn.coach).failure == CoachRefusal(.oneProposal, tree))
+  }
 }
 
 // A phone's replica that keeps note of each act it journals for Undo, the Undos' own among them, and fails the next release
@@ -371,4 +394,10 @@ final class NotedReplica: Replica {
   func mintID(_ type: String) throws -> RecordID { try base.mintID(type) }
   func physNow() throws -> Int64 { try base.physNow() }
   @discardableResult func dismissNotice(_ id: String) throws -> Bool { try base.dismissNotice(id) }
+}
+
+extension Result {
+  // The value or the error a result holds, none where it holds the other.
+  var success: Success? { if case .success(let value) = self { value } else { nil } }
+  var failure: Failure? { if case .failure(let error) = self { error } else { nil } }
 }

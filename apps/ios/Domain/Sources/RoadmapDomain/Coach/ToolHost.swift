@@ -47,6 +47,10 @@ public final class RoadmapToolHost {
   // Undo's own, until the engine has settled it.
   var held: [String] = []
   var settling: [Settling] = []
+  // §5 The stamps of the registers the turn's context and reads returned, a later read's after an earlier one's, which a
+  // proposal's base is checked against; and §8 the roadmaps the turn has proposed about. A host serves one turn.
+  public private(set) var seen: [RecordStamps] = []
+  var proposed: [String] = []
 
   // `runner` is the room's act runner over the phone's copy; `about` the roadmap the conversation is about, none for all of
   // the person's; `standing` reads the standing roadmap, by default the copy's through the runner; and `told` hears what
@@ -66,8 +70,11 @@ public final class RoadmapToolHost {
       preconditionFailure("the tool host runs no \(name)")
     }
     guard JSONSchema(ability.input).fault(in: input) == nil else { return (.failure(CoachRefusal(.invalidInput)), nil) }
-    switch RoadmapAbilities.answer(name, input, over: try standing(), about: about, ids: mintStep) {
-    case .result(let read): return (.success(read), nil)
+    let standing = try standing()
+    switch RoadmapAbilities.answer(name, input, over: standing, about: about, ids: mintStep) {
+    case .result(let read):
+      seen += RecordStamps.seen(by: read, of: try input.text(ifAny: "treeId"), over: standing)
+      return (.success(read), nil)
     case .refused(let refusal): return (.failure(refusal), nil)
     case .writes(let acts, let result):
       let named = try input.text(ifAny: "nodeId")
@@ -81,6 +88,40 @@ public final class RoadmapToolHost {
       case .refused: return (.failure(CoachRefusal(.roadmapNotReady, named)), nil)
       }
     }
+  }
+
+  // §5 The context the turn was told, read over the standing roadmap as it is now: what it saw is noted as a read's is.
+  public func context(step: String?) throws -> Result<JSON, CoachRefusal> {
+    let standing = try standing()
+    let context = RoadmapContext.read(standing, about: about, step: step)
+    if case .success(let told) = context { seen += RecordStamps.seen(by: told, of: about, over: standing) }
+    return context
+  }
+
+  // §7 `propose_roadmap_change`: the proposal decided over the standing roadmap as it is now, against what the turn saw and
+  // the roadmaps it has proposed about, and minted at once in the person's records, in one task with no suspension in it, as
+  // Coach's message `message` of the conversation `thread` naming it. The proposal and its new steps and kinds take ids the
+  // room's controls would mint. A mint the records refuse, the message gone with its conversation, wrote nothing:
+  // `roadmap-not-ready`, as a door that wrote nothing is.
+  public func propose(_ input: JSON, thread: ID<CoachThread>, message: ID<CoachMessage>) throws -> Result<JSON, CoachRefusal> {
+    let answer = RoadmapProposals.answer(input, over: try standing(), about: about, seen: seen, proposed: proposed) { (mint: ProposalMint) -> String in
+      let tree = ID<RoadmapEntry>(RecordID((try? input.text("treeId")) ?? "")).tree
+      switch mint {
+      case .coachProposal: return runner.mint(CoachProposal.self).description
+      case .node: return runner.mint(RoadmapStep.self, in: tree).description
+      case .kind: return runner.mint(RoadmapKind.self, in: tree).description
+      }
+    }
+    guard case .minted(let record, let result) = answer else {
+      guard case .refused(let refusal) = answer else { preconditionFailure("a proposal is minted or refused") }
+      return .failure(refusal)
+    }
+    let treeId = try input.text("treeId")
+    let proposal = ID<CoachProposal>(RecordID(try result.text("proposalId")))
+    let mint = MintProposal(proposal: proposal, treeId: treeId, thread: thread, message: message, changes: record.changes, base: record.base.map(\.json))
+    guard case .committed = try runner.runAct(mint) else { return .failure(CoachRefusal(.roadmapNotReady, treeId)) }
+    proposed.append(treeId)
+    return .success(result)
   }
 
   // Takes back one direct write by the kit's Undo of its act, asked with the receipt's handle and so with every check the

@@ -823,14 +823,16 @@ public final class ProposalFold {
 // the proposal minted of them: its id and one id for each ref, drawn from the tool host's random source once the set
 // validates, the record's changes each ref under its id, and the base. The call is checked in order: its Shape; the roadmap
 // and the person; the count of changes; each change, at its index, the rules of its input and then the fold's checks; and
-// the record's size. `seen` are the stamps the turn's reads returned (§5).
+// the record's size. `seen` are the stamps the turn's reads returned (§5), and `proposed` the roadmaps the turn has proposed
+// about already, each of which it proposes about once (§8), refused `one-proposal` before anything else is read.
 public enum RoadmapProposals {
   public static let name = "propose_roadmap_change"
 
-  public static func answer(_ input: JSON, over standing: StandingRoadmaps, about: String?, seen: [RecordStamps] = [], ids: (ProposalMint) -> String)
-    -> ProposalAnswer {
+  public static func answer(_ input: JSON, over standing: StandingRoadmaps, about: String?, seen: [RecordStamps] = [], proposed: [String] = [],
+                            ids: (ProposalMint) -> String) -> ProposalAnswer {
     do throws(CoachRefusal) {
       let (treeId, changes) = try shaped(input)
+      if proposed.contains(where: { $0.utf8.elementsEqual(treeId.utf8) }) { throw CoachRefusal(.oneProposal, treeId) }
       let roadmap = try standing.open(treeId, about: about)
       guard roadmap.tree.own else { throw CoachRefusal(.notOwner, treeId) }
       guard changes.count <= proposalChanges else { throw CoachRefusal(.overLimit, at: proposalChanges) }

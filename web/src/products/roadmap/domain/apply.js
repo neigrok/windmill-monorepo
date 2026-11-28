@@ -16,7 +16,9 @@ import { utf8 } from '../../../platform/sync/core/encoding.js';
 import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { ProposalFold, baseMoved } from './abilities/proposals.js';
 import { StandingRoadmaps, readReached } from './abilities/standing.js';
-import { CoachProposal, pendingProposal } from './conversation.js';
+import { ApplyingRow, CoachProposal, pendingProposal } from './conversation.js';
+
+export { ApplyingRow };
 import { KindRestore, RoadmapKind, RoadmapKindValue, recolouring } from './kinds.js';
 import { StepMark, StepMarkValue } from './progress.js';
 import { HeldRecord, Restore, RoadmapRefusals, RoadmapScopes, gone, restoring, writeIn } from './roadmapRules.js';
@@ -33,14 +35,6 @@ import { RoadmapLink, RoadmapLinkValue, RoadmapStep, RoadmapStepValue, importChu
 /** @typedef {'undone' | 'skipped' | 'unavailable'} UndoOutcome */
 /** @typedef {{ kind: string, changed?: boolean, localChanged?: boolean, appliedCount?: number, skippedCount?: number, reason?: string }} UndoResult an Undo's result, its ids aside */
 
-// §7 The device's own row naming a proposal it is applying, `applying:<proposal>`. Its `stamp` is null: the row is written
-// in its act's own transaction, so its being there says the act landed.
-export const ApplyingRow = Object.freeze({
-  prefix: 'applying:',
-  /** @param {Id<CoachProposalValue>} proposal */
-  key: (proposal) => `applying:${proposal.record}`,
-  value: Object.freeze({ stamp: null }),
-});
 
 // What a decision on a proposal reads of it: the record as the device draws it, whether the device holds the row of its
 // Apply, the roadmap's pending proposal, and the moment.

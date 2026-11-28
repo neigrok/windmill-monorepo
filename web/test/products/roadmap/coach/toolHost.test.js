@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { RoadmapProduct } from '../../../../../packages/api-contract/sync/reference/roadmap/product.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
+import { Contract } from '../../../platform/domain-kit/vectors.js';
 import { until } from '../../../platform/sync/fakes.js';
 import { roadmapRegistry } from '../domain/vectors.js';
 import { TurnRunner } from '../../../../src/platform/agent/turn.js';
@@ -397,4 +398,31 @@ test('the turn\'s engine tells each call once and reports a throw once, the abil
     { state: 'failed', code: 'host-fault', engine: [], reported: [['agent-host', broken]] },
   ]);
   assert.deepEqual(told, []);
+});
+
+test('a turn proposes through its host: what its reads saw is checked against the copy, the proposal minted in the person\'s records, once a roadmap', async () => {
+  const given = Contract.json('roadmap/abilities/seen.json')[0].given;
+  const treeId = 't_0000000000000001';
+  let standing = given;
+  const minted = [];
+  let drawn = 0;
+  const host = (mint) => new RoadmapToolHost({ session: { treeId }, standing: () => standing, about: treeId, activity: () => {}, track: () => {},
+    records: { mint: async (record) => { minted.push(record); return mint; } }, mintProposalIds: (type) => `${type}${(drawn += 1)}` });
+  const rename = (label) => ({ treeId, changes: [{ op: 'rename', nodeId: 'c', label }] });
+  const tools = host(true);
+
+  await tools.run('get_nodes', { treeId, nodeIds: ['c'] });
+  assert.deepEqual(tools.seen.map(({ t, id }) => [t, id]), [['node', 'c'], ['edge', ['a', 'c']], ['edge', ['b', 'c']]]);
+  standing = { ...given, stamps: given.stamps.map((record) => (record.t === 'node' && record.id === 'c' ? { ...record, f: { ...record.f, label: '9000:0:r_aaaaaaaaaaaa' } } : record)) };
+  assert.deepEqual(await tools.propose(rename('Sail with a coach'), { thread: 'thread1', message: 'message1' }),
+    { answer: { refused: { code: 'roadmap-changed', id: 'c', at: 0 } } });
+  standing = given;
+  const first = await tools.propose(rename('Sail with a coach'), { thread: 'thread1', message: 'message1' });
+  assert.deepEqual(first, { answer: { result: { proposalId: 'coachProposal1', removes: [] } } });
+  assert.deepEqual(minted.map(({ proposal, treeId: tree, thread, message, changes }) => ({ proposal, tree, thread, message, changes })),
+    [{ proposal: 'coachProposal1', tree: treeId, thread: 'thread1', message: 'message1', changes: rename('Sail with a coach').changes }]);
+  assert.deepEqual(await tools.propose(rename('Sail with a friend'), { thread: 'thread1', message: 'message1' }),
+    { answer: { refused: { code: 'one-proposal', id: treeId } } });
+  assert.deepEqual(await host(false).propose(rename('Sail with a coach'), { thread: 'thread1', message: 'message1' }),
+    { answer: { refused: { code: 'roadmap-not-ready', id: treeId } } });
 });

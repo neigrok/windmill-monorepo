@@ -249,6 +249,20 @@ export function pendingProposal(read, treeId) {
 
 /** @typedef {'undone' | 'refused'} Fate */
 
+// §7 The step or kind a change touches, which is the row a person reads it in: a kind's change its kind's, any other its
+// step's, the step that waits for a link, the step that stays for a merge.
+/** @param {any} change @returns {{ subject: 'step' | 'kind', id: string }} */
+export function touchedBy(change) {
+  if (['add_kind', 'rename_kind', 'recolor_kind'].includes(change?.op)) return { subject: 'kind', id: change.kind ?? change.ref ?? '' };
+  return { subject: 'step', id: change?.nodeId ?? change?.ref ?? '' };
+}
+
+// §7 How many changes a person counts in a record: one for each step or kind its changes touch, its review's rows.
+/** @param {readonly Json[]} changes */
+export function changesCounted(changes) {
+  return new Set(changes.map((change) => { const { subject, id } = touchedBy(change); return `${subject} ${id}`; })).size;
+}
+
 // What became of one receipt's write after its turn ended (§6): undone, or refused by the server with its code, written
 // by `RecordWriteFate` (`turnRecords.js`).
 export class CoachWriteFateValue {
@@ -273,17 +287,42 @@ export const CoachWriteFate = new EntityType({
     fate: /** @type {Fate} */ (f.string('fate')), code: f.optionalString('code') }),
 });
 
+// §7 The device's own row naming a proposal it is applying, `applying:<proposal>`. Its `stamp` is null: the row is written
+// in its act's own transaction, so its being there says the act landed.
+export const ApplyingRow = Object.freeze({
+  prefix: 'applying:',
+  /** @param {Id<CoachProposalValue>} proposal */
+  key: (proposal) => `applying:${proposal.record}`,
+  value: Object.freeze({ stamp: null }),
+});
+
+// A proposal as the device shows it (§7): the state its record holds, but `replaced` where it is pending and not its
+// roadmap's pending one, and `applied` where this device holds the row of its Apply, whose act landed.
+/** @param {Reader} read @param {CoachProposalValue} proposal @returns {{ proposal: CoachProposalValue, state: string }} */
+export function shownProposal(read, proposal) {
+  if (read.device(ApplyingRow.key(proposal.id)) !== null) return { proposal, state: 'applied' };
+  if (proposal.state === 'pending' && proposal.treeId !== null && !pendingProposal(read, proposal.treeId)?.id.equals(proposal.id)) {
+    return { proposal, state: 'replaced' };
+  }
+  return { proposal, state: proposal.state };
+}
+
 // One conversation as the device draws it: none once the conversation is gone, its own delete still held included, so
 // a removed conversation shows no message and no write fate before the server's consequences arrive.
 export class Conversation {
-  /** @param {CoachThreadValue} thread @param {readonly CoachMessageValue[]} messages @param {readonly CoachWriteFateValue[]} fates */
-  constructor(thread, messages, fates) {
+  /**
+   * @param {CoachThreadValue} thread @param {readonly CoachMessageValue[]} messages @param {readonly CoachWriteFateValue[]} fates
+   * @param {readonly { proposal: CoachProposalValue, state: string }[]} [proposals]
+   */
+  constructor(thread, messages, fates, proposals = []) {
     this.thread = thread;
     // The messages in the order they were said: by moment, the person's before Coach's, then by id.
     this.messages = Object.freeze([...messages].sort((a, b) => a.at.ms - b.at.ms || Number(a.isCoach) - Number(b.isCoach) || Id.compare(a.id, b.id)));
     // Each message's write fates, in the messages' order, then by receipt and id.
     this.fates = Object.freeze(this.messages.flatMap((message) => fates.filter((fate) => fate.messageId.equals(message.id))
       .sort((a, b) => a.receipt - b.receipt || Id.compare(a.id, b.id))));
+    // The proposals each message minted, in the messages' order, then by birth and id, as the device shows them.
+    this.proposals = Object.freeze(this.messages.flatMap((message) => proposals.filter((shown) => shown.proposal.messageId.equals(message.id))));
     Object.freeze(this);
   }
 
@@ -293,7 +332,12 @@ export class Conversation {
     if (found === null) return null;
     const messages = read.repository(CoachMessage).children(thread, 'threadId', 'drawn');
     const fates = messages.flatMap((message) => read.repository(CoachWriteFate).children(message.id, 'messageId', 'drawn'));
-    return new Conversation(found, messages, fates);
+    const repository = read.repository(CoachProposal);
+    /** @param {CoachProposalValue} proposal */
+    const born = (proposal) => repository.record(proposal.id.record, 'drawn')?.born ?? Stamp.UNSET;
+    const proposals = messages.flatMap((message) => repository.children(message.id, 'messageId', 'drawn')
+      .sort((a, b) => Stamp.compare(born(a), born(b)) || Id.compare(a.id, b.id)));
+    return new Conversation(found, messages, fates, proposals.map((proposal) => shownProposal(read, proposal)));
   }
 }
 
@@ -307,18 +351,21 @@ export const TurnMark = Object.freeze({
 });
 
 // §8 and Coach engine §5 step 1: in one write, the person's message, Coach's running message, a new conversation when
-// none is named, about the roadmap `about` names or every roadmap, and the turn's mark. A question keeps gym's bounds.
+// none is named, about the roadmap `about` names or every roadmap, what this device keeps of each picture it sends, and the
+// turn's mark. A question keeps gym's bounds.
 export class OpenTurn {
   /**
    * @param {{ thread?: Id<CoachThreadValue> | null, about?: { treeId: string | null, stepId?: string | null } | null, question: string,
-   *   pictures?: readonly CoachPicture[] }} input
+   *   pictures?: readonly CoachPicture[], kept?: Readonly<Record<string, Json>> }} input
    */
-  constructor({ thread = null, about = null, question, pictures = [] }) {
+  constructor({ thread = null, about = null, question, pictures = [], kept = {} }) {
     precondition((thread === null) !== (about === null), 'a turn names its conversation, or what a new one is about');
     this.thread = thread;
     this.about = about;
     this.question = question;
     this.pictures = Object.freeze([...pictures]);
+    // What this device keeps of each picture it sends, in the picture's device row (§9), by the picture's id.
+    this.kept = Object.freeze({ ...kept });
     this.refusals = RoadmapRefusals;
     Object.freeze(this);
   }
@@ -350,6 +397,9 @@ export class OpenTurn {
     const at = moment.now;
     plan.create(new Valid(new CoachMessageValue({ id: turn.person, threadId, role: 'person', text: this.question, pictures: this.pictures, at }), moment));
     plan.create(new Valid(new CoachMessageValue({ id: turn.coach, threadId, role: 'coach', replica, at }), moment));
+    for (const picture of this.pictures) {
+      if (picture.localOnly && Object.hasOwn(this.kept, picture.id)) plan.device(CoachPicture.rowKey(picture.id), this.kept[picture.id] ?? null);
+    }
     plan.device(TurnMark.key(turn.coach), TurnMark.opening);
     return writeIn(RoadmapScopes.account, plan, { thread: threadId.record, person: turn.person.record, coach: turn.coach.record });
   }

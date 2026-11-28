@@ -16,8 +16,10 @@ import { Catalog, JsonSchema } from '../../../platform/domain-kit/abilities.js';
 import { precondition } from '../../../platform/domain-kit/values.js';
 import { track as trackEvent } from '../../../telemetry/beacon.js';
 import { AbilityCodes, refusal } from '../domain/abilities/answers.js';
+import { readContext } from '../domain/abilities/context.js';
+import { ProposalAbilities } from '../domain/abilities/proposals.js';
 import { ReadAbilities } from '../domain/abilities/reads.js';
-import { StandingRoadmaps } from '../domain/abilities/standing.js';
+import { StandingRoadmaps, seenStamps } from '../domain/abilities/standing.js';
 import { WriteAbilities } from '../domain/abilities/writes.js';
 import { inverseOutcome } from '../room/ReplicaSession.js';
 
@@ -55,19 +57,49 @@ export class WriteReceipt {
 }
 
 // `session` is the room's session open on the conversation's roadmap (`ReplicaSession`), `standing` reads the standing
-// roadmap as the room shows it now, `activity` is the room's Activity (`useActivity`'s `emit`), and `about` is the roadmap
-// the conversation is about, null for all of the person's.
+// roadmap as the room shows it now, `activity` is the room's Activity (`useActivity`'s `emit`), `about` is the roadmap
+// the conversation is about, null for all of the person's, and `records` the person's Coach records, whose `mint` writes a
+// proposal as `MintProposal` does and says whether it wrote it. A host serves one turn: it keeps what the turn's context
+// and reads saw (§5) and the roadmaps the turn has proposed about (§8).
 export class RoadmapToolHost {
-  constructor({ session, standing, activity, about, catalog = new Catalog(catalogFile), abilities = { ...ReadAbilities, ...WriteAbilities },
-    mint = () => session.mintStepId(), track = trackEvent }) {
+  constructor({ session, standing, activity, about, records = null, catalog = new Catalog(catalogFile), abilities = { ...ReadAbilities, ...WriteAbilities },
+    mint = () => session.mintStepId(), mintProposalIds = (type) => (type === 'node' ? session.mintStepId() : precondition(false, `the host mints no ${type}`)),
+    track = trackEvent }) {
     this.session = session;
     this.standing = standing;
     this.activity = activity;
     this.about = about;
+    this.records = records;
     this.catalog = catalog;
     this.abilities = abilities;
     this.mint = mint;
+    this.mintProposalIds = mintProposalIds;
     this.track = track;
+    this.seen = [];
+    this.proposed = [];
+  }
+
+  // §5 The context the turn is told, read over the standing roadmap as it is now: what it saw is noted as a read's is.
+  context(step) {
+    const standing = this.standing();
+    const context = readContext(standing, { about: this.about, step });
+    if ('result' in context) this.seen.push(...seenStamps(standing, this.about, context.result));
+    return context;
+  }
+
+  // §7 `propose_roadmap_change`: the proposal decided over the standing roadmap as it is now, against what the turn saw and
+  // the roadmaps it has proposed about, and minted at once in the person's records as Coach's message `message` of the
+  // conversation `thread` naming it. A mint the records refuse wrote nothing: `roadmap-not-ready`, as a door that wrote
+  // nothing is.
+  async propose(input, { thread, message }) {
+    precondition(this.records !== null, 'a host that proposes holds the person\'s records');
+    const decided = ProposalAbilities.propose_roadmap_change(this.standing(), input, this.about, this.mintProposalIds, this.seen, this.proposed);
+    if (!('proposal' in decided)) return { answer: decided };
+    const minted = await this.records.mint({ proposal: decided.result.proposalId, treeId: input.treeId, thread, message,
+      changes: decided.proposal.changes, base: decided.proposal.base });
+    if (!minted) return { answer: refusal(AbilityCodes.roadmapNotReady, input.treeId) };
+    this.proposed.push(input.treeId);
+    return { answer: { result: decided.result } };
   }
 
   // One call of an ability the catalog runs on the copy: `{ answer, receipt }`, the answer as the model reads it (`result`
@@ -79,6 +111,7 @@ export class RoadmapToolHost {
     if (new JsonSchema(ability.input).fault(input) !== null) return { answer: refusal(AbilityCodes.invalidInput), receipt: null };
     const standing = this.standing();
     const decided = this.abilities[name](standing, input, this.about, this.mint);
+    if ('result' in decided && !('writes' in decided)) this.seen.push(...seenStamps(standing, input.treeId ?? null, decided.result));
     if (!('writes' in decided)) return { answer: decided, receipt: null };
     const room = this.handOver(decided.writes);
     const landed = room === null ? 'refused' : await landing(room);

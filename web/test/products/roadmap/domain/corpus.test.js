@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
+import { ProposalReview } from '../../../../src/products/roadmap/domain/abilities/review.js';
 import { RoadmapRules } from '../../../../src/products/roadmap/domain/ruleBook.js';
 import { ProductCorpus } from '../../../platform/domain-kit/productCorpus.js';
 import { Contract, withRecordsReversed } from '../../../platform/domain-kit/vectors.js';
@@ -12,10 +13,12 @@ const ACTIONS = ['roadmaps', 'steps', 'kinds', 'progress', 'workspace', 'landing
 const TURN = ['turn-records-actions.json'];
 const SCENES = ['undo.json'];
 const PINNED = ['rules.json', 'values.json'];
+// §7 the review of a proposal's record over the copy as it stands.
+const REVIEW = ['proposal-review.json'];
 
 test('every file of the roadmap corpus is claimed', () => {
   const files = readdirSync(new URL('../../../../../packages/api-contract/roadmap/domain/', import.meta.url)).filter((name) => name.endsWith('.json')).sort();
-  assert.deepEqual(files, [...READS, ...ACTIONS, ...TURN, ...SCENES, ...PINNED].sort());
+  assert.deepEqual(files, [...READS, ...ACTIONS, ...TURN, ...SCENES, ...PINNED, ...REVIEW].sort());
 });
 
 for (const file of READS) {
@@ -42,4 +45,12 @@ for (const file of SCENES) {
   for (const vector of Contract.vectors(`roadmap/domain/${file}`)) {
     test(`${file}: ${vector.name}`, async () => assert.deepEqual(await runScene(vector), vector.expect));
   }
+}
+
+for (const vector of Contract.vectors('roadmap/domain/proposal-review.json')) {
+  test(`proposal-review.json: ${vector.name}`, () => {
+    const { given, treeId, changes } = vector.input;
+    const over = ProposalReview.over(given, treeId, changes);
+    assert.deepEqual('review' in over ? { review: over.review.json } : over, vector.expect);
+  });
 }

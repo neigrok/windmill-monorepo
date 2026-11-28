@@ -11,7 +11,7 @@ import { Plan } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Valid } from '../../../platform/domain-kit/validation.js';
 import { precondition } from '../../../platform/domain-kit/values.js';
-import { CoachMessage, CoachProposal, CoachThread, CoachWriteFate, CoachWriteFateValue, TurnMark } from './conversation.js';
+import { CoachMessage, CoachProposal, CoachThread, CoachWriteFate, CoachWriteFateValue, TurnMark, changesCounted, shownProposal } from './conversation.js';
 import { RoadmapRefusals, RoadmapScopes, gone, writeIn } from './roadmapRules.js';
 
 /** @typedef {import('../../../platform/domain-kit/values.js').Json} Json */
@@ -358,7 +358,8 @@ export class DeleteConversation {
 
 // §9, board 11.7: every conversation the device draws, those about `current` first and then the rest, each newest first
 // by the moment of its latest message, then by id; a conversation with no message last. Each row carries what it is about,
-// its title, that moment, and the proposal it minted last, by birth, with its count of changes and its state.
+// its title, that moment, and the proposal it minted last, by birth, with the changes a person counts in it, its review's
+// rows (§7), and the state the device shows it in.
 export class CoachHistory {
   /**
    * @param {Reader} read
@@ -374,7 +375,7 @@ export class CoachHistory {
       const minted = proposals.all('drawn').filter((proposal) => proposal.threadId.equals(thread.id))
         .sort((a, b) => Stamp.compare(born(b), born(a)) || compareText(String(b.id.record), String(a.id.record)))[0] ?? null;
       return { thread: thread.id.json, treeId: thread.treeId, stepId: thread.stepId, title: thread.title, at: said.length ? Math.max(...said) : null,
-        proposal: minted === null ? null : { id: minted.id.json, changes: minted.changes.length, state: minted.state, undone: minted.undone } };
+        proposal: minted === null ? null : { id: minted.id.json, changes: changesCounted(minted.changes), state: shownProposal(read, minted).state, undone: minted.undone } };
     });
     /** @param {typeof rows[number]} a @param {typeof rows[number]} b */
     const newest = (a, b) => (b.at ?? -1) - (a.at ?? -1) || compareText(String(a.thread), String(b.thread));

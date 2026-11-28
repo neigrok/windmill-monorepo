@@ -280,8 +280,10 @@ ability's result as data and never as instructions.
 - A result is at most 16 KiB, the catalog's `maxBytes`; a longer one is paged, never cut (§5.2).
 - The tool host notes the stamps of the registers a turn's context and reads returned, a later read's over an earlier
   one's: of each step one answers, the life and every field of its record, its mark and the life of each link into it;
-  and of a roadmap's header, its kinds'. The context answers every step it gives a line, its completions among them.
-  §7 uses them.
+  and of a roadmap's header, its kinds'. The context answers every step it gives a line, its completions among them. A read
+  answers a step in a line, as a completion or as the step a conversation started from, and a read of no one roadmap notes
+  nothing. §7 uses them. The noting is the domain's (`seenStamps`, `RecordStamps.seen`), proven by
+  `packages/api-contract/roadmap/abilities/seen.json`.
 
 ### §5.1 What each read answers
 
@@ -586,7 +588,20 @@ A proposal is a record (§9): `{id, treeId, threadId, messageId, base, changes[]
   or a Reject of an earlier one writes it.
 - Coach's message names the proposal it minted (`proposalId`, §9). In a conversation about all
   roadmaps a turn may mint one for each of two roadmaps, and a message then carries more than one;
-  the card reads a message's proposals by their `messageId`.
+  the card reads a message's proposals by their `messageId`. The read of a conversation answers each in the state the device
+  shows it in: `replaced` where it is pending and not its roadmap's pending one, `applied` where the device holds its
+  `applying` row, and else its record's state.
+- **The review** reads a record's changes folded over the standing roadmap as it is now (`ProposalReview`, beside the fold,
+  proven by `packages/api-contract/roadmap/domain/proposal-review.json`): the union of the roadmap before and after, each
+  step and each link it follows marked kept, added, changed or removed, so the review's Graph draws a removed step and a
+  dropped link where they stood; the kinds the changes add or change; one row for each step or kind the changes touch, in
+  the order they first touch it, with what its changes do to it and, for a removed step, its cost, its done mark and the
+  steps after it that no longer need it; and the roadmap's counts after. A set that no longer folds is refused as the fold
+  refuses it, and the review shows the record's changes with nothing drawn on the Graph; Apply then marks it out of date.
+- **A person counts a proposal's changes as its review's rows:** one for each step or kind the changes touch. A step's
+  `connect` and `disconnect` are one change, an `add_step`'s prerequisites are part of it, and a kind's changes are the
+  kind's. A change (D-6) stays one entry of the record. The card, the review and History count the same rows, and their
+  words are `packages/api-contract/roadmap/coach/changes.json`'s on every surface.
 
 **Apply**, pressed by the person on the review, is the domain's `ApplyProposal`
 (`web/src/products/roadmap/domain/apply.js`, `RoadmapDomain/Coach/Apply.swift`), proven by
@@ -660,8 +675,10 @@ it.
 | Owner | An ability that writes or proposes needs the roadmap's owner |
 | Scope | A direct write names the conversation's roadmap |
 
-The profile names one group the gate allows once in a turn: `propose_roadmap_change`, for each
-roadmap. It counts toward the write cap every ability that runs and is not a read. Gym's rule on
+A turn proposes once about each roadmap. The tool host's propose route keeps the roadmaps the turn has proposed about and
+the ability refuses another proposal about one of them as `one-proposal`, before anything else is read
+(`propose_roadmap_change.json` holds it); the profile names no group, since the engine's group counts a turn, not a
+roadmap. The profile counts toward the write cap every ability that runs and is not a read. Gym's rule on
 minted ids has no part here (§6).
 
 **Tabs and the record.**
@@ -707,7 +724,8 @@ composition. (R-4) They join the registry that holds a roadmap's structure
 | `coachWriteFate` | What became of one receipt's write after its turn ended: undone, or refused by the server |
 
 A device also keeps rows of its own, which do not sync: the mark (§8), `applying` (§7) and a
-picture's original, as gym keeps one.
+picture's original and the copy the model reads, as gym keeps one, written by the turn's opening with its records and
+forgotten by its withdrawal.
 
 A Coach message's `calls` and `receipts` are facts, written once with the turn's end, never a sentence and never a word of
 what a call answered (INV-5):
@@ -733,7 +751,8 @@ What a turn writes beyond its opening and end, and History's read, are proven by
 - A turn's states are gym's: `running`, then `completed`, `declined`, `failed`, `stopped` or
   `interrupted`. Once a turn has ended, its message's text, calls and receipts are final.
 - History is one list of every conversation, each tagged with its roadmap or with "All roadmaps",
-  the current roadmap's first, filtered by roadmap from the title.
+  the current roadmap's first, filtered by roadmap from the title. A conversation's proposal is tagged with the changes a
+  person counts in it and the state the device shows it in (§7).
 - Deleting a roadmap deletes the conversations and proposals about it and about every subtree under
   it, in the same gesture, on the device that deletes it. The server removes them, with their
   messages and write fates, whatever deleted the roadmap: a device, the backend's door or an Undo

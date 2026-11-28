@@ -34,6 +34,34 @@ public struct RecordStamps: Sendable {
   var key: String { RecordStamps.key(scope, t, id) }
 
   static func key(_ scope: String, _ t: String, _ id: JSON) -> String { scope + " " + t + " " + id.jcsText }
+
+  public var json: JSON {
+    ["scope": .string(scope), "t": .string(t), "id": id, "life": .of(life),
+     "f": .object(JSON.Object(uniqueKeysWithValues: f.sorted { $0.key < $1.key }.map { ($0.key, JSON.string($0.value)) }))]
+  }
+
+  // §5 What one read of a roadmap saw, as the tool host notes it for a proposal's base (§7): of each step the read answered,
+  // its record's life and every field, its mark and the life of each link into it, and of a roadmap whose header it answered,
+  // its kinds'. A read answers a step in a line of `steps`, as a completion, or as the step a conversation started from; a
+  // read of no one roadmap, or one refused, saw nothing. The stamps are the copy's, in the order it holds them.
+  public static func seen(by answer: JSON, of treeId: String?, over standing: StandingRoadmaps) -> [RecordStamps] {
+    guard let treeId else { return [] }
+    let lines = ["steps", "completed", "recent"].flatMap { (try? answer[$0]?.asArray()) ?? [] } + [answer["step"]].compactMap { $0 }
+    let steps = Set(lines.compactMap { try? $0.member("id").asString() }.map { Array($0.utf8) })
+    let header = answer["tree"] != nil
+    let (tree, overlay) = (ScopeRef.tree(treeId).description, ScopeRef.overlay(treeId).description)
+    let answered = { (id: JSON) in (try? id.asString()).map { steps.contains(Array($0.utf8)) } ?? false }
+    return standing.stamps.filter { record in
+      if record.scope == overlay { return record.t == StepMark.type && answered(record.id) }
+      guard record.scope == tree else { return false }
+      switch record.t {
+      case RoadmapStep.type: return answered(record.id)
+      case RoadmapLink.type: return ((try? record.id.asArray()) ?? []).last.map(answered) ?? false
+      case RoadmapKind.type: return header
+      default: return false
+      }
+    }
+  }
 }
 
 // §6 rule 4: the sync registry's caps of a roadmap's steps, links and kinds, and of the subtasks of its owner's checklists.

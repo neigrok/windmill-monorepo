@@ -712,15 +712,18 @@ const linkLife = (from, to, alive) => ({ t: 'edge', id: [from, to], register: 'l
 // and the proposal minted of them: its id and one id for each ref, drawn from the tool host's random source once the set
 // validates, the record's changes each ref under its id, and the base. The call is checked in order: its Shape; the
 // roadmap and the person; the count of changes; each change, at its index, the rules of its input and then the fold's
-// checks; and the record's size. `seen` are the stamps the turn's reads returned (§5).
+// checks; and the record's size. `seen` are the stamps the turn's reads returned (§5), and `proposed` the roadmaps the turn
+// has proposed about already, each of which it proposes about once (§8), refused `one-proposal` before anything else is read.
 /**
  * @param {Standing} standing @param {Change} input @param {string | null} about @param {IdSource} ids @param {RecordStamps[]} [seen]
+ * @param {readonly string[]} [proposed]
  * @returns {AbilityResponse}
  */
-function proposeRoadmapChange(standing, input, about, ids, seen = []) {
+function proposeRoadmapChange(standing, input, about, ids, seen = [], proposed = []) {
   const shape = shapeRefusal(input);
   if (shape) return shape;
   const { treeId, changes } = input;
+  if (proposed.includes(treeId)) return refusal(AbilityCodes.oneProposal, treeId);
   const opened = StandingRoadmaps.of(standing).open(treeId, about);
   if (!('roadmap' in opened)) return opened;
   if (!opened.roadmap.tree.own) return refusal(AbilityCodes.notOwner, treeId);

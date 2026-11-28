@@ -91,7 +91,8 @@ function actOf(input) {
     case 'DeleteStepLink': return DeleteStepLink(given.tree, given.link);
     case 'ClearLanding': return new ClearLanding(given.tree, given.told);
     case 'OpenTurn': return new OpenTurn({ thread: given.thread === undefined ? null : new Id(given.thread, CoachThread), about: given.about ?? null,
-      question: given.question, pictures: (given.pictures ?? []).map((/** @type {any} */ picture) => new CoachPicture(picture.id, picture.mediaType, picture.localOnly ?? false)) });
+      question: given.question, pictures: (given.pictures ?? []).map((/** @type {any} */ picture) => new CoachPicture(picture.id, picture.mediaType, picture.localOnly ?? false)),
+      kept: given.kept ?? {} });
     case 'EndTurn': return new EndTurn(new Id(given.message, CoachMessage), { state: given.state, text: given.text ?? null, truncated: given.truncated ?? false,
       refusal: given.refusal ?? null });
     case 'WithdrawTurn': return new WithdrawTurn({ thread: new Id(given.thread, CoachThread), person: new Id(given.person, CoachMessage),
@@ -129,7 +130,8 @@ function readResult(vector) {
     return corpus.read(vector, RoadmapScopes.account, (read) => {
       const conversation = Conversation.read(read, new Id(input.input.thread, CoachThread));
       return conversation === null ? null : { thread: conversation.thread.id.json, messages: conversation.messages.map((message) => message.id.json),
-        fates: conversation.fates.map((fate) => fate.id.json) };
+        fates: conversation.fates.map((fate) => fate.id.json),
+        proposals: conversation.proposals.map(({ proposal, state }) => ({ id: proposal.id.json, state })) };
     });
   }
   if (input.read === 'pendingProposal') {

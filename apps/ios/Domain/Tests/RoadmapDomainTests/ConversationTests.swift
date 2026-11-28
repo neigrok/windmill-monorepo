@@ -30,7 +30,8 @@ struct ConversationTests {
     return try ProductCorpus(RoadmapRules.book).read(vector, in: CoachThread.scope) { (reader: Reader) throws -> JSON in
       guard let conversation = try Conversation.read(reader, thread: thread) else { return .null }
       return ["thread": conversation.thread.id.json, "messages": .array(conversation.messages.map(\.id.json)),
-              "fates": .array(conversation.fates.map(\.id.json))]
+              "fates": .array(conversation.fates.map(\.id.json)),
+              "proposals": .array(conversation.proposals.map { ["id": $0.proposal.id.json, "state": .string($0.state.rawValue)] })]
     }
   }
 }

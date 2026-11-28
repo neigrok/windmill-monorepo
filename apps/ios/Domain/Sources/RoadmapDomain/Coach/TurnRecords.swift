@@ -405,7 +405,8 @@ public struct DeleteConversation: ActAction {
 
 // §9, board 11.7: every conversation the device draws, those about `current` first and then the rest, each newest first by
 // the moment of its latest message, then by id; a conversation with no message last. Each row carries what it is about, its
-// title, that moment, and the proposal it minted last, by birth, with its count of changes and its state.
+// title, that moment, and the proposal it minted last, by birth, with the changes a person counts in it, its review's rows
+// (§7), and the state the device shows it in.
 public struct CoachHistory: Sendable, Equatable {
   public struct Row: Sendable, Equatable, Identifiable {
     public struct Proposal: Sendable, Equatable {
@@ -437,8 +438,9 @@ public struct CoachHistory: Sendable, Equatable {
       if born > held.born || (born == held.born && held.proposal.id < proposal.id) { minted[proposal.threadId] = (proposal, born) }
     }
     let rows = try read.repository(CoachThread.self).all(in: .drawn).map { thread in
-      Row(thread: thread, at: latest[thread.id], proposal: minted[thread.id].map {
-        Row.Proposal(id: $0.proposal.id, changes: $0.proposal.changes.count, state: $0.proposal.state, undone: $0.proposal.undone)
+      Row(thread: thread, at: latest[thread.id], proposal: try minted[thread.id].map {
+        Row.Proposal(id: $0.proposal.id, changes: ProposalReview.count($0.proposal.changes), state: try Conversation.Shown($0.proposal, in: read).state,
+                     undone: $0.proposal.undone)
       })
     }.sorted { a, b in
       switch (a.at, b.at) {

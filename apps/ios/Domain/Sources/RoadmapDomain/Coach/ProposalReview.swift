@@ -1,0 +1,255 @@
+import DomainKit
+import SyncCore
+
+// Roadmap Coach §7, the review: what a proposal's record would do to its roadmap as the copy stands now, as plain facts the
+// review draws and words (packages/api-contract/roadmap/domain/proposal-review.json). The union of the roadmap as it stands
+// and as the set leaves it, so a step or a link the set removes keeps its place in the picture: each step with its mark and
+// the fields the set changes, and each link it follows with its own; the kinds the set adds or changes; one row for each step
+// or kind the set touches, which is what a person counts as a change; each removal's cost; and the roadmap's counts after.
+public struct ProposalReview: Sendable, Equatable {
+  // What the set does to a step, a kind or a link.
+  public enum Mark: String, Sendable {
+    case kept, added, changed, removed
+  }
+
+  // A step of the union, with the fields the room's picture seats it by and each step it follows.
+  public struct Step: Sendable, Equatable {
+    public struct Follows: Sendable, Equatable {
+      public let id: String
+      public let mark: Mark
+    }
+
+    public let id: String
+    public let label: String
+    public let color: String
+    public let ord: String
+    public let mark: Mark
+    public let fields: [String]
+    public let done: Bool
+    public let follows: [Follows]
+  }
+
+  public struct Kind: Sendable, Equatable {
+    public let id: String
+    public let label: String
+    public let hue: String
+    public let mark: Mark
+    public let fields: [String]
+  }
+
+  // A step or a kind a row names beside its own, by its id and its label.
+  public struct Named: Sendable, Equatable {
+    public let id: String
+    public let label: String
+    // A step the set adds.
+    public let added: Bool
+  }
+
+  // §7 11.11b: what removing a step costs: its done mark, and of each step that followed it the steps it no longer needs.
+  public struct Cost: Sendable, Equatable {
+    public struct Follower: Sendable, Equatable {
+      public let id: String
+      public let label: String
+      public let loses: [Named]
+    }
+
+    public let done: Bool
+    public let followers: [Follower]
+  }
+
+  // One step or kind the set touches, with what its changes do to it, in the order the changes first touch it.
+  public struct Row: Sendable, Equatable {
+    public enum Subject: String, Sendable {
+      case step, kind
+    }
+
+    public let subject: Subject
+    public let id: String
+    public let label: String
+    public var ops: [String] = []
+    public var added = false
+    public var removed = false
+    // The label before the set renamed it.
+    public var renamed: String?
+    // The description before and after, where the set rewrote it.
+    public var described: (from: String, to: String)?
+    public var linksChanged = false
+    // The kind a step comes to wear.
+    public var kind: Named?
+    // The steps it comes to follow, and those it no longer follows.
+    public var requires: [Named] = []
+    public var drops: [Named] = []
+    public var status: String?
+    public var merged: [Named] = []
+    public var parts: [Named] = []
+    // A kind's hue before and after.
+    public var hue: (from: String?, to: String)?
+    public var cost: Cost?
+    // Where it no longer follows a step: how many steps follow it after.
+    public var unlocks: Int?
+
+    public static func == (a: Row, b: Row) -> Bool { a.json == b.json }
+  }
+
+  public let steps: [Step]
+  public let kinds: [Kind]
+  public let rows: [Row]
+  // The roadmap's present steps after the set, and how many of them are done.
+  public let after: (done: Int, total: Int)
+
+  public static func == (a: ProposalReview, b: ProposalReview) -> Bool { a.json == b.json }
+
+  // A record's changes reviewed over the standing roadmap as it is now, or the refusal of the first change that no longer folds.
+  public static func over(_ standing: StandingRoadmaps, treeId: String, changes: [JSON]) -> Result<ProposalReview, CoachRefusal> {
+    ProposalFold.over(standing, treeId: treeId, changes: changes).flatMap { fold in
+      do throws(CoachRefusal) {
+        return .success(ProposalReview(fold, before: try standing.open(treeId, about: treeId), changes: changes))
+      } catch {
+        return .failure(error)
+      }
+    }
+  }
+
+  // §7 How many changes a person counts in a record: one for each step or kind its changes touch, without folding them.
+  public static func count(_ changes: [JSON]) -> Int {
+    changes.compactMap { (try? $0.asObject()).map { ProposalChange(json: $0).touched } }.unique.count
+  }
+
+  init(_ fold: ProposalFold, before: StandingRoadmap, changes: [JSON]) {
+    let after = fold.roadmap
+    let present = { (roadmap: StandingRoadmap, id: String) in roadmap.shown(id) != nil }
+    let label = { (id: String) in after.shown(id)?.label ?? before.tree.step(id)?.label ?? "" }
+    let named = { (id: String) in Named(id: id, label: label(id), added: !present(before, id)) }
+    let followed = { (roadmap: StandingRoadmap, id: String) -> [String] in present(roadmap, id) ? roadmap.graph.followed(id).map(\.id) : [] }
+    let holds = { (ids: [String], id: String) in ids.contains { $0.utf8.elementsEqual(id.utf8) } }
+
+    let kept = before.tree.nodes.filter(\.present).map(\.id)
+    let came = after.tree.nodes.filter { $0.present && !present(before, $0.id) }.map(\.id)
+    steps = (kept + came).map { id in
+      let (was, now) = (before.shown(id), after.shown(id))
+      let shown = now ?? was!
+      let fields = was.flatMap { was in now.map { Self.differing(was, $0) } } ?? []
+      let mark: Mark = was == nil ? .added : now == nil ? .removed : fields.isEmpty ? .kept : .changed
+      let (old, new) = (followed(before, id), followed(after, id))
+      let follows = new.map { Step.Follows(id: $0, mark: holds(old, $0) ? .kept : .added) }
+        + old.filter { !holds(new, $0) }.map { Step.Follows(id: $0, mark: .removed) }
+      return Step(id: id, label: shown.label, color: shown.color, ord: shown.ord, mark: mark, fields: fields,
+                  done: (now == nil ? before.state(id) : after.state(id)) == .complete, follows: follows)
+    }
+
+    let kindsBefore = ByText<RoadmapDomain.Kind>(before.tree.kinds.filter(\.present).map { (Array($0.id.utf8), $0) }) { _, last in last }
+    kinds = after.tree.kinds.filter(\.present).compactMap { kind in
+      guard let was = kindsBefore[kind.id] else { return Kind(id: kind.id, label: kind.label, hue: kind.hue, mark: .added, fields: []) }
+      let fields = [("description", was.description != kind.description), ("hue", was.hue != kind.hue), ("label", was.label != kind.label)]
+        .filter(\.1).map(\.0)
+      return fields.isEmpty ? nil : Kind(id: kind.id, label: kind.label, hue: kind.hue, mark: .changed, fields: fields)
+    }
+
+    let kindLabel = { (id: String) in after.tree.kinds.first { $0.id.utf8.elementsEqual(id.utf8) }?.label ?? "" }
+    var rows: [Row] = []
+    for case .object(let object) in changes {
+      let change = ProposalChange(json: object)
+      let (subject, id) = change.touches
+      if !rows.contains(where: { $0.subject == subject && $0.id.utf8.elementsEqual(id.utf8) }) {
+        rows.append(Row(subject: subject, id: id, label: subject == .kind ? kindLabel(id) : label(id)))
+      }
+      let at = rows.lastIndex { $0.subject == subject && $0.id.utf8.elementsEqual(id.utf8) } ?? 0
+      var row = rows[at]
+      row.ops = row.ops.adding(new: [change.op])
+      switch change.op {
+      case "add_step":
+        row.added = true
+        row.requires = row.requires + change.texts("prerequisites").map(named)
+        if let kind = change.text("kind") { row.kind = Named(id: kind, label: kindLabel(kind), added: false) }
+      case "remove_step":
+        row.removed = true
+        let followers = kept.filter { holds(followed(before, $0), id) && present(after, $0) }
+        row.cost = Cost(done: before.state(id) == .complete, followers: followers.map { follower in
+          let now = followed(after, follower)
+          return Cost.Follower(id: follower, label: label(follower), loses: followed(before, follower).filter { !holds(now, $0) }.map(named))
+        })
+      case "rename": row.renamed = row.renamed ?? before.tree.step(id)?.label
+      case "describe":
+        if change.json["description"] != nil { row.described = (before.tree.step(id)?.description ?? "", after.shown(id)?.description ?? "") }
+        if change.json["links"] != nil { row.linksChanged = true }
+      case "set_kind": row.kind = change.text("kind").map { Named(id: $0, label: kindLabel($0), added: false) }
+      case "connect": row.requires.append(named(change.text("prerequisiteId") ?? ""))
+      case "disconnect": row.drops.append(named(change.text("prerequisiteId") ?? ""))
+      case "merge":
+        row.merged.append(Named(id: change.text("removeId") ?? "", label: before.tree.step(change.text("removeId") ?? "")?.label ?? "", added: false))
+        if change.json["label"] != nil { row.renamed = row.renamed ?? before.tree.step(id)?.label }
+        if change.json["description"] != nil { row.described = (before.tree.step(id)?.description ?? "", after.shown(id)?.description ?? "") }
+      case "split":
+        row.removed = true
+        row.parts = change.parts.map { named($0.text("nodeId") ?? "") }
+      case "set_progress": row.status = change.text("status")
+      case "add_kind":
+        row.added = true
+        row.hue = (nil, change.text("hue") ?? "")
+      case "rename_kind": row.renamed = row.renamed ?? before.tree.kinds.first { $0.id.utf8.elementsEqual(id.utf8) }?.label
+      default: row.hue = (row.hue?.from ?? before.tree.kinds.first { $0.id.utf8.elementsEqual(id.utf8) }?.hue, change.text("hue") ?? "")
+      }
+      if !row.drops.isEmpty { row.unlocks = after.tree.nodes.filter { $0.present && holds(followed(after, $0.id), id) }.count }
+      rows[at] = row
+    }
+    self.rows = rows
+    let shown = after.tree.nodes.filter(\.present).map(\.id)
+    self.after = (shown.filter { after.state($0) == .complete }.count, shown.count)
+  }
+
+  // The fields of a step the set writes otherwise than the copy holds them, by name.
+  static func differing(_ was: RoadmapDomain.Step, _ now: RoadmapDomain.Step) -> [String] {
+    [("color", was.color != now.color), ("description", was.description != now.description),
+     ("label", was.label != now.label), ("links", was.links.map(\.json) != now.links.map(\.json))].filter(\.1).map(\.0)
+  }
+
+  public var json: JSON {
+    ["steps": .array(steps.map(\.json)), "kinds": .array(kinds.map(\.json)), "rows": .array(rows.map(\.json)),
+     "after": ["done": JSON(after.done), "total": JSON(after.total)]]
+  }
+}
+
+extension ProposalChange {
+  // The step or kind a change touches, which is the row a person reads it in: a kind's change its kind's, any other its
+  // step's, the step that waits for a link, the step that stays for a merge.
+  var touches: (subject: ProposalReview.Row.Subject, id: String) {
+    switch op {
+    case "add_kind", "rename_kind", "recolor_kind": (.kind, text("kind") ?? text("ref") ?? "")
+    default: (.step, text("nodeId") ?? text("ref") ?? "")
+    }
+  }
+
+  // The row it is read in, byte for byte.
+  var touched: [UInt8] { Array((touches.subject.rawValue + " " + touches.id).utf8) }
+}
+
+extension ProposalReview.Step {
+  var json: JSON {
+    ["id": .string(id), "label": .string(label), "color": .string(color), "ord": .string(ord), "mark": .string(mark.rawValue),
+     "fields": .array(fields.map(JSON.string)), "done": .bool(done), "follows": .array(follows.map { ["id": .string($0.id), "mark": .string($0.mark.rawValue)] })]
+  }
+}
+
+extension ProposalReview.Kind {
+  var json: JSON {
+    ["id": .string(id), "label": .string(label), "hue": .string(hue), "mark": .string(mark.rawValue), "fields": .array(fields.map(JSON.string))]
+  }
+}
+
+extension ProposalReview.Named {
+  var json: JSON { ["id": .string(id), "label": .string(label), "added": .bool(added)] }
+}
+
+extension ProposalReview.Row {
+  public var json: JSON {
+    ["subject": .string(subject.rawValue), "id": .string(id), "label": .string(label), "ops": .array(ops.map(JSON.string)), "added": .bool(added),
+     "removed": .bool(removed), "renamed": .of(renamed), "described": described.map { ["from": .string($0.from), "to": .string($0.to)] } ?? .null,
+     "linksChanged": .bool(linksChanged), "kind": kind?.json ?? .null, "requires": .array(requires.map(\.json)), "drops": .array(drops.map(\.json)),
+     "status": .of(status), "merged": .array(merged.map(\.json)), "parts": .array(parts.map(\.json)),
+     "hue": hue.map { ["from": .of($0.from), "to": .string($0.to)] } ?? .null,
+     "cost": cost.map { cost in
+       ["done": .bool(cost.done), "followers": .array(cost.followers.map { ["id": .string($0.id), "label": .string($0.label), "loses": .array($0.loses.map(\.json))] })]
+     } ?? .null,
+     "unlocks": unlocks.map { JSON($0) } ?? .null]
+  }
+}

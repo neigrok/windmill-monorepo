@@ -299,6 +299,27 @@ export const STEP_LINE = Object.freeze(['id', 'label', 'kind', 'state', 'prerequ
 // §5.1 A summary is the description's first 160 Unicode scalars, `…` added where it is longer.
 const SUMMARY_SCALARS = 160;
 
+// §5 What one read of a roadmap saw, as the tool host notes it for a proposal's base (§7): of each step the read answered,
+// its record's life and every field, its mark and the life of each link into it, and of a roadmap whose header it
+// answered, its kinds'. A read answers a step in a line of `steps`, as a completion, or as the step a conversation started
+// from; a read of no one roadmap, or one refused, saw nothing. The stamps are the copy's, in the order it holds them.
+/** @param {Standing} standing @param {string | null} treeId @param {Record<string, any>} answer @returns {RecordStamps[]} */
+export function seenStamps(standing, treeId, answer) {
+  if (treeId === null) return [];
+  const lines = [...['steps', 'completed', 'recent'].flatMap((key) => (Array.isArray(answer[key]) ? answer[key] : [])), ...(answer.step ? [answer.step] : [])];
+  const steps = new Set(lines.flatMap((line) => (typeof line?.id === 'string' ? [line.id] : [])));
+  const header = answer.tree !== undefined;
+  const tree = RoadmapScopes.tree(treeId);
+  const overlay = RoadmapScopes.overlay(treeId);
+  return (standing.stamps ?? []).filter((record) => {
+    if (record.scope === overlay) return record.t === StepMark.type && steps.has(/** @type {string} */ (record.id));
+    if (record.scope !== tree) return false;
+    if (record.t === RoadmapStep.type) return steps.has(/** @type {string} */ (record.id));
+    if (record.t === RoadmapLink.type) return Array.isArray(record.id) && steps.has(/** @type {string} */ (record.id.at(-1)));
+    return record.t === RoadmapKind.type && header;
+  });
+}
+
 // One roadmap as the room shows it, read whole: its present steps in the room's order, what each follows through removed
 // steps and what finishing it alone opens, the kind that owns each hue, what each step opens, each step's state, and the
 // steps under a delete the person can still undo, which it does not show, and each step's checklist.

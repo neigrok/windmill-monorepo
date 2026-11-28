@@ -37,8 +37,9 @@ struct RoadmapAct {
     case "OpenTurn":
       let pictures = try (input["pictures"]?.asArray() ?? []).map(CoachPicture.init(form:))
       let question = try input.member("question").asString()
-      let act = try input.optionalID("thread").map { (thread: ID<CoachThread>) in OpenTurn(thread: thread, question: question, pictures: pictures) }
-        ?? OpenTurn(about: try OpenTurn.About(form: input.member("about")), question: question, pictures: pictures)
+      let kept = try Dictionary(uniqueKeysWithValues: (input["kept"]?.asObject().members ?? []).map { ($0.key, $0.value) })
+      let act = try input.optionalID("thread").map { (thread: ID<CoachThread>) in OpenTurn(thread: thread, question: question, pictures: pictures, kept: kept) }
+        ?? OpenTurn(about: try OpenTurn.About(form: input.member("about")), question: question, pictures: pictures, kept: kept)
       self.init(act, result: { ["thread": $0.thread.json, "person": $0.person.json, "coach": $0.coach.json] })
       return
     case "EndTurn":

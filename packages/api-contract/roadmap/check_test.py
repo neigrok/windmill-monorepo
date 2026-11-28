@@ -23,7 +23,7 @@ class Rows(unittest.TestCase):
 class ContractTest(unittest.TestCase):
     def test_the_contract_as_it_stands_holds(self):
         contract = check.Contract.read()
-        self.assertEqual(contract.check(), sum(len(cases) for cases in contract.files.values()) + len(contract.context))
+        self.assertEqual(contract.check(), sum(len(cases) for cases in contract.files.values()) + len(contract.context) + len(contract.seen))
 
 
 class CatalogTest(Rows):
@@ -534,6 +534,36 @@ class PartsTest(unittest.TestCase):
     def test_a_key_past_ascii_has_no_canonical_text(self):
         with self.assertRaises(ValueError) as raised: check.canonical({'é': 1}, 'a page')
         self.assertEqual(str(raised.exception), 'a page: a key past ASCII, `é`')
+
+
+class SeenTest(Rows):
+    CASES = check.Contract.read().seen
+
+    def test_what_a_read_saw_out_of_shape_is_refused(self):
+        first = f'abilities/seen.json · {self.CASES[0]["case"]}'
+        self.refused([
+            (lambda c: setattr(c, 'seen', []), 'abilities/seen.json: not a list of cases'),
+            (lambda c: c.seen[0]['call'].update(name='set_progress'), f'{first}: `set_progress`, which is no read'),
+            (lambda c: c.seen[0].update(expect={'result': {}}), f'{first}: an expectation that is not what a read saw'),
+            (lambda c: c.seen[0]['expect']['seen'].append({'scope': 'tree/t_9', 't': 'node', 'id': 'z', 'life': None, 'f': {}}),
+             f'{first}: stamps of `node` `z` the copy does not hold'),
+        ], 'check_seen')
+
+
+class OneProposalTest(Rows):
+    def test_a_turn_proposes_once_about_each_roadmap(self):
+        cases = check.Contract.read().files['propose_roadmap_change']
+        index = next(at for at, case in enumerate(cases) if case['expect'].get('refused', {}).get('code') == 'one-proposal')
+        where = f'abilities/propose_roadmap_change.json · {cases[index]["case"]}'
+        minted = next(at for at, case in enumerate(cases) if 'proposal' in case['expect'])
+        minted_where = f'abilities/propose_roadmap_change.json · {cases[minted]["case"]}'
+        self.refused([
+            (lambda c: c.files['propose_roadmap_change'][index]['given'].update(proposed=[]), f'{where}: `one-proposal` for a roadmap the turn has not proposed about'),
+            (lambda c: c.files['propose_roadmap_change'][index]['expect']['refused'].update(at=0), f'{where}: `one-proposal` that names no roadmap, or carries an `at`'),
+            (lambda c: c.files['propose_roadmap_change'][index]['given'].update(proposed='t'), f'{where}: `proposed` that is not a list of roadmaps'),
+            (lambda c: c.files['propose_roadmap_change'][minted]['given'].update(proposed=[cases[minted]['call']['input']['treeId']]),
+             f'{minted_where}: a proposal about a roadmap the turn has proposed about that is not refused `one-proposal`'),
+        ], 'check_vectors')
 
 
 if __name__ == '__main__':
