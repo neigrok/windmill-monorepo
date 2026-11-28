@@ -653,8 +653,8 @@ Afterwards:
 
 - A live session cannot be resumed, and a second connection for its `callId`, open or ended, is
   `conflict`. Its last message lingers as any answer does (§6.4): `GET /v1/calls/{callId}/result`
-  returns it, and answers `conflict` while the session is open. A caller that lost the connection
-  reads it there and starts a new call to go on.
+  returns it once the session has settled and stored it, and answers `conflict` until then. A
+  caller that lost the connection reads it there and starts a new call to go on.
 - The service pings the caller after every `HEARTBEAT` in which it sent nothing.
 - A live session holds one of its principal's calls in flight while it is open. The process carries
   at most `LIVE_SESSIONS_MAX` of them, counted apart from `CALLS_IN_FLIGHT_MAX`; beyond that a new

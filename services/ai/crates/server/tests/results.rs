@@ -1,4 +1,4 @@
-use ai_server::results::Results;
+use ai_server::results::{LastMessage, Results};
 use serde_json::json;
 
 #[test]
@@ -72,7 +72,7 @@ fn expired_content_is_cleared_from_existing_readers_without_new_traffic() {
     results.prune_at(std::time::Instant::now() + ai_server::config::RESULT_LINGER);
 
     assert!(results.get("1").is_none());
-    assert!(ended.last().is_none());
+    assert!(matches!(ended.last(), LastMessage::Gone));
     let (event, done) = ended.next(0, reader);
     assert!(event.is_none());
     assert!(done);

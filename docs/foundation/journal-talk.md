@@ -327,8 +327,6 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 
 Asked of the AI service, for its own tree:
 
-- A session's result can answer that it is gone in the instant between its settling and its last
-  message; Talk reads once more after `RESULT_POLL`, and the service should not answer so.
 - A session whose connection has died holds one of the account's calls for some tens of seconds; a
   shorter rule for a dead socket would let a bridge through sooner.
 
