@@ -123,7 +123,7 @@ struct PeriodGrants {
 
   // At most `limit` grants owed and due at `nowMs`, in the order a pass delivers them.
   virtual std::vector<PeriodGrant> due(std::int64_t nowMs, int limit) = 0;
-  // At most `limit` grants owing nothing, of a running period, last answered funded, closed or conflict by `settledByMs`.
+  // At most `limit` grants of a running period settled by `settledByMs`: owing nothing, whatever the service answered.
   virtual std::vector<PeriodGrant> settledBefore(std::int64_t settledByMs, std::int64_t nowMs, int limit) = 0;
   // The grant changed and written in one short transaction, held past a brief wait for a page; forgotten() removes it.
   virtual Rewrite rewrite(const std::string& periodId, const std::function<PeriodGrant(const PeriodGrant&)>& change,

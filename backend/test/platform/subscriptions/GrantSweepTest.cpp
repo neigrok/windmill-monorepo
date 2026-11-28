@@ -50,8 +50,7 @@ struct FakeGrants : PeriodGrants {
   }
   std::vector<PeriodGrant> settledBefore(std::int64_t settledByMs, std::int64_t nowMs, int limit) override {
     return ordered([&](const PeriodGrant& grant) {
-      return !grant.owed && grant.known && grant.known->atMs <= settledByMs && grant.endMs > nowMs &&
-             grant.known->answer != Settled::unchanged;
+      return !grant.owed && grant.known && grant.known->atMs <= settledByMs && grant.endMs > nowMs;
     }, limit);
   }
   Rewrite rewrite(const std::string& periodId, const std::function<PeriodGrant(const PeriodGrant&)>& change,
@@ -348,7 +347,7 @@ TEST(grant_sweep_an_answer_that_lands_while_a_page_moves_the_grant_is_kept_and_t
   CHECK(!grants.rows.at("a-refunded-meanwhile").owed);
 }
 
-TEST(grant_sweep_brings_the_service_again_each_day_to_a_running_grant_conflicts_included_and_warns_no_conflict_twice) {
+TEST(grant_sweep_brings_the_service_again_each_day_to_every_settled_grant_of_a_running_period_and_warns_no_conflict_twice) {
   DeliverLines lines;
   FakeClock clock;
   FakeGrants grants;
@@ -367,23 +366,32 @@ TEST(grant_sweep_brings_the_service_again_each_day_to_a_running_grant_conflicts_
                        Known{Settled::conflict, dayAgo, std::nullopt}));
   hold(grants, grantOf("f-unchanged", kNow - 6 * kDay, kNow - 6 * kDay, 8, std::nullopt,
                        Known{Settled::unchanged, dayAgo, std::nullopt}));
-  // The service's ledger was restored: it lost the funded grant and holds the closed one open again.
-  door.answers = {said(Outcome::ok, "ok"), said(Outcome::ok, "ok"), said(Outcome::conflict, "conflict")};
+  hold(grants, grantOf("g-unchanged", kNow - 4 * kDay, kNow - 4 * kDay, 9, std::nullopt,
+                       Known{Settled::unchanged, dayAgo, std::nullopt}));
+  // The service's ledger was restored: it lost the funded grant and holds the closed one open again. A Fund of f that
+  // landed after its Close was answered not_found left f open there; g the service still holds nothing under.
+  door.answers = {said(Outcome::ok, "ok"), said(Outcome::ok, "ok"), said(Outcome::notFound, "not_found"),
+                  said(Outcome::ok, "ok"), said(Outcome::conflict, "conflict")};
   GrantSweep sweep{grants, &door, lock, clock};
 
   sweep.pass();
 
   CHECK_EQ(door.asked, (std::vector<std::string>{"close b-closed-a-day-ago 1799568000000",
+                                                 "close f-unchanged 1799481600000", "close g-unchanged 1799654400000",
                                                  "fund a-funded-a-day-ago 3f6c2a1e 1799136000000-1801728000000",
                                                  "fund e-conflict 3f6c2a1e 1799395200000-1801987200000"}));
   CHECK(grants.rows.at("a-funded-a-day-ago").known == (Known{Settled::funded, kNow, std::nullopt}));
-  CHECK_EQ(lines.taken(), (std::vector<std::string>{"closed/info step=close code=ok", "funded/info step=fund code=ok",
+  CHECK(grants.rows.at("f-unchanged").known == (Known{Settled::closed, kNow, kNow - 6 * kDay}));
+  CHECK(grants.rows.at("g-unchanged").known == (Known{Settled::unchanged, kNow, std::nullopt}));
+  CHECK_EQ(lines.taken(), (std::vector<std::string>{"closed/info step=close code=ok", "closed/info step=close code=ok",
+                                                    "unchanged/info step=close code=not_found",
+                                                    "funded/info step=fund code=ok",
                                                     "conflict/warn step=fund code=conflict"}));
   CHECK(lines.reports().empty());
 
   // Settled again, each waits another day; one the service did not answer then is owed from that attempt.
   sweep.pass();
-  CHECK_EQ(door.asked.size(), std::size_t{3});
+  CHECK_EQ(door.asked.size(), std::size_t{5});
   clock.now += kDay;
   door.answers = {said(Outcome::unanswered, "unreachable")};
   sweep.pass();

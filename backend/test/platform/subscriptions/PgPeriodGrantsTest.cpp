@@ -204,14 +204,26 @@ struct ModelAiLedger : AiGrantDoor {
 };
 
 // The door the sweep calls, the model behind it: `during` runs once after the service took a call of `duringStep` and
-// before its answer returns, as a page or an erasure committing meanwhile; `loseStep` loses that step's next answer.
+// before its answer returns, as a page or an erasure committing meanwhile; `loseStep` loses that step's next answer;
+// `holdStep` holds that step's next call on its way, answered `timeout`, until `land()` brings it to the service.
 struct InFlightDoor : AiGrantDoor {
   explicit InFlightDoor(ModelAiLedger& ai) : ai(ai) {}
   ModelAiLedger& ai;
   std::string duringStep;
   std::function<void()> during;
   std::string loseStep;
+  std::string holdStep;
+  std::function<void()> held;
   std::vector<std::string> calls;
+
+  GrantAnswer through(const std::string& step, std::function<GrantAnswer()> call) {
+    if (holdStep.empty() || step != holdStep) return after(step, call());
+    holdStep.clear();
+    calls.push_back(step + ":timeout(held)");
+    held = [this, step, call = std::move(call)] { calls.push_back(step + ":" + call().answer + "(landed)"); };
+    return {GrantAnswer::Outcome::unanswered, "timeout"};
+  }
+  void land() { std::exchange(held, {})(); }
 
   GrantAnswer after(const std::string& step, GrantAnswer answer) {
     calls.push_back(step + ":" + answer.answer);
@@ -227,10 +239,14 @@ struct InFlightDoor : AiGrantDoor {
     return answer;
   }
   GrantAnswer fund(const std::string& r, const UserId& a, std::int64_t s, std::int64_t e) override {
-    return after("fund", ai.fund(r, a, s, e));
+    return through("fund", [=, this] { return ai.fund(r, a, s, e); });
   }
-  GrantAnswer close(const std::string& r, std::int64_t at) override { return after("close", ai.close(r, at)); }
-  GrantAnswer reopen(const std::string& r) override { return after("reopen", ai.reopen(r)); }
+  GrantAnswer close(const std::string& r, std::int64_t at) override {
+    return through("close", [=, this] { return ai.close(r, at); });
+  }
+  GrantAnswer reopen(const std::string& r) override {
+    return through("reopen", [=, this] { return ai.reopen(r); });
+  }
   void stop() override {}
 };
 
@@ -900,6 +916,8 @@ TEST(pg_period_grants_a_reversal_paged_while_the_refunds_close_is_in_flight_reop
 
   CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=-\n");
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=-\n");
+  CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) +
+                             " refunded=- statement=c09a3ab3/3 owed=- answer=funded\n");
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe ok", "deliver funded code=ok", "owe ok", "owe ok",
                                                     "deliver moved code=ok", "deliver funded code=ok"}));
 }
@@ -924,6 +942,39 @@ TEST(pg_period_grants_a_close_whose_answer_was_lost_and_a_reversal_after_it_reop
   CHECK_EQ(ledgers.door.calls, (std::vector<std::string>{"fund:ok", "close:ok(lost)", "fund:replay", "reopen:ok"}));
   CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=-\n");
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=-\n");
+  CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) +
+                             " refunded=- statement=c09a3ab3/3 owed=- answer=funded\n");
+}
+
+TEST(pg_period_grants_a_fund_that_reached_the_service_after_its_close_found_nothing_is_closed_at_the_next_days_check) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  freshLedger();
+  const long long refundAt = kStart + kDay + kHour;
+  FakeFeed feed;
+  feed.serve(0, pageOf({entryOf(1, "period_recorded", kBought, kStart, kEnd)}));
+  feed.serve(1, pageOf({entryOf(2, "period_refunded", kBought, kStart, kEnd, Json::Int64(refundAt))}));
+  Ledgers ledgers{feed};
+  GrantLines lines;
+
+  // The Fund is held on its way past the backend's wait; the refund's Close finds nothing there, and then the Fund lands.
+  ledgers.door.holdStep = "fund";
+  CHECK(ledgers.followAndDeliver() == FollowStep::applied);
+  ledgers.clock.now += kHour;
+  CHECK(ledgers.followAndDeliver() == FollowStep::applied);
+  ledgers.door.land();
+  ledgers.passEvery(kHour, 23 * kHour);
+  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=-\n");
+  ledgers.passEvery(kHour, 2 * kHour);
+
+  CHECK_EQ(ledgers.door.calls, (std::vector<std::string>{"fund:timeout(held)", "close:not_found", "fund:ok(landed)",
+                                                         "close:ok"}));
+  CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=" + at(refundAt) + "\n");
+  CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=" + at(refundAt) + "\n");
+  CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) + " refunded=" + at(refundAt) +
+                             " statement=c09a3ab3/2 owed=- answer=closed\n");
+  CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe ok", "deliver owed code=timeout", "owe ok",
+                                                    "deliver unchanged code=not_found", "deliver closed code=ok"}));
+  CHECK(ledgers.reports.taken().empty());
 }
 
 TEST(pg_period_grants_the_same_refund_again_while_the_reversals_reopen_is_in_flight_closes_the_grant_at_the_next_pass) {
@@ -949,6 +1000,8 @@ TEST(pg_period_grants_the_same_refund_again_while_the_reversals_reopen_is_in_fli
 
   CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=" + at(refundAt) + "\n");
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=" + at(refundAt) + "\n");
+  CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) + " refunded=" + at(refundAt) +
+                             " statement=c09a3ab3/4 owed=- answer=closed\n");
 }
 
 TEST(pg_period_grants_a_rebuild_that_lost_the_reversal_while_its_reopen_is_in_flight_closes_the_grant_again) {
@@ -983,6 +1036,8 @@ TEST(pg_period_grants_a_rebuild_that_lost_the_reversal_while_its_reopen_is_in_fl
 
   CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=" + at(refundAt) + "\n");
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=" + at(refundAt) + "\n");
+  CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) + " refunded=" + at(refundAt) +
+                             " statement=5b0e7a52/2 owed=- answer=closed\n");
 }
 
 TEST(pg_period_grants_a_conflict_is_asked_again_each_day_and_funds_once_the_service_funds_the_rest) {
@@ -1025,6 +1080,10 @@ TEST(pg_period_grants_of_two_subscriptions_over_one_stretch_both_ledgers_fund_th
 
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=-\n");
   CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=-\n");
+  CHECK_EQ(rowsAsText(), "6a1d2c3b account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) + " refunded=" + at(kStart + 3 * kDay) +
+                             " statement=c09a3ab3/5 owed=- answer=unchanged\n"
+                             "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) +
+                             " refunded=- statement=c09a3ab3/4 owed=- answer=funded\n");
 }
 
 TEST(pg_period_grants_an_erasure_closes_the_accounts_grants_in_the_service_and_then_keeps_nothing_of_them) {

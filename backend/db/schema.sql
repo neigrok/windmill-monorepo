@@ -1154,7 +1154,7 @@ create table if not exists period_grants (
 create index if not exists period_grants_owed on period_grants (period_start_ms) where owed_since_ms is not null;
 create index if not exists period_grants_account on period_grants (account_id);
 create index if not exists period_grants_settled on period_grants (period_end_ms)
-  where owed_since_ms is null and answer in ('funded', 'closed', 'conflict');
+  where owed_since_ms is null and answer is not null;
 create or replace function close_period_grants() returns trigger language plpgsql as $$
 declare
   erased bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;

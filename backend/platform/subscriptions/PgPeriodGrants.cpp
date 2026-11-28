@@ -87,7 +87,7 @@ std::vector<PeriodGrant> PgPeriodGrants::settledBefore(std::int64_t settledByMs,
   PgLease lease{*pool_};
   pqxx::read_transaction txn{*lease};
   return grantsIn(txn.exec(std::string(kColumns) +
-                               "WHERE owed_since_ms IS NULL AND answer IN ('funded', 'closed', 'conflict') "
+                               "WHERE owed_since_ms IS NULL AND answer IS NOT NULL "
                                "AND answered_at_ms <= $1 AND period_end_ms > $2" +
                                kDeliveryOrder + "LIMIT $3",
                            pqxx::params{settledByMs, nowMs, limit}));

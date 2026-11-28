@@ -307,7 +307,7 @@ docker compose exec -T ai curl -fsS http://127.0.0.1:8085/health
 
 Startup migrates the restored database and ends orphan reservations conservatively. The grants a restore lost
 need no step: once a day the server's grant sweep brings the service again to every grant of a running period it
-settled funded or closed, so within a day of the restore the service holds them as `period_grants` does. Results were
+settled, whatever the service answered, so within a day of the restore the service holds them as `period_grants` does. Results were
 memory-only and cannot be restored. Inspect assumed calls and pinned budgets through the internal
 doors in [the AI runbook](../../services/ai/RUNBOOK.md). Keep caller admission closed until the
 owner has reconciled the interval after the backup with provider accounting: a backup cannot

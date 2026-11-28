@@ -500,9 +500,10 @@ so the follower never waits on that service (its INV-15):
   subscriptions over one stretch both ledgers fund the one recorded first. A grant the service does not
   answer stays owed, tried again after a wait that doubles from one minute to at most an hour (§10). A
   row a page holds is left to the next pass.
-- Once a day the sweep brings the service again to every grant of a running period it last answered
-  `funded`, `closed` or `conflict`, so a restored AI ledger is brought back and a refusal is asked again;
-  a Close the service takes also owes that account's `conflict`s again at once.
+- No answer is final while the period runs: once a day the sweep brings the service again to every
+  settled grant of a running period, whatever it answered, so a restored AI ledger is brought back, a
+  refusal is asked again, and a Fund that reached the service after its Close found nothing there is
+  closed. A Close the service takes also owes that account's `conflict`s again at once.
 - The AI service decides each grant by its own rules (AI service §5.5), which differ from the
   backend's: a period whose start falls inside a grant the account holds is a `conflict` there and
   funds nothing until the service funds such a period's rest; a restated refund keeps the earliest close;
@@ -528,8 +529,9 @@ an hour, and reported once it has been owed five minutes, then at most once an h
 feed tells of an account the backend no longer holds, as a renewal charged before the service took the
 unbind, funds nothing (§6.3). The erasure closes the account's grants in the AI service: in the deleting
 transaction a trigger keeps each of its `period_grants` rows without the account, wanting a close at the
-erasure's instant, and the grant sweep removes each once the service has taken its Close, so no account id
-outlives the erasure in the backend.
+erasure's instant, and the grant sweep removes each once the service has taken its Close or holds nothing
+under it, so `period_grants` keeps no account id past the erasure, and a Fund that reaches the service after
+that leaves a grant there nobody can spend, as no pass is signed for an erased account.
 
 In one transaction the service records the account as erased, so a hint naming it never binds again
 (§4); unbinds every subscription bound to it, recording `unbound` under the account at the erasure, so its
