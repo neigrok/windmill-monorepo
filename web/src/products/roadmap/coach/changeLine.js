@@ -85,8 +85,9 @@ function footer(row, after) {
   if (row.subject === 'step' && row.removed && row.cost !== null) return t('roadmap.coach.change.wouldRead', { done: after.done, total: after.total });
   if (row.drops.length === 0) return null;
   const loses = row.drops.length === 1 ? t('roadmap.coach.change.linkLosesNothing') : t('roadmap.coach.change.linksLoseNothing');
+  if (row.unlocks === null) return loses;
   const unlocks = row.unlocks === 0 ? t('roadmap.coach.change.unlocksNothing', { step: row.label })
-    : t('roadmap.coach.change.unlocks', { step: row.label, count: row.unlocks ?? 0 });
+    : t('roadmap.coach.change.unlocks', { step: row.label, count: row.unlocks });
   return `${loses} ${unlocks}`;
 }
 

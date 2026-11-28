@@ -71,6 +71,34 @@ import WindmillPlatform
     }
   }
 
+  // The review sheet (11.10), in the conversation's place: the proposal it reviews, and why its last Apply wrote nothing.
+  struct Review: Equatable {
+    let proposal: ID<CoachProposal>
+    var refused: ProposalWords.Refused?
+  }
+
+  // What the card and the review read of one proposal: its record as the device shows it, its review where its changes fold
+  // over the copy as it stands, its rows, from the review or else read from the record alone, and the steps it names that
+  // were deleted since.
+  struct Proposal {
+    let record: CoachProposal
+    let state: CoachProposalState
+    let review: ProposalReview?
+    let rows: [ProposalReview.Row]
+    let deleted: [ProposalReview.Named]
+
+    // What a decided card says, none while it is pending.
+    var outcome: ProposalWords.Outcome? {
+      switch state {
+      case .pending: nil
+      case .applied: record.undone ? .undone : .applied
+      case .rejected: .rejected
+      case .stale: .stale
+      case .replaced: .replaced
+      }
+    }
+  }
+
   // The turn this phone runs: its records, what it is about, and the line the field shows in its place.
   struct Running: Equatable {
     let turn: RoadmapDomain.OpenTurn.Turn
@@ -111,13 +139,18 @@ import WindmillPlatform
   // The conversation the sheet shows, none for a new one before its first question, and whether the sheet stands.
   var thread: ID<CoachThread>?
   var sheet = false
+  var reviewing: Review?
   var running: Running?
   // The running answer's words as the engine hands them over, ahead of its record.
   var live: (message: ID<CoachMessage>, text: String)?
   var notice: Notice?
   // How many times the room has read its records since Coach opened: what a screen of Coach's draws again by, since it
   // reads the copy through the runner.
-  var revision = 0
+  var revision = 0 {
+    didSet { standingRead = nil }
+  }
+  // The standing roadmaps as the copy stood at the last revision, which every card and the review read.
+  @ObservationIgnored var standingRead: StandingRoadmaps?
   // The question a turn took from the field, given back if the turn is withdrawn.
   @ObservationIgnored var asked: (question: String, about: About?)?
   @ObservationIgnored var hosts: [ID<CoachMessage>: Host] = [:]
@@ -280,6 +313,12 @@ import WindmillPlatform
     if !text.isEmpty, !sheet { sheet = true }
   }
 
+  // A proposal was minted: the conversation rises to show its card, as an answer in words does (the NOTE).
+  func proposed(_ message: ID<CoachMessage>) {
+    running?.line = Self.line(of: RoadmapProposals.name)
+    if !sheet { sheet = true }
+  }
+
   // A direct write landed: the band is its receipt, with Undo for six seconds (11.3); a completion is said in the Board's
   // own words (11.18).
   func wrote(_ write: CoachWrite) {
@@ -300,6 +339,7 @@ import WindmillPlatform
     case "update_node": String(localized: "Changing a step…")
     case "create_node": String(localized: "Adding a step…")
     case "connect": String(localized: "Linking two steps…")
+    case RoadmapProposals.name: String(localized: "Writing a proposal…")
     default: String(localized: "Reading your roadmap…")
     }
   }
@@ -370,6 +410,124 @@ import WindmillPlatform
     try? host.tools.close()
   }
 
+  // MARK: - Proposals
+
+  // The card and the review of one proposal, as the copy stands at this revision.
+  func proposal(_ shown: Conversation.Shown) -> Proposal? {
+    let record = shown.proposal
+    guard let treeId = record.treeId else { return nil }
+    do {
+      let standing = try standingRead ?? StandingRoadmaps(reading: runner)
+      standingRead = standing
+      let review = try? ProposalReview.over(standing, treeId: treeId, changes: record.changes).get()
+      let rows = try review?.rows ?? ProposalReview.recorded(standing, treeId: treeId, changes: record.changes).get()
+      let deleted = review == nil ? (try? ProposalReview.deleted(standing, treeId: treeId, changes: record.changes).get()) ?? [] : []
+      return Proposal(record: record, state: shown.state, review: review, rows: rows, deleted: deleted)
+    } catch {
+      return nil
+    }
+  }
+
+  // The proposal the review shows, as the conversation reads it.
+  func reviewed() -> Proposal? {
+    guard let reviewing else { return nil }
+    let shown = (try? runner.read(CoachProposal.scope) { read -> Conversation.Shown? in
+      try read.repository(CoachProposal.self).find(reviewing.proposal, in: .drawn).map { try Conversation.Shown($0, in: read) }
+    }) ?? nil
+    return shown.flatMap(proposal)
+  }
+
+  // Review (11.10): the review sheet in the conversation's place, over the proposal's roadmap, which the room opens first where
+  // it shows another (§10). Opening it marks out of date a proposal whose changes no longer fold (11.11c, R-17).
+  func review(_ proposal: CoachProposal) {
+    guard let treeId = proposal.treeId else { return }
+    if room?.shown?.id.description != treeId { room?.open(treeId, from: .card) }
+    do {
+      if case .committed(let state, _) = try runner.runAct(ReviewProposal(proposal.id)) { decided(state, door: .review) }
+    } catch {
+      telemetry.failure("roadmap-coach-apply", kind: Self.kind(error))
+    }
+    reviewing = Review(proposal: proposal.id)
+    telemetry.event("roadmap_proposal_review_opened")
+  }
+
+  // Close (11.10): the review gives way to the conversation.
+  func closeReview() {
+    reviewing = nil
+  }
+
+  // Apply (11.12): only in the review, after the changes were shown. The act lands and settles, the review gives way to the
+  // conversation, and the room's band offers Undo; out of date or replaced, the card says so; refused, nothing was written,
+  // and the review says why (11.14b to 11.14d).
+  func apply(_ id: ID<CoachProposal>) {
+    let read = reviewed()
+    do {
+      switch try runner.runAct(ApplyProposal(id)) {
+      case .committed(.applied, let receipt):
+        _ = try runner.runAct(SettleApplying())
+        decided(.applied, door: .review)
+        reviewing = nil
+        let arrived = read?.review?.steps.filter { $0.mark == .added }.map(\.id) ?? []
+        room?.show(RoadmapModel.Band(.applied(changes: read?.rows.count ?? 0), of: receipt, act: .proposal(id), arrived: arrived))
+      case .committed(let state, _):
+        decided(state, door: .review)
+        reviewing = nil
+      case .unchanged:
+        reviewing = nil
+      case .refused(let refusal):
+        reviewing?.refused = Self.refused(refusal)
+        telemetry.event("roadmap_proposal_decided", properties: ["door": Door.review.rawValue])
+      }
+    } catch {
+      telemetry.failure("roadmap-coach-apply", kind: Self.kind(error))
+    }
+  }
+
+  // Reject (11.13), on the card or the review: the record is rejected and nothing else is written.
+  func reject(_ id: ID<CoachProposal>, from door: Door) {
+    do {
+      if case .committed(let state, _) = try runner.runAct(RejectProposal(id)) { decided(state, door: door) }
+    } catch {
+      telemetry.failure("roadmap-coach-apply", kind: Self.kind(error))
+    }
+    if reviewing?.proposal == id { reviewing = nil }
+  }
+
+  // The band's Undo of an Apply took what it could back (11.24): the record takes `undone` where it took something, so the card
+  // reads Undone on every device, and the band says what the Undo came to.
+  func undid(_ id: ID<CoachProposal>, _ result: InverseResult, changes: Int) {
+    do {
+      switch try runner.runAct(ProposalUndone(id, undo: result)) {
+      case .committed(let outcome, _), .unchanged(let outcome):
+        telemetry.event("roadmap_proposal_undone", properties: ["outcome": outcome.rawValue])
+        room?.show(outcome == .undone ? .init(told: .coachUndone) : .init(unrestored: .applied(changes: changes)))
+      case .refused:
+        telemetry.event("roadmap_proposal_undone", properties: ["outcome": UndoOutcome(result).rawValue])
+      }
+    } catch {
+      telemetry.failure("roadmap-coach-apply", kind: Self.kind(error))
+    }
+  }
+
+  // Where a decision was made: the card or the review.
+  enum Door: String {
+    case card, review
+  }
+
+  func decided(_ state: CoachProposalState, door: Door) {
+    guard state != .pending else { return }
+    telemetry.event("roadmap_proposal_decided", properties: ["decision": state.rawValue, "door": door.rawValue])
+  }
+
+  static func refused(_ refusal: RoadmapRefusal) -> ProposalWords.Refused {
+    guard case .other(let refused) = refusal else { return .gone }
+    return ProposalWords.Refused(rawValue: refused.code.text) ?? .gone
+  }
+
+  static func kind(_ error: any Error) -> String {
+    (error as? CommitFailure)?.kind == .storeFailure ? "storage" : "unexpected"
+  }
+
   // MARK: - Reading the records
 
   // The conversation the sheet shows, as the phone's copy holds it.
@@ -388,14 +546,13 @@ import WindmillPlatform
     try? runner.read(CoachThread.scope) { try CoachHistory.read($0, current: room?.shown?.id.description) }
   }
 
-  // History's swipe: the conversation and its proposals, held as any roadmap delete is, with the room's band and its Undo
-  // for the hold.
+  // History's swipe (11.7b): the conversation and its proposals, held as any roadmap delete is, with the room's band, which
+  // names what went, and its Undo for the hold.
   func delete(_ thread: ID<CoachThread>) {
     guard running?.turn.thread != thread else { return }
-    let title = (try? runner.read(CoachThread.scope) { try $0.repository(CoachThread.self).find(thread, in: .drawn) })??.title
     do {
       if case .committed(_, let receipt) = try runner.runAct(DeleteConversation(thread)) {
-        room?.show(.init(.deletedConversation(title ?? ""), of: receipt, act: .conversation))
+        room?.show(.init(.deletedConversation, of: receipt, act: .conversation))
       }
     } catch { room?.report(error, write: "coachDelete") }
     if self.thread == thread { self.thread = nil }
@@ -407,6 +564,8 @@ import WindmillPlatform
   // record has stood thirty minutes by the server's clock.
   func start() {
     guard sweep == nil else { return }
+    // §7: a row found `applying` names an act that landed; its proposal is settled applied.
+    do { _ = try runner.runAct(SettleApplying()) } catch { telemetry.failure("roadmap-coach-apply", kind: Self.kind(error)) }
     sweep = Task { [weak self] in
       await self?.recover()
       while !Task.isCancelled {

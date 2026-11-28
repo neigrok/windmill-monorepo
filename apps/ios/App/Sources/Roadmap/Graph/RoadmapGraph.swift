@@ -25,6 +25,19 @@ final class RoadmapGraph {
 
   typealias Wait = @Sendable (Duration) async throws -> Void
 
+  // What the layout seats: a roadmap as the domain reads it, or the steps a proposal's review draws, made whole already.
+  nonisolated enum Read: Sendable {
+    case roadmap(FollowGraph)
+    case steps(GraphPicture.Steps)
+
+    var steps: GraphPicture.Steps {
+      switch self {
+      case .roadmap(let read): GraphPicture.Steps(of: read)
+      case .steps(let steps): steps
+      }
+    }
+  }
+
   // §5's budget is measured at this many steps; a larger roadmap that misses it reports nothing.
   static let budgetSteps = 5_000
   static let firstFrameBudgetMs = 1_000.0
@@ -66,9 +79,10 @@ final class RoadmapGraph {
   // Fit stands (04.5): the room shows the whole roadmap and nothing else, and the camera frames it anew whenever the
   // canvas or what covers it changes.
   private(set) var fitted = false
-  // The roadmap this Graph shows, and its latest read still waiting for the layout.
+  // The roadmap this Graph shows, and its latest read still waiting for the layout: the copy's, or the steps a proposal's
+  // review draws.
   @ObservationIgnored var roadmap: String?
-  @ObservationIgnored var awaiting: FollowGraph?
+  @ObservationIgnored var awaiting: Read?
   @ObservationIgnored var laying = false
   @ObservationIgnored var laidInMs = 0.0
   @ObservationIgnored var viewport: Viewport?
@@ -113,6 +127,11 @@ final class RoadmapGraph {
   func follow(_ read: FollowGraph, of roadmap: String, opened: [String: String] = [:]) {
     let marked = Dictionary(opened.map { (UTF16Text($0.key), $0.value) }) { first, _ in first }
     if marked != marks { marks = marked }
+    show(.roadmap(read), of: roadmap)
+  }
+
+  // The Graph lays out what `read` seats, as a roadmap of its own: another starts from nothing.
+  func show(_ read: Read, of roadmap: String) {
     if self.roadmap.map({ !$0.utf8.elementsEqual(roadmap.utf8) }) ?? true {
       self.roadmap = roadmap
       (picture, unseated, camera, captions, placer) = (nil, false, nil, [], CaptionPlacer())
@@ -133,7 +152,7 @@ final class RoadmapGraph {
     let (drawn, layout, started) = (picture, layout, now())
     Task {
       let laid = await Task.detached(priority: .userInitiated) { () -> Result<GraphPicture?, any Error> in
-        let steps = GraphPicture.Steps(of: read)
+        let steps = read.steps
         if let drawn, drawn.steps == steps { return .success(nil) }
         do { return .success(try await GraphPicture(steps, after: drawn, by: layout)) } catch { return .failure(error) }
       }.value

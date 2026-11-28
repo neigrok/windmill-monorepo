@@ -37,10 +37,12 @@ import WindmillPlatform
     init(_ opened: Opened) { self.opened = opened }
   }
 
-  // What the room hears of the turn as it runs: the words so far, ahead of what its record holds, and each direct write.
+  // What the room hears of the turn as it runs: the words so far, ahead of what its record holds, each direct write, and each
+  // proposal minted.
   @MainActor protocol Listener: AnyObject {
     func answering(_ message: ID<CoachMessage>, text: String)
     func wrote(_ write: CoachWrite)
+    func proposed(_ message: ID<CoachMessage>)
   }
 
   let runner: ActionRunner
@@ -71,8 +73,7 @@ import WindmillPlatform
     let lease = try leased(input)
     let started = Writing(opened)
     writing = started
-    let standing = try StandingRoadmaps(reading: runner)
-    let context = RoadmapContext.read(standing, about: opened.about, step: opened.step)
+    let context = try opened.tools.context(step: opened.step)
     started.calls.append(Self.contextCall(context, about: opened.about))
     let history = try runner.read(CoachThread.scope) { try Conversation.read($0, thread: opened.turn.thread) }?.messages ?? []
     let earlier = history.filter { $0.id != opened.turn.person && $0.id != opened.turn.coach }
@@ -219,7 +220,12 @@ import WindmillPlatform
     case .seat: return nil
     case .shape: return JSONSchema(ability.input).fault(in: call.input) == nil ? nil : CoachRefusal.Code.invalidInput.rawValue
     case .product:
-      guard ability.kind != .read, let about = writing?.opened.about, let named = try? call.input.member("treeId").asString() else { return nil }
+      // §8 Owner: a write or a proposal names a roadmap of the person's own list. Scope: a direct write names the
+      // conversation's roadmap; a proposal may name any of theirs (§10).
+      guard ability.kind != .read, let named = try? call.input.member("treeId").asString() else { return nil }
+      let listed = try runner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).find(ID(RecordID(named)), in: .drawn) }
+      if listed == nil { return CoachRefusal.Code.notOwner.rawValue }
+      guard ability.agent == .runs, let about = writing?.opened.about else { return nil }
       return named.utf8.elementsEqual(about.utf8) ? nil : CoachRefusal.Code.outOfScope.rawValue
     }
   }
@@ -227,6 +233,18 @@ import WindmillPlatform
   func execute(_ call: ToolCall, callId: String, lease: HostLease) async throws -> ToolOutcome {
     try check(lease)
     guard let writing else { throw HostFailure.recordGone }
+    if call.name == RoadmapProposals.name {
+      let turn = writing.opened.turn
+      switch try writing.opened.tools.propose(call.input, thread: turn.thread, message: turn.coach) {
+      case .failure(let refusal):
+        writing.calls.append(Self.call(call, outcome: refusal.code.rawValue, answer: nil))
+        return .refusal(refusal.code.rawValue)
+      case .success(let result):
+        writing.calls.append(Self.call(call, outcome: "ok", answer: nil))
+        listener?.proposed(turn.coach)
+        return .success(result.jcsText)
+      }
+    }
     let (answer, receipt) = try writing.opened.tools.run(call.name, call.input)
     switch answer {
     case .failure(let refusal):

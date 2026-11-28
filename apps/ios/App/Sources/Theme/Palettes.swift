@@ -80,6 +80,8 @@ nonisolated enum RoadmapPalette {
   static let onAct = Color("roadmap/on-act")
   static let connector = Color("roadmap/connector")
   static let connectorLit = Color("roadmap/connector-lit")
+  // A step a proposal's review removes, veiled by the canvas over its disc (11.10).
+  static let removedVeil = canvas.opacity(0.6)
   static let uiAccent = UIColor(named: "roadmap/accent")!
   // A kind's colour by the hue it wears, as a step's `color` names it.
   static let kinds = [

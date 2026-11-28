@@ -102,7 +102,7 @@
       "comment" : "A step's form: a step that cannot be opened, by its name"
     },
     "%@ deleted" : {
-      "comment" : "The band while a delete is held: the name of the step or of the roadmap, a subtask's words, a link's title or a Coach conversation's title"
+      "comment" : "The band while a delete is held: the name of the step or of the roadmap, a subtask's words or a link's title"
     },
     "%@ doesn't open a Windmill account. Try the address you signed up with, or create one with Apple." : {
 
@@ -141,6 +141,18 @@
           }
         }
       }
+    },
+    "%@ follows %@" : {
+      "comment" : "A proposal's change: the step, and the step it comes to follow"
+    },
+    "%@ follows %lld steps" : {
+      "comment" : "A proposal's change: the step, and how many steps it comes to follow"
+    },
+    "%@ follows both" : {
+      "comment" : "A proposal's change: the step that comes to follow two steps"
+    },
+    "%@ follows the new step" : {
+      "comment" : "A proposal's change: the step that comes to follow a step the proposal adds"
     },
     "%@ has a logged set now. Nothing changed." : {
 
@@ -192,6 +204,12 @@
           }
         }
       }
+    },
+    "%@ no longer follows %@" : {
+      "comment" : "A proposal's change: the step, and the step it stops following"
+    },
+    "%@ no longer follows %lld steps" : {
+      "comment" : "A proposal's change: the step, and how many steps it stops following"
     },
     "%@ not sent. %@" : {
       "localizations" : {
@@ -249,6 +267,18 @@
     "%@ under plan" : {
 
     },
+    "%@ unlocks %lld steps." : {
+      "comment" : "A proposal's section: the step, and how many steps it leads to"
+    },
+    "%@ unlocks 1 step." : {
+      "comment" : "A proposal's section: the step that leads to one step"
+    },
+    "%@ unlocks nothing." : {
+      "comment" : "A proposal's section: the step that leads to no step once its link goes"
+    },
+    "%@ was deleted after this suggestion. Ask Coach for a new one." : {
+      "comment" : "A review's band: the one step its changes name that was deleted since"
+    },
     "%@ was deleted on another device before it synced, so this step now follows %@." : {
       "comment" : "A step page's footer: the one step deleted elsewhere that this step was linked from, and the steps it follows now",
       "localizations" : {
@@ -262,6 +292,9 @@
     },
     "%@ wasn’t changed. Try again." : {
 
+    },
+    "%@ were deleted after this suggestion." : {
+      "comment" : "A review's band: the steps its changes name that were deleted since"
     },
     "%@ were deleted on another device before it synced, so this step now follows %@." : {
       "comment" : "A step page's footer: the steps deleted elsewhere that this step was linked from, and the steps it follows now",
@@ -1302,6 +1335,9 @@
     ", then " : {
       "comment" : "Between two sets of a varied scheme read aloud"
     },
+    "1 suggested change" : {
+
+    },
     "10 of 10 notes. Delete one to add another." : {
 
     },
@@ -1419,6 +1455,9 @@
     "Add" : {
 
     },
+    "Add %@" : {
+      "comment" : "A proposal's change: a new step, by its name"
+    },
     "Add Guide" : {
 
     },
@@ -1454,6 +1493,9 @@
     },
     "Add set" : {
 
+    },
+    "Add the kind %@" : {
+      "comment" : "A proposal's change: a new kind, by its name"
     },
     "Add to your account?" : {
 
@@ -1740,6 +1782,12 @@
     "Applied · %@ · routine removed" : {
 
     },
+    "Applied · %lld changes" : {
+      "comment" : "The band once a proposal is applied: how many changes it made"
+    },
+    "Applied · 1 change" : {
+
+    },
     "Applied · this workout" : {
 
     },
@@ -1786,6 +1834,9 @@
 
     },
     "Barbell" : {
+
+    },
+    "Becomes" : {
 
     },
     "Best e1RM" : {
@@ -1866,6 +1917,9 @@
     },
     "Change" : {
       "comment" : "A button that changes the email address"
+    },
+    "Change %@’s links" : {
+      "comment" : "A proposal's change: the step whose web links it changes"
     },
     "Change Roadmap" : {
 
@@ -2063,6 +2117,9 @@
     },
     "Conversation" : {
 
+    },
+    "Conversation deleted" : {
+      "comment" : "The band while History's delete of a Coach conversation is held"
     },
     "Copied" : {
 
@@ -2325,6 +2382,9 @@
     },
     "Description changed · %@" : {
       "comment" : "A Coach receipt: the step whose description changed"
+    },
+    "Description rewritten" : {
+
     },
     "Deselect All" : {
 
@@ -2620,6 +2680,12 @@
     "Flip the sign" : {
 
     },
+    "Follows %@" : {
+      "comment" : "A removal's section: what a step that followed the removed step follows once it has gone"
+    },
+    "Follows nothing" : {
+
+    },
     "For 30 days, you can sign in again to bring it all back. After that, it is deleted for good." : {
 
     },
@@ -2862,7 +2928,16 @@
     "Kind" : {
 
     },
+    "Kind changed" : {
+
+    },
     "Kind edited" : {
+
+    },
+    "Kind recolored" : {
+
+    },
+    "Kind renamed" : {
 
     },
     "Kinds" : {
@@ -2934,6 +3009,9 @@
     "Link edited" : {
 
     },
+    "Link from %@" : {
+      "comment" : "A proposal's section: the link it removes, by the step it comes from"
+    },
     "Linked to %@" : {
 
     },
@@ -2941,6 +3019,9 @@
 
     },
     "Links" : {
+
+    },
+    "Links changed" : {
 
     },
     "Links changed · %@" : {
@@ -3127,11 +3208,23 @@
     "Map what you're learning." : {
 
     },
+    "Mark %@ done" : {
+      "comment" : "A proposal's change: the step marked done"
+    },
+    "Mark %@ not done" : {
+      "comment" : "A proposal's change: the step marked not done"
+    },
     "Mark finished" : {
+
+    },
+    "Marked done" : {
 
     },
     "Marked done · %@" : {
       "comment" : "A Coach receipt: the step marked done"
+    },
+    "Marked not done" : {
+
     },
     "Marked not done · %@" : {
       "comment" : "A Coach receipt: the step marked not done"
@@ -3148,6 +3241,9 @@
     "Max reps" : {
 
     },
+    "Merge %@ into %@" : {
+      "comment" : "A proposal's change: the step folded in, and the step it folds into"
+    },
     "Missing movement" : {
 
     },
@@ -3159,6 +3255,9 @@
     },
     "More reps" : {
 
+    },
+    "Move %@ to %@" : {
+      "comment" : "A proposal's change: the step, and the kind it comes to wear"
     },
     "Move down" : {
 
@@ -3663,6 +3762,9 @@
     "Problems in your roadmap" : {
 
     },
+    "Progress" : {
+
+    },
     "Proposal" : {
 
     },
@@ -3697,6 +3799,9 @@
     "Read nothing from your log" : {
 
     },
+    "Read the photo · your roadmap · %lld steps" : {
+      "comment" : "Under a Coach answer to a photo: the photo, and how many steps Coach read"
+    },
     "Read the wind" : {
 
     },
@@ -3724,6 +3829,9 @@
     "Recolor" : {
 
     },
+    "Recolor %@" : {
+      "comment" : "A proposal's change: the kind given another colour"
+    },
     "Reconnecting…" : {
 
     },
@@ -3747,6 +3855,9 @@
     },
     "Remove" : {
 
+    },
+    "Remove %@" : {
+      "comment" : "A proposal's change: the step removed"
     },
     "Remove %@?" : {
 
@@ -3772,8 +3883,14 @@
     "Remove routine" : {
 
     },
+    "Remove step" : {
+
+    },
     "Removed" : {
       "comment" : "What a proposed change does to a movement or routine"
+    },
+    "Removes" : {
+
     },
     "Removes %lld steps" : {
       "comment" : "A delete of several steps: how many it removes",
@@ -3877,8 +3994,20 @@
         }
       }
     },
+    "Removing these links loses no progress." : {
+
+    },
+    "Removing this link loses no progress." : {
+
+    },
     "Removing…" : {
 
+    },
+    "Rename %@ to %@" : {
+      "comment" : "A proposal's change: a step's old name and its new one"
+    },
+    "Rename the kind %@ to %@" : {
+      "comment" : "A proposal's change: a kind's old name and its new one"
     },
     "Renamed" : {
       "comment" : "What a proposed change does to a movement or routine"
@@ -3899,6 +4028,9 @@
 
     },
     "Requires" : {
+
+    },
+    "Requires changed" : {
 
     },
     "Resend code" : {
@@ -3939,11 +4071,17 @@
     "Retry" : {
 
     },
+    "Review" : {
+
+    },
     "Review links" : {
 
     },
     "Revoke the link" : {
 
+    },
+    "Rewrite %@’s description" : {
+      "comment" : "A proposal's change: the step whose description it rewrites"
     },
     "Rig the mast" : {
 
@@ -4373,6 +4511,12 @@
     "Sort and filter" : {
 
     },
+    "Split %@ into %lld steps" : {
+      "comment" : "A proposal's change: the step split, and into how many"
+    },
+    "Split into %lld steps" : {
+      "comment" : "A proposal's section: how many steps the step becomes"
+    },
     "Squat" : {
 
     },
@@ -4479,6 +4623,12 @@
     "System" : {
 
     },
+    "Takes in" : {
+
+    },
+    "Takes in %@" : {
+      "comment" : "A proposal's section: the step folded into this one"
+    },
     "Tap to write" : {
 
     },
@@ -4578,11 +4728,20 @@
     "The rack could not be changed. Try again." : {
 
     },
+    "The roadmap changed since. Nothing was applied." : {
+
+    },
     "The roadmap reached its limit." : {
 
     },
     "The roadmap was deleted elsewhere." : {
 
+    },
+    "The roadmap was deleted elsewhere. Nothing was applied." : {
+
+    },
+    "The roadmap would read %lld of %lld done." : {
+      "comment" : "A removal's section: how far the roadmap would be once the step has gone"
     },
     "The routine" : {
 
@@ -4612,6 +4771,9 @@
 
     },
     "There is room for %lld. Remove one before adding another." : {
+
+    },
+    "There’s room for these changes once your delete is final. Apply again in a moment." : {
 
     },
     "These come after this step." : {
@@ -4967,6 +5129,9 @@
     "Walked before work. Slept better than the week before." : {
 
     },
+    "Was" : {
+
+    },
     "We'll send a six-digit code." : {
 
     },
@@ -5089,6 +5254,9 @@
     "Write tonight’s page" : {
 
     },
+    "Writing a proposal…" : {
+
+    },
     "YESTERDAY" : {
 
     },
@@ -5189,6 +5357,9 @@
 
     },
     "Your AI allowance has no room for this request." : {
+
+    },
+    "Your Done mark goes" : {
 
     },
     "Your Done mark is set aside while it opens a roadmap, so %lld steps lock again." : {
@@ -5313,6 +5484,9 @@
     "Your progress" : {
 
     },
+    "Your roadmap is still arriving on this phone. Apply again in a moment." : {
+
+    },
     "Your roadmap, journal and training, no account needed." : {
 
     },
@@ -5357,6 +5531,9 @@
     },
     "a removal" : {
 
+    },
+    "and %lld more" : {
+      "comment" : "A proposal's card: how many of its changes it lists no line of"
     },
     "bodyweight" : {
       "comment" : "A bodyweight movement's load with nothing added"

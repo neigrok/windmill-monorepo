@@ -248,7 +248,7 @@ final class RoadmapModel {
   // Where a gesture on a roadmap is made, as its event names it: the title menu, All Roadmaps, the room that holds no
   // roadmap, or the public gallery's Open Your Copy.
   enum Place: String {
-    case menu, list, empty, gallery
+    case menu, list, empty, gallery, card
   }
 
   // What else a roadmap's delete takes: the server deletes each step of the person's other roadmaps whose pointer opens
@@ -320,20 +320,24 @@ final class RoadmapModel {
       // A direct write of Coach's, by its receipt (11.3), and its Undo taken (11.4).
       case coachWrote(CoachReceipt)
       case coachUndone
-      // A Coach conversation deleted in History, by its title (11.7).
-      case deletedConversation(String)
+      // A Coach conversation deleted in History (11.7b), named as what went, not by its title.
+      case deletedConversation
+      // A Coach proposal applied (11.12), by the changes a person counts in it.
+      case applied(changes: Int)
     }
 
     // A receipt's Undo: the gesture its act wrote, whether the engine holds that act, the act it takes back, and the kit's
     // Undo of that act, with the checks it is asked with.
     struct Undo: Equatable {
       // An act on a roadmap's steps, kinds or guide, or on a workspace, by its name in the room's events, a roadmap's
-      // delete, with the roadmap where the room had it open, which its Undo opens again, or a Coach conversation's delete.
+      // delete, with the roadmap where the room had it open, which its Undo opens again, a Coach conversation's delete, or a
+      // Coach proposal's Apply, whose Undo also marks its record.
       enum Act: Equatable {
         case step(String)
         case workspace(String)
         case roadmapDelete(reopens: String?)
         case conversation
+        case proposal(ID<CoachProposal>)
 
         // An act on steps or kinds keeps the kit's Undo of it past the engine's hold, so a step's delete is restored once
         // its hold has ended too; a roadmap's delete and a removal from a workspace are undone by their hold alone.
@@ -645,10 +649,10 @@ final class RoadmapModel {
     !away && (inSheet || !root.raisesSheet)
   }
 
-  // The room raises a sheet or a cover over its screens: New Roadmap, Share, Set Aside, a shared roadmap's cover, and of
-  // any room on the stack Paste Steps, the step form, Kinds, the Guide or the system's exporter.
+  // The room raises a sheet or a cover over its screens: New Roadmap, Share, Set Aside, a shared roadmap's cover, Coach's
+  // conversation or review, and of any room on the stack Paste Steps, the step form, Kinds, the Guide or the system's exporter.
   var raisesSheet: Bool {
-    newRoadmap != nil || share != nil || landed.listOpen || links?.cover != nil
+    newRoadmap != nil || share != nil || landed.listOpen || links?.cover != nil || coach.map { $0.sheet || $0.reviewing != nil } == true
       || rooms.contains { $0.pasting != nil || $0.draft != nil || $0.kindsDoor != nil || $0.guide != nil || $0.exporting != nil }
   }
 
@@ -1146,6 +1150,22 @@ final class RoadmapModel {
     guard let receipt = band, let undo = receipt.undo else { return }
     bandTime?.cancel()
     stackBand = nil
+    // §7 step 5: an Apply's Undo is the kit's Undo of its act, which cancels a held one in place; what it came to marks the
+    // proposal's record.
+    if case .proposal(let id) = undo.act, case .applied(let changes) = receipt.says {
+      do {
+        let result = try runner.undo(undo.handle)
+        switch result {
+        case .cancelled(_, let inverse, _), .pending(_, let inverse, _), .settled(_, let inverse, _, _, _): try runner.release(inverse)
+        case .unavailable: break
+        }
+        try runner.release(undo.gesture)
+        coach?.undid(id, result, changes: changes)
+      } catch {
+        report(error, write: "coachUndo")
+      }
+      return offerLanding()
+    }
     do {
       var taken = false
       if undo.held { taken = try runner.cancelHeld(undo.gesture) }
@@ -1166,8 +1186,8 @@ final class RoadmapModel {
       case .roadmapDelete(let reopens):
         telemetry.event("roadmap_deletion", properties: ["step": "undo", "outcome": taken ? "cancelled" : "released"])
         if taken, let reopens { arriving = reopens }
-      // Roadmap Coach §13 names no event of a conversation's delete or its Undo.
-      case .conversation: break
+      // Roadmap Coach §13 names no event of a conversation's delete or its Undo; an Apply's Undo is told above.
+      case .conversation, .proposal: break
       }
       if !taken { show(Band(unrestored: receipt.says)) }
     } catch {

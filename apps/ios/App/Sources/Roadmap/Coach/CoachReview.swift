@@ -1,0 +1,285 @@
+import SwiftUI
+import DomainKit
+import RoadmapDomain
+import RoadmapLayout
+
+// A proposal in the conversation and its review (Roadmap · iOS 11.9 to 11.15, 11.24): the card in the thread, which never
+// applies, and the one review sheet, with the Graph drawing the changes, Changes one segment away, and Reject and Apply at its
+// foot, Apply the sheet's one fill. The words are the shared ones (`ProposalWords`), made from the review's facts.
+
+// The card (11.9): its changes counted and the first three by their symbols, then Reject and Review while it is pending; once
+// decided, the changes stay as the record with one quiet line and no buttons (11.9b, 11.12 to 11.14, 11.24).
+struct CoachProposalCard: View {
+  let coach: RoadmapCoach
+  let proposal: RoadmapCoach.Proposal
+  static let shown = 3
+
+  var body: some View {
+    GroupBox {
+      VStack(alignment: .leading, spacing: 8) {
+        ForEach(Array(proposal.rows.prefix(Self.shown).enumerated()), id: \.offset) { _, row in
+          Label(ProposalWords.headline(row).0, systemImage: Self.symbol(row)).foregroundStyle(RoadmapPalette.ink)
+        }
+        if proposal.rows.count > Self.shown {
+          Text(ProposalWords.more(proposal.rows.count - Self.shown)).foregroundStyle(RoadmapPalette.inkDim).padding(.leading, 28)
+        }
+        if let outcome = proposal.outcome { decided(outcome).padding(.top, 4) } else { decisions.padding(.top, 4) }
+      }.frame(maxWidth: .infinity, alignment: .leading)
+    } label: {
+      Text(ProposalWords.count(proposal.rows.count)).font(.headline).foregroundStyle(RoadmapPalette.ink)
+    }
+    .backgroundStyle(RoadmapPalette.card)
+    .accessibilityElement(children: .contain).accessibilityIdentifier("roadmap-coach-proposal")
+  }
+
+  // Reject and Review, neither filled, Review trailing; stacked at accessibility sizes, Review first.
+  var decisions: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: RoomSpace.related) { reject; review }
+      VStack(spacing: RoomSpace.related) { review; reject }
+    }
+  }
+
+  var reject: some View {
+    Button { coach.reject(proposal.record.id, from: .card) } label: { Text("Reject").frame(maxWidth: .infinity) }
+      .buttonStyle(.bordered).tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-coach-reject")
+  }
+
+  var review: some View {
+    Button { coach.review(proposal.record) } label: { Text("Review").frame(maxWidth: .infinity) }
+      .buttonStyle(.bordered).tint(RoadmapPalette.accent).accessibilityIdentifier("roadmap-coach-review")
+  }
+
+  @ViewBuilder func decided(_ outcome: ProposalWords.Outcome) -> some View {
+    switch outcome {
+    case .applied:
+      Label(ProposalWords.outcome(outcome), systemImage: "checkmark.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(RoadmapPalette.inkDim)
+        .symbolRenderingMode(.palette).accessibilityIdentifier("roadmap-coach-proposal-outcome")
+    case .undone:
+      Label(ProposalWords.outcome(outcome), systemImage: "arrow.uturn.backward").font(.footnote.weight(.semibold)).foregroundStyle(RoadmapPalette.inkDim)
+        .accessibilityIdentifier("roadmap-coach-proposal-outcome")
+    default:
+      Text(ProposalWords.outcome(outcome)).font(.footnote.weight(.semibold)).foregroundStyle(RoadmapPalette.inkDim)
+        .accessibilityIdentifier("roadmap-coach-proposal-outcome")
+    }
+  }
+
+  // A row's symbol, by what it does first, as its line says it.
+  static func symbol(_ row: ProposalReview.Row) -> String {
+    if row.subject == .kind { return "tag" }
+    if row.added { return "plus" }
+    if !row.parts.isEmpty { return "square.split.2x1" }
+    if row.removed { return "minus.circle" }
+    if !row.merged.isEmpty { return "arrow.triangle.merge" }
+    if !row.requires.isEmpty || !row.drops.isEmpty { return "link" }
+    if row.renamed != nil || row.described != nil || row.linksChanged { return "pencil" }
+    if row.kind != nil { return "paintpalette" }
+    return "checkmark.circle"
+  }
+}
+
+// The review sheet (11.10, 11.11, 11.11b, 11.11c, 11.14b to 11.14d): the roadmap's name over how many changes, Graph and
+// Changes one segment apart, a band saying why nothing was written where it says so, and Reject and Apply in the bottom
+// safe area, never in a toolbar.
+struct CoachReviewSheet: View {
+  enum Segment: Hashable {
+    case graph, changes
+  }
+
+  let coach: RoadmapCoach
+  let roadmap: RoadmapModel
+  @State private var segment = Segment.graph
+
+  var body: some View {
+    let _ = coach.revision
+    let proposal = coach.reviewed()
+    NavigationStack {
+      VStack(spacing: 0) {
+        Picker("View", selection: $segment) {
+          Text("Graph").tag(Segment.graph)
+          Text("Changes").tag(Segment.changes)
+        }.pickerStyle(.segmented).padding(.horizontal, RoomSpace.inset).padding(.vertical, 8).accessibilityIdentifier("roadmap-review-segment")
+        if let proposal {
+          switch segment {
+          case .graph: ReviewGraph(review: proposal.review, of: proposal.record.treeId ?? "", roadmap: roadmap)
+          case .changes: ReviewChanges(proposal: proposal)
+          }
+        } else {
+          Spacer()
+        }
+      }
+      .background(RoadmapPalette.canvas)
+      .modifier(CoachSheetTitle(title: proposal.map { roadmap.title(of: $0.record.treeId ?? "") } ?? "", subtitle: ProposalWords.count(proposal?.rows.count ?? 0)))
+      .toolbar {
+        ToolbarItem(placement: .topBarLeading) {
+          Button { coach.closeReview() } label: { Image(systemName: "xmark") }.accessibilityLabel(Text("Close"))
+            .tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-review-close")
+        }
+      }
+      .safeAreaInset(edge: .bottom) { if let proposal { foot(proposal) } }
+    }
+    .tint(RoadmapPalette.accent)
+    .sensoryFeedback(.warning, trigger: coach.reviewing?.refused) { _, refused in refused != nil }
+  }
+
+  // The band's reason, where there is one, over Reject and Apply. Over changes that no longer fold the band says which steps
+  // went and the suggestion is out of date: nothing is offered (11.11c). The roadmap gone, Apply is off (11.14d).
+  @ViewBuilder func foot(_ proposal: RoadmapCoach.Proposal) -> some View {
+    let refused = coach.reviewing?.refused
+    let reason = proposal.review == nil ? (proposal.deleted.isEmpty ? ProposalWords.outcome(.stale) : ProposalWords.deleted(proposal.deleted))
+      : refused.map(ProposalWords.refused)
+    VStack(spacing: RoomSpace.related) {
+      if let reason {
+        RoomTransient(message: reason, room: .roadmap, type: .subheadline).accessibilityIdentifier("roadmap-review-band")
+      }
+      if proposal.review != nil && proposal.state == .pending {
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: RoomSpace.related) { reject(proposal); apply(proposal, off: refused == .gone) }
+          VStack(spacing: RoomSpace.related) { apply(proposal, off: refused == .gone); reject(proposal) }
+        }
+      }
+    }.padding(.horizontal, RoomSpace.inset).padding(.vertical, 8).background(RoadmapPalette.canvas)
+  }
+
+  func reject(_ proposal: RoadmapCoach.Proposal) -> some View {
+    Button { coach.reject(proposal.record.id, from: .review) } label: { Text("Reject").frame(maxWidth: .infinity) }
+      .modifier(GlassPlain()).accessibilityIdentifier("roadmap-review-reject")
+  }
+
+  func apply(_ proposal: RoadmapCoach.Proposal, off: Bool) -> some View {
+    Button { coach.apply(proposal.record.id) } label: { Text("Apply").frame(maxWidth: .infinity) }
+      .buttonStyle(RoomPrimaryStyle(room: .roadmap)).disabled(off).accessibilityIdentifier("roadmap-review-apply")
+  }
+}
+
+// The Graph segment (11.10): the roadmap's own picture over the union the review reads, each step and link it adds, changes or
+// removes marked, with the legend under it. Over changes that no longer fold, the copy as it stands, unmarked (11.11c).
+struct ReviewGraph: View {
+  let review: ProposalReview?
+  let treeId: String
+  let roadmap: RoadmapModel
+  @State private var graph = RoadmapGraph()
+  @GestureState private var dragged: CGSize?
+  @GestureState private var pinched: Double?
+
+  init(review: ProposalReview?, of treeId: String, roadmap: RoadmapModel) {
+    self.review = review
+    self.treeId = treeId
+    self.roadmap = roadmap
+  }
+
+  var body: some View {
+    VStack(spacing: 12) {
+      GeometryReader { space in
+        GraphSurface(picture: graph.picture, camera: graph.camera, captions: graph.captions, selected: nil, marks: review.map(GraphMarks.init) ?? .none,
+                     pinched: graph.pinched, pinch: graph.pinch, crowd: graph.crowd) { _ in }
+          .gesture(moves)
+          .accessibilityHidden(true)
+          .onChange(of: [space.size.width, space.size.height], initial: true) {
+            graph.resize(Viewport(width: space.size.width, height: space.size.height), under: Insets())
+          }
+      }
+      .onChange(of: dragged == nil && pinched == nil) { _, still in if still { graph.rest() } }
+      .overlay {
+        Color.clear.allowsHitTesting(false).accessibilityElement().accessibilityLabel("Graph")
+          .accessibilityValue(Text(ProposalWords.count(review?.rows.count ?? 0))).accessibilityIdentifier("roadmap-review-graph")
+      }
+      if review != nil { legend }
+    }
+    .padding(.bottom, 8)
+    .task(id: review.map(\.json)) { graph.show(.steps(steps), of: "review " + treeId) }
+  }
+
+  // The union's steps as the layout seats them: each with the stamp of its creation the copy holds, a step the set adds with
+  // none; over changes that no longer fold, the roadmap as the copy holds it.
+  var steps: GraphPicture.Steps {
+    let tree = roadmap.account.trees.first { $0.id == treeId }
+    guard let review else { return tree.flatMap { roadmap.account.graph($0.id) }.map(GraphPicture.Steps.init(of:)) ?? GraphPicture.Steps(seated: [], done: []) }
+    let seated = review.steps.map { step in
+      GraphPicture.Seated(id: UTF16Text(step.id), label: UTF16Text(step.label), ord: UTF16Text(step.ord), born: tree?.step(step.id)?.born ?? .unset,
+                          follows: step.follows.map { UTF16Text($0.id) }, hue: UTF16Text(step.color))
+    }
+    return GraphPicture.Steps(seated: seated, done: review.steps.map(\.done))
+  }
+
+  // The legend under the picture: what each mark means.
+  var legend: some View {
+    HStack(spacing: 14) {
+      Label("Added", systemImage: "plus.circle.fill")
+      Label("Changed", systemImage: "pencil.circle.fill")
+      Label("Removed", systemImage: "minus.circle.fill").foregroundStyle(RoadmapPalette.inkDim)
+      Label { Text("New link") } icon: {
+        Canvas { context, size in
+          var line = Path()
+          line.move(to: CGPoint(x: 0, y: size.height / 2))
+          line.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+          context.stroke(line, with: .color(RoadmapPalette.accent), style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
+        }.frame(width: 18, height: 10)
+      }
+    }
+    .font(.footnote).foregroundStyle(RoadmapPalette.inkDim).symbolRenderingMode(.hierarchical).tint(RoadmapPalette.accent)
+    .labelStyle(ReviewLegendStyle())
+  }
+
+  // One finger pans and a pinch zooms about the point it began at, as on the room's Graph.
+  var moves: some Gesture {
+    DragGesture(minimumDistance: 0).updating($dragged) { value, state, _ in
+      let last = state ?? .zero
+      graph.pan(by: CGSize(width: value.translation.width - last.width, height: value.translation.height - last.height))
+      state = value.translation
+    }.simultaneously(with: MagnifyGesture().updating($pinched) { value, state, _ in
+      graph.zoom(by: value.magnification / (state ?? 1), about: value.startLocation)
+      state = value.magnification
+    })
+  }
+}
+
+// A legend's mark beside its word, in the accent but where its symbol says otherwise.
+struct ReviewLegendStyle: LabelStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    HStack(spacing: 4) { configuration.icon.foregroundStyle(RoadmapPalette.accent); configuration.title }
+  }
+}
+
+// The Changes segment (11.11, 11.11b): one section for each row, its step and symbol over what changes, the old words struck
+// over the new where a description is rewritten, and a removal's cost in its footer.
+struct ReviewChanges: View {
+  let proposal: RoadmapCoach.Proposal
+
+  var body: some View {
+    let after = proposal.review.map(\.after)
+    Form {
+      ForEach(Array(proposal.rows.enumerated()), id: \.offset) { _, row in
+        let words = ProposalWords.section(row, after: after)
+        Section {
+          Label {
+            Text(row.label).foregroundStyle(RoadmapPalette.ink)
+            Text(words.subtitle).font(.caption).foregroundStyle(RoadmapPalette.inkDim)
+          } icon: {
+            Image(systemName: CoachProposalCard.symbol(row)).foregroundStyle(row.removed ? RoadmapPalette.inkDim : RoadmapPalette.accent)
+          }
+          ForEach(Array(words.details.enumerated()), id: \.offset) { _, detail in
+            LabeledContent(detail.label, value: detail.value).foregroundStyle(RoadmapPalette.ink)
+          }
+          if let described = row.described {
+            VStack(alignment: .leading, spacing: 6) {
+              if !described.from.isEmpty { Text(described.from).strikethrough().foregroundStyle(RoadmapPalette.inkDim) }
+              Text(described.to).foregroundStyle(RoadmapPalette.ink)
+            }
+          }
+        } footer: {
+          if let footer = words.footer { Text(footer) }
+        }.listRowBackground(RoadmapPalette.card)
+      }
+    }
+    .scrollContentBackground(.hidden).background(RoadmapPalette.canvas).accessibilityIdentifier("roadmap-review-changes")
+  }
+}
+
+// Reject in the review's foot: plain glass, the size of Apply beside it, never destructive; bordered before iOS 26.
+struct GlassPlain: ViewModifier {
+  func body(content: Content) -> some View {
+    if #available(iOS 26.0, *) { content.buttonStyle(.glass).controlSize(.large).buttonBorderShape(.capsule).tint(RoadmapPalette.ink) }
+    else { content.buttonStyle(.bordered).controlSize(.large).buttonBorderShape(.capsule).tint(RoadmapPalette.ink) }
+  }
+}

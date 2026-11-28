@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import RoadmapLayout
 import Agent
 import DomainKit
 import DomainKitTesting
@@ -313,7 +314,8 @@ import WindmillPlatform
     #expect(try marks(phone) == 0)
   }
 
-  // History's swipe holds the conversation's delete with the room's band and its Undo, which brings it back.
+  // History's swipe holds the conversation's delete with the room's band, which names what went (11.7b), and its Undo, which
+  // brings it back.
   @Test func historyListsTheOpenRoadmapsConversationsAndItsSwipeIsHeldWithUndo() async throws {
     let phone = try await phone()
     phone.coach.open(in: phone.room, from: .foot)
@@ -323,7 +325,7 @@ import WindmillPlatform
     phone.room.letBandGo()
     phone.coach.delete(thread)
     #expect(phone.coach.history()?.current == [] && phone.coach.thread == nil)
-    #expect(phone.room.band?.says == .deletedConversation("What’s next?") && phone.room.band?.says.words == "What’s next? deleted")
+    #expect(phone.room.band?.says == .deletedConversation && phone.room.band?.says.words == "Conversation deleted")
     #expect(phone.room.band?.undo?.held == true && phone.room.band?.undo?.act == .conversation)
     phone.room.undo()
     #expect(phone.coach.history()?.current.map(\.thread.id) == [thread])
@@ -342,5 +344,164 @@ import WindmillPlatform
     let call = ToolCall(id: "c1", name: "get_tree", input: ["treeId": .string(tree), "fields": ["state"]])
     #expect(RoadmapTurnHost.call(call, outcome: "ok", answer: states).done == 2)
     #expect(RoadmapTurnHost.call(call, outcome: "ok", answer: ["steps": [["id": "a"]]]).done == nil)
+  }
+
+  // MARK: - Proposals
+
+  func proposals(_ phone: Phone) -> [RoadmapCoach.Proposal] {
+    (phone.coach.conversation?.proposals ?? []).compactMap(phone.coach.proposal)
+  }
+
+  func labels(_ phone: Phone) throws -> [String] {
+    try phone.runner.read(phone.planted.tree.tree) { try $0.repository(RoadmapStep.self).all(in: .drawn).map(\.label) }.sorted()
+  }
+
+  // 11.9 to 11.12, 11.24: a turn that proposes shows its card, which never applies; the review draws the changes on the Graph
+  // and lists them; Apply writes them to the copy as one act, settled, with the room's band offering its Undo, which takes all
+  // of them back and marks the card Undone.
+  @Test func aProposalIsItsCardItsReviewAndOneApplyThatOneUndoTakesBack() async throws {
+    let phone = try await phone()
+    let before = try labels(phone)
+    phone.coach.open(in: phone.room, from: .foot)
+    await phone.coach.send("Plan a supervised sail")
+
+    let card = try #require(proposals(phone).first)
+    #expect(proposals(phone).count == 1 && card.state == .pending && card.outcome == nil && phone.coach.sheet)
+    #expect(card.rows.map { ProposalWords.headline($0).0 } == ["Add Sail with an instructor", "Sail solo follows the new step", "Rewrite Rig the boat’s description"])
+    #expect(ProposalWords.count(card.rows.count) == "3 suggested changes")
+    let answer = try #require(phone.coach.conversation?.messages.last)
+    #expect(answer.proposalId == card.record.id && answer.calls?.map(\.ability) == [CoachCall.context, RoadmapProposals.name])
+    #expect(events(phone, "roadmap_coach_ability") == [["name": RoadmapProposals.name, "outcome": "ok"]])
+
+    phone.coach.review(card.record)
+    let reviewed = try #require(phone.coach.reviewed()?.review)
+    let marks = GraphMarks(reviewed)
+    let id = { (key: String) in UTF16Text(self.step(key, of: phone).id) }
+    let added = try #require(reviewed.steps.first { $0.mark == .added })
+    #expect(added.label == "Sail with an instructor" && marks.steps[UTF16Text(added.id)] == .added && marks.steps[id("rig")] == .changed)
+    #expect(marks.links[GraphMarks.Link(id("solo"), UTF16Text(added.id))] == .added && marks.links[GraphMarks.Link(id("solo"), id("tri"))] == .removed)
+    #expect(events(phone, "roadmap_proposal_review_opened").count == 1)
+
+    phone.coach.apply(card.record.id)
+    #expect(phone.coach.reviewing == nil && phone.coach.sheet, "Apply gives the review's place back to the conversation")
+    #expect(try labels(phone) == (before + ["Sail with an instructor"]).sorted())
+    #expect(proposals(phone).first?.state == .applied && proposals(phone).first?.outcome == .applied)
+    #expect(phone.room.band?.says == .applied(changes: 3) && phone.room.band?.says.words == "Applied · 3 changes")
+    #expect(try phone.runner.read(CoachProposal.scope) { try $0.devices(prefix: ApplyingRow.prefix) }.members.isEmpty, "Apply settles its row")
+    #expect(events(phone, "roadmap_proposal_decided") == [["decision": "applied", "door": "review"]])
+
+    phone.room.undo()
+    await settle(phone) { proposals(phone).first?.outcome == .undone }
+    #expect(try labels(phone) == before)
+    #expect(proposals(phone).first?.outcome == .undone && phone.room.band?.says == .coachUndone)
+    #expect(events(phone, "roadmap_proposal_undone") == [["outcome": "undone"]])
+  }
+
+  // 11.9b: a newer proposal about the roadmap replaces the pending one, whose card stays as the record with no buttons.
+  @Test func aNewerProposalReplacesThePendingOne() async throws {
+    let phone = try await phone()
+    phone.coach.open(in: phone.room, from: .foot)
+    await phone.coach.send("Plan a supervised sail")
+    await phone.coach.send("Add a night sail too")
+
+    let cards = proposals(phone)
+    #expect(cards.map(\.state) == [.replaced, .pending] && cards.first?.outcome == .replaced)
+    #expect(cards.last?.rows.map { ProposalWords.headline($0).0 }.prefix(3) == ["Add Sail with an instructor", "Add Night sail", "Sail solo follows both"])
+    #expect(cards.last.map { ProposalWords.more($0.rows.count - CoachProposalCard.shown) } == "and 1 more")
+  }
+
+  // 11.13: Reject on the card writes nothing to the roadmap, and the card says so quietly.
+  @Test func rejectOnTheCardWritesNothing() async throws {
+    let phone = try await phone()
+    let before = try labels(phone)
+    phone.coach.open(in: phone.room, from: .foot)
+    await phone.coach.send("Plan a supervised sail")
+    let card = try #require(proposals(phone).first)
+    phone.coach.reject(card.record.id, from: .card)
+    let after = try labels(phone)
+    #expect(proposals(phone).first?.outcome == .rejected && after == before)
+    #expect(events(phone, "roadmap_proposal_decided") == [["decision": "rejected", "door": "card"]])
+  }
+
+  // 11.14: a step the proposal rewrites, written since, makes it out of date at Apply, and nothing is written.
+  @Test func anApplyOverAStepWrittenSinceIsOutOfDate() async throws {
+    let phone = try await phone()
+    phone.coach.open(in: phone.room, from: .foot)
+    await phone.coach.send("Plan a supervised sail")
+    let card = try #require(proposals(phone).first)
+    let rig = step("rig", of: phone)
+    _ = try phone.runner.runAct(ChangeStep(tree: phone.planted.tree, step: ID(RecordID(rig.id)), changes: .init(description: "Rig it on the trailer.")))
+    await settle(phone)
+    phone.coach.review(card.record)
+    phone.coach.apply(card.record.id)
+    let after = try labels(phone)
+    #expect(proposals(phone).first?.outcome == .stale && phone.coach.reviewing == nil && !after.contains("Sail with an instructor"))
+    #expect(events(phone, "roadmap_proposal_decided") == [["decision": "stale", "door": "review"]])
+  }
+
+  // 11.11c, R-17: the review opened over changes that no longer fold, a step they change deleted since, marks the suggestion
+  // out of date at once, draws nothing over the Graph and says which step went.
+  @Test func theReviewOverAStepDeletedSinceIsOutOfDateAtOnce() async throws {
+    let phone = try await phone()
+    phone.coach.open(in: phone.room, from: .foot)
+    await phone.coach.send("Plan a supervised sail")
+    let card = try #require(proposals(phone).first)
+    _ = try phone.runner.runAct(DeleteStep(tree: phone.planted.tree, step: ID(RecordID(step("rig", of: phone).id))))
+    await settle(phone)
+    phone.coach.review(card.record)
+    let reviewed = try #require(phone.coach.reviewed())
+    #expect(reviewed.state == .stale && reviewed.review == nil && reviewed.deleted.map(\.label) == ["Rig the boat"])
+    #expect(ProposalWords.deleted(reviewed.deleted) == "Rig the boat was deleted after this suggestion. Ask Coach for a new one.")
+    #expect(events(phone, "roadmap_proposal_decided") == [["decision": "stale", "door": "review"]])
+  }
+
+  // 11.14b to 11.14d: an Apply the domain refuses writes nothing, keeps the review, and says why in the boards' words.
+  @Test func anApplyRefusedSaysWhyInTheBoardsWords() {
+    let refused = { (code: String) in RoadmapRefusal(Refused(RefusalCode(code), subject: nil, path: .predicted)) }
+    #expect(RoadmapCoach.refused(refused("roadmap-unavailable")) == .arriving)
+    #expect(RoadmapCoach.refused(refused("roadmap-not-ready")) == .heldDelete)
+    #expect(RoadmapCoach.refused(.gone(ID<RoadmapEntry>(RecordID("t_0000000000000001")).ref, .predicted)) == .gone)
+    #expect(ProposalWords.refused(.arriving) == "Your roadmap is still arriving on this phone. Apply again in a moment.")
+  }
+
+  // §7: a row found `applying` as Coach starts, its act landed before the process ended, is settled: the proposal is applied.
+  @Test func aRowFoundApplyingAsCoachStartsIsSettled() async throws {
+    let phone = try await phone()
+    phone.coach.open(in: phone.room, from: .foot)
+    await phone.coach.send("Plan a supervised sail")
+    let card = try #require(proposals(phone).first)
+    _ = try phone.runner.runAct(ApplyProposal(card.record.id))
+    phone.coach.start()
+    phone.coach.stopSweeping()
+    #expect(proposals(phone).first?.state == .applied)
+    #expect(try phone.runner.read(CoachProposal.scope) { try $0.devices(prefix: ApplyingRow.prefix) }.members.isEmpty)
+  }
+
+  // §7, changes.json: each row, outcome, refusal and count reads its words.
+  @Test(arguments: try Contract.json("roadmap/coach/changes.json").asArray().indices)
+  func changeWords(_ index: Int) throws {
+    let each = try Contract.json("roadmap/coach/changes.json").asArray()[index]
+    let (input, expect) = (try each.member("input"), try each.member("expect"))
+    let words: JSON
+    if let row = input["row"] {
+      let after = try input.member("after")
+      let section = ProposalWords.section(try ProposalReview.Row(json: row), after: (Int(try after.member("done").asInteger()), Int(try after.member("total").asInteger())))
+      words = ["line": .string(section.line), "subtitle": .string(section.subtitle),
+               "details": .array(section.details.map { ["label": .string($0.label), "value": .string($0.value)] }), "footer": .of(section.footer)]
+    } else if let outcome = input["outcome"] {
+      words = ["line": .string(ProposalWords.outcome(try #require(ProposalWords.Outcome(rawValue: try outcome.asString()))))]
+    } else if let refused = input["refused"] {
+      words = ["line": .string(ProposalWords.refused(try #require(ProposalWords.Refused(rawValue: try refused.asString()))))]
+    } else if let deleted = input["deleted"] {
+      words = ["line": .string(ProposalWords.deleted(try deleted.asArray().map(ProposalReview.Named.init(json:))))]
+    } else if let count = input["count"] {
+      words = ["line": .string(ProposalWords.count(Int(try count.asInteger())))]
+    } else if let more = input["more"] {
+      words = ["line": .string(ProposalWords.more(Int(try more.asInteger())))]
+    } else {
+      words = ["line": .string(ProposalWords.applied(Int(try input.member("applied").asInteger())))]
+    }
+    let name = try each.member("name").asString()
+    #expect(words == expect, "\(name)")
   }
 }

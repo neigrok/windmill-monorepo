@@ -40,7 +40,8 @@ struct CoachSheet: View {
           case .read(let message): WhatCoachRead(coach: coach, roadmap: roadmap, message: message)
           }
         }
-        .safeAreaInset(edge: .bottom) {
+        // The room's band stands in the sheet's foot over the composer while the sheet is up (11.12, 11.7b).
+        .roadmapFoot(roadmap, inSheet: true) {
           CoachComposer(coach: coach, entry: .sheet).padding(.horizontal, RoomSpace.inset).padding(.vertical, 6).background(RoadmapPalette.canvas)
         }
     }
@@ -136,8 +137,9 @@ struct CoachThreadView: View {
             .font(.footnote).foregroundStyle(RoadmapPalette.inkDim).accessibilityIdentifier("roadmap-coach-receipt")
         }
       }
-      // A direct write's answer is its receipt alone (11.6c); an answer in words says what Coach read for it.
-      if !text.isEmpty, let read = Self.readLine(message.calls) {
+      // A direct write's answer is its receipt alone (11.6c); an answer in words says what Coach read for it, the photo first
+      // where its question carried one (11.16c).
+      if !text.isEmpty, let read = Self.readLine(message.calls, photo: Self.question(of: message, in: conversation)?.pictures.isEmpty == false) {
         NavigationLink(value: CoachSheet.Page.read(message.id)) {
           Label { Text(read) + Text(" ›") } icon: { Image(systemName: "doc.text") }
         }.font(.footnote).foregroundStyle(RoadmapPalette.inkDim).accessibilityIdentifier("roadmap-coach-read")
@@ -145,13 +147,27 @@ struct CoachThreadView: View {
       if message.state == .running && coach.running?.turn.coach != message.id {
         Text("Answering on another device…").font(.footnote).foregroundStyle(RoadmapPalette.inkDim)
       }
+      // Each proposal the answer minted, as its card (11.9).
+      ForEach((conversation?.proposals(of: message.id) ?? []).compactMap(coach.proposal), id: \.record.id) { proposal in
+        CoachProposalCard(coach: coach, proposal: proposal)
+      }
     }
   }
 
-  // The line under an answer (11.5): what Coach was told and read, which opens What Coach Read.
-  static func readLine(_ calls: [CoachCall]?) -> String? {
+  // The question an answer answers: the person's message said before it.
+  static func question(of answer: CoachMessage, in conversation: Conversation?) -> CoachMessage? {
+    guard let messages = conversation?.messages, let at = messages.firstIndex(where: { $0.id == answer.id }) else { return nil }
+    return messages[..<at].last { !$0.isCoach }
+  }
+
+  // The line under an answer (11.5): what Coach was told and read, which opens What Coach Read, the photo first where its
+  // question carried one (11.16c).
+  static func readLine(_ calls: [CoachCall]?, photo: Bool = false) -> String? {
     guard let context = calls?.first(where: { $0.ability == CoachCall.context }), context.outcome == "ok" else { return nil }
     let steps = context.steps ?? 0
+    if photo && context.treeId != nil {
+      return String(localized: "Read the photo · your roadmap · \(steps) steps", locale: .copy, comment: "Under a Coach answer to a photo: the photo, and how many steps Coach read")
+    }
     if context.treeId == nil { return String(localized: "Read your roadmaps · \(steps)", locale: .copy, comment: "Under a Coach answer: how many roadmaps Coach read") }
     return String(localized: "Read your roadmap · \(steps) steps", locale: .copy, comment: "Under a Coach answer: how many steps Coach read")
   }
@@ -320,15 +336,25 @@ struct WhatCoachRead: View {
   }
 }
 
-// Coach's sheet over the room, while a conversation is open (11.5).
+// Coach's sheet over the room, while a conversation or a review is open (11.5, 11.10).
 struct CoachSheets: ViewModifier {
   let roadmap: RoadmapModel
   let app: AppModel
 
   func body(content: Content) -> some View {
     if let coach = roadmap.coach {
-      content.sheet(isPresented: Binding(get: { coach.sheet }, set: { coach.sheet = $0 })) {
-        CoachSheet(coach: coach, roadmap: roadmap).environment(app)
+      // One sheet: the conversation, or the review in its place, which gives way to it again on Apply, Reject or Close.
+      content.sheet(isPresented: Binding(get: { coach.sheet || coach.reviewing != nil }, set: { shown in
+        guard !shown else { return }
+        (coach.sheet, coach.reviewing) = (false, nil)
+      })) {
+        Group {
+          if coach.reviewing != nil {
+            CoachReviewSheet(coach: coach, roadmap: roadmap).presentationDetents([.large])
+          } else {
+            CoachSheet(coach: coach, roadmap: roadmap)
+          }
+        }.environment(app)
       }
     } else {
       content

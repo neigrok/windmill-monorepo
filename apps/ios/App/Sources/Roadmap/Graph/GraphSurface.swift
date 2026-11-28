@@ -40,6 +40,8 @@ struct GraphSurface: View {
   let selected: Int?
   // The steps that open a roadmap, with the line under each caption.
   var opened: [UTF16Text: String] = [:]
+  // What a proposal's review draws over the picture.
+  var marks: GraphMarks = .none
   let pinched: GraphCamera.Pinched?
   let pinch: GraphPinch
   let crowd: Int
@@ -48,7 +50,7 @@ struct GraphSurface: View {
 
   var body: some View {
     let drawing = picture.flatMap { (picture: GraphPicture) -> GraphDrawing? in
-      camera.map { GraphDrawing(picture: picture, camera: $0, captions: captions, selected: selected, opened: opened, pinched: pinched, by: pinch, crowd: crowd) }
+      camera.map { GraphDrawing(picture: picture, camera: $0, captions: captions, selected: selected, opened: opened, marks: marks, pinched: pinched, by: pinch, crowd: crowd) }
     }
     let canvas = Layer(drawing: drawing, drew: drew).equatable()
     switch pinch {

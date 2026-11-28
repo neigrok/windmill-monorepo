@@ -285,9 +285,34 @@ extension ProposalReview.Kind {
 
 extension ProposalReview.Named {
   public var json: JSON { ["id": .string(id), "label": .string(label), "added": .bool(added)] }
+
+  public init(json: JSON) throws {
+    self.init(id: try json.member("id").asString(), label: try json.member("label").asString(), added: try json.member("added").asBool())
+  }
 }
 
 extension ProposalReview.Row {
+  // A row as its facts are written, read back: what changes.json states a row's words of.
+  public init(json: JSON) throws {
+    let named = { (key: String) throws -> [ProposalReview.Named] in try json.member(key).asArray().map(ProposalReview.Named.init(json:)) }
+    let text = { (key: String) throws -> String? in try json.member(key).nullable { try $0.asString() } }
+    guard let subject = Subject(rawValue: try json.member("subject").asString()) else { throw JSONError.shape("a row is about a step or a kind") }
+    self.init(subject: subject, id: try json.member("id").asString(), label: try json.member("label").asString(),
+              ops: try json.member("ops").asArray().map { try $0.asString() }, added: try json.member("added").asBool(),
+              removed: try json.member("removed").asBool(), renamed: try text("renamed"),
+              described: try json.member("described").nullable { (try $0.member("from").asString(), try $0.member("to").asString()) },
+              linksChanged: try json.member("linksChanged").asBool(), kind: try json.member("kind").nullable(ProposalReview.Named.init(json:)),
+              requires: try named("requires"), drops: try named("drops"), status: try text("status"), merged: try named("merged"),
+              parts: try named("parts"), hue: try json.member("hue").nullable { (try $0.member("from").nullable { try $0.asString() }, try $0.member("to").asString()) },
+              cost: try json.member("cost").nullable { cost in
+                ProposalReview.Cost(done: try cost.member("done").asBool(), followers: try cost.member("followers").asArray().map {
+                  ProposalReview.Cost.Follower(id: try $0.member("id").asString(), label: try $0.member("label").asString(),
+                                               follows: try $0.member("follows").asArray().map(ProposalReview.Named.init(json:)))
+                })
+              },
+              unlocks: try json.member("unlocks").nullable { Int(try $0.asInteger()) })
+  }
+
   public var json: JSON {
     ["subject": .string(subject.rawValue), "id": .string(id), "label": .string(label), "ops": .array(ops.map(JSON.string)), "added": .bool(added),
      "removed": .bool(removed), "renamed": .of(renamed), "described": described.map { ["from": .string($0.from), "to": .string($0.to)] } ?? .null,
