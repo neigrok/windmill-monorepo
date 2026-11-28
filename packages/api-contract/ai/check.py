@@ -271,7 +271,7 @@ def live_event(value):
             require((value['stop'] == 'completed') == (value['code'] is None), 'live stop/code differ')
             require(value['code'] in {None, 'subject_exhausted', 'funding_required', 'paused', 'session_limit', 'idle', 'went_away', 'restarting'}, 'unknown live cut')
         else:
-            require(value['code'] in {'provider_failed', 'provider_unavailable', 'accounting_unavailable', 'invalid_request', 'funding_required'}, 'unknown live failure')
+            require(value['code'] in {'provider_failed', 'provider_unavailable', 'accounting_unavailable', 'invalid_request', 'funding_required', 'conflict', 'rate_limited', 'busy', 'paused', 'concurrency_exhausted', 'subject_exhausted'}, 'unknown live failure')
 
 
 def check(fixture):
@@ -319,8 +319,11 @@ def check(fixture):
     require(set(fixture['liveTerminals']) == {'completed', 'subject_exhausted', 'funding_required', 'paused', 'session_limit', 'idle', 'went_away', 'restarting', 'provider_failed', 'accounting_unavailable', 'invalid_request', 'provider_unavailable', 'null_charged'}, 'live terminal coverage differs')
     for value in fixture['liveEvents'] + list(fixture['liveTerminals'].values()) + list(fixture['liveFirstFailures'].values()):
         live_event(value)
-    for value in fixture['liveFirstFailures'].values():
+    require(set(fixture['liveFirstFailures']) == {'invalid_request', 'conflict', 'rate_limited', 'busy', 'accounting_unavailable', 'funding_required', 'concurrency_exhausted', 'subject_exhausted', 'paused', 'provider_unavailable'}, 'live first failure coverage differs')
+    for code, value in fixture['liveFirstFailures'].items():
+        require(value['code'] == code, 'first failure code differs from its name')
         require(value['charged'] is None and value['seconds'] == 0 and value['text'] == '', 'first failure must be uncharged')
+        require((value['allowance'] is None) == (code == 'accounting_unavailable'), 'first failure allowance differs')
     require([value.get('type') for value in fixture['liveFrames']] == ['context', 'commit', 'end'], 'live controls incomplete')
     for value in fixture['liveFrames']:
         fields(value, 'type keywords' if value['type'] == 'context' else 'type')
@@ -395,6 +398,8 @@ def negative_probes(fixture):
         ('missing live charge', lambda f: f['liveTerminals']['completed'].pop('charged')),
         ('completed with cut code', lambda f: f['liveTerminals']['completed'].update(code='idle')),
         ('unknown control field', lambda f: f['liveFrames'][1].update(language='en')),
+        ('missing first failure', lambda f: f['liveFirstFailures'].pop('concurrency_exhausted')),
+        ('charged first failure', lambda f: f['liveFirstFailures']['busy'].update(charged='0')),
         ('missing tool answer', lambda f: f['textRequest']['messages'][2].update(results=[])),
         ('strictness not a boolean', lambda f: f['textRequest']['tools'][0].update(strict='yes')),
     ]

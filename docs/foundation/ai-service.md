@@ -580,8 +580,13 @@ service answers `wm-live.v1` alone.
 A pass that fails is refused with its status before the upgrade (§4). Every other refusal comes
 after it: once the pass verifies, the service accepts the upgrade, runs steps 2 to 4 of §7, checks
 the fuse and admits the call with its first slice (§5.3). A refusal is then its first message,
-`failed`, followed by a close. A browser cannot read why an upgrade was refused, so a caller whose
-connection does not open fetches a new pass and tries once more. An admitted call is marked
+`failed`, followed by a close. Its `code` is `invalid_request` for a `callId` of the wrong form,
+`conflict` for one already used, `rate_limited`, `busy`, `accounting_unavailable`,
+`funding_required`, `concurrency_exhausted`, `subject_exhausted`, `paused`, or
+`provider_unavailable` when no provider is configured or, in production, its audio billing is not
+yet verified. Its `charged` is null, and since a refused call leaves no row, its `callId` may be
+offered again. A browser cannot read why an upgrade was refused, so a caller whose connection does
+not open fetches a new pass and tries once more. An admitted call is marked
 `dispatched`, the service opens one session with the provider within `LIVE_OPEN`, and it sends
 `started`.
 
@@ -642,10 +647,13 @@ turn whose final text did not arrive in time is given as the words received for 
 
 A session ends as `failed` instead:
 
-- with `provider_unavailable`, when the provider's session did not open; the call ends `unconsumed`;
+- with `provider_unavailable`, when the provider's session did not open; the call ends `unconsumed`
+  and its `callId` is spent;
 - with `provider_failed`, when that session broke, or a committed turn's final text did not arrive
   within `TURN_WAIT`;
-- with `accounting_unavailable`, when the next slice could not be written within `LIVE_EXTEND`.
+- with `accounting_unavailable`, when the next slice could not be written within `LIVE_EXTEND`, or
+  the ledger refused it for a reason other than the checks the table above names, which is
+  reported.
 
 In the last two the call ends `settled` at the audio forwarded, and `text` holds what arrived.
 

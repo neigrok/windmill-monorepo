@@ -1791,6 +1791,188 @@
       "seconds": 0,
       "charged": null,
       "allowance": null
+    },
+    "invalid_request": {
+      "type": "failed",
+      "code": "invalid_request",
+      "text": "",
+      "seconds": 0,
+      "charged": null,
+      "allowance": {
+        "tier": "one",
+        "period": "calendar_month_utc",
+        "limit": "7",
+        "used": "0",
+        "reserved": "0",
+        "remaining": "7",
+        "resetsAt": 1801440000000,
+        "budgetResetsAt": null,
+        "code": "ok",
+        "capabilities": {
+          "text": {
+            "large": "large",
+            "medium": "medium",
+            "small": "small"
+          },
+          "transcription": true
+        }
+      }
+    },
+    "conflict": {
+      "type": "failed",
+      "code": "conflict",
+      "text": "",
+      "seconds": 0,
+      "charged": null,
+      "allowance": {
+        "tier": "one",
+        "period": "calendar_month_utc",
+        "limit": "7",
+        "used": "0",
+        "reserved": "0",
+        "remaining": "7",
+        "resetsAt": 1801440000000,
+        "budgetResetsAt": null,
+        "code": "ok",
+        "capabilities": {
+          "text": {
+            "large": "large",
+            "medium": "medium",
+            "small": "small"
+          },
+          "transcription": true
+        }
+      }
+    },
+    "rate_limited": {
+      "type": "failed",
+      "code": "rate_limited",
+      "text": "",
+      "seconds": 0,
+      "charged": null,
+      "allowance": {
+        "tier": "one",
+        "period": "calendar_month_utc",
+        "limit": "7",
+        "used": "0",
+        "reserved": "0",
+        "remaining": "7",
+        "resetsAt": 1801440000000,
+        "budgetResetsAt": null,
+        "code": "ok",
+        "capabilities": {
+          "text": {
+            "large": "large",
+            "medium": "medium",
+            "small": "small"
+          },
+          "transcription": true
+        }
+      }
+    },
+    "busy": {
+      "type": "failed",
+      "code": "busy",
+      "text": "",
+      "seconds": 0,
+      "charged": null,
+      "allowance": {
+        "tier": "one",
+        "period": "calendar_month_utc",
+        "limit": "7",
+        "used": "0",
+        "reserved": "0",
+        "remaining": "7",
+        "resetsAt": 1801440000000,
+        "budgetResetsAt": null,
+        "code": "ok",
+        "capabilities": {
+          "text": {
+            "large": "large",
+            "medium": "medium",
+            "small": "small"
+          },
+          "transcription": true
+        }
+      }
+    },
+    "paused": {
+      "type": "failed",
+      "code": "paused",
+      "text": "",
+      "seconds": 0,
+      "charged": null,
+      "allowance": {
+        "tier": "one",
+        "period": "calendar_month_utc",
+        "limit": "7",
+        "used": "0",
+        "reserved": "0",
+        "remaining": "7",
+        "resetsAt": 1801440000000,
+        "budgetResetsAt": null,
+        "code": "ok",
+        "capabilities": {
+          "text": {
+            "large": "large",
+            "medium": "medium",
+            "small": "small"
+          },
+          "transcription": true
+        }
+      }
+    },
+    "concurrency_exhausted": {
+      "type": "failed",
+      "code": "concurrency_exhausted",
+      "text": "",
+      "seconds": 0,
+      "charged": null,
+      "allowance": {
+        "tier": "one",
+        "period": "calendar_month_utc",
+        "limit": "7",
+        "used": "0",
+        "reserved": "0.034",
+        "remaining": "6.966",
+        "resetsAt": 1801440000000,
+        "budgetResetsAt": null,
+        "code": "concurrency_exhausted",
+        "capabilities": {
+          "text": {
+            "large": "large",
+            "medium": "medium",
+            "small": "small"
+          },
+          "transcription": true
+        }
+      }
+    },
+    "subject_exhausted": {
+      "type": "failed",
+      "code": "subject_exhausted",
+      "text": "",
+      "seconds": 0,
+      "charged": null,
+      "allowance": {
+        "tier": "one",
+        "period": "calendar_month_utc",
+        "limit": "7",
+        "used": "7",
+        "reserved": "0",
+        "remaining": "0",
+        "resetsAt": 1801440000000,
+        "budgetResetsAt": 1801440000000,
+        "code": "subject_exhausted",
+        "capabilities": {
+          "text": {
+            "large": "large",
+            "medium": "medium",
+            "small": "small"
+          },
+          "transcription": true
+        }
+      }
     }
   },
   "internalRequests": {
