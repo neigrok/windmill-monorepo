@@ -694,96 +694,109 @@ async fn session(
             }
         }
     };
-    let mut final_code = code;
-    let mut final_failed = failed;
-    if !provider.is_closed()
-        && transcript.commit(&mut provider, true).await.is_err()
-        && !final_failed
     {
-        final_code = Some(StaticCode::ProviderFailed);
-        final_failed = true;
-    }
-    let close_start = Instant::now();
-    while !provider.is_closed()
-        && transcript.outstanding()
-        && close_start.elapsed() < LIVE_CLOSE_WAIT
-    {
-        match tokio::time::timeout(
-            LIVE_CLOSE_WAIT.saturating_sub(close_start.elapsed()),
-            provider.next_event(),
-        )
-        .await
-        {
-            Ok(Ok(event)) => match transcript.event(event) {
-                Ok(Some(message)) => {
-                    let _ = sender.try_send(Message::Text(message.to_string().into()));
-                }
-                Ok(None) => {}
-                Err(_) => {
-                    final_code = Some(StaticCode::ProviderFailed);
-                    final_failed = true;
-                    break;
-                }
-            },
-            Ok(Err(failure)) => {
-                transcript.provider_error(failure);
+        let mut tail = std::pin::pin!(async {
+            let mut final_code = code;
+            let mut final_failed = failed;
+            if !provider.is_closed()
+                && transcript.commit(&mut provider, true).await.is_err()
+                && !final_failed
+            {
                 final_code = Some(StaticCode::ProviderFailed);
                 final_failed = true;
-                break;
             }
-            Err(_) => break,
+            let close_start = Instant::now();
+            while !provider.is_closed()
+                && transcript.outstanding()
+                && close_start.elapsed() < LIVE_CLOSE_WAIT
+            {
+                match tokio::time::timeout(
+                    LIVE_CLOSE_WAIT.saturating_sub(close_start.elapsed()),
+                    provider.next_event(),
+                )
+                .await
+                {
+                    Ok(Ok(event)) => match transcript.event(event) {
+                        Ok(Some(message)) => {
+                            let _ = sender.try_send(Message::Text(message.to_string().into()));
+                        }
+                        Ok(None) => {}
+                        Err(_) => {
+                            final_code = Some(StaticCode::ProviderFailed);
+                            final_failed = true;
+                            break;
+                        }
+                    },
+                    Ok(Err(failure)) => {
+                        transcript.provider_error(failure);
+                        final_code = Some(StaticCode::ProviderFailed);
+                        final_failed = true;
+                        break;
+                    }
+                    Err(_) => break,
+                }
+            }
+            let _ = tokio::time::timeout(Duration::from_secs(2), provider.close()).await;
+            let stop = if final_code.is_none() {
+                Stop::Completed
+            } else {
+                Stop::Cut
+            };
+            let charged = settle(
+                service.clone(),
+                call.clone(),
+                Settlement {
+                    charge: Charge::Audio {
+                        bytes: transcript.bytes,
+                        seconds: transcript.seconds(),
+                        turns: transcript.completed_turns(),
+                    },
+                    stop: Some(stop),
+                    code: final_code,
+                    provider_request_id,
+                },
+                active,
+                telemetry::CallSignal {
+                    started: call_start,
+                    http_status: Some(101),
+                    failure_kind: transcript.failure_kind.or_else(|| {
+                        (final_code == Some(StaticCode::ProviderFailed))
+                            .then_some(FailureKind::Protocol)
+                    }),
+                    refusal: None,
+                    usage: None,
+                },
+            )
+            .await;
+            let allowance = crate::database(
+                "ledger.allowance",
+                service.ledger.allowance(&identity, service.now()),
+            )
+            .await
+            .ok()
+            .and_then(|value| wire::allowance(&value));
+            let message = if final_failed {
+                json!({"type":"failed","code":final_code.map(StaticCode::as_str),"text":transcript.text(),"seconds":transcript.seconds(),"charged":charged.map(NanoUsd::usd),"allowance":allowance})
+            } else {
+                json!({"type":"ended","stop":stop.as_str(),"code":final_code.map(StaticCode::as_str),"text":transcript.text(),"seconds":transcript.seconds(),"charged":charged.map(NanoUsd::usd),"allowance":allowance})
+            };
+            service.results.push(
+                &entry,
+                if final_failed { "failed" } else { "ended" },
+                message.clone(),
+                true,
+            );
+            let _ = sender.try_send(Message::Text(message.to_string().into()));
+        });
+        let mut answering = code.is_some();
+        loop {
+            tokio::select! {
+                biased;
+                () = &mut tail => break,
+                frame = source.next(), if answering => answering = matches!(frame, Some(Ok(_))),
+            }
         }
     }
-    let _ = tokio::time::timeout(Duration::from_secs(2), provider.close()).await;
-    let stop = if final_code.is_none() {
-        Stop::Completed
-    } else {
-        Stop::Cut
-    };
-    let charged = settle(
-        service.clone(),
-        call.clone(),
-        Settlement {
-            charge: Charge::Audio {
-                bytes: transcript.bytes,
-                seconds: transcript.seconds(),
-                turns: transcript.completed_turns(),
-            },
-            stop: Some(stop),
-            code: final_code,
-            provider_request_id,
-        },
-        active,
-        telemetry::CallSignal {
-            started: call_start,
-            http_status: Some(101),
-            failure_kind: transcript.failure_kind.or_else(|| {
-                (final_code == Some(StaticCode::ProviderFailed)).then_some(FailureKind::Protocol)
-            }),
-            refusal: None,
-            usage: None,
-        },
-    )
-    .await;
-    let allowance = crate::database(
-        "ledger.allowance",
-        service.ledger.allowance(&identity, service.now()),
-    )
-    .await
-    .ok()
-    .and_then(|value| wire::allowance(&value));
-    let message = if final_failed {
-        json!({"type":"failed","code":final_code.map(StaticCode::as_str),"text":transcript.text(),"seconds":transcript.seconds(),"charged":charged.map(NanoUsd::usd),"allowance":allowance})
-    } else {
-        json!({"type":"ended","stop":stop.as_str(),"code":final_code.map(StaticCode::as_str),"text":transcript.text(),"seconds":transcript.seconds(),"charged":charged.map(NanoUsd::usd),"allowance":allowance})
-    };
-    service.results.push(
-        &entry,
-        if final_failed { "failed" } else { "ended" },
-        message.clone(),
-        true,
-    );
-    let _ = sender.try_send(Message::Text(message.to_string().into()));
     drop(sender);
     let _ = tokio::time::timeout(Duration::from_secs(3), writer).await;
 }

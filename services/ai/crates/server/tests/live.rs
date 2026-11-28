@@ -15,10 +15,14 @@ use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
     net::SocketAddr,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 use tokio::{
+    io::AsyncReadExt,
     net::{TcpListener, TcpStream},
     sync::{Notify, Semaphore},
 };
@@ -34,6 +38,8 @@ type Caller = WebSocketStream<MaybeTlsStream<TcpStream>>;
 struct Live {
     service: Arc<Service>,
     url: String,
+    received_audio: Arc<AtomicUsize>,
+    received_commits: Arc<AtomicUsize>,
     address: SocketAddr,
     server: tokio::task::JoinHandle<()>,
     provider: tokio::task::JoinHandle<()>,
@@ -55,6 +61,10 @@ impl Live {
         url.set_path(&database);
         let provider_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let provider_address = provider_listener.local_addr().unwrap();
+        let received_audio = Arc::new(AtomicUsize::new(0));
+        let received_commits = Arc::new(AtomicUsize::new(0));
+        let provider_audio = received_audio.clone();
+        let provider_commits = received_commits.clone();
         let provider = tokio::spawn(async move {
             let (socket, _) = provider_listener.accept().await.unwrap();
             let mut socket = tokio_tungstenite::accept_async(socket).await.unwrap();
@@ -66,6 +76,18 @@ impl Live {
                     continue;
                 }
                 let value: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+                if value["type"] == "input_audio_buffer.append" {
+                    provider_audio.fetch_add(
+                        base64::engine::general_purpose::STANDARD
+                            .decode(value["audio"].as_str().unwrap())
+                            .unwrap()
+                            .len(),
+                        Ordering::SeqCst,
+                    );
+                }
+                if value["type"] == "input_audio_buffer.commit" {
+                    provider_commits.fetch_add(1, Ordering::SeqCst);
+                }
                 let events = match value["type"].as_str().unwrap() {
                     "session.update" => {
                         vec![json!({"type":"session.updated","session":value["session"]})]
@@ -154,6 +176,8 @@ impl Live {
         Self {
             service,
             url: url.to_string(),
+            received_audio,
+            received_commits,
             address,
             server,
             provider,
@@ -443,4 +467,114 @@ fn an_open_transcription_fuse_is_reported_once_from_the_live_door() {
             .collect::<Vec<_>>(),
         vec![(sentry::Level::Warning, Some("openai".to_owned()))]
     );
+}
+
+#[tokio::test]
+async fn pings_are_answered_through_the_tail_of_a_session_the_service_cut_and_what_else_arrives_counts_for_nothing()
+ {
+    let scenario = async {
+        let release_final = Arc::new(Notify::new());
+        let live = Live::start(release_final.clone(), true).await;
+        let fixture = fixtures();
+        let mut caller = live.open().await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_session_that_pings_0","remainingSeconds":24705})
+        );
+        caller
+            .send(Message::Binary(vec![0; 48000].into()))
+            .await
+            .unwrap();
+        while live.received_audio.load(Ordering::SeqCst) < 48000 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        live.service.drain.cancel();
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
+        caller
+            .send(Message::Ping(b"in the tail".to_vec().into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            next(&mut caller).await,
+            Message::Pong(b"in the tail".to_vec().into())
+        );
+        caller
+            .send(Message::Binary(vec![0; 48000].into()))
+            .await
+            .unwrap();
+        caller
+            .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
+            .await
+            .unwrap();
+        caller
+            .send(Message::Ping(b"after audio in the tail".to_vec().into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            next(&mut caller).await,
+            Message::Pong(b"after audio in the tail".to_vec().into())
+        );
+        release_final.notify_one();
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
+        assert_eq!(
+            text(next(&mut caller).await),
+            fixture["liveTerminals"]["restarting"]
+        );
+        assert_eq!(
+            (
+                live.received_audio.load(Ordering::SeqCst),
+                live.received_commits.load(Ordering::SeqCst)
+            ),
+            (48000, 1)
+        );
+        live.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(45), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_cut_sessions_connection_closes_with_the_session_though_the_caller_never_answers_its_close()
+ {
+    let scenario = async {
+        let live = Live::start(Arc::new(Notify::new()), false).await;
+        let fixture = fixtures();
+        let mut caller = live.open().await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_session_that_pings_0","remainingSeconds":24705})
+        );
+        caller
+            .send(Message::Binary(vec![0; 48000].into()))
+            .await
+            .unwrap();
+        caller
+            .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
+            .await
+            .unwrap();
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
+        live.service.drain.cancel();
+        assert_eq!(
+            text(next(&mut caller).await),
+            fixture["liveTerminals"]["restarting"]
+        );
+        assert!(matches!(next(&mut caller).await, Message::Close(_)));
+        let MaybeTlsStream::Plain(connection) = caller.get_mut() else {
+            panic!("the test connection is plain TCP");
+        };
+        let mut rest = [0; 64];
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(10), connection.read(&mut rest))
+                .await
+                .expect("the service kept the socket open after the session ended")
+                .unwrap(),
+            0
+        );
+        live.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(45), scenario)
+        .await
+        .unwrap();
 }

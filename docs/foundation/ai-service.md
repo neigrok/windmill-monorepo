@@ -620,8 +620,10 @@ Turns:
 - A WebSocket ping from the caller is answered with a pong and counts for nothing: it is not audio
   and keeps no session open. The service answers a ping when it next reads the socket. It reads
   nothing while a frame waits for its slice or for `LIVE_BURST`, so a ping sent after that frame
-  waits with it, and nothing once the session has stopped taking audio, after `end` or a cut, so a
-  caller that closes then still receives the last `turn` and `ended`.
+  waits with it. After the caller's `end` it reads nothing more, so a caller that closes then still
+  receives the last `turn` and `ended`. After a cut, the caller has not been told yet, so until the
+  last message is sent the service reads and discards every frame and its pings are answered; a
+  caller that closes then has gone, and its result is stored.
 
 Money:
 
