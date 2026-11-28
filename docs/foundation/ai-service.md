@@ -615,6 +615,10 @@ Turns:
   they were committed, and a `turn` message may arrive after text of the next turn has begun.
 - Any other frame, a field this section does not name, an empty or odd-length audio frame, and one
   above `MAX_AUDIO_FRAME` end the session as `failed` with `invalid_request`.
+- A WebSocket ping from the caller is answered with a pong and counts for nothing: it is not audio
+  and keeps no session open. The service answers it when it next reads the socket, from `started`
+  until the connection closes, so a ping sent behind a frame that waits for its slice or for
+  `LIVE_BURST` waits with that frame.
 
 Money:
 
