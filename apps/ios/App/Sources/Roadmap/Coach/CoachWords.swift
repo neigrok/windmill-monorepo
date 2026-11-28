@@ -161,7 +161,7 @@ enum ProposalWords {
     if !row.parts.isEmpty { said.append(Section.Detail(label: String(localized: "Becomes"), value: names(row.parts))) }
     if row.cost?.done == true { said.append(Section.Detail(label: String(localized: "Progress"), value: String(localized: "Your Done mark goes"))) }
     for follower in row.cost?.followers ?? [] {
-      let value = follower.follows.isEmpty ? String(localized: "Follows nothing")
+      let value = follower.follows.isEmpty ? String(localized: "Follows no step")
         : String(localized: "Follows \(names(follower.follows))", comment: "A removal's section: what a step that followed the removed step follows once it has gone")
       said.append(Section.Detail(label: follower.label, value: value))
     }

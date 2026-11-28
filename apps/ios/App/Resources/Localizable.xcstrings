@@ -1815,6 +1815,9 @@
     "Asking needs a connection." : {
 
     },
+    "Attach" : {
+      "comment" : "The Coach composer's attach circle, which opens the photo library, the camera or a file"
+    },
     "Attach a Roadmap" : {
 
     },
@@ -1958,6 +1961,9 @@
 
     },
     "Checking your roadmap…" : {
+
+    },
+    "Choose File" : {
 
     },
     "Choose Roadmap" : {
@@ -2683,7 +2689,7 @@
     "Follows %@" : {
       "comment" : "A removal's section: what a step that followed the removed step follows once it has gone"
     },
-    "Follows nothing" : {
+    "Follows no step" : {
 
     },
     "For 30 days, you can sign in again to bring it all back. After that, it is deleted for good." : {
@@ -3729,6 +3735,9 @@
     "Photo" : {
 
     },
+    "Photo Library" : {
+
+    },
     "Photo conversation" : {
 
     },
@@ -4621,6 +4630,9 @@
 
     },
     "System" : {
+
+    },
+    "Take Photo" : {
 
     },
     "Takes in" : {

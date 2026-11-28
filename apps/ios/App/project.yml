@@ -136,6 +136,7 @@ targets:
         WMServerBaseURL: $(WM_SERVER_BASE_URL)
         WMRoadmapRoomEnabled: $(WM_ROADMAP_ROOM_ENABLED)
         WMRoadmapCoachEnabled: $(WM_ROADMAP_COACH_ENABLED)
+        NSCameraUsageDescription: Take a photo for Coach to read. It stays on this phone, and leaves it only with the question you ask.
         UILaunchScreen:
           UIColorName: shell/canvas
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

@@ -112,13 +112,26 @@ struct CoachThreadView: View {
     })
   }
 
+  // A question as its bubble, trailing, with its photo over it (11.16c): the one this phone keeps, or a square saying it is not
+  // on this phone.
   func question(_ message: CoachMessage) -> some View {
-    HStack {
-      Spacer(minLength: 48)
-      Text(message.text).foregroundStyle(RoadmapPalette.ink).padding(.horizontal, 14).padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(RoadmapPalette.accentSoft))
-        .accessibilityIdentifier("roadmap-coach-question")
-    }
+    VStack(alignment: .trailing, spacing: 6) {
+      ForEach(message.pictures, id: \.id) { picture in
+        Group {
+          if let kept = coach.kept(picture), let image = UIImage(data: kept.original) {
+            Image(uiImage: image).resizable().scaledToFill()
+          } else {
+            Image(systemName: "photo").foregroundStyle(RoadmapPalette.inkDim).frame(maxWidth: .infinity, maxHeight: .infinity).background(RoadmapPalette.raised)
+              .accessibilityLabel(Text("Photo unavailable"))
+          }
+        }.frame(width: 132, height: 132).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)).accessibilityIdentifier("roadmap-coach-question-photo")
+      }
+      if !message.text.isEmpty {
+        Text(message.text).foregroundStyle(RoadmapPalette.ink).padding(.horizontal, 14).padding(.vertical, 9)
+          .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(RoadmapPalette.accentSoft))
+          .accessibilityIdentifier("roadmap-coach-question")
+      }
+    }.frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 48)
   }
 
   @ViewBuilder func answer(_ message: CoachMessage, in conversation: Conversation?) -> some View {

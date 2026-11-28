@@ -77,8 +77,8 @@ import WindmillPlatform
     started.calls.append(Self.contextCall(context, about: opened.about))
     let history = try runner.read(CoachThread.scope) { try Conversation.read($0, thread: opened.turn.thread) }?.messages ?? []
     let earlier = history.filter { $0.id != opened.turn.person && $0.id != opened.turn.coach }
-    guard case .success(let told) = context else { return Agent.OpenTurn(lease: lease, history: profile.history(earlier)) }
-    return Agent.OpenTurn(lease: lease, history: profile.history(earlier), context: [profile.context(told, about: opened.about)])
+    guard case .success(let told) = context else { return Agent.OpenTurn(lease: lease, history: profile.history(earlier), pictures: input.pictures) }
+    return Agent.OpenTurn(lease: lease, history: profile.history(earlier), context: [profile.context(told, about: opened.about)], pictures: input.pictures)
   }
 
   // The context as the turn's first call records it: of one roadmap the steps it was told of and how many are done, of all

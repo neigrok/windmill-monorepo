@@ -40,6 +40,8 @@ import WindmillPlatform
     case update
     case switchedOff
     case didNotAnswer
+    // A file the phone could not read as a photo, the person's to choose again.
+    case photo
 
     // Engine §7's state of a refusal, from the code it came with.
     init(code: String?, allowance: JSON?, signedIn: Bool) {
@@ -67,6 +69,7 @@ import WindmillPlatform
       case .update: "update"
       case .switchedOff: "switchedOff"
       case .didNotAnswer: "didNotAnswer"
+      case .photo: "photo"
       }
     }
   }
@@ -132,8 +135,9 @@ import WindmillPlatform
   let freshness: @MainActor () -> SyncFreshness
   weak var room: RoadmapModel?
 
-  // The composer's words, where the person is writing them, and what they are about.
+  // The composer's words, the photo it holds (11.16b), where the person is writing them, and what they are about.
   var field = ""
+  var picture: CoachPictureRow?
   var focused = false
   var about: About?
   // The conversation the sheet shows, none for a new one before its first question, and whether the sheet stands.
@@ -151,8 +155,8 @@ import WindmillPlatform
   }
   // The standing roadmaps as the copy stood at the last revision, which every card and the review read.
   @ObservationIgnored var standingRead: StandingRoadmaps?
-  // The question a turn took from the field, given back if the turn is withdrawn.
-  @ObservationIgnored var asked: (question: String, about: About?)?
+  // The question a turn took from the field, and its photo, given back if the turn is withdrawn.
+  @ObservationIgnored var asked: (question: String, picture: CoachPictureRow?, about: About?)?
   @ObservationIgnored var hosts: [ID<CoachMessage>: Host] = [:]
   @ObservationIgnored var sweep: Task<Void, Never>?
   // While a turn this replica marked is read back, or the seat changes, Coach holds: a question waits in the field and
@@ -225,7 +229,8 @@ import WindmillPlatform
   // where there are words for it (11.21).
   func send(_ words: String? = nil) async {
     let question = words ?? field
-    guard running == nil, !holds, !TextSpec.isBlank(question), question.utf8.count <= RoadmapLimits.questionBytes else { return }
+    let picture = words == nil ? self.picture : nil
+    guard running == nil, !holds, !TextSpec.isBlank(question) || picture != nil, question.utf8.count <= RoadmapLimits.questionBytes else { return }
     guard online() else { return refuse(.offline) }
     let seat: Agent.Seat
     do { seat = try self.seat() } catch {
@@ -241,8 +246,11 @@ import WindmillPlatform
       telemetry.failure("roadmap-coach-turn", kind: "unexpected")
       return
     }
-    let open: RoadmapDomain.OpenTurn = thread.map { RoadmapDomain.OpenTurn(thread: $0, question: question) }
-      ?? RoadmapDomain.OpenTurn(about: .init(treeId: about.treeId, stepId: about.step), question: question)
+    // A photo goes with its question once: the message names it, and this phone keeps it in its row (Roadmap Coach §9).
+    let pictures = picture.map { [CoachPicture(id: $0.id, mediaType: $0.mediaType, localOnly: true)] } ?? []
+    let kept = picture.map { [$0.id: $0.json] } ?? [:]
+    let open: RoadmapDomain.OpenTurn = thread.map { RoadmapDomain.OpenTurn(thread: $0, question: question, pictures: pictures, kept: kept) }
+      ?? RoadmapDomain.OpenTurn(about: .init(treeId: about.treeId, stepId: about.step), question: question, pictures: pictures, kept: kept)
     let turn: RoadmapDomain.OpenTurn.Turn
     do {
       switch try runner.runAct(open) {
@@ -256,13 +264,16 @@ import WindmillPlatform
     let tools = RoadmapToolHost(runner: runner, about: about.treeId) { [weak self] receipt, undo in self?.told(receipt, undo, of: turn.coach) }
     hosts[turn.coach] = Host(tools: tools)
     engine.host.next = RoadmapTurnHost.Opened(turn: turn, about: about.treeId, step: about.step, seat: seat, tools: tools)
-    asked = (question, self.about)
+    asked = (question, picture, self.about)
     field = ""
+    if picture != nil { self.picture = nil }
     notice = nil
     thread = turn.thread
     self.about = about
     running = Running(turn: turn, line: Self.line(of: nil))
-    guard let end = await engine.turn.run(input: TurnInput(turnId: turn.coach.description, seat: seat, question: question), profile: profile) else {
+    let input = TurnInput(turnId: turn.coach.description, seat: seat, question: question,
+                          pictures: picture.map { [Agent.Picture(pictureId: $0.id, mediaType: "image/jpeg", bytes: [UInt8]($0.model))] } ?? [])
+    guard let end = await engine.turn.run(input: input, profile: profile) else {
       // Another execution took the engine after the records opened: they are withdrawn, and the question is back.
       engine.host.next = nil
       do { _ = try runner.runAct(WithdrawTurn(turn: turn)) } catch { telemetry.failure("roadmap-coach-turn", kind: "storage") }
@@ -282,6 +293,7 @@ import WindmillPlatform
     let withdrawn = (try? runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).find(turn.coach, in: .drawn) }) == nil
     if withdrawn, let asked {
       field = asked.question
+      picture = asked.picture
       about = asked.about
       if (try? runner.read(CoachThread.scope) { try $0.repository(CoachThread.self).find(turn.thread, in: .drawn) }) == nil { thread = nil }
     }
@@ -410,6 +422,31 @@ import WindmillPlatform
     try? host.tools.close()
   }
 
+  // MARK: - A photo
+
+  // Where a photo came from, as `roadmap_coach_picture_added` names it.
+  enum PhotoSource: String {
+    case library, camera, file
+  }
+
+  // A photo chosen in the attach menu (11.16a) joins the composer's draft (11.16b), prepared on the phone as gym's are: its
+  // original and the copy the model reads. A file the phone cannot read as a photo is the person's to choose again.
+  func attach(_ data: Data, from source: PhotoSource) {
+    do {
+      let (attachment, original) = try CoachPhotoPreparation.prepare(data)
+      picture = try CoachPhotoPreparation.modelCopy(of: original, attachment: attachment)
+      if notice == .photo { notice = nil }
+      telemetry.event("roadmap_coach_picture_added", properties: ["source": source.rawValue])
+    } catch {
+      notice = .photo
+    }
+  }
+
+  // The photo a message sent from this phone keeps here; none on another device, which shows it unavailable.
+  func kept(_ picture: CoachPicture) -> CoachPictureRow? {
+    CoachPictureRow(id: picture.id, json: (try? runner.read(CoachMessage.scope) { try $0.device(CoachPicture.rowKey(picture.id)) }) ?? nil)
+  }
+
   // MARK: - Proposals
 
   // The card and the review of one proposal, as the copy stands at this revision.
@@ -460,6 +497,12 @@ import WindmillPlatform
   // conversation, and the room's band offers Undo; out of date or replaced, the card says so; refused, nothing was written,
   // and the review says why (11.14b to 11.14d).
   func apply(_ id: ID<CoachProposal>) {
+    #if DEBUG && targetEnvironment(simulator)
+    if let refused = PlayedAiService.refused() {
+      reviewing?.refused = refused
+      return telemetry.event("roadmap_proposal_decided", properties: ["door": Door.review.rawValue])
+    }
+    #endif
     let read = reviewed()
     do {
       switch try runner.runAct(ApplyProposal(id)) {

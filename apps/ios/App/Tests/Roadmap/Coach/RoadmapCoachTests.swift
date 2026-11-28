@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Testing
 import RoadmapLayout
 import Agent
@@ -503,5 +504,53 @@ import WindmillPlatform
     }
     let name = try each.member("name").asString()
     #expect(words == expect, "\(name)")
+  }
+
+  // MARK: - A photo
+
+  // A photo drawn on the phone, as the library would hand one over.
+  static func photo() -> Data {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    return UIGraphicsImageRenderer(size: CGSize(width: 64, height: 48), format: format).image { context in
+      UIColor.gray.setFill()
+      context.fill(CGRect(x: 0, y: 0, width: 64, height: 48))
+    }.pngData() ?? Data()
+  }
+
+  // 11.16a to 11.16c: a photo joins the draft, goes with its question once, is kept on this phone in its row and nowhere in
+  // the records, and becomes a proposal whose answer says the photo was read.
+  @Test func aPhotoGoesWithItsQuestionStaysOnThisPhoneAndBecomesAProposal() async throws {
+    let phone = try await phone()
+    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.attach(Self.photo(), from: .library)
+    let picture = try #require(phone.coach.picture)
+    #expect(picture.width == 64 && picture.height == 48 && picture.model.count <= CoachPhotoPreparation.modelBytes)
+    #expect(events(phone, "roadmap_coach_picture_added") == [["source": "library"]])
+    phone.coach.field = "Turn this into steps"
+    await phone.coach.send()
+
+    #expect(phone.coach.picture == nil && phone.coach.field.isEmpty)
+    let question = try #require(phone.coach.conversation?.messages.first)
+    #expect(question.pictures == [CoachPicture(id: picture.id, mediaType: picture.mediaType, localOnly: true)])
+    #expect(phone.coach.kept(question.pictures[0]) == picture, "the photo is kept on this phone, in its row")
+    let card = try #require(proposals(phone).first)
+    #expect(card.rows.map { ProposalWords.headline($0).0 } == ["Add Sail with an instructor", "Add Capsize drill", "Add Man overboard", "Add Heave to"])
+    let answer = try #require(phone.coach.conversation?.messages.last)
+    #expect(CoachThreadView.readLine(answer.calls, photo: true) == "Read the photo · your roadmap · 8 steps")
+    let told = phone.telemetry.entries.withLock { $0 }.flatMap(\.properties.values)
+    #expect(!told.contains { $0.contains(picture.original.base64EncodedString().prefix(16)) || $0.contains(picture.id) }, "no event carries the photo or its id")
+  }
+
+  // A file the phone cannot read as a photo is the person's to choose again; a photo the camera takes is prepared as a library
+  // photo is, and Take Photo is offered only where the phone has a camera.
+  @Test func aFileThatIsNoPhotoIsRefusedAndTheCamerasPhotoIsPreparedAsALibrarysIs() async throws {
+    let phone = try await phone()
+    phone.coach.attach(Data("not a photo".utf8), from: .file)
+    #expect(phone.coach.picture == nil && phone.coach.notice == .photo)
+    phone.coach.attach(Self.photo(), from: .camera)
+    #expect(phone.coach.picture?.width == 64 && phone.coach.notice == nil)
+    #expect(events(phone, "roadmap_coach_picture_added") == [["source": "camera"]])
+    #expect(CoachComposer.sources(camera: false) == [.library, .file] && CoachComposer.sources(camera: true) == [.library, .camera, .file])
   }
 }

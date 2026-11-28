@@ -1,5 +1,7 @@
 #if DEBUG && targetEnvironment(simulator)
 import Foundation
+import SwiftUI
+import UIKit
 import SyncCore
 import WindmillPlatform
 
@@ -9,9 +11,9 @@ import WindmillPlatform
 // or none), a picture's upload, and each round's events, by the story the question names: "add a subtask: <words>" adds them
 // to the step the conversation is about, or the roadmap's first, and says nothing; "I finished <step>" marks it done; "take
 // your time" begins its words six seconds late and answers slowly enough to Stop; "plan a supervised sail" proposes the
-// boards' three changes to Learn to sail (11.9), "add a night sail too" a fourth with them (11.9b), and a question with a
-// photo four new steps after Leave the dock (11.16c), each then answering in words; anything else answers in words that
-// name the roadmap's first steps.
+// boards' three changes to Learn to sail (11.9), "add a night sail too" a fourth with them (11.9b), "remove rig the boat"
+// that step's removal (11.11b), and a question with a photo four new steps after Leave the dock (11.16c), each then answering
+// in words; anything else answers in words that name the roadmap's first steps.
 @MainActor final class PlayedAiService: AiTransport {
   enum Allowance: String {
     case ok, spent, capacity
@@ -136,6 +138,9 @@ import WindmillPlatform
                ["op": "disconnect", "nodeId": .string(step("Sail solo")), "prerequisiteId": .string(step("Sail a triangle"))], rig],
               "A night sail fits after the supervised one. Here is one suggestion with both.")
     }
+    if question.contains("remove rig the boat") {
+      return ([["op": "remove_step", "nodeId": .string(step("Rig the boat"))]], "Rig the boat is folded into Leave the dock already. Here is its removal.")
+    }
     guard question.contains("supervised sail") else { return nil }
     return ([instructor, ["op": "connect", "nodeId": .string(step("Sail solo")), "prerequisiteId": "new:instructor"],
              ["op": "disconnect", "nodeId": .string(step("Sail solo")), "prerequisiteId": .string(step("Sail a triangle"))], rig],
@@ -173,6 +178,33 @@ import WindmillPlatform
       continuation.onTermination = { _ in task.cancel() }
     }
     return AiResponse(status: 200, contentType: "text/event-stream", bytes: bytes)
+  }
+
+  // The photo a Debug launch hands Choose File in place of the system's importer (`-coach-photo`): a page of lines, as a
+  // photographed syllabus reads (11.16b, 11.16c).
+  static func photo(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> Data? {
+    guard arguments.contains("-coach-photo") else { return nil }
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    return UIGraphicsImageRenderer(size: CGSize(width: 300, height: 400), format: format).image { context in
+      UIColor(RoadmapPalette.raised).setFill()
+      context.fill(CGRect(x: 0, y: 0, width: 300, height: 400))
+      UIColor(RoadmapPalette.inkDim).setFill()
+      for line in 0..<9 { context.fill(CGRect(x: 30, y: 40 + line * 38, width: line.isMultiple(of: 3) ? 240 : 180, height: 10)) }
+    }.jpegData(compressionQuality: 0.8)
+  }
+
+  // Why a Debug launch has every Apply in a review refused (`-coach-refuse arriving`, `heldDelete` or `gone`), for the boards
+  // of a refused Apply (11.14b to 11.14d), which the model server cannot bring about: a roadmap still arriving, a cap held by
+  // deletes, a roadmap deleted elsewhere.
+  static func refused(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> ProposalWords.Refused? {
+    let named = arguments.firstIndex(of: "-coach-refuse").flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
+    return switch named {
+    case "arriving": .arriving
+    case "heldDelete": .heldDelete
+    case "gone": .gone
+    default: nil
+    }
   }
 
   static func json(_ status: Int, _ value: JSON) -> AiResponse {

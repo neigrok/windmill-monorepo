@@ -12,6 +12,18 @@
           }
         }
       }
+    },
+    "NSCameraUsageDescription" : {
+      "comment" : "Why the app asks for the camera: Take Photo in Roadmap Coach's attach menu",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take a photo for Coach to read. It stays on this phone, and leaves it only with the question you ask."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

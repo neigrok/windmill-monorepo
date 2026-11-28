@@ -1,10 +1,12 @@
 import SwiftUI
+import PhotosUI
+import UniformTypeIdentifiers
 import DomainKit
 import RoadmapDomain
 
-// The composer (Roadmap · iOS 11.1, 11.2, 11.17, 11.19a to 11.21): at rest a field in a capsule; focused, up to three
-// suggestions as small glass buttons above it; while a turn runs, the turn's step line in the field's place and Stop in the
-// send slot. A notice of what the AI service lets this phone ask stands in the band slot right above it, until the question is
+// The composer (Roadmap · iOS 11.1, 11.2, 11.16a, 11.16b, 11.17, 11.19a to 11.21): at rest a field in a capsule; focused,
+// up to three suggestions as small glass buttons above it and the attach circle leading the field, whose photo sits in the
+// capsule over the words; while a turn runs, the turn's step line in the field's place and Stop in the send slot. A notice of what the AI service lets this phone ask stands in the band slot right above it, until the question is
 // sent, the field is cleared or the state changes. It stands at the foot of the Board, the Graph and a step's page, and at the
 // sheet's foot while a conversation is open: one place at a time.
 struct CoachComposer: View {
@@ -17,15 +19,37 @@ struct CoachComposer: View {
   var step: (id: String, label: String)?
   @Environment(AppModel.self) private var app
   @FocusState private var focus: Bool
+  @State private var library: PhotosPickerItem?
+  @State private var choosingFile = false
+  @State private var takingPhoto = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: RoomSpace.related) {
       if let notice = coach.notice { CoachNoticeBand(notice: notice, coach: coach, app: app) }
       if coach.focused, coach.running == nil, coach.field.isEmpty { suggestions }
       HStack(alignment: .bottom, spacing: RoomSpace.related) {
-        if let running = coach.running { line(running) } else { field }
+        if let running = coach.running { line(running) } else {
+          if coach.focused || coach.picture != nil { attach }
+          field
+        }
       }
     }
+      .onChange(of: library) { _, item in
+        guard let item else { return }
+        Task {
+          if let data = try? await item.loadTransferable(type: Data.self) { coach.attach(data, from: .library) } else { coach.notice = .photo }
+          library = nil
+        }
+      }
+      .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.image]) { chosen in
+        guard case .success(let url) = chosen else { return }
+        let opened = url.startAccessingSecurityScopedResource()
+        defer { if opened { url.stopAccessingSecurityScopedResource() } }
+        if let data = try? Data(contentsOf: url) { coach.attach(data, from: .file) } else { coach.notice = .photo }
+      }
+      .fullScreenCover(isPresented: $takingPhoto) {
+        CameraPicker(took: { data in coach.attach(data, from: .camera) }, close: { takingPhoto = false }).ignoresSafeArea()
+      }
       .onChange(of: coach.focused, initial: true) { _, focused in focus = focused }
       .onChange(of: focus) { _, focused in
         if focused && !coach.focused, let room { coach.open(in: room, about: step, from: entry) }
@@ -33,9 +57,60 @@ struct CoachComposer: View {
       }
   }
 
-  // The field, which sends on return, and Send at its trailing end while it holds a question, in a capsule with a hairline
-  // edge that reads on daylight's bar as on dark's (11.1).
+  // 11.16a: the attach circle, a menu over the composer of the photo library, the camera where the phone has one, and a file.
+  var attach: some View {
+    Menu {
+      ForEach(Self.sources(camera: CameraPicker.available), id: \.self) { source in
+        switch source {
+        case .library: PhotosPicker(selection: $library, matching: .images) { Label("Photo Library", systemImage: "photo.on.rectangle") }
+        case .camera: Button("Take Photo", systemImage: "camera") { takingPhoto = true }
+        case .file:
+          Button("Choose File", systemImage: "folder") {
+            #if DEBUG && targetEnvironment(simulator)
+            if let handed = PlayedAiService.photo() { return coach.attach(handed, from: .file) }
+            #endif
+            choosingFile = true
+          }
+        }
+      }
+    } label: {
+      Image(systemName: "paperclip").accessibilityLabel(Text("Attach"))
+    }.modifier(GlassCircle()).accessibilityIdentifier("roadmap-coach-attach")
+  }
+
+  // Where the attach menu takes a photo from: the library, the camera where the phone has one, and a file.
+  static func sources(camera: Bool) -> [RoadmapCoach.PhotoSource] {
+    camera ? [.library, .camera, .file] : [.library, .file]
+  }
+
+  // The field, which sends on return, and Send at its trailing end while it holds a question or a photo, in a capsule with a
+  // hairline edge that reads on daylight's bar as on dark's (11.1); a photo sits in it over the words (11.16b).
   var field: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      if let picture = coach.picture { draft(picture) }
+      words
+    }.background(RoundedRectangle(cornerRadius: coach.picture == nil ? 26 : 22, style: .continuous).fill(RoadmapPalette.raised))
+      .overlay(RoundedRectangle(cornerRadius: coach.picture == nil ? 26 : 22, style: .continuous).strokeBorder(RoadmapPalette.line)).frame(maxWidth: .infinity)
+  }
+
+  // The photo in the draft, with its own remove mark.
+  func draft(_ picture: CoachPictureRow) -> some View {
+    Group {
+      if let image = UIImage(data: picture.original) {
+        Image(uiImage: image).resizable().scaledToFill()
+      } else {
+        Image(systemName: "photo").foregroundStyle(RoadmapPalette.inkDim)
+      }
+    }
+    .frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    .overlay(alignment: .topTrailing) {
+      Button { coach.picture = nil } label: { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(RoadmapPalette.ink, RoadmapPalette.raised) }
+        .accessibilityLabel(Text("Remove photo")).offset(x: 6, y: -6).accessibilityIdentifier("roadmap-coach-photo-remove")
+    }
+    .padding(.leading, 12).padding(.top, 10).accessibilityIdentifier("roadmap-coach-photo")
+  }
+
+  var words: some View {
     HStack(alignment: .bottom, spacing: 0) {
       // A field that grows takes return as a new line, so return is caught here and sends what was typed before it.
       TextField(placeholder, text: $coach.field, axis: .vertical)
@@ -47,12 +122,12 @@ struct CoachComposer: View {
         }
         .padding(.leading, 16).padding(.vertical, 11)
         .accessibilityIdentifier("roadmap-coach-field")
-      if !TextSpec.isBlank(coach.field) {
+      if !TextSpec.isBlank(coach.field) || coach.picture != nil {
         Button { Task { await coach.send() } } label: {
           Image(systemName: "arrow.up.circle.fill").font(.title2).foregroundStyle(RoadmapPalette.accent)
         }.padding(6).accessibilityLabel(Text("Send")).accessibilityIdentifier("roadmap-coach-send")
       }
-    }.background(Capsule().fill(RoadmapPalette.raised)).overlay(Capsule().strokeBorder(RoadmapPalette.line)).frame(maxWidth: .infinity)
+    }
   }
 
   // 11.2: the turn's step line, from the catalog and never the model, and Stop.
@@ -144,6 +219,7 @@ struct CoachNoticeBand: View {
     case .update: String(localized: "This version can’t ask Coach any more. Update Windmill to continue.")
     case .switchedOff: String(localized: "This Windmill does not have Coach. You can still read your roadmap.")
     case .didNotAnswer: String(localized: "Coach didn’t answer. Try again in a moment")
+    case .photo: String(localized: "Choose a supported photo.")
     }
   }
 
@@ -155,5 +231,38 @@ struct CoachNoticeBand: View {
     case .update: (String(localized: "Update"), { UIApplication.shared.open(AppSettings.updateDestination) })
     default: nil
     }
+  }
+}
+
+// Take Photo (11.16a): the system's camera, the one part the stock SwiftUI views do not give, offered only where the phone has
+// a camera. The photo it takes is handed on as a JPEG and prepared as a library photo is.
+struct CameraPicker: UIViewControllerRepresentable {
+  static var available: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
+
+  let took: (Data) -> Void
+  let close: () -> Void
+
+  func makeUIViewController(context: Context) -> UIImagePickerController {
+    let picker = UIImagePickerController()
+    picker.sourceType = .camera
+    picker.delegate = context.coordinator
+    return picker
+  }
+
+  func updateUIViewController(_ picker: UIImagePickerController, context: Context) {}
+
+  func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+  final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+    let picker: CameraPicker
+
+    init(_ picker: CameraPicker) { self.picker = picker }
+
+    func imagePickerController(_ controller: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+      if let image = info[.originalImage] as? UIImage, let data = image.jpegData(compressionQuality: 0.9) { picker.took(data) }
+      picker.close()
+    }
+
+    func imagePickerControllerDidCancel(_ controller: UIImagePickerController) { picker.close() }
   }
 }
