@@ -191,7 +191,9 @@ public struct ProposalReview: Sendable, Equatable {
       if ["add_kind", "rename_kind"].contains(change.op) { givenKinds[change.text("kind") ?? ""] = change.text("label") ?? "" }
     }
     let label = { (id: String) in after?.shown(id)?.label ?? given[id] ?? before.tree.step(id)?.label ?? "" }
-    let named = { (id: String) in Named(id: id, label: label(id), added: !present(before, id)) }
+    // A step is new where the changes give it, so a record read once applied still names its new step new.
+    let made = Set(changes.compactMap { (try? $0.asObject()).map(ProposalChange.init(json:)) }.flatMap(\.given).filter { $0.type == .node }.map { Array($0.id.utf8) })
+    let named = { (id: String) in Named(id: id, label: label(id), added: made.contains(Array(id.utf8))) }
     let kindOf = { (tree: RoadmapTree, id: String) in tree.kinds.first { $0.id.utf8.elementsEqual(id.utf8) } }
     let kindLabel = { (id: String) in after.flatMap { kindOf($0.tree, id) }?.label ?? givenKinds[id] ?? kindOf(before.tree, id)?.label ?? "" }
     let kept = before.tree.nodes.filter(\.present).map(\.id)

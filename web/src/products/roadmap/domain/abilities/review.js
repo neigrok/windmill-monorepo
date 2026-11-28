@@ -120,8 +120,10 @@ export function reviewRows(changes, before, after) {
   }
   /** @param {string} id */
   const label = (id) => after?.shown(id)?.label ?? given.get(id) ?? before.tree.nodesById.get(id)?.label ?? '';
+  // A step is new where the changes give it, so a record read once applied still names its new step new.
+  const made = new Set(changes.flatMap((change) => givenBy(change)).filter((given) => given.type === 'node').map((given) => given.id));
   /** @param {string} id @returns {Named} */
-  const named = (id) => ({ id, label: label(id), added: !present(before, id) });
+  const named = (id) => ({ id, label: label(id), added: made.has(id) });
   /** @param {StandingRoadmap} roadmap @param {string} id @returns {string[]} */
   const followed = (roadmap, id) => (present(roadmap, id) ? roadmap.graph.followed(id).map((entry) => entry.id) : []);
   const kept = before.tree.nodes.filter((node) => node.present).map((node) => node.id);
