@@ -22,9 +22,10 @@ Its model already carries what Google Play and Paddle need (§3.5), so adding a 
 and no column.
 
 **Out of scope:** What Windmill One unlocks stays with each product behind
-`Entitlements::hasWindmillOne`. The AI allowance ledger stays in the backend
-([USD AI allowances](../../backend/AI_ALLOWANCES.md)); this service supplies the paid periods that fund
-it (§6.3). Owner access is not a subscription and stays in `Entitlements::isOwner`.
+`Entitlements::hasWindmillOne`. The AI allowances stay outside it, in the backend's ledger
+([USD AI allowances](../../backend/AI_ALLOWANCES.md)) and in the [AI service](ai-service.md); this
+service supplies the paid periods that fund both (§6.3). Owner access is not a subscription and stays in
+`Entitlements::isOwner`.
 
 ## §1 Why a separate service
 
@@ -398,7 +399,8 @@ A backend worker reads `/internal/v1/feed` from its stored epoch and cursor. Eac
 transaction, which holds the stored cursor and advances it when the page commits. Each entry goes, in
 order, through the consumers that write through that transaction, first the copy, which replaces the
 named account's row in `account_entitlements` with the entry's `EntitlementResponse`, both environments
-included; then the page, its entries whole and in order, goes through those that write in short
+included, then the lifecycle events (§10) and the grant each paid period owes the AI service (§6.3);
+then the page, its entries whole and in order, goes through those that write in short
 transactions of their own before it commits: funding (§6.3), whose ledger lock every Coach admission
 takes, so it is never held for a whole page. Every consumer is idempotent: a failure in either kind rolls
 the page back and the page is read again, and a rebuild reads every entry again, as one page holding the
@@ -475,6 +477,30 @@ period's `id`, so no store id reaches the backend. (R-4, R-5)
 - An account that holds Windmill One through a subscription and has no funded grant in force, as in
   `grace`, in the renewal slack or after a `Conflict`, is admitted under the free signed-in
   allowance.
+
+While the backend's ledger has a caller, every paid period also funds a grant in the
+[AI service](ai-service.md) (its I-7, R-16), from the same statements, through a table of the backend's
+own, `period_grants`, so the follower never waits on that service (its INV-15):
+
+- The grant recorder records each production period's event in the page's transaction, so each grant
+  stands at its period's last statement in the page. A period with no row gets one where the entry
+  would fund a grant above: a `period_recorded` or `period_refund_reversed` naming an account the
+  backend holds, with a positive price and no `refundedAt`. A refund records the close the grant wants,
+  `min(end, refundedAt)`, and a reversal clears it; a recording never reopens or reshapes it, one under
+  another account is a `conflict`, and a statement no later than the row's in the same epoch changes
+  nothing. A row that comes to want anything but what the AI service was last brought to is owed.
+- The grant sweep brings the AI service's grants door to every owed row, the earliest period first:
+  Fund for a grant wanted in force, then Reopen where the service answers `replay`, or Close at
+  `min(end, refundedAt)`. An answer is written only where the row still holds the statement delivered.
+  A grant the service does not answer stays owed, tried again after a wait that doubles from one minute
+  to at most an hour (§10). Once a day the sweep brings the service again to every grant of a running
+  period it settled `funded` or `closed`, so a restored AI ledger is brought back.
+- The AI service decides each grant by its own rules (AI service §5.5), which differ from the
+  backend's: a period whose start falls inside a grant the account holds is a `conflict` there and
+  funds nothing; a restated refund keeps the earliest close; it knows no erasure. A `conflict` leaves
+  that period unfunded there and is reported as a warning.
+- An erasure takes the account's rows (§6.4), so the service is never brought to a period of an account
+  the backend no longer holds.
 
 ### §6.4 Account erasure
 
@@ -620,6 +646,12 @@ force, never with every one it has held.
   for a refund of a period no grant funds) or refusal code (`conflict`, reported as a warning). It reports a
   cursor that has not advanced while the service reports newer events, and a page whose epoch or
   `latestSeq` starts a rebuild (§6.1).
+- The backend's grant recorder logs `subscription.grant.owe` per period statement it records (§6.3), with its
+  outcome (`ok`, `unchanged`, `no_account`) or `conflict`, reported as a warning; its grant sweep logs
+  `subscription.grant.deliver` per attempt at the AI service's grants door, with its outcome (`funded`, `closed`,
+  `unchanged`, `conflict`, reported as a warning, `moved` for an answer to a statement a page moved past, or `owed`
+  with the door's answer as its `code`). A grant still owed is an Issue once it has been owed five minutes, then at
+  most once an hour, tagged with the answer and the attempt.
 - The backend's claim door logs `subscription.claim` with its outcome or refusal code; a wait for the
   follower that runs out is logged as `copy_behind`, a claim that waited too long to be taken as
   `expired`. A service that gives no answer the contract describes is logged as `unanswered_<answer>`
