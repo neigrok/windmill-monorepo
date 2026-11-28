@@ -18,9 +18,10 @@ struct ProposalReviewTests {
     }
     let standing = StandingRoadmaps(trees: try given.member("trees").asArray().map(RoadmapTree.init(form:)), stamps: stamps)
     let changes = try input.member("changes").asArray()
+    let recorded = try ProposalReview.recorded(standing, treeId: try input.member("treeId").asString(), changes: changes).get()
     let form: JSON = switch ProposalReview.over(standing, treeId: try input.member("treeId").asString(), changes: changes) {
-    case .success(let review): ["review": review.json]
-    case .failure(let refusal): ["refused": refusal.form]
+    case .success(let review): ["review": review.json, "recorded": .array(recorded.map(\.json))]
+    case .failure(let refusal): ["refused": refusal.form, "recorded": .array(recorded.map(\.json))]
     }
     #expect(form == vector.expect, "\(vector)\n  got    \(form.jcsText)\n  expect \(vector.expect.jcsText)")
     if case .success(let review) = ProposalReview.over(standing, treeId: try input.member("treeId").asString(), changes: changes) {

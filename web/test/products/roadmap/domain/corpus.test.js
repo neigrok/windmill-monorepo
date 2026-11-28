@@ -51,6 +51,8 @@ for (const vector of Contract.vectors('roadmap/domain/proposal-review.json')) {
   test(`proposal-review.json: ${vector.name}`, () => {
     const { given, treeId, changes } = vector.input;
     const over = ProposalReview.over(given, treeId, changes);
-    assert.deepEqual('review' in over ? { review: over.review.json } : over, vector.expect);
+    const recorded = ProposalReview.recorded(given, treeId, changes);
+    assert.ok('rows' in recorded, 'the roadmap opens');
+    assert.deepEqual({ ...('review' in over ? { review: over.review.json } : over), recorded: recorded.rows }, vector.expect);
   });
 }

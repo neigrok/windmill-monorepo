@@ -598,6 +598,8 @@ A proposal is a record (§9): `{id, treeId, threadId, messageId, base, changes[]
   the order they first touch it, with what its changes do to it and, for a removed step, its cost, its done mark and the
   steps after it that no longer need it; and the roadmap's counts after. A set that no longer folds is refused as the fold
   refuses it, and the review shows the record's changes with nothing drawn on the Graph; Apply then marks it out of date.
+  The rows are also read from the record and the copy alone, without folding, naming each step as the changes or the copy
+  name it and stating no cost: what a card says of a proposal the copy no longer folds, an applied one among them.
 - **A person counts a proposal's changes as its review's rows:** one for each step or kind the changes touch. A step's
   `connect` and `disconnect` are one change, an `add_step`'s prerequisites are part of it, and a kind's changes are the
   kind's. A change (D-6) stays one entry of the record. The card, the review and History count the same rows, and their

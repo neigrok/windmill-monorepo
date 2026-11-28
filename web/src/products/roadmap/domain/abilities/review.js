@@ -28,14 +28,20 @@ export class ProposalReview {
     return { review: new ProposalReview(folded.fold.roadmap, opened.roadmap, changes) };
   }
 
+  // A record's rows read from the record and the copy as it stands, without folding: what the card says of a proposal the
+  // copy no longer folds, applied among them, and what the review lists of one whose changes no longer fold. A row names a
+  // step by the label the changes give it or the copy holds, and states no cost.
+  /** @param {Standing} standing @param {string} treeId @param {Record<string, any>[]} changes @returns {{ rows: any[] } | AbilityResponse} */
+  static recorded(standing, treeId, changes) {
+    const opened = StandingRoadmaps.of(standing).open(treeId, treeId);
+    if (!('roadmap' in opened)) return opened;
+    return { rows: reviewRows(changes, opened.roadmap, null) };
+  }
+
   /** @param {StandingRoadmap} after @param {StandingRoadmap} before @param {Record<string, any>[]} changes */
   constructor(after, before, changes) {
     /** @param {StandingRoadmap} roadmap @param {string} id */
     const present = (roadmap, id) => roadmap.shown(id) !== undefined;
-    /** @param {string} id */
-    const label = (id) => after.shown(id)?.label ?? before.tree.nodesById.get(id)?.label ?? '';
-    /** @param {string} id @returns {Named} */
-    const named = (id) => ({ id, label: label(id), added: !present(before, id) });
     /** @param {StandingRoadmap} roadmap @param {string} id @returns {string[]} */
     const followed = (roadmap, id) => (present(roadmap, id) ? roadmap.graph.followed(id).map((entry) => entry.id) : []);
 
@@ -64,64 +70,7 @@ export class ProposalReview {
       return fields.length ? [{ id: kind.id, label: kind.label, hue: kind.hue, mark: 'changed', fields }] : [];
     });
 
-    /** @param {string} id */
-    const kindLabel = (id) => after.tree.kinds.find((kind) => kind.id === id)?.label ?? '';
-    /** @param {string} id */
-    const kindBefore = (id) => before.tree.kinds.find((kind) => kind.id === id);
-    /** @type {any[]} */
-    const rows = [];
-    for (const change of changes) {
-      const { subject, id } = touchedBy(change);
-      let row = rows.find((each) => each.subject === subject && each.id === id);
-      if (row === undefined) {
-        row = { subject, id, label: subject === 'kind' ? kindLabel(id) : label(id), ops: [], added: false, removed: false, renamed: null, described: null,
-          linksChanged: false, kind: null, requires: [], drops: [], status: null, merged: [], parts: [], hue: null, cost: null, unlocks: null };
-        rows.push(row);
-      }
-      if (!row.ops.includes(change.op)) row.ops.push(change.op);
-      switch (change.op) {
-        case 'add_step':
-          row.added = true;
-          row.requires.push(...(change.prerequisites ?? []).map(named));
-          if (change.kind !== undefined) row.kind = { id: change.kind, label: kindLabel(change.kind), added: false };
-          break;
-        case 'remove_step': {
-          row.removed = true;
-          const followers = kept.filter((each) => followed(before, each).includes(id) && present(after, each));
-          row.cost = { done: before.state(id) === 'complete', followers: followers.map((follower) => {
-            const now = followed(after, follower);
-            return { id: follower, label: label(follower), loses: followed(before, follower).filter((each) => !now.includes(each)).map(named) };
-          }) };
-          break;
-        }
-        case 'rename': row.renamed ??= before.tree.nodesById.get(id)?.label ?? null; break;
-        case 'describe':
-          if (change.description !== undefined) row.described = { from: before.tree.nodesById.get(id)?.description ?? '', to: after.shown(id)?.description ?? '' };
-          if (change.links !== undefined) row.linksChanged = true;
-          break;
-        case 'set_kind': row.kind = { id: change.kind, label: kindLabel(change.kind), added: false }; break;
-        case 'connect': row.requires.push(named(change.prerequisiteId)); break;
-        case 'disconnect': row.drops.push(named(change.prerequisiteId)); break;
-        case 'merge':
-          row.merged.push({ id: change.removeId, label: before.tree.nodesById.get(change.removeId)?.label ?? '', added: false });
-          if (change.label !== undefined) row.renamed ??= before.tree.nodesById.get(id)?.label ?? null;
-          if (change.description !== undefined) row.described = { from: before.tree.nodesById.get(id)?.description ?? '', to: after.shown(id)?.description ?? '' };
-          break;
-        case 'split':
-          row.removed = true;
-          row.parts = change.parts.map((/** @type {{ nodeId: string }} */ part) => named(part.nodeId));
-          break;
-        case 'set_progress': row.status = change.status; break;
-        case 'add_kind':
-          row.added = true;
-          row.hue = { from: null, to: change.hue };
-          break;
-        case 'rename_kind': row.renamed ??= kindBefore(id)?.label ?? null; break;
-        default: row.hue = { from: row.hue?.from ?? kindBefore(id)?.hue ?? null, to: change.hue };
-      }
-      if (row.drops.length) row.unlocks = after.tree.nodes.filter((node) => node.present && followed(after, node.id).includes(id)).length;
-    }
-    this.rows = rows;
+    this.rows = reviewRows(changes, before, after);
     const shown = after.tree.nodes.filter((node) => node.present).map((node) => node.id);
     this.after = { done: shown.filter((id) => after.state(id) === 'complete').length, total: shown.length };
     Object.freeze(this);
@@ -138,4 +87,88 @@ function differing(was, now) {
   return /** @type {[string, boolean][]} */ ([['color', was.color !== now.color], ['description', was.description !== now.description],
     ['label', was.label !== now.label], ['links', jcs(was.links.map(({ url, label }) => ({ url, label }))) !== jcs(now.links.map(({ url, label }) => ({ url, label })))]])
     .filter(([, differs]) => differs).map(([name]) => name);
+}
+
+// One row for each step or kind the changes touch, in the order they first touch it, with what its changes do to it, read
+// over the roadmap before and, where the set folds, after it. Without the roadmap after, a step or kind is named by the label
+// the changes give it or the copy holds, and no cost or count after is stated.
+/** @param {readonly Record<string, any>[]} changes @param {StandingRoadmap} before @param {StandingRoadmap | null} after */
+export function reviewRows(changes, before, after) {
+  /** @param {StandingRoadmap} roadmap @param {string} id */
+  const present = (roadmap, id) => roadmap.shown(id) !== undefined;
+  /** @type {Map<string, string>} */
+  const given = new Map();
+  /** @type {Map<string, string>} */
+  const givenKinds = new Map();
+  for (const change of changes) {
+    if (['add_step', 'rename', 'merge'].includes(change.op) && change.label !== undefined) given.set(change.nodeId, change.label);
+    for (const part of change.op === 'split' ? change.parts : []) given.set(part.nodeId, part.label);
+    if (['add_kind', 'rename_kind'].includes(change.op)) givenKinds.set(change.kind, change.label);
+  }
+  /** @param {string} id */
+  const label = (id) => after?.shown(id)?.label ?? given.get(id) ?? before.tree.nodesById.get(id)?.label ?? '';
+  /** @param {string} id @returns {Named} */
+  const named = (id) => ({ id, label: label(id), added: !present(before, id) });
+  /** @param {StandingRoadmap} roadmap @param {string} id @returns {string[]} */
+  const followed = (roadmap, id) => (present(roadmap, id) ? roadmap.graph.followed(id).map((entry) => entry.id) : []);
+  const kept = before.tree.nodes.filter((node) => node.present).map((node) => node.id);
+  /** @param {string} id */
+  const kindLabel = (id) => after?.tree.kinds.find((kind) => kind.id === id)?.label ?? givenKinds.get(id) ?? before.tree.kinds.find((kind) => kind.id === id)?.label ?? '';
+  /** @param {string} id */
+  const kindBefore = (id) => before.tree.kinds.find((kind) => kind.id === id);
+  /** @type {any[]} */
+  const rows = [];
+  for (const change of changes) {
+    const { subject, id } = touchedBy(change);
+    let row = rows.find((each) => each.subject === subject && each.id === id);
+    if (row === undefined) {
+      row = { subject, id, label: subject === 'kind' ? kindLabel(id) : label(id), ops: [], added: false, removed: false, renamed: null, described: null,
+        linksChanged: false, kind: null, requires: [], drops: [], status: null, merged: [], parts: [], hue: null, cost: null, unlocks: null };
+      rows.push(row);
+    }
+    if (!row.ops.includes(change.op)) row.ops.push(change.op);
+    switch (change.op) {
+      case 'add_step':
+        row.added = true;
+        row.requires.push(...(change.prerequisites ?? []).map(named));
+        if (change.kind !== undefined) row.kind = { id: change.kind, label: kindLabel(change.kind), added: false };
+        break;
+      case 'remove_step': {
+        row.removed = true;
+        if (after === null) break;
+        const followers = kept.filter((each) => followed(before, each).includes(id) && present(after, each));
+        row.cost = { done: before.state(id) === 'complete', followers: followers.map((follower) => {
+          const now = followed(after, follower);
+          return { id: follower, label: label(follower), loses: followed(before, follower).filter((each) => !now.includes(each)).map(named) };
+        }) };
+        break;
+      }
+      case 'rename': row.renamed ??= before.tree.nodesById.get(id)?.label ?? null; break;
+      case 'describe':
+        if (change.description !== undefined) row.described = { from: before.tree.nodesById.get(id)?.description ?? '', to: after?.shown(id)?.description ?? change.description };
+        if (change.links !== undefined) row.linksChanged = true;
+        break;
+      case 'set_kind': row.kind = { id: change.kind, label: kindLabel(change.kind), added: false }; break;
+      case 'connect': row.requires.push(named(change.prerequisiteId)); break;
+      case 'disconnect': row.drops.push(named(change.prerequisiteId)); break;
+      case 'merge':
+        row.merged.push({ id: change.removeId, label: before.tree.nodesById.get(change.removeId)?.label ?? '', added: false });
+        if (change.label !== undefined) row.renamed ??= before.tree.nodesById.get(id)?.label ?? null;
+        if (change.description !== undefined) row.described = { from: before.tree.nodesById.get(id)?.description ?? '', to: after?.shown(id)?.description ?? change.description };
+        break;
+      case 'split':
+        row.removed = true;
+        row.parts = change.parts.map((/** @type {{ nodeId: string }} */ part) => named(part.nodeId));
+        break;
+      case 'set_progress': row.status = change.status; break;
+      case 'add_kind':
+        row.added = true;
+        row.hue = { from: null, to: change.hue };
+        break;
+      case 'rename_kind': row.renamed ??= kindBefore(id)?.label ?? null; break;
+      default: row.hue = { from: row.hue?.from ?? kindBefore(id)?.hue ?? null, to: change.hue };
+    }
+    if (row.drops.length && after !== null) row.unlocks = after.tree.nodes.filter((node) => node.present && followed(after, node.id).includes(id)).length;
+  }
+  return rows;
 }
