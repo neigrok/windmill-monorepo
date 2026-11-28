@@ -114,7 +114,7 @@ The deploy job creates `~/windmill/` and everything under it.
 | `AI_DB_PASSWORD` | AI database role password, 64 lowercase hex characters |
 | `AI_PASS_PRIVATE_SEED` | Optional backend-only Ed25519 32-byte private seed as unpadded base64url; empty leaves its pass door unmounted and journal echoes dark, since the backend signs its own background passes to the AI service with it (`AI_SERVICE_URL` is `http://ai:8084` in the compose file) |
 | `AI_CARRY_KEY` | 32 random bytes encoded as unpadded base64url |
-| `AI_FUNDING_SECRET`, `AI_OPERATOR_SECRET` | Distinct 32–256 character bearer secrets; ASCII letters, digits, `_`, `-` |
+| `AI_FUNDING_SECRET`, `AI_OPERATOR_SECRET` | Distinct 32–256 character bearer secrets; ASCII letters, digits, `_`, `-`. The funding secret also reaches the server, whose grant sweep funds each paid period's grant on the AI service's internal listener ([The AI service](#the-ai-service)) |
 | `SUBSCRIPTIONS_DB_PASSWORD` | The subscription database role's password, 64 lowercase hex characters ([below](#the-subscription-database)) |
 | `APPLE_TEAM_ID` | The ten-character Apple team identifier, which the web build writes into the iPhone app's association file ([below](#frontend)) |
 
@@ -220,6 +220,12 @@ must be public.
 ## The AI service
 
 The AI container serves public port 8084 and internal port 8085 on the private Compose network.
+The server's grant sweep is the internal listener's one caller: compose hands the server `AI_FUNDING_SECRET` and sets
+its `AI_INTERNAL_URL` to `http://ai:8085` only with it, so the server holds both or neither and never starts with one
+of the pair. With both, every paid production period the feed records is brought to the grants door until the
+service takes it ([Windmill One: the entitlement copy](#windmill-one-the-entitlement-copy)); with the AI service down
+each grant waits owed in `period_grants`, and the sweep funds it at its next attempt once the service answers again:
+a minute after the first attempt it missed, at most an hour after a long outage.
 Caddy routes exactly `/v1/calls/*`, `/v1/pictures/*` and `/v1/allowance` to 8084 before the backend catch-all, and
 preserves WebSocket upgrades. It strips the product session cookie and installation header. Caddy's
 global runtime log encoder removes request objects and headers, including on upstream errors, so
@@ -285,7 +291,9 @@ docker compose up -d --no-deps --pull never ai
 docker compose exec -T ai curl -fsS http://127.0.0.1:8085/health
 ```
 
-Startup migrates the restored database and ends orphan reservations conservatively. Results were
+Startup migrates the restored database and ends orphan reservations conservatively. The grants a restore lost
+need no step: once a day the server's grant sweep brings the service again to every grant of a running period it
+settled funded or closed, so within a day of the restore the service holds them as `period_grants` does. Results were
 memory-only and cannot be restored. Inspect assumed calls and pinned budgets through the internal
 doors in [the AI runbook](../../services/ai/RUNBOOK.md). Keep caller admission closed until the
 owner has reconciled the interval after the backup with provider accounting: a backup cannot
@@ -1017,6 +1025,25 @@ server refuses to start, since a cursor moved past a period never funds it. A pa
 because another account holds it or nothing of it is left beside the grants the account holds, writes a
 `subscription.fund` (or, for a reopen, `subscription.refund`) `conflict` line and files a Sentry warning of
 that name; the page still applies.
+
+The same pages record the grant each paid production period owes the AI service into `period_grants`
+([ai-service.md](../../docs/foundation/ai-service.md) I-7), and the grant sweep brings the service's grants door to
+each one until the service takes it: soon after the page, then every minute while it is owed, with a wait that
+doubles from one minute to an hour for a grant the service did not answer. The service decides by its own rules, so
+a renewal the store dated inside the period it renews, or a reopen that would overlap another grant, answers
+`conflict` there: the line `subscription.grant.deliver` `conflict` and a Sentry warning of that name say a paid
+period is left unfunded in the AI service. A grant still owed five minutes on is an Issue under
+`subscription.grant.deliver`, outcome `owed`, tagged with the door's answer (`401` is a funding secret the two
+containers do not share). With `AI_INTERNAL_URL` and `AI_FUNDING_SECRET` unset the server says at start that the
+grants door is off, and the grants wait owed until they are set. Where they stand:
+
+```sh
+docker compose exec db psql -U windmill windmill -c \
+  "SELECT answer, owed_since_ms IS NOT NULL AS owed, count(*) FROM period_grants GROUP BY 1, 2"
+```
+
+A backend whose follower read period events before it recorded grants records them by reading the feed again
+from zero, every consumer being idempotent: `UPDATE subscription_feed_cursor SET seq = 0`.
 
 Two GitHub variables, both empty by default, decide what the copy is read against. `WINDMILL_SANDBOX_EMAILS`
 names the accounts whose sandbox purchases count (the team's testers and the App Review account); every
