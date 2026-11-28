@@ -64,5 +64,6 @@ python3 tools/coach-e2e/room_stack.py --backend-binary <build>/windmill_server -
 
 `evidence.json` counts the passes the backend signed, the calls through the origin and the Coach and proposal events the
 phone sent to `/v1/events`, says whether the browser read the proposal applied, and fails the run where a backend credential reached the
-AI service, a session reached a log or the browser did not read the proposal applied. The seed's
+AI service, a session reached a log, the browser did not read the proposal applied, or no review opening or decision of a
+proposal arrived. A read-back that runs past its time reads nothing, and the evidence is written all the same. The seed's
 output is in `seed.log`, the suite's in `suite.log`.

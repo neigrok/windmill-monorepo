@@ -251,11 +251,16 @@ class Stack:
         if seeded.returncode != 0:
             raise SystemExit("the browser could not seed the account; see " + str(self.scratch / "seed.log"))
 
-    # Once the suite has run, a second browser of the account reads by sync the proposal the phone applied.
+    # Once the suite has run, a second browser of the account reads by sync the proposal the phone applied; a read that runs
+    # past its time read nothing.
     def read_back(self):
         with (self.scratch / "seed.log").open("a") as log:
-            read = subprocess.run(["node", str(ROOT / "tools/coach-e2e/room_seed.mjs"), "read-back"], env={**os.environ, "PORT": str(self.backend_port),
-                                  "WM_COACH_E2E_SESSION": str(self.session_file)}, stdout=log, stderr=subprocess.STDOUT, timeout=150)
+            try:
+                read = subprocess.run(["node", str(ROOT / "tools/coach-e2e/room_seed.mjs"), "read-back"], env={**os.environ, "PORT": str(self.backend_port),
+                                      "WM_COACH_E2E_SESSION": str(self.session_file)}, stdout=log, stderr=subprocess.STDOUT, timeout=150)
+            except subprocess.TimeoutExpired:
+                log.write(b"the read-back ran past its time\n")
+                return False
         return read.returncode == 0
 
     def run_suite(self):
@@ -308,6 +313,7 @@ def main():
     parser.add_argument("--suite-seconds", type=int, default=1500)
     args = parser.parse_args()
     stack = Stack(args)
+    read_back = False
     try:
         stack.start()
         code = stack.run_suite()
@@ -317,7 +323,8 @@ def main():
     evidence = {**stack.evidence(), "browserReadsApplied": read_back}
     (stack.scratch / "evidence.json").write_text(json.dumps(evidence, indent=1))
     print("suite exit", code, json.dumps(evidence))
-    if evidence["leaks"] or evidence["sessionLogged"] or not evidence["passesSigned"] or not evidence["browserReadsApplied"]:
+    proposed = all(evidence["coachEvents"].get(name, 0) > 0 for name in ("roadmap_proposal_review_opened", "roadmap_proposal_decided"))
+    if evidence["leaks"] or evidence["sessionLogged"] or not evidence["passesSigned"] or not evidence["browserReadsApplied"] or not proposed:
         raise SystemExit("the stack's evidence fails: " + json.dumps(evidence))
     raise SystemExit(code)
 
