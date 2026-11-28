@@ -298,12 +298,14 @@ nonisolated final class CaptureReports: Telemetry {
   }
 
   // INV-3: the app declares no audio background mode, so the system suspends it, microphone and all, once it leaves.
-  // The microphone's purpose is the words the owner approved for Talk.
+  // The microphone's purpose is the words the owner approved for Talk, in the Info.plist itself and as the catalog
+  // localizes it: the localized lookup alone answers from the catalog even when the Info.plist lacks the key.
   @Test func theAppAsksForTheMicrophoneInTalksWordsAndNeverRecordsInTheBackground() {
-    let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
+    let purpose = "Talk uses the microphone to write what you say on today's page. Windmill keeps no audio. The service that writes it down keeps it for 30 days."
+    let modes = Bundle.main.infoDictionary?["UIBackgroundModes"] as? [String] ?? []
     #expect(!modes.contains("audio"))
-    #expect(Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") as? String
-            == "Talk uses the microphone to write what you say on today's page. Windmill keeps no audio. The service that writes it down keeps it for 30 days.")
+    #expect(Bundle.main.infoDictionary?["NSMicrophoneUsageDescription"] as? String == purpose)
+    #expect(Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") as? String == purpose)
   }
 
   // INV-1 and INV-4: Talk's capture writes nothing to storage and logs nothing; a frame is handed on and gone.
