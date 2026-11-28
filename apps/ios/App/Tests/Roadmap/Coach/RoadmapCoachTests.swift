@@ -411,6 +411,25 @@ import WindmillPlatform
     #expect(cards.last.map { ProposalWords.more($0.rows.count - CoachProposalCard.shown) } == "and 1 more")
   }
 
+  // §10: the review of a proposal about a roadmap the room does not show opens that roadmap behind the sheet first.
+  @Test func theReviewOfAProposalAboutAnotherRoadmapOpensItFirst() async throws {
+    let phone = try await phone()
+    let spanish = try RoadmapFixture.plant(RoadmapFixture.others[0], opening: phone.planted.tree, by: phone.runner)
+    for _ in 0..<100 where phone.room.roadmaps.count < 2 { await phone.engine.settleViews(); phone.room.observe() }
+    let first = try #require(phone.runner.read(spanish.tree.tree) { try $0.repository(RoadmapStep.self).all(in: .drawn).first?.id })
+    guard case .committed(let turn, _) = try phone.runner.runAct(RoadmapDomain.OpenTurn(about: .init(treeId: spanish.tree.description), question: "Tidy this")) else {
+      throw AppFailure(message: "no turn")
+    }
+    let id = try RoadmapFixture.mint([["op": "describe", "nodeId": .string(first.description), "description": "Ten minutes a day."]], about: spanish.tree,
+                                     in: turn, by: phone.runner)
+    let proposal = try #require(phone.runner.read(CoachProposal.scope) { try $0.repository(CoachProposal.self).find(id, in: .drawn) })
+    #expect(phone.room.shown?.id != spanish.tree)
+
+    phone.coach.review(proposal)
+    await settle(phone) { phone.room.shown?.id == spanish.tree }
+    #expect(phone.room.shown?.id == spanish.tree && phone.coach.reviewing?.proposal == id)
+  }
+
   // 11.13: Reject on the card writes nothing to the roadmap, and the card says so quietly.
   @Test func rejectOnTheCardWritesNothing() async throws {
     let phone = try await phone()
