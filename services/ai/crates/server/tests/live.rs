@@ -1,4 +1,4 @@
-use ai_providers::{LiveAuth, LiveClient, LiveConfig, Secret};
+use ai_providers::{LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
     config::Config,
@@ -126,7 +126,6 @@ impl Live {
                 LiveClient::new(LiveConfig {
                     url: format!("ws://{provider_address}/v1/realtime?intent=transcription"),
                     key: Secret::new("fixture".to_owned()),
-                    auth: LiveAuth::Bearer,
                     model: "gpt-live-transcribe".to_owned(),
                     delay: "low".to_owned(),
                 })
