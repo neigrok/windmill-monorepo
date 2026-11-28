@@ -275,7 +275,7 @@ def live_event(value):
 
 
 def check(fixture):
-    fields(fixture, 'allowance allowances refusals prestreamRefusals textRequest textPictureRequest pictureUploads calls grantOutcomes textEvents textTerminals liveEvents liveFrames liveTerminals liveFirstFailures internalRequests internalCalls internalPrincipal internalPages corrections shared')
+    fields(fixture, 'allowance allowances refusals prestreamRefusals textRequest textPictureRequest pictureUploads calls grantOutcomes textEvents textTerminals liveEvents liveFrames liveTerminals liveFirstFailures liveDispatchFailures internalRequests internalCalls internalPrincipal internalPages corrections shared')
     allowance(fixture['allowance'])
     require(set(fixture['allowances']) == {'anonymous', 'free', 'one_subscription', 'one_owner', 'one_without_grant', 'subject_exhausted', 'free_month_exhausted', 'free_day_exhausted', 'concurrency_exhausted'}, 'allowance coverage differs')
     for value in fixture['allowances'].values():
@@ -324,6 +324,11 @@ def check(fixture):
         require(value['code'] == code, 'first failure code differs from its name')
         require(value['charged'] is None and value['seconds'] == 0 and value['text'] == '', 'first failure must be uncharged')
         require((value['allowance'] is None) == (code == 'accounting_unavailable'), 'first failure allowance differs')
+    require(set(fixture['liveDispatchFailures']) == {'accounting_unavailable', 'busy'}, 'live dispatch failure coverage differs')
+    for code, value in fixture['liveDispatchFailures'].items():
+        fields(value, 'type code text seconds charged allowance')
+        require(value['type'] == 'failed' and value['code'] == code, 'dispatch failure differs from its name')
+        require(value['text'] == '' and value['seconds'] == 0 and value['charged'] == '0' and value['allowance'] is None, 'a dispatch failure is an unconsumed call with no allowance')
     require([value.get('type') for value in fixture['liveFrames']] == ['context', 'commit', 'end'], 'live controls incomplete')
     for value in fixture['liveFrames']:
         fields(value, 'type keywords' if value['type'] == 'context' else 'type')
@@ -400,6 +405,8 @@ def negative_probes(fixture):
         ('unknown control field', lambda f: f['liveFrames'][1].update(language='en')),
         ('missing first failure', lambda f: f['liveFirstFailures'].pop('concurrency_exhausted')),
         ('charged first failure', lambda f: f['liveFirstFailures']['busy'].update(charged='0')),
+        ('dispatch failure with an allowance', lambda f: f['liveDispatchFailures']['busy'].update(allowance=f['allowances']['one_owner'])),
+        ('uncharged dispatch failure', lambda f: f['liveDispatchFailures']['accounting_unavailable'].update(charged=None)),
         ('missing tool answer', lambda f: f['textRequest']['messages'][2].update(results=[])),
         ('strictness not a boolean', lambda f: f['textRequest']['tools'][0].update(strict='yes')),
     ]

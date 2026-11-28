@@ -1975,6 +1975,24 @@
       }
     }
   },
+  "liveDispatchFailures": {
+    "accounting_unavailable": {
+      "type": "failed",
+      "code": "accounting_unavailable",
+      "text": "",
+      "seconds": 0,
+      "charged": "0",
+      "allowance": null
+    },
+    "busy": {
+      "type": "failed",
+      "code": "busy",
+      "text": "",
+      "seconds": 0,
+      "charged": "0",
+      "allowance": null
+    }
+  },
   "internalRequests": {
     "fund": {
       "accountId": "account-vector",

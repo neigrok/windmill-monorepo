@@ -584,8 +584,10 @@ the fuse and admits the call with its first slice (§5.3). A refusal is then its
 `conflict` for one already used, `rate_limited`, `busy`, `accounting_unavailable`,
 `funding_required`, `concurrency_exhausted`, `subject_exhausted`, `paused`, or
 `provider_unavailable` when no provider is configured or, in production, its audio billing is not
-yet verified. Its `charged` is null, and since a refused call leaves no row, its `callId` may be
-offered again. A browser cannot read why an upgrade was refused, so a caller whose connection does
+yet verified. After `concurrency_exhausted`, `subject_exhausted`, `funding_required` or `paused`,
+nothing was admitted and the `callId` may be offered again. After any other first failure the
+caller uses a new `callId`, whatever `charged` says: the call may have been admitted and its
+`callId` spent. A browser cannot read why an upgrade was refused, so a caller whose connection does
 not open fetches a new pass and tries once more. An admitted call is marked
 `dispatched`, the service opens one session with the provider within `LIVE_OPEN`, and it sends
 `started`.
@@ -652,6 +654,8 @@ turn whose final text did not arrive in time is given as the words received for 
 
 A session ends as `failed` instead:
 
+- with `busy`, `accounting_unavailable` or `conflict`, when the admitted call could not be marked
+  `dispatched`; the call ends `unconsumed`, so `charged` is `0`, and its `callId` is spent;
 - with `provider_unavailable`, when the provider's session did not open; the call ends `unconsumed`,
   so `charged` is `0`, and its `callId` is spent;
 - with `provider_failed`, when that session broke, or a committed turn's final text did not arrive

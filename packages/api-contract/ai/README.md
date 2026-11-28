@@ -17,11 +17,14 @@ by service ID. `nextBeforeId` is the last returned ID when another page exists, 
 The compact page fixtures show the two cursor states; the server's HTTP tests exercise the actual
 1,000-row boundary and compare every returned field.
 
-`textTerminals` and `liveTerminals` name the outcomes a caller handles. `liveFirstFailures` are
-refusals before admission: no call exists, so `charged` is null and the `callId` may be offered
-again. A live session can also fail before `started` once it is admitted:
-`liveTerminals.provider_unavailable` is a provider session that did not open, an unconsumed call
-whose `charged` is `0` and whose `callId` is spent. `prestreamRefusals` cover the counting
+`textTerminals` and `liveTerminals` name the outcomes a caller handles. `liveFirstFailures` are the
+first messages of live sessions refused before admission. A caller tells by the code, not by
+`charged`, whether its `callId` is free: after `concurrency_exhausted`, `subject_exhausted`,
+`funding_required` or `paused` nothing was admitted and the `callId` may be offered again; after any
+other first failure it uses a new one. A live session admitted and then failed before `started`
+has spent its `callId` and ends unconsumed with `charged` `0`: `liveDispatchFailures` are a call
+that could not be marked dispatched, and `liveTerminals.provider_unavailable` a provider session
+that did not open. `prestreamRefusals` cover the counting
 provider's rejection or unavailability before a text stream starts. An allowance is null when
 accounting is unavailable and on every refusal and terminal event of background work, whose own
 code is `background_exhausted`. A terminal event's `charged` may be null while settlement retries.

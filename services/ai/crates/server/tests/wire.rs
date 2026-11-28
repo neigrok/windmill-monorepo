@@ -615,7 +615,7 @@ impl TestService {
         self.service.drain.cancel();
         self.pool.close().await;
         drop(self.service);
-        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1")
+        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
             .bind(&self.database)
             .execute(&self.admin)
             .await
@@ -1464,6 +1464,105 @@ async fn a_provider_session_that_does_not_open_ends_the_admitted_call_unconsumed
         test.finish().await;
     };
     tokio::time::timeout(Duration::from_secs(45), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_admitted_call_that_is_not_dispatched_ends_unconsumed_and_spends_its_call_id() {
+    let scenario = async {
+        let fixture = fixtures();
+        for code in ["accounting_unavailable", "busy"] {
+            let Some(test) = TestService::new(
+                None,
+                Some("ws://127.0.0.1:9/v1/realtime?intent=transcription"),
+            )
+            .await
+            else {
+                return;
+            };
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let router = public_router(test.service.clone());
+            let server = tokio::spawn(async move {
+                axum::serve(listener, router).await.unwrap();
+            });
+            let pass = signed_pass(code, "one", true);
+            let first = if code == "accounting_unavailable" {
+                sqlx::query("CREATE FUNCTION refuse_dispatch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.state='dispatched' THEN RAISE EXCEPTION 'refused'; END IF; RETURN NEW; END $$")
+                    .execute(&test.pool)
+                    .await
+                    .unwrap();
+                sqlx::query("CREATE TRIGGER refuse_dispatch BEFORE UPDATE ON ai_calls FOR EACH ROW EXECUTE FUNCTION refuse_dispatch()")
+                    .execute(&test.pool)
+                    .await
+                    .unwrap();
+                next_live_message(&mut open_live(address, "abcdefghijklmnopqrstuv", &pass).await)
+                    .await
+            } else {
+                sqlx::query("CREATE TABLE admission_released (released boolean)")
+                    .execute(&test.pool)
+                    .await
+                    .unwrap();
+                sqlx::query("CREATE FUNCTION hold_admission() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN WHILE NOT EXISTS(SELECT 1 FROM admission_released) LOOP PERFORM pg_sleep(0.01); END LOOP; RETURN NEW; END $$")
+                    .execute(&test.pool)
+                    .await
+                    .unwrap();
+                sqlx::query("CREATE TRIGGER hold_admission BEFORE INSERT ON ai_calls FOR EACH ROW EXECUTE FUNCTION hold_admission()")
+                    .execute(&test.pool)
+                    .await
+                    .unwrap();
+                let opening = tokio::spawn({
+                    let pass = pass.clone();
+                    async move {
+                        next_live_message(
+                            &mut open_live(address, "abcdefghijklmnopqrstuv", &pass).await,
+                        )
+                        .await
+                    }
+                });
+                while sqlx::query_scalar::<_, i64>("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event='PgSleep'")
+                    .fetch_one(&test.pool)
+                    .await
+                    .unwrap()
+                    == 0
+                {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                test.service.drain.cancel();
+                sqlx::query("INSERT INTO admission_released VALUES (true)")
+                    .execute(&test.pool)
+                    .await
+                    .unwrap();
+                opening.await.unwrap()
+            };
+            assert_eq!(first, fixture["liveDispatchFailures"][code], "{code}");
+            let call = test
+                .service
+                .ledger
+                .lookup(
+                    &Principal::Account(code.to_owned()),
+                    &CallerId::new("abcdefghijklmnopqrstuv".to_owned()).unwrap(),
+                )
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                (call.state, call.charged, call.code.map(StaticCode::as_str)),
+                (CallState::Unconsumed, Some(NanoUsd::ZERO), Some(code)),
+                "{code}"
+            );
+            let mut again = open_live(address, "abcdefghijklmnopqrstuv", &pass).await;
+            assert_eq!(
+                next_live_message(&mut again).await,
+                fixture["liveFirstFailures"]["conflict"],
+                "{code}"
+            );
+            server.abort();
+            test.finish().await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(60), scenario)
         .await
         .unwrap();
 }

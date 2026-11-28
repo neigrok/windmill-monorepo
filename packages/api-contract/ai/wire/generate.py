@@ -158,6 +158,7 @@ def generate():
         ],
         'liveFrames': [{'type': 'context', 'keywords': ['Windmill', 'next step']}, {'type': 'commit'}, {'type': 'end'}],
         'liveTerminals': live_terminal, 'liveFirstFailures': first_failures,
+        'liveDispatchFailures': {code: {'type': 'failed', 'code': code, 'text': '', 'seconds': 0, 'charged': '0', 'allowance': None} for code in ['accounting_unavailable', 'busy']},
         'internalRequests': {
             'fund': {'accountId': 'account-vector', 'plan': 'one', 'period': {'start': 1800000000000, 'end': 1802592000000}},
             'close': {'closedAt': 1800000001000}, 'reopen': None, 'correct': {'charged': '0.001'},
