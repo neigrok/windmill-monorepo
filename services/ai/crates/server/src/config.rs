@@ -7,6 +7,7 @@ use tracing_subscriber::filter::LevelFilter;
 pub const DATABASE_DEADLINE: Duration = Duration::from_secs(5);
 pub const DATABASE_REPORT_INTERVAL: Duration = Duration::from_secs(60);
 pub const BACKGROUND_HOUR_REPORT_INTERVAL: Duration = Duration::from_secs(3_600);
+pub const FUSE_REPORT_INTERVAL: Duration = Duration::from_secs(60);
 pub const PROVIDER_BUSY_AFTER: i64 = 180_000;
 pub const PROVIDER_BUSY_GAP: i64 = 60_000;
 pub const HEADER_DEADLINE: Duration = Duration::from_secs(10);
@@ -50,11 +51,8 @@ pub struct Config {
     pub operator_secret: String,
     pub anthropic_key: Option<String>,
     pub openai_key: Option<String>,
-    pub azure_key: Option<String>,
     pub anthropic_url: String,
     pub openai_url: String,
-    pub azure_url: Option<String>,
-    pub azure_deployment: Option<String>,
     pub release: Option<String>,
     pub sentry_dsn: Option<Dsn>,
     pub log_level: LevelFilter,
@@ -83,31 +81,27 @@ impl Config {
             optional("AI_ANTHROPIC_URL").unwrap_or_else(|| "https://api.anthropic.com".to_owned());
         let openai_url = optional("AI_OPENAI_URL")
             .unwrap_or_else(|| "wss://api.openai.com/v1/realtime?intent=transcription".to_owned());
-        let azure_url = optional("AI_AZURE_URL");
         for (name, value, secure) in [
-            ("AI_ANTHROPIC_URL", Some(&anthropic_url), "https"),
-            ("AI_OPENAI_URL", Some(&openai_url), "wss"),
-            ("AI_AZURE_URL", azure_url.as_ref(), "wss"),
+            ("AI_ANTHROPIC_URL", &anthropic_url, "https"),
+            ("AI_OPENAI_URL", &openai_url, "wss"),
         ] {
-            if let Some(value) = value {
-                let url = url::Url::parse(value).map_err(|_| name)?;
-                let loopback = url.host_str().is_some_and(|host| {
-                    host == "localhost"
-                        || host
-                            .trim_matches(['[', ']'])
-                            .parse::<std::net::IpAddr>()
-                            .is_ok_and(|ip| ip.is_loopback())
-                });
-                let dev = environment == Environment::Development
-                    && loopback
-                    && (url.scheme() == "http" || url.scheme() == "ws");
-                if (url.scheme() != secure && !dev)
-                    || !url.username().is_empty()
-                    || url.password().is_some()
-                    || url.fragment().is_some()
-                {
-                    return Err(name);
-                }
+            let url = url::Url::parse(value).map_err(|_| name)?;
+            let loopback = url.host_str().is_some_and(|host| {
+                host == "localhost"
+                    || host
+                        .trim_matches(['[', ']'])
+                        .parse::<std::net::IpAddr>()
+                        .is_ok_and(|ip| ip.is_loopback())
+            });
+            let dev = environment == Environment::Development
+                && loopback
+                && (url.scheme() == "http" || url.scheme() == "ws");
+            if (url.scheme() != secure && !dev)
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.fragment().is_some()
+            {
+                return Err(name);
             }
         }
         let funding_secret = required("AI_FUNDING_SECRET")?;
@@ -143,11 +137,8 @@ impl Config {
             operator_secret,
             anthropic_key: optional("AI_ANTHROPIC_KEY"),
             openai_key: optional("AI_OPENAI_KEY"),
-            azure_key: optional("AI_AZURE_KEY"),
             anthropic_url,
             openai_url,
-            azure_url,
-            azure_deployment: optional("AI_AZURE_DEPLOYMENT"),
             release: optional("SENTRY_RELEASE"),
             sentry_dsn: optional("SENTRY_DSN")
                 .map(|value| value.parse().map_err(|_| "SENTRY_DSN"))

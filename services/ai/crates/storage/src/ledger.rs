@@ -630,7 +630,7 @@ impl Ledger {
             .map_err(|_| StaticCode::AccountingUnavailable)?;
         let budgets = rows.iter().map(rows::budget).collect::<Result<_, _>>()?;
         let mut fuses = Vec::new();
-        for provider in [Provider::Anthropic, Provider::OpenAi, Provider::Azure] {
+        for provider in [Provider::Anthropic, Provider::OpenAi] {
             fuses.push(self.fuse(provider, now).await?);
         }
         let mut connection = self

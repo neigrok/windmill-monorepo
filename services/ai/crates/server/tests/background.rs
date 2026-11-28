@@ -393,7 +393,7 @@ async fn background_beside_a_person(source: &str) {
     drop(router);
     drop(service);
     provider_task.abort();
-    sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1")
+    sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
         .bind(&database_name)
         .execute(&admin)
         .await

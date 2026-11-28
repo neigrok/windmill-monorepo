@@ -209,6 +209,33 @@ impl Transcript {
     }
 }
 
+fn socket_error(error: axum::Error) -> (StaticCode, bool) {
+    use tungstenite::{Error, error::ProtocolError};
+    match error.into_inner().downcast::<Error>().map(|error| *error) {
+        Ok(
+            Error::Io(_)
+            | Error::ConnectionClosed
+            | Error::AlreadyClosed
+            | Error::Protocol(ProtocolError::ResetWithoutClosingHandshake),
+        ) => (StaticCode::WentAway, false),
+        _ => (StaticCode::InvalidRequest, true),
+    }
+}
+
+fn slice_refusal(code: StaticCode, call: i64, provider: Provider) -> (StaticCode, bool) {
+    match code {
+        StaticCode::FundingRequired | StaticCode::SubjectExhausted => (code, false),
+        StaticCode::Paused => {
+            telemetry::report_fuse(provider);
+            (code, false)
+        }
+        code => {
+            telemetry::report_call_failure("ledger.extend_live", code.as_str(), call);
+            (StaticCode::AccountingUnavailable, true)
+        }
+    }
+}
+
 async fn write_while_active(
     service: &Service,
     deadline: tokio::time::Instant,
@@ -299,6 +326,9 @@ async fn first_failure(
     socket: &mut WebSocket,
     code: StaticCode,
 ) {
+    if code == StaticCode::Paused {
+        telemetry::report_fuse(service.policy.tiers.transcription.provider);
+    }
     let allowance = if code == StaticCode::AccountingUnavailable {
         None
     } else {
@@ -564,7 +594,7 @@ async fn session(
     let (sender, mut receiver) = mpsc::channel::<Message>(32);
     let disconnected = CancellationToken::new();
     let writer_disconnect = disconnected.clone();
-    let writer = tokio::spawn(async move {
+    let mut writer = tokio::spawn(async move {
         while let Some(message) = receiver.recv().await {
             if !matches!(
                 tokio::time::timeout(Duration::from_secs(2), sink.send(message)).await,
@@ -641,7 +671,7 @@ async fn session(
                             if candidate>u64::from(call.slices)*LIVE_SLICE{
                                 let progress=LiveProgress{slice:call.slices+1,audio_bytes:transcript.bytes,audio_seconds:transcript.seconds(),turns:transcript.completed_turns()};
                                 match tokio::time::timeout(LIVE_EXTEND,service.ledger.extend_live(call.id,progress,service.now())).await{
-                                    Ok(Ok(value))=>call=value,Ok(Err(code))=>{fault=Some((code,code==StaticCode::AccountingUnavailable));break;},Err(_)=>{fault=Some((StaticCode::AccountingUnavailable,true));break;}
+                                    Ok(Ok(value))=>call=value,Ok(Err(code))=>{fault=Some(slice_refusal(code,call.id,call.route.provider));break;},Err(_)=>{fault=Some(slice_refusal(StaticCode::AccountingUnavailable,call.id,call.route.provider));break;}
                                 }
                             }
                             if let Err(code)=write_while_active(&service,deadline,transcript.forward(&mut provider,&bytes[offset..offset+length])).await{fault=Some((code,code==StaticCode::ProviderFailed));break;}
@@ -659,106 +689,125 @@ async fn session(
                             Control::End=>break(None,false),
                         }
                     },Some(Ok(Message::Pong(_)))=>{ping=None;},Some(Ok(Message::Close(_)))|None=>break(Some(StaticCode::WentAway),false),
-                    Some(Ok(Message::Ping(_)))=>break(Some(StaticCode::InvalidRequest),true),Some(Err(_))=>break(Some(StaticCode::InvalidRequest),true),
+                    Some(Ok(Message::Ping(_)))=>{},Some(Err(error))=>{let (code,failed)=socket_error(error);break(Some(code),failed)},
                 }
             }
         }
     };
-    if code == Some(StaticCode::AccountingUnavailable) {
-        telemetry::report_failure("ledger.extend_live", "accounting_unavailable", None);
-    }
-    let mut final_code = code;
-    let mut final_failed = failed;
-    if !provider.is_closed()
-        && transcript.commit(&mut provider, true).await.is_err()
-        && !final_failed
+    let mut answering = true;
     {
-        final_code = Some(StaticCode::ProviderFailed);
-        final_failed = true;
-    }
-    let close_start = Instant::now();
-    while !provider.is_closed()
-        && transcript.outstanding()
-        && close_start.elapsed() < LIVE_CLOSE_WAIT
-    {
-        match tokio::time::timeout(
-            LIVE_CLOSE_WAIT.saturating_sub(close_start.elapsed()),
-            provider.next_event(),
-        )
-        .await
-        {
-            Ok(Ok(event)) => match transcript.event(event) {
-                Ok(Some(message)) => {
-                    let _ = sender.try_send(Message::Text(message.to_string().into()));
-                }
-                Ok(None) => {}
-                Err(_) => {
-                    final_code = Some(StaticCode::ProviderFailed);
-                    final_failed = true;
-                    break;
-                }
-            },
-            Ok(Err(failure)) => {
-                transcript.provider_error(failure);
+        let mut tail = std::pin::pin!(async {
+            let mut final_code = code;
+            let mut final_failed = failed;
+            if !provider.is_closed()
+                && transcript.commit(&mut provider, true).await.is_err()
+                && !final_failed
+            {
                 final_code = Some(StaticCode::ProviderFailed);
                 final_failed = true;
-                break;
             }
-            Err(_) => break,
+            let close_start = Instant::now();
+            while !provider.is_closed()
+                && transcript.outstanding()
+                && close_start.elapsed() < LIVE_CLOSE_WAIT
+            {
+                match tokio::time::timeout(
+                    LIVE_CLOSE_WAIT.saturating_sub(close_start.elapsed()),
+                    provider.next_event(),
+                )
+                .await
+                {
+                    Ok(Ok(event)) => match transcript.event(event) {
+                        Ok(Some(message)) => {
+                            let _ = sender.try_send(Message::Text(message.to_string().into()));
+                        }
+                        Ok(None) => {}
+                        Err(_) => {
+                            final_code = Some(StaticCode::ProviderFailed);
+                            final_failed = true;
+                            break;
+                        }
+                    },
+                    Ok(Err(failure)) => {
+                        transcript.provider_error(failure);
+                        final_code = Some(StaticCode::ProviderFailed);
+                        final_failed = true;
+                        break;
+                    }
+                    Err(_) => break,
+                }
+            }
+            let _ = tokio::time::timeout(Duration::from_secs(2), provider.close()).await;
+            let stop = if final_code.is_none() {
+                Stop::Completed
+            } else {
+                Stop::Cut
+            };
+            let charged = settle(
+                service.clone(),
+                call.clone(),
+                Settlement {
+                    charge: Charge::Audio {
+                        bytes: transcript.bytes,
+                        seconds: transcript.seconds(),
+                        turns: transcript.completed_turns(),
+                    },
+                    stop: Some(stop),
+                    code: final_code,
+                    provider_request_id,
+                },
+                active,
+                telemetry::CallSignal {
+                    started: call_start,
+                    http_status: Some(101),
+                    failure_kind: transcript.failure_kind.or_else(|| {
+                        (final_code == Some(StaticCode::ProviderFailed))
+                            .then_some(FailureKind::Protocol)
+                    }),
+                    refusal: None,
+                    usage: None,
+                },
+            )
+            .await;
+            let allowance = crate::database(
+                "ledger.allowance",
+                service.ledger.allowance(&identity, service.now()),
+            )
+            .await
+            .ok()
+            .and_then(|value| wire::allowance(&value));
+            let message = if final_failed {
+                json!({"type":"failed","code":final_code.map(StaticCode::as_str),"text":transcript.text(),"seconds":transcript.seconds(),"charged":charged.map(NanoUsd::usd),"allowance":allowance})
+            } else {
+                json!({"type":"ended","stop":stop.as_str(),"code":final_code.map(StaticCode::as_str),"text":transcript.text(),"seconds":transcript.seconds(),"charged":charged.map(NanoUsd::usd),"allowance":allowance})
+            };
+            service.results.push(
+                &entry,
+                if final_failed { "failed" } else { "ended" },
+                message.clone(),
+                true,
+            );
+            let _ = sender.try_send(Message::Text(message.to_string().into()));
+        });
+        loop {
+            tokio::select! {
+                biased;
+                () = &mut tail => break,
+                frame = source.next(), if answering => answering = matches!(frame, Some(Ok(_))),
+            }
         }
     }
-    let _ = tokio::time::timeout(Duration::from_secs(2), provider.close()).await;
-    let stop = if final_code.is_none() {
-        Stop::Completed
-    } else {
-        Stop::Cut
-    };
-    let charged = settle(
-        service.clone(),
-        call.clone(),
-        Settlement {
-            charge: Charge::Audio {
-                bytes: transcript.bytes,
-                seconds: transcript.seconds(),
-                turns: transcript.completed_turns(),
-            },
-            stop: Some(stop),
-            code: final_code,
-            provider_request_id,
-        },
-        active,
-        telemetry::CallSignal {
-            started: call_start,
-            http_status: Some(101),
-            failure_kind: transcript.failure_kind.or_else(|| {
-                (final_code == Some(StaticCode::ProviderFailed)).then_some(FailureKind::Protocol)
-            }),
-            refusal: None,
-            usage: None,
-        },
-    )
-    .await;
-    let allowance = crate::database(
-        "ledger.allowance",
-        service.ledger.allowance(&identity, service.now()),
-    )
-    .await
-    .ok()
-    .and_then(|value| wire::allowance(&value));
-    let message = if final_failed {
-        json!({"type":"failed","code":final_code.map(StaticCode::as_str),"text":transcript.text(),"seconds":transcript.seconds(),"charged":charged.map(NanoUsd::usd),"allowance":allowance})
-    } else {
-        json!({"type":"ended","stop":stop.as_str(),"code":final_code.map(StaticCode::as_str),"text":transcript.text(),"seconds":transcript.seconds(),"charged":charged.map(NanoUsd::usd),"allowance":allowance})
-    };
-    service.results.push(
-        &entry,
-        if final_failed { "failed" } else { "ended" },
-        message.clone(),
-        true,
-    );
-    let _ = sender.try_send(Message::Text(message.to_string().into()));
     drop(sender);
-    let _ = tokio::time::timeout(Duration::from_secs(3), writer).await;
+    let mut written = false;
+    let closing = tokio::time::sleep(Duration::from_secs(3));
+    tokio::pin!(closing);
+    while !written || answering {
+        tokio::select! {
+            _ = &mut writer, if !written => written = true,
+            frame = source.next(), if answering => answering = matches!(frame, Some(Ok(_))),
+            () = &mut closing => break,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -767,7 +816,7 @@ mod tests {
 
     #[tokio::test]
     async fn audio_timeout_counts_the_attempted_frame_and_drops_provider_socket() {
-        use ai_providers::{LiveAuth, LiveClient, LiveConfig, Secret};
+        use ai_providers::{LiveClient, LiveConfig, Secret};
         use tokio_tungstenite::tungstenite::Message as ProviderMessage;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -792,7 +841,6 @@ mod tests {
         let client = LiveClient::new(LiveConfig {
             url: format!("ws://{address}/realtime?intent=transcription"),
             key: Secret::new("fixture".to_owned()),
-            auth: LiveAuth::Bearer,
             model: "gpt-live-transcribe".to_owned(),
             delay: "low".to_owned(),
         })
@@ -817,6 +865,108 @@ mod tests {
         assert!(provider.is_closed());
         release.cancel();
         task.await.unwrap();
+    }
+
+    #[test]
+    fn a_socket_that_drops_is_the_caller_going_away_and_a_frame_it_breaks_is_a_defect() {
+        use tungstenite::{
+            Error,
+            error::{CapacityError, ProtocolError},
+        };
+        assert_eq!(
+            [
+                Error::Io(std::io::ErrorKind::ConnectionReset.into()),
+                Error::Protocol(ProtocolError::ResetWithoutClosingHandshake),
+                Error::ConnectionClosed,
+                Error::Capacity(CapacityError::MessageTooLong {
+                    size: MAX_AUDIO_FRAME + 2,
+                    max_size: MAX_AUDIO_FRAME,
+                }),
+                Error::Protocol(ProtocolError::UnmaskedFrameFromClient),
+                Error::Utf8(String::new()),
+            ]
+            .map(|error| socket_error(axum::Error::new(error))),
+            [
+                (StaticCode::WentAway, false),
+                (StaticCode::WentAway, false),
+                (StaticCode::WentAway, false),
+                (StaticCode::InvalidRequest, true),
+                (StaticCode::InvalidRequest, true),
+                (StaticCode::InvalidRequest, true),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_slice_the_checks_refuse_cuts_the_session_and_any_other_refusal_fails_it_and_names_the_call()
+     {
+        let mut ends = Vec::new();
+        let events = sentry::test::with_captured_events(|| {
+            ends = [
+                StaticCode::FundingRequired,
+                StaticCode::SubjectExhausted,
+                StaticCode::Paused,
+                StaticCode::AccountingUnavailable,
+                StaticCode::Conflict,
+                StaticCode::Conflict,
+                StaticCode::InvalidRequest,
+                StaticCode::CallUnknown,
+            ]
+            .map(|code| slice_refusal(code, 42, Provider::OpenAi))
+            .to_vec();
+        });
+        assert_eq!(
+            ends,
+            [
+                (StaticCode::FundingRequired, false),
+                (StaticCode::SubjectExhausted, false),
+                (StaticCode::Paused, false),
+                (StaticCode::AccountingUnavailable, true),
+                (StaticCode::AccountingUnavailable, true),
+                (StaticCode::AccountingUnavailable, true),
+                (StaticCode::AccountingUnavailable, true),
+                (StaticCode::AccountingUnavailable, true),
+            ]
+        );
+        let call = |code: &str| {
+            (
+                Some("ledger.extend_live".to_owned()),
+                sentry::Level::Error,
+                std::collections::BTreeMap::from([
+                    ("code".to_owned(), code.to_owned()),
+                    ("id".to_owned(), "42".to_owned()),
+                    ("operation".to_owned(), "ledger.extend_live".to_owned()),
+                ]),
+            )
+        };
+        assert_eq!(
+            events
+                .iter()
+                .map(|event| (
+                    event.message.clone(),
+                    event.level,
+                    event
+                        .tags
+                        .iter()
+                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .collect::<std::collections::BTreeMap<_, _>>()
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                (
+                    Some("provider.fuse".to_owned()),
+                    sentry::Level::Warning,
+                    std::collections::BTreeMap::from([(
+                        "provider".to_owned(),
+                        "openai".to_owned()
+                    )])
+                ),
+                call("accounting_unavailable"),
+                call("conflict"),
+                call("invalid_request"),
+                call("call_unknown"),
+            ]
+        );
     }
 
     #[test]

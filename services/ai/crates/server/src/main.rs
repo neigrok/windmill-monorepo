@@ -1,5 +1,4 @@
-use ai_domain::Provider;
-use ai_providers::{Anthropic, CarryKey, LiveAuth, LiveClient, LiveConfig, Secret};
+use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
     config::{CALLS_IN_FLIGHT_MAX, Config, DRAIN, LIVE_SESSIONS_MAX, SWEEP_EVERY},
@@ -76,34 +75,20 @@ async fn run() -> Result<(), &'static str> {
         .transpose()
         .map_err(|_| "anthropic_configuration")?
         .map(Arc::new);
-    let live = match policy.tiers.transcription.provider {
-        Provider::OpenAi => config.openai_key.clone().map(|key| LiveConfig {
-            url: config.openai_url.clone(),
-            key: Secret::new(key),
-            auth: LiveAuth::Bearer,
-            model: policy.tiers.transcription.model.clone(),
-            delay: policy.tiers.transcription.delay.clone(),
-        }),
-        Provider::Azure => match (
-            &config.azure_key,
-            &config.azure_url,
-            &config.azure_deployment,
-        ) {
-            (Some(key), Some(url), Some(model)) => Some(LiveConfig {
-                url: url.clone(),
-                key: Secret::new(key.clone()),
-                auth: LiveAuth::ApiKey,
-                model: model.clone(),
+    let live = config
+        .openai_key
+        .clone()
+        .map(|key| {
+            LiveClient::new(LiveConfig {
+                url: config.openai_url.clone(),
+                key: Secret::new(key),
+                model: policy.tiers.transcription.model.clone(),
                 delay: policy.tiers.transcription.delay.clone(),
-            }),
-            _ => None,
-        },
-        Provider::Anthropic => return Err("transcription_provider"),
-    }
-    .map(LiveClient::new)
-    .transpose()
-    .map_err(|_| "live_configuration")?
-    .map(Arc::new);
+            })
+        })
+        .transpose()
+        .map_err(|_| "live_configuration")?
+        .map(Arc::new);
     let service = Arc::new(Service {
         config: config.clone(),
         ledger,
@@ -226,7 +211,10 @@ async fn run() -> Result<(), &'static str> {
         .map_err(|_| "signal_configuration")?;
     let start = Instant::now();
     service.drain.cancel();
-    while start.elapsed() < DRAIN && service.calls.available_permits() < CALLS_IN_FLIGHT_MAX {
+    while start.elapsed() < DRAIN
+        && (service.calls.available_permits() < CALLS_IN_FLIGHT_MAX
+            || service.sessions.available_permits() < LIVE_SESSIONS_MAX)
+    {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     stop.cancel();

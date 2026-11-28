@@ -501,6 +501,7 @@ class ProcessReview(unittest.TestCase):
         provider.daemon_threads = True
         provider.audio = threading.Event()
         threading.Thread(target=provider.serve_forever, daemon=True).start()
+        holder = subprocess.Popen(["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", self.database], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
         try:
             process, public, _ = self.start({"AI_OPENAI_KEY": "fixture", "AI_OPENAI_URL": "ws://127.0.0.1:" + str(provider.server_address[1]) + "/v1/realtime?intent=transcription"})
             with socket.create_connection(("127.0.0.1", public), timeout=20) as connection:
@@ -512,6 +513,9 @@ class ProcessReview(unittest.TestCase):
                 self.assertEqual(json.loads(receive_frame(connection)[1])["type"], "started")
                 send_frame(connection, 2, bytes(48000), masked=True)
                 self.assertTrue(provider.audio.wait(10))
+                holder.stdin.write("BEGIN;\nLOCK TABLE ai_grants IN ACCESS EXCLUSIVE MODE;\n")
+                holder.stdin.flush()
+                wait_for(lambda: self.sql("SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid=l.relation WHERE c.relname='ai_grants' AND l.mode='AccessExclusiveLock' AND l.granted") == "1")
                 process.send_signal(signal.SIGTERM)
                 while True:
                     opcode, data = receive_frame(connection)
@@ -522,8 +526,14 @@ class ProcessReview(unittest.TestCase):
                         break
                 self.assertEqual((event["stop"], event["code"], event["seconds"], event["charged"]), ("cut", "restarting", 1, "0.000283334"))
             self.assertEqual(process.wait(timeout=15), 0)
+            holder.stdin.write("COMMIT;\n")
+            holder.stdin.close()
+            self.assertEqual(holder.wait(timeout=10), 0)
             self.assertEqual(self.sql("SELECT state||':'||charged FROM ai_calls"), "settled:283334")
         finally:
+            if holder.poll() is None:
+                holder.kill()
+                holder.wait(timeout=10)
             provider.shutdown()
             provider.server_close()
 

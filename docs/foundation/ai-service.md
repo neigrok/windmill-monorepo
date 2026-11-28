@@ -580,8 +580,15 @@ service answers `wm-live.v1` alone.
 A pass that fails is refused with its status before the upgrade (§4). Every other refusal comes
 after it: once the pass verifies, the service accepts the upgrade, runs steps 2 to 4 of §7, checks
 the fuse and admits the call with its first slice (§5.3). A refusal is then its first message,
-`failed`, followed by a close. A browser cannot read why an upgrade was refused, so a caller whose
-connection does not open fetches a new pass and tries once more. An admitted call is marked
+`failed`, followed by a close. Its `code` is `invalid_request` for a `callId` of the wrong form,
+`conflict` for one already used, `rate_limited`, `busy`, `accounting_unavailable`,
+`funding_required`, `concurrency_exhausted`, `subject_exhausted`, `paused`, or
+`provider_unavailable` when no provider is configured or, in production, its audio billing is not
+yet verified. After `concurrency_exhausted`, `subject_exhausted`, `funding_required` or `paused`,
+nothing was admitted and the `callId` may be offered again. After any other first failure the
+caller uses a new `callId`, whatever `charged` says: the call may have been admitted and its
+`callId` spent. A browser cannot read why an upgrade was refused, so a caller whose connection does
+not open fetches a new pass and tries once more. An admitted call is marked
 `dispatched`, the service opens one session with the provider within `LIVE_OPEN`, and it sends
 `started`.
 
@@ -610,6 +617,13 @@ Turns:
   they were committed, and a `turn` message may arrive after text of the next turn has begun.
 - Any other frame, a field this section does not name, an empty or odd-length audio frame, and one
   above `MAX_AUDIO_FRAME` end the session as `failed` with `invalid_request`.
+- A WebSocket ping from the caller is answered with a pong and counts for nothing: it is not audio
+  and keeps no session open. The service answers a ping when it next reads the socket. It reads
+  nothing while a frame waits for its slice or for `LIVE_BURST`, so a ping sent after that frame
+  waits with it. Once the session stops taking audio, after `end` or a cut, the service reads and
+  discards every frame until it has sent its last message and the caller has closed, or for at
+  most 3 s after that message, so pings are answered there too, nothing it reads is forwarded, and
+  the connection closes without a reset.
 
 Money:
 
@@ -633,7 +647,7 @@ reason in `code`:
 | `paused` | the provider's fuse opened |
 | `session_limit` | it reached `MAX_SESSION` |
 | `idle` | no audio arrived for `LIVE_IDLE`, or `LIVE_SILENT` of audio produced no text |
-| `went_away` | the caller closed, or answered no ping within `LIVE_PONG` |
+| `went_away` | the caller closed, its connection dropped, or it answered no ping within `LIVE_PONG` |
 | `restarting` | the service was told to stop |
 
 The service then commits what it forwarded, waits up to `LIVE_CLOSE_WAIT` for the last turns, closes
@@ -642,10 +656,15 @@ turn whose final text did not arrive in time is given as the words received for 
 
 A session ends as `failed` instead:
 
-- with `provider_unavailable`, when the provider's session did not open; the call ends `unconsumed`;
+- with `busy`, `accounting_unavailable` or `conflict`, when the admitted call could not be marked
+  `dispatched`; the call ends `unconsumed`, so `charged` is `0`, and its `callId` is spent;
+- with `provider_unavailable`, when the provider's session did not open; the call ends `unconsumed`,
+  so `charged` is `0`, and its `callId` is spent;
 - with `provider_failed`, when that session broke, or a committed turn's final text did not arrive
   within `TURN_WAIT`;
-- with `accounting_unavailable`, when the next slice could not be written within `LIVE_EXTEND`.
+- with `accounting_unavailable`, when the next slice could not be written within `LIVE_EXTEND`, or
+  the ledger refused it for a reason other than the checks the table above names, which is
+  reported.
 
 In the last two the call ends `settled` at the audio forwarded, and `text` holds what arrived.
 
@@ -653,8 +672,10 @@ Afterwards:
 
 - A live session cannot be resumed, and a second connection for its `callId`, open or ended, is
   `conflict`. Its last message lingers as any answer does (§6.4): `GET /v1/calls/{callId}/result`
-  returns it, and answers `conflict` while the session is open. A caller that lost the connection
-  reads it there and starts a new call to go on.
+  returns it once the session has settled and stored it, and answers `conflict` until then. A
+  caller that lost the connection, or closed it before the last message, reads it there and starts
+  a new call to go on. Only a caller that waits for `ended` or `failed` before it closes is sure to
+  receive the last message on the socket.
 - The service pings the caller after every `HEARTBEAT` in which it sent nothing.
 - A live session holds one of its principal's calls in flight while it is open. The process carries
   at most `LIVE_SESSIONS_MAX` of them, counted apart from `CALLS_IN_FLIGHT_MAX`; beyond that a new
@@ -720,8 +741,8 @@ A call is never sent twice, so a caller that wants another attempt mints a new `
 session's ends are §6.6's.
 
 On `SIGTERM` the service refuses new calls as `busy`, goes on serving results, ends each live session
-(§6.6), and lets the other calls in flight finish for `DRAIN`, which is longer than every
-`CALL_TIMEOUT`. The container's stop grace is
+(§6.6) and waits for it to send its last message, and lets the other calls in flight finish for
+`DRAIN`, which is longer than every `CALL_TIMEOUT`. The container's stop grace is
 longer than `DRAIN`, and a check in CI holds the two together, so a deploy cuts no request short.
 A live session it ends pays only for the audio it carried.
 

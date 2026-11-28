@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::io;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -85,12 +86,12 @@ impl TransportFactory for BoundedSends {
     }
 }
 
-struct BoundedReports {
+struct BoundedReports<K = &'static str> {
     interval: Duration,
-    last: Mutex<HashMap<&'static str, Instant>>,
+    last: Mutex<HashMap<K, Instant>>,
 }
 
-impl BoundedReports {
+impl<K: Eq + Hash> BoundedReports<K> {
     fn new(interval: Duration) -> Self {
         Self {
             interval,
@@ -98,15 +99,15 @@ impl BoundedReports {
         }
     }
 
-    fn admit(&self, operation: &'static str, now: Instant) -> bool {
+    fn admit(&self, key: K, now: Instant) -> bool {
         let mut last = self.last.lock().unwrap_or_else(|error| error.into_inner());
         if last
-            .get(operation)
+            .get(&key)
             .is_some_and(|previous| now.saturating_duration_since(*previous) < self.interval)
         {
             return false;
         }
-        last.insert(operation, now);
+        last.insert(key, now);
         true
     }
 }
@@ -136,6 +137,54 @@ pub fn report_failure(operation: &'static str, code: &'static str, sqlstate: Opt
         sqlstate,
         sentry_event_id,
         "{operation} failed"
+    );
+}
+
+pub fn report_call_failure(operation: &'static str, code: &'static str, id: i64) {
+    static CALLS: LazyLock<BoundedReports<(&'static str, &'static str)>> =
+        LazyLock::new(|| BoundedReports::new(crate::config::DATABASE_REPORT_INTERVAL));
+    let event_id = CALLS.admit((operation, code), Instant::now()).then(|| {
+        sentry::with_scope(
+            |scope| {
+                scope.set_tag("operation", operation);
+                scope.set_tag("code", code);
+                scope.set_tag("id", id.to_string());
+                scope.set_fingerprint(Some(&[operation, code]));
+            },
+            || sentry::capture_message(operation, sentry::Level::Error),
+        )
+    });
+    let sentry_event_id = event_id
+        .filter(|event_id| !event_id.is_nil())
+        .map(|event_id| event_id.simple().to_string());
+    tracing::error!(
+        operation,
+        product = "ai",
+        door = "public",
+        id,
+        code,
+        sentry_event_id,
+        "{operation} failed"
+    );
+}
+
+pub fn report_fuse(provider: ai_domain::Provider) {
+    static OPEN: LazyLock<BoundedReports> =
+        LazyLock::new(|| BoundedReports::new(crate::config::FUSE_REPORT_INTERVAL));
+    if !OPEN.admit(provider.as_str(), Instant::now()) {
+        return;
+    }
+    sentry::with_scope(
+        |scope| {
+            scope.set_tag("provider", provider.as_str());
+            scope.set_fingerprint(Some(&["provider.fuse", provider.as_str()]));
+        },
+        || sentry::capture_message("provider.fuse", sentry::Level::Warning),
+    );
+    tracing::warn!(
+        operation = "provider.fuse",
+        provider = provider.as_str(),
+        "the provider's fuse is open"
     );
 }
 
@@ -273,7 +322,7 @@ struct BusyWindow {
 
 #[derive(Default)]
 pub struct ProviderHealth {
-    busy: std::sync::Mutex<[Option<BusyWindow>; 3]>,
+    busy: std::sync::Mutex<[Option<BusyWindow>; 2]>,
 }
 
 impl ProviderHealth {
@@ -283,7 +332,6 @@ impl ProviderHealth {
         let index = match provider {
             Provider::Anthropic => 0,
             Provider::OpenAi => 1,
-            Provider::Azure => 2,
         };
         let label = match status {
             Some(429) => Some("rate_limited"),

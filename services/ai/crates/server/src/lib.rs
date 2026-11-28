@@ -30,7 +30,7 @@ use config::*;
 use futures_util::stream;
 use guards::{Rates, Refusals};
 use policy::Policy;
-use results::{ResultEntry, Results};
+use results::{LastMessage, ResultEntry, Results};
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
@@ -659,8 +659,15 @@ pub async fn existing_result(
     };
     if entry.transcription {
         return match entry.last() {
-            Some(data) => ([(header::CONTENT_TYPE, "application/json")], data).into_response(),
-            None => reject(service, identity, StaticCode::ResultGone, "call.result").await,
+            LastMessage::Stored(data) => {
+                ([(header::CONTENT_TYPE, "application/json")], data).into_response()
+            }
+            LastMessage::Pending => {
+                reject(service, identity, StaticCode::Conflict, "call.result").await
+            }
+            LastMessage::Gone => {
+                reject(service, identity, StaticCode::ResultGone, "call.result").await
+            }
         };
     }
     event_stream(entry, after)
@@ -857,7 +864,7 @@ async fn text(
     {
         Ok(fuse) if !fuse.paused => {}
         Ok(_) => {
-            sentry::capture_message("provider.fuse", sentry::Level::Warning);
+            telemetry::report_fuse(route.provider);
             return reject(&service, &identity, StaticCode::Paused, "call.text").await;
         }
         Err(code) => return reject(&service, &identity, code, "call.text").await,
