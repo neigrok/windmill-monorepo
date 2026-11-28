@@ -8,7 +8,7 @@
 
 import { jcs } from '../../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { touchedBy } from '../conversation.js';
-import { ProposalFold } from './proposals.js';
+import { ProposalFold, givenBy, stepsNamed } from './proposals.js';
 import { StandingRoadmaps } from './standing.js';
 
 /** @typedef {import('./standing.js').Standing} Standing */
@@ -36,6 +36,19 @@ export class ProposalReview {
     const opened = StandingRoadmaps.of(standing).open(treeId, treeId);
     if (!('roadmap' in opened)) return opened;
     return { rows: reviewRows(changes, opened.roadmap, null) };
+  }
+
+  // Board 11.11c: the steps a record's changes name that were deleted after it, those the copy holds a record of but no
+  // longer shows, each once, in the order the changes first name them; a step the changes themselves add is none of them.
+  /** @param {Standing} standing @param {string} treeId @param {Record<string, any>[]} changes @returns {{ deleted: Named[] } | AbilityResponse} */
+  static deleted(standing, treeId, changes) {
+    const opened = StandingRoadmaps.of(standing).open(treeId, treeId);
+    if (!('roadmap' in opened)) return opened;
+    const before = opened.roadmap;
+    const given = new Set(changes.flatMap((change) => givenBy(/** @type {any} */ (change)).map((each) => each.id)));
+    const named = [...new Set(changes.flatMap((change) => stepsNamed(/** @type {any} */ (change))))];
+    return { deleted: named.filter((id) => !given.has(id) && before.shown(id) === undefined && before.tree.nodesById.has(id))
+      .map((id) => ({ id, label: before.tree.nodesById.get(id)?.label ?? '', added: false })) };
   }
 
   /** @param {StandingRoadmap} after @param {StandingRoadmap} before @param {Record<string, any>[]} changes */
@@ -137,10 +150,8 @@ export function reviewRows(changes, before, after) {
         row.removed = true;
         if (after === null) break;
         const followers = kept.filter((each) => followed(before, each).includes(id) && present(after, each));
-        row.cost = { done: before.state(id) === 'complete', followers: followers.map((follower) => {
-          const now = followed(after, follower);
-          return { id: follower, label: label(follower), loses: followed(before, follower).filter((each) => !now.includes(each)).map(named) };
-        }) };
+        row.cost = { done: before.state(id) === 'complete', followers: followers.map((follower) => ({ id: follower, label: label(follower),
+          follows: followed(after, follower).map(named) })) };
         break;
       }
       case 'rename': row.renamed ??= before.tree.nodesById.get(id)?.label ?? null; break;

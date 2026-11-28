@@ -59,6 +59,9 @@ struct RoadmapAct {
     case "ApplyProposal":
       self.init(ApplyProposal(try input.id("proposal")), result: { .string($0.rawValue) })
       return
+    case "ReviewProposal":
+      self.init(ReviewProposal(try input.id("proposal")), result: { .string($0.rawValue) })
+      return
     case "SettleApplying":
       self.init(SettleApplying(), result: { .array($0.map(\.json)) })
       return

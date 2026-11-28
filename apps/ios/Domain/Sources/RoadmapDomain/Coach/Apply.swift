@@ -288,6 +288,42 @@ public struct ApplyProposal: ActAction {
   }
 }
 
+// §7, board 11.11c: the review opened over a proposal. Its changes are folded over the copy as Apply folds them, and a pending
+// proposal whose changes no longer fold is marked `stale` at once, as Apply would mark it, so the card says out of date; one
+// they still fold stands pending, its base checked again only by Apply. Apply's guards hold: a roadmap still arriving, or
+// changes that pass a cap only by deletes still held, refuse and write nothing, and a proposal that is not pending stands.
+public struct ReviewProposal: ActAction {
+  public let proposal: ID<CoachProposal>
+
+  public init(_ proposal: ID<CoachProposal>) {
+    self.proposal = proposal
+  }
+
+  public func load(_ read: ActReader) throws -> (found: ProposalRead, standing: StandingRoadmaps?) {
+    let found = try read.inScope(Roadmap.scope) { try ProposalRead(proposal, in: $0) }
+    guard let treeId = found.proposal?.treeId else { return (found, nil) }
+    return (found, try StandingRoadmaps(reaching: treeId, reading: read))
+  }
+
+  public func decide(_ loaded: (found: ProposalRead, standing: StandingRoadmaps?), ids: ActIDSource) throws(Violation)
+    -> ActDecision<CoachProposalState, RoadmapRefusal> {
+    if let still = try loaded.found.unmoved(proposal) { return still }
+    guard let pending = loaded.found.proposal, let treeId = pending.treeId, let standing = loaded.standing else {
+      return .refuse(.gone(proposal.ref, .predicted))
+    }
+    let tree = ID<RoadmapEntry>(RecordID(treeId))
+    do throws(CoachRefusal) {
+      _ = try standing.open(treeId, about: nil)
+    } catch {
+      return error.code == .roadmapUnavailable ? ApplyProposal.waiting(tree, "roadmap-unavailable") : .refuse(.gone(tree.ref, .predicted))
+    }
+    guard case .failure(let refusal) = ProposalFold.over(standing, treeId: treeId, changes: pending.changes) else { return .unchanged(.pending) }
+    let passesOnceHeld = refusal.code == .overLimit
+      && (try? ProposalFold.over(standing.releasingHolds, treeId: treeId, changes: pending.changes).get()) != nil
+    return passesOnceHeld ? ApplyProposal.waiting(tree, "roadmap-not-ready") : try ProposalRead.marked(pending, .stale, at: loaded.found.moment)
+  }
+}
+
 // §7 A row found `applying`, after a crash or written by another tab, is settled by its act, which landed with it: its
 // proposal becomes `applied`, which outranks a state another device wrote meanwhile, and the row goes, with every other row
 // found. It answers the proposals whose rows it settled, in id order.

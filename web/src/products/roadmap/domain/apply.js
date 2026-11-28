@@ -283,6 +283,42 @@ export class ApplyProposal {
   }
 }
 
+// §7, board 11.11c: the review opened over a proposal. Its changes are folded over the copy as Apply folds them, and a pending
+// proposal whose changes no longer fold is marked `stale` at once, as Apply would mark it, so the card says out of date; one
+// they still fold stands pending, its base checked again only by Apply. Apply's guards hold: a roadmap still arriving, or
+// changes that pass a cap only by deletes still held, refuse and write nothing, and a proposal that is not pending stands.
+export class ReviewProposal {
+  /** @param {Id<CoachProposalValue>} proposal */
+  constructor(proposal) {
+    this.proposal = proposal;
+    this.refusals = RoadmapRefusals;
+    Object.freeze(this);
+  }
+
+  /** @param {ActReader} read */
+  load(read) {
+    const found = read.inScope(RoadmapScopes.account, (account) => readProposal(account, this.proposal));
+    const treeId = found.proposal?.treeId ?? null;
+    return { found, standing: treeId === null ? null : readReached(read, treeId) };
+  }
+
+  /** @param {ReturnType<ReviewProposal['load']>} loaded */
+  decide({ found, standing }) {
+    const still = unmoved(found, this.proposal);
+    if (still !== null) return still;
+    const proposal = /** @type {CoachProposalValue} */ (found.proposal);
+    const treeId = /** @type {string} */ (proposal.treeId);
+    const copy = /** @type {Required<Standing>} */ (standing);
+    const opened = StandingRoadmaps.of(copy).open(treeId, null);
+    if (!('roadmap' in opened)) return 'refused' in opened && opened.refused.code === 'roadmap-unavailable' ? waiting(treeId, 'roadmap-unavailable') : gone('tree', treeId);
+    const changes = /** @type {any[]} */ ([...proposal.changes]);
+    const folded = ProposalFold.over(copy, treeId, changes);
+    if ('fold' in folded) return ActDecision.unchanged(/** @type {ProposalState} */ ('pending'));
+    const passesOnceHeld = 'refused' in folded && folded.refused.code === 'over-limit' && 'fold' in ProposalFold.over({ ...copy, held: [] }, treeId, changes);
+    return passesOnceHeld ? waiting(treeId, 'roadmap-not-ready') : marked(proposal, 'stale', found.moment);
+  }
+}
+
 // §7 A row found `applying`, after a crash or written by another tab, is settled by its act, which landed with it: its
 // proposal becomes `applied`, which outranks a state another device wrote meanwhile, and the row goes, with every other
 // row found. It answers the proposals whose rows it settled, in id order.

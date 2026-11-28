@@ -4,6 +4,7 @@
 // outcome a decided card says; and the counts the card, the review and the band say. Made from the review's facts and never
 // from the model's text.
 
+import { APP_LOCALE } from '../../../platform/i18n/index.js';
 import { t } from '../i18n/index.js';
 
 /** @typedef {{ id: string, label: string, added: boolean }} Named */
@@ -11,11 +12,13 @@ import { t } from '../i18n/index.js';
  * @typedef {{ subject: 'step' | 'kind', id: string, label: string, ops: string[], added: boolean, removed: boolean, renamed: string | null,
  *   described: { from: string, to: string } | null, linksChanged: boolean, kind: Named | null, requires: Named[], drops: Named[],
  *   status: string | null, merged: Named[], parts: Named[], hue: { from: string | null, to: string } | null,
- *   cost: { done: boolean, followers: { id: string, label: string, loses: Named[] }[] } | null, unlocks: number | null }} Row
+ *   cost: { done: boolean, followers: { id: string, label: string, follows: Named[] }[] } | null, unlocks: number | null }} Row
  */
 
+// Names as a list a person reads: one, two joined by and, more with commas.
+const LIST = new Intl.ListFormat(APP_LOCALE, { type: 'conjunction' });
 /** @param {Named[]} steps */
-const labels = (steps) => steps.map((step) => step.label).join(', ');
+const labels = (steps) => LIST.format(steps.map((step) => step.label));
 
 // A row's line on the card and its section's subtitle, by the first of its facts a person reads first.
 /** @param {Row} row @returns {{ line: string, subtitle: string }} */
@@ -70,8 +73,7 @@ function details(row) {
   if (row.parts.length) said.push({ label: t('roadmap.coach.change.becomesLabel'), value: labels(row.parts) });
   if (row.cost?.done) said.push({ label: t('roadmap.coach.change.progressLabel'), value: t('roadmap.coach.change.markGoes') });
   for (const follower of row.cost?.followers ?? []) {
-    if (!follower.loses.length) continue;
-    const value = follower.loses.length === 1 ? t('roadmap.coach.change.needsOneLess') : t('roadmap.coach.change.noLongerNeeds', { steps: labels(follower.loses) });
+    const value = follower.follows.length ? t('roadmap.coach.change.followerFollows', { steps: labels(follower.follows) }) : t('roadmap.coach.change.followsNothing');
     said.push({ label: follower.label, value });
   }
   return said;
@@ -103,6 +105,24 @@ export function outcomeLine(outcome) {
     replaced: t('roadmap.coach.change.replaced'),
     undone: t('roadmap.coach.change.undone'),
   }[outcome];
+}
+
+// Boards 11.14b to 11.14d: why an Apply wrote nothing, said in the review's band: the roadmap still arriving, changes that
+// fit only once a held delete is final, or the roadmap gone.
+/** @param {'roadmap-unavailable' | 'roadmap-not-ready' | 'gone'} refused */
+export function refusedLine(refused) {
+  return {
+    'roadmap-unavailable': t('roadmap.coach.change.arriving'),
+    'roadmap-not-ready': t('roadmap.coach.change.heldDelete'),
+    gone: t('roadmap.coach.change.roadmapGone'),
+  }[refused];
+}
+
+// Board 11.11c: the steps deleted after a suggestion, which is why its review draws nothing.
+/** @param {Named[]} deleted */
+export function deletedLine(deleted) {
+  if (deleted.length === 1) return t('roadmap.coach.change.deletedStep', { step: deleted[0]?.label ?? '' });
+  return t('roadmap.coach.change.deletedSteps', { steps: labels(deleted) });
 }
 
 // The card's title and the review's subtitle, the card's rows past its third, and the band once applied.

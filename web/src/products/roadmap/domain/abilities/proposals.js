@@ -124,7 +124,7 @@ function subjectOf(change) {
 
 // The steps of the roadmap a change names, in its fields' order: a new step's own id is what it gives, not a name.
 /** @param {Change} change @returns {string[]} */
-function stepsNamed(change) {
+export function stepsNamed(change) {
   return [change.op === 'add_step' ? undefined : change.nodeId, change.removeId, change.prerequisiteId, ...(change.prerequisites ?? [])].filter(isText);
 }
 
@@ -136,7 +136,7 @@ function kindsNamed(change) {
 
 // The new steps and kinds a change gives, in order, by the id the form it is in gives each.
 /** @param {Change} change @returns {{ type: 'node' | 'kind', id: string }[]} */
-function givenBy(change) {
+export function givenBy(change) {
   if (change.op === 'add_step') return [{ type: 'node', id: change.nodeId ?? change.ref }];
   if (change.op === 'add_kind') return [{ type: 'kind', id: change.kind ?? change.ref }];
   if (change.op === 'split') return change.parts.map((/** @type {Change} */ part) => ({ type: 'node', id: part.nodeId ?? part.ref }));

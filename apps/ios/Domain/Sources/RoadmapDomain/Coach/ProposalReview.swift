@@ -45,12 +45,12 @@ public struct ProposalReview: Sendable, Equatable {
     public let added: Bool
   }
 
-  // §7 11.11b: what removing a step costs: its done mark, and of each step that followed it the steps it no longer needs.
+  // §7 11.11b: what removing a step costs: its done mark, and of each step that followed it what it follows once it has gone.
   public struct Cost: Sendable, Equatable {
     public struct Follower: Sendable, Equatable {
       public let id: String
       public let label: String
-      public let loses: [Named]
+      public let follows: [Named]
     }
 
     public let done: Bool
@@ -121,6 +121,22 @@ public struct ProposalReview: Sendable, Equatable {
   public static func recorded(_ standing: StandingRoadmaps, treeId: String, changes: [JSON]) -> Result<[Row], CoachRefusal> {
     do throws(CoachRefusal) {
       return .success(rows(changes, before: try standing.open(treeId, about: treeId), after: nil))
+    } catch {
+      return .failure(error)
+    }
+  }
+
+  // Board 11.11c: the steps a record's changes name that were deleted after it, those the copy holds a record of but no longer
+  // shows, each once, in the order the changes first name them; a step the changes themselves add is none of them.
+  public static func deleted(_ standing: StandingRoadmaps, treeId: String, changes: [JSON]) -> Result<[Named], CoachRefusal> {
+    do throws(CoachRefusal) {
+      let before = try standing.open(treeId, about: treeId)
+      let recorded = changes.compactMap { (try? $0.asObject()).map(ProposalChange.init(json:)) }
+      let given = Set(recorded.flatMap(\.given).map { Array($0.id.utf8) })
+      let named = recorded.flatMap(\.stepsNamed).map { Array($0.utf8) }.unique.map { String(decoding: $0, as: UTF8.self) }
+      return .success(named.filter { !given.contains(Array($0.utf8)) && before.shown($0) == nil && before.tree.step($0) != nil }.map {
+        Named(id: $0, label: before.tree.step($0)?.label ?? "", added: false)
+      })
     } catch {
       return .failure(error)
     }
@@ -199,8 +215,7 @@ public struct ProposalReview: Sendable, Equatable {
         guard let after else { break }
         let followers = kept.filter { holds(followed(before, $0), id) && present(after, $0) }
         row.cost = Cost(done: before.state(id) == .complete, followers: followers.map { follower in
-          let now = followed(after, follower)
-          return Cost.Follower(id: follower, label: label(follower), loses: followed(before, follower).filter { !holds(now, $0) }.map(named))
+          Cost.Follower(id: follower, label: label(follower), follows: followed(after, follower).map(named))
         })
       case "rename": row.renamed = row.renamed ?? before.tree.step(id)?.label
       case "describe":
@@ -269,7 +284,7 @@ extension ProposalReview.Kind {
 }
 
 extension ProposalReview.Named {
-  var json: JSON { ["id": .string(id), "label": .string(label), "added": .bool(added)] }
+  public var json: JSON { ["id": .string(id), "label": .string(label), "added": .bool(added)] }
 }
 
 extension ProposalReview.Row {
@@ -280,7 +295,7 @@ extension ProposalReview.Row {
      "status": .of(status), "merged": .array(merged.map(\.json)), "parts": .array(parts.map(\.json)),
      "hue": hue.map { ["from": .of($0.from), "to": .string($0.to)] } ?? .null,
      "cost": cost.map { cost in
-       ["done": .bool(cost.done), "followers": .array(cost.followers.map { ["id": .string($0.id), "label": .string($0.label), "loses": .array($0.loses.map(\.json))] })]
+       ["done": .bool(cost.done), "followers": .array(cost.followers.map { ["id": .string($0.id), "label": .string($0.label), "follows": .array($0.follows.map(\.json))] })]
      } ?? .null,
      "unlocks": unlocks.map { JSON($0) } ?? .null]
   }

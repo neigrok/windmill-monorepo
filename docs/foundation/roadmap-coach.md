@@ -654,6 +654,11 @@ A proposal is a record (§9): `{id, treeId, threadId, messageId, base, changes[]
   says that device took back what it could: the other device's writes that came after its own stand.
 - Reject (`RejectProposal`) marks a pending record `rejected` and writes nothing to the roadmap. It
   leaves a proposal that is not pending as Apply does.
+- The review opening (`ReviewProposal`, board 11.11c, R-17) folds a pending proposal's changes
+  over the copy as Apply does, and marks it `stale` at once where they no longer fold, so the card and History say out of
+  date. Changes that still fold leave it pending: only Apply checks the base. Apply's guards hold, so a roadmap still
+  arriving or a cap held by pending deletes refuses and writes nothing, and the review never marks such a proposal stale.
+  The steps the changes name that were deleted since are the review's to say (`ProposalReview.deleted`).
 - A roadmap made signed out keeps its id when a sign-in adds it to an account, and the conversations
   and proposals that name it keep naming it: they are records of the same signed-out work, which one
   answer adds or discards (§11). A subtree whose creation the server answers with the subtree its step
@@ -896,6 +901,7 @@ states them. This document's own:
 | R-14 | Coach on the iPhone | In the iPhone's first release of the Roadmap room, on the same catalog, vectors and records. (2026-11-17) |
 | R-15 | Coach for a reader on the iPhone | None: a shared roadmap's cover on the iPhone offers Fork alone, and a reader meets Coach on the web. (2026-11-24) |
 | R-16 | Coach adds subtasks | Through `update_node`, appending to a step's private checklist, never editing, checking or removing an item. (owner, 2026-11-24) |
+| R-17 | When a proposal is found out of date | When Apply is pressed, and when its review opens over changes that no longer fold, which marks it `stale` at once so no card says Rejected of a suggestion that can no longer apply (§7). (owner, 2026-11-28) |
 
 The four states the design's first boards did not draw are each drawn and ✅ Ready for dev (owner, 2026-11-24): on
 the Roadmap Coach page, section 10 (10.1 a reader's Coach on the web, 10.2 a card applied and then undone, 10.3 a

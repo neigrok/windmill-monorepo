@@ -94,7 +94,7 @@ Everything else is a proposal card. That covers whatever Coach suggests on its o
 - Human review is mandatory. A card offers Reject and Review. Apply exists only in the review sheet (iOS and web phone) and in Preview's review bar (web desktop), after the diff has been shown.
 - No tool and no turn can apply a proposal.
 - A proposal applies whole or not at all, against the roadmap version it was written for.
-- If any step or link it touches has changed since, it is out of date and nothing is written. This check runs once, when Apply is pressed.
+- If any step or link it touches has changed since, it is out of date and nothing is written. This check runs when Apply is pressed, and when the review opens over changes that no longer fit the roadmap, a step they change deleted since: the review then marks the suggestion out of date at once and says why (owner, 2026-11-28).
 - Once applied, the change is your own work and always lands, like every roadmap edit:
   - A change made elsewhere before it syncs is merged.
   - A prerequisite deleted elsewhere is replaced by that step's own prerequisites.
