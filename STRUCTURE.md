@@ -145,7 +145,7 @@ contents. Native acceptance and a same-key update check precede publication. See
   them, the Swift domain's reads, entities, rule book and actions
   (`apps/ios/Domain/Sources/RoadmapDomain`) and the Graph's picture (`apps/ios/Domain/Sources/RoadmapLayout`) are
   built and nothing else. [Journal Talk](docs/foundation/journal-talk.md), live speech to text through the AI
-  service, is specified, and of it the iPhone's microphone capture is built. Of
+  service, is specified, and of it the journal's mark row and the iPhone's microphone capture are built. Of
   [the web as a device](docs/foundation/web-device-parity.md), which makes
   gym and journal on the web work as they do on a phone, the shared domain's part, the gym room drawn from the
   browser's copy, a workout logged on the web, the signed-out gym with its join at sign-in, the journal's reads of its
