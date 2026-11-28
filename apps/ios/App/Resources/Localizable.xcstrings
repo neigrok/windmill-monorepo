@@ -1225,6 +1225,7 @@
       }
     },
     "%lld suggested changes" : {
+      "comment" : "A proposal's title on its card and its review: how many changes it suggests",
       "localizations" : {
         "en" : {
           "variations" : {
