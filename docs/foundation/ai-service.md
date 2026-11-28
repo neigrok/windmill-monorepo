@@ -543,7 +543,8 @@ does.
 ### §6.5 Internal: the ledger's doors
 
 Reached only on the container network. Funding and operating take different bearer secrets, so
-whatever funds grants cannot correct a call.
+whatever funds grants cannot correct a call. The backend's grant sweep holds the funding secret and is
+the grant routes' one caller (I-7).
 
 | Route | Secret | Purpose |
 |---|---|---|
@@ -906,7 +907,7 @@ Configuration, with the values the service ships with:
 | The database | Every new call is refused as `accounting_unavailable`. A call in flight is read to its end and settled when the database returns, or ended `assumed`. |
 | The provider's counting door | Text reservations fall back to one token a byte and grow severalfold, so a call near the end of a budget is refused that would have fitted. |
 | This service, restarted | New calls are refused as `busy` until the calls in flight finish, at most `DRAIN` (§7). Live sessions are cut. Lingering answers and held pictures are lost. |
-| This service, down | Coach and Talk stop, and Echoes derives nothing until it returns. Sync, the journal and the log are untouched. |
+| This service, down | Coach and Talk stop, and Echoes derives nothing until it returns. A paid period's grant waits owed in the backend, which funds it once the service answers. Sync, the journal and the log are untouched. |
 | The network edge cutting a long answer | The call goes on; its caller asks for the `callId` again (§6.4). |
 | A live session's connection cut | The service commits what it forwarded and settles. The transcript so far lingers for the caller to fetch (§6.6). |
 | The service's clock behind the issuer's by more than `PASS_SKEW` | Every fresh pass is refused as `pass_expired`. Ahead of it, passes end early. |
@@ -946,9 +947,19 @@ designed when the service is built, one integration at a time.
   ([subscriptions §6.3](subscriptions.md#63-funding-the-ai-allowance)). While the backend's ledger
   still has a caller, a paid period funds a grant in both ledgers, so nothing a subscriber has stops
   working and Windmill's most for one subscriber is twice the tier's amount until that ledger
-  retires (R-16). Whether a worker of this service follows the subscription feed or the feed's
-  follower calls the grants door is open. Either way no call waits on it (INV-15). The amount a period funds then has one home, this service's tier
-  table; where the buy sheet reads it from is settled with this move.
+  retires (R-16). The backend's follower of the subscription feed records the grant each paid
+  production period owes this service in the page that reads the period, and its grant sweep calls
+  the grants door (§6.5) until this service takes it: soon after that page, every minute while it is
+  owed, and once a day again for each grant of a running period, so a ledger of this service restored
+  from a backup is brought back to what the backend holds. No call waits on it (INV-15). Where this
+  service answers `conflict`, as for a renewal the store dated inside the period it renews (§5.5),
+  that period funds no grant here for now: the backend reports a warning, asks again each day and
+  whenever this service takes a Close of the account's, and an erasure closes the account's grants
+  here. The amount a period funds has one
+  home, this service's tier table: while both ledgers fund a period, a check fails the build when the
+  backend's `AI_ONE_PERIOD_USD` default differs from the `one` row's amount
+  (`backend/test/deploy/ai_infrastructure_test.py`), and the buy sheet reads the backend's value until
+  its ledger retires.
 - **I-8 Cutover.** The backend's ledger rows are not carried over: every allowance starts empty in
   this service. The backend's ledger, its provider clients and its provider keys are deleted when
   their last caller has moved. (R-3)

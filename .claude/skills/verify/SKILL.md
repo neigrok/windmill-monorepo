@@ -36,6 +36,17 @@ curl -s localhost:8083/health   # {"status":"ready"} while the ledger answers, 5
 SIGNED=$(cargo run -q -p app_store_test_signer < tests/fixtures/app_store/test-payloads/started.json)
 curl -s -w '%{http_code}\n' localhost:8082/v1/stores/app-store/notifications \
   -H 'content-type: application/json' -d "{\"signedPayload\":\"$SIGNED\"}"
+
+# 6. AI service, when the change touches what the backend asks of it — its own database and role first
+#    (backend/RUNNING.md §2). With AI_INTERNAL_URL=http://127.0.0.1:8085 and the same AI_FUNDING_SECRET in
+#    backend/.env, each paid production period the feed records is funded there: a payload signed with
+#    "environment": "Production" in its notification's data, its hint naming a real account, lands a period_grants
+#    row the backend's `subscription.grant.deliver` line calls `funded` and the service's `grant.fund` line `ok`
+cd services/ai && AI_ENVIRONMENT=development AI_PUBLIC_ADDRESS=127.0.0.1:8084 AI_INTERNAL_ADDRESS=127.0.0.1:8085 \
+  AI_DATABASE_URL="postgresql:///windmill_ai?host=/tmp&user=windmill_ai" AI_PASS_KEYS='{}' \
+  AI_CARRY_KEY=<43 base64url characters> AI_FUNDING_SECRET=<32+ characters> AI_OPERATOR_SECRET=<another> \
+  cargo run --bin windmill-ai
+curl -s localhost:8085/health
 ```
 
 Env comes from `backend/.env` (gitignored; `.env.example` documents every variable). Do not paste

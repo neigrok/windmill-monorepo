@@ -1,10 +1,9 @@
 #pragma once
 
 #include "platform/domain/Ids.h"
+#include "platform/domain/Owed.h"
 
-#include <algorithm>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -26,37 +25,10 @@ struct AccountUnbinder {
   virtual UnbindAnswer unbind(const UserId& account) = 0;
 };
 
-// How long an unbind still owed waits before it is attempted again, and how often it is reported while it stays owed.
-struct UnbindPace {
-  std::int64_t firstWaitMs = 60'000;         // the wait doubles from one minute after each attempt the service did not take
-  std::int64_t longestWaitMs = 3'600'000;    // and never passes an hour
-  std::int64_t firstReportAfterMs = 300'000; // reported once it has been owed five minutes, so a restart raises nothing
-  std::int64_t reportEveryMs = 3'600'000;    // then once an hour per owed account
-};
-
-// One unbind an erasure owes the service (§6.4), keyed by the erased account: since when it is owed, how many attempts
-// the service did not take, when the next is due (none: at once), and when it was last reported.
+// One unbind an erasure owes the service (§6.4), keyed by the erased account, owed until the service takes it.
 struct OwedUnbind {
   UserId account;
-  std::int64_t owedSinceMs = 0;
-  int attempts = 0;
-  std::optional<std::int64_t> nextAttemptMs;
-  std::optional<std::int64_t> reportedAtMs;
-
-  // Whether an attempt at `nowMs` that the service did not take is reported: the first once it has been owed past the
-  // first window, then one an hour.
-  bool reportDue(std::int64_t nowMs, const UnbindPace& pace) const {
-    if (nowMs - owedSinceMs < pace.firstReportAfterMs) return false;
-    return !reportedAtMs || nowMs - *reportedAtMs >= pace.reportEveryMs;
-  }
-
-  // What it is once that attempt left it owed: one attempt more, the next after a doubled wait, reported now if due.
-  OwedUnbind afterAttempt(std::int64_t nowMs, const UnbindPace& pace) const {
-    std::int64_t wait = pace.firstWaitMs;
-    for (int doubled = 0; doubled < attempts && wait < pace.longestWaitMs; ++doubled) wait *= 2;
-    return OwedUnbind{account, owedSinceMs, attempts + 1, nowMs + std::min(wait, pace.longestWaitMs),
-                      reportDue(nowMs, pace) ? std::optional{nowMs} : reportedAtMs};
-  }
+  Owed owed;
 };
 
 // The unbinds the backend owes the service (§6.4): each recorded in the transaction that deleted its account's users row,

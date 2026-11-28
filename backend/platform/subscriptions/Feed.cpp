@@ -90,6 +90,11 @@ EntitlementResponse::EntitlementResponse(Json::Value response)
       sandboxAccessUntil(instantOrNull(field(field(response, "sandbox"), "accessUntil"))),
       body(std::move(response)) {}
 
+bool Period::paid() const {
+  return price && !refundedAt &&
+         std::any_of(price->amount.begin(), price->amount.end(), [](char c) { return c >= '1' && c <= '9'; });
+}
+
 Period::Period(const Json::Value& period, std::vector<UnknownWord>& unknownWords)
     : id(uuid(field(period, "id"))), start(instant(field(period, "start"))), end(instant(field(period, "end"))),
       price(priceOrNull(field(period, "price"))),

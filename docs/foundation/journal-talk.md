@@ -323,8 +323,7 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 - The iPhone's AI client fetches a pass only for a Coach profile and speaks no WebSocket.
 - The web never marks a page `spoken`, though the journal's architecture says it does.
 - The web's copy says no audio is kept anywhere, which the provider's 30 days makes untrue.
-- The live door refuses every session in production until its audio billing is verified, and a paid
-  period funds no grant in the AI service yet.
+- The live door refuses every session in production until its audio billing is verified.
 
 Asked of the AI service, for its own tree:
 
