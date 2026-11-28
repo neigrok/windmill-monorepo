@@ -49,3 +49,20 @@ targets:
         SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES"
         SWIFT_WARNINGS_AS_WARNINGS_GROUPS: DeprecatedDeclaration
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    scheme:
+      testTargets: [SyncProbeTests]
+  # The probe's own tests, a bundle with no host app: the pause recorder's energy, compiled in beside them.
+  SyncProbeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+      - path: Sources/PauseEnergy.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: works.windmill.syncprobe.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+        CODE_SIGNING_ALLOWED: "NO"
+        SWIFT_VERSION: "6.0"
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES"
+        SWIFT_WARNINGS_AS_WARNINGS_GROUPS: DeprecatedDeclaration
