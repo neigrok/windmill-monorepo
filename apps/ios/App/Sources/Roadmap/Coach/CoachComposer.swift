@@ -57,7 +57,8 @@ struct CoachComposer: View {
       }
   }
 
-  // 11.16a: the attach circle, a menu over the composer of the photo library, the camera where the phone has one, and a file.
+  // 11.16a: the attach circle, a menu over the composer of the photo library, the camera where the phone has one, and a file,
+  // in that order from its top, though it opens upward from the foot.
   var attach: some View {
     Menu {
       ForEach(Self.sources(camera: CameraPicker.available), id: \.self) { source in
@@ -75,7 +76,9 @@ struct CoachComposer: View {
       }
     } label: {
       Image(systemName: "paperclip").accessibilityLabel(Text("Attach"))
-    }.modifier(GlassCircle()).accessibilityIdentifier("roadmap-coach-attach")
+    }
+    .menuOrder(.fixed)
+    .modifier(GlassCircle()).accessibilityIdentifier("roadmap-coach-attach")
   }
 
   // Where the attach menu takes a photo from: the library, the camera where the phone has one, and a file.
