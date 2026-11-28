@@ -361,16 +361,17 @@ impl Ledger {
         let existing = sqlx::query("SELECT g.*,b.limit_nanos,b.spent,b.held FROM ai_grants g JOIN ai_budgets b ON b.id=g.budget_id WHERE g.source='subscription' AND g.reference=$1").bind(&request.reference).fetch_optional(&mut *tx).await.map_err(|_| StaticCode::AccountingUnavailable)?;
         let existing = existing.as_ref().map(rows::grant).transpose()?;
         let grants = account_grants(&mut tx, &request.account_id).await?;
-        let decision = request.decide(existing.as_ref(), &grants)?;
-        if decision != GrantOutcome::Ok {
-            return Ok(decision);
-        }
+        let period = match request.decide(existing.as_ref(), &grants)? {
+            FundDecision::Fund(period) => period,
+            FundDecision::Replay => return Ok(GrantOutcome::Replay),
+            FundDecision::Conflict => return Ok(GrantOutcome::Conflict),
+        };
         create_grant(
             &mut tx,
             &request.reference,
             &request.account_id,
             GrantSource::Subscription,
-            request.period,
+            period,
             self.tiers.row(Tier::One)?.amount,
         )
         .await?;

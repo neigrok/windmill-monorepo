@@ -1,31 +1,54 @@
 use crate::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FundDecision {
+    Fund(Period),
+    Replay,
+    Conflict,
+}
+
 impl Fund {
     pub fn decide(
         &self,
         existing: Option<&Grant>,
         account_grants: &[Grant],
-    ) -> Result<GrantOutcome, StaticCode> {
+    ) -> Result<FundDecision, StaticCode> {
         if self.plan != Plan::One || self.reference.is_empty() || self.reference.len() > 256 {
             return Err(StaticCode::InvalidRequest);
         }
         Principal::new("account", self.account_id.clone())?;
         Period::new(self.period.start, self.period.end)?;
         if let Some(grant) = existing {
-            if grant.account_id == self.account_id && grant.period == self.period {
-                return Ok(GrantOutcome::Replay);
+            if grant.account_id == self.account_id
+                && grant.period.end == self.period.end
+                && self.period.start <= grant.period.start
+            {
+                return Ok(FundDecision::Replay);
             }
-            return Ok(GrantOutcome::Conflict);
+            return Ok(FundDecision::Conflict);
         }
-        if account_grants.iter().any(|grant| {
-            grant.source == GrantSource::Subscription
-                && grant
-                    .effective_period()
-                    .is_some_and(|period| period.overlaps(self.period))
-        }) {
-            return Ok(GrantOutcome::Conflict);
+        let held: Vec<Period> = account_grants
+            .iter()
+            .filter(|grant| {
+                grant.source == GrantSource::Subscription && grant.account_id == self.account_id
+            })
+            .filter_map(Grant::effective_period)
+            .collect();
+        let start = held
+            .iter()
+            .find(|period| period.contains(self.period.start))
+            .map_or(self.period.start, |period| period.end);
+        if start >= self.period.end {
+            return Ok(FundDecision::Conflict);
         }
-        Ok(GrantOutcome::Ok)
+        let funded = Period {
+            start,
+            end: self.period.end,
+        };
+        if held.iter().any(|period| period.overlaps(funded)) {
+            return Ok(FundDecision::Conflict);
+        }
+        Ok(FundDecision::Fund(funded))
     }
 }
 

@@ -799,6 +799,108 @@ async fn funding_and_correction_http_responses_match_shared_contract() {
 }
 
 #[tokio::test]
+async fn the_grants_door_funds_the_rest_of_a_renewal_dated_inside_the_period_it_renews() {
+    let Some(test) = TestService::new(None, None).await else {
+        return;
+    };
+    let fixture = fixtures();
+    let (november, charged, refunded, december, renewal_end) = (
+        1_793_491_200_000_i64,
+        1_796_068_800_000_i64,
+        1_796_076_000_000_i64,
+        1_796_083_200_000_i64,
+        1_798_660_800_000_i64,
+    );
+    let outcome = |index: usize| (200, fixture["grantOutcomes"][index].clone());
+    let fund = |start: i64, end: i64| {
+        let mut body = fixture["internalRequests"]["fund"].clone();
+        body["period"] = json!({ "start": start, "end": end });
+        body
+    };
+    let grant = |id: i64, reference: &str, period: (i64, i64), closed_at: Option<i64>| {
+        json!({
+            "id": id,
+            "reference": reference,
+            "accountId": "account-vector",
+            "source": "subscription",
+            "period": { "start": period.0, "end": period.1 },
+            "closedAt": closed_at,
+            "amount": "7",
+            "spent": "0",
+            "held": "0"
+        })
+    };
+    let grants = async || {
+        let (status, principal) = test
+            .internal(
+                "GET",
+                "/internal/v1/principals/account/account-vector",
+                None,
+                false,
+            )
+            .await;
+        (status, principal["grants"].clone())
+    };
+    let funded = json!([
+        grant(1, "november", (november, december), None),
+        grant(2, "renewal", (december, renewal_end), None)
+    ]);
+    for (path, body, answer) in [
+        ("/internal/v1/grants/november", fund(november, december), 0),
+        ("/internal/v1/grants/renewal", fund(charged, renewal_end), 0),
+        ("/internal/v1/grants/renewal", fund(charged, renewal_end), 1),
+        (
+            "/internal/v1/grants/renewal",
+            fund(december, renewal_end),
+            1,
+        ),
+        (
+            "/internal/v1/grants/renewal",
+            fund(december + 1, renewal_end),
+            2,
+        ),
+        ("/internal/v1/grants/inside", fund(charged, december), 2),
+    ] {
+        assert_eq!(
+            test.internal("PUT", path, Some(&body), true).await,
+            outcome(answer),
+            "{path} {}",
+            body["period"]
+        );
+    }
+    assert_eq!(grants().await, (200, funded.clone()));
+    let mut close = fixture["internalRequests"]["close"].clone();
+    close["closedAt"] = json!(refunded);
+    assert_eq!(
+        test.internal(
+            "POST",
+            "/internal/v1/grants/renewal/close",
+            Some(&close),
+            true
+        )
+        .await,
+        outcome(0)
+    );
+    assert_eq!(
+        grants().await,
+        (
+            200,
+            json!([
+                grant(1, "november", (november, december), None),
+                grant(2, "renewal", (december, renewal_end), Some(refunded))
+            ])
+        )
+    );
+    assert_eq!(
+        test.internal("POST", "/internal/v1/grants/renewal/reopen", None, true)
+            .await,
+        outcome(0)
+    );
+    assert_eq!(grants().await, (200, funded));
+    test.finish().await;
+}
+
+#[tokio::test]
 async fn internal_metadata_and_thousand_row_cursors_match_complete_http_contract() {
     let Some(test) = TestService::new(None, None).await else {
         return;
