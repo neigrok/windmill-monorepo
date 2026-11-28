@@ -209,6 +209,19 @@ impl Transcript {
     }
 }
 
+fn socket_error(error: axum::Error) -> (StaticCode, bool) {
+    use tungstenite::{Error, error::ProtocolError};
+    match error.into_inner().downcast::<Error>().map(|error| *error) {
+        Ok(
+            Error::Io(_)
+            | Error::ConnectionClosed
+            | Error::AlreadyClosed
+            | Error::Protocol(ProtocolError::ResetWithoutClosingHandshake),
+        ) => (StaticCode::WentAway, false),
+        _ => (StaticCode::InvalidRequest, true),
+    }
+}
+
 fn slice_refusal(code: StaticCode) -> (StaticCode, bool) {
     match code {
         StaticCode::FundingRequired | StaticCode::SubjectExhausted | StaticCode::Paused => {
@@ -671,7 +684,7 @@ async fn session(
                             Control::End=>break(None,false),
                         }
                     },Some(Ok(Message::Pong(_)))=>{ping=None;},Some(Ok(Message::Close(_)))|None=>break(Some(StaticCode::WentAway),false),
-                    Some(Ok(Message::Ping(_)))=>{},Some(Err(_))=>break(Some(StaticCode::InvalidRequest),true),
+                    Some(Ok(Message::Ping(_)))=>{},Some(Err(error))=>{let (code,failed)=socket_error(error);break(Some(code),failed)},
                 }
             }
         }
@@ -825,6 +838,36 @@ mod tests {
         assert!(provider.is_closed());
         release.cancel();
         task.await.unwrap();
+    }
+
+    #[test]
+    fn a_socket_that_drops_is_the_caller_going_away_and_a_frame_it_breaks_is_a_defect() {
+        use tungstenite::{
+            Error,
+            error::{CapacityError, ProtocolError},
+        };
+        assert_eq!(
+            [
+                Error::Io(std::io::ErrorKind::ConnectionReset.into()),
+                Error::Protocol(ProtocolError::ResetWithoutClosingHandshake),
+                Error::ConnectionClosed,
+                Error::Capacity(CapacityError::MessageTooLong {
+                    size: MAX_AUDIO_FRAME + 2,
+                    max_size: MAX_AUDIO_FRAME,
+                }),
+                Error::Protocol(ProtocolError::UnmaskedFrameFromClient),
+                Error::Utf8(String::new()),
+            ]
+            .map(|error| socket_error(axum::Error::new(error))),
+            [
+                (StaticCode::WentAway, false),
+                (StaticCode::WentAway, false),
+                (StaticCode::WentAway, false),
+                (StaticCode::InvalidRequest, true),
+                (StaticCode::InvalidRequest, true),
+                (StaticCode::InvalidRequest, true),
+            ]
+        );
     }
 
     #[test]

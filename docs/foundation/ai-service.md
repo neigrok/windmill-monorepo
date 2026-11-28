@@ -643,7 +643,7 @@ reason in `code`:
 | `paused` | the provider's fuse opened |
 | `session_limit` | it reached `MAX_SESSION` |
 | `idle` | no audio arrived for `LIVE_IDLE`, or `LIVE_SILENT` of audio produced no text |
-| `went_away` | the caller closed, or answered no ping within `LIVE_PONG` |
+| `went_away` | the caller closed, its connection dropped, or it answered no ping within `LIVE_PONG` |
 | `restarting` | the service was told to stop |
 
 The service then commits what it forwarded, waits up to `LIVE_CLOSE_WAIT` for the last turns, closes

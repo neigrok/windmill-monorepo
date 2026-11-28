@@ -27,6 +27,7 @@ use tokio_tungstenite::{
     tungstenite::{Message, client::IntoClientRequest, http::header},
 };
 use tokio_util::sync::CancellationToken;
+use tower::ServiceExt;
 
 type Caller = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -160,22 +161,6 @@ impl Live {
     }
 
     async fn open(&self) -> Caller {
-        let key = SigningKey::from_bytes(
-            &URL_SAFE_NO_PAD
-                .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-                .unwrap()
-                .try_into()
-                .unwrap(),
-        );
-        let payload = json!({"aud":"ai","env":"development","iat":1800000000000i64,"exp":1800000600000i64,"sub":{"account":"pinging"},"plan":"one","ownerGrant":true,"client":"ios"});
-        let signed = format!(
-            "wm-pass.v1.test-rfc8032.{}",
-            URL_SAFE_NO_PAD.encode(payload.to_string())
-        );
-        let pass = format!(
-            "{signed}.{}",
-            URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
-        );
         let mut request = format!(
             "ws://{}/v1/calls/a_session_that_pings_0/transcription?label=talk",
             self.address
@@ -184,13 +169,39 @@ impl Live {
         .unwrap();
         request.headers_mut().insert(
             header::AUTHORIZATION,
-            format!("Bearer {pass}").parse().unwrap(),
+            format!("Bearer {}", pass()).parse().unwrap(),
         );
         request.headers_mut().insert(
             header::SEC_WEBSOCKET_PROTOCOL,
             "wm-live.v1".parse().unwrap(),
         );
         tokio_tungstenite::connect_async(request).await.unwrap().0
+    }
+
+    async fn stored_result(&self) -> Value {
+        loop {
+            let response = public_router(self.service.clone())
+                .oneshot(
+                    axum::http::Request::get("/v1/calls/a_session_that_pings_0/result")
+                        .header(header::AUTHORIZATION, format!("Bearer {}", pass()))
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let status = response.status().as_u16();
+            let body = axum::body::to_bytes(response.into_body(), 65536)
+                .await
+                .unwrap();
+            if status == 200 {
+                return serde_json::from_slice(&body).unwrap();
+            }
+            assert_eq!(
+                status, 409,
+                "the result answered neither stored nor still open"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 
     async fn finish(self) {
@@ -212,6 +223,25 @@ impl Live {
         .unwrap();
         self.admin.close().await;
     }
+}
+
+fn pass() -> String {
+    let key = SigningKey::from_bytes(
+        &URL_SAFE_NO_PAD
+            .decode("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
+            .unwrap()
+            .try_into()
+            .unwrap(),
+    );
+    let payload = json!({"aud":"ai","env":"development","iat":1800000000000i64,"exp":1800000600000i64,"sub":{"account":"pinging"},"plan":"one","ownerGrant":true,"client":"ios"});
+    let signed = format!(
+        "wm-pass.v1.test-rfc8032.{}",
+        URL_SAFE_NO_PAD.encode(payload.to_string())
+    );
+    format!(
+        "{signed}.{}",
+        URL_SAFE_NO_PAD.encode(key.sign(signed.as_bytes()).to_bytes())
+    )
 }
 
 fn fixtures() -> Value {
@@ -320,6 +350,54 @@ async fn a_caller_that_closes_after_end_still_reads_the_last_turn_and_the_end() 
         live.finish().await;
     };
     tokio::time::timeout(Duration::from_secs(30), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_caller_whose_connection_drops_without_closing_is_cut_as_gone_and_a_broken_frame_fails() {
+    let scenario = async {
+        let live = Live::start(Arc::new(Notify::new()), false).await;
+        let fixture = fixtures();
+        let mut caller = live.open().await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_session_that_pings_0","remainingSeconds":24705})
+        );
+        caller
+            .send(Message::Binary(vec![0; 48000].into()))
+            .await
+            .unwrap();
+        caller
+            .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
+            .await
+            .unwrap();
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
+        drop(caller);
+        assert_eq!(
+            live.stored_result().await,
+            fixture["liveTerminals"]["went_away"]
+        );
+        live.finish().await;
+
+        let live = Live::start(Arc::new(Notify::new()), false).await;
+        let mut caller = live.open().await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_session_that_pings_0","remainingSeconds":24705})
+        );
+        caller
+            .send(Message::Binary(vec![0; 64 * 1024 + 2].into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"failed","code":"invalid_request","text":"","seconds":0,"charged":"0","allowance":fixture["allowances"]["one_owner"]})
+        );
+        live.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(45), scenario)
         .await
         .unwrap();
 }
