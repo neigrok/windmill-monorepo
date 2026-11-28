@@ -953,7 +953,9 @@ designed when the service is built, one integration at a time.
   owed, and once a day again for each grant of a running period, so a ledger of this service restored
   from a backup is brought back to what the backend holds. No call waits on it (INV-15). Where this
   service answers `conflict`, as for a renewal the store dated inside the period it renews (§5.5),
-  that period funds no grant here and the backend reports a warning. The amount a period funds has one
+  that period funds no grant here for now: the backend reports a warning, asks again each day and
+  whenever this service takes a Close of the account's, and an erasure closes the account's grants
+  here. The amount a period funds has one
   home, this service's tier table: while both ledgers fund a period, a check fails the build when the
   backend's `AI_ONE_PERIOD_USD` default differs from the `one` row's amount
   (`backend/test/deploy/ai_infrastructure_test.py`), and the buy sheet reads the backend's value until

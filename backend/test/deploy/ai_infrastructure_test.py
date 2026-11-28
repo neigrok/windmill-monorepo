@@ -83,14 +83,15 @@ class AiInfrastructureTest(unittest.TestCase):
             self.assertEqual(result.stdout, rendered)
 
     def test_the_backends_period_amount_is_the_one_tiers_amount_while_both_ledgers_fund_a_paid_period(self):
-        # Owner ruling 2026-11-28: the amount's home is the AI service's tier table, and every default the backend's
-        # AI_ONE_PERIOD_USD takes holds that amount while the backend's ledger still funds paid periods. Both sides are
-        # read as text, so the backend never depends on the AI service's code.
+        # Owner ruling 2026-11-28: every default of AI_ONE_PERIOD_USD is the tier table's `one` amount, both read as text.
         root = Path(__file__).resolve().parents[3]
         tiers = tomllib.loads((root / "services/ai/config/tiers.toml").read_text())
         one = Decimal(next(row["amount"] for row in tiers["rows"] if row["tier"] == "one"))
         nanos = re.search(r"long long paidPeriodNanos = ([0-9']+);",
                           (root / "backend/platform/domain/AiBudget.h").read_text())[1].replace("'", "")
+        # main.cpp reads the variable with AiBudgetLimits' default as its fallback, never a number of its own.
+        fallback = re.search(r'readUsd\("AI_ONE_PERIOD_USD", ([^)]+)\)', (root / "backend/platform/infra/main.cpp").read_text())[1]
+        self.assertEqual(fallback, "aiLimits.paidPeriodNanos")
         defaults = {
             "AiBudgetLimits::paidPeriodNanos": Decimal(nanos) / Decimal(1_000_000_000),
             "docker-compose.yml": Decimal(re.search(r"AI_ONE_PERIOD_USD: \$\{AI_ONE_PERIOD_USD:-([0-9.]+)\}",

@@ -479,28 +479,36 @@ period's `id`, so no store id reaches the backend. (R-4, R-5)
   allowance.
 
 While the backend's ledger has a caller, every paid period also funds a grant in the
-[AI service](ai-service.md) (its I-7, R-16), from the same statements, through a table of the backend's
-own, `period_grants`, so the follower never waits on that service (its INV-15):
+[AI service](ai-service.md) (its I-7, R-16), by the same rule of what a paid production period is
+(`Period::paid`, `FeedEntry::statesAProductionPeriod`), through a table of the backend's own, `period_grants`,
+so the follower never waits on that service (its INV-15):
 
 - The grant recorder records each production period's event in the page's transaction, so each grant
   stands at its period's last statement in the page. A period with no row gets one where the entry
-  would fund a grant above: a `period_recorded` or `period_refund_reversed` naming an account the
-  backend holds, with a positive price and no `refundedAt`. A refund records the close the grant wants,
-  `min(end, refundedAt)`, and a reversal clears it; a recording never reopens or reshapes it, one under
-  another account is a `conflict`, and a statement no later than the row's in the same epoch changes
-  nothing. A row that comes to want anything but what the AI service was last brought to is owed.
-- The grant sweep brings the AI service's grants door to every owed row, the earliest period first:
-  Fund for a grant wanted in force, then Reopen where the service answers `replay`, or Close at
-  `min(end, refundedAt)`. An answer is written only where the row still holds the statement delivered.
-  A grant the service does not answer stays owed, tried again after a wait that doubles from one minute
-  to at most an hour (§10). Once a day the sweep brings the service again to every grant of a running
-  period it settled `funded` or `closed`, so a restored AI ledger is brought back.
+  would fund a grant above. A refund wants a close at `min(end, refundedAt)` and a reversal clears it; a
+  recording never reopens or reshapes it, one under another account is a `conflict`, and a statement no
+  later than the row's in the same epoch changes nothing.
+- The row keeps what the AI service last answered for it, as a fact apart from the statement: the grant
+  in force, closed at an instant, nothing under the reference, or refused (`conflict`); or nothing known,
+  from the moment an attempt begins until its answer is written. A grant is owed while what it wants is
+  not what is known: a grant in force wants `funded` (a `conflict` counts, asked again only slowly), a
+  closed one wants a close no later than its own, or nothing. A rebuild that changes nothing owes nothing.
+- The grant sweep claims each owed row, clearing what is known, calls the grants door and writes the
+  answer whatever the row has become meanwhile, still owed if the row now wants else: Fund, then Reopen
+  where the service answers `replay`, for a grant wanted in force, or Close. Within a pass every Close
+  goes before any Fund, and rows go by period start, then by the statement that recorded them, so of two
+  subscriptions over one stretch both ledgers fund the one recorded first. A grant the service does not
+  answer stays owed, tried again after a wait that doubles from one minute to at most an hour (§10). A
+  row a page holds is left to the next pass.
+- Once a day the sweep brings the service again to every grant of a running period it last answered
+  `funded`, `closed` or `conflict`, so a restored AI ledger is brought back and a refusal is asked again;
+  a Close the service takes also owes that account's `conflict`s again at once.
 - The AI service decides each grant by its own rules (AI service §5.5), which differ from the
   backend's: a period whose start falls inside a grant the account holds is a `conflict` there and
-  funds nothing; a restated refund keeps the earliest close; it knows no erasure. A `conflict` leaves
-  that period unfunded there and is reported as a warning.
-- An erasure takes the account's rows (§6.4), so the service is never brought to a period of an account
-  the backend no longer holds.
+  funds nothing until the service funds such a period's rest; a restated refund keeps the earliest close;
+  it knows no erasure. A `conflict` is reported as a warning once, and a repeat of it is a line.
+- A subscription ledger restored from a backup older than a refund leaves the grant closed in both
+  ledgers: the period's last statement there is its recording, which reopens nothing.
 
 ### §6.4 Account erasure
 
@@ -518,7 +526,10 @@ or had erased the account already, settles it; any other answer, a 404 from a re
 door included, or none leaves it owed, tried again after a wait that doubles from one minute to at most
 an hour, and reported once it has been owed five minutes, then at most once an hour (§10). A period the
 feed tells of an account the backend no longer holds, as a renewal charged before the service took the
-unbind, funds nothing (§6.3).
+unbind, funds nothing (§6.3). The erasure closes the account's grants in the AI service: in the deleting
+transaction a trigger keeps each of its `period_grants` rows without the account, wanting a close at the
+erasure's instant, and the grant sweep removes each once the service has taken its Close, so no account id
+outlives the erasure in the backend.
 
 In one transaction the service records the account as erased, so a hint naming it never binds again
 (§4); unbinds every subscription bound to it, recording `unbound` under the account at the erasure, so its
@@ -646,12 +657,14 @@ force, never with every one it has held.
   for a refund of a period no grant funds) or refusal code (`conflict`, reported as a warning). It reports a
   cursor that has not advanced while the service reports newer events, and a page whose epoch or
   `latestSeq` starts a rebuild (§6.1).
-- The backend's grant recorder logs `subscription.grant.owe` per period statement it records (§6.3), with its
-  outcome (`ok`, `unchanged`, `no_account`) or `conflict`, reported as a warning; its grant sweep logs
-  `subscription.grant.deliver` per attempt at the AI service's grants door, with its outcome (`funded`, `closed`,
-  `unchanged`, `conflict`, reported as a warning, `moved` for an answer to a statement a page moved past, or `owed`
-  with the door's answer as its `code`). A grant still owed is an Issue once it has been owed five minutes, then at
-  most once an hour, tagged with the answer and the attempt.
+- The backend's grant recorder logs `subscription.grant.owe` per period statement it records (§6.3), once its page
+  commits, with its outcome (`ok`, `unchanged`, `no_account`) or `conflict`, reported as a warning; its grant sweep
+  logs `subscription.grant.deliver` per attempt at the AI service's grants door, labelled with the step (`fund`,
+  `reopen`, `close`) and the door's answer as its `code`: `funded`, `closed`, `unchanged`, `conflict` (a warning the
+  first time), `moved` for an answer kept while the row came to want else, `held` for a row a page held, or `owed`.
+  A grant still owed is an Issue once it has been owed five minutes, then at most once an hour, tagged with the step,
+  the answer and the attempt; while no attempt can be made, the grants door off or the sweep's lock held elsewhere,
+  the count of grants owed past five minutes is an Issue on the same pace.
 - The backend's claim door logs `subscription.claim` with its outcome or refusal code; a wait for the
   follower that runs out is logged as `copy_behind`, a claim that waited too long to be taken as
   `expired`. A service that gives no answer the contract describes is logged as `unanswered_<answer>`

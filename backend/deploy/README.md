@@ -1032,10 +1032,17 @@ each one until the service takes it: soon after the page, then every minute whil
 doubles from one minute to an hour for a grant the service did not answer. The service decides by its own rules, so
 a renewal the store dated inside the period it renews, or a reopen that would overlap another grant, answers
 `conflict` there: the line `subscription.grant.deliver` `conflict` and a Sentry warning of that name say a paid
-period is left unfunded in the AI service. A grant still owed five minutes on is an Issue under
-`subscription.grant.deliver`, outcome `owed`, tagged with the door's answer (`401` is a funding secret the two
-containers do not share). With `AI_INTERNAL_URL` and `AI_FUNDING_SECRET` unset the server says at start that the
-grants door is off, and the grants wait owed until they are set. Where they stand:
+period is left unfunded in the AI service for now; the sweep asks again each day and whenever the service takes a
+Close of that account's. A grant still owed five minutes on is an Issue under `subscription.grant.deliver`, outcome
+`owed`, tagged with the step and the door's answer (`401` is a funding secret the two containers do not share). With
+`AI_INTERNAL_URL` and `AI_FUNDING_SECRET` unset the server says at start that the grants door is off; that, or the
+sweep's lock held by another session, files an Issue `unattempted` with the count of grants owed past five minutes,
+then hourly. An erasure keeps the account's rows without it until the service has taken each one's Close.
+
+While both ledgers fund a paid period, the GitHub variable `AI_ONE_PERIOD_USD`, if set, must equal the AI service's
+`one` amount in `services/ai/config/tiers.toml`: the checks hold every default in the repository to it
+(`test/deploy/ai_infrastructure_test.py`), and the live variable is the one place none of them reads. Where the
+grants stand:
 
 ```sh
 docker compose exec db psql -U windmill windmill -c \
