@@ -1,5 +1,4 @@
 import AVFAudio
-import AVFoundation
 import Foundation
 import Testing
 @testable import Windmill
@@ -7,27 +6,55 @@ import Testing
 // The system's facts as the capture reads them. The session and the engine themselves need a microphone, and a person.
 @Suite struct SystemMicrophoneTests {
   @Test func eachPermissionReadsApart() {
-    let read = [AVAuthorizationStatus.authorized, .notDetermined, .denied, .restricted].map(MicrophonePermission.init)
-    #expect(read == [.granted, .undetermined, .refused, .restricted])
+    let read = [AVAudioApplication.recordPermission.granted, .undetermined, .denied].map(MicrophonePermission.init)
+    #expect(read == [.granted, .undetermined, .refused])
   }
 
-  // The system holding the microphone for a call or the assistant, the app gone from the foreground, no input at all, and
-  // anything else as the failure of the step that met it.
+  // Each code of the session's, in its own domain or the engine's, is one word; anything else is `other`.
+  @Test func anErrorOfTheSystemsAudioReadsAsOneWord() {
+    let codes: [AVAudioSession.ErrorCode] = [.mediaServicesFailed, .isBusy, .incompatibleCategory, .cannotInterruptOthers, .missingEntitlement,
+                                             .siriIsRecording, .cannotStartPlaying, .cannotStartRecording, .badParam, .insufficientPriority,
+                                             .resourceNotAvailable, .unspecified, .expiredSession, .sessionNotActive]
+    for domain in [NSOSStatusErrorDomain, "com.apple.coreaudio.avfaudio"] {
+      let words = codes.map { AudioError(NSError(domain: domain, code: $0.rawValue)) }
+      #expect(words == AudioError.allCases.filter { $0 != .other })
+    }
+    #expect(AudioError(NSError(domain: NSCocoaErrorDomain, code: AVAudioSession.ErrorCode.insufficientPriority.rawValue)) == .other)
+    #expect(AudioError(NSError(domain: NSOSStatusErrorDomain, code: -1)) == .other)
+  }
+
+  // Another app, a call or the assistant holding the microphone is an interruption, said quietly, from either domain and
+  // whether the system says it cannot interrupt or cannot start recording; no input is the device gone; anything else is
+  // the failure of the step that met it, with its word.
   @Test func anErrorOfTheSessionOrTheEngineReadsAsItsStop() {
-    func status(_ code: AVAudioSession.ErrorCode) -> NSError { NSError(domain: NSOSStatusErrorDomain, code: code.rawValue) }
+    func error(_ code: AVAudioSession.ErrorCode, _ domain: String = NSOSStatusErrorDomain) -> NSError { NSError(domain: domain, code: code.rawValue) }
     let read = [
-      status(.insufficientPriority), status(.siriIsRecording), status(.cannotInterruptOthers), status(.cannotStartRecording),
-      status(.resourceNotAvailable), status(.unspecified), NSError(domain: NSCocoaErrorDomain, code: AVAudioSession.ErrorCode.insufficientPriority.rawValue),
-    ].map { CaptureStop($0, failing: .engine) }
-    #expect(read == [.interrupted, .interrupted, .backgrounded, .backgrounded, .deviceGone, .failed(.engine), .failed(.engine)])
+      error(.insufficientPriority), error(.siriIsRecording, "com.apple.coreaudio.avfaudio"), error(.cannotInterruptOthers),
+      error(.cannotStartRecording, "com.apple.coreaudio.avfaudio"), error(.resourceNotAvailable), error(.isBusy),
+      NSError(domain: NSCocoaErrorDomain, code: 1),
+    ].map { CaptureStop($0, failing: .engine, at: .restart) }
+    #expect(read == [.interrupted, .interrupted, .interrupted, .interrupted, .deviceGone,
+                     .failed(CaptureFailure(kind: .engine, error: .isBusy, step: .restart)),
+                     .failed(CaptureFailure(kind: .engine, error: .other, step: .restart))])
   }
 
+  // Before iOS 27: an interruption that begins, by its reason. A route disconnected takes the microphone's device.
   @Test func anInterruptionThatBeginsIsTheSystemTakingTheMicrophone() {
-    let began = CaptureStop(interruption: [AVAudioSessionInterruptionTypeKey: NSNumber(value: AVAudioSession.InterruptionType.began.rawValue)])
-    let ended = CaptureStop(interruption: [AVAudioSessionInterruptionTypeKey: NSNumber(value: AVAudioSession.InterruptionType.ended.rawValue)])
-    #expect(began == .interrupted)
-    #expect(ended == nil)
-    #expect(CaptureStop(interruption: [:]) == nil)
+    func interruption(_ type: AVAudioSession.InterruptionType, _ reason: AVAudioSession.InterruptionReason? = nil) -> [AnyHashable: Any] {
+      var info: [AnyHashable: Any] = [AVAudioSessionInterruptionTypeKey: NSNumber(value: type.rawValue)]
+      info[AVAudioSessionInterruptionReasonKey] = reason.map { NSNumber(value: $0.rawValue) }
+      return info
+    }
+    let read = [interruption(.began), interruption(.began, .default), interruption(.began, .builtInMicMuted),
+                interruption(.began, .routeDisconnected), interruption(.ended), [:]].map(CaptureStop.init(interruption:))
+    #expect(read == [.interrupted, .interrupted, .interrupted, .deviceGone, nil, nil])
+  }
+
+  // From iOS 27: a session made inactive by an audio interruption carries its reason; made inactive with none, as by the
+  // app's own deactivation, it ends nothing.
+  @Test func aSessionMadeInactiveEndsATakeOnlyForAnInterruption() {
+    let read = [nil, AVAudioSession.InterruptionReason.default, .builtInMicMuted, .routeDisconnected].map(CaptureStop.init(interruptedBecause:))
+    #expect(read == [nil, .interrupted, .interrupted, .deviceGone])
   }
 
   // Earbuds with a microphone leaving take the input's device; headphones leaving, or a headset arriving, do not.

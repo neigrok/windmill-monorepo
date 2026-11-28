@@ -219,15 +219,19 @@ its source in the canvas, which lowers the sheet to its smallest detent; the RES
 *Not useful* records one `journal_echo_dismissed` and retires the page's echo. Both are optimistic and roll back if a
 request fails. Closing the sheet dismisses no echo.
 
-Journal Talk's microphone capture (`Sources/Journal/Talk`, [Journal Talk](foundation/journal-talk.md) §5.2) reports a
-failure under the static operation `journal-talk-capture`, with `failure_kind` alone naming what failed: permission (a
-start without the microphone granted, which the room asks for first), session (the audio session refused its category or
-its activation), engine (the input would not start, or start again after its format changed), format (an input with
-no usable format), conversion (a buffer that would not convert) or reset (the system's media services reset under it);
-its `client_error` follows, as every failure's does. The system taking the microphone for a call, an alarm or the
-assistant, the microphone's device going, the app leaving the foreground and the owner's stop are how a take ends, and
-report nothing. No sample, level, route, device name or error message enters a report, and the capture emits no product
-event: a take's events are the room's.
+Journal Talk's microphone capture (`Sources/Journal/Talk`, [Journal Talk](foundation/journal-talk.md) §5.2) reports each
+failure once, where it happens, under the static operation `journal-talk-capture`, with `failure_kind` naming what
+failed: permission (a start without the microphone granted, which the room asks for first), session (the audio session
+refused its category, its options or its activation), engine (the input would not start, or start again after its format
+changed), format (an input with no usable format), conversion (a buffer that would not convert), reset (the system's media
+services reset under it), overflow (a frame found 20 frames still waiting for their reader) or stalled (the input handed
+over no buffer for two seconds). A failure of the system's audio also carries `audio_error`, the system's error as one
+word of `AVAudioSession.ErrorCode`'s cases or `other`, read from either OSStatus or AVFAudio's domain, and `audio_step`,
+start or restart. Its `client_error` follows, as every failure's does. Another app, a call, an alarm or the assistant
+holding the microphone, including the system refusing to start recording because of it, the microphone's device going,
+the app going into the background and the owner's stop are how a take ends, and report nothing. No sample, level, route,
+device name, number or error message enters a report, and the capture emits no product event: a take's events are the
+room's.
 
 Coach archive migration and read failures report under `gym_read`; save, selection and removal
 failures use `gym_action`. A turn's failures at the wire or the store report under `gym_coach_turn`

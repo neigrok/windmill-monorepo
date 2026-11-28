@@ -51,7 +51,7 @@ struct PausesScreen: View {
     recording = true
     for await event in capture.start() {
       switch event {
-      case .frame(let frame): energies.append(frame.energy)
+      case .frame(let frame): energies.append(pauseEnergy(of: frame.samples))
       case .stopped(let reason): stop = reason
       }
     }

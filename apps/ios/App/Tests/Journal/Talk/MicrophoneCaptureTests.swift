@@ -31,6 +31,37 @@ import Testing
   var left: (@MainActor () -> Void)?
 }
 
+// The watchdog's clock as a test plays it: each sleep waits for the test's tick, or ends when its task is cancelled.
+nonisolated final class PlayedTicks: Sendable {
+  let sleepers = Mutex<[CheckedContinuation<Void, Never>]>([])
+
+  func sleep(_: Duration) async throws {
+    await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        sleepers.withLock { sleepers in
+          guard !Task.isCancelled else { return continuation.resume() }
+          sleepers.append(continuation)
+        }
+      }
+    } onCancel: {
+      sleepers.withLock { sleepers in
+        sleepers.forEach { $0.resume() }
+        sleepers.removeAll()
+      }
+    }
+    try Task.checkCancellation()
+  }
+
+  // Wakes the sleeping watchdog, waiting a bounded time for it to sleep.
+  func tick() async throws {
+    for _ in 0..<1_000 {
+      if let sleeper = sleepers.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) { return sleeper.resume() }
+      try await Task.sleep(for: .milliseconds(1))
+    }
+    Issue.record("The watchdog never slept")
+  }
+}
+
 // Every failure as the capture hands it to telemetry, its properties whole.
 nonisolated final class CaptureReports: Telemetry {
   struct Report: Equatable { let operation: String; let kind: String; let properties: [String: String]; let durationMs: Int64? }
@@ -43,16 +74,22 @@ nonisolated final class CaptureReports: Telemetry {
 }
 
 @Suite(.timeLimit(.minutes(1))) @MainActor struct MicrophoneCaptureTests {
+  // A capture of played seams whose watchdog sleeps for good unless a test hands it `ticks`.
+  func capture(_ microphone: PlayedMicrophone, _ foreground: PlayedForeground = PlayedForeground(), _ reports: CaptureReports = CaptureReports(),
+               ticks: PlayedTicks = PlayedTicks()) -> MicrophoneCapture {
+    MicrophoneCapture(microphone: microphone, foreground: foreground, telemetry: reports, sleep: ticks.sleep)
+  }
+
   // 24 kHz mono 16-bit holding the running numbers from `start`.
   func ramp(from start: Int, count: Int) -> AVAudioPCMBuffer {
     let buffer = AVAudioPCMBuffer(pcmFormat: FrameConverter.format, frameCapacity: AVAudioFrameCount(count))!
     buffer.frameLength = AVAudioFrameCount(count)
-    for index in 0..<count { buffer.int16ChannelData![0][index] = Int16(start + index) }
+    for index in 0..<count { buffer.int16ChannelData![0][index] = Int16(truncatingIfNeeded: start + index) }
     return buffer
   }
 
-  // What a stream told, read to its end: the first sample of each frame, and its stops.
-  func told(_ events: AsyncStream<MicrophoneCapture.Event>) async -> (firstSamples: [Int16], stops: [CaptureStop]) {
+  // What a start told, read to its end: the first sample of each frame, and its stops.
+  func told(_ events: MicrophoneCapture.Events) async -> (firstSamples: [Int16], stops: [CaptureStop]) {
     var firstSamples: [Int16] = [], stops: [CaptureStop] = []
     for await event in events {
       switch event {
@@ -61,6 +98,10 @@ nonisolated final class CaptureReports: Telemetry {
       }
     }
     return (firstSamples, stops)
+  }
+
+  func report(_ kind: String, _ properties: [String: String] = [:]) -> CaptureReports.Report {
+    CaptureReports.Report(operation: "journal-talk-capture", kind: kind, properties: properties, durationMs: nil)
   }
 
   func waitUntil(_ condition: () -> Bool) async throws {
@@ -73,7 +114,7 @@ nonisolated final class CaptureReports: Telemetry {
 
   @Test func aStartedCaptureTellsItsFramesInOrderThenItsOwnersStop() async {
     let microphone = PlayedMicrophone(), foreground = PlayedForeground(), reports = CaptureReports()
-    let capture = MicrophoneCapture(microphone: microphone, foreground: foreground, telemetry: reports)
+    let capture = capture(microphone, foreground, reports)
     let events = capture.start()
     let hear = microphone.hear
     hear?(ramp(from: 0, count: 3_000))
@@ -91,7 +132,7 @@ nonisolated final class CaptureReports: Telemetry {
 
   @Test func aSecondStartStopsTheFirst() async {
     let microphone = PlayedMicrophone()
-    let capture = MicrophoneCapture(microphone: microphone, foreground: PlayedForeground(), telemetry: CaptureReports())
+    let capture = capture(microphone)
     let first = capture.start()
     let second = capture.start()
     capture.stop()
@@ -100,44 +141,68 @@ nonisolated final class CaptureReports: Telemetry {
     #expect(microphone.opened == 2 && microphone.closed == 2)
   }
 
+  // The capture owns its take: let go mid-take, it ends the take as its owner's stop and closes the microphone.
+  @Test func aCaptureLetGoMidTakeEndsItsTake() async {
+    let microphone = PlayedMicrophone(), foreground = PlayedForeground()
+    var held: MicrophoneCapture? = capture(microphone, foreground)
+    let events = held!.start()
+    microphone.hear?(ramp(from: 0, count: 2_400))
+    held = nil
+    microphone.hear?(ramp(from: 2_400, count: 2_400))
+    let (firstSamples, stops) = await told(events)
+    #expect(firstSamples == [0])
+    #expect(stops == [.stopped])
+    #expect(microphone.closed == 1)
+    #expect(foreground.left == nil)
+  }
+
   // Each way the system ends the input is the take's stop; a failure alone is reported, under its static operation with
-  // its one label.
-  @Test(arguments: [CaptureStop.interrupted, .deviceGone, .failed(.engine), .failed(.reset)])
+  // its labels.
+  @Test(arguments: [CaptureStop.interrupted, .deviceGone, .failed(CaptureFailure(kind: .engine, error: .isBusy, step: .restart)), .failed(.reset)])
   func theSystemEndingTheInputIsTheStop(_ stop: CaptureStop) async {
     let microphone = PlayedMicrophone(), reports = CaptureReports()
-    let capture = MicrophoneCapture(microphone: microphone, foreground: PlayedForeground(), telemetry: reports)
+    let capture = capture(microphone, PlayedForeground(), reports)
     let events = capture.start()
     microphone.lost?(stop)
     #expect(await told(events).stops == [stop])
     #expect(microphone.closed == 1)
-    let expected: [CaptureReports.Report] = if case .failed(let failure) = stop {
-      [CaptureReports.Report(operation: "journal-talk-capture", kind: failure.rawValue, properties: [:], durationMs: nil)]
-    } else { [] }
+    let expected: [CaptureReports.Report] = switch stop {
+    case .failed(.reset): [report("reset")]
+    case .failed: [report("engine", ["audio_error": "isBusy", "audio_step": "restart"])]
+    default: []
+    }
     #expect(reports.reports.withLock { $0 } == expected)
   }
 
-  // An input the system will not open, held for a call, the assistant or a session that refused, ends the take at once.
-  @Test(arguments: [CaptureStop.interrupted, .backgrounded, .deviceGone, .failed(.session), .failed(.format)])
+  // An input the system will not open, held for a call or another app, gone, or refused, ends the take at once.
+  @Test(arguments: [CaptureStop.interrupted, .deviceGone, .failed(CaptureFailure(kind: .session, error: .incompatibleCategory, step: .start)),
+                    .failed(CaptureFailure(kind: .format, step: .start))])
   func anInputTheSystemWillNotOpenEndsTheTakeAtOnce(_ refusal: CaptureStop) async {
-    let microphone = PlayedMicrophone()
+    let microphone = PlayedMicrophone(), reports = CaptureReports()
     microphone.refusal = refusal
-    let capture = MicrophoneCapture(microphone: microphone, foreground: PlayedForeground(), telemetry: CaptureReports())
+    let capture = capture(microphone, PlayedForeground(), reports)
     #expect(await told(capture.start()).stops == [refusal])
     #expect(microphone.opened == 0 && microphone.closed == 0)
+    let expected: [CaptureReports.Report] = switch refusal {
+    case .failed(let failure) where failure.kind == .session: [report("session", ["audio_error": "incompatibleCategory", "audio_step": "start"])]
+    case .failed: [report("format", ["audio_step": "start"])]
+    default: []
+    }
+    #expect(reports.reports.withLock { $0 } == expected)
   }
 
   @Test func aCaptureCannotStartOutsideTheForeground() async {
     let microphone = PlayedMicrophone(), foreground = PlayedForeground(), reports = CaptureReports()
     foreground.isActive = false
-    let capture = MicrophoneCapture(microphone: microphone, foreground: foreground, telemetry: reports)
+    let capture = capture(microphone, foreground, reports)
     #expect(await told(capture.start()).stops == [.backgrounded])
     #expect(microphone.opened == 0)
     #expect(reports.reports.withLock { $0 }.isEmpty)
   }
 
-  @Test func leavingTheForegroundStopsTheCapture() async {
+  @Test func goingIntoTheBackgroundStopsTheCapture() async {
     let microphone = PlayedMicrophone(), foreground = PlayedForeground()
-    let capture = MicrophoneCapture(microphone: microphone, foreground: foreground, telemetry: CaptureReports())
+    let capture = capture(microphone, foreground)
     let events = capture.start()
     foreground.left?()
     #expect(await told(events).stops == [.backgrounded])
@@ -146,39 +211,85 @@ nonisolated final class CaptureReports: Telemetry {
   }
 
   // The room asks before it starts; a start without the microphone granted is a defect, reported, and opens nothing.
-  @Test(arguments: [MicrophonePermission.undetermined, .refused, .restricted])
+  @Test(arguments: [MicrophonePermission.undetermined, .refused])
   func aCaptureWithoutTheMicrophoneGrantedNeverOpensIt(_ permission: MicrophonePermission) async {
     let microphone = PlayedMicrophone(), reports = CaptureReports()
     microphone.permission = permission
-    let capture = MicrophoneCapture(microphone: microphone, foreground: PlayedForeground(), telemetry: reports)
+    let capture = capture(microphone, PlayedForeground(), reports)
     #expect(await told(capture.start()).stops == [.failed(.permission)])
     #expect(microphone.opened == 0)
-    #expect(reports.reports.withLock { $0 } == [CaptureReports.Report(operation: "journal-talk-capture", kind: "permission", properties: [:], durationMs: nil)])
+    #expect(reports.reports.withLock { $0 } == [report("permission")])
   }
 
-  // A buffer that will not convert ends the take and reports only what failed, and its label survives the allowlist and
-  // the Sentry scrubber.
-  @Test func aBufferThatWillNotConvertEndsTheTakeAndReportsItsLabel() async throws {
+  // A buffer that will not convert is reported where it happens, so the owner's stop in the same turn loses no report;
+  // the labels survive the allowlist.
+  @Test func aBufferThatWillNotConvertIsReportedWhereItHappens() async throws {
     let microphone = PlayedMicrophone(), reports = CaptureReports()
-    let capture = MicrophoneCapture(microphone: microphone, foreground: PlayedForeground(), telemetry: reports)
+    let capture = capture(microphone, PlayedForeground(), reports)
     let events = capture.start()
     let unreadable = AVAudioPCMBuffer(pcmFormat: AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 0, channels: 1, interleaved: false)!,
                                       frameCapacity: 100)!
     unreadable.frameLength = 100
     microphone.hear?(unreadable)
-    #expect(await told(events).stops == [.failed(.format)])
-    #expect(microphone.closed == 1)
-    #expect(reports.reports.withLock { $0 } == [CaptureReports.Report(operation: "journal-talk-capture", kind: "format", properties: [:], durationMs: nil)])
-    for failure in CaptureFailure.allCases {
-      let tags = ["operation": "journal-talk-capture", "failure_kind": failure.rawValue]
+    capture.stop()
+    #expect(await told(events).stops == [.stopped])
+    #expect(reports.reports.withLock { $0 } == [report("format")])
+    for kind in CaptureFailure.Kind.allCases {
+      let tags = ["operation": "journal-talk-capture", "failure_kind": kind.rawValue, "audio_error": "insufficientPriority", "audio_step": "restart"]
       #expect(TelemetryPrivacy.properties(tags) == tags.mapValues { .label($0) })
     }
+    let words = AudioError.allCases.map { TelemetryPrivacy.properties(["audio_error": $0.rawValue]) == ["audio_error": .label($0.rawValue)] }
+    #expect(!words.contains(false))
+  }
+
+  // A reader that falls behind holds at most 20 frames, two seconds; the frame that finds them waiting ends the take as an
+  // overflow, reported, and the 20 are still told before the stop.
+  @Test func aReaderTwentyFramesBehindEndsTheTakeAsAnOverflow() async {
+    let microphone = PlayedMicrophone(), reports = CaptureReports()
+    let capture = capture(microphone, PlayedForeground(), reports)
+    let events = capture.start()
+    let hear = microphone.hear
+    for frame in 0..<20 { hear?(ramp(from: frame * AudioFrame.length, count: AudioFrame.length)) }
+    #expect(capture.take != nil)
+    for frame in 20..<6_000 { hear?(ramp(from: frame * AudioFrame.length, count: AudioFrame.length)) }
+    let (firstSamples, stops) = await told(events)
+    #expect(firstSamples == (0..<20).map { Int16(truncatingIfNeeded: $0 * AudioFrame.length) })
+    #expect(stops == [.failed(.overflow)])
+    #expect(microphone.closed == 1)
+    #expect(reports.reports.withLock { $0 } == [report("overflow")])
+  }
+
+  // An input that hands over no buffer for two seconds, four of the watchdog's looks after the one that saw its last
+  // buffer, ends the take as stalled.
+  @Test func anInputThatFallsSilentEndsTheTakeAsStalled() async throws {
+    let microphone = PlayedMicrophone(), reports = CaptureReports(), ticks = PlayedTicks()
+    let capture = capture(microphone, PlayedForeground(), reports, ticks: ticks)
+    let events = capture.start()
+    microphone.hear?(ramp(from: 0, count: 2_400))
+    for _ in 0..<5 { try await ticks.tick() }
+    #expect(await told(events).stops == [.failed(.stalled)])
+    #expect(microphone.closed == 1)
+    #expect(reports.reports.withLock { $0 } == [report("stalled")])
+  }
+
+  // An input that keeps handing over buffers is never stalled, however long the watchdog watches.
+  @Test func anInputThatKeepsHandingOverBuffersIsNeverStalled() async throws {
+    let microphone = PlayedMicrophone(), reports = CaptureReports(), ticks = PlayedTicks()
+    let capture = capture(microphone, PlayedForeground(), reports, ticks: ticks)
+    let events = capture.start()
+    for look in 0..<12 {
+      if look % 3 == 0 { microphone.hear?(ramp(from: look * 800, count: 800)) }
+      try await ticks.tick()
+    }
+    capture.stop()
+    #expect(await told(events).stops == [.stopped])
+    #expect(reports.reports.withLock { $0 }.isEmpty)
   }
 
   // A reader that stops reading, its task cancelled, closes the microphone: nobody records for no one.
   @Test func aReaderThatStopsReadingClosesTheMicrophone() async throws {
     let microphone = PlayedMicrophone()
-    let capture = MicrophoneCapture(microphone: microphone, foreground: PlayedForeground(), telemetry: CaptureReports())
+    let capture = capture(microphone)
     let events = capture.start()
     let reader = Task { for await _ in events {} }
     reader.cancel()
@@ -187,9 +298,12 @@ nonisolated final class CaptureReports: Telemetry {
   }
 
   // INV-3: the app declares no audio background mode, so the system suspends it, microphone and all, once it leaves.
-  @Test func theAppDeclaresNoAudioBackgroundMode() {
+  // The microphone's purpose is the words the owner approved for Talk.
+  @Test func theAppAsksForTheMicrophoneInTalksWordsAndNeverRecordsInTheBackground() {
     let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
     #expect(!modes.contains("audio"))
+    #expect(Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") as? String
+            == "Talk uses the microphone to write what you say on today's page. Windmill keeps no audio. The service that writes it down keeps it for 30 days.")
   }
 
   // INV-1 and INV-4: Talk's capture writes nothing to storage and logs nothing; a frame is handed on and gone.
