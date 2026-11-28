@@ -64,10 +64,14 @@ add_library(windmill_platform
   platform/ai_installations/AiInstallationApi.cpp
   platform/subscriptions/Feed.cpp
   platform/subscriptions/FeedFollower.cpp
+  platform/subscriptions/GrantRecorder.cpp
+  platform/subscriptions/GrantSweep.cpp
   platform/subscriptions/PeriodFunding.cpp
+  platform/subscriptions/PeriodGrants.cpp
   platform/subscriptions/PgEntitlementCopy.cpp
   platform/subscriptions/PgLifecycleEvents.cpp
   platform/subscriptions/PgOwedUnbinds.cpp
+  platform/subscriptions/PgPeriodGrants.cpp
   platform/subscriptions/SubscriptionApi.cpp
   platform/subscriptions/SubscriptionServiceClient.cpp
   platform/subscriptions/UnbindSweep.cpp
@@ -722,9 +726,11 @@ add_executable(windmill_adapters_tests
   test/platform/ai_installations/AiInstallationApiTest.cpp
   test/platform/ai_installations/PgAiInstallationsTest.cpp
   test/platform/subscriptions/FeedFollowerTest.cpp
+  test/platform/subscriptions/GrantSweepTest.cpp
   test/platform/subscriptions/PeriodFundingTest.cpp
   test/platform/subscriptions/PgEntitlementCopyTest.cpp
   test/platform/subscriptions/PgLifecycleEventsTest.cpp
+  test/platform/subscriptions/PgPeriodGrantsTest.cpp
   test/platform/subscriptions/SubscriptionApiTest.cpp
   test/platform/subscriptions/SubscriptionServiceClientTest.cpp
   test/platform/subscriptions/UnbindSweepTest.cpp

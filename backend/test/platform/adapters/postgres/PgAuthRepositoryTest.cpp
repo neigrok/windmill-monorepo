@@ -261,6 +261,7 @@ INSERT INTO sync_replicas (replica, account, last_seen) VALUES ('erase-replica',
 INSERT INTO sync_results (replica, n, digest) VALUES ('erase-replica', 1, decode(repeat('00', 32), 'hex'));
 INSERT INTO sync_requests (account, request_id, digest, state, started_at) VALUES ('SAM', 'erase-request', decode(repeat('00', 32), 'hex'), 'done', 1);
 INSERT INTO account_entitlements (account_id, entitlement, seq) VALUES ('SAM', '{}', 1);
+INSERT INTO period_grants (period_id, account_id, period_start_ms, period_end_ms, statement_epoch, statement_seq, owed_since_ms) VALUES ('6e7a5e00-0000-4000-8000-0000000e7a5e', 'SAM', 0, 1, 'erase-pgtest', 1, 0);
 INSERT INTO journal_page (user_id, day, body) VALUES ('SAM', '2026-01-01', 'Sam'), ('EVE', '2026-01-01', 'Eve');
 INSERT INTO journal_page_revision (user_id, day, body) VALUES ('SAM', '2026-01-01', 'old');
 INSERT INTO journal_sync_state (user_id) VALUES ('SAM');
