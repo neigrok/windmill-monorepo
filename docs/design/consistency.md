@@ -793,8 +793,8 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   link the step holds, one no page opens by its address, so a save drops none, where the page lists only the links it
   opens; New Link over the form is a sheet over a sheet; a workspace at the overlay's limit says *This roadmap is at
   its limit.*, the Board's sentence; the rows are the system's 52 pt where the boards draw 44, the list's separators
-  start at the words, and the sections stand the list's own distance apart; and every board of the page draws
-  *History* and the Coach circle or composer, which are not built.
+  start at the words, and the sections stand the list's own distance apart; and every board of the page draws the
+  Coach circle or composer, which stands only with Coach switched on (`WMRoadmapCoachEnabled`).
 - **Roadmap · iOS · what the Guide and the account's questions leave for the boards.** The Guide is built in Debug
   builds from 08.1 to 08.5, and the Shell's questions name roadmap's work as 10.7 and 10.8 draw. To draw or rule: no
   board draws the band after *Save*, and it is built as the room's receipt, *Guide saved*, or *Guide removed* for a
@@ -870,7 +870,8 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   roadmap.* as its title over the shell's doors, where the board draws a full sheet titled *Sign In* with a close
   symbol and the sentence centred in body type; *Sign In* on 09.10b opens the same sheet saying *Sign in to open this
   roadmap.*, which no board words; 09.10a's headline stands on one line where the board breaks it in two; 09.8 draws
-  Coach's composer under the band, which the room has not built, so the copy's Board has the + alone; a cover's Board
+  Coach's composer under the band, which stands only with Coach switched on (`WMRoadmapCoachEnabled`), so with it off
+  the copy's Board has the + alone; a cover's Board
   with no step says *No steps yet* with no button, and no board draws it; a cover whose copy the phone cannot read says
   the room's *Couldn’t load this roadmap* with *Try Again* (01.5c), which no board of section 09 draws; a subtree's
   cover has no Fork, as the section's NOTE and the web have it, and no board draws that cover; a fork the server refuses
@@ -960,8 +961,18 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   phone keeps nothing of a roadmap deleted elsewhere, so one deleted before the room read it has no header, and a note goes by its
   step's name so read, else its first line; a change with no word of the person's, a mark, a pointer or a link between
   steps, is not listed, as on the web; a person whose last roadmap was deleted elsewhere stands on *No roadmaps yet*,
-  which has no title menu and so no way to Set Aside; 10.5a draws the title menu before 01.3's tiles, which the room
-  draws there too; and every board of the section draws Coach's composer, which is not built.
+  which has no title menu and so no way to Set Aside; and 10.5a draws the title menu before 01.3's tiles, which the room
+  draws there too.
+- **Roadmap · iOS · what Coach's proposals leave for the boards.** Section 11's proposals, their review and Coach's
+  photo are built from 11.7b, 11.9 to 11.16c, 11.22b and 11.24. The review's Graph (11.10, 11.14 to 11.14d) draws the roadmap in the room's own Graph layout, as the
+  Graph tab shows it, where the boards draw a top-down tree; the marks and the legend are as drawn, and a proposed step
+  takes the free seat nearest the steps it links to, its caption leading the others. 11.11b's follower row wraps a long
+  value under its label. 11.11c's foot is the band alone, and a step a confirmed delete took is named by the general
+  line, since a proposal keeps no names of the steps it touches (plan node `m5-a-proposal-keeps-the-names-it-touches`).
+  While Coach's sheet stands, the Board keeps room under its last row for the half the sheet covers, so it scrolls that
+  much further than with the sheet down, which no board draws. The change lines no board draws, in
+  `packages/api-contract/roadmap/coach/changes.json`, the photo's *This photo couldn’t be loaded. Try again.*, *Writing
+  a proposal…* and *Attach* are the owner's words of 2026-11-28.
 - **Roadmap · iOS · what a pinch of a crowd shows while it moves.** On an iPhone 13 mini a pinch with the whole
   5,000-step handbook in view is given five sixths of its frames
   ([Roadmap on iOS](../foundation/roadmap-ios.md) §13). The room holds three ways to keep them (`GraphPinch`), each
