@@ -124,7 +124,8 @@ PeriodGrants::Rewrite PgPeriodGrants::rewrite(const std::string& periodId,
     txn.commit();
     return Rewrite::written;
   } catch (const pqxx::sql_error& error) {
-    if (std::string{error.sqlstate()} == "55P03") return Rewrite::held;
+    const std::string state{error.sqlstate()};
+    if (state == "55P03" || state == "40P01") return Rewrite::held;
     throw;
   }
 }

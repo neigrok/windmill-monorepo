@@ -21,8 +21,8 @@ public:
                   std::int64_t nowMs) override;
   int owedSince(std::int64_t sinceMs) override;
 
-  // How long the sweep waits for a row a page holds before it leaves the grant to its next pass.
-  static constexpr std::chrono::milliseconds kRowWait{1000};
+  // How long the sweep waits for a row a page holds: under Postgres's deadlock_timeout, so the sweep always yields first.
+  static constexpr std::chrono::milliseconds kRowWait{500};
 
 private:
   std::shared_ptr<PgPool> pool_;
