@@ -211,7 +211,10 @@ async fn run() -> Result<(), &'static str> {
         .map_err(|_| "signal_configuration")?;
     let start = Instant::now();
     service.drain.cancel();
-    while start.elapsed() < DRAIN && service.calls.available_permits() < CALLS_IN_FLIGHT_MAX {
+    while start.elapsed() < DRAIN
+        && (service.calls.available_permits() < CALLS_IN_FLIGHT_MAX
+            || service.sessions.available_permits() < LIVE_SESSIONS_MAX)
+    {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     stop.cancel();

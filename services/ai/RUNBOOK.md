@@ -164,8 +164,8 @@ older image.
 
 ## Shutdown, recovery and acceptance
 
-SIGTERM closes admission, cuts live sessions through their normal accounting close, and allows text
-calls to finish for `DRAIN`. Existing result reads remain available during the drain. Container stop
+SIGTERM closes admission, cuts live sessions through their normal accounting close and waits for
+each to send its last message, and allows text calls to finish for `DRAIN`. Existing result reads remain available during the drain. Container stop
 grace must exceed `DRAIN`; CI checks that relationship. A forced kill loses memory-only results and
 leaves the next startup sweep to settle abandoned calls conservatively.
 

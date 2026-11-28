@@ -733,8 +733,8 @@ A call is never sent twice, so a caller that wants another attempt mints a new `
 session's ends are §6.6's.
 
 On `SIGTERM` the service refuses new calls as `busy`, goes on serving results, ends each live session
-(§6.6), and lets the other calls in flight finish for `DRAIN`, which is longer than every
-`CALL_TIMEOUT`. The container's stop grace is
+(§6.6) and waits for it to send its last message, and lets the other calls in flight finish for
+`DRAIN`, which is longer than every `CALL_TIMEOUT`. The container's stop grace is
 longer than `DRAIN`, and a check in CI holds the two together, so a deploy cuts no request short.
 A live session it ends pays only for the audio it carried.
 
