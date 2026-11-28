@@ -6,8 +6,8 @@ roadmap nodes can cite them.
 
 ## §0 Status and scope
 
-**Status:** Specified, and approved by the owner on 2026-11-17. The iPhone app holds the microphone capture (§5.2),
-which nothing starts yet; nothing else is built. Talk exists on the web only, as a
+**Status:** Specified, and approved by the owner on 2026-11-17. The iPhone app holds the microphone capture (§5.2)
+and the microphone's permission text, which nothing starts or asks for yet; nothing else is built. Talk exists on the web only, as a
 finished recording sent to the backend's `POST /v1/journal/transcribe`
 ([journal architecture](../../backend/products/journal/ARCHITECTURE.md)). The iPhone has no Talk.
 The build order lives in the Journal Talk roadmap tree, which the dogfood tree
@@ -318,8 +318,7 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 
 ## §12 Gaps this build closes, and what it asks of others
 
-- The iPhone app reads nothing about Windmill One or an allowance and has no microphone permission
-  text.
+- The iPhone app reads nothing about Windmill One or an allowance.
 - The iPhone's AI client fetches a pass only for a Coach profile and speaks no WebSocket.
 - The web never marks a page `spoken`, though the journal's architecture says it does.
 - The web's copy says no audio is kept anywhere, which the provider's 30 days makes untrue.
