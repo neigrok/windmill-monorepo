@@ -86,7 +86,7 @@ impl Database {
         }
     }
     async fn finish(self) {
-        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1")
+        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
             .bind(&self.name)
             .execute(&self.admin)
             .await

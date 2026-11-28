@@ -390,7 +390,7 @@ async fn detached_text_replay_and_internal_secrets_on_real_ledger() {
     live_provider.await.unwrap();
     provider_task.abort();
     drop(router);drop(internal);drop(service);
-    sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1").bind(&database_name).execute(&admin).await.unwrap();
+    sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'").bind(&database_name).execute(&admin).await.unwrap();
     sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE {database_name}"))).execute(&admin).await.unwrap();
     admin.close().await;
     }).await.expect("server pipeline exceeded60seconds");

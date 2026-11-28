@@ -1037,7 +1037,7 @@ async fn privacy_pipeline(source: &str, probe_orphan: bool) {
     provider_task.abort();
     drop(router);
     drop(service);
-    sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1")
+    sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
         .bind(&database_name)
         .execute(&admin)
         .await
