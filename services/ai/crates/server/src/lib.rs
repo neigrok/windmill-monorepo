@@ -864,7 +864,7 @@ async fn text(
     {
         Ok(fuse) if !fuse.paused => {}
         Ok(_) => {
-            sentry::capture_message("provider.fuse", sentry::Level::Warning);
+            telemetry::report_fuse(route.provider);
             return reject(&service, &identity, StaticCode::Paused, "call.text").await;
         }
         Err(code) => return reject(&service, &identity, code, "call.text").await,

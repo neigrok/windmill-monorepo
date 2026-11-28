@@ -222,13 +222,15 @@ fn socket_error(error: axum::Error) -> (StaticCode, bool) {
     }
 }
 
-fn slice_refusal(code: StaticCode) -> (StaticCode, bool) {
+fn slice_refusal(code: StaticCode, call: i64, provider: Provider) -> (StaticCode, bool) {
     match code {
-        StaticCode::FundingRequired | StaticCode::SubjectExhausted | StaticCode::Paused => {
+        StaticCode::FundingRequired | StaticCode::SubjectExhausted => (code, false),
+        StaticCode::Paused => {
+            telemetry::report_fuse(provider);
             (code, false)
         }
         code => {
-            telemetry::report_failure("ledger.extend_live", code.as_str(), None);
+            telemetry::report_call_failure("ledger.extend_live", code.as_str(), call);
             (StaticCode::AccountingUnavailable, true)
         }
     }
@@ -324,6 +326,9 @@ async fn first_failure(
     socket: &mut WebSocket,
     code: StaticCode,
 ) {
+    if code == StaticCode::Paused {
+        telemetry::report_fuse(service.policy.tiers.transcription.provider);
+    }
     let allowance = if code == StaticCode::AccountingUnavailable {
         None
     } else {
@@ -666,7 +671,7 @@ async fn session(
                             if candidate>u64::from(call.slices)*LIVE_SLICE{
                                 let progress=LiveProgress{slice:call.slices+1,audio_bytes:transcript.bytes,audio_seconds:transcript.seconds(),turns:transcript.completed_turns()};
                                 match tokio::time::timeout(LIVE_EXTEND,service.ledger.extend_live(call.id,progress,service.now())).await{
-                                    Ok(Ok(value))=>call=value,Ok(Err(code))=>{fault=Some(slice_refusal(code));break;},Err(_)=>{fault=Some(slice_refusal(StaticCode::AccountingUnavailable));break;}
+                                    Ok(Ok(value))=>call=value,Ok(Err(code))=>{fault=Some(slice_refusal(code,call.id,call.route.provider));break;},Err(_)=>{fault=Some(slice_refusal(StaticCode::AccountingUnavailable,call.id,call.route.provider));break;}
                                 }
                             }
                             if let Err(code)=write_while_active(&service,deadline,transcript.forward(&mut provider,&bytes[offset..offset+length])).await{fault=Some((code,code==StaticCode::ProviderFailed));break;}
@@ -871,18 +876,25 @@ mod tests {
     }
 
     #[test]
-    fn a_slice_the_checks_refuse_cuts_the_session_and_any_other_refusal_fails_it() {
-        assert_eq!(
-            [
+    fn a_slice_the_checks_refuse_cuts_the_session_and_any_other_refusal_fails_it_and_names_the_call()
+     {
+        let mut ends = Vec::new();
+        let events = sentry::test::with_captured_events(|| {
+            ends = [
                 StaticCode::FundingRequired,
                 StaticCode::SubjectExhausted,
                 StaticCode::Paused,
                 StaticCode::AccountingUnavailable,
                 StaticCode::Conflict,
+                StaticCode::Conflict,
                 StaticCode::InvalidRequest,
                 StaticCode::CallUnknown,
             ]
-            .map(slice_refusal),
+            .map(|code| slice_refusal(code, 42, Provider::OpenAi))
+            .to_vec();
+        });
+        assert_eq!(
+            ends,
             [
                 (StaticCode::FundingRequired, false),
                 (StaticCode::SubjectExhausted, false),
@@ -891,6 +903,46 @@ mod tests {
                 (StaticCode::AccountingUnavailable, true),
                 (StaticCode::AccountingUnavailable, true),
                 (StaticCode::AccountingUnavailable, true),
+                (StaticCode::AccountingUnavailable, true),
+            ]
+        );
+        let call = |code: &str| {
+            (
+                Some("ledger.extend_live".to_owned()),
+                sentry::Level::Error,
+                std::collections::BTreeMap::from([
+                    ("code".to_owned(), code.to_owned()),
+                    ("id".to_owned(), "42".to_owned()),
+                    ("operation".to_owned(), "ledger.extend_live".to_owned()),
+                ]),
+            )
+        };
+        assert_eq!(
+            events
+                .iter()
+                .map(|event| (
+                    event.message.clone(),
+                    event.level,
+                    event
+                        .tags
+                        .iter()
+                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .collect::<std::collections::BTreeMap<_, _>>()
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                (
+                    Some("provider.fuse".to_owned()),
+                    sentry::Level::Warning,
+                    std::collections::BTreeMap::from([(
+                        "provider".to_owned(),
+                        "openai".to_owned()
+                    )])
+                ),
+                call("accounting_unavailable"),
+                call("conflict"),
+                call("invalid_request"),
+                call("call_unknown"),
             ]
         );
     }

@@ -33,6 +33,7 @@ type Caller = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 struct Live {
     service: Arc<Service>,
+    url: String,
     address: SocketAddr,
     server: tokio::task::JoinHandle<()>,
     provider: tokio::task::JoinHandle<()>,
@@ -152,6 +153,7 @@ impl Live {
         });
         Self {
             service,
+            url: url.to_string(),
             address,
             server,
             provider,
@@ -400,4 +402,45 @@ async fn a_caller_whose_connection_drops_without_closing_is_cut_as_gone_and_a_br
     tokio::time::timeout(Duration::from_secs(45), scenario)
         .await
         .unwrap();
+}
+
+#[test]
+fn an_open_transcription_fuse_is_reported_once_from_the_live_door() {
+    let events = sentry::test::with_captured_events(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                tokio::time::timeout(Duration::from_secs(30), async {
+                    let live = Live::start(Arc::new(Notify::new()), false).await;
+                    let fixture = fixtures();
+                    let pool = sqlx::PgPool::connect(&live.url).await.unwrap();
+                    sqlx::query("INSERT INTO ai_spend_events(provider,at,delta) VALUES('openai',$1,20000000001)")
+                        .bind(1800000000000i64)
+                        .execute(&pool)
+                        .await
+                        .unwrap();
+                    pool.close().await;
+                    for _ in 0..2 {
+                        let mut caller = live.open().await;
+                        assert_eq!(
+                            text(next(&mut caller).await),
+                            fixture["liveFirstFailures"]["paused"]
+                        );
+                    }
+                    live.finish().await;
+                })
+                .await
+                .unwrap();
+            });
+    });
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event.message.as_deref() == Some("provider.fuse"))
+            .map(|event| (event.level, event.tags.get("provider").cloned()))
+            .collect::<Vec<_>>(),
+        vec![(sentry::Level::Warning, Some("openai".to_owned()))]
+    );
 }
