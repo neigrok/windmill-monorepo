@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-test('CLI caps actual worker overlap, executes every case and rejects invalid settings before execution', { timeout: 90000 }, async (t) => {
+test('CLI caps actual worker overlap, executes every case, each in exactly one shard of a total, and rejects invalid settings before execution', { timeout: 90000 }, async (t) => {
   const scratch = fileURLToPath(new URL('../../../.claude/scratch/concurrency/', import.meta.url));
   await mkdir(scratch, { recursive: true });
   const directory = await mkdtemp(join(scratch, 'runner-'));
@@ -50,13 +50,15 @@ for (let index = 0; index < 2; index += 1) {
     }
   }
 
-  const run = async (setting, fail = false) => {
+  const run = async (setting, fail = false, shard) => {
     await writeFile(trace, '');
     const expected = Math.min(Number(setting ?? 4), Math.max(1, availableParallelism() - 1));
     const env = { ...process.env, WM_RUNNER_TRACE: trace, WM_RUNNER_STARTS: String(expected), WM_RUNNER_FAIL: fail ? '1' : '0' };
     delete env.NODE_TEST_CONTEXT;
     delete env.WM_TEST_CONCURRENCY;
+    delete env.WM_TEST_SHARD;
     if (setting !== undefined) env.WM_TEST_CONCURRENCY = setting;
+    if (shard !== undefined) env.WM_TEST_SHARD = shard;
     const child = spawn(process.execPath, [fileURLToPath(new URL('../../scripts/test.mjs', import.meta.url)), directory],
       { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     children.add(child);
@@ -124,4 +126,37 @@ for (let index = 0; index < 2; index += 1) {
     assert.equal(result.output, 'WM_TEST_CONCURRENCY must be exactly 1, 2, 3, or 4\n');
     assert.deepEqual(result.events, []);
   }
+
+  const shards = [];
+  for (const shard of ['1/4', '2/4', '3/4', '4/4']) {
+    const result = await run('1', false, shard);
+    assert.equal(result.code, 0, result.output);
+    assert.equal(result.signal, null);
+    shards.push(result.events.filter((event) => event.phase === 'end').map((event) => event.name).sort());
+  }
+  assert.deepEqual(shards, [
+    ['ordinary-0-0', 'ordinary-0-1', 'performance-0-0', 'performance-0-1'],
+    ['ordinary-1-0', 'ordinary-1-1', 'performance-1-0', 'performance-1-1'],
+    ['ordinary-2-0', 'ordinary-2-1'],
+    ['ordinary-3-0', 'ordinary-3-1'],
+  ]);
+  const beyond = await run('1', false, '7/7');
+  assert.deepEqual({ code: beyond.code, signal: beyond.signal, output: beyond.output, events: beyond.events },
+    { code: 0, signal: null, output: '', events: [] });
+
+  for (const shard of ['', '0/4', '5/4', '1/0', '01/4', '1/4 ', 'a/b', '2', '-1/4']) {
+    const result = await run(undefined, false, shard);
+    assert.equal(result.code, 1);
+    assert.equal(result.signal, null);
+    assert.equal(result.output, 'WM_TEST_SHARD must be shard/total with 1 <= shard <= total, such as 2/4\n');
+    assert.deepEqual(result.events, []);
+  }
+});
+
+test('Web CI\'s test job runs every shard of the total it names', async () => {
+  const workflow = await readFile(new URL('../../../.github/workflows/web.yml', import.meta.url), 'utf8');
+  const job = workflow.split('\n  test:\n')[1].split(/\n {2}(?=\S)/)[0];
+  const shards = JSON.parse(job.match(/^ {8}shard: (\[.+\])$/m)[1]);
+  const total = Number(job.match(/^ {10}WM_TEST_SHARD: \$\{\{ matrix\.shard \}\}\/(\d+)$/m)[1]);
+  assert.deepEqual(shards, Array.from({ length: total }, (_, index) => index + 1));
 });

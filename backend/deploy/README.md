@@ -14,11 +14,15 @@ binary. A missing manifest or unreadable live hello stops deployment before migr
 promotion or container replacement. Any change to the minimum accepted schema needs the manual
 acknowledgement described below; ordinary backend batches cannot make that cutoff.
 
-Deploys, Web Deploy on `main`, the production backup, the digest resum, the roadmap copy, roadmap's cutover and its
-restore door run one at a time under the `deploy-vps` lock; a pull request's runs never take it. GitHub keeps one waiting run per
-lock and cancels it when another arrives. A newer backend deploy replaces an older one safely, but a
-waiting Web Deploy cancelled by a backend deploy is not replaced: after merges that land close together,
-check the Web Deploy run of the last merge that touched the web and re-run it if it was cancelled.
+Deploys, Web Deploy's `build-and-deploy` job, the production backup, the digest resum, the roadmap copy, roadmap's
+cutover and its restore door run one at a time under the `deploy-vps` lock; a pull request's runs never take it. GitHub
+keeps one waiting run or job per lock and cancels it when another arrives. A newer backend deploy replaces an older one
+safely. Web Deploy's runs that can reach the VPS go one at a time, in the order they were pushed, under a lock of their
+own, `deploy-vps-web`: a waiting run is replaced by the next, and a later push carries its commits. Only the
+`build-and-deploy` job of the run in turn takes `deploy-vps`, once the type check and the suite have passed, and holds
+it from reading the host's switch to the rsync. A `build-and-deploy` job cancelled while it waited for `deploy-vps` is
+not replaced: after merges that land close together, check the Web Deploy run of the last merge that touched the web and
+re-run its `build-and-deploy` job if it was cancelled.
 
 ```
  push to main ─▶ test (ctest in builder image)

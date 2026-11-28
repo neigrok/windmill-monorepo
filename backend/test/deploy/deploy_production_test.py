@@ -1135,7 +1135,7 @@ class WebCompatibilityTest(unittest.TestCase):
         reading = text.split("      - name: Read roadmap's switch on the host\n", 1)[1].split("\n      - ", 1)[0]
         self.assertTrue(reading.startswith("        id: roadmap\n        if: github.event_name != 'pull_request'\n"))
         self.assertLess(text.index("name: Read roadmap's switch on the host"), text.index("      - name: Build\n"))
-        self.assertIn("          VITE_ROADMAP_REPLICA_ROOM: ${{ steps.roadmap.outputs.room || 'off' }}\n        run: npm run build\n", text)
+        self.assertIn("          VITE_ROADMAP_REPLICA_ROOM: ${{ steps.roadmap.outputs.room || 'off' }}\n        run: npm run bundle\n", text)
         self.assertIn("          ROADMAP_ROOM: ${{ steps.roadmap.outputs.room }}\n", text.split("      - name: Rsync dist to the VPS\n", 1)[1])
         output = self.root / "github-output"
         unread = (1, "FAIL the running server's roadmap switch could not be read\n", "")
@@ -1208,9 +1208,20 @@ class WebCompatibilityTest(unittest.TestCase):
             self.assertIn(entry, retained)
         promotion = text.split("      - name: Rsync dist to the VPS\n", 1)[1]
         self.assertIn("if: github.event_name != 'pull_request'", promotion)
-        self.assertIn("concurrency:\n"
-                      "  group: ${{ github.event_name == 'pull_request' && format('web-pr-{0}', github.ref) || 'deploy-vps' }}\n"
+
+    def test_runs_that_can_reach_the_host_go_in_order_and_only_the_job_that_reaches_it_takes_the_deploy_lock_once_the_gate_passes(self):
+        text = (SCRIPT.parents[2] / ".github/workflows/web.yml").read_text()
+        self.assertIn("\nconcurrency:\n"
+                      "  group: ${{ github.event_name == 'pull_request' && format('web-pr-{0}', github.ref) || 'deploy-vps-web' }}\n"
                       "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", text)
+        jobs = dict(re.findall(r"^  ([\w-]+):\n((?:    .*\n|\n)+)", text.split("\njobs:\n", 1)[1], re.M))
+        self.assertEqual({name: "deploy-vps" in job for name, job in jobs.items()},
+                         {"check": False, "test": False, "build-and-deploy": True})
+        self.assertEqual(re.findall(r"^    (?:needs|concurrency):.*\n(?:      .*\n)*", jobs["build-and-deploy"], re.M), [
+            "    needs: [check, test]\n",
+            "    concurrency:\n"
+            "      group: ${{ github.event_name == 'pull_request' && format('web-pr-build-{0}', github.ref) || 'deploy-vps' }}\n"
+            "      cancel-in-progress: false\n"])
 
     def test_inconsistent_composed_metadata_or_an_empty_dist_cannot_be_retained_for_promotion(self):
         contract = self.web.parent / "packages/api-contract/sync"

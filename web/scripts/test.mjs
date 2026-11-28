@@ -14,6 +14,14 @@ if (requestedConcurrency !== undefined && !['1', '2', '3', '4'].includes(request
   process.exit(1);
 }
 
+const shardOfTotal = /^([1-9]\d*)\/([1-9]\d*)$/.exec(process.env.WM_TEST_SHARD ?? '1/1');
+const shard = Number(shardOfTotal?.[1]);
+const total = Number(shardOfTotal?.[2]);
+if (!shardOfTotal || shard > total) {
+  console.error('WM_TEST_SHARD must be shard/total with 1 <= shard <= total, such as 2/4');
+  process.exit(1);
+}
+
 const files = [];
 function discover(directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -25,9 +33,11 @@ function discover(directory) {
 const selected = process.argv[2] ?? 'test';
 discover(selected);
 if (resolve(selected).startsWith(resolve('test/platform/sync') + sep)) files.push('test/platform/sync/corpus.test.js');
-const performanceFiles = files.filter((file) => /\.perf\.test\.(js|mjs)$/.test(file)).sort();
-const runtimeFuzzFiles = files.filter((file) => file.endsWith('platform/sync/fuzz/runtime.test.js'));
-const ordinaryFiles = files.filter((file) => !performanceFiles.includes(file) && !runtimeFuzzFiles.includes(file)).sort();
+// Every shard of a total deals the same sorted list, so each file runs in exactly one of them.
+const shardFiles = files.sort().filter((_, index) => index % total === shard - 1);
+const performanceFiles = shardFiles.filter((file) => /\.perf\.test\.(js|mjs)$/.test(file));
+const runtimeFuzzFiles = shardFiles.filter((file) => file.endsWith('platform/sync/fuzz/runtime.test.js'));
+const ordinaryFiles = shardFiles.filter((file) => !performanceFiles.includes(file) && !runtimeFuzzFiles.includes(file));
 if (ordinaryFiles.length) {
   const concurrency = Math.min(Number(requestedConcurrency ?? 4), Math.max(1, availableParallelism() - 1));
   const runner = run({ files: ordinaryFiles, concurrency, timeout: 120000 });

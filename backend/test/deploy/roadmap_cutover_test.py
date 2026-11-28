@@ -303,15 +303,20 @@ class WorkflowShapeTest(unittest.TestCase):
         self.assertIn("bash roadmap-cutover.sh forget $RUN", steps[-2]["run"])
 
     def test_the_cutover_builds_the_web_as_web_deploy_does_with_its_room_reading_the_replica(self):
-        deploy = mapping((REPOSITORY / ".github/workflows/web.yml").read_text().splitlines())["jobs"]["build-and-deploy"]["steps"]
+        jobs = mapping((REPOSITORY / ".github/workflows/web.yml").read_text().splitlines())["jobs"]
+        deploy, tested = jobs["build-and-deploy"]["steps"], jobs["test"]["steps"]
         cutover = workflow()["jobs"]["web"]["steps"]
         built = lambda steps: next(step for step in steps if step.get("name") == "Build")
         self.assertEqual({**built(deploy)["env"], "VITE_ROADMAP_REPLICA_ROOM": "on"}, built(cutover)["env"])
         self.assertEqual(built(deploy)["env"]["VITE_ROADMAP_REPLICA_ROOM"], "${{ steps.roadmap.outputs.room || 'off' }}")
-        shared = lambda steps: [{key: value for key, value in step.items() if key != "env"} for step in steps
-                                if step.get("uses", "").startswith(("actions/setup-node", "actions/cache", "./.github"))
-                                or step.get("run") == "npm ci" or step.get("name") == "Build"]
-        self.assertEqual(shared(cutover), shared(deploy))
+        prepared = lambda steps, *actions: [step for step in steps if step.get("run") == "npm ci"
+                                            or step.get("uses", "").startswith(("actions/setup-node", "actions/cache", *actions))]
+        self.assertEqual(prepared(cutover), prepared(deploy))
+        # The cutover's one step is Web Deploy's gate and then its bundle: the suite, prepared as the test job prepares it.
+        self.assertEqual(prepared(cutover, "./.github"), prepared(tested, "./.github"))
+        self.assertEqual((built(cutover)["run"], built(deploy)["run"]), ("npm run build", "npm run bundle"))
+        scripts = json.loads((REPOSITORY / "web/package.json").read_text())["scripts"]
+        self.assertEqual(scripts["build"].split(" && ")[-1], "npm run bundle")
         self.assertEqual(cutover[-1]["with"], {"name": "roadmap-cutover-web-${{ github.run_id }}",
                                                "path": "web/dist/\nweb/web-sync-compatibility.json\n", "include-hidden-files": "true",
                                                "if-no-files-found": "error", "overwrite": "true", "retention-days": "14"})

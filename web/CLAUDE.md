@@ -181,20 +181,23 @@ before installing or running the suite. Newer Node globals can conflict with the
 ```sh
 npm run dev      # localhost:5173; development API defaults to localhost:8088
 npm test         # complete Node test suite
-npm run build    # fetch model weights, type-check the domain, run tests, build Vite and static landing shells
+npm run build    # fetch model weights, type-check the domain, run tests, then bundle
+npm run bundle   # fetch model weights, check the sync browser bundle, build Vite and static landing shells
 ```
 
 Use `npm run build` as the gate. `prebuild` fetches self-hosted weights into `public/models`;
-`vite build` alone skips that step, tests and static-page generation.
+`vite build` alone skips that step, tests and static-page generation. `npm run bundle` is the build without the type
+check and the tests: Web Deploy runs it once its `check` and `test` jobs have passed.
 
 With `APPLE_TEAM_ID` in its environment the build writes `dist/.well-known/apple-app-site-association`
 (`scripts/appSiteAssociation.js`), the file iOS reads before it opens a roadmap's link in the iPhone app. Without it the
 build writes no file and says so, and an identifier that is not ten capitals and digits stops the build. Web Deploy
 passes the secret and holds a release that carries no file.
 
-Web Deploy runs a pull request's suite a second time with `VITE_ROADMAP_REPLICA_ROOM=on` (its `room-on-tests` job), as
-production's build sets it; `VITE_ROADMAP_REPLICA_ROOM=on npm test` runs it locally. Only Vite-served tests read the switch,
-so a browser test about one reading pins `replicaRoom.js` in its fixture and says which in its name.
+Web Deploy's `test` job runs the suite under both readings of `VITE_ROADMAP_REPLICA_ROOM`, `on` as production's build
+sets it and `off`, each in four shards; `VITE_ROADMAP_REPLICA_ROOM=on npm test` runs the `on` reading locally. Only
+Vite-served tests read the switch, so a browser test about one reading pins `replicaRoom.js` in its fixture and says which
+in its name.
 
 When Roadmap events or failure boundaries change, run the existing cheap observability audit before
 browser tests and include it in the final verification gates:
@@ -225,6 +228,10 @@ files run separately, one at a time.
 Set `WM_TEST_CONCURRENCY=1 npm test` (or `npm run build`) to lower the ordinary-worker cap locally.
 The setting accepts exactly `1`, `2`, `3` or `4`; empty or invalid values fail before any tests run.
 The CPU limit still applies. Omitting it preserves the default; test coverage and timeouts do not change.
+
+`WM_TEST_SHARD=2/4 npm test` runs the second of four shards: the sorted test files are dealt to the shards in turn, so
+each file runs in exactly one shard of a total. The setting is `shard/total` with 1 ≤ shard ≤ total; empty or invalid
+values fail before any tests run, and omitting it runs every file.
 
 `vite.config.js` checks that roadmap's `DEFAULT_KINDS` and `GENESIS_STAMP` match
 `packages/api-contract/genesis.js`, preserving agreement between device and server trees.
