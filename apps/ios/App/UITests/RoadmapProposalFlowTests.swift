@@ -69,6 +69,11 @@ import XCTest
     XCTAssertTrue(saying("Link from Sail a triangle", in: app).waitForExistence(timeout: 10))
     app.buttons["roadmap-review-apply"].tap()
     XCTAssertTrue(app.staticTexts["Applied · 3 changes"].waitForExistence(timeout: 30), "the band offers Undo of the act")
+    // 11.12: the Board behind the sheet brings the new step above it.
+    let added = app.roadmapStep("Sail with an instructor")
+    XCTAssertTrue(added.waitForExistence(timeout: 10))
+    let above = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in added.frame.maxY <= self.element("roadmap-coach-close", in: app).frame.minY }, object: nil)
+    XCTAssertEqual(XCTWaiter().wait(for: [above], timeout: 10), .completed, "the new step stands above the sheet")
     let applied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Applied"), object: element("roadmap-coach-proposal-outcome", in: app))
     XCTAssertEqual(XCTWaiter().wait(for: [applied], timeout: 10), .completed, "the card reads Applied")
     app.buttons["roadmap-undo"].tap()
