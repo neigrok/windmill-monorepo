@@ -110,7 +110,7 @@ struct JournalScreen: View {
         .toolbar {
           ToolbarItemGroup(placement: .bottomBar) {
             Spacer()
-            if let talk = model.talk, let phase = talk.phase, [.connecting, .listening, .bridging].contains(phase) {
+            if let talk = model.talk, let phase = model.takeUnderStop {
               TakeStop(talk: talk, phase: phase, stop: model.stopTalk)
             } else {
               if let talk = model.talk {

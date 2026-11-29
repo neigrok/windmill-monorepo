@@ -149,7 +149,7 @@ enum TalkFixture {
       backgroundTime: runtime.background, keepAwake: { ScreenAwake.app.keep($0, for: .talk) }, clock: clock,
       mint: {
         calls += 1
-        return String(format: "fixturecall%011ld", calls)
+        return PlayedTake.call(calls)
       })
   }
 

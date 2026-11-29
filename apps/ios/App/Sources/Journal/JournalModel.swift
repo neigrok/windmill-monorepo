@@ -270,6 +270,12 @@ final class JournalModel {
     refresh()
   }
 
+  // The phase of the take Stop stands for in the bar: connecting, listening or bridging.
+  var takeUnderStop: TakePhase? {
+    guard let phase = talk?.phase, [.connecting, .listening, .bridging].contains(phase) else { return nil }
+    return phase
+  }
+
   // Whether a press is being checked or a take runs or still ends, as the driver publishes it.
   var talkRuns: Bool {
     guard let talk else { return false }

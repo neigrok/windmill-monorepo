@@ -125,9 +125,6 @@ struct TalkAnswers: ViewModifier {
         AccessibilityNotification.Announcement(band.sentence).post()
       }
       .onChange(of: signInClosed) { _, closed in if closed { model.talkSignInEnded() } }
-      .accessibilityAction(.magicTap) {
-        guard let talk = model.talk else { return }
-        if [.connecting, .listening, .bridging].contains(talk.phase) { model.stopTalk() } else { model.pressTalk() }
-      }
+      .accessibilityAction(.magicTap) { if model.takeUnderStop != nil { model.stopTalk() } else { model.pressTalk() } }
   }
 }
