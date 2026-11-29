@@ -508,6 +508,9 @@ so the follower never waits on that service (its INV-15):
   period whose start falls inside a grant the account holds for the rest of it, and the period as the
   store states it replays that rest; unlike it, a restated refund keeps the earliest close, and it
   knows no erasure. A `conflict` is reported as a warning once, and a repeat of it is a line.
+- A period whose Fund reaches the AI service before the Close of a refunded grant it starts inside, as
+  when that Close waits out a missed attempt, is funded there only from that grant's end, and no later
+  attempt widens it; the backend's ledger funds the whole period.
 - A subscription ledger restored from a backup older than a refund leaves the grant closed in both
   ledgers: the period's last statement there is its recording, which reopens nothing.
 
