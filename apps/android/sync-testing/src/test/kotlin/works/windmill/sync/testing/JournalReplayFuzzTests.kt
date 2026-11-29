@@ -16,7 +16,7 @@ import works.windmill.sync.modelserver.*
 
 class JournalReplayFuzzTests {
     private val registry = Registry(Json.parse(File(System.getProperty("windmill.contract"), "sync/journal.registry.json").readBytes()))
-    private val coverage = listOf("save", "stale", "claim", "replay", "conflict", "blank", "future",
+    private val coverage = listOf("save", "stale", "claim", "replay", "conflict", "blank", "future", "spoken kept",
         "rollback", "process death", "http 401 unauthenticated", "reply lost")
     private val start = 1_760_000_000_000L
     private val scope = ScopeRef.product("journal")
@@ -41,7 +41,7 @@ class JournalReplayFuzzTests {
             Case("journal.claimPage", """{"body":" ","mood":0,"energy":10,"source":"typed"}""",
                 """{"body":"Account words.","mood":6,"energy":3,"source":"spoken"}"""),
             Case("journal.claimPage", """{"body":"More words.","mood":0,"energy":null,"source":"typed"}""",
-                """{"body":"Account words.\n\nMore words.","mood":0,"energy":3,"source":"typed"}"""),
+                """{"body":"Account words.\n\nMore words.","mood":0,"energy":3,"source":"spoken"}"""),
             Case("journal.claimPage", """{"body":"Last words.","mood":null,"energy":0,"source":"spoken"}""",
                 """{"body":"Account words.\n\nMore words.\n\nLast words.","mood":0,"energy":0,"source":"spoken"}"""),
             Case("journal.savePage", """{"body":"","mood":7,"energy":10,"source":"spoken"}""",
@@ -284,10 +284,13 @@ class JournalReplayFuzzTests {
                         assertTrue(stamp.member("counter").long() in 0 until Stamp.COUNTER_LIMIT)
                         if (old != null) assertTrue(newer(stamp, old.stamp))
                         val blankContribution = here.trim().isEmpty()
+                        if (!blankContribution && args.member("source") == Json.of("typed") && old?.source == Json.of("spoken")) count("spoken kept")
                         oracle[day] = Document(body,
                             if (blankContribution) old?.mood ?: Json.Null else args.member("mood").orNull() ?: old?.mood ?: Json.Null,
                             if (blankContribution) old?.energy ?: Json.Null else args.member("energy").orNull() ?: old?.energy ?: Json.Null,
-                            if (blankContribution) old?.source ?: Json.of("typed") else args.member("source"), stamp).normalized()
+                            if (blankContribution) old?.source ?: Json.of("typed")
+                            else if (args.member("source") == Json.of("spoken") || old?.source == Json.of("spoken")) Json.of("spoken") else Json.of("typed"),
+                            stamp).normalized()
                     }
                 }
                 pull(); checkState()

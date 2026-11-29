@@ -61,7 +61,9 @@ public struct JournalServerRules: ServerRules {
       document["stamp"] = stamp
       document["body"] = .string(joined)
       for name in ["mood", "energy"] where TextWhitespace.isBlank(body) || args[name]!.isNull { document[name] = current?.lattice.fields[name]?.value ?? .null }
-      if TextWhitespace.isBlank(body) { document["source"] = current?.lattice.fields["source"]?.value ?? "typed" }
+      // A page that holds spoken words stays spoken: written input keeps the account's spoken page spoken.
+      let standing = current?.lattice.fields["source"]?.value ?? "typed"
+      if TextWhitespace.isBlank(body) || standing == "spoken" { document["source"] = standing }
       claims[id] = ["digest": .string(digest), "day": .string(day), "documentStamp": stamp]
       store(claims, name: "journalClaims", in: context, product: &product)
     } else { throw Refusal(.invalid) }

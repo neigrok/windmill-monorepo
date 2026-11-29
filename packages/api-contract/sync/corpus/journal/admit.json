@@ -4199,7 +4199,7 @@
     }
   },
   {
-    "name": "claim incoming zero scale and source win",
+    "name": "claim incoming zero scales replace the account's answers",
     "input": {
       "state": {
         "epoch": "ep-1",
@@ -4391,6 +4391,916 @@
             "acct:A/journal": {
               "claim_00000001": {
                 "digest": "dbc3e98be050280db6580a10c5c2ebb11829004a4d32fa757ad026d5276faea5",
+                "day": "2026-10-01",
+                "documentStamp": {
+                  "ms": 1760000000000,
+                  "counter": 0,
+                  "actor": "srv"
+                }
+              }
+            }
+          },
+          "journalContentClocks": {
+            "acct:A/journal": {
+              "server": {
+                "ms": 1760000000000,
+                "counter": 0
+              }
+            }
+          },
+          "journalPages": {
+            "acct:A/journal": {
+              "2026-10-01": {
+                "updatedAt": 1760000000000
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "claim typed words over a spoken account page stay spoken",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/journal": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "9de5d6131a45601c607e1bbe52abee90f5ee811f20dc17b2aaecf81bba6ff3ce"
+          }
+        },
+        "rows": {
+          "acct:A/journal": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "documentStamp": [
+                  {
+                    "ms": 1759999999800,
+                    "counter": 0,
+                    "actor": "old:writer"
+                  },
+                  "1759999999800:0:srv"
+                ],
+                "energy": [
+                  3,
+                  "1759999999800:0:srv"
+                ],
+                "mood": [
+                  6,
+                  "1759999999800:0:srv"
+                ],
+                "source": [
+                  "spoken",
+                  "1759999999800:0:srv"
+                ]
+              },
+              "x": {
+                "body": {
+                  "text": "Account words.",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 1,
+              "rc": 1759999999800,
+              "ru": 1759999999800
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_00000000000000000000000000000001",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/journal",
+        "cmd": {
+          "name": "journal.claimPage",
+          "args": {
+            "day": "2026-10-01",
+            "body": "New words.",
+            "mood": null,
+            "energy": null,
+            "source": "typed",
+            "claimId": "claim_00000001"
+          }
+        }
+      },
+      "serverNow": 1760000000000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 2,
+        "write": [
+          {
+            "t": "page",
+            "id": "2026-10-01",
+            "f": {
+              "mood": "1760000000000:0:srv",
+              "energy": "1760000000000:0:srv",
+              "source": "1760000000000:0:srv",
+              "documentStamp": "1760000000000:0:srv"
+            }
+          }
+        ]
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 1760000000000,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/journal": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {},
+            "digest": "af51680a9cd4d7d3781d3227d1b6e43bda3fa4f8eedd22f738cf640564fa77c9"
+          }
+        },
+        "rows": {
+          "acct:A/journal": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "documentStamp": [
+                  {
+                    "ms": 1760000000000,
+                    "counter": 0,
+                    "actor": "srv"
+                  },
+                  "1760000000000:0:srv"
+                ],
+                "energy": [
+                  3,
+                  "1760000000000:0:srv"
+                ],
+                "mood": [
+                  6,
+                  "1760000000000:0:srv"
+                ],
+                "source": [
+                  "spoken",
+                  "1760000000000:0:srv"
+                ]
+              },
+              "x": {
+                "body": {
+                  "text": "Account words.\n\nNew words.",
+                  "rev": 2,
+                  "merged": false
+                }
+              },
+              "seq": 2,
+              "rc": 1759999999800,
+              "ru": 1760000000000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/journal": [
+            {
+              "archivedAt": 1760000000000,
+              "documentStamp": {
+                "ms": 1759999999800,
+                "counter": 0,
+                "actor": "old:writer"
+              },
+              "t": "page",
+              "id": "2026-10-01",
+              "field": "body",
+              "rev": 1,
+              "text": "Account words."
+            }
+          ]
+        },
+        "product": {
+          "journalClaims": {
+            "acct:A/journal": {
+              "claim_00000001": {
+                "digest": "642407dcfea5891ad11a4e4c3b4dda07960d3f2af08b83477fa2c76d514b503c",
+                "day": "2026-10-01",
+                "documentStamp": {
+                  "ms": 1760000000000,
+                  "counter": 0,
+                  "actor": "srv"
+                }
+              }
+            }
+          },
+          "journalContentClocks": {
+            "acct:A/journal": {
+              "server": {
+                "ms": 1760000000000,
+                "counter": 0
+              }
+            }
+          },
+          "journalPages": {
+            "acct:A/journal": {
+              "2026-10-01": {
+                "updatedAt": 1760000000000
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "claim spoken words over a typed account page are spoken",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/journal": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "f9bf06a8e39d9cf438d3e844b2985d9e2a9acae3216c6010d630e4f7ac0c2295"
+          }
+        },
+        "rows": {
+          "acct:A/journal": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "documentStamp": [
+                  {
+                    "ms": 1759999999800,
+                    "counter": 0,
+                    "actor": "old:writer"
+                  },
+                  "1759999999800:0:srv"
+                ],
+                "energy": [
+                  3,
+                  "1759999999800:0:srv"
+                ],
+                "mood": [
+                  6,
+                  "1759999999800:0:srv"
+                ],
+                "source": [
+                  "typed",
+                  "1759999999800:0:srv"
+                ]
+              },
+              "x": {
+                "body": {
+                  "text": "Account words.",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 1,
+              "rc": 1759999999800,
+              "ru": 1759999999800
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_00000000000000000000000000000001",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/journal",
+        "cmd": {
+          "name": "journal.claimPage",
+          "args": {
+            "day": "2026-10-01",
+            "body": "New words.",
+            "mood": null,
+            "energy": null,
+            "source": "spoken",
+            "claimId": "claim_00000001"
+          }
+        }
+      },
+      "serverNow": 1760000000000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 2,
+        "write": [
+          {
+            "t": "page",
+            "id": "2026-10-01",
+            "f": {
+              "mood": "1760000000000:0:srv",
+              "energy": "1760000000000:0:srv",
+              "source": "1760000000000:0:srv",
+              "documentStamp": "1760000000000:0:srv"
+            }
+          }
+        ]
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 1760000000000,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/journal": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {},
+            "digest": "af51680a9cd4d7d3781d3227d1b6e43bda3fa4f8eedd22f738cf640564fa77c9"
+          }
+        },
+        "rows": {
+          "acct:A/journal": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "documentStamp": [
+                  {
+                    "ms": 1760000000000,
+                    "counter": 0,
+                    "actor": "srv"
+                  },
+                  "1760000000000:0:srv"
+                ],
+                "energy": [
+                  3,
+                  "1760000000000:0:srv"
+                ],
+                "mood": [
+                  6,
+                  "1760000000000:0:srv"
+                ],
+                "source": [
+                  "spoken",
+                  "1760000000000:0:srv"
+                ]
+              },
+              "x": {
+                "body": {
+                  "text": "Account words.\n\nNew words.",
+                  "rev": 2,
+                  "merged": false
+                }
+              },
+              "seq": 2,
+              "rc": 1759999999800,
+              "ru": 1760000000000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/journal": [
+            {
+              "archivedAt": 1760000000000,
+              "documentStamp": {
+                "ms": 1759999999800,
+                "counter": 0,
+                "actor": "old:writer"
+              },
+              "t": "page",
+              "id": "2026-10-01",
+              "field": "body",
+              "rev": 1,
+              "text": "Account words."
+            }
+          ]
+        },
+        "product": {
+          "journalClaims": {
+            "acct:A/journal": {
+              "claim_00000001": {
+                "digest": "b38c7c36dd47ab9401bd9a7aad40255281ea60b5561795e09807b985b7bcfc46",
+                "day": "2026-10-01",
+                "documentStamp": {
+                  "ms": 1760000000000,
+                  "counter": 0,
+                  "actor": "srv"
+                }
+              }
+            }
+          },
+          "journalContentClocks": {
+            "acct:A/journal": {
+              "server": {
+                "ms": 1760000000000,
+                "counter": 0
+              }
+            }
+          },
+          "journalPages": {
+            "acct:A/journal": {
+              "2026-10-01": {
+                "updatedAt": 1760000000000
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "claim typed words over an emptied spoken page are typed",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 1760000000000,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/journal": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {},
+            "digest": "457139dcc03e7ea143a95b973009915912c182ef7d7f52df8396ada3fbda6223"
+          }
+        },
+        "rows": {
+          "acct:A/journal": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "documentStamp": [
+                  {
+                    "ms": 1759999999900,
+                    "counter": 0,
+                    "actor": "old:writer"
+                  },
+                  "1760000000000:0:srv"
+                ],
+                "energy": [
+                  null,
+                  "1760000000000:0:srv"
+                ],
+                "mood": [
+                  null,
+                  "1760000000000:0:srv"
+                ],
+                "source": [
+                  "typed",
+                  "1760000000000:0:srv"
+                ]
+              },
+              "x": {
+                "body": {
+                  "text": "",
+                  "rev": 2,
+                  "merged": false
+                }
+              },
+              "seq": 2,
+              "rc": 1759999999800,
+              "ru": 1760000000000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/journal": [
+            {
+              "archivedAt": 1760000000000,
+              "documentStamp": {
+                "ms": 1759999999800,
+                "counter": 0,
+                "actor": "old:writer"
+              },
+              "t": "page",
+              "id": "2026-10-01",
+              "field": "body",
+              "rev": 1,
+              "text": "Account words."
+            }
+          ]
+        },
+        "product": {
+          "journalPages": {
+            "acct:A/journal": {
+              "2026-10-01": {
+                "updatedAt": 1760000000000
+              }
+            }
+          }
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_00000000000000000000000000000001",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/journal",
+        "cmd": {
+          "name": "journal.claimPage",
+          "args": {
+            "day": "2026-10-01",
+            "body": "New words.",
+            "mood": null,
+            "energy": null,
+            "source": "typed",
+            "claimId": "claim_00000001"
+          }
+        }
+      },
+      "serverNow": 1760000000000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 3,
+        "write": [
+          {
+            "t": "page",
+            "id": "2026-10-01",
+            "f": {
+              "mood": "1760000000000:1:srv",
+              "energy": "1760000000000:1:srv",
+              "source": "1760000000000:1:srv",
+              "documentStamp": "1760000000000:1:srv"
+            }
+          }
+        ]
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 1760000000000,
+          "counter": 1
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/journal": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "384fa72390b1e67b71b4bc70bf7ee54bd963b88b9cfb6a37b7f42f1a8a3acc18"
+          }
+        },
+        "rows": {
+          "acct:A/journal": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "documentStamp": [
+                  {
+                    "ms": 1760000000000,
+                    "counter": 0,
+                    "actor": "srv"
+                  },
+                  "1760000000000:1:srv"
+                ],
+                "energy": [
+                  null,
+                  "1760000000000:1:srv"
+                ],
+                "mood": [
+                  null,
+                  "1760000000000:1:srv"
+                ],
+                "source": [
+                  "typed",
+                  "1760000000000:1:srv"
+                ]
+              },
+              "x": {
+                "body": {
+                  "text": "New words.",
+                  "rev": 3,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 1759999999800,
+              "ru": 1760000000000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/journal": [
+            {
+              "archivedAt": 1760000000000,
+              "documentStamp": {
+                "ms": 1759999999800,
+                "counter": 0,
+                "actor": "old:writer"
+              },
+              "t": "page",
+              "id": "2026-10-01",
+              "field": "body",
+              "rev": 1,
+              "text": "Account words."
+            }
+          ]
+        },
+        "product": {
+          "journalPages": {
+            "acct:A/journal": {
+              "2026-10-01": {
+                "updatedAt": 1760000000000
+              }
+            }
+          },
+          "journalClaims": {
+            "acct:A/journal": {
+              "claim_00000001": {
+                "digest": "642407dcfea5891ad11a4e4c3b4dda07960d3f2af08b83477fa2c76d514b503c",
+                "day": "2026-10-01",
+                "documentStamp": {
+                  "ms": 1760000000000,
+                  "counter": 0,
+                  "actor": "srv"
+                }
+              }
+            }
+          },
+          "journalContentClocks": {
+            "acct:A/journal": {
+              "server": {
+                "ms": 1760000000000,
+                "counter": 0
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "claim typed words holding the spoken account page's words stay spoken",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/journal": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "9de5d6131a45601c607e1bbe52abee90f5ee811f20dc17b2aaecf81bba6ff3ce"
+          }
+        },
+        "rows": {
+          "acct:A/journal": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "documentStamp": [
+                  {
+                    "ms": 1759999999800,
+                    "counter": 0,
+                    "actor": "old:writer"
+                  },
+                  "1759999999800:0:srv"
+                ],
+                "energy": [
+                  3,
+                  "1759999999800:0:srv"
+                ],
+                "mood": [
+                  6,
+                  "1759999999800:0:srv"
+                ],
+                "source": [
+                  "spoken",
+                  "1759999999800:0:srv"
+                ]
+              },
+              "x": {
+                "body": {
+                  "text": "Account words.",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 1,
+              "rc": 1759999999800,
+              "ru": 1759999999800
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_00000000000000000000000000000001",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/journal",
+        "cmd": {
+          "name": "journal.claimPage",
+          "args": {
+            "day": "2026-10-01",
+            "body": "Before\nAccount words.\nAfter",
+            "mood": null,
+            "energy": null,
+            "source": "typed",
+            "claimId": "claim_00000001"
+          }
+        }
+      },
+      "serverNow": 1760000000000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 2,
+        "write": [
+          {
+            "t": "page",
+            "id": "2026-10-01",
+            "f": {
+              "mood": "1760000000000:0:srv",
+              "energy": "1760000000000:0:srv",
+              "source": "1760000000000:0:srv",
+              "documentStamp": "1760000000000:0:srv"
+            }
+          }
+        ]
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 1760000000000,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/journal": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {},
+            "digest": "6f19a8488ef0b05a6be36dd9f2042230daf6bf2dff3d740e9fa3a0ba1751f039"
+          }
+        },
+        "rows": {
+          "acct:A/journal": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "documentStamp": [
+                  {
+                    "ms": 1760000000000,
+                    "counter": 0,
+                    "actor": "srv"
+                  },
+                  "1760000000000:0:srv"
+                ],
+                "energy": [
+                  3,
+                  "1760000000000:0:srv"
+                ],
+                "mood": [
+                  6,
+                  "1760000000000:0:srv"
+                ],
+                "source": [
+                  "spoken",
+                  "1760000000000:0:srv"
+                ]
+              },
+              "x": {
+                "body": {
+                  "text": "Before\nAccount words.\nAfter",
+                  "rev": 2,
+                  "merged": false
+                }
+              },
+              "seq": 2,
+              "rc": 1759999999800,
+              "ru": 1760000000000
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/journal": [
+            {
+              "archivedAt": 1760000000000,
+              "documentStamp": {
+                "ms": 1759999999800,
+                "counter": 0,
+                "actor": "old:writer"
+              },
+              "t": "page",
+              "id": "2026-10-01",
+              "field": "body",
+              "rev": 1,
+              "text": "Account words."
+            }
+          ]
+        },
+        "product": {
+          "journalClaims": {
+            "acct:A/journal": {
+              "claim_00000001": {
+                "digest": "e444340d4c6d49a923678f78df5933263549d97b567faba8fe8697943777342c",
                 "day": "2026-10-01",
                 "documentStamp": {
                   "ms": 1760000000000,

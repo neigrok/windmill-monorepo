@@ -24,7 +24,9 @@ class JournalServerRules : ServerRules {
                 val stamp = try { ContentClock.next(context.entry("journalContentClocks", "server"), current?.lattice?.fields?.get("documentStamp")?.value, context.serverNow, "srv") } catch (_: IllegalArgumentException) { throw Refusal("invalid") }
                 context.store("journalContentClocks", "server", ContentClock.pair(stamp))
                 document = args + mapOf("stamp" to stamp, "body" to Json.of(joined)) + listOf("mood", "energy").filter { TextWhitespace.isBlank(body) || args[it] === Json.Null }.associateWith { current?.lattice?.fields?.get(it)?.value ?: Json.Null }
-                if (TextWhitespace.isBlank(body)) document = document + ("source" to (current?.lattice?.fields?.get("source")?.value ?: Json.of("typed")))
+                // A page that holds spoken words stays spoken: written input keeps the account's spoken page spoken.
+                val standing = current?.lattice?.fields?.get("source")?.value ?: Json.of("typed")
+                if (TextWhitespace.isBlank(body) || standing == Json.of("spoken")) document = document + ("source" to standing)
                 context.store("journalClaims", id, Json.objectOf("digest" to Json.of(digest), "day" to Json.of(day), "documentStamp" to stamp))
             }
             else -> throw Refusal("invalid")

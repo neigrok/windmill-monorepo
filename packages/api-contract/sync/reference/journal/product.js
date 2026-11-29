@@ -144,12 +144,15 @@ export class JournalProduct {
       actor: "srv",
     });
     clocks.server = { ms: stamp.ms, counter: stamp.counter };
+    const written = cmd.args.body.trim() !== "";
+    const standing = current?.f.source[0] ?? "typed";
     const args = {
       ...cmd.args,
       body,
-      mood: (cmd.args.body.trim() ? cmd.args.mood : null) ?? current?.f.mood[0] ?? null,
-      energy: (cmd.args.body.trim() ? cmd.args.energy : null) ?? current?.f.energy[0] ?? null,
-      source: cmd.args.body.trim() ? cmd.args.source : current?.f.source[0] ?? "typed",
+      mood: (written ? cmd.args.mood : null) ?? current?.f.mood[0] ?? null,
+      energy: (written ? cmd.args.energy : null) ?? current?.f.energy[0] ?? null,
+      // A page that holds spoken words stays spoken: written input keeps the account's spoken page spoken.
+      source: written && standing !== "spoken" ? cmd.args.source : standing,
       stamp,
     };
     const outcome = this.replace(ctx, args);

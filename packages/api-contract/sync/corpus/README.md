@@ -357,7 +357,8 @@ stable `claimId` has a persistent receipt: identical replay writes nothing; chan
 local bytes; whitespace-only local yields account bytes; local containing the trimmed account text
 is retained; otherwise trailing account whitespace and leading local whitespace are removed and
 joined with two newlines. Null incoming scores preserve the account answers; nonnull incoming
-scores, including zero, replace them. Incoming source wins. The raw and joined caps precede the
+scores, including zero, replace them. The joined page is spoken when the incoming source or the
+account's page is spoken, and typed otherwise, so an emptied account page lends nothing. The raw and joined caps precede the
 receipt. Its server content clock observes the current document stamp, including future legacy
 values, and carries a full counter; only the bounded server envelope HLC is engine clock state.
 
@@ -1707,4 +1708,5 @@ and `FUZZ_SEED` controls as the probe simulator. It reorders whole-page snapshot
 conflicts claim receipts, alternates server and replica origins, and injects future content stamps.
 After each admission it compares the full page to an independent strict-stamp winner, checks digest
 and envelope-clock bounds and checks audit retention. At 60×160 or larger it requires each journal
-path (save, stale save, claim, replay, conflict, blank and future content) to occur.
+path (save, stale save, claim, replay, conflict, blank, future content and a typed claim that keeps a
+spoken page spoken) to occur.
