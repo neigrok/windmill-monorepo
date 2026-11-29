@@ -930,6 +930,7 @@ async fn a_caller_whose_frame_waits_on_a_slow_slice_for_longer_than_live_quiet_i
             text(next(&mut caller).await),
             json!({"type":"started","callId":"a_caller_behind_a_slow_slice","remainingSeconds":24705})
         );
+        let mut heard = Vec::new();
         for _ in 0..30 {
             caller
                 .send(Message::Binary(vec![0; 48002].into()))
@@ -939,12 +940,14 @@ async fn a_caller_whose_frame_waits_on_a_slow_slice_for_longer_than_live_quiet_i
                 .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
                 .await
                 .unwrap();
+            heard.push(text(next(&mut caller).await));
+            heard.push(text(next(&mut caller).await));
         }
         caller
             .send(Message::Binary(vec![0; 4800].into()))
             .await
             .unwrap();
-        tokio::time::timeout(Duration::from_secs(3 * LIVE_BURST) + LIVE_EXTEND, async {
+        tokio::time::timeout(LIVE_EXTEND + Duration::from_secs(1), async {
             while live.received_audio.load(Ordering::SeqCst) < 30 * 48002 + 4800 {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
@@ -957,8 +960,7 @@ async fn a_caller_whose_frame_waits_on_a_slow_slice_for_longer_than_live_quiet_i
             .send(Message::Text(fixture["liveFrames"][2].to_string().into()))
             .await
             .unwrap();
-        let mut heard = Vec::new();
-        for _ in 0..63 {
+        for _ in 0..3 {
             heard.push(text(next(&mut caller).await));
         }
         let mut expected = (1..=31)
