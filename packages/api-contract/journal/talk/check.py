@@ -101,7 +101,8 @@ PINS = {
                                      'end-limit-inside-frames', 'end-day-end-shortly-before-the-limit', 'end-day-end-and-limit-together-at-the-margin'],
         '§5.4 its day: it writes only inside it, and it ends DAY_MARGIN before midnight': [
             'end-wait-a-millisecond-late-at-the-days-end', 'end-wait-four-seconds-late-at-the-days-end', 'end-wait-later-than-the-margin',
-            'zone-forward-brings-the-days-end-nearer', 'zone-leaves-the-takes-day-while-listening', 'zone-leaves-the-takes-day-while-ending'],
+            'zone-forward-brings-the-days-end-nearer', 'zone-leaves-the-takes-day-while-listening', 'zone-leaves-the-takes-day-while-ending',
+            'end-wait-cut-at-the-days-end-after-a-bridge', 'zone-forward-while-ending-cuts-the-end-wait', 'zone-leaves-the-day-after-another-hands-change'],
         '§5.4 step 4, Undo only while the phone\'s day is the take\'s': ['undo-not-offered-in-the-next-day', 'undo-ended-by-a-zone-into-the-next-day'],
         '§5.4 step 3, no `ended`': ['end-no-ended', 'end-lost', 'end-ended-at-deadline'],
         '§5.4 step 4, Undo': ['end-undo', 'end-undo-mark-standing', 'end-undo-after-typing', 'undo-after-recovery', 'undo-during-recovery',
