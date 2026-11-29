@@ -620,9 +620,9 @@ read while a frame waits for its slice or for `LIVE_BURST`, while it writes to t
 while it waits to hand a message to the caller's connection; that time does not count, and after a
 frame's wait the caller has the whole of `LIVE_QUIET` again.
 
-`LIVE_QUIET` is tied to the caller's own check. A caller that checks its connection every interval
-and gives the session up when a check goes unanswered for that interval more has always given a
-stalled session up within twice the interval. `LIVE_QUIET` is longer than twice Journal Talk's
+`LIVE_QUIET` is tied to the caller's own check. A caller that checks its connection once every
+interval, and gives the session up when a check has had no answer by the next one, has given a
+stalled session up within two intervals. `LIVE_QUIET` is longer than twice Journal Talk's
 `LIVENESS`, so the phone gives up first, and the AI contract's check fails when it is not.
 
 Every message the service sends is a JSON text frame with a `type` and the fields beside it:
@@ -635,10 +635,10 @@ Every message the service sends is a JSON text frame with a `type` and the field
 | `ended` | `{stop, code, text, seconds, charged, allowance}` |
 | `failed` | `{code, text, seconds, charged, allowance}` |
 
-The service sends its messages in order and drops none. While the caller's connection has not taken
-the earlier ones, the service waits, and reads nothing more from the caller or the provider
-meanwhile. A write of one message to the caller that does not finish within 2 s ends the session
-`went_away`.
+The service sends its messages in order and drops none. It queues up to 32 for the caller's
+connection; once 32 are waiting it waits for room, and reads nothing more from the caller or the
+provider meanwhile. A write of one message to the caller that does not finish within 2 s ends the
+session `went_away`.
 
 Turns:
 
@@ -929,8 +929,11 @@ Configuration, with the values the service ships with:
   finish within 2 s, `unanswered` when it answered no ping within `LIVE_PONG`, `quiet` when it sent
   nothing for `LIVE_QUIET` after its first audio frame. A `quiet` cut adds `late_frames`: the audio
   frames and messages the service read and discarded after the cut, until the caller closed or for
-  at most 3 s after the last message, 0 from a caller that has gone and more from one that only
-  stalled; its line is written once that count is known.
+  at most 3 s after the last message; its line is written once that count is known. 0 means nothing
+  arrived in that time, from a caller that had gone or one still stalled; more means the caller was
+  still sending, as a stalled phone is and as one is that had already given the session up and is
+  bridging. A cut the phone did not expect shows only on the phone's side, as a take the service
+  ended with `went_away`.
 - A request refused before or at the pass, and one refused as `rate_limited` or `busy`, is counted by
   code; a line with the counts is written at most once a second.
 - The internal doors log `grant.fund`, `grant.close`, `grant.reopen` and `call.correct` with their

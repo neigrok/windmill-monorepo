@@ -96,7 +96,10 @@ requests use passes; neither internal bearer works as a public pass.
    `unread` when a write of one message to it did not finish within 2 s, `unanswered` when it
    answered no ping, `quiet` when it sent nothing for `LIVE_QUIET` after its first audio frame. A
    `quiet` line's `late_frames` counts the audio frames and messages that still arrived after the
-   cut: 0 means the caller had gone, more means it had only stalled.
+   cut, until the caller closed or 3 s after the last message. 0 means nothing arrived then: the
+   caller had gone, or was still stalled. More means it was still sending, as a stalled phone is and
+   as one is that had already given the session up and is bridging. A cut the phone did not expect
+   shows only on the phone's side, as a take the service ended with `went_away`.
 3. Read `GET /internal/v1/principals/<kind>/<id>` for that principal's budgets, grants, bindings and
    calls. Use `GET /internal/v1/budgets` for the free and background pools and provider fuses.
 

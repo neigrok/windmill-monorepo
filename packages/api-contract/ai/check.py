@@ -2,6 +2,7 @@
 import argparse
 import base64
 import copy
+from decimal import Decimal
 import json
 from pathlib import Path
 import re
@@ -438,25 +439,33 @@ def negative_probes(fixture):
     return len(probes)
 
 
+QUIET_LINE = r'^pub const LIVE_QUIET: Duration = Duration::from_secs\((\d+)\);$'
+LIVENESS_ROW = r'^\| `LIVENESS` \| (\d+(?:\.\d+)?) s\b'
+
+
 def live_quiet_outlasts_the_phone(config, talk):
-    quiet = re.search(r'^pub const LIVE_QUIET: Duration = Duration::from_secs\((\d+)\);$', config, re.MULTILINE)
-    liveness = re.search(r'^\| `LIVENESS` \| (\d+) s\b', talk, re.MULTILINE)
+    quiet = re.search(QUIET_LINE, config, re.MULTILINE)
+    liveness = re.search(LIVENESS_ROW, talk, re.MULTILINE)
     require(quiet is not None and liveness is not None, "LIVE_QUIET or Journal Talk's LIVENESS not found")
-    require(int(quiet[1]) > 2 * int(liveness[1]), "LIVE_QUIET must be more than twice Journal Talk's LIVENESS")
+    require(Decimal(quiet[1]) > 2 * Decimal(liveness[1]), "LIVE_QUIET must be more than twice Journal Talk's LIVENESS")
 
 
 def quiet_probes(config, talk):
-    quiet = re.search(r'^pub const LIVE_QUIET: Duration = Duration::from_secs\((\d+)\);$', config, re.MULTILINE)
-    liveness = int(re.search(r'^\| `LIVENESS` \| (\d+) s\b', talk, re.MULTILINE)[1])
+    quiet = re.search(QUIET_LINE, config, re.MULTILINE)
+    liveness = re.search(LIVENESS_ROW, talk, re.MULTILINE)
+    row = liveness[0]
+    half = Decimal(quiet[1]) / 2
     probes = [
-        ('LIVE_QUIET at twice LIVENESS', config.replace(quiet[0], quiet[0].replace(f'({quiet[1]})', f'({2 * liveness})')), talk),
-        ('LIVENESS at half LIVE_QUIET', config, talk.replace(f'| `LIVENESS` | {liveness} s', f'| `LIVENESS` | {int(quiet[1]) // 2 + 1} s')),
-        ('LIVE_QUIET missing', config.replace(quiet[0], ''), talk),
+        ('LIVE_QUIET at twice LIVENESS', config.replace(quiet[0], quiet[0].replace(f'({quiet[1]})', f'({int(2 * Decimal(liveness[1]))})')), talk, 'more than twice'),
+        ('LIVENESS at half LIVE_QUIET, with a decimal', config, talk.replace(row, row.replace(f'{liveness[1]} s', f'{half} s')), 'more than twice'),
+        ('LIVENESS above half LIVE_QUIET, with a decimal', config, talk.replace(row, row.replace(f'{liveness[1]} s', f'{half + Decimal("0.5")} s')), 'more than twice'),
+        ('LIVE_QUIET missing', config.replace(quiet[0], ''), talk, 'not found'),
     ]
-    for name, changed_config, changed_talk in probes:
+    for name, changed_config, changed_talk, reason in probes:
         try:
             live_quiet_outlasts_the_phone(changed_config, changed_talk)
-        except ValueError:
+        except ValueError as error:
+            require(reason in str(error), f'checker refused {name} for another reason: {error}')
             continue
         raise ValueError(f'checker accepted {name}')
     return len(probes)
