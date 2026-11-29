@@ -1,6 +1,7 @@
+use std::collections::VecDeque;
 use std::num::NonZero;
 use std::panic::resume_unwind;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -51,6 +52,11 @@ const APPLIES_AT_ONCE: usize = Ledger::CONNECTIONS as usize / 2;
 // often: something outside the service decides how often they happen.
 const REPORTED_EVERY: Duration = Duration::from_secs(10 * 60);
 
+// §10: a single refused probe is log-only; a burst of refused deliveries within a short window emits one throttled
+// Sentry Warning (`store.notification` / `refused_rate`) so misconfiguration, root rotation or probing surfaces.
+pub const REFUSAL_RATE_THRESHOLD: usize = 20;
+pub const REFUSAL_RATE_WINDOW: Duration = Duration::from_secs(5 * 60);
+
 // The public doors through which the stores' statements reach the ledger (spec §5.1).
 pub fn router(app_store: AppStoreDoor) -> Router {
     Router::new()
@@ -89,8 +95,42 @@ pub struct AppStoreDoor {
     verifications: Arc<Semaphore>,
     applies: Arc<Semaphore>,
     refused_statements: Arc<Throttle>,
+    refusal_rate: Arc<RefusalRate>,
     // What can fail as often as Apple or the ledger stays down: a pull, a hint written or cleared.
     recurring_failures: Arc<Throttle>,
+}
+
+// Bounded O(threshold) sliding-window counter of refused delivery timestamps (epoch millis).
+struct RefusalRate {
+    threshold: usize,
+    window_ms: i64,
+    timestamps: Mutex<VecDeque<i64>>,
+}
+
+impl RefusalRate {
+    fn new(threshold: usize, window: Duration) -> RefusalRate {
+        RefusalRate {
+            threshold: threshold.max(1),
+            window_ms: window.as_millis() as i64,
+            timestamps: Mutex::new(VecDeque::new()),
+        }
+    }
+
+    fn record(&self, now_ms: i64) -> Option<usize> {
+        let cutoff = now_ms.saturating_sub(self.window_ms);
+        let mut timestamps = self
+            .timestamps
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        while timestamps.front().is_some_and(|&at| at < cutoff) {
+            timestamps.pop_front();
+        }
+        if timestamps.len() == self.threshold {
+            timestamps.pop_front();
+        }
+        timestamps.push_back(now_ms);
+        (timestamps.len() >= self.threshold).then_some(timestamps.len())
+    }
 }
 
 // What Apple posts: the notification as one signed payload.
@@ -137,6 +177,10 @@ impl AppStoreDoor {
             verifications: Arc::new(Semaphore::new(cores)),
             applies: Arc::new(Semaphore::new(APPLIES_AT_ONCE)),
             refused_statements: Arc::new(Throttle::every(REPORTED_EVERY)),
+            refusal_rate: Arc::new(RefusalRate::new(
+                REFUSAL_RATE_THRESHOLD,
+                REFUSAL_RATE_WINDOW,
+            )),
             recurring_failures: Arc::new(Throttle::every(REPORTED_EVERY)),
         }
     }
@@ -202,7 +246,9 @@ impl AppStoreDoor {
             payload_differs,
             answered: status,
             outcome,
+            delivered_at_ms: self.now().epoch_millis(),
             refused_statements: self.refused_statements.clone(),
+            refusal_rate: self.refusal_rate.clone(),
         }
     }
 
@@ -642,7 +688,9 @@ struct Delivery {
     payload_differs: Option<bool>,
     answered: StatusCode,
     outcome: Outcome,
+    delivered_at_ms: i64,
     refused_statements: Arc<Throttle>,
+    refusal_rate: Arc<RefusalRate>,
 }
 
 impl Delivery {
@@ -653,7 +701,9 @@ impl Delivery {
             payload_differs,
             answered,
             ref outcome,
+            delivered_at_ms,
             ref refused_statements,
+            ref refusal_rate,
         } = self;
         let store = Store::AppStore.name();
         let environment = environment.map(Environment::name);
@@ -705,6 +755,33 @@ impl Delivery {
             _ if refused_statement => notification_line!(warn),
             Outcome::Kept(KeptOutcome::AwaitsStatus(_)) => notification_line!(warn),
             _ => notification_line!(info),
+        }
+        if matches!(outcome, Outcome::Refused(_))
+            && let Some(refusals) = refusal_rate.record(delivered_at_ms)
+            && let Some(burst_event_id) = refused_statements.try_report_with_extras(
+                sentry::Level::Warning,
+                OPERATION,
+                "refused_rate",
+                None,
+                &[
+                    ("refusals", sentry::protocol::Value::from(refusals as u64)),
+                    (
+                        "window_s",
+                        sentry::protocol::Value::from(REFUSAL_RATE_WINDOW.as_secs()),
+                    ),
+                ],
+            )
+        {
+            tracing::warn!(
+                operation = OPERATION,
+                store,
+                outcome = "refused_rate",
+                code = "refused_rate",
+                refusals,
+                window_s = REFUSAL_RATE_WINDOW.as_secs(),
+                sentry_event_id = burst_event_id,
+                "{OPERATION} refused rate"
+            );
         }
     }
 }

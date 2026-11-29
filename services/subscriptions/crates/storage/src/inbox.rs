@@ -13,6 +13,9 @@ const SELECT_KEPT_UNSETTLED: &str = "select store, notification_id, environment,
 const SELECT_UNSETTLED: &str = "select store, notification_id, environment, signed_payload from inbox \
      where settled_at is null and (next_attempt_at is null or next_attempt_at <= now_millis()) \
      order by received_at, notification_id limit $1";
+const SELECT_INBOX_BACKLOG: &str = "select count(*)::bigint, \
+     case when count(*) > 0 then greatest(now_millis() - min(received_at), 0)::bigint end \
+     from inbox where settled_at is null";
 const SELECT_NEWEST_RECEIVED_AT: &str = "select max(received_at) from inbox \
      where store = $1 and environment = $2";
 const SELECT_HISTORY_WATERMARK: &str = "select synced_through from history_watermarks \
@@ -87,6 +90,13 @@ pub enum Receipt {
     Duplicate(Option<KeptNotification>),
 }
 
+// How many inbox notifications remain unsettled (excluding those settled as `failed`) and how long the oldest has waited.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InboxBacklog {
+    pub unsettled: i64,
+    pub oldest_age_ms: Option<i64>,
+}
+
 impl Ledger {
     // §5.1 step 3: keeps the notification, once, within the bounds of every write.
     pub async fn receive(&self, notification: Notification) -> Result<Receipt, StorageError> {
@@ -120,6 +130,17 @@ impl Ledger {
             .fetch_all(&self.pool)
             .await?;
         rows.into_iter().map(KeptNotification::try_from).collect()
+    }
+
+    // §10: count and oldest age of unsettled (non-failed) inbox rows, read via the partial `inbox_unsettled` index.
+    pub async fn inbox_backlog(&self) -> Result<InboxBacklog, StorageError> {
+        let (unsettled, oldest_age_ms): (i64, Option<i64>) = sqlx::query_as(SELECT_INBOX_BACKLOG)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(InboxBacklog {
+            unsettled,
+            oldest_age_ms,
+        })
     }
 
     // §7 step 4: when the ledger last kept a notification for this store and environment, if ever.

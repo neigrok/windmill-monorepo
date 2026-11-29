@@ -53,6 +53,12 @@ The report pauses at `revoke-session` and `signed-out`; a local verifier perform
 writes that checkpoint name to `<report>.ready`. The signed-out checkpoint includes the credential
 for local replay verification; the final report contains no credential.
 
+Debug builds (device or simulator) support `-windmill-one-purchase-harness` (`Sources/PurchaseHarness.swift`), which
+opens a StoreKit 2 purchase harness sheet for `works.windmill.app.one.monthly`. It requires a signed-in account whose
+id parses as a UUID, buys with `appAccountToken` set to that UUID, prints a verified transaction's signed JWS
+(`VerificationResult.jwsRepresentation`) to stdout for Xcode console inspection, and leaves finishing the transaction
+explicit. The entire harness is compiled under `#if DEBUG` and absent from Release builds.
+
 `AppModel` coordinates one account, runtime and active replica for the rooms. The engine subscribes
 gym's and journal's scopes from its iOS registry, and roadmap's where the build carries the Roadmap room
 (`AppSettings.engineConfig`). Gym and Journal run their actions on the runtime's `runner`, which removes at once; roadmap's
