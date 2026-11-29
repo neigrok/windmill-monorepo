@@ -231,18 +231,19 @@ for a call, an alarm or its assistant, or the microphone's device goes; and when
 
 A session the service ends is read the same way: its `text` is placed and saved.
 
-**Its day.** A take writes, and offers to write, only inside its day, and its day ends `DAY_MARGIN`
-before the phone's midnight. Its day is the local day of its press, as its mark keeps it; every step
-reads the phone's offset at that step, and the take's day's end is that offset's midnight less
-`DAY_MARGIN`; a change of offset is learnt at the next step, so a zone whose offset changes before
-midnight ends the take at that step. A step at which the phone's local day is not the take's,
-because the zone moved either way or the step came later than the margin covers, writes no page: a
-take running or ending ends there, `dayEnd`, the microphone closes, `end` is sent to a session that
-has started and not had it, the door closes, nothing is waited for, the page it shows is the page as
-stored, and its mark is cleared as a recovery clears a mark whose day has passed. Words not yet
-saved at that step are lost. An Undo at such a step writes nothing and ends the offer. On the iPhone
-the system's word that its zone or its clock changed, which it also gives at midnight, is such a step
-at once, so the offer ends then.
+**Its day.** A take's own saves end at its day's end, `DAY_MARGIN` before the phone's midnight: a
+timer orders its last save, and the margin covers a timer that comes late. An Undo and a recovery's
+write are ordered by an input and commit at once, so they are bounded by the phone's day itself. Its
+day is the local day of its press, as its mark keeps it; every step reads the phone's offset at that
+step, and the take's day's end is that offset's midnight less `DAY_MARGIN`; a change of offset is
+learnt at the next step, so a zone whose offset changes before midnight ends the take at that step.
+A step at which the phone's local day is not the take's, because the zone moved either way or the
+step came later than the margin covers, writes no page: a take running or ending ends there,
+`dayEnd`, the microphone closes, `end` is sent to a session that has started and not had it, the
+door closes, nothing is waited for, it shows the page the step is given, and its mark is cleared as
+a recovery clears a mark whose day has passed. Words not yet saved at that step are lost. An Undo at
+such a step writes nothing and ends the offer. On the iPhone the system's word that its zone or its
+clock changed, which it also gives at midnight, is such a step at once, so the offer ends then.
 
 | The service says | The take |
 |---|---|

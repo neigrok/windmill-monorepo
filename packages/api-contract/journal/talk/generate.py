@@ -674,6 +674,42 @@ def end_stories():
     s.step(T + 7000, {'zone': 46800}, phase='ended', do=[shut(A)], shown=[[FIRST]], marked=False, wake=None)
     s.ends('person', heard=False, turns=2, commits=2); out.append(s)
 
+    # The end wait ends at the take's day's end at the latest: a bridge's session starts after the day's end less END_WAIT
+    # ended the take, so its `end` goes out fourteen seconds before midnight, and its wait is cut at the day's end.
+    press = day_end - 40000
+    s = pressed('end-wait-cut-at-the-days-end-after-a-bridge', at=press, calls=(A, B))
+    s.step(press + 400, heard(A, started(A)), phase='listening', do=[MIC_OPEN], wake=day_end - END_WAIT)
+    s.step(day_end - 30000, heard(A, turn(1, 'Walked.')), shown=[['Walked.']], saved=['Walked.'], source='spoken', heard=[day_end - 30000])
+    s.step(day_end - 17000, lost(A), phase='bridging', do=[door(B), read(A)], heard=[day_end - 30000, day_end - 17000], wake=day_end - END_WAIT)
+    s.step(day_end - 15000, {'clock': True}, phase='ending', do=[MIC_CLOSED], wake=day_end - 17000 + BRIDGE_WAIT)
+    s.step(day_end - 9000, heard(B, started(B)), send=[END], wake=day_end)
+    s.step(day_end - 8000, heard(B, text(1, 'Cold')), shown=[['Walked.'], [U('Cold')]])
+    s.step(day_end - 1, {'clock': True})
+    s.step(day_end, {'clock': True}, phase='ended', do=[shut(B)], shown=[['Walked.'], ['Cold']], saved=['Walked.', 'Cold'],
+           heard=[day_end - 30000, day_end - 8000], wake=None)
+    s.ends('dayEnd', heard=False, turns=2, bridges=1); out.append(s)
+
+    # The zone moves ninety seconds ahead while the take is ending: its day's end comes before its end wait would, and cuts it.
+    s = pressed('zone-forward-while-ending-cuts-the-end-wait', at=midnight - 100000)
+    s.step(midnight - 99600, heard(A, started(A)), phase='listening', do=[MIC_OPEN], wake=midnight - DAY_MARGIN - END_WAIT)
+    s.step(midnight - 99000, heard(A, turn(1, 'Walked.')), shown=[['Walked.']], saved=['Walked.'], source='spoken', heard=[midnight - 99000])
+    s.step(midnight - 98000, heard(A, text(2, 'Cold')), shown=[['Walked.', U('Cold')]])
+    s.step(midnight - 97000, {'end': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=midnight - 97000 + END_WAIT)
+    s.step(midnight - 96000, {'zone': 90}, wake=midnight - 90000 - DAY_MARGIN)
+    s.step(midnight - 94995, {'clock': True}, phase='ended', do=[shut(A)], shown=[['Walked. Cold']], saved=['Walked. Cold'], heard=[midnight - 98000],
+           wake=None)
+    s.ends('person', heard=False, turns=2); out.append(s)
+
+    # Another hand changes the page, then the zone leaves the take's day: the step shows the page it is given, the one stored.
+    typed = 'Up early.\n\nWalked. Typed elsewhere.'
+    s = pressed('zone-leaves-the-day-after-another-hands-change', at=midnight - 100000)
+    s.step(midnight - 99600, heard(A, started(A)), phase='listening', do=[MIC_OPEN], wake=midnight - DAY_MARGIN - END_WAIT)
+    s.step(midnight - 99000, heard(A, turn(1, 'Walked.')), shown=[['Walked.']], saved=['Walked.'], source='spoken', heard=[midnight - 99000])
+    s.step(midnight - 98000, {'changed': {'body': typed, 'source': 'spoken'}}, stored=typed)
+    s.step(midnight - 97000, {'zone': 3600}, phase='ended', do=[MIC_CLOSED, shut(A)], send=[END], shown=[['Walked. Typed elsewhere.']], marked=False,
+           wake=None)
+    s.ends('dayEnd', heard=False, turns=1); out.append(s)
+
     # Undo is offered only while the phone's day is the take's: a step in the next day ends the offer, and an Undo writes nothing.
     s = late_take('undo-not-offered-in-the-next-day')
     s.ends('person', turns=1)

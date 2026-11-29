@@ -22,7 +22,7 @@ python3 packages/api-contract/journal/talk/check.py --self-test
 |---|---|---|
 | `pauses.json` | 6 frames and their energies, 22 sequences and their commits | `PauseRule` |
 | `saves.json` | 14 scenes | `SaveSpoken` |
-| `takes/<name>.json` | 148 stories, 1,036 steps | `Talk`, `Take`, `TakeRecovery` |
+| `takes/<name>.json` | 151 stories, 1,057 steps | `Talk`, `Take`, `TakeRecovery` |
 
 `pauses.json` and `saves.json` are the kit's arrays of `{name, input, expect}`, compared by JCS
 ([kit forms](../../domain-kit/README.md)). A file of `takes/` is one story in the form `journal-take/v1`, a
@@ -306,14 +306,16 @@ empty, for the take, its recovery, Undo and `SaveSpoken`'s guard, while `saved` 
   recovery under way ends. A second Undo, and an Undo after the page changed, write nothing, and an Undo that writes
   nothing leaves a recovery reading.
 - **After the end** a take shows the page as it last wrote it, with nothing unsettled.
-- **Its day.** A take writes, and offers to write, only inside its day. A step at which the phone's local day is not
-  the take's, because a `zone` input moved it either way or the step came later than `DAY_MARGIN` covers, writes no
-  page: a take running or ending ends there, `dayEnd` unless another cause came first; the microphone closes, `end`
-  is sent while the take is `listening`, the door closes, nothing is waited for, it shows the page it is given, and
-  its mark is cleared as a recovery clears one whose day has passed. Words not yet saved at that step are lost. Undo
-  is offered only while the phone's day is the take's: such a step ends the offer, and an `undo` there writes nothing.
-  A story holds one page, so the page such a step is given, and shows, is the take's day's as stored; a device gives
-  the step its own today's page, the new day's, and a driver replaying the story compares `page` with that one.
+- **Its day.** A take's own saves end at its day's end, `DAY_MARGIN` before the phone's midnight, since a timer
+  orders its last one; an Undo and a recovery's write, ordered by an input and committed at once, are bounded by the
+  phone's day. A step at which the phone's local day is not the take's, because a `zone` input moved it either way
+  or the step came later than `DAY_MARGIN` covers, writes no page: a take running or ending ends there, `dayEnd`
+  unless another cause came first; the microphone closes, `end` is sent while the take is `listening`, the door
+  closes, nothing is waited for, it shows the page it is given, and its mark is cleared as a recovery clears one
+  whose day has passed. Words not yet saved at that step are lost. Undo is offered only while the phone's day is the
+  take's: such a step ends the offer, and an `undo` there writes nothing. A story holds one page, so the page such a
+  step is given, and shows, is the take's day's as stored; a device gives the step its own today's page, the new
+  day's, and a driver replaying the story compares `page` with that one.
 - **A save the store did not take.** At `unsaved` the saves of the step before that landed are every one up to the
   last that leaves the store as it now holds, the page's text byte for byte and the mark; they stand, and what each
   of the others changed is taken back, the latest first, and nothing else. A running take shows the words the store
@@ -409,7 +411,8 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `end-at-take-max`, `end-before-day-end`, `end-background`, `end-microphone-taken`, `end-capture-failed` | §5.4: the causes of an end, and the take's day's end |
 | `end-day-end-shortly-before-the-limit` | §5.4: the take's day's end, `DAY_MARGIN` before `TAKE_MAX`, ends the take first |
 | `end-wait-a-millisecond-late-at-the-days-end`, `end-wait-four-seconds-late-at-the-days-end`, `end-wait-later-than-the-margin` | §5.4: its day, and `DAY_MARGIN` |
-| `zone-forward-brings-the-days-end-nearer`, `zone-leaves-the-takes-day-while-listening`, `zone-leaves-the-takes-day-while-ending` | §5.4: its day, read by the offset of each step |
+| `zone-forward-brings-the-days-end-nearer`, `zone-leaves-the-takes-day-while-listening`, `zone-leaves-the-takes-day-while-ending`, `zone-leaves-the-day-after-another-hands-change` | §5.4: its day, read by the offset of each step |
+| `end-wait-cut-at-the-days-end-after-a-bridge`, `zone-forward-while-ending-cuts-the-end-wait` | §5.4: the end wait ends at the take's day's end at the latest |
 | `undo-not-offered-in-the-next-day`, `undo-ended-by-a-zone-into-the-next-day` | §5.4 step 4: Undo only while the phone's day is the take's |
 | `end-foreground-returns` | §5.6: no recovery while a take is in memory |
 | `end-limit-inside-frames`, `end-day-end-and-limit-together-at-the-margin` | the clock: a deadline inside a run of frames, and two at one instant |
@@ -507,8 +510,9 @@ Where the specification leaves a choice, this is the one the stories take, and t
 | A door with no `started` within `OPEN_WAIT` ends the take `refused`; the service's own reason arrives inside that wait. | `open-no-started`, `open-provider-unavailable` |
 | Of two deadlines at one instant, the take's day's end comes before the limit. | `end-day-end-and-limit-together-at-the-margin` |
 | The take's day's end is checked before the page's room at the press. | `open-near-day-end-full-page` |
-| A wake up to `DAY_MARGIN` late still saves inside the day; one later writes nothing and clears the mark. | `end-wait-four-seconds-late-at-the-days-end`, `end-wait-later-than-the-margin` |
+| A wake less than `DAY_MARGIN` late still saves inside the day; one `DAY_MARGIN` late or more writes nothing and clears the mark. | `end-wait-four-seconds-late-at-the-days-end`, `end-wait-later-than-the-margin` |
 | An ending take a step outside its day ends there with the cause that first ended it. | `zone-leaves-the-takes-day-while-ending` |
+| A step outside the take's day shows the page it is given, another hand's included. | `zone-leaves-the-day-after-another-hands-change` |
 | A `recover` with no mark and nothing acting ends at once, `dropped`, and writes nothing. | `recover-no-mark` |
 | A result that would leave the passage holding no text writes nothing in a recovery. | `recover-result-empty` |
 | A passage that empties after a save returns the page as it was. | `passage-empties` |
