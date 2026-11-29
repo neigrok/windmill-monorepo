@@ -226,8 +226,10 @@ refused one.
    it, and opens a new session under a new `callId`, added to the mark.
 2. A new session refused `concurrency_exhausted` is tried again every `BRIDGE_RETRY` within
    `BRIDGE_WAIT`, under the same `callId`: the lost session holds its place until the service has
-   cut it, `LIVE_QUIET` after the last frame it received, and settled it: a few seconds in all, or
-   up to the service's `LIVE_CLOSE_WAIT` more while the provider is slow with its last words.
+   cut it and settled it. A session that received a frame is cut `LIVE_QUIET` after the last one,
+   so its place is free a few seconds on, or up to the service's `LIVE_CLOSE_WAIT` later while the
+   provider is slow with its last words; one that received none is cut only when its ping goes
+   unanswered, the service's `HEARTBEAT` and `LIVE_PONG` after `started`.
 3. When the new session answers `started`, the device sends what it kept, then the live audio. A
    take that ends meanwhile, by the person or any other cause, is answered the same way: the kept
    audio is sent, then `end`. Leaving the foreground is the exception (INV-3, R-8): the kept audio
