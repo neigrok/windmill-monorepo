@@ -347,11 +347,16 @@ fn fixtures() -> Value {
 }
 
 async fn next(caller: &mut Caller) -> Message {
-    tokio::time::timeout(Duration::from_secs(10), caller.next())
-        .await
-        .expect("the service sent nothing within ten seconds")
-        .unwrap()
-        .unwrap()
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let message = caller.next().await.unwrap().unwrap();
+            if !message.is_ping() {
+                break message;
+            }
+        }
+    })
+    .await
+    .expect("the service sent nothing but its heartbeat within ten seconds")
 }
 
 fn text(message: Message) -> Value {
