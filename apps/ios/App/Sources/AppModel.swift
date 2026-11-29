@@ -211,11 +211,11 @@ final class AppModel {
     discardOwed = OwedDiscard(preferences)
     holdGym()
     journal.app = self
-    // Talk in the journal room, where the build has a server to talk to (journal-talk.md §5); the room's typing save is the
-    // room handing today's page over at a press.
+    // Talk in the journal room, where the build has a server to talk to (journal-talk.md §5), the room handing it today's
+    // page at a press.
     if let runtime, runtime.settings.baseURL != nil {
       do {
-        journal.talk = try TalkDriver.make(runtime: runtime, telemetry: telemetry, saveTyping: { [weak journal = self.journal] in journal?.handOverToTalk() ?? false })
+        journal.talk = try TalkDriver.make(runtime: runtime, telemetry: telemetry, handOver: { [weak journal = self.journal] in journal?.handOverToTalk() ?? false })
       } catch { telemetry.failure("journal-talk-access", kind: "unexpected", properties: ["room": "journal"]) }
     }
     subscription.sessionProvider = { [weak self] in

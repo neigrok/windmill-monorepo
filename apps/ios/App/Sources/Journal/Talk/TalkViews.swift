@@ -49,11 +49,13 @@ struct TakeStop: View {
 }
 
 // The Talk line (03.13P–03.17P, 03.23P), one stock Label under today's words while a take runs: its icon is the state, the
-// spinner while connecting and finishing and the level while listening; its title the state word over the disclosure.
+// spinner while connecting and finishing and the level while listening, in a column of one width so the title stands at
+// one place whichever is drawn; its title the state word over the disclosure.
 struct TalkLine: View {
   let talk: TalkDriver
   let phase: TakePhase
   let still: Bool
+  @ScaledMetric(relativeTo: .subheadline) private var iconWidth: CGFloat = 20
 
   var body: some View {
     Label {
@@ -75,7 +77,7 @@ struct TalkLine: View {
         } else {
           ProgressView().controlSize(.small)
         }
-      }.accessibilityHidden(true)
+      }.frame(width: iconWidth).accessibilityHidden(true)
     }
     .accessibilityElement(children: .combine)
     .accessibilityIdentifier("talk-line")

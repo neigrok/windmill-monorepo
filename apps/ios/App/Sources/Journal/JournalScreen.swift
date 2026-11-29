@@ -113,10 +113,10 @@ struct JournalScreen: View {
             if let talk = model.talk, let phase = model.takeUnderStop {
               TakeStop(talk: talk, phase: phase, stop: model.stopTalk)
             } else {
-              if let talk = model.talk {
+              if model.talk != nil {
                 Button { model.pressTalk() } label: { Label("Talk", systemImage: "waveform") }
-                  .labelStyle(.iconOnly).imageScale(.medium).disabled(model.editorReadOnly || talk.phase == .ending)
-                  .accessibilityHint("Writes what you say on today's page.").accessibilityShowsLargeContentViewer()
+                  .labelStyle(.iconOnly).imageScale(.medium).disabled(!model.talkPressable)
+                  .accessibilityHint("Writes what you say on today’s page.").accessibilityShowsLargeContentViewer()
                   .accessibilityIdentifier("talk")
               }
               Button { write(scroll) } label: { Label("Write", systemImage: "square.and.pencil") }
@@ -157,7 +157,7 @@ struct JournalScreen: View {
       // An account sheet takes the screen: the echo sheet steps aside first, since one presenter holds one sheet.
       .onChange(of: model.sheet) { _, sheet in writeRequest += 1; if sheet != nil { model.echoes.close(recorded: false) } }
       .onChange(of: model.editorReadOnly) { _, _ in writeRequest += 1 }
-      .onDisappear { writeRequest += 1; model.echoes.suspend(); model.dismissTalkBand() }
+      .onDisappear { writeRequest += 1; model.echoes.suspend() }
       .onChange(of: model.echoBodies, initial: true) { _, bodies in model.echoes.updateBodies(bodies) }
       .onChange(of: model.echoes.destination) { _, destination in
         guard let destination else { return }
@@ -193,10 +193,10 @@ struct JournalScreen: View {
     case .undo: model.undoTalk()
     case .dismiss: model.dismissTalkBand()
     case .update:
-      model.dismissTalkBand()
+      model.followTalkBand("update")
       openURL(AppSettings.updateDestination)
     case .openSettings:
-      model.dismissTalkBand()
+      model.followTalkBand("settings")
       if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
     }
   }
@@ -293,24 +293,22 @@ struct JournalScreen: View {
     }
   }
 
-  // Today's page: the room's document, or while Talk holds it what Talk shows, its unsettled words dim and its Talk line
-  // under them (03.13P–03.17P); after a take, its passage lit while the band offers Undo over the page the take left (03.18P).
+  // Today's page as the room draws it (`JournalModel.drawnToday`), its unsettled words dim, and the Talk line under them
+  // while a take runs (03.13P–03.17P).
   func today(echoesVisible: Bool) -> some View {
-    let spoken = model.talkHolds ? model.talkPage : nil
-    let shown = spoken?.text ?? model.document.body
-    let lit = model.talkBand?.control == .undo && model.talkPage?.text == model.document.body ? model.talkPage?.passage : nil
+    let page = model.drawnToday
     return VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 0) {
         dateRow(model.editorDay, echoesVisible: echoesVisible).padding(.bottom, 12)
         ZStack(alignment: .topLeading) {
-          JournalBodyText(text: Binding(get: { shown }, set: { model.type($0) }), focused: $focused, fontSize: bodySize,
-                          editable: !model.editorReadOnly && !model.talkHolds, appendRequest: appendRequest,
+          JournalBodyText(text: Binding(get: { page.text }, set: { model.type($0) }), focused: $focused, fontSize: bodySize,
+                          editable: model.editorEditable, appendRequest: appendRequest,
                           inkVisible: inkMounted && model.inkVisible && !focused && model.sheet == nil, didEditAtEnd: { editedBodyAtEnd = $0 },
-                          minimumLines: model.talkHolds ? 0 : 3, writingBar: true, unsettled: spoken?.unsettled ?? [],
-                          underlinesUnsettled: differentiatesWithoutColor, settlesWithFade: !reduceMotion, litPassage: lit, talkHolds: model.talkHolds)
+                          minimumLines: model.talkHolds ? 0 : 3, writingBar: true, unsettled: page.unsettled,
+                          underlinesUnsettled: differentiatesWithoutColor, settlesWithFade: !reduceMotion, litPassage: page.lit, talkHolds: model.talkHolds)
             .accessibilityFocused($echoFocus, equals: model.today.text)
             .allowsHitTesting(focused || model.editorReadOnly || model.talkHolds)
-          if shown.isEmpty && !focused && !model.talkHolds {
+          if page.text.isEmpty && !focused && !model.talkHolds {
             VStack(alignment: .leading, spacing: 14) {
               HStack(alignment: .top, spacing: 3) {
                 Rectangle().fill(JournalPalette.lamp).frame(width: 1.5, height: bodySize * 1.4)
@@ -322,7 +320,7 @@ struct JournalScreen: View {
             }.allowsHitTesting(false)
           }
         }.inkAnchor("caret", enabled: inkMounted, frames: $inkFrames)
-        if model.talkHolds, let talk = model.talk, let phase = talk.phase, phase != .ended {
+        if let talk = model.talk, let phase = model.talkLine {
           TalkLine(talk: talk, phase: phase, still: reduceMotion).padding(.top, 14)
         }
         if model.showPrivacy && (!model.document.body.isEmpty || focused) { privacyLine.padding(.top, 14) }

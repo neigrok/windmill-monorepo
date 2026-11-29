@@ -110,7 +110,7 @@ nonisolated final class CaptureReports: Telemetry {
   }
 
   func report(_ kind: String, _ properties: [String: String] = [:]) -> CaptureReports.Report {
-    CaptureReports.Report(operation: "journal-talk-capture", kind: kind, properties: properties, durationMs: nil)
+    CaptureReports.Report(operation: "journal-talk-capture", kind: kind, properties: properties.merging(["room": "journal"]) { $1 }, durationMs: nil)
   }
 
   func waitUntil(_ condition: () -> Bool) async throws {
@@ -244,7 +244,8 @@ nonisolated final class CaptureReports: Telemetry {
     #expect(await told(events).stops == [.stopped])
     #expect(reports.reports.withLock { $0 } == [report("format")])
     for kind in CaptureFailure.Kind.allCases {
-      let tags = ["operation": "journal-talk-capture", "failure_kind": kind.rawValue, "audio_error": "insufficientPriority", "audio_step": "restart"]
+      let tags = ["operation": "journal-talk-capture", "failure_kind": kind.rawValue, "audio_error": "insufficientPriority", "audio_step": "restart",
+                  "room": "journal"]
       #expect(TelemetryPrivacy.properties(tags) == tags.mapValues { .label($0) })
     }
     let words = AudioError.allCases.map { TelemetryPrivacy.properties(["audio_error": $0.rawValue]) == ["audio_error": .label($0.rawValue)] }
@@ -310,7 +311,7 @@ nonisolated final class CaptureReports: Telemetry {
   // The microphone's purpose is the words the owner approved for Talk, in the Info.plist itself and as the catalog
   // localizes it: the localized lookup alone answers from the catalog even when the Info.plist lacks the key.
   @Test func theAppAsksForTheMicrophoneInTalksWordsAndNeverRecordsInTheBackground() {
-    let purpose = "Talk uses the microphone to write what you say on today's page. Windmill keeps no audio. The service that writes it down keeps it for 30 days."
+    let purpose = "Talk uses the microphone to write what you say on today’s page. Windmill keeps no audio. The service that writes it down keeps it for 30 days."
     let modes = Bundle.main.infoDictionary?["UIBackgroundModes"] as? [String] ?? []
     #expect(!modes.contains("audio"))
     #expect(Bundle.main.infoDictionary?["NSMicrophoneUsageDescription"] as? String == purpose)

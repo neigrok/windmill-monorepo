@@ -261,7 +261,7 @@ struct AccountSheet: View {
         }
       }.font(ShellType.title)
       if reason == .talk {
-        Text("Sign in to use it on an account that has it.").font(ShellType.subheadline).foregroundStyle(dim)
+        Text("Sign in to use it on an account that has it.").font(ShellType.body).foregroundStyle(dim)
       }
       if model.canSignIn {
         authDoors.padding(.top, 10)

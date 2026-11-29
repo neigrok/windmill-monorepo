@@ -17,7 +17,7 @@ final class JournalModel {
   let preferences: UserDefaults
   let runtime: AppRuntime?
   var echoes: JournalEchoes
-  @ObservationIgnored weak var app: AppModel?
+  @ObservationIgnored weak var app: AppModel? { didSet { followScreen() } }
   var keepInvitationShown = false
   var room: JournalRoom?
   var document = PageDocument()
@@ -32,11 +32,8 @@ final class JournalModel {
   var editorDay: LocalDay
   // Talk in this room (journal-talk.md): the driver of its takes, none where the build has no server.
   var talk: TalkDriver? { didSet { followTalk() } }
-  // Today's page is Talk's from a press until its take has ended and the room has read the page again (§5.3): the editor
-  // takes no typing and is not focused, and today is drawn from what Talk shows.
-  private(set) var talkHolds = false
-  // Today's page as Talk last showed it, kept only when it changed.
-  private(set) var talkPage: TalkPage?
+  // Who keeps today's page from the editor (§5.3), none while it is the editor's.
+  private(set) var pageHold: PageHold?
   // The band was sent away, by its control, a swipe, Write, leaving the room or a new day, which keeps only the band of the
   // take the day's end itself ended; a press brings its own answer.
   private(set) var bandLeft = false
@@ -64,6 +61,8 @@ final class JournalModel {
   var editorReadOnly: Bool { app?.editorReadOnly == true }
   // Write stands only over a page the person can write now: no account step, account sheet or Talk in front.
   var writable: Bool { !editorReadOnly && sheet == nil && !talkHolds }
+  // The editor takes typing on today's page: no account step, and Talk not holding it.
+  var editorEditable: Bool { !editorReadOnly && !talkHolds }
   var keepDismissed: Bool { app?.keepDismissed ?? preferences.bool(forKey: "keepDismissed") }
   var welcome: Bool { app?.welcome ?? !preferences.bool(forKey: "journalOpened") }
   var today: LocalDay { (try? runner.moment().today) ?? editorDay }
@@ -106,12 +105,16 @@ final class JournalModel {
       let journalIsOpen = !welcome && (app == nil || app?.selectedRoom == .journal)
       if hasHistory || journalIsOpen, !preferences.bool(forKey: "journalOpened") { preferences.set(true, forKey: "journalOpened") }
       if readFailed { error = nil; readFailed = false }
-      if !dirty && !editing { document = value.days.first(where: { $0.day == editorDay })?.document ?? PageDocument() }
+      if !dirty && (talkHolds || !editing) { document = value.days.first(where: { $0.day == editorDay })?.document ?? PageDocument() }
+      if talkHolds && !talkRuns { pageHold = nil }
       if value.days.contains(where: { if case .refused = $0.backup { return true }; return false }) {
         error = String(localized: "Your writing is still on this phone. This page hasn't been backed up.")
       }
     } catch {
-      if !readFailed { reportBoundary("journal_read", error: error) }
+      if pageHold == .talk && !talkRuns {
+        pageHold = .unread
+        telemetry.failure("journal-talk-hand-back", kind: Store.failureKind(error) ?? "unexpected", properties: ["room": "journal"])
+      } else if !readFailed { reportBoundary("journal_read", error: error) }
       readFailed = true
       self.error = String(localized: "Couldn't read the journal. Your current writing is kept here; try again.")
     }
@@ -119,7 +122,7 @@ final class JournalModel {
   }
 
   func type(_ text: String) {
-    guard !editorReadOnly, !talkHolds else { return }
+    guard editorEditable else { return }
     liftInk()
     if PageDocument(body: text).hasText && room?.state.placeholder == "pending" {
       do { _ = try runner.run(RetireJournalInvitation("placeholder")); room = try runner.read(Journal.scope, JournalRoom.init) }
@@ -219,10 +222,10 @@ final class JournalModel {
 
   func keep() { app?.keep() }
 
-  // A press of Talk, by its button or Magic Tap; one while a press is being checked joins nothing. Signed out, its answer
-  // opens the Shell's sign-in door with Talk's reason.
+  // A press of Talk, by its button or Magic Tap, where Talk takes one; one while a press is being checked joins nothing.
+  // Signed out, its answer opens the Shell's sign-in door with Talk's reason.
   func pressTalk() {
-    guard let talk, !talk.checking, let press = talk.press() else { return }
+    guard let talk, talkPressable, !talk.checking, let press = talk.press() else { return }
     Task { [weak self] in
       await press.value
       guard let self else { return }
@@ -242,33 +245,46 @@ final class JournalModel {
 
   func stopTalk() { talk?.end() }
 
-  // Undo of the take the band offers it for, and the page read again. One that wrote goes with its band; one a change made
-  // elsewhere refused leaves the band saying so (03.34P), and one the store did not take leaves Undo offered.
+  // Undo of the take the band offers it for, and the page read again. One that wrote takes its band with it; one a change
+  // made elsewhere refused leaves the band saying so (03.34P), and one the store did not take leaves Undo offered.
   func undoTalk() {
-    guard let talk else { return }
-    talk.undo()
-    bandLeft = talk.undone == true
+    talk?.undo()
     refresh()
   }
 
   func dismissTalkBand() { bandLeft = true }
 
+  // The band's Update or Open Settings, which leads out of Windmill to the App Store's page or to Windmill's in Settings:
+  // the step is told and the band sent away. A band dismissed changes nothing and is no step of a flow, so it tells nothing.
+  func followTalkBand(_ step: String) {
+    bandLeft = true
+    telemetry.event("journal_talk_band", properties: ["step": step, "door": "band"])
+  }
+
   // The room hands today's page to Talk at a press, before its check: the editor lets go of the keyboard, typing that waits
-  // unsaved is saved, and the band leaves for what the press answers. A save that fails keeps the page the room's, and the
-  // press opens nothing. This is the driver's typing save.
+  // unsaved is saved, the page is Talk's, and the band leaves for what the press answers. A save that fails keeps the page
+  // the room's, and the press opens nothing. This is the driver's hand-over.
   func handOverToTalk() -> Bool {
     editing = false
     guard !dirty || save() else { return false }
-    (talkHolds, bandLeft) = (true, false)
+    (pageHold, bandLeft) = (.talk, false)
     return true
   }
 
-  // The account changes or signs out: the take's end is saved and Talk forgets it, and the page is the room's again.
+  // The account changes or signs out: the take's end is saved and Talk forgets it, and the room reads the page at once,
+  // before the account changes, which gives the editor the page back holding the take's words.
   func talkSeatWillChange() {
     talk?.seatWillChange()
-    (talkHolds, talkPage) = (false, nil)
     refresh()
   }
+
+  // Today's page is kept from the editor by Talk, from a press until its take has ended, and then by the room's read of
+  // the page Talk left, which gives it back only once it succeeded: nothing can be typed meanwhile, so the read takes the
+  // page whatever the editor was doing. A read that failed there is told once, and the room reads again as it does after
+  // any failed read.
+  enum PageHold { case talk, unread }
+
+  var talkHolds: Bool { pageHold != nil }
 
   // The phase of the take Stop stands for in the bar: connecting, listening or bridging.
   var takeUnderStop: TakePhase? {
@@ -276,14 +292,27 @@ final class JournalModel {
     return phase
   }
 
-  // Whether a press is being checked or a take runs or still ends, as the driver publishes it.
-  var talkRuns: Bool {
-    guard let talk else { return false }
-    if talk.checking { return true }
-    switch talk.phase {
-    case .connecting?, .listening?, .bridging?, .ending?: return true
-    case .ended?, .recovering?, .recovered?, nil: return false
-    }
+  // Whether a press is being checked, or a take runs under Stop or still ends, as the driver publishes it.
+  var talkRuns: Bool { talk?.checking == true || takeUnderStop != nil || talk?.phase == .ending }
+
+  // Talk's button takes a press over a page the person may write, in the room on screen with nothing over it, and not
+  // while a take still ends (03.17P). Magic Tap asks the same.
+  var talkPressable: Bool { talk != nil && !editorReadOnly && uncovered && talk?.phase != .ending }
+
+  // The take the Talk line under today's words stands for, by its phase: while Talk holds the page and the take has not
+  // ended (03.13P–03.17P).
+  var talkLine: TakePhase? {
+    guard talkHolds, let phase = talk?.phase, phase != .ended else { return nil }
+    return phase
+  }
+
+  // Today's page as the room draws it: while Talk holds it, what Talk shows with its words not yet settled (03.13P–03.17P);
+  // otherwise the room's document, with the take's passage lit while the band offers Undo over the page the take left
+  // (03.18P).
+  var drawnToday: DrawnPage {
+    if talkHolds, let shown = talk?.page { return DrawnPage(text: shown.text, unsettled: shown.unsettled.map(NSRange.init), lit: nil) }
+    let left = talkBand?.control == .undo ? talk?.page : nil
+    return DrawnPage(text: document.body, unsettled: [], lit: left?.text == document.body ? left?.passage.map(NSRange.init) : nil)
   }
 
   var talkBand: TalkBand? {
@@ -298,38 +327,56 @@ final class JournalModel {
     return ended.end.cause == .dayEnd && ended.opened
   }
 
-  // Each step Talk publishes, followed. Where the page it shows moved, or no press or take holds the page any longer, the
-  // room reads the page again where nothing of its own waits unsaved, so the document holds every save a take made; then,
-  // and only then, the editor is given the page back.
+  // The journal room on screen: no arrival, welcome or other room in its place.
+  var inRoom: Bool {
+    guard let app else { return true }
+    return app.selectedRoom == .journal && !app.welcome && app.restore?.opened != false
+  }
+
+  // The journal room on screen with nothing over it: neither the account sheet nor one of the room's own.
+  var uncovered: Bool { inRoom && sheet == nil && app?.roomSheetUp != true }
+
+  // Talk listens only while its Stop is on screen (R-15): a take whose room is left or covered ends as Stop ends it, its
+  // words kept.
+  func keepTakeOnScreen() { if !uncovered && takeUnderStop != nil { stopTalk() } }
+
+  // Each change of whether Talk runs, followed: a take that runs out of sight ends, and once Talk has let go of the page
+  // the room reads it, which gives the editor the page back where the read succeeded. A word arriving reads nothing.
   func followTalk() {
     guard let talk else { return }
     withObservationTracking {
-      _ = talk.phase; _ = talk.page; _ = talk.checking
+      _ = talkRuns
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
         guard let self, self.talk === talk else { return }
         followTalk()
-        let page = talk.page.map(TalkPage.init)
-        let released = talkHolds && !talkRuns
-        guard page != talkPage || released else { return }
-        talkPage = page
-        refresh()
-        if released { talkHolds = false }
+        keepTakeOnScreen()
+        if talkHolds && !talkRuns { refresh() }
+      }
+    }
+  }
+
+  // Each change of what stands in the room's place or over it, followed (R-15): leaving the room takes the band and its
+  // Undo with it, while a sheet that closes finds them standing; and a take out of sight ends.
+  func followScreen() {
+    guard app != nil else { return }
+    withObservationTracking {
+      _ = uncovered
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        followScreen()
+        if !inRoom { bandLeft = true }
+        keepTakeOnScreen()
       }
     }
   }
 }
 
-// Today's page as Talk shows it (§5.3): its text, each run of words not yet settled, and the passage of the take, as
-// ranges of the text's UTF-16.
-struct TalkPage: Equatable {
+// Today's page as a part draws it: its text, each run of words not yet settled, and the passage lit, as ranges of the
+// text's UTF-16.
+struct DrawnPage: Equatable {
   let text: String
   let unsettled: [NSRange]
-  let passage: NSRange?
-
-  init(_ page: ShownPage) {
-    text = page.text
-    unsettled = page.unsettled.map { NSRange(location: $0.lowerBound, length: $0.count) }
-    passage = page.passage.map { NSRange(location: $0.lowerBound, length: $0.count) }
-  }
+  let lit: NSRange?
 }

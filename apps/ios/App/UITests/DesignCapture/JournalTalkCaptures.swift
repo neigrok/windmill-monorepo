@@ -109,7 +109,7 @@ final class JournalTalkCaptures: DesignCapture {
                                               object: app.textViews["journal-editor"])
       XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 20), .completed)
       app.buttons["talk-band-action"].tap()
-      XCTAssertTrue(band(app).staticTexts["Couldn't undo. The page changed."].waitForExistence(timeout: 5))
+      XCTAssertTrue(band(app).staticTexts["Couldn’t undo. The page changed."].waitForExistence(timeout: 5))
       return app
     }
   }

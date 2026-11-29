@@ -121,7 +121,7 @@ public enum CallerFrame: Sendable, Equatable {
 }
 
 // What a part shows: the page's text, a UTF-16 range for each turn shown and not saved, and the range of the take's passage, nil where none is shown.
-public struct ShownPage: Sendable, LengthsOnly {
+public struct ShownPage: Sendable, Equatable, LengthsOnly {
   public let text: String
   public let unsettled: [Range<Int>]
   public let passage: Range<Int>?

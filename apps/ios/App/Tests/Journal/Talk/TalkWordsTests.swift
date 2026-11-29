@@ -43,7 +43,7 @@ import SyncCore
     Row("9 busy", refusal: .busy, ("Talk is busy. Try again in a moment.", .dismiss)),
     Row("10 Talk is off", refusal: .off, ("Talk is not available now.", .dismiss)),
     Row("11 a defect", refusal: .defect, ("Talk is not available now.", .dismiss)),
-    Row("the page already full", ending: TalkBand.Ending(.pageFull, opened: false), ("Today's page is full.", .dismiss)),
+    Row("the page already full", ending: TalkBand.Ending(.pageFull, opened: false), ("Today’s page is full.", .dismiss)),
     Row("the last 15 seconds of the day", ending: TalkBand.Ending(.dayEnd, opened: false), ("Talk starts again after midnight.", .dismiss)),
   ]
 
@@ -73,7 +73,7 @@ import SyncCore
         endedWhy: .anotherRequest, offersUndo: true, ("Talk lost the connection. The last words may be missing.", .undo)),
     Row("a cut Talk has no sentence for", ending: TalkBand.Ending(.service, code: "went_away"), offersUndo: true,
         ("Talk stopped. Your words are on the page.", .undo)),
-    Row("the page is full", ending: TalkBand.Ending(.pageFull), offersUndo: true, ("Today's page is full. The last words did not fit.", .undo)),
+    Row("the page is full", ending: TalkBand.Ending(.pageFull), offersUndo: true, ("Today’s page is full. The last words did not fit.", .undo)),
     Row("a take the person ended before it wrote a word", ending: TalkBand.Ending(.person), nil),
     Row("Stop while connecting", ending: TalkBand.Ending(.person, opened: false), nil),
     Row("a take that ended by itself and wrote nothing", ending: TalkBand.Ending(.service, code: "idle"),
@@ -83,11 +83,10 @@ import SyncCore
     Row("a refusal at the press over an earlier take that still offers Undo", refusal: .offline, ending: TalkBand.Ending(.person),
         offersUndo: true, ("Talk needs a connection. Typing works offline.", .dismiss)),
     Row("03.34P an Undo a change made elsewhere refused", ending: TalkBand.Ending(.person), undone: false,
-        ("Couldn't undo. The page changed.", .dismiss)),
+        ("Couldn’t undo. The page changed.", .dismiss)),
     Row("an Undo the store did not take, offered again", ending: TalkBand.Ending(.limit), offersUndo: true, undone: false,
         ("Talk stops at ten minutes. Tap Talk to go on.", .undo)),
-    Row("a take after an Undo that wrote, which is no longer offered", ending: TalkBand.Ending(.limit), undone: true,
-        ("Talk stops at ten minutes. Tap Talk to go on.", .dismiss)),
+    Row("an Undo that wrote takes the band with it", ending: TalkBand.Ending(.limit), undone: true, nil),
   ]
 
   @Test(arguments: cannotStart) func whenTalkCannotStart(_ row: Row) { expect(row) }
@@ -129,6 +128,24 @@ import SyncCore
   @Test func aSecondPartlyGoneStillShowsItsWholeSecond() {
     let time = TakeTime(now: Self.mustEndBy - 41_200, pressedAt: Self.pressedAt, mustEndBy: Self.mustEndBy)
     #expect(time.shown == "0:42 left")
+  }
+
+  // At every tenth of a second of takes of each length, the time never goes below zero, counts up until the last minute,
+  // then down, and never up again (a reviewer's).
+  @Test(arguments: [45_000, 60_000, 75_000, 600_000] as [Int64]) func theTimeNeverGoesBackOrBelowZero(_ length: Int64) {
+    let mustEndBy = Self.pressedAt + length
+    var last: TakeTime?
+    var problems: [String] = []
+    for tenth in stride(from: Int64(-5), through: (length + 20_000) / 100, by: 1) {
+      let time = TakeTime(now: Self.pressedAt + tenth * 100, pressedAt: Self.pressedAt, mustEndBy: mustEndBy)
+      if time.seconds < 0 { problems.append("negative at \(tenth)") }
+      if let last {
+        if last.left && !time.left { problems.append("left turned back to elapsed at \(tenth)") }
+        if last.left == time.left && (time.left ? time.seconds > last.seconds : time.seconds < last.seconds) { problems.append("went back at \(tenth)") }
+      }
+      last = time
+    }
+    #expect(problems.isEmpty, "\(problems.prefix(5))")
   }
 
   // The limit or the day's end has fired and the take is still ending: what is left stays at zero and never counts up.

@@ -97,7 +97,7 @@ enum TalkFixture {
       case "funding-cut": service = .cut("funding_required")
       case "paused-cut": service = .cut("paused")
       case "unnamed-cut": service = .cut("went_away")
-      case "busy-failed": service = .failsAfterStarted("busy")
+      case "busy-failed": service = .failsAfterStarted("accounting_unavailable")
       case "another-request": service = .firstFailure("concurrency_exhausted")
       case "busy": service = .firstFailure("busy")
       case "off": service = .firstFailure("provider_unavailable")
@@ -145,7 +145,7 @@ enum TalkFixture {
     driver = try TalkDriver(
       runner: runner, access: access,
       capture: MicrophoneCapture(microphone: microphone, foreground: ApplicationForeground(), telemetry: telemetry),
-      saveTyping: { [weak journal = model.journal] in journal?.handOverToTalk() ?? false },
+      handOver: { [weak journal = model.journal] in journal?.handOverToTalk() ?? false },
       backgroundTime: runtime.background, keepAwake: { ScreenAwake.app.keep($0, for: .talk) }, clock: clock,
       mint: {
         calls += 1

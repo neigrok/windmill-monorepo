@@ -2,8 +2,9 @@ import XCTest
 
 // Talk in the journal room, driven through the played service a `journal-talk-<script>` board gives the room's driver
 // (docs/design/ios/journal-talk.md): a press through to words on the page and Stop, Undo, a refusal in the band, the
-// sign-in door from Talk, the editor held during a take and typing after it, leaving the app during a take, and the
-// largest text. Today's page reads the design's fixture; the take's words are its made-up ones.
+// sign-in door from Talk, the editor held during a take and typing after it, leaving the app, the room or the room
+// uncovered during a take, and the largest text. Today's page reads the design's fixture; the take's words are its
+// made-up ones, and a failure names a page's length, never its words.
 @MainActor final class JournalTalkFlowTests: XCTestCase {
   static let today = "Short walk, then an early night. The rain had stopped by six and I finally finished the book."
   static let settled = today + "\n\nWalked the long way round the park. The light was low and gold,"
@@ -28,7 +29,18 @@ import XCTest
     XCTAssertTrue(app.buttons["talk-stop"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.descendants(matching: .any)["talk-line"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.settled, timeout: 15),
-                  "Settled: \(app.textViews["journal-editor"].value as? String ?? "none")")
+                  "The page holds \((app.textViews["journal-editor"].value as? String)?.count ?? 0) characters")
+  }
+
+  func switchRoom(_ room: String, in app: XCUIApplication) {
+    let menu = app.buttons.matching(NSPredicate(format: "identifier == %@ AND enabled == true", "room-menu")).firstMatch
+    XCTAssertTrue(menu.waitForExistence(timeout: 10))
+    XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1)
+    let item = app.roomItem(room)
+    XCTAssertTrue(item.waitForExistence(timeout: 5))
+    XCTAssertTrue(item.waitForHittable(timeout: 10))
+    item.tap()
   }
 
   func testAPressWritesTheWordsOnTodaysPageAndStopKeepsThemForTypingAfter() {
@@ -45,7 +57,7 @@ import XCTest
     app.buttons["talk-stop"].tap()
     XCTAssertTrue(line.waitForLabel(line.label.replacingOccurrences(of: "Listening", with: "Finishing…"), timeout: 5))
     XCTAssertTrue(app.buttons["write-today"].exists && !app.buttons["write-today"].isEnabled, "Talk and Write wait, disabled, while the take ends")
-    XCTAssertEqual(editor.value as? String, Self.settled, "VoiceOver reads the settled words alone while the last turn settles")
+    XCTAssertTrue(editor.value as? String == Self.settled, "VoiceOver reads the settled words alone while the last turn settles")
     XCTAssertTrue(band(app).waitForExistence(timeout: 20))
     XCTAssertTrue(band(app).staticTexts["Added to today"].exists)
     XCTAssertEqual(app.buttons["talk-band-action"].label, "Undo")
@@ -122,6 +134,41 @@ import XCTest
     XCTAssertFalse(app.buttons["talk-stop"].exists)
     let value = app.textViews["journal-editor"].value as? String ?? ""
     XCTAssertTrue(value.hasPrefix(Self.settled), "The take keeps the words it had")
+  }
+
+  // Another room in front during a take ends it as Stop does: the microphone is not left open with no Stop on screen,
+  // its words stay, and on return no band and no Undo stand (R-15).
+  func testSwitchingRoomsDuringATakeEndsItWithItsWordsAndNoBandOnReturn() {
+    let app = launch("words")
+    listening(app)
+    switchRoom("Gym", in: app)
+    XCTAssertTrue(app.textViews["journal-editor"].waitForNonExistence(timeout: 10))
+    switchRoom("Journal", in: app)
+    let editor = app.textViews["journal-editor"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["talk"].waitForExistence(timeout: 10), "Talk stands at rest: the take ended when the room was left")
+    XCTAssertFalse(app.buttons["talk-stop"].exists || app.descendants(matching: .any)["talk-line"].exists)
+    XCTAssertTrue(editor.waitForValue(Self.taken, timeout: 20), "The page holds \((editor.value as? String)?.count ?? 0) characters")
+    XCTAssertFalse(band(app).exists, "Leaving the room takes the band and its Undo with it")
+    XCTAssertTrue(app.buttons["write-today"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+  }
+
+  // The account sheet over the room during a take ends it as Stop does; once the sheet closes the band stands with its
+  // Undo (R-15).
+  func testTheAccountSheetOverATakeEndsItAndTheBandStandsWithUndoOnceItCloses() {
+    let app = launch("words")
+    listening(app)
+    app.buttons["you"].tap()
+    let you = app.navigationBars["You"]
+    XCTAssertTrue(you.waitForExistence(timeout: 10))
+    you.buttons["Done"].tap()
+    XCTAssertTrue(you.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(band(app).waitForExistence(timeout: 20))
+    XCTAssertTrue(band(app).staticTexts["Added to today"].exists)
+    XCTAssertEqual(app.buttons["talk-band-action"].label, "Undo")
+    XCTAssertFalse(app.buttons["talk-stop"].exists, "The take ended under the sheet")
+    let editor = app.textViews["journal-editor"]
+    XCTAssertTrue(editor.waitForValue(Self.taken, timeout: 10), "The page holds \((editor.value as? String)?.count ?? 0) characters")
   }
 
   func testAtTheLargestTextTheBandStacksItsSentenceOverItsControl() {

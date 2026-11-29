@@ -6,8 +6,9 @@ import SyncCore
 // What the room's band says for Talk (docs/design/ios/journal-talk.md, When a take ends and When Talk cannot start): one
 // sentence and at most one control, read from what the driver published. A refusal is what the last press met and wins
 // over an earlier take's end; signed out, the press opens the sign-in door and the band says nothing. An Undo that wrote
-// nothing and is no longer offered met a page changed elsewhere, and says so. A take the person ended before it wrote a
-// word says nothing; any other take that wrote nothing says why with the dismiss, and one that wrote offers Undo.
+// takes the band with it; one that wrote nothing and is no longer offered met a page changed elsewhere, and says so. A
+// take the person ended before it wrote a word says nothing; any other take that wrote nothing says why with the dismiss,
+// and one that wrote offers Undo.
 nonisolated struct TalkBand: Equatable, Sendable {
   enum Control: Equatable {
     case undo, dismiss, update, openSettings
@@ -44,8 +45,9 @@ nonisolated struct TalkBand: Equatable, Sendable {
       self = band
       return
     }
+    if undone == true { return nil }
     if undone == false && !offersUndo {
-      self.init(String(localized: "Couldn't undo. The page changed."), .dismiss)
+      self.init(String(localized: "Couldn’t undo. The page changed."), .dismiss)
       return
     }
     guard let ending else { return nil }
@@ -77,7 +79,7 @@ nonisolated struct TalkBand: Equatable, Sendable {
   // A take that ended at the press, before the microphone: the page already full, or the day's last seconds.
   static func atThePress(_ cause: TakeEnd.Cause) -> TalkBand? {
     switch cause {
-    case .pageFull: TalkBand(String(localized: "Today's page is full."), .dismiss)
+    case .pageFull: TalkBand(String(localized: "Today’s page is full."), .dismiss)
     case .dayEnd: TalkBand(String(localized: "Talk starts again after midnight."), .dismiss)
     default: nil
     }
@@ -94,7 +96,7 @@ nonisolated struct TalkBand: Equatable, Sendable {
     case .microphone where stop == .deviceGone: String(localized: "The microphone disconnected, so Talk stopped.")
     case .microphone: String(localized: "Something else took the microphone, so Talk stopped.")
     case .capture: String(localized: "Talk lost the microphone and stopped.")
-    case .pageFull: String(localized: "Today's page is full. The last words did not fit.")
+    case .pageFull: String(localized: "Today’s page is full. The last words did not fit.")
     case .bridge: String(localized: "Talk lost the connection. The last words may be missing.")
     case .defect: String(localized: "Talk is not available now.")
     case .service, .refused: cut(end.code, endedWhy: endedWhy)
