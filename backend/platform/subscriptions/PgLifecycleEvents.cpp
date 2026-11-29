@@ -48,7 +48,23 @@ void PgLifecycleEvents::consume(PageTxn& page, const FeedEntry& entry) {
   observeWrite("subscription.record", "platform", "background", [&] {
     std::optional<ServerEvent> recorded = events_.recordOnce(sqlOf(page), lifecycleEvent(entry, recordedAs->second));
     if (!recorded) return finishCurrentWriteUnchanged();
-    page.afterCommit([this, told = std::move(*recorded)] { forwarder_.forward(told.sessionKey, told.user, {told.event}); });
+    page.afterCommit([events = &events_, forwarder = &forwarder_, told = std::move(*recorded)] {
+      forwarder->forwardWithCallback(told.sessionKey, told.user, {told.event},
+                                     [events, key = told.event.id](ForwardOutcome outcome) {
+                                       if (outcome != ForwardOutcome::Delivered) return;
+                                       try {
+                                         events->tryMarkForwarded(key);
+                                       } catch (const std::exception& error) {
+                                         WriteObservation observation{"events.mark_forwarded", "platform", "background",
+                                                                      freshWriteRequestId()};
+                                         observation.fail(error);
+                                       } catch (...) {
+                                         WriteObservation observation{"events.mark_forwarded", "platform", "background",
+                                                                      freshWriteRequestId()};
+                                         observation.failUnknown();
+                                       }
+                                     });
+    });
   });
 }
 

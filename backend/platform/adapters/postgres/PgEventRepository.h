@@ -9,7 +9,7 @@
 
 namespace wm {
 
-class PgEventRepository : public EventRepository {
+class PgEventRepository : public EventRepository, public ServerEventStore {
 public:
   explicit PgEventRepository(std::shared_ptr<PgPool> pool);
 
@@ -22,6 +22,13 @@ public:
   // leaves the event no one's, under the device key. The event as stored, for the forwarder, or nothing when its key
   // was recorded before.
   std::optional<ServerEvent> recordOnce(pqxx::work& txn, const ServerEvent& event);
+
+  std::vector<PendingServerEvent> unforwardedServerEvents(std::chrono::seconds minAge, int limit) override;
+  bool markForwarded(const std::string& serverKey) override;
+  // Bounded mark for async callbacks (e.g. AmplitudeClient's event loop) so slow Postgres never stalls forwarding.
+  bool tryMarkForwarded(const std::string& serverKey,
+                        std::chrono::milliseconds budget = std::chrono::milliseconds(250));
+  void backoffForward(const std::string& serverKey, std::chrono::seconds delay) override;
 
 private:
   std::shared_ptr<PgPool> pool_;

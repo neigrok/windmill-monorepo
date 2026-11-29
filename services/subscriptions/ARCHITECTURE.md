@@ -1,7 +1,8 @@
 # Windmill subscription service — architecture
 
 The service that owns every fact about a paid Windmill One subscription. Specification:
-[subscriptions.md](../../docs/foundation/subscriptions.md). The repository's layout and its own
+[subscriptions.md](../../docs/foundation/subscriptions.md). Operational procedures and alert
+configuration live in [RUNBOOK.md](RUNBOOK.md). The repository's layout and its own
 dependency rule are in [STRUCTURE.md](../../STRUCTURE.md); this file holds the service's.
 
 The Rust workspace, its four crates and one tool exist. `domain` models the subscription and folds
@@ -28,7 +29,7 @@ new image only when the commit changes what it is built from
 
 | Crate | What it is for (spec §9) |
 |---|---|
-| `domain` | D-1…D-9, `observe`, `erase`, `grantsAccess` and the entitlement fold; no I/O, no async |
+| `domain` | D-1…D-9, `observe`, `erase`, `transfer`, `grantsAccess` and the entitlement fold; no I/O, no async |
 | `app_store` | signature verification, notification and transaction decoding into observations, the App Store Server API client |
 | `storage` | Postgres: the inbox, subscriptions, periods, events and the feed read |
 | `server` | the composition root, built as the binary `subscriptions`: both listeners, the sweep, configuration |
@@ -66,7 +67,7 @@ clock, no randomness. Its files, by kind:
 |---|---|
 | `values.rs` | Instants (epoch milliseconds), spans, money, the text ids and the closed names: `Store`, `Environment`, `Plan`. `Money::from_units` writes an amount a store counts in units (Apple's milliunits) with its currency's ISO 4217 minor units, keeping any digit beyond them. A store's ids, `StoreSubscriptionId` and `StoreTransactionId`, and `AccountId`, the account a store's hint names, print as `(redacted)` in `Debug`, so no log line or panic message formats one (spec §10) |
 | `subscription.rs` | The record: `Subscription`, its `Status` as the newest observation stated it, a `State` that carries only its own facts, `Period` and whom its events are told under once its binding moved on (`LeftWith`), and access (`access_until`, `grants_access`) |
-| `observe.rs` | `Observation`, what a caller hands `observe`, the `Change` it returns, `Event` and `Refusal` |
+| `observe.rs` | `Observation`, what a caller hands `observe`, `transfer` (operator binding transfer per INV-9), the `Change` they return, `Event` and `Refusal` |
 | `erasure.rs` | `erase`, the domain's step for an account's erasure (§6.4), for one lineage, returning a `Change` as `observe` does |
 | `entitlement.rs` | `AccountEntitlement`, one `Entitlement` block per environment, folded from the ledger alone, and the subscriptions it carries: each environment's governing one and its others, which fold into the same entitlement again |
 
@@ -725,6 +726,8 @@ commits, and such a write changes nothing an entitlement carries (INV-14), so th
 | `newest_inbox_received_at(store, environment)` | The newest `inbox.received_at` kept for `(store, environment)`, if any (§7 step 4 fallback) |
 | `history_synced_through(store, environment)` | The persisted `history_watermarks.synced_through` for `(store, environment)`, if any (§7 step 4) |
 | `seed_history_watermark(store, environment, through)` / `advance_history_watermark(store, environment, through)` | Seeds an initial watermark when none exists (`on conflict do nothing`), or advances it monotonically via `greatest` once a history pass completes cleanly |
+| `inbox_backlog()` | Count and oldest age in milliseconds of unsettled (non-failed) inbox rows, read via `inbox_unsettled` (§10) |
+| `transfer_binding(subscription_id, target_account_id)` | Atomically moves a subscription's binding to `target_account_id` through `domain::transfer` (§4 INV-9), updating period attribution, store hints and feed events with entitlement snapshots |
 
 ### Failures
 
@@ -761,6 +764,16 @@ Running `subscriptions test-notification <sandbox|production>` reads only the Ap
 test notification, polls its delivery status, writes one `store.test_notification` JSON line carrying only
 allowlisted fields (`outcome`, `code`, `send_attempt_result`, `attempts`, `duration_ms`), and exits 0 when Apple
 reports `success` or 1 otherwise. It never prints the token, signed payload, key, or raw Apple error text.
+
+Two operator CLI subcommands run against the configured database (see [RUNBOOK.md](RUNBOOK.md)):
+
+- `subscriptions replay-history <sandbox|production> (--since-hours <n> | --from-ms <ms> --to-ms <ms>)`
+  reads `ReplayHistoryConfig`, opens the ledger, replays Apple's notification history over the chosen window
+  without advancing `history_watermarks`, emits one `sweep.history` JSON line with no payloads or IDs, and
+  exits 0 when all pages finish without failure or truncation.
+- `subscriptions transfer-binding <subscription-uuid> <target-account-uuid>` reads `DatabaseConfig`, opens the
+  ledger, executes `Ledger::transfer_binding` atomically, emits one `operator.transfer_binding` JSON line with
+  no IDs, and exits 0 on transfer or idempotent `already_bound`.
 
 ### Configuration
 
@@ -916,6 +929,10 @@ A refusal is one of two kinds. Before the signature holds (`body`, `malformed`, 
 the payload could be anyone's, and the line is all there is. After it (`signed_in_future`, `bundle_id`,
 `environment`, `notification_uuid`, `signed_too_long_ago`) the store signed what the door refuses, so
 the line is a warning and Sentry hears of it as a warning, at most once in ten minutes for each code.
+In addition, `AppStoreDoor` tracks refused deliveries in a bounded sliding window: when at least 20
+refusals arrive within 5 minutes, it emits one throttled Sentry `Warning` under `store.notification` /
+`refused_rate` (with bounded `refusals` and `window_s` metadata, zero payloads, IPs or IDs) and one
+`WARN` `store.notification refused rate` line, keeping individual forged probes log-only.
 The door's own two refusals carry the `environment`; the verifier's do not, since it answers a refusal
 without its payload.
 
@@ -1033,7 +1050,11 @@ Each pass writes one `sweep.inbox` line: `rows`, and for each outcome its count 
 `code` and `sqlstate` of the first reported, `duration_ms` and `sentry_event_id`. It is at `error` when
 the pass reports, at `debug` when it met no row and at `info` otherwise. A failure, an unsupported
 notification, an unverifiable copy, an unconfirmed latest transaction and an inbox the pass cannot read
-report under `sweep.inbox` and their code, at most once in ten minutes for each.
+report under `sweep.inbox` and their code, at most once in ten minutes for each. At the end of each pass,
+`InboxSweep` also checks `Ledger::inbox_backlog`: if at least 100 unsettled (non-failed) rows remain or
+the oldest unsettled row is at least 15 minutes old, it emits one throttled Sentry `Warning` under
+`sweep.inbox` / `backlog` (with bounded `unsettled` and `oldest_age_s` metadata, zero IDs) and one `WARN`
+`sweep.inbox backlog` line.
 
 `StoreHintSweep` writes the account hints the ledger owes the stores (spec §4) through each store's door
 (`AppStoreDoor::store_hints_due`, `AppStoreDoor::write_store_hint`). A pass:
@@ -1234,7 +1255,7 @@ cargo test --locked
 
 `check-dependencies.sh` needs `jq` and runs from any directory.
 
-The tests that need Postgres, in `crates/storage/tests/` and `crates/server/tests/` (`contract.rs`,
+The tests that need Postgres, in `crates/storage/tests/` and `crates/server/tests/` (`alerts.rs`, `contract.rs`,
 `internal.rs`, `store_doors.rs`, `store_doors_server_api.rs` and `sweep.rs`), run only where
 `SUBSCRIPTIONS_TEST_DATABASE_URL` names a database whose role may create databases; each test creates
 an empty one beside it and drops it after. Without the variable they are compiled as ignored, so the

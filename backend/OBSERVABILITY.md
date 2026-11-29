@@ -161,10 +161,10 @@ up to three attempts with the same payload, waiting one then two seconds between
 failures create an Issue at `amplitude.forward`; 4xx/429 are logged refusals. Storage and dispatch exceptions
 are also reported, using fixed diagnostics without event properties or API keys.
 
-Forwarding is held in memory, has no durable outbox and stops on process exit. Postgres keeps the
-accepted rows, but no automatic replay to Amplitude runs. Repeated accepted client batches can
+Client-batch forwarding is held in memory, has no durable outbox and stops on process exit. Postgres keeps the
+accepted rows, with no automatic replay of client batches to Amplitude. Repeated accepted client batches can
 create duplicate Postgres rows; the stable event ID deduplicates the Amplitude mirror. An unset
-Amplitude key intentionally disables forwarding.
+Amplitude key intentionally disables forwarding and the server-event resend pass below.
 
 A renewal, a failed charge or a refund happens with no device present, so the subscription follower
 records those events itself ([subscriptions.md](../docs/foundation/subscriptions.md) §10), into the same
@@ -189,10 +189,18 @@ deletes the row, so a page read again and a rebuild record nothing twice. That r
 replaying the same statements: a renewal the service hears again through another observation, stamped at
 another instant, is recorded again. Two events of one name for one subscription at one instant are one
 row. The insert ID is the key, after `device_id:` when there is one. The forward runs once the page has
-committed; a page that rolls back forwards nothing. A server event whose forward still fails after its
-retries stays in Postgres, its key on the row, and is not sent again. A sandbox purchase costs its buyer
-nothing; it is recorded with `environment: sandbox`, and analysis of subscribers excludes it by that
-property.
+committed; a page that rolls back forwards nothing. When Amplitude confirms delivery (HTTP 2xx), the row's
+`forwarded_at` timestamp is set in Postgres under a 250 ms bounded database deadline so a slow database never
+stalls Amplitude's event loop; if the initial forward fails after its retries or the confirmation is lost or
+times out, `forwarded_at` stays null. While `AMPLITUDE_API_KEY` is set, `ServerEventResender` scans due
+unforwarded server events (`server_key IS NOT NULL AND forwarded_at IS NULL`, at least 30 s old, still within
+`events` retention and not erased with their account) every 60 s in bounded batches of 50, resending each with
+the exact same `insert_id` so Amplitude deduplicates and marking `forwarded_at` once confirmed. Transient
+failures (network, 429, 5xx) back off per row from 2 min to 60 min and stop the pass after 3 consecutive
+failures; non-429 4xx rejections back off per row from 1 h to 24 h without tripping the circuit breaker so
+healthy events behind them still deliver. While `AMPLITUDE_API_KEY` is unset, the resend worker stays off and
+`forwarded_at` stays null without errors or retries. A sandbox purchase costs its buyer nothing; it is recorded
+with `environment: sandbox`, and analysis of subscribers excludes it by that property.
 
 The inventory has 93 HTTP write registrations: REST platform 27, roadmap 13 (four of them the rooms' writes, retired
 paths where the engine serves roadmap's scopes), gym 33 (20 of them retired paths), journal 11, probe 2; sync 3; MCP
@@ -202,9 +210,9 @@ per write tool in the tables below, and a compatibility alias shares its canonic
 has ask's operations and one per gym ability and per roadmap ability a tend is offered, each in the
 tables below. The catalogs have twenty-two production commands (gym 9, journal 2, roadmap 11 where
 `ROADMAP_ENGINE_ENABLED` serves roadmap: five of its own and the engine's three captures and three restores), plus
-fourteen probe commands. Background coverage includes 25 scheduled/stage
-operations plus sync publication, Amplitude forwarding and the AI usage ledger (28 background
-operations). Server-origin entry points include the gym door, ServerCall metadata, session refresh,
+fourteen probe commands. Background coverage includes 26 scheduled/stage
+operations plus sync publication, Amplitude forwarding, server-event forwarding confirmation and the AI usage ledger
+(30 background operations). Server-origin entry points include the gym door, ServerCall metadata, session refresh,
 signup fork and the erasure of an account a sign-in finds past its grace. Where the rooms serve roadmap, the roadmap socket
 has two write frame kinds plus rate refusal.
 
@@ -458,6 +466,8 @@ listed separately because their only server writes are authentication refresh or
 | Sign-in (link, code, Google, Apple, account link) meeting a close past its grace | `auth.account.erase` | DEBUG completion, door `server-origin`, nested in the sign-in route's INFO completion, before the new account is made; one INFO `auth: closed account erased` line with the door, the erased account's id and the route's `request_id` | unexpected |
 | `ForkSignup::plant` | `roadmap.signup.fork` | completion; `ok`, `source-missing-or-id-taken`, `failed` | unexpected |
 | `AmplitudeClient::forward` | `amplitude.forward` | completion after all retries; `ok`, `http_NNN`, `rate_limited`, `failed` | unexpected transport/5xx |
+| `PgLifecycleEvents` marking `events.forwarded_at` after confirmed initial Amplitude delivery (bounded 250 ms `StatementLimits` deadline so slow Postgres never blocks Amplitude's event loop) | `events.mark_forwarded` | ERROR completion `failed` only when the update throws or times out, door `background`, under a request id of its own; a successful mark writes no line, and a failed mark leaves `forwarded_at` null for `events.resend` to recover with the same `insert_id`. No event props, user id, email, key or API key | unexpected storage failure |
+| `platform/application/ServerEventResender.cpp pass` (background, on its own thread: 30 s after boot, then every 60 s, up to 50 due unforwarded server events at least 30 s old per pass; transient failures back off per row 2 min–60 min and trip the pass breaker after 3 consecutive transient failures; non-429 4xx rejections back off per row 1 h–24 h without tripping the breaker so newer rows keep delivering; off while `AMPLITUDE_API_KEY` is unset, which one INFO line says at start) | `events.resend` | one completion per pass that finds due unforwarded work or fails, door `background`, carrying bounded numeric `sent`, `failed` and `rejected` counts and `duration_ms`: `ok` (INFO) when every event in the batch was confirmed and marked forwarded; `partial`, `unavailable` or `rejected` (WARN) when one or more deliveries failed transiently or were rejected with 4xx; `stopped` (INFO) when shutdown cut a pass after sending at least one event; `failed` (ERROR) when reading, marking or backing off the store threw. A pass that finds no due unforwarded rows writes no line. No event props, user id, email, key or API key | `failed`: unexpected storage failure under `events.resend`, with the exception type. `events.resend.failed` (`failed=N`) once per five minutes (`FailureWindow`) when transient resend failures persist for at least five minutes, cleared once a pass completes with zero transient failures. `events.resend.rejected` (`rejected=N`) at most once per hour (`FailureWindow`) when a pass encounters non-429 4xx rejections |
 | `Collab::onMessage` subgraph/progress | `roadmap.ws.subgraph`, `roadmap.ws.progress` | completion; for a subgraph frame `ok` when it landed and took a seq, and `unchanged`, at INFO like `ok`, when it was acknowledged without one because it landed nothing — a duplicate, an echo of stamps the room holds, or a frame carrying no stamp, which is what a tab on a bundle that kept node positions re-sends on load; exact reject/skew outcome of the frame's own refusal — a frame the server sends another connection meanwhile, such as the reject a reader dropped by a fan-out or a page on a removed tree gets, never finishes the write being served — `bad-frame` for a frame that does not parse whole; `held-unsaved` (WARN) for a subgraph frame that landed and whose save failed, its author acked with the seq and `unsaved: true` and the failure reported as `roadmap.tree.save`; `branch-unconfirmed` (WARN) for a subgraph frame refused whole because it deletes a step owning a subtree its `branches` do not name; `owns-a-subtree` (WARN) for a subgraph frame that landed nothing else and would have changed the pointer of a step that owns a subtree, acked with that step in `refused` — one that landed beside such a pointer is `ok`, its ack carrying `refused`, and either line counts them as `refused`; a retried frame, and a pointer the register holds under that stamp or one an older stamp loses to, are no refusal; `failed` for a subgraph frame whose room cannot be opened, its author answered `server-error`; `opens-a-tree` for a progress frame that recorded no mark and had at least one refused as the tree's writer's on a node that opens a tree, or anyone's on a step that owns a subtree; `failed` for a progress frame whose read or write throws, left unanswered | unexpected |
 | `WsPresenceBus` dropping a tree-socket connection that is not taking what it is sent (`Outbound`, `handOver`, the 5 s timer `dropStalled`): rule `stalled`, something pending and not one byte written for 120 s; `behind`, more than 16 MiB of live frames pending and no first frame of a subscription; `ceiling`, more than 320 MiB of any kind pending | `roadmap_ws_subscriber_dropped` structured line; `roadmap.ws.drop_wave`, `roadmap_ws_drop_wave` structured line | one WARN line per dropped connection: `door=websocket`, `rule` (`stalled`, `behind`, `ceiling`), `queued` a size bucket of what was pending for it (`under-1m`, `under-16m`, `under-64m`, `over-64m`) and `idle_ms`, how long it had written nothing. The connection is closed and the tab reconnects and asks for a delta. One drop is an expected event: a laptop closed on an open tab does it. More than 10 drops within five minutes is a wave: one ERROR completion `roadmap.ws.drop_wave` `drop-wave` at door `websocket` with one `roadmap_ws_drop_wave stalled=N behind=N ceiling=N window_s=300 request_id=…` line, the drops of the last five minutes by rule, and no second one for five minutes. The report is made at the eleventh drop, so its counts say that a wave began and by which rules, not how large it grew: the drop lines count it. A connection the framework closes under its own 60 s idle rule, one that neither took nor sent a byte, writes no line. No tree, account, connection or address is named in either line | a single drop: none. A wave: one report per five minutes under `roadmap.ws.drop_wave`, under a request id of its own |
 | `TreeRoom::joinSubgraph` landing a register late: at or below a stamp the room already held for its actor, or, in a room opened from the rows, at or below the greatest stamp those rows held (`HeldStamps`, SPEC Model) | `roadmap_late_landing` structured line | one INFO line per write that landed at least one late register: `door`, the door of the write's completion line (`websocket`; `background` outside a write), and `registers`, how many registers of that write were judged late. No tree, step, account or stamp. A replica's write sent again under the stamp it was made with after later ones of its landed writes it, and so does an edit made before the room last opened and stamped below the tree's greatest stamp then — one made offline and sent after others wrote and the room closed. An edit made online, a command, an import, a rename and a guide are minted past everything held and never write it |
