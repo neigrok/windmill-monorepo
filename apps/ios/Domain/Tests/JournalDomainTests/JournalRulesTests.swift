@@ -8,13 +8,13 @@ import Testing
 
 struct JournalRulesTests {
   @Test func everySharedFileHasARunner() throws {
-    let handled = ["echo-quotes.json", "page-actions.json", "rules.json", "values.json"].map { "journal/domain/" + $0 }
-    // Talk's stories land before the rule they pin (journal-talk §9): each waits for the roadmap node beside it to run it.
-    let waiting = ["journal/talk/pauses.json": "m2-build-the-domain-in-swift", "journal/talk/saves.json": "m2-build-the-domain-in-swift",
-                   "journal/talk/takes/": "m2-build-the-domain-in-swift"]
+    let handled = ["domain/echo-quotes.json", "domain/page-actions.json", "domain/rules.json", "domain/values.json", "talk/pauses.json",
+                   "talk/saves.json"].map { "journal/" + $0 }
+    // TalkTests.story runs every file of Talk's stories folder.
+    let stories = "journal/talk/takes/"
     let files = try Contract.files(under: "journal")
-    #expect(files.filter { file in !waiting.keys.contains { file.hasPrefix($0) } } == handled)
-    #expect(waiting.keys.filter { entry in !files.contains { $0.hasPrefix(entry) } } == [], "a waiting entry names no file")
+    #expect(files.filter { !$0.hasPrefix(stories) } == handled)
+    #expect(files.contains { $0.hasPrefix(stories) }, "the stories folder holds no story")
   }
 
   @Test func theBookIsThePinnedOne() throws {

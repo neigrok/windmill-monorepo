@@ -1,0 +1,226 @@
+import DomainKit
+import DomainKitTesting
+import JournalDomain
+import SyncAPI
+import SyncCore
+import SyncSchema
+import Testing
+
+// Talk's shared stories (packages/api-contract/journal/talk): a failure names its file and its step, never a word, a level or a callId (INV-4).
+struct TalkTests {
+  @Test(arguments: try Contract.vectors("journal/talk/pauses.json"))
+  func pause(_ vector: Vector) throws {
+    let input = vector.input
+    let actual: JSON
+    switch try input.member("op").asString() {
+    case "PauseRule.energy":
+      let samples = try Self.expand(input.member("samples")).map { sample in
+        guard let sample = Int16(exactly: sample) else { throw ContractError("\(vector): a sample is 16 bits") }
+        return sample
+      }
+      actual = ["energy": JSON(PauseRule.energy(of: samples))]
+    case "PauseRule.commits":
+      var rule = PauseRule()
+      var commits: [JSON] = []
+      for (index, energy) in try Self.expand(input.member("energies")).enumerated() where rule.commits(after: energy) {
+        commits.append(JSON(index + 1))
+      }
+      actual = ["commits": .array(commits)]
+    case let op: throw ContractError("no Talk operation \(op)")
+    }
+    let same = actual == vector.expect
+    #expect(same, "\(vector)")
+  }
+
+  // The README's runner: the story's page and mark kept here, each step handed to Talk and each save run as the journal's action, the seven outputs compared whole.
+  @Test(arguments: try Contract.files(under: "journal/talk/takes"))
+  func story(_ file: String) throws {
+    let story = try Contract.json(file)
+    try story.asObject().expectKeys(required: ["format", "name", "given", "steps", "end", "recovered"])
+    guard try story.member("format").asString() == "journal-take/v1" else { throw ContractError("\(file) is not a journal-take/v1 story") }
+    let given = try story.member("given")
+    try given.asObject().expectKeys(required: ["offsetSeconds", "page", "mark", "callIds"])
+    let steps = try story.member("steps").asArray()
+    let offset = Int(try given.member("offsetSeconds").asInteger())
+    let zone = FixedZone(offsetSeconds: offset)
+    let day = LocalDay(Instant(ms: try steps.first?.member("at").asInteger() ?? 0), offsetSeconds: offset)
+    var store = StoryStore(day: day, offsetSeconds: offset, page: try given.member("page"), mark: try given.member("mark"))
+    var minted = try given.member("callIds").asArray().map { try $0.asString() }[...]
+    var overdrawn = false
+    var talk = Talk(zone: zone)
+    var out: JSON = .null
+    for (index, step) in steps.enumerated() {
+      try step.asObject().expectKeys(required: ["at", "in", "out"])
+      let at = try step.member("at").asInteger()
+      let input = try step.member("in")
+      let expected = try step.member("out")
+      try expected.asObject().expectKeys(required: Self.outputs)
+      if let page = input["changed"] {
+        store.page = page
+        var unchanged = try out.asObject()
+        unchanged["do"] = []
+        unchanged["send"] = []
+        unchanged["saved"] = page
+        out = .object(unchanged)
+      } else {
+        let stepped = talk.step(try Self.input(input), at: at, stored: try store.stored) {
+          guard let callId = minted.popFirst() else {
+            overdrawn = true
+            return String(repeating: "Z", count: 22)
+          }
+          return callId
+        }
+        for save in stepped.saves { try store.run(save, at: at) }
+        out = ["phase": stepped.phase.map { .string($0.rawValue) } ?? .null, "do": .array(stepped.do.map(\.form)),
+               "send": .array(stepped.send.map(\.form)), "page": stepped.page.map(\.form) ?? .null, "saved": store.page,
+               "mark": store.mark, "wakeAt": stepped.wakeAt.map { JSON($0) } ?? .null]
+      }
+      let differing = Self.outputs.filter { out[$0] != expected[$0] }
+      #expect(differing.isEmpty, "\(file) step \(index + 1): \(differing.joined(separator: ", ")) differ")
+      guard differing.isEmpty else { return }
+    }
+    let ended = talk.take?.end.map(\.form) ?? .null
+    let recovered = talk.recovery?.recovered.map(\.form) ?? .null
+    let endsAsTold = ended == story["end"], recoversAsTold = recovered == story["recovered"]
+    #expect(endsAsTold, "\(file): end differs")
+    #expect(recoversAsTold, "\(file): recovered differs")
+    #expect(minted.isEmpty && !overdrawn, "\(file): the take mints every callId given, and no more")
+  }
+
+  static let outputs = ["phase", "do", "send", "page", "saved", "mark", "wakeAt"]
+
+  static func input(_ json: JSON) throws -> TakeInput {
+    let object = try json.asObject()
+    guard object.count == 1, let (name, value) = object.members.first.map({ ($0.key, $0.value) }) else {
+      throw ContractError("an input is an object of one key")
+    }
+    switch name {
+    case "press": return .press
+    case "end": return .end
+    case "undo": return .undo
+    case "frames": return .frames(try expand(value))
+    case "background": return .background
+    case "microphoneTaken": return .microphoneTaken
+    case "captureFailed": return .captureFailed
+    case "heard": return .heard(callId: try value.member("callId").asString(), try message(value.member("message")))
+    case "lost": return .lost(callId: try value.member("callId").asString())
+    case "unopened": return .unopened(callId: try value.member("callId").asString(), code: try value.member("code").asString())
+    case "unreadable": return .unreadable(callId: try value.member("callId").asString())
+    case "result": return .result(callId: try value.member("callId").asString(), try answer(value))
+    case "recover": return .recover
+    case "clock": return .clock
+    case let name: throw ContractError("no Talk input \(name)")
+    }
+  }
+
+  static func message(_ json: JSON) throws -> TalkMessage {
+    switch try json.member("type").asString() {
+    case "started": return .started
+    case "text": return .text(turn: Int(try json.member("turn").asInteger()), delta: try json.member("delta").asString())
+    case "turn": return .turn(Int(try json.member("turn").asInteger()), text: try json.member("text").asString())
+    case "ended": return .ended(code: try json.member("code").isNull ? nil : json.member("code").asString(), text: try json.member("text").asString())
+    case "failed": return .failed(code: try json.member("code").asString(), text: try json.member("text").asString())
+    case let type: throw ContractError("no live message \(type)")
+    }
+  }
+
+  static func answer(_ json: JSON) throws -> ResultAnswer {
+    if let message = json["message"] { return .message(text: try message.member("text").asString()) }
+    if json["unread"] != nil { return .unread }
+    switch try json.member("code").asString() {
+    case "conflict": return .conflict
+    case "result_gone": return .resultGone
+    case "call_unknown": return .callUnknown
+    case let code: throw ContractError("no result code \(code)")
+    }
+  }
+
+  // The stories' list form: one value, or `[value, count]` for that value count times in a row.
+  static func expand(_ list: JSON) throws -> [Int] {
+    try list.asArray().flatMap { item -> [Int] in
+      guard case .array(let run) = item else { return [Int(try item.asInteger())] }
+      guard run.count == 2 else { throw ContractError("a run is [value, count]") }
+      return Array(repeating: Int(try run[0].asInteger()), count: Int(try run[1].asInteger()))
+    }
+  }
+}
+
+// A story's page and mark, each save of the take run as the journal's action over them and its page and device writes kept.
+struct StoryStore {
+  let day: LocalDay
+  let offsetSeconds: Int
+  var page: JSON
+  var mark: JSON
+  var devices = JSON.Object()
+
+  var stored: Talk.Stored {
+    get throws {
+      Talk.Stored(page: page.isNull ? nil : PageDocument(body: try page.member("body").asString(), source: try page.member("source").asString()),
+                  mark: mark.isNull ? nil : try TalkMark(json: mark))
+    }
+  }
+
+  mutating func run(_ save: SaveSpoken, at: Int64) throws {
+    let stamp: JSON = "1000:0:r_aaaaaaaaaaaa"
+    var rows: [JSON] = []
+    if !page.isNull {
+      rows.append(["t": "page", "id": .string(day.text), "seq": 10,
+                   "f": ["mood": [.null, stamp], "energy": [.null, stamp], "source": [try page.member("source"), stamp],
+                         "documentStamp": [["ms": 0, "counter": 0, "actor": ""], stamp]],
+                   "x": ["body": ["text": try page.member("body"), "rev": 1, "merged": false]]])
+    }
+    var held = devices
+    held[TalkMark.key] = mark.isNull ? nil : mark
+    let input: JSON = ["records": ["drawn": .array(rows)], "now": JSON(at), "offsetSeconds": JSON(offsetSeconds), "actor": "writer:a",
+                       "devices": .object(held)]
+    let form = try JournalRulesTests.decision(save, Vector(file: "journal/talk/takes", name: "a save of the take", input: input, expect: .null),
+                                              result: { .of($0) })
+    let decision = try form.member("decision")
+    if decision["unchanged"] != nil { return }
+    guard let gesture = decision["write"]?["gesture"] else { throw ContractError("a save of the take was refused") }
+    if let command = gesture["cmd"], !command.isNull {
+      let body = try command.member("args").member("body").asString()
+      page = Passage.holdsText(body) ? ["body": .string(body), "source": try command.member("args").member("source")] : .null
+    }
+    for write in try gesture.member("local").asArray() {
+      let key = try write.member("key").asString(), value = try write.member("value")
+      if key == TalkMark.key { mark = value } else { devices[key] = value.isNull ? nil : value }
+    }
+  }
+}
+
+extension TakeOrder {
+  var form: JSON {
+    switch self {
+    case .microphone(let state): ["microphone": .string(state.rawValue)]
+    case .close(let callId): ["close": .string(callId)]
+    case .open(let callId): ["open": .string(callId)]
+    case .read(let callId): ["read": .string(callId)]
+    }
+  }
+}
+
+extension CallerFrame {
+  var form: JSON {
+    switch self {
+    case .audio(let frames): ["audio": [JSON(frames.lowerBound), JSON(frames.upperBound)]]
+    case .commit: ["type": "commit"]
+    case .end: ["type": "end"]
+    }
+  }
+}
+
+extension ShownPage {
+  var form: JSON { ["text": .string(text), "unsettled": .array(unsettled.map { [JSON($0.lowerBound), JSON($0.upperBound)] })] }
+}
+
+extension TakeEnd {
+  var form: JSON {
+    ["cause": .string(cause.rawValue), "code": .of(code), "heard": .bool(heard), "turns": JSON(turns), "commits": JSON(commits),
+     "bridges": JSON(bridges)]
+  }
+}
+
+extension RecoveryEnd {
+  var form: JSON { ["cause": .string(cause.rawValue), "answered": JSON(answered)] }
+}

@@ -6,9 +6,10 @@ roadmap nodes can cite them.
 
 ## §0 Status and scope
 
-**Status:** Specified, and approved by the owner on 2026-11-17. The journal's registry holds the mark's row (D-5),
-and the iPhone app holds the microphone capture (§5.2) and the microphone's permission text, which nothing starts or
-asks for yet; nothing else is built. Talk exists on the web only, as a
+**Status:** Specified, and approved by the owner on 2026-11-17. The journal's registry holds the mark's row (D-5);
+the iPhone's `JournalDomain` holds the pause rule, the passage, the take's states and `SaveSpoken`, which run every
+story of §9; and the iPhone app holds the microphone capture (§5.2) and the microphone's permission text, which
+nothing starts or asks for yet; nothing else is built. Talk exists on the web only, as a
 finished recording sent to the backend's `POST /v1/journal/transcribe`
 ([journal architecture](../../backend/products/journal/ARCHITECTURE.md)). The iPhone has no Talk.
 The build order lives in the Journal Talk roadmap tree, which the dogfood tree
