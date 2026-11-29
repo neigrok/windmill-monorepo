@@ -104,7 +104,7 @@ both together and reads the rows once both have answered. It stops at the first 
 | Offline | no connection, at the press or once both reads have answered; the subscription read finding none, or not answered in time | Says Talk needs a connection, and typing goes on. |
 | This build is retired | the pass door's `client-update-required` | Asks for an update. |
 | Session refused | a 401 from the subscription route; the pass door's `unauthenticated` or `invalid_installation` | As signed out: opens the sign-in door. |
-| No Windmill One | the subscription's `windmillOne` false | Opens the store door [subscriptions](subscriptions.md) designs. |
+| No Windmill One | the subscription's `windmillOne` false | Says Talk is part of Windmill One, with no offer. The store door [subscriptions](subscriptions.md) designs takes this row's place when the iPhone has one. (R-13) |
 | Windmill One with no funded period | `windmillOne` true and the allowance's `capabilities.transcription` false, read under a pass fetched at the press; the live door's `funding_required` | Says Talk returns when the period is paid. |
 | Standing unknown | the subscription not read (its 429 or 5xx, or an answer that is not a subscription) and no allowance read with `capabilities.transcription` true | The row of what failed: the AI read's own row below when it failed; otherwise Busy for a 429 or 5xx, and A defect for anything else. |
 | Allowance used | `subject_exhausted`, returning at the allowance's `budgetResetsAt` | Says when it returns. |
@@ -434,3 +434,5 @@ stays a backend route and the journal architecture's account of Talk.
 | R-10 | When the microphone is asked for | Only after every other check has passed: sign-in, connection, Windmill One and the allowance. (2026-11-28) |
 | R-11 | The screen during a take | Kept awake while a take runs. (2026-11-28) |
 | R-12 | Where Talk says why it cannot start | In the room's band, in one sentence. No sheet, no alert. (2026-11-28) |
+| R-13 | A person without Windmill One, while the iPhone has no store door | The band says "Talk is part of Windmill One." with the dismiss: no offer, no price. (2026-11-29) |
+| R-14 | An Undo that could not write because the page changed elsewhere | The band says "Couldn't undo. The page changed." and the words stay, no longer lit. (2026-11-29) |
