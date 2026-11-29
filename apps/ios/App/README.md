@@ -1082,17 +1082,27 @@ it. Its pass is fetched with the session of the account signed in and no install
 reads a take refused as it opens; the driver calls both.
 
 `TalkDriver` (`Sources/Journal/Talk/TalkDriver.swift`) runs a take (§5) for the room's screen to draw. A press saves the
-room's typing and runs the check; a second press during it joins it, and a press while a take runs or still ends does
-nothing. Each input, the person's, the microphone's, the live door's, a result read's or its one timer's, goes to the
-journal domain's `Talk` with the page and the mark as the store holds them at the runner's moment, and each step is
-carried out whole before the next: its saves through the runner, then its frames on the current session's connection,
-then its orders to open or close the microphone and to open, close or read a session. It holds a frame's bytes from
-capture until sent, a bridge's wait of them at most, keeps the screen awake while a take runs (R-11), holds background
-time while a take that left the foreground ends (R-5), and forgets the take at a change of seat. It publishes the phase,
-the page shown, a refusal, how the last take ended, the Undo offer, when the take was pressed and must end by, and a
-check in flight. `TalkDriver.make(runtime:telemetry:saveTyping:transport:)` composes it from the runtime, its `transport`
-the place for `PlayedTalkService` (Debug, simulator), which plays the AI service's doors for tests. Nothing in the running
-app calls it yet.
+room's typing and runs the check; a second press during it joins it, a press while a take runs or still ends does nothing,
+one the app left during opens nothing, and one whose session went once its check passed is signed out. A change of seat
+lets the press in flight go, so the next press runs its own check. Each input, the person's, the microphone's, the live
+door's, a result read's or its one timer's, goes to the journal domain's `Talk` with the page and the mark as the store
+holds them, and each step is carried out whole before the next: its saves through the runner, then its frames on the
+current session's connection, then its orders to open or close the microphone and to open, close or read a session. A
+press and an Undo whose read of the store fails do nothing; any other input of a running take is stepped over the page as
+last read. A take is timed on the store's clock read once at its press and run on by a monotonic clock, so a clock the
+system steps changes nothing of it. It holds a frame's bytes from capture until sent, a bridge's wait of them at most,
+keeps the screen awake while a take runs (R-11), holds background time while a take that left the foreground ends (R-5),
+and forgets the take at a change of seat; let go, it closes everything it holds and lets the screen sleep.
+
+What it publishes, for the screen: `phase` and `page`, the acting part's; `level`, the last frame's energy while the take
+listens or bridges; `refusal`, why the last press opened no take or the door refused one; `ended`, how the last take
+ended and whether it ever opened its microphone; `endedWhy`, the row of §4 its code reads as, with the date its allowance
+gives, none for a cut no row names; `stop`, the capture's stop where the microphone or the capture ended it; `offersUndo`
+and `undone`, the offer and what the last Undo did; `pressedAt` and `mustEndBy`; `checking`; and `now()`, the take's clock
+while one runs and the store's otherwise. A `refusal` is what the last press said and wins over an earlier take's
+`ended`. `TalkDriver.make(runtime:telemetry:saveTyping:transport:)` composes it from the runtime, its `transport` the
+place for `PlayedTalkService` (Debug, simulator), which plays the AI service's doors for tests. Nothing in the running app
+calls it yet.
 
 Fonts are bundled from official OFL sources, with licences alongside each family:
 

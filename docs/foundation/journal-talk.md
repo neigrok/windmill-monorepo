@@ -351,16 +351,22 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
   - `journal_talk_refused`, with the row of §4 that held, its code, and whether it came before or
     during a take;
   - `journal_talk_started`;
-  - `journal_talk_ended`, with how it ended, its code, its length in seconds as a bucket, and its
-    turns, the commits it sent and its bridges as counts;
+  - `journal_talk_ended`, with how it ended (or that a change of account forgot it), its code, its length in
+    seconds as a bucket, its turns, the commits it sent, its bridges and its failed reads of the page as counts, and
+    what began each bridge;
   - `journal_talk_undone` and `journal_talk_recovered`, the second with how many sessions answered.
 - The web's present `journal_talk_take` and `journal_talk_retry` retire with its held recording.
 - Sentry, under static names: `ai-pass`, `ai-call` and, for the live door, `ai-live`, as the AI
   client reports them; `subscription_read` for a subscription read that failed as no one expects;
   `journal-talk-access` for a defect at the press that its read has not already reported, and for
   an AI door the client could not read while the backend answered; `journal-talk-capture` for a
-  microphone or conversion failure; `journal-talk-recover` for a recovery that could not read a
-  result it should have. A refusal a person can act on is an event and never an Issue.
+  microphone or conversion failure; `journal-talk-save` for a save of a take refused or failed,
+  `journal-talk-read` for a take's read of the page that failed, and `journal-talk-send` for audio a
+  take could not send; `journal-talk-recover` for a result that could not be read as it should have
+  been, among them a lost session that said `started` whose result the service does not know. A
+  refused upgrade of the live door is `api_request_failed` with its status on `/v1/calls`, and a
+  guarded save that found the page changed is a refused save. A refusal a person can act on is an
+  event and never an Issue.
 - Each surface lists these in its observability document, and the iPhone's telemetry allowlist
   gains the AI service's routes.
 

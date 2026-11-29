@@ -146,7 +146,8 @@ contents. Native acceptance and a same-key update check precede publication. See
   (`apps/ios/Domain/Sources/RoadmapDomain`) and the Graph's picture (`apps/ios/Domain/Sources/RoadmapLayout`) are
   built and nothing else. [Journal Talk](docs/foundation/journal-talk.md), live speech to text through the AI
   service, is specified, and of it the journal's mark row, the iPhone's journal domain of Talk, its pass for a use,
-  live connection and reads, and its microphone capture are built. Of
+  live connection and reads, its microphone capture, the check of who may talk and the driver that runs a take are
+  built; no screen calls the driver yet. Of
   [the web as a device](docs/foundation/web-device-parity.md), which makes
   gym and journal on the web work as they do on a phone, the shared domain's part, the gym room drawn from the
   browser's copy, a workout logged on the web, the signed-out gym with its join at sign-in, the journal's reads of its
