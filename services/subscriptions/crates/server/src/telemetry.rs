@@ -5,15 +5,21 @@ use std::time::{Duration, Instant};
 
 use sentry::integrations::backtrace::current_stacktrace;
 use sentry::integrations::tracing::LogLayer;
-use sentry::protocol::{Event, Exception, Mechanism};
+use sentry::protocol::{
+    Event, Exception, Mechanism, MonitorCheckIn, MonitorCheckInStatus, MonitorConfig,
+    MonitorIntervalUnit, MonitorSchedule,
+};
 use sentry::transports::ReqwestHttpTransportOptions;
-use sentry::{ClientInitGuard, ClientOptions, Transport, TransportFactory, TransportOptions};
+use sentry::{
+    ClientInitGuard, ClientOptions, Envelope, Transport, TransportFactory, TransportOptions,
+};
 use tracing::Subscriber;
 use tracing_subscriber::Layer;
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::prelude::*;
 use tracing_subscriber::registry::LookupSpan;
+use uuid::Uuid;
 
 use crate::config::Config;
 
@@ -163,6 +169,106 @@ impl Throttle {
         due.then(|| report(level, operation, code, sqlstate))
             .flatten()
     }
+}
+
+// Watches a periodic job with a Sentry Cron Monitor check-in: emits `InProgress` on start and `Ok` or `Error` on
+// finish (or `Error` on drop if the pass unwinds without finishing).
+pub struct MonitorCheckInGuard {
+    check_in_id: Uuid,
+    monitor_slug: &'static str,
+    started: Instant,
+    monitor_config: MonitorConfig,
+    finished: bool,
+}
+
+pub fn start_monitor_check_in(
+    monitor_slug: &'static str,
+    interval_minutes: u64,
+) -> MonitorCheckInGuard {
+    let check_in_id = Uuid::new_v4();
+    let monitor_config = MonitorConfig {
+        schedule: MonitorSchedule::Interval {
+            value: interval_minutes.max(1),
+            unit: MonitorIntervalUnit::Minute,
+        },
+        checkin_margin: Some(10),
+        max_runtime: Some(30),
+        timezone: None,
+        failure_issue_threshold: None,
+        recovery_threshold: None,
+    };
+    send_monitor_check_in(
+        check_in_id,
+        monitor_slug,
+        MonitorCheckInStatus::InProgress,
+        None,
+        &monitor_config,
+    );
+    MonitorCheckInGuard {
+        check_in_id,
+        monitor_slug,
+        started: Instant::now(),
+        monitor_config,
+        finished: false,
+    }
+}
+
+impl MonitorCheckInGuard {
+    pub fn finish(mut self, ok: bool) {
+        self.finished = true;
+        let status = if ok {
+            MonitorCheckInStatus::Ok
+        } else {
+            MonitorCheckInStatus::Error
+        };
+        send_monitor_check_in(
+            self.check_in_id,
+            self.monitor_slug,
+            status,
+            Some(self.started.elapsed()),
+            &self.monitor_config,
+        );
+    }
+}
+
+impl Drop for MonitorCheckInGuard {
+    fn drop(&mut self) {
+        if !self.finished {
+            send_monitor_check_in(
+                self.check_in_id,
+                self.monitor_slug,
+                MonitorCheckInStatus::Error,
+                Some(self.started.elapsed()),
+                &self.monitor_config,
+            );
+        }
+    }
+}
+
+fn send_monitor_check_in(
+    check_in_id: Uuid,
+    monitor_slug: &'static str,
+    status: MonitorCheckInStatus,
+    duration: Option<Duration>,
+    monitor_config: &MonitorConfig,
+) {
+    let Some(client) = sentry::Hub::current().client() else {
+        return;
+    };
+    let environment = client
+        .options()
+        .environment
+        .as_ref()
+        .map(|environment| environment.to_string());
+    let check_in = MonitorCheckIn {
+        check_in_id,
+        monitor_slug: monitor_slug.to_owned(),
+        status,
+        environment,
+        duration: duration.map(|elapsed| elapsed.as_secs_f64()),
+        monitor_config: Some(monitor_config.clone()),
+    };
+    client.send_envelope(Envelope::from(check_in));
 }
 
 // The other source of Issues: location and stack, never the message, which may hold anything.
