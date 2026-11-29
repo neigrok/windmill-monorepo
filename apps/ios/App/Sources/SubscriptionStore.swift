@@ -47,7 +47,7 @@ nonisolated enum SubscriptionStoreError: Error, Equatable, Sendable {
 }
 
 nonisolated protocol SubscriptionStore: Sendable {
-  func isSandboxBuild() async -> Bool
+  func isSandboxBuild() async -> Bool?
   func loadProduct(id: String) async throws -> StoreProduct
   func purchase(productID: String, appAccountToken: UUID) async throws -> StorePurchaseResult
   func syncAppStore() async throws
@@ -59,7 +59,7 @@ nonisolated protocol SubscriptionStore: Sendable {
 actor StoreKitSubscriptionStore: SubscriptionStore {
   private var cachedProducts: [String: Product] = [:]
 
-  func isSandboxBuild() async -> Bool {
+  func isSandboxBuild() async -> Bool? {
     #if DEBUG
     return true
     #else
@@ -69,10 +69,10 @@ actor StoreKitSubscriptionStore: SubscriptionStore {
       case .verified(let appTransaction):
         return appTransaction.environment != .production
       case .unverified:
-        return true
+        return nil
       }
     } catch {
-      return true
+      return nil
     }
     #endif
   }
@@ -211,7 +211,7 @@ actor StoreKitSubscriptionStore: SubscriptionStore {
 }
 
 nonisolated struct NoopSubscriptionStore: SubscriptionStore {
-  func isSandboxBuild() async -> Bool { true }
+  func isSandboxBuild() async -> Bool? { true }
   func loadProduct(id: String) async throws -> StoreProduct { throw SubscriptionStoreError.unavailable }
   func purchase(productID: String, appAccountToken: UUID) async throws -> StorePurchaseResult { throw SubscriptionStoreError.unavailable }
   func syncAppStore() async throws { throw SubscriptionStoreError.unavailable }
@@ -234,13 +234,6 @@ nonisolated struct UnconfiguredSubscriptionTransport: SubscriptionTransport {
   }
 }
 
-nonisolated final class SubscriptionRedirectBlocker: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-  func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                  newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-    completionHandler(nil)
-  }
-}
-
 nonisolated final class HTTPSubscriptionTransport: SubscriptionTransport, Sendable {
   let baseURL: URL
   let readSession: URLSession
@@ -250,7 +243,7 @@ nonisolated final class HTTPSubscriptionTransport: SubscriptionTransport, Sendab
 
   init(baseURL: URL, readSession: URLSession? = nil, claimSession: URLSession? = nil) {
     self.baseURL = baseURL
-    let delegate = SubscriptionRedirectBlocker()
+    let delegate = AiInstallationRedirects()
     ownsReadSession = readSession == nil
     ownsClaimSession = claimSession == nil
     self.readSession = readSession ?? Self.makeSession(requestTimeout: 8, resourceTimeout: 15, delegate: delegate)
@@ -262,7 +255,7 @@ nonisolated final class HTTPSubscriptionTransport: SubscriptionTransport, Sendab
     if ownsClaimSession { claimSession.finishTasksAndInvalidate() }
   }
 
-  static func makeSession(requestTimeout: TimeInterval, resourceTimeout: TimeInterval, delegate: SubscriptionRedirectBlocker) -> URLSession {
+  static func makeSession(requestTimeout: TimeInterval, resourceTimeout: TimeInterval, delegate: AiInstallationRedirects) -> URLSession {
     let config = URLSessionConfiguration.ephemeral
     config.httpShouldSetCookies = false
     config.httpCookieStorage = nil
@@ -305,7 +298,15 @@ nonisolated final class HTTPSubscriptionTransport: SubscriptionTransport, Sendab
   private func perform(_ request: URLRequest, session: URLSession) async throws -> (Data, Int) {
     do {
       let (data, response) = try await NativeAuth.data(for: request, session: session)
-      guard let http = response as? HTTPURLResponse, data.count <= SubscriptionWire.maxResponseBytes else {
+      guard let http = response as? HTTPURLResponse else {
+        throw SubscriptionTransportError.decode
+      }
+      guard http.url?.host == baseURL.host,
+            http.url?.scheme == baseURL.scheme,
+            http.url?.port == baseURL.port else {
+        throw SubscriptionTransportError.transport
+      }
+      guard data.count <= SubscriptionWire.maxResponseBytes else {
         throw SubscriptionTransportError.decode
       }
       return (data, http.statusCode)

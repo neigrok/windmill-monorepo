@@ -6,7 +6,8 @@ import Testing
 
 nonisolated final class FakeSubscriptionStore: SubscriptionStore, @unchecked Sendable {
   struct State {
-    var sandboxBuild = false
+    var sandboxBuild: Bool? = false
+    var sandboxProbeCount = 0
     var productResult: Result<StoreProduct, any Error> = .success(
       StoreProduct(
         id: SubscriptionWire.productID,
@@ -25,26 +26,31 @@ nonisolated final class FakeSubscriptionStore: SubscriptionStore, @unchecked Sen
   }
 
   let state = Mutex(State())
+  let loadProductHandler = Mutex<(@Sendable (String) async throws -> StoreProduct)?>(nil)
   let purchaseHandler = Mutex<(@Sendable (String, UUID) async throws -> StorePurchaseResult)?>(nil)
   let updatesContinuation: AsyncStream<StoreVerifiedTransaction>.Continuation
   let updatesStream: AsyncStream<StoreVerifiedTransaction>
 
-  init(sandboxBuild: Bool = false) {
+  init(sandboxBuild: Bool? = false) {
     let (stream, continuation) = AsyncStream<StoreVerifiedTransaction>.makeStream()
     updatesStream = stream
     updatesContinuation = continuation
     state.withLock { $0.sandboxBuild = sandboxBuild }
   }
 
-  func isSandboxBuild() async -> Bool {
-    state.withLock(\.sandboxBuild)
+  func isSandboxBuild() async -> Bool? {
+    state.withLock { state in
+      state.sandboxProbeCount += 1
+      return state.sandboxBuild
+    }
   }
 
   func loadProduct(id: String) async throws -> StoreProduct {
-    try state.withLock { state in
-      state.loadedProductIDs.append(id)
-      return try state.productResult.get()
+    state.withLock { $0.loadedProductIDs.append(id) }
+    if let handler = loadProductHandler.withLock({ $0 }) {
+      return try await handler(id)
     }
+    return try state.withLock { try $0.productResult.get() }
   }
 
   func purchase(productID: String, appAccountToken: UUID) async throws -> StorePurchaseResult {
@@ -166,6 +172,7 @@ nonisolated final class SyncBox<Value: Sendable>: Sendable {
 
 nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sendable {
   static let handler = Mutex<(@Sendable (URLRequest) throws -> (HTTPURLResponse, Data))?>(nil)
+  static let redirectTarget = Mutex<URL?>(nil)
 
   override class func canInit(with request: URLRequest) -> Bool { true }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -177,6 +184,14 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     }
     do {
       let (response, data) = try callback(request)
+      if (300..<400).contains(response.statusCode), let target = Self.redirectTarget.withLock({ $0 }) {
+        var redirected = URLRequest(url: target)
+        redirected.httpMethod = request.httpMethod
+        if let auth = request.value(forHTTPHeaderField: "Authorization") {
+          redirected.setValue(auth, forHTTPHeaderField: "Authorization")
+        }
+        client?.urlProtocol(self, wasRedirectedTo: redirected, redirectResponse: response)
+      }
       client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
       client?.urlProtocol(self, didLoad: data)
       client?.urlProtocolDidFinishLoading(self)
@@ -535,7 +550,7 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     #expect(telemetry.failures.isEmpty)
   }
 
-  @Test func buy202PollTimeoutStaysCalmlyConfirming() async throws {
+  @Test func buy202PollTimeoutTransitionsToNonBlockingConfirmingDelayed() async throws {
     let examples = try Self.loadSubscriptionExamples()
     let accountUUID = UUID()
     let store = FakeSubscriptionStore(sandboxBuild: false)
@@ -565,8 +580,26 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
 
     #expect(finished.value == 1)
     #expect(sleepCount.value == 3)
-    #expect(model.activityState == .confirming)
+    #expect(model.activityState == .confirmingDelayed)
+    #expect(!model.isBusy)
     #expect(!model.canBuyAppStore)
+
+    // Manual refresh returning windmillOne == true completes .confirmingDelayed -> .bought.
+    transport.state.withLock { $0.fetchResults = [.success(examples["active"]!)] }
+    await model.refresh()
+    #expect(model.activityState == .bought && model.windmillOne == true)
+
+    // clearActivityState() can also clear .confirmingDelayed so it is never permanently wedged.
+    transport.state.withLock {
+      $0.fetchResults = [.success(examples["never_subscribed_line_open"]!), .success(copyBehind)]
+      $0.claimResults = [.success(.recordedCopyBehind(copyBehind))]
+    }
+    await model.refresh()
+    await model.buy()
+    await model.confirmingTask?.value
+    #expect(model.activityState == .confirmingDelayed)
+    model.clearActivityState()
+    #expect(model.activityState == .idle)
   }
 
   @Test func buyClaimRefusalsAndFailuresRespectTransactionFinishingAndSentryRules() async throws {
@@ -761,11 +794,13 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     // Concurrent reclaim + second reclaim for the exact same transaction ID sends only ONE claim request.
     let firstReclaim = Task { await model.reclaimUnfinishedTransactions() }
     while claimContinuation.withLock({ $0 }) == nil { await Task.yield() }
-    await model.reclaimUnfinishedTransactions()
+    let secondReclaim = Task { await model.reclaimUnfinishedTransactions() }
+    await Task.yield()
     #expect(transport.state.withLock(\.claimRequests).count == 1)
 
     claimContinuation.withLock { $0 }?.resume(returning: .accepted(examples["active"]!))
     await firstReclaim.value
+    await secondReclaim.value
     #expect(finished.value == 1)
     #expect(transport.state.withLock(\.claimRequests).count == 1)
   }
@@ -903,5 +938,397 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
       token: SessionToken("test-token")
     )
     #expect(outcome == .boundToAnotherAccount)
+  }
+
+  // Finding #1: Foreground buy() / restore() joining an already-in-flight background claim settles cleanly without wedging.
+  @Test func foregroundBuyAndRestoreJoinInFlightBackgroundClaimWithoutWedging() async throws {
+    let examples = try Self.loadSubscriptionExamples()
+    let accountUUID = UUID()
+    let store = FakeSubscriptionStore(sandboxBuild: false)
+    let transport = FakeSubscriptionTransport()
+    let telemetry = SubscriptionTelemetrySpy()
+    let (tx, finished) = Self.makeTransaction(id: 910, appAccountToken: accountUUID)
+    store.state.withLock {
+      $0.purchaseResult = .success(.verified(tx))
+      $0.entitlements = [tx]
+    }
+    transport.state.withLock { $0.fetchResults = [.success(examples["never_subscribed_line_open"]!)] }
+
+    let claimContinuation = SyncBox<CheckedContinuation<AppStoreClaimOutcome, any Error>?>(nil)
+    transport.claimHandler.withLock { handler in
+      handler = { _, _ in
+        try await withCheckedThrowingContinuation { continuation in
+          claimContinuation.withLock { $0 = continuation }
+        }
+      }
+    }
+
+    let model = SubscriptionModel(
+      store: store, transport: transport, telemetry: telemetry,
+      session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("tok")) },
+      sleep: { _ in }
+    )
+    await model.refresh()
+
+    // Background Transaction.updates arrives first and puts tx 910 in flight.
+    model.startTransactionUpdates()
+    store.yieldUpdate(tx)
+    while claimContinuation.withLock({ $0 }) == nil { await Task.yield() }
+
+    // Foreground buy() returns the exact same transaction while background claim is still in flight.
+    let buyTask = Task { await model.buy() }
+    while model.activityState != .claiming { await Task.yield() }
+    #expect(transport.state.withLock(\.claimRequests).count == 1)
+
+    // Settle the single shared HTTP claim; buy() must transition to .bought (never stuck in .purchasing/.claiming).
+    claimContinuation.withLock { $0 }?.resume(returning: .accepted(examples["active"]!))
+    await buyTask.value
+    #expect(model.activityState == .bought)
+    #expect(!model.isBusy)
+    #expect(finished.value == 1)
+    #expect(transport.state.withLock(\.claimRequests).count == 1)
+    #expect(telemetry.events.filter { $0.name == "subscription_claim_accepted" }.count == 1)
+
+    // Same race with restore() and a 409 refusal: restore() settles cleanly to .boundToAnotherAccount.
+    let (tx2, finished2) = Self.makeTransaction(id: 911, appAccountToken: accountUUID)
+    store.state.withLock { $0.entitlements = [tx2] }
+    claimContinuation.withLock { $0 = nil }
+    store.yieldUpdate(tx2)
+    while claimContinuation.withLock({ $0 }) == nil { await Task.yield() }
+
+    let restoreTask = Task { await model.restore() }
+    while model.activityState != .claiming { await Task.yield() }
+    claimContinuation.withLock { $0 }?.resume(returning: .boundToAnotherAccount)
+    await restoreTask.value
+    store.finishUpdates()
+    await model.updatesTask?.value
+    #expect(model.activityState == .boundToAnotherAccount)
+    #expect(!model.isBusy)
+    #expect(finished2.value == 1)
+  }
+
+  // Finding #2: Background reclaim and Transaction.updates skip another account's appAccountToken; explicit restore still claims it.
+  @Test func backgroundPathsSkipOtherAccountsTransactionsWhileExplicitRestoreStillClaims() async throws {
+    let examples = try Self.loadSubscriptionExamples()
+    let accountA = UUID()
+    let accountB = UUID()
+    let store = FakeSubscriptionStore(sandboxBuild: false)
+    let transport = FakeSubscriptionTransport()
+    let (txA, finishedA) = Self.makeTransaction(id: 920, appAccountToken: accountA)
+    store.state.withLock {
+      $0.unfinished = [txA]
+      $0.entitlements = [txA]
+    }
+    transport.state.withLock { $0.claimResults = [.success(.boundToAnotherAccount)] }
+
+    let session = SyncBox<SubscriptionSession?>(SubscriptionSession(accountId: accountB.uuidString.lowercased(), token: SessionToken("tok-b")))
+    let model = SubscriptionModel(
+      store: store, transport: transport, telemetry: SubscriptionTelemetrySpy(),
+      session: { session.withLock { $0 } }, sleep: { _ in }
+    )
+
+    // Account B's background reclaim & Transaction.updates must NOT touch Account A's txA!
+    await model.reclaimUnfinishedTransactions()
+    model.startTransactionUpdates()
+    store.yieldUpdate(txA)
+    store.finishUpdates()
+    await model.updatesTask?.value
+    #expect(transport.state.withLock(\.claimRequests).isEmpty)
+    #expect(finishedA.value == 0)
+
+    // When Account A signs in, txA is still unfinished and reclaims cleanly!
+    session.withLock { $0 = SubscriptionSession(accountId: accountA.uuidString.lowercased(), token: SessionToken("tok-a")) }
+    model.accountChanged(to: accountA.uuidString.lowercased())
+    transport.state.withLock { $0.claimResults = [.success(.accepted(examples["active"]!))] }
+    await model.reclaimUnfinishedTransactions()
+    #expect(transport.state.withLock(\.claimRequests).count == 1)
+    #expect(finishedA.value == 1)
+    #expect(model.windmillOne == true)
+
+    // Explicit restore under Account B STILL claims txA and surfaces .boundToAnotherAccount (R-3 / R-9).
+    let (txOther, finishedOther) = Self.makeTransaction(id: 921, appAccountToken: accountA)
+    store.state.withLock { $0.entitlements = [txOther] }
+    session.withLock { $0 = SubscriptionSession(accountId: accountB.uuidString.lowercased(), token: SessionToken("tok-b")) }
+    model.accountChanged(to: accountB.uuidString.lowercased())
+    transport.state.withLock { $0.claimResults = [.success(.boundToAnotherAccount)] }
+    await model.restore()
+    #expect(model.activityState == .boundToAnotherAccount)
+    #expect(finishedOther.value == 1)
+  }
+
+  // Finding #3: Cancelling buy() during loadProduct or claim(), or restore() during claim(), resets to .idle without false failure events.
+  @Test func cancellingBuyOrRestoreDuringProductLoadOrClaimResetsToIdleCleanly() async throws {
+    let examples = try Self.loadSubscriptionExamples()
+    let accountUUID = UUID()
+    let store = FakeSubscriptionStore(sandboxBuild: false)
+    let transport = FakeSubscriptionTransport()
+    let telemetry = SubscriptionTelemetrySpy()
+    let (tx, finished) = Self.makeTransaction(id: 930, appAccountToken: accountUUID)
+    store.state.withLock {
+      $0.purchaseResult = .success(.verified(tx))
+      $0.entitlements = [tx]
+    }
+    transport.state.withLock { $0.fetchResults = [.success(examples["never_subscribed_line_open"]!)] }
+
+    let model = SubscriptionModel(
+      store: store, transport: transport, telemetry: telemetry,
+      session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("tok")) },
+      sleep: { _ in }
+    )
+
+    // 1. Cancel buy() during claim(): must reset to .idle and keep tx unfinished.
+    await model.refresh()
+    let claimStarted = FinishCounter()
+    transport.claimHandler.withLock { handler in
+      handler = { _, _ in
+        claimStarted.increment()
+        try await Task.sleep(for: .seconds(30))
+        return .accepted(examples["active"]!)
+      }
+    }
+    let buyTask = Task { await model.buy() }
+    while claimStarted.value == 0 || model.activityState != .claiming { await Task.yield() }
+    buyTask.cancel()
+    await buyTask.value
+    #expect(model.activityState == .idle && !model.isBusy && finished.value == 0)
+
+    // 2. Cancel restore() during claim(): must reset to .idle and emit NO subscription_restore_completed(failed).
+    let restoreTask = Task { await model.restore() }
+    while claimStarted.value < 2 || model.activityState != .claiming { await Task.yield() }
+    restoreTask.cancel()
+    await restoreTask.value
+    #expect(model.activityState == .idle && !model.isBusy && finished.value == 0)
+    #expect(!telemetry.events.contains { $0.name == "subscription_restore_completed" })
+
+    // 3. Cancel buy() during loadProduct(): must reset to .idle without emitting subscription_purchase_failed.
+    let loadStore = FakeSubscriptionStore(sandboxBuild: false)
+    let loadTelemetry = SubscriptionTelemetrySpy()
+    let loadTransport = FakeSubscriptionTransport()
+    loadTransport.state.withLock { $0.fetchResults = [.success(examples["never_subscribed_line_open"]!)] }
+    loadStore.state.withLock { $0.productResult = .failure(SubscriptionStoreError.unavailable) }
+    let loadModel = SubscriptionModel(
+      store: loadStore, transport: loadTransport, telemetry: loadTelemetry,
+      session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("tok")) },
+      sleep: { _ in }
+    )
+    await loadModel.refresh()
+    #expect(loadModel.productState == .failed)
+
+    let loadEntered = FinishCounter()
+    loadStore.loadProductHandler.withLock { handler in
+      handler = { _ in
+        loadEntered.increment()
+        try await Task.sleep(for: .seconds(30))
+        return StoreProduct(id: SubscriptionWire.productID, displayName: "Windmill One", displayPrice: "$12.00", subscriptionPeriod: nil)
+      }
+    }
+    let buyLoadTask = Task { await loadModel.buy() }
+    while loadEntered.value == 0 { await Task.yield() }
+    buyLoadTask.cancel()
+    await buyLoadTask.value
+    #expect(loadModel.activityState == .idle && !loadModel.isBusy)
+    #expect(!loadTelemetry.events.contains { $0.name == "subscription_purchase_failed" })
+  }
+
+  // Finding #4: GET /v1/subscription returning 429 records api_request_failed without reporting a Sentry Issue.
+  @Test func read429DoesNotReportSentryIssue() async {
+    let accountUUID = UUID()
+    let store = FakeSubscriptionStore(sandboxBuild: false)
+    let transport = FakeSubscriptionTransport()
+    let telemetry = SubscriptionTelemetrySpy()
+    transport.state.withLock { $0.fetchResults = [.failure(SubscriptionTransportError.http(status: 429))] }
+
+    let model = SubscriptionModel(
+      store: store, transport: transport, telemetry: telemetry,
+      session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("tok")) },
+      sleep: { _ in }
+    )
+    await model.refresh()
+    #expect(model.readState == .unavailable)
+    #expect(telemetry.failures.isEmpty)
+    #expect(telemetry.events.contains { $0.name == "api_request_failed" && $0.properties["operation"] == "subscription.read" && $0.properties["status"] == "429" })
+  }
+
+  // Finding #5: sessionRefreshed() during in-flight launch reclaim coalesces instead of cancelling it.
+  @Test func sessionRefreshedCoalescesWithInFlightLaunchReclaim() async throws {
+    let examples = try Self.loadSubscriptionExamples()
+    let accountUUID = UUID()
+    let store = FakeSubscriptionStore(sandboxBuild: false)
+    let transport = FakeSubscriptionTransport()
+    let (tx, finished) = Self.makeTransaction(id: 950, appAccountToken: accountUUID)
+    store.state.withLock { $0.unfinished = [tx] }
+
+    let claimContinuation = SyncBox<CheckedContinuation<AppStoreClaimOutcome, any Error>?>(nil)
+    transport.claimHandler.withLock { handler in
+      handler = { _, _ in
+        try await withCheckedThrowingContinuation { continuation in
+          claimContinuation.withLock { $0 = continuation }
+        }
+      }
+    }
+
+    let model = SubscriptionModel(
+      store: store, transport: transport, telemetry: SubscriptionTelemetrySpy(),
+      session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("tok")) },
+      sleep: { _ in }
+    )
+    model.start()
+    while claimContinuation.withLock({ $0 }) == nil { await Task.yield() }
+
+    // Calling sessionRefreshed() while launch reclaim is in flight must NOT cancel it.
+    model.sessionRefreshed()
+    claimContinuation.withLock { $0 }?.resume(returning: .accepted(examples["active"]!))
+    await model.reclaimTask?.value
+    model.stop()
+
+    #expect(finished.value == 1)
+    #expect(model.windmillOne == true)
+    #expect(transport.state.withLock(\.claimRequests).count == 1)
+  }
+
+  // Finding #7: Transient AppTransaction.shared failure (nil) fails closed and re-probes on subsequent refresh().
+  @Test func transientSandboxProbeFailureFailsClosedAndRecoversOnNextRefresh() async throws {
+    let examples = try Self.loadSubscriptionExamples()
+    let accountUUID = UUID()
+    let store = FakeSubscriptionStore(sandboxBuild: nil)
+    let transport = FakeSubscriptionTransport()
+    transport.state.withLock { $0.fetchResults = [.success(examples["never_subscribed_line_open"]!)] }
+
+    let model = SubscriptionModel(
+      store: store, transport: transport, telemetry: SubscriptionTelemetrySpy(),
+      session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("tok")) },
+      sleep: { _ in }
+    )
+
+    // First refresh: sandbox probe returns nil -> fails closed (cannot buy, does not load product).
+    await model.refresh()
+    #expect(model.isSandboxBuild == nil)
+    #expect(!model.canBuyAppStore)
+    #expect(store.state.withLock(\.loadedProductIDs).isEmpty)
+    #expect(store.state.withLock(\.sandboxProbeCount) == 1)
+
+    // Second refresh: probe recovers and returns false (production) -> canBuyAppStore opens and loads product.
+    store.state.withLock { $0.sandboxBuild = false }
+    await model.refresh()
+    #expect(model.isSandboxBuild == false)
+    #expect(model.canBuyAppStore)
+    #expect(store.state.withLock(\.loadedProductIDs) == [SubscriptionWire.productID])
+    #expect(store.state.withLock(\.sandboxProbeCount) == 2)
+  }
+
+  // Finding #8: Older overlapping refresh() cannot clobber a newer confirming poll result.
+  @Test func confirmingPollBumpsReadGenerationSoStaleRefreshCannotClobberIt() async throws {
+    let examples = try Self.loadSubscriptionExamples()
+    let accountUUID = UUID()
+    let store = FakeSubscriptionStore(sandboxBuild: false)
+    let transport = FakeSubscriptionTransport()
+    let (tx, _) = Self.makeTransaction(id: 980, appAccountToken: accountUUID)
+    let copyBehind = SubscriptionResponse(
+      windmillOne: false, environment: "production", allowlisted: false, plan: nil,
+      accessUntil: nil, governing: nil, others: [], manage: nil, purchasable: [], offer: nil
+    )
+    store.state.withLock { $0.purchaseResult = .success(.verified(tx)) }
+    transport.state.withLock {
+      $0.fetchResults = [.success(examples["never_subscribed_line_open"]!)]
+      $0.claimResults = [.success(.recordedCopyBehind(copyBehind))]
+    }
+
+    let sleepGate = SyncBox<CheckedContinuation<Void, any Error>?>(nil)
+    let model = SubscriptionModel(
+      store: store, transport: transport, telemetry: SubscriptionTelemetrySpy(),
+      session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("tok")) },
+      sleep: { _ in
+        try await withCheckedThrowingContinuation { continuation in
+          sleepGate.withLock { $0 = continuation }
+        }
+      },
+      confirmingPollInterval: .milliseconds(1),
+      confirmingMaxAttempts: 2
+    )
+    await model.refresh()
+    await model.buy()
+    while sleepGate.withLock({ $0 }) == nil { await Task.yield() }
+
+    // Start an overlapping refresh() that hangs while confirming poll completes with active entitlement.
+    let staleRefreshContinuation = SyncBox<CheckedContinuation<SubscriptionResponse, any Error>?>(nil)
+    let fetchCount = FinishCounter()
+    transport.fetchHandler.withLock { handler in
+      handler = { _ in
+        let call = fetchCount.count.withLock { c -> Int in c += 1; return c }
+        if call == 1 {
+          return try await withCheckedThrowingContinuation { continuation in
+            staleRefreshContinuation.withLock { $0 = continuation }
+          }
+        }
+        return examples["active"]!
+      }
+    }
+
+    let staleRefresh = Task { await model.refresh() }
+    while staleRefreshContinuation.withLock({ $0 }) == nil { await Task.yield() }
+
+    // Let confirming poll finish and write active entitlement.
+    sleepGate.withLock { $0 }?.resume()
+    await model.confirmingTask?.value
+    #expect(model.windmillOne == true && model.activityState == .bought)
+
+    // Now the stale refresh finishes with stale copyBehind: must be ignored!
+    staleRefreshContinuation.withLock { $0 }?.resume(returning: copyBehind)
+    await staleRefresh.value
+    #expect(model.windmillOne == true && model.activityState == .bought)
+  }
+
+  // Finding #10: HTTPSubscriptionTransport blocks cross-origin redirects without forwarding Authorization and rejects foreign origins.
+  @Test func httpTransportBlocksCrossOriginRedirectWithoutForwardingAuthorization() async {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [SubscriptionURLProtocolStub.self]
+    let session = URLSession(configuration: config, delegate: AiInstallationRedirects(), delegateQueue: nil)
+    let transport = HTTPSubscriptionTransport(baseURL: URL(string: "https://windmill.invalid")!, readSession: session, claimSession: session)
+    defer {
+      SubscriptionURLProtocolStub.handler.withLock { $0 = nil }
+      SubscriptionURLProtocolStub.redirectTarget.withLock { $0 = nil }
+    }
+
+    let seenHosts = SyncBox<[String]>([])
+    SubscriptionURLProtocolStub.redirectTarget.withLock { $0 = URL(string: "https://evil.invalid/steal")! }
+    SubscriptionURLProtocolStub.handler.withLock { handler in
+      handler = { request in
+        seenHosts.withLock { $0.append(request.url?.host ?? "") }
+        let response = HTTPURLResponse(
+          url: request.url!,
+          statusCode: 302,
+          httpVersion: nil,
+          headerFields: ["Location": "https://evil.invalid/steal"]
+        )!
+        return (response, Data())
+      }
+    }
+
+    do {
+      _ = try await transport.fetchSubscription(token: SessionToken("secret-bearer"))
+      Issue.record("Expected redirect to be refused")
+    } catch let error as SubscriptionTransportError {
+      #expect(error == .http(status: 302))
+    } catch {
+      Issue.record("Unexpected error: \(error)")
+    }
+    #expect(seenHosts.withLock { $0 } == ["windmill.invalid"])
+
+    // Also verify origin-mismatch guard rejects a response whose URL host differs from baseURL.
+    SubscriptionURLProtocolStub.redirectTarget.withLock { $0 = nil }
+    SubscriptionURLProtocolStub.handler.withLock { handler in
+      handler = { _ in
+        let foreign = HTTPURLResponse(url: URL(string: "https://evil.invalid/v1/subscription")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        return (foreign, Data("{}".utf8))
+      }
+    }
+    do {
+      _ = try await transport.fetchSubscription(token: SessionToken("secret-bearer"))
+      Issue.record("Expected foreign origin response to be rejected")
+    } catch let error as SubscriptionTransportError {
+      #expect(error == .transport)
+    } catch {
+      Issue.record("Unexpected error: \(error)")
+    }
   }
 }

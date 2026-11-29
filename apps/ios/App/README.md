@@ -57,7 +57,9 @@ for local replay verification; the final report contains no credential.
 adapters in `Sources/SubscriptionStore.swift`) owns `GET /v1/subscription`, INV-12 purchasable gating, StoreKit 2 purchase
 and restore for `works.windmill.app.one.monthly`, `POST /v1/subscription/app-store/claims` (finishing transactions on 200,
 202 and 409, polling on 202 until `windmillOne` is true, keeping transactions unfinished on 400, 401, 429, 503 and transport
-errors), unfinished transaction reclaim at signed-in launch and `Transaction.updates`, and account-change resets. Production
+errors), unfinished transaction reclaim at signed-in launch and `Transaction.updates` (skipping transactions whose
+`appAccountToken` names another account), and account-change resets. `TalkAccess` (`Sources/Subscription.swift`) currently
+reads `GET /v1/subscription` on its own and will consolidate onto `SubscriptionModel` once plan screens land. Production
 UI screens are not wired yet; only the Debug-only `-windmill-one-purchase-harness` (`Sources/PurchaseHarness.swift`) drives
 `SubscriptionModel` through a sheet (also printing any verified transaction's JWS to stdout for sandbox inspection). The
 entire harness is compiled under `#if DEBUG` and absent from Release builds.

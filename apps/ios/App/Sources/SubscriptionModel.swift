@@ -32,6 +32,7 @@ final class SubscriptionModel {
     case purchasing
     case claiming
     case confirming
+    case confirmingDelayed
     case restoring
     case bought
     case restored
@@ -56,6 +57,41 @@ final class SubscriptionModel {
     let transactionID: UInt64
   }
 
+  private enum SettledClaim {
+    case accepted(SubscriptionResponse)
+    case recordedCopyBehind(SubscriptionResponse)
+    case boundToAnotherAccount
+    case invalidTransaction
+    case rateLimited
+    case unavailable
+    case unauthorized
+    case transportFailure
+    case stale
+  }
+
+  @MainActor
+  private final class InFlightClaim {
+    var task: Task<Void, Never>?
+    var result: SettledClaim?
+    var waiters: [UUID: CheckedContinuation<SettledClaim, any Error>] = [:]
+
+    func complete(_ settled: SettledClaim) {
+      guard result == nil else { return }
+      result = settled
+      let pending = waiters
+      waiters.removeAll()
+      for continuation in pending.values {
+        continuation.resume(returning: settled)
+      }
+    }
+
+    func cancelWaiter(_ id: UUID) -> Bool {
+      guard let continuation = waiters.removeValue(forKey: id) else { return false }
+      continuation.resume(throwing: CancellationError())
+      return waiters.isEmpty && result == nil
+    }
+  }
+
   let store: any SubscriptionStore
   let transport: any SubscriptionTransport
   let telemetry: any Telemetry
@@ -78,7 +114,9 @@ final class SubscriptionModel {
   @ObservationIgnored private var observedAccountId: String?
   @ObservationIgnored private var started = false
   @ObservationIgnored private var confirmingCompletionState: ActivityState = .bought
-  @ObservationIgnored private var inFlightClaims: Set<ClaimKey> = []
+  @ObservationIgnored private var confirmingEpoch: Int?
+  @ObservationIgnored private var reclaimEpoch: Int?
+  @ObservationIgnored private var inFlightClaims: [ClaimKey: InFlightClaim] = [:]
   @ObservationIgnored var confirmingTask: Task<Void, Never>?
   @ObservationIgnored var updatesTask: Task<Void, Never>?
   @ObservationIgnored var reclaimTask: Task<Void, Never>?
@@ -146,10 +184,7 @@ final class SubscriptionModel {
     started = false
     updatesTask?.cancel()
     updatesTask = nil
-    reclaimTask?.cancel()
-    reclaimTask = nil
-    confirmingTask?.cancel()
-    confirmingTask = nil
+    cancelBackgroundWork()
   }
 
   func accountChanged(to newAccountId: String?) {
@@ -169,13 +204,25 @@ final class SubscriptionModel {
   private func resetState() {
     accountEpoch += 1
     readGeneration += 1
-    confirmingTask?.cancel()
-    confirmingTask = nil
-    reclaimTask?.cancel()
-    reclaimTask = nil
+    cancelBackgroundWork()
     readState = .idle
     productState = .idle
     activityState = .idle
+  }
+
+  private func cancelBackgroundWork() {
+    confirmingTask?.cancel()
+    confirmingTask = nil
+    confirmingEpoch = nil
+    reclaimTask?.cancel()
+    reclaimTask = nil
+    reclaimEpoch = nil
+    let pending = inFlightClaims
+    inFlightClaims.removeAll()
+    for claim in pending.values {
+      claim.task?.cancel()
+      claim.complete(.stale)
+    }
   }
 
   func sessionRefreshed() {
@@ -224,7 +271,7 @@ final class SubscriptionModel {
       guard isCurrent(epoch: epoch, accountId: accountId), readGeneration == generation else { return }
       applyReadResponse(response)
       if canBuyAppStore {
-        await loadProductIfAllowed(epoch: epoch, accountId: accountId)
+        try await loadProductIfAllowed(epoch: epoch, accountId: accountId)
       } else {
         productState = .idle
       }
@@ -240,7 +287,7 @@ final class SubscriptionModel {
 
   func loadProduct() async {
     guard canBuyAppStore, let session = sessionProvider() else { return }
-    await loadProductIfAllowed(epoch: accountEpoch, accountId: session.accountId)
+    try? await loadProductIfAllowed(epoch: accountEpoch, accountId: session.accountId)
   }
 
   func buy() async {
@@ -258,17 +305,17 @@ final class SubscriptionModel {
     telemetry.event("subscription_purchase_started", properties: ["store": SubscriptionWire.appStore])
     activityState = .purchasing
 
-    if case .loaded = productState {} else {
-      await loadProductIfAllowed(epoch: epoch, accountId: accountId)
-      guard isCurrent(epoch: epoch, accountId: accountId) else { return }
-      guard case .loaded = productState else {
-        telemetry.event("subscription_purchase_failed", properties: ["store": SubscriptionWire.appStore, "reason": "storekit"])
-        activityState = .storeUnavailable
-        return
-      }
-    }
-
     do {
+      if case .loaded = productState {} else {
+        try await loadProductIfAllowed(epoch: epoch, accountId: accountId)
+        guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+        guard case .loaded = productState else {
+          telemetry.event("subscription_purchase_failed", properties: ["store": SubscriptionWire.appStore, "reason": "storekit"])
+          activityState = .storeUnavailable
+          return
+        }
+      }
+
       let result = try await store.purchase(productID: Self.productID, appAccountToken: accountUUID)
       guard isCurrent(epoch: epoch, accountId: accountId) else { return }
       switch result {
@@ -277,7 +324,7 @@ final class SubscriptionModel {
         onVerifiedTransaction?(transaction)
         #endif
         telemetry.event("subscription_purchase_completed", properties: ["store": SubscriptionWire.appStore, "outcome": "ok"])
-        await claim(transaction, source: .buy, accountId: accountId, token: token, epoch: epoch)
+        try await claim(transaction, source: .buy, accountId: accountId, token: token, epoch: epoch)
       case .unverified:
         telemetry.failure("subscription.storekit", kind: "unverified", properties: ["store": SubscriptionWire.appStore])
         telemetry.event("subscription_purchase_failed", properties: ["store": SubscriptionWire.appStore, "reason": "unverified"])
@@ -334,22 +381,39 @@ final class SubscriptionModel {
       return
     }
 
-    guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+    guard !Task.isCancelled, isCurrent(epoch: epoch, accountId: accountId) else {
+      if isCurrent(epoch: epoch, accountId: accountId) { activityState = .idle }
+      return
+    }
     let entitlements = await store.currentEntitlements().filter { $0.productID == Self.productID }
-    guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+    guard !Task.isCancelled, isCurrent(epoch: epoch, accountId: accountId) else {
+      if isCurrent(epoch: epoch, accountId: accountId) { activityState = .idle }
+      return
+    }
     guard !entitlements.isEmpty else {
       telemetry.event("subscription_restore_completed", properties: ["store": SubscriptionWire.appStore, "outcome": "empty"])
       activityState = .restoreNothingFound
       return
     }
 
-    for transaction in entitlements {
-      guard isCurrent(epoch: epoch, accountId: accountId) else { return }
-      await claim(transaction, source: .restore, accountId: accountId, token: token, epoch: epoch)
-      if activityState == .restored || activityState == .confirming { break }
+    do {
+      for transaction in entitlements {
+        try Task.checkCancellation()
+        guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+        try await claim(transaction, source: .restore, accountId: accountId, token: token, epoch: epoch)
+        if activityState == .restored || activityState == .confirming { break }
+      }
+    } catch is CancellationError {
+      if isCurrent(epoch: epoch, accountId: accountId) { activityState = .idle }
+      return
+    } catch {
+      if isCurrent(epoch: epoch, accountId: accountId) { activityState = .claimUnavailable }
     }
 
-    guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+    guard !Task.isCancelled, isCurrent(epoch: epoch, accountId: accountId) else {
+      if isCurrent(epoch: epoch, accountId: accountId) { activityState = .idle }
+      return
+    }
     let outcome: String = switch activityState {
     case .restored: "ok"
     case .confirming: "pending"
@@ -363,15 +427,19 @@ final class SubscriptionModel {
 
   func reclaimUnfinishedTransactions() async {
     guard let session = sessionProvider(),
-          UUID(uuidString: session.accountId) != nil,
+          let accountUUID = UUID(uuidString: session.accountId),
           let token = session.token else { return }
     let accountId = session.accountId
     let epoch = accountEpoch
-    let unfinished = await store.unfinishedTransactions().filter { $0.productID == Self.productID }
-    guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+    let unfinished = await store.unfinishedTransactions().filter { transaction in
+      guard transaction.productID == Self.productID else { return false }
+      if let hint = transaction.appAccountToken, hint != accountUUID { return false }
+      return true
+    }
+    guard !Task.isCancelled, isCurrent(epoch: epoch, accountId: accountId) else { return }
     for transaction in unfinished {
-      guard isCurrent(epoch: epoch, accountId: accountId) else { return }
-      await claim(transaction, source: .background, accountId: accountId, token: token, epoch: epoch)
+      guard !Task.isCancelled, isCurrent(epoch: epoch, accountId: accountId) else { return }
+      try? await claim(transaction, source: .background, accountId: accountId, token: token, epoch: epoch)
     }
   }
 
@@ -383,9 +451,10 @@ final class SubscriptionModel {
         guard let self, !Task.isCancelled else { return }
         guard transaction.productID == Self.productID,
               let session = self.sessionProvider(),
-              UUID(uuidString: session.accountId) != nil,
+              let accountUUID = UUID(uuidString: session.accountId),
               let token = session.token else { continue }
-        await self.claim(transaction, source: .background, accountId: session.accountId, token: token, epoch: self.accountEpoch)
+        if let hint = transaction.appAccountToken, hint != accountUUID { continue }
+        try? await self.claim(transaction, source: .background, accountId: session.accountId, token: token, epoch: self.accountEpoch)
       }
     }
   }
@@ -394,8 +463,16 @@ final class SubscriptionModel {
     guard let session = sessionProvider(),
           UUID(uuidString: session.accountId) != nil,
           session.token != nil else { return }
-    reclaimTask?.cancel()
+    if reclaimTask != nil, reclaimEpoch == accountEpoch { return }
+    let epoch = accountEpoch
+    reclaimEpoch = epoch
     reclaimTask = Task { [weak self] in
+      defer {
+        if self?.reclaimEpoch == epoch {
+          self?.reclaimTask = nil
+          self?.reclaimEpoch = nil
+        }
+      }
       await self?.reclaimUnfinishedTransactions()
     }
   }
@@ -403,6 +480,7 @@ final class SubscriptionModel {
   private func resetSignedOutState() {
     confirmingTask?.cancel()
     confirmingTask = nil
+    confirmingEpoch = nil
     readState = .idle
     productState = .idle
     if !isBusy { activityState = .idle }
@@ -414,19 +492,21 @@ final class SubscriptionModel {
 
   private func applyReadResponse(_ response: SubscriptionResponse) {
     readState = .loaded(response)
-    if activityState == .confirming, response.windmillOne {
+    if (activityState == .confirming || activityState == .confirmingDelayed), response.windmillOne {
       confirmingTask?.cancel()
       confirmingTask = nil
+      confirmingEpoch = nil
       activityState = confirmingCompletionState
     }
   }
 
-  private func loadProductIfAllowed(epoch: Int, accountId: String) async {
+  private func loadProductIfAllowed(epoch: Int, accountId: String) async throws {
     guard canBuyAppStore, productState != .loading else { return }
     if case .loaded = productState { return }
     productState = .loading
     do {
       let loaded = try await store.loadProduct(id: Self.productID)
+      try Task.checkCancellation()
       guard isCurrent(epoch: epoch, accountId: accountId), canBuyAppStore else {
         if isCurrent(epoch: epoch, accountId: accountId) { productState = .idle }
         return
@@ -434,6 +514,7 @@ final class SubscriptionModel {
       productState = .loaded(loaded)
     } catch is CancellationError {
       if isCurrent(epoch: epoch, accountId: accountId) { productState = .idle }
+      throw CancellationError()
     } catch {
       guard isCurrent(epoch: epoch, accountId: accountId) else { return }
       productState = .failed
@@ -447,13 +528,77 @@ final class SubscriptionModel {
     accountId: String,
     token: SessionToken,
     epoch: Int
-  ) async {
+  ) async throws {
     guard transaction.productID == Self.productID else { return }
-    let key = ClaimKey(epoch: epoch, transactionID: transaction.id)
-    guard inFlightClaims.insert(key).inserted else { return }
-    defer { inFlightClaims.remove(key) }
-
     if source != .background { activityState = .claiming }
+    do {
+      let settled = try await awaitClaim(transaction: transaction, accountId: accountId, token: token, epoch: epoch)
+      guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+      applySettledClaim(settled, source: source, accountId: accountId, epoch: epoch)
+    } catch is CancellationError {
+      if source != .background, isCurrent(epoch: epoch, accountId: accountId) {
+        activityState = .idle
+      }
+      throw CancellationError()
+    }
+  }
+
+  private func awaitClaim(
+    transaction: StoreVerifiedTransaction,
+    accountId: String,
+    token: SessionToken,
+    epoch: Int
+  ) async throws -> SettledClaim {
+    let key = ClaimKey(epoch: epoch, transactionID: transaction.id)
+    let inFlight: InFlightClaim
+    if let existing = inFlightClaims[key] {
+      inFlight = existing
+    } else {
+      let created = InFlightClaim()
+      inFlightClaims[key] = created
+      created.task = Task { [weak self] in
+        guard let self else { created.complete(.stale); return }
+        let settled = await self.executeClaim(transaction: transaction, accountId: accountId, token: token, epoch: epoch)
+        if self.inFlightClaims[key] === created {
+          self.inFlightClaims.removeValue(forKey: key)
+        }
+        created.complete(settled)
+      }
+      inFlight = created
+    }
+
+    if let settled = inFlight.result { return settled }
+    if Task.isCancelled { throw CancellationError() }
+
+    let waiterID = UUID()
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        if let settled = inFlight.result {
+          continuation.resume(returning: settled)
+        } else if Task.isCancelled {
+          continuation.resume(throwing: CancellationError())
+        } else {
+          inFlight.waiters[waiterID] = continuation
+        }
+      }
+    } onCancel: {
+      Task { @MainActor [weak self] in
+        if inFlight.cancelWaiter(waiterID) {
+          inFlight.task?.cancel()
+          if self?.inFlightClaims[key] === inFlight {
+            self?.inFlightClaims.removeValue(forKey: key)
+          }
+        }
+      }
+    }
+  }
+
+  private func executeClaim(
+    transaction: StoreVerifiedTransaction,
+    accountId: String,
+    token: SessionToken,
+    epoch: Int
+  ) async -> SettledClaim {
     let start = ContinuousClock.now
     do {
       let outcome = try await transport.claimAppStoreTransaction(
@@ -461,49 +606,32 @@ final class SubscriptionModel {
         token: token
       )
       let durationMs = Self.elapsedMs(since: start)
-      guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+      guard !Task.isCancelled, isCurrent(epoch: epoch, accountId: accountId) else { return .stale }
       switch outcome {
       case .accepted(let response):
         await transaction.finish()
-        guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+        guard isCurrent(epoch: epoch, accountId: accountId) else { return .stale }
         confirmingTask?.cancel()
         confirmingTask = nil
+        confirmingEpoch = nil
         readGeneration += 1
         readState = .loaded(response)
         if !canBuyAppStore { productState = .idle }
         telemetry.event("subscription_claim_accepted", properties: ["store": SubscriptionWire.appStore, "outcome": "ok"], durationMs: durationMs)
-        switch source {
-        case .buy:
-          activityState = response.windmillOne ? .bought : .idle
-        case .restore:
-          activityState = response.windmillOne ? .restored : .restoreNothingFound
-        case .background:
-          if activityState == .confirming, response.windmillOne {
-            activityState = confirmingCompletionState
-          } else if activityState == .claimUnavailable || activityState == .claimFailed {
-            activityState = .idle
-          }
-        }
+        return .accepted(response)
       case .recordedCopyBehind(let response):
         await transaction.finish()
-        guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+        guard isCurrent(epoch: epoch, accountId: accountId) else { return .stale }
         readGeneration += 1
         readState = .loaded(response)
         productState = .idle
         telemetry.event("subscription_claim_accepted", properties: ["store": SubscriptionWire.appStore, "outcome": "copy_behind"], durationMs: durationMs)
-        let completion: ActivityState = switch source {
-        case .buy: .bought
-        case .restore: .restored
-        case .background: activityState == .confirming ? confirmingCompletionState : .idle
-        }
-        confirmingCompletionState = completion
-        activityState = .confirming
-        startConfirmingPoll(accountId: accountId, epoch: epoch, completionState: completion)
+        return .recordedCopyBehind(response)
       case .boundToAnotherAccount:
         await transaction.finish()
-        guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+        guard isCurrent(epoch: epoch, accountId: accountId) else { return .stale }
         telemetry.event("subscription_claim_refused", properties: ["store": SubscriptionWire.appStore, "code": "bound_to_another_account"], durationMs: durationMs)
-        if source != .background { activityState = .boundToAnotherAccount }
+        return .boundToAnotherAccount
       case .invalidTransaction:
         telemetry.failure(
           "subscription.claim",
@@ -512,10 +640,10 @@ final class SubscriptionModel {
           durationMs: durationMs
         )
         telemetry.event("subscription_claim_refused", properties: ["store": SubscriptionWire.appStore, "code": "invalid_transaction"], durationMs: durationMs)
-        if source != .background { activityState = .claimFailed }
+        return .invalidTransaction
       case .rateLimited:
         telemetry.event("subscription_claim_refused", properties: ["store": SubscriptionWire.appStore, "code": "rate_limited"], durationMs: durationMs)
-        if source != .background { activityState = .claimUnavailable }
+        return .rateLimited
       case .unavailable:
         telemetry.failure(
           "subscription.claim",
@@ -524,25 +652,74 @@ final class SubscriptionModel {
           durationMs: durationMs
         )
         telemetry.event("subscription_claim_refused", properties: ["store": SubscriptionWire.appStore, "code": "subscriptions_unavailable"], durationMs: durationMs)
-        if source != .background { activityState = .claimUnavailable }
+        return .unavailable
       case .unauthorized:
         telemetry.event("subscription_claim_refused", properties: ["store": SubscriptionWire.appStore, "code": "unauthorized"], durationMs: durationMs)
-        if source != .background { activityState = .signedOut }
+        return .unauthorized
       }
     } catch is CancellationError {
-      return
+      return .stale
     } catch {
       let durationMs = Self.elapsedMs(since: start)
-      guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+      guard !Task.isCancelled, isCurrent(epoch: epoch, accountId: accountId) else { return .stale }
       reportClaimTransportFailure(error, durationMs: durationMs)
-      if source != .background { activityState = .claimUnavailable }
+      return .transportFailure
     }
   }
 
-  private func startConfirmingPoll(accountId: String, epoch: Int, completionState: ActivityState) {
+  private func applySettledClaim(_ settled: SettledClaim, source: ClaimSource, accountId: String, epoch: Int) {
+    switch settled {
+    case .accepted(let response):
+      switch source {
+      case .buy:
+        activityState = response.windmillOne ? .bought : .idle
+      case .restore:
+        activityState = response.windmillOne ? .restored : .restoreNothingFound
+      case .background:
+        if (activityState == .confirming || activityState == .confirmingDelayed), response.windmillOne {
+          activityState = confirmingCompletionState
+        } else if activityState == .claimUnavailable || activityState == .claimFailed {
+          activityState = .idle
+        }
+      }
+    case .recordedCopyBehind:
+      switch source {
+      case .buy:
+        confirmingCompletionState = .bought
+      case .restore:
+        confirmingCompletionState = .restored
+      case .background:
+        if activityState != .confirming && activityState != .confirmingDelayed {
+          confirmingCompletionState = .idle
+        }
+      }
+      activityState = .confirming
+      startConfirmingPoll(accountId: accountId, epoch: epoch)
+    case .boundToAnotherAccount:
+      if source != .background { activityState = .boundToAnotherAccount }
+    case .invalidTransaction:
+      if source != .background { activityState = .claimFailed }
+    case .rateLimited, .unavailable, .transportFailure:
+      if source != .background { activityState = .claimUnavailable }
+    case .unauthorized:
+      if source != .background { activityState = .signedOut }
+    case .stale:
+      break
+    }
+  }
+
+  private func startConfirmingPoll(accountId: String, epoch: Int) {
+    if confirmingTask != nil, confirmingEpoch == epoch { return }
     confirmingTask?.cancel()
+    confirmingEpoch = epoch
     confirmingTask = Task { [weak self] in
       guard let self else { return }
+      defer {
+        if self.confirmingEpoch == epoch {
+          self.confirmingTask = nil
+          self.confirmingEpoch = nil
+        }
+      }
       for _ in 0..<self.confirmingMaxAttempts {
         do { try await self.sleep(self.confirmingPollInterval) }
         catch { return }
@@ -553,9 +730,10 @@ final class SubscriptionModel {
         do {
           let response = try await self.transport.fetchSubscription(token: token)
           guard !Task.isCancelled, self.isCurrent(epoch: epoch, accountId: accountId) else { return }
+          self.readGeneration += 1
           self.readState = .loaded(response)
           if response.windmillOne {
-            self.activityState = completionState
+            self.activityState = self.confirmingCompletionState
             return
           }
         } catch is CancellationError {
@@ -569,17 +747,30 @@ final class SubscriptionModel {
           self.reportReadFailure(error, durationMs: Self.elapsedMs(since: start))
         }
       }
+      if !Task.isCancelled, self.isCurrent(epoch: epoch, accountId: accountId), self.activityState == .confirming {
+        self.activityState = .confirmingDelayed
+      }
     }
   }
 
   private func reportReadFailure(_ error: any Error, durationMs: Int64) {
-    if let transportError = error as? SubscriptionTransportError, transportError == .unauthorized {
-      telemetry.event(
-        "api_request_failed",
-        properties: ["operation": "subscription.read", "method": "GET", "route": "/v1/subscription", "failure_kind": "http", "status": "401"],
-        durationMs: durationMs
-      )
-      return
+    if let transportError = error as? SubscriptionTransportError {
+      if transportError == .unauthorized {
+        telemetry.event(
+          "api_request_failed",
+          properties: ["operation": "subscription.read", "method": "GET", "route": "/v1/subscription", "failure_kind": "http", "status": "401"],
+          durationMs: durationMs
+        )
+        return
+      }
+      if transportError == .http(status: 429) {
+        telemetry.event(
+          "api_request_failed",
+          properties: ["operation": "subscription.read", "method": "GET", "route": "/v1/subscription", "failure_kind": "http", "status": "429"],
+          durationMs: durationMs
+        )
+        return
+      }
     }
     let (kind, status, _) = Self.classifyTransportError(error)
     var properties = ["method": "GET", "route": "/v1/subscription"]

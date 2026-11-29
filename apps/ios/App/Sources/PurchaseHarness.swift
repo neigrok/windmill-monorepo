@@ -342,6 +342,7 @@ struct PurchaseHarnessView: View {
     case .purchasing: "Purchasing"
     case .claiming: "Claiming"
     case .confirming: "Confirming (202 copy behind)"
+    case .confirmingDelayed: "Confirming delayed (refresh to re-check)"
     case .restoring: "Restoring"
     case .bought: "Bought"
     case .restored: "Restored"
