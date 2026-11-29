@@ -16,6 +16,7 @@
 #include <cctype>
 #include <chrono>
 #include <future>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -146,34 +147,57 @@ Transcription transcribeOnce(OpenAiTranscriber& transcriber, const UserId& user)
 
 }
 
-TEST(openai_transcription_is_priced_from_the_models_limits_and_the_vendors_token_usage) {
-  CHECK_EQ(transcriptionCeilingNanos("gpt-4o-transcribe"), std::optional<long long>{16'000 * 2'500 + 2'000 * 10'000});
-  CHECK_FALSE(transcriptionCeilingNanos("gpt-transcribe"));
+TEST(openai_transcription_is_priced_from_the_models_limits_and_the_vendors_duration_usage) {
+  CHECK_EQ(transcriptionCeilingNanos("gpt-transcribe"), std::optional<long long>{1'500LL * 75'000});
+  CHECK_FALSE(transcriptionCeilingNanos("gpt-4o-transcribe"));
   CHECK_FALSE(transcriptionCeilingNanos("whisper-1"));
 
-  const Json::Value billed = parse(R"({"type":"tokens","input_tokens":1000,"input_token_details":
-      {"text_tokens":0,"audio_tokens":1000},"output_tokens":100,"total_tokens":1100})");
-  CHECK_EQ(transcriptionActualNanos("gpt-4o-transcribe", billed), std::optional<long long>{3'500'000});
-  CHECK_FALSE(transcriptionActualNanos("whisper-1", billed));
+  CHECK_EQ(transcriptionActualNanos("gpt-transcribe", parse(R"({"type":"duration","seconds":12})")),
+           std::optional<long long>{900'000});
+  CHECK_EQ(transcriptionActualNanos("gpt-transcribe", parse(R"({"type":"duration","seconds":12.5})")),
+           std::optional<long long>{13LL * 75'000});
+  CHECK_EQ(transcriptionActualNanos("gpt-transcribe", parse(R"({"type":"duration","seconds":0})")),
+           std::optional<long long>{0});
+  CHECK_EQ(transcriptionActualNanos("gpt-transcribe-20261201", parse(R"({"type":"duration","seconds":12})")),
+           std::optional<long long>{900'000});
+  CHECK_FALSE(transcriptionActualNanos("whisper-1", parse(R"({"type":"duration","seconds":12})")));
+  CHECK_FALSE(transcriptionActualNanos("gpt-4o-transcribe", parse(R"({"type":"duration","seconds":12})")));
   for (const std::string unreadable : {
-           R"(null)", R"({"type":"duration","seconds":9.5})", R"({"input_tokens":1000,"output_tokens":100})",
-           R"({"type":"tokens","input_tokens":1000})", R"({"type":"tokens","input_tokens":-1,"output_tokens":100})",
-           R"({"type":"tokens","input_tokens":"1000","output_tokens":100})",
-           R"({"type":"tokens","input_tokens":1000001,"output_tokens":100})"})
-    CHECK_FALSE(transcriptionActualNanos("gpt-4o-transcribe", parse(unreadable)));
+           R"(null)",
+           R"({"type":"tokens","input_tokens":1000,"output_tokens":100})",
+           R"({"seconds":12.5})",
+           R"({"type":"duration"})",
+           R"({"type":"duration","seconds":null})",
+           R"({"type":"duration","seconds":"12.5"})",
+           R"({"type":"duration","seconds":true})",
+           R"({"type":"duration","seconds":false})",
+           R"({"type":"duration","seconds":-1})",
+           R"({"type":"duration","seconds":86401})"})
+    CHECK_FALSE(transcriptionActualNanos("gpt-transcribe", parse(unreadable)));
+
+  Json::Value nanUsage(Json::objectValue);
+  nanUsage["type"] = "duration";
+  nanUsage["seconds"] = std::numeric_limits<double>::quiet_NaN();
+  CHECK_FALSE(transcriptionActualNanos("gpt-transcribe", nanUsage));
+
+  Json::Value infUsage(Json::objectValue);
+  infUsage["type"] = "duration";
+  infUsage["seconds"] = std::numeric_limits<double>::infinity();
+  CHECK_FALSE(transcriptionActualNanos("gpt-transcribe", infUsage));
 
   Allowances a;
-  CHECK(OpenAiTranscriber("sk-fixture-only", "gpt-4o-transcribe", nullptr, nullptr, a.calls).configured());
+  CHECK(OpenAiTranscriber("sk-fixture-only", "gpt-transcribe", nullptr, nullptr, a.calls).configured());
+  CHECK_FALSE(OpenAiTranscriber("sk-fixture-only", "gpt-4o-transcribe", nullptr, nullptr, a.calls).configured());
   CHECK_FALSE(OpenAiTranscriber("sk-fixture-only", "whisper-1", nullptr, nullptr, a.calls).configured());
   CHECK(OpenAiTranscriber("sk-fixture-only", "whisper-1").configured());
-  CHECK_FALSE(OpenAiTranscriber("", "gpt-4o-transcribe").configured());
+  CHECK_FALSE(OpenAiTranscriber("", "gpt-transcribe").configured());
 }
 
-TEST(openai_transcription_holds_the_models_ceiling_and_settles_the_tokens_the_vendor_billed) {
+TEST(openai_transcription_holds_the_models_ceiling_and_settles_the_duration_the_vendor_billed) {
   Allowances a;
-  StubVendor vendor{200, R"({"text":"rain all morning","usage":{"type":"tokens","input_tokens":312,)"
-                         R"("input_token_details":{"text_tokens":0,"audio_tokens":312},"output_tokens":9,"total_tokens":321}})"};
-  OpenAiTranscriber transcriber{"sk-fixture-only", "gpt-4o-transcribe", nullptr, a.ledger, a.calls, vendor.origin()};
+  auto fuse = std::make_shared<AiFuse>(kHourlyFuseNanos);
+  StubVendor vendor{200, R"({"text":"rain all morning","usage":{"type":"duration","seconds":12.5}})"};
+  OpenAiTranscriber transcriber{"sk-fixture-only", "gpt-transcribe", fuse, a.ledger, a.calls, vendor.origin()};
 
   const Transcription take = transcribeOnce(transcriber, a.owner.id);
 
@@ -184,9 +208,9 @@ TEST(openai_transcription_holds_the_models_ceiling_and_settles_the_tokens_the_ve
   CHECK(held.subject == (AiBudgetSubject{AiBudgetSubjectKind::Account, a.owner.id.str()}));
   CHECK(held.tier == AiBudgetTier::WindmillOne);
   CHECK_EQ(held.grantId, std::optional<std::string>{"owner-period"});
-  CHECK_EQ(held.amountNanos, 60'000'000);
+  CHECK_EQ(held.amountNanos, 112'500'000);
   CHECK(held.state == AiBudgetState::Settled);
-  CHECK_EQ(held.actualNanos, std::optional<long long>{312 * 2'500 + 9 * 10'000});
+  CHECK_EQ(held.actualNanos, std::optional<long long>{13LL * 75'000});
 
   const std::string request = vendor.request();
   const std::size_t head = request.find("\r\n\r\n");
@@ -197,7 +221,7 @@ TEST(openai_transcription_holds_the_models_ceiling_and_settles_the_tokens_the_ve
         std::string::npos);
   CHECK_EQ(request.substr(head + 4), std::string{
       "------WindmillTalkBoundaryVoZ8kQ1pXsW7\r\n"
-      "Content-Disposition: form-data; name=\"model\"\r\n\r\ngpt-4o-transcribe\r\n"
+      "Content-Disposition: form-data; name=\"model\"\r\n\r\ngpt-transcribe\r\n"
       "------WindmillTalkBoundaryVoZ8kQ1pXsW7\r\n"
       "Content-Disposition: form-data; name=\"response_format\"\r\n\r\njson\r\n"
       "------WindmillTalkBoundaryVoZ8kQ1pXsW7\r\n"
@@ -210,9 +234,15 @@ TEST(openai_transcription_holds_the_models_ceiling_and_settles_the_tokens_the_ve
   const AiSpend& row = a.ledger->rows[0];
   CHECK_EQ(row.user, std::optional<UserId>{a.owner.id});
   CHECK_EQ(row.product + " " + row.operation + " " + row.model + " " + row.outcome,
-           std::string{"journal transcribe gpt-4o-transcribe ok"});
-  CHECK_EQ(row.tokens.input, 312);
-  CHECK_EQ(row.tokens.output, 9);
+           std::string{"journal transcribe gpt-transcribe ok"});
+  CHECK_EQ(row.audioSeconds, 13);
+  CHECK_EQ(row.tokens.input, 0);
+  CHECK_EQ(row.tokens.output, 0);
+  CHECK_EQ(costNanos(row), std::optional<long long>{13LL * 75'000});
+  const long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::system_clock::now().time_since_epoch())
+                            .count();
+  CHECK_EQ(fuse->trailingNanos(now), 13LL * 75'000);
   CHECK(a.failures.reports.empty());
 }
 
@@ -229,11 +259,11 @@ TEST(openai_transcription_a_take_the_allowance_cannot_hold_never_reaches_the_ven
     Allowances a;
     if (scenario.name == "spent") a.repository.totals.subject.spentNanos = a.limits.paidPeriodNanos;
     if (scenario.name == "smaller than the ceiling")
-      a.repository.totals.subject.spentNanos = a.limits.paidPeriodNanos - 60'000'000 + 1;
+      a.repository.totals.subject.spentNanos = a.limits.paidPeriodNanos - 112'500'000 + 1;
     if (scenario.name == "busy") a.repository.totals.concurrentCalls = a.limits.paidConcurrency;
     const User& speaker = scenario.name == "unfunded" ? a.subscriber : scenario.name == "below Windmill One" ? a.free : a.owner;
     StubVendor vendor{200, R"({"text":"never asked"})", 300};
-    OpenAiTranscriber transcriber{"sk-fixture-only", "gpt-4o-transcribe", nullptr, a.ledger, a.calls, vendor.origin()};
+    OpenAiTranscriber transcriber{"sk-fixture-only", "gpt-transcribe", nullptr, a.ledger, a.calls, vendor.origin()};
 
     const Transcription take = transcribeOnce(transcriber, speaker.id);
 
@@ -247,10 +277,10 @@ TEST(openai_transcription_a_take_the_allowance_cannot_hold_never_reaches_the_ven
 }
 
 // What the vendor consumed decides the charge: an answered error or a request that never connected consumed nothing
-// and settles at zero, freeing the slot; a transcript without usage to price was heard, and settles at the take's
-// ceiling; only a reply that may have been billed and carries nothing readable keeps the whole hold as uncertain. An
-// origin Drogon cannot address answers BadServerAddress without opening a socket, the result a failed lookup or a
-// refused connection gives a remote vendor.
+// and settles at zero, freeing the slot; a transcript without duration usage to price was heard, and settles at the
+// take's ceiling; only a reply that may have been billed and carries nothing readable keeps the whole hold as
+// uncertain. An origin Drogon cannot address answers BadServerAddress without opening a socket, the result a failed
+// lookup or a refused connection gives a remote vendor.
 TEST(openai_transcription_settles_what_the_vendor_consumed_and_holds_only_an_ambiguous_send) {
   struct Case {
     std::string name;
@@ -265,15 +295,17 @@ TEST(openai_transcription_settles_what_the_vendor_consumed_and_holds_only_an_amb
            {"vendor error", 500, R"({"error":{"message":"private vendor detail"}})", std::nullopt, AiBudgetState::Settled, 0, "transport"},
            {"rate limited", 429, R"({"error":{"message":"slow down"}})", std::nullopt, AiBudgetState::Settled, 0, "rate_limited"},
            {"never connected", -1, "", std::nullopt, AiBudgetState::Settled, 0, "transport"},
-           {"no usage", 200, R"({"text":"rain"})", "rain", AiBudgetState::Settled, 60'000'000, "ok"},
-           {"billed by duration", 200, R"({"text":"rain","usage":{"type":"duration","seconds":4.2}})", "rain",
-            AiBudgetState::Settled, 60'000'000, "ok"},
+           {"no usage", 200, R"({"text":"rain"})", "rain", AiBudgetState::Settled, 112'500'000, "ok"},
+           {"billed by tokens", 200, R"({"text":"rain","usage":{"type":"tokens","input_tokens":312,"output_tokens":9}})", "rain",
+            AiBudgetState::Settled, 112'500'000, "ok"},
+           {"invalid duration bool", 200, R"({"text":"rain","usage":{"type":"duration","seconds":true}})", "rain",
+            AiBudgetState::Settled, 112'500'000, "ok"},
            {"unreadable", 200, "not json", std::nullopt, AiBudgetState::Uncertain, std::nullopt, "schema_invalid"},
            {"closed unanswered", 0, "", std::nullopt, AiBudgetState::Uncertain, std::nullopt, "transport"}}) {
     Allowances a;
     std::optional<StubVendor> vendor;
     if (scenario.status >= 0) vendor.emplace(scenario.status, scenario.body);
-    OpenAiTranscriber transcriber{"sk-fixture-only", "gpt-4o-transcribe", nullptr, a.ledger, a.calls,
+    OpenAiTranscriber transcriber{"sk-fixture-only", "gpt-transcribe", nullptr, a.ledger, a.calls,
                                   vendor ? vendor->origin() : "127.0.0.1:9"};
 
     const Transcription take = transcribeOnce(transcriber, a.owner.id);
@@ -284,9 +316,11 @@ TEST(openai_transcription_settles_what_the_vendor_consumed_and_holds_only_an_amb
     const AiBudgetReservation& held = a.repository.reservations.begin()->second;
     CHECK(held.state == scenario.state);
     CHECK_EQ(held.actualNanos, scenario.actual);
-    CHECK_EQ(held.amountNanos, 60'000'000);
+    CHECK_EQ(held.amountNanos, 112'500'000);
     REQUIRE_EQ(a.ledger->rows.size(), 1u);
     CHECK_EQ(a.ledger->rows[0].outcome, scenario.outcome);
+    CHECK_EQ(a.ledger->rows[0].audioSeconds, 0);
+    CHECK_EQ(costNanos(a.ledger->rows[0]), std::optional<long long>{0});
     CHECK(a.failures.reports.empty());
   }
 }
@@ -295,9 +329,9 @@ TEST(openai_transcription_settles_what_the_vendor_consumed_and_holds_only_an_amb
 // what it billed and its slot opens, rather than the loop ending with the hold still dispatched.
 TEST(openai_transcriber_stopping_lets_a_take_still_with_the_vendor_settle_first) {
   Allowances a;
-  StubVendor vendor{200, R"({"text":"late rain","usage":{"type":"tokens","input_tokens":312,"output_tokens":9}})",
+  StubVendor vendor{200, R"({"text":"late rain","usage":{"type":"duration","seconds":9.2}})",
                     10'000, 1'000};
-  OpenAiTranscriber transcriber{"sk-fixture-only", "gpt-4o-transcribe", nullptr, a.ledger, a.calls, vendor.origin()};
+  OpenAiTranscriber transcriber{"sk-fixture-only", "gpt-transcribe", nullptr, a.ledger, a.calls, vendor.origin()};
   auto answered = std::make_shared<std::promise<Transcription>>();
   std::future<Transcription> answer = answered->get_future();
   transcriber.transcribe(a.owner.id, "opus-bytes", "audio/webm",
@@ -310,6 +344,6 @@ TEST(openai_transcriber_stopping_lets_a_take_still_with_the_vendor_settle_first)
   REQUIRE_EQ(a.repository.reservations.size(), 1u);
   const AiBudgetReservation& held = a.repository.reservations.begin()->second;
   CHECK(held.state == AiBudgetState::Settled);
-  CHECK_EQ(held.actualNanos, std::optional<long long>{312 * 2'500 + 9 * 10'000});
+  CHECK_EQ(held.actualNanos, std::optional<long long>{10LL * 75'000});
   CHECK(a.failures.reports.empty());
 }

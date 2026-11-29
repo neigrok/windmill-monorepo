@@ -53,11 +53,16 @@ The report pauses at `revoke-session` and `signed-out`; a local verifier perform
 writes that checkpoint name to `<report>.ready`. The signed-out checkpoint includes the credential
 for local replay verification; the final report contains no credential.
 
-Debug builds (device or simulator) support `-windmill-one-purchase-harness` (`Sources/PurchaseHarness.swift`), which
-opens a StoreKit 2 purchase harness sheet for `works.windmill.app.one.monthly`. It requires a signed-in account whose
-id parses as a UUID, buys with `appAccountToken` set to that UUID, prints a verified transaction's signed JWS
-(`VerificationResult.jwsRepresentation`) to stdout for Xcode console inspection, and leaves finishing the transaction
-explicit. The entire harness is compiled under `#if DEBUG` and absent from Release builds.
+`SubscriptionModel` (`Sources/SubscriptionModel.swift`, wire types in `Sources/SubscriptionWire.swift`, StoreKit 2 and HTTP
+adapters in `Sources/SubscriptionStore.swift`) owns `GET /v1/subscription`, INV-12 purchasable gating, StoreKit 2 purchase
+and restore for `works.windmill.app.one.monthly`, `POST /v1/subscription/app-store/claims` (finishing transactions on 200,
+202 and 409, polling on 202 until `windmillOne` is true, keeping transactions unfinished on 400, 401, 429, 503 and transport
+errors), unfinished transaction reclaim at signed-in launch and `Transaction.updates` (skipping transactions whose
+`appAccountToken` names another account), and account-change resets. `TalkAccess` (`Sources/Subscription.swift`) currently
+reads `GET /v1/subscription` on its own and will consolidate onto `SubscriptionModel` once plan screens land. Production
+UI screens are not wired yet; only the Debug-only `-windmill-one-purchase-harness` (`Sources/PurchaseHarness.swift`) drives
+`SubscriptionModel` through a sheet (also printing any verified transaction's JWS to stdout for sandbox inspection). The
+entire harness is compiled under `#if DEBUG` and absent from Release builds.
 
 `AppModel` coordinates one account, runtime and active replica for the rooms. The engine subscribes
 gym's and journal's scopes from its iOS registry, and roadmap's where the build carries the Roadmap room
@@ -1188,7 +1193,14 @@ Telemetry uses Sentry Cocoa for failures and first-party `/v1/events` for produc
 telemetry is off unless `WM_DEBUG_TELEMETRY=YES` is supplied; simulator verification can use
 `-telemetry -sentry-dsn http://ios@127.0.0.1:8091/42`. Release builds require `IOS_SENTRY_DSN`.
 See [iOS observability](../../../docs/IOS_OBSERVABILITY.md) for the complete event allowlist,
-privacy rules, queue behavior and release verification. CI uses `python3 Tools/generate_project.py`
+privacy rules, queue behavior and release verification. Subscription boundaries report technical failures to Sentry under
+static operations `subscription.storekit` (`failure_kind`: `storekit`, `unverified`), `subscription.read` and
+`subscription.claim` (`route`: `/v1/subscription`, reporting 5xx/transport/decode and verified-transaction 400
+`invalid_transaction`, never 409 `bound_to_another_account`, 401 or 429) and emit allowlisted product events
+`subscription_buy_shown`, `subscription_purchase_started`, `subscription_purchase_completed`, `subscription_purchase_cancelled`,
+`subscription_purchase_failed`, `subscription_claim_accepted`, `subscription_claim_refused`, `subscription_restore_started`,
+`subscription_restore_completed` and `subscription_manage_opened` with bounded snake_case labels only (never JWS payloads,
+transaction IDs, subscription IDs, account hints, tokens or emails). CI uses `python3 Tools/generate_project.py`
 with a nonproduction DSN. [TestFlight releases](#testflight-releases) use the manual GitHub Actions pipeline.
 
 The UI test bundle presses Home and activates SpringBoard, waiting for its event loop and animations

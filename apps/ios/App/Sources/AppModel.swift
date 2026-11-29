@@ -24,6 +24,7 @@ final class AppModel {
   let gym: GymModel
   // The Roadmap room's model; none where the build does not carry the room (`AppSettings.roadmapRoom`).
   let roadmap: RoadmapModel?
+  let subscription: SubscriptionModel
   // The room in front is the room the next launch opens, whichever door brought it forward.
   var selectedRoom: Room { didSet { preferences.set(selectedRoom.rawValue, forKey: "lastRoom") } }
   var welcome: Bool
@@ -33,7 +34,11 @@ final class AppModel {
   var sheet: Sheet? {
     didSet { if sheet != nil, !welcome, selectedRoom == .journal { journal.liftInk() } }
   }
-  var account: String?
+  var account: String? {
+    didSet {
+      if oldValue != account { subscription.accountChanged(to: account) }
+    }
+  }
   var keptWork = false
   var accountName = ""
   var keepDismissed: Bool
@@ -171,10 +176,15 @@ final class AppModel {
     var receiptPending: Bool
   }
 
-  init(runner: ActionRunner, preferences: UserDefaults, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), authRetryNow: @escaping () -> Date = Date.init) throws {
+  init(runner: ActionRunner, preferences: UserDefaults, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), authRetryNow: @escaping () -> Date = Date.init, subscriptionStore: (any SubscriptionStore)? = nil, subscriptionTransport: (any SubscriptionTransport)? = nil) throws {
     self.runner = runner; self.preferences = preferences; self.runtime = runtime; self.telemetry = telemetry; self.authRetryNow = authRetryNow
     journal = try JournalModel(runner: runner, preferences: preferences, runtime: runtime, telemetry: telemetry)
     gym = GymModel(runner: runner, runtime: runtime, telemetry: telemetry, phone: preferences)
+    subscription = SubscriptionModel(
+      store: subscriptionStore ?? runtime?.subscriptionStore ?? NoopSubscriptionStore(),
+      transport: subscriptionTransport ?? runtime?.subscriptionTransport ?? UnconfiguredSubscriptionTransport(),
+      telemetry: telemetry
+    )
     roadmap = runtime.flatMap { (runtime: AppRuntime) -> RoadmapModel? in
       guard runtime.settings.roadmapRoom else { return nil }
       // The room holds roadmap's notices view and the engine's status, so both stay live and observed.
@@ -207,6 +217,11 @@ final class AppModel {
       do {
         journal.talk = try TalkDriver.make(runtime: runtime, telemetry: telemetry, saveTyping: { [weak journal = self.journal] in journal?.handOverToTalk() ?? false })
       } catch { telemetry.failure("journal-talk-access", kind: "unexpected", properties: ["room": "journal"]) }
+    }
+    subscription.sessionProvider = { [weak self] in
+      guard let self, let account = self.account else { return nil }
+      let token = self.authPaused ? nil : self.runtime?.tokens.token(for: account)
+      return SubscriptionSession(accountId: account, token: token)
     }
     refresh()
     if let account {
@@ -428,6 +443,7 @@ final class AppModel {
     journal.talkSeatWillChange()
     roadmap?.flush()
     roadmap?.landed.forget()
+    subscription.resetForAccountChange()
   }
 
   func start() async {
@@ -444,6 +460,7 @@ final class AppModel {
       }
     }
     gym.start()
+    subscription.start()
     Task { await runtime.revokeSignedOutSessions(force: true) }
     if timerTask == nil {
       timerTask = Task { [weak self] in
@@ -510,6 +527,7 @@ final class AppModel {
       recoveryDue = nil; recoveryDelayMs = Constants.backoffBaseMs
       refresh()
       runtime.updateTelemetryIdentity()
+      subscription.sessionRefreshed()
       if restoringSignIn {
         if let pending = pendingSignIn, preferences.string(forKey: "pendingAuthMethod") != nil {
           telemetry.event("auth_signed_in", properties: ["method": pending.method, "outcome": pending.linked ? "linked" : "ok"])
@@ -849,6 +867,7 @@ final class AppModel {
     }
     catch { reportBoundary("auth_sign_in", error: error); throw error }
     runtime.updateTelemetryIdentity()
+    subscription.sessionRefreshed()
     if presentResult { presentSignInResult() }
   }
 

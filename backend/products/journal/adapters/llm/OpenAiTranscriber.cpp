@@ -20,15 +20,14 @@ namespace wm {
 
 namespace {
 
-// What one request may hold, from each model's page at developers.openai.com/api/docs/models.
+// What one request may hold, from each model's documented maximum audio duration.
 struct TranscriptionLimits {
   const char* model;
-  long long contextTokens;
-  long long outputTokens;
+  long long maxSeconds;
 };
 
 constexpr std::array<TranscriptionLimits, 1> kTranscriptionLimits{{
-    {"gpt-4o-transcribe", 16'000, 2'000},
+    {"gpt-transcribe", 1'500},
 }};
 
 // How long stop() lets takes still with the vendor answer and settle: inside the 10 s Docker gives a stopping
@@ -61,16 +60,14 @@ std::string transcriptionExtension(const std::string& mimeType) {
 
 std::optional<long long> transcriptionCeilingNanos(const std::string& model) {
   for (const TranscriptionLimits& limits : kTranscriptionLimits)
-    if (model == limits.model) return costNanos(model, TokenUse{limits.contextTokens, limits.outputTokens, 0, 0});
+    if (model == limits.model) return durationCostNanos(model, limits.maxSeconds);
   return std::nullopt;
 }
 
 std::optional<long long> transcriptionActualNanos(const std::string& model, const Json::Value& usage) {
-  if (!usage.isObject() || usage["type"] != "tokens") return std::nullopt;
-  for (const char* field : {"input_tokens", "output_tokens"})
-    if (!usage[field].isInt64() || usage[field].asInt64() < 0 || usage[field].asInt64() > 1'000'000)
-      return std::nullopt;
-  return costNanos(model, TokenUse{usage["input_tokens"].asInt64(), usage["output_tokens"].asInt64(), 0, 0});
+  const std::optional<long long> seconds = durationSecondsFrom(usage);
+  if (!seconds) return std::nullopt;
+  return durationCostNanos(model, *seconds);
 }
 
 OpenAiTranscriber::OpenAiTranscriber(std::string apiKey, std::string model, std::shared_ptr<AiFuse> fuse,
@@ -171,7 +168,9 @@ void OpenAiTranscriber::transcribe(const UserId& user, const std::string& audio,
         const bool readable = reply && reply->isObject();
         const Json::Value usage = readable ? (*reply)["usage"] : Json::Value();
         const Json::Value text = readable ? (*reply)["text"] : Json::Value();
-        const std::optional<long long> billed = transcriptionActualNanos(model_, usage);
+        const std::optional<long long> durationSeconds = durationSecondsFrom(usage);
+        const std::optional<long long> billed =
+            durationSeconds ? durationCostNanos(model_, *durationSeconds) : std::nullopt;
         // A transcript is proof the vendor did the work: with no usage to price, the take settles at the most it could
         // cost rather than holding that, and the slot with it, for good.
         const bool unpriced = text.isString() && !billed;
@@ -183,6 +182,7 @@ void OpenAiTranscriber::transcribe(const UserId& user, const std::string& audio,
 
         // What the reply says it cost, never an estimate. A failed call lands a row too.
         spend.tokens = tokensFrom(usage);
+        spend.audioSeconds = durationSeconds.value_or(0);
         spend.outcome = !succeeded ? (response && response->getStatusCode() == drogon::k429TooManyRequests
                                           ? AiOutcome::rateLimited
                                           : AiOutcome::transport)
@@ -192,8 +192,8 @@ void OpenAiTranscriber::transcribe(const UserId& user, const std::string& audio,
 
         if (succeeded && !text.isString()) LOG_ERROR << "OpenAI transcribe: unreadable reply";
         else if (unpriced && reservation)
-          LOG_ERROR << "OpenAI transcribe: reply carried no token usage; the take settles at its ceiling";
-        else if (unpriced) LOG_ERROR << "OpenAI transcribe: reply carried no token usage";
+          LOG_ERROR << "OpenAI transcribe: reply carried no duration usage; the take settles at its ceiling";
+        else if (unpriced) LOG_ERROR << "OpenAI transcribe: reply carried no duration usage";
         round.finish(spend.outcome);
         {
           std::lock_guard lock(takesMutex_);

@@ -21,13 +21,15 @@ class AiCallBudget;
 
 constexpr const char* kOpenAiBaseUrl = "https://api.openai.com";
 
-// The most one request to `model` can bill, held while it runs: its whole context window priced as input and its
-// whole output ceiling as output, from the vendor's model page. A take's size bounds nothing — a lower bitrate packs
-// more seconds into the same bytes — so the model's own limits are the bound. None for a model this does not know.
+// The most one request to `model` can bill, held while it runs: the model's documented maximum
+// audio duration priced at its duration rate. A take's size bounds nothing — a lower bitrate packs
+// more seconds into the same bytes — so the model's own limit is the bound. None for a model this
+// does not know.
 std::optional<long long> transcriptionCeilingNanos(const std::string& model);
 
-// What the reply's `usage` says the request cost: the input and output tokens the vendor billed, at the model's
-// rates. None when the object is absent, is not token usage, or carries a count no request reaches.
+// What the reply's `usage` says the request cost: the audio duration the vendor billed, rounded up
+// to whole seconds at the model's duration rate. None when the object is absent, is not duration
+// usage, carries an invalid duration, or names a model this cannot price.
 std::optional<long long> transcriptionActualNanos(const std::string& model, const Json::Value& usage);
 
 // OpenAI's transcription endpoint on a private event loop: the calling thread returns and `done` fires on this loop,
@@ -42,7 +44,7 @@ class OpenAiTranscriber : public Transcriber {
   ~OpenAiTranscriber() { stop(); }
   void stop();
 
-  explicit OpenAiTranscriber(std::string apiKey, std::string model = "gpt-4o-transcribe",
+  explicit OpenAiTranscriber(std::string apiKey, std::string model = "gpt-transcribe",
                              std::shared_ptr<AiFuse> fuse = nullptr,
                              std::shared_ptr<UsageSink> usage = nullptr,
                              std::shared_ptr<AiCallBudget> budget = nullptr,
