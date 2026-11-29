@@ -118,6 +118,10 @@ def generate():
         'provider_unavailable': {'type': 'failed', 'code': 'provider_unavailable', 'text': '', 'seconds': 0, 'charged': None, 'allowance': allowances['one_owner']},
         'accounting_unavailable': {'type': 'failed', 'code': 'accounting_unavailable', 'text': '', 'seconds': 0, 'charged': None, 'allowance': None},
     }
+    for code in ['invalid_request', 'conflict', 'rate_limited', 'busy', 'paused']:
+        first_failures[code] = dict(first_failures['provider_unavailable'], code=code)
+    first_failures['concurrency_exhausted'] = dict(first_failures['provider_unavailable'], code='concurrency_exhausted', allowance=allowance('one', reserved='0.034', remaining='6.966', code='concurrency_exhausted', owner=True))
+    first_failures['subject_exhausted'] = dict(first_failures['provider_unavailable'], code='subject_exhausted', allowance=allowance('one', used='7', remaining='0', code='subject_exhausted', budget_reset=1801440000000, owner=True))
     metadata = internal_call()
     corrected = dict(metadata, state='assumed', charged='0.001', originalCharge='0.002', usage=None, stop=None, code='provider_failed')
     background_call = dict(metadata, id=43, callId='backgroundcallvector00', tier='background', requested='medium', served='medium', model='claude-sonnet-5', label='echoes', client='server')
@@ -154,6 +158,7 @@ def generate():
         ],
         'liveFrames': [{'type': 'context', 'keywords': ['Windmill', 'next step']}, {'type': 'commit'}, {'type': 'end'}],
         'liveTerminals': live_terminal, 'liveFirstFailures': first_failures,
+        'liveDispatchFailures': {code: {'type': 'failed', 'code': code, 'text': '', 'seconds': 0, 'charged': '0', 'allowance': None} for code in ['accounting_unavailable', 'busy']},
         'internalRequests': {
             'fund': {'accountId': 'account-vector', 'plan': 'one', 'period': {'start': 1800000000000, 'end': 1802592000000}},
             'close': {'closedAt': 1800000001000}, 'reopen': None, 'correct': {'charged': '0.001'},
@@ -171,7 +176,7 @@ def generate():
                 dict(budget, id=4, kind='background_month', limit='30', spent='1.5', held='0.25'),
                 dict(budget, id=5, kind='background_day', period={'start': 1799971200000, 'end': 1800057600000}, limit='3', spent='0.5', held='0.25'),
             ],
-            'fuses': [{'provider': 'anthropic', 'spent': '20.000000001', 'limit': '20', 'paused': True}, {'provider': 'openai', 'spent': '0', 'limit': '20', 'paused': False}, {'provider': 'azure', 'spent': '0', 'limit': '20', 'paused': False}],
+            'fuses': [{'provider': 'anthropic', 'spent': '20.000000001', 'limit': '20', 'paused': True}, {'provider': 'openai', 'spent': '0', 'limit': '20', 'paused': False}],
             'backgroundHour': {'spent': '0.4', 'held': '0.16015', 'limit': '1'},
         },
     }

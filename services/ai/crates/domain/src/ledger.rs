@@ -197,7 +197,6 @@ pub enum ModelClass {
 pub enum Provider {
     Anthropic,
     OpenAi,
-    Azure,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Client {
@@ -264,7 +263,7 @@ labels!(Plan, Plan::None => "none", Plan::One => "one");
 labels!(Tier, Tier::Anonymous => "anonymous", Tier::Free => "free", Tier::One => "one", Tier::Background => "background");
 labels!(Capability, Capability::Text => "text", Capability::Transcription => "transcription");
 labels!(ModelClass, ModelClass::Large => "large", ModelClass::Medium => "medium", ModelClass::Small => "small");
-labels!(Provider, Provider::Anthropic => "anthropic", Provider::OpenAi => "openai", Provider::Azure => "azure");
+labels!(Provider, Provider::Anthropic => "anthropic", Provider::OpenAi => "openai");
 labels!(Client, Client::Ios => "ios", Client::Android => "android", Client::Web => "web", Client::Server => "server");
 labels!(CallState, CallState::Reserved => "reserved", CallState::Dispatched => "dispatched", CallState::Settled => "settled", CallState::Unconsumed => "unconsumed", CallState::Assumed => "assumed");
 labels!(Stop, Stop::Completed => "completed", Stop::ToolCalls => "tool_calls", Stop::Truncated => "truncated", Stop::Declined => "declined", Stop::Cut => "cut");

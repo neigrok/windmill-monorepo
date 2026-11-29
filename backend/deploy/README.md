@@ -265,7 +265,7 @@ ports, no Linux capabilities, no privilege escalation and core dumps disabled. I
 Docker allows AI 720 seconds to stop, beyond its 660-second drain and 600-second text-call deadline.
 The infrastructure check asserts this ordering. The deploy waits for graceful replacement and then
 for ledger-backed health. `/health` is readiness of the process and ledger; it does not contact a
-provider. The optional `AI_ANTHROPIC_KEY`, `AI_OPENAI_KEY` and `AI_AZURE_KEY` reach only this container.
+provider. The optional `AI_ANTHROPIC_KEY` and `AI_OPENAI_KEY` reach only this container.
 Existing backend provider credentials remain while their feature callers have not migrated.
 
 The new required secrets must be configured before this deployment path runs. Generate each database

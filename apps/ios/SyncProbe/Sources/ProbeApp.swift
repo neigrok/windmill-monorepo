@@ -43,6 +43,7 @@ struct ProbeScreens: View {
       Tab("Actions", systemImage: "hand.tap") { ActionsScreen(probe: probe) }
       Tab("Lifecycle", systemImage: "person.crop.circle") { LifecycleScreen(probe: probe) }
       Tab("Faults", systemImage: "bolt.trianglebadge.exclamationmark") { FaultsScreen(probe: probe) }
+      Tab("Pauses", systemImage: "waveform") { PausesScreen() }
     }
   }
 }

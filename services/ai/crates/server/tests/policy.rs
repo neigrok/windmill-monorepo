@@ -13,13 +13,19 @@ fn shipped_configuration_is_complete_and_rejects_provider_mismatch() {
         )
         .is_err()
     );
-    assert!(
-        Policy::parse(
-            &tiers.replacen("provider = \"openai\"", "provider = \"anthropic\"", 1),
-            prices
-        )
-        .is_err()
-    );
+    for transcription in ["anthropic", "azure"] {
+        assert!(
+            Policy::parse(
+                &tiers.replacen(
+                    "provider = \"openai\"",
+                    &format!("provider = \"{transcription}\""),
+                    1
+                ),
+                prices
+            )
+            .is_err()
+        );
+    }
     assert!(Policy::parse(tiers, &prices.replace("cache_read =", "unknown_rate =")).is_err());
 }
 

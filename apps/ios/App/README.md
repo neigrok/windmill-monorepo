@@ -962,7 +962,8 @@ and Talk are not built. The room counts no words and draws no saved state: while
 shows. While writing, the keyboard's own bar, UIKit's toolbar since SwiftUI's keyboard toolbar never
 reaches the UIKit editor, holds Done alone, trailing. A save the phone could not make says so in ink
 under the page with its cloud symbol, and a borderless *Try again* while the writing waits unsaved. A save sends the words alone (`SaveWords`): the page keeps the ratings the phone
-holds for it at that moment, another surface's included, and a page emptied of words is removed whole.
+holds for it at that moment, another surface's included, and its source when it is `spoken`; a page emptied of words
+is removed whole.
 An echo sheet up when an account sheet is asked for steps aside first (`AppModel.roomSheetUp`), since one
 presenter holds one sheet.
 The room seat is a native menu of the rooms the build carries (`AppModel.rooms`), Journal · Gym and Roadmap where its room
@@ -983,7 +984,8 @@ suffix exercises the journal's Reduce Motion scroll.
 Focus and dismissal emit the bounded `first_run_choice` actions `write` and `done_writing` on the
 `journal` screen, without page content. When the local day changes at
 midnight or after a timezone change, the whole open draft, including its saved prefix, carries into
-today and is combined with today's existing page. Yesterday's saved page stays intact. The draft is
+today and is combined with today's existing page. Yesterday's saved page stays intact. The carried words are typed on
+today's page, which is `spoken` only when Talk has written into it. The draft is
 persisted on each edit in the active replica before autosave, and is restored across backgrounding,
 termination and relaunch. An over-limit combined page stays as a durable draft until shortened.
 
@@ -1045,8 +1047,24 @@ source-scroll Reduce Motion path, including Back to tonight. The source quote si
 the echo flows use the Debug simulator's UIKit quote rectangle to check that the exact passage reaches the
 visible canvas centre above the lowered sheet and remains read-only. `JournalEchoFlowTests` walks the light flow;
 the larger-type, Reduce Motion and canvas-end checks run in the opt-in `NightlyFlowTests`.
+
 Journal's principles are in `docs/design/brand-foundations.md`; the room's boards are the Journal file
 `pC6ciOUnfLmI42oMihd7l3`, iOS page `202:2`, sections 01 and 02 ([the flow index](../../../docs/index.md)).
+
+Talk's microphone capture lives in `Sources/Journal/Talk` ([Journal Talk](../../../docs/foundation/journal-talk.md)
+§5.2). `MicrophoneCapture` owns its take: it starts only in the foreground with the microphone granted, tells frames of
+2,400 16-bit samples at 24 kHz mono in the order they are heard, and then one stop: its owner's (a stop, a reader that
+stops reading, or the capture let go), the system taking the microphone for a call, an alarm or the assistant, the
+microphone's device going, the app going into the background, or a failure. An app made inactive, under Control Centre
+or in the App Switcher, keeps its take. At most 20 frames, two seconds, wait for their reader; the frame that finds them
+waiting ends the take as an overflow, and an input silent for two seconds ends it as stalled. The session records in
+category Record, mode Measurement, so the system adds no voice processing, automatic gain, noise suppression or echo
+cancellation; Bluetooth earbuds worn are heard through their own microphone, and haptics still play. Starting a take
+stops other apps' audio, and ending it tells them they may resume. `FrameConverter` mixes the input's channels to one and
+converts any rate. A frame is held only until its reader takes it, and the samples short of a frame are dropped when the
+capture ends. The microphone is asked for through `AVAudioApplication`, with the purpose the owner approved for Talk,
+kept in `project.yml` and `Resources/InfoPlist.xcstrings` like the app's name. Nothing in the app starts a capture yet.
+The app declares no audio background mode, and a unit test holds that.
 
 Fonts are bundled from official OFL sources, with licences alongside each family:
 

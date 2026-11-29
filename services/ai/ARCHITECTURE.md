@@ -150,8 +150,11 @@ carry `client: server` and `tier: background`, except an `accounting_unavailable
 line has no tier. Pre-authentication refusals, rate refusals and process-cap refusals, background
 work's included, are aggregated by code with no tier or client. The public listener never mounts an
 internal route, and funding and operating use distinct bearer secrets.
-Database Issues are limited to one per static operation per minute. Storage refusals still reach
-their callers, and settlement keeps retrying after its response deadline.
+Database Issues are limited to one per static operation per minute. Either door reports an open
+fuse as `provider.fuse` once a minute for each provider. A live slice the ledger refuses for a
+fault reports `ledger.extend_live` with the call's numeric ID and the reason, once a minute for each
+reason. Storage refusals still reach their callers, and settlement keeps retrying after its response
+deadline.
 
 The [runbook](RUNBOOK.md) covers local operation, investigation, correction and rotation. Live
 provider billing checks and delivery of production alert rules are deployment acceptance gates;

@@ -82,7 +82,7 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 |---|---|
 | `backend.yml` | build and run C++ tests in Docker, Postgres cases, pattern fuzz and sync deployment conformance; require both ledger services' checks before publishing server, embedder, subscriptions and AI images |
 | `web.yml` | install, test and build web; rsync trusted builds to the VPS |
-| `ios.yml` | parallel packages/builds, App unit tests and three class-based UI shards; Sync, Domain, Agent, WindmillKit and SyncTestingSurface tests, engine/SyncProbe simulator builds, and App Debug/Release builds with Xcode 27.1 |
+| `ios.yml` | parallel packages/builds, App unit tests and three class-based UI shards; Sync, Domain, Agent, WindmillKit, SyncTestingSurface and SyncProbe tests, engine/SyncProbe simulator builds, and App Debug/Release builds with Xcode 27.1 |
 | `ios-release.yml` | archive the app and upload it to App Store Connect, dispatched by hand |
 | `android.yml` | build and test; tags and versioned dispatches produce unpublished signing inputs |
 | `embedder.yml` | check pinned vectors and the sidecar HTTP process |
@@ -90,7 +90,7 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 | `subscriptions.yml` | check the subscription service's crate dependency rule, formatting, Clippy with warnings denied and tests; build its image and run it; check its wire fixtures are what `generate.py` writes and pass `check.py` |
 | `tools.yml` | run the Lift importer suite |
 | `contract.yml` | check the sync corpus is what the JS reference generates; run the reference's tests and a fixed-seed replay fuzz |
-| `coach.yml` | check the shared Coach turn stories match their declarations and the AI wire shapes |
+| `coach.yml` | check the shared Coach turn stories match their declarations and the AI wire shapes, and Journal Talk's stories match theirs, the pause rule, the AI wire's live messages and the mark's registry row |
 | `deploy.yml` | deploy a successful backend main-push SHA or a main-reachable commit SHA; sync minimum changes require an exact manual cutoff acknowledgement |
 
 Build workflows skip Markdown-only changes within their surface. Shared API contracts still trigger
@@ -145,7 +145,8 @@ contents. Native acceptance and a same-key update check precede publication. See
   them, the Swift domain's reads, entities, rule book and actions
   (`apps/ios/Domain/Sources/RoadmapDomain`) and the Graph's picture (`apps/ios/Domain/Sources/RoadmapLayout`) are
   built and nothing else. [Journal Talk](docs/foundation/journal-talk.md), live speech to text through the AI
-  service, is specified and not built. Of [the web as a device](docs/foundation/web-device-parity.md), which makes
+  service, is specified, and of it the journal's mark row and the iPhone's microphone capture are built. Of
+  [the web as a device](docs/foundation/web-device-parity.md), which makes
   gym and journal on the web work as they do on a phone, the shared domain's part, the gym room drawn from the
   browser's copy, a workout logged on the web, the signed-out gym with its join at sign-in, the journal's reads of its
   own copy and Coach during a workout are built; the web's writing of the rest settings is not. [Echoes on the AI service](docs/foundation/echoes-on-ai-service.md), which

@@ -223,10 +223,7 @@ impl Policy {
         {
             return Err(StaticCode::InvalidRequest);
         }
-        if !matches!(
-            Provider::parse(&tiers.transcription.provider)?,
-            Provider::OpenAi | Provider::Azure
-        ) {
+        if Provider::parse(&tiers.transcription.provider)? != Provider::OpenAi {
             return Err(StaticCode::InvalidRequest);
         }
         let tiers = TierTable {
