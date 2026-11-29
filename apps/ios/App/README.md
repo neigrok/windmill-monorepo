@@ -1102,10 +1102,15 @@ goes to the journal domain's `Talk` with the page and the mark as the store hold
 before the next: its saves through the runner until one does not commit, then its frames on the current session's
 connection, then its orders to open or close the microphone and to open, close or read a session, and then, where a save
 did not commit, the store's word on it, `unsaved` over the page and the mark as the store now holds them, carried out
-the same way. A press, an Undo and the store's word whose read of the store fails are not stepped; any other input of a
-running take is stepped over the page as last read. A take is timed on the store's clock read at its press and run on by
+the same way. A press and an Undo whose read of the store fails are not stepped; the store's word, and any other input
+of a running take, are stepped over the page as last read, which a step's one save that did not commit leaves the store
+as. A take is timed on the store's clock read at its press and run on by
 a monotonic clock, and each input is stepped at the later of that clock and the store's: a clock stepped back cannot
-stretch a take, and one stepped on ends it inside the store's day. It holds a frame's bytes from capture until sent, a
+stretch a take, and one stepped on ends it inside the store's day. Each step is given the offset of the store's own zone
+at its instant, the runtime's `DeviceZone` (`TimeZone.autoupdatingCurrent`), so a take keeps to the day the journal dates
+its saves by. `timeChanged()`, which `make` subscribes to the system's zone and significant time changes for as long as
+the driver is held, steps a running take or an offered Undo at once: a take that left its day ends there, and the
+offer goes. It holds a frame's bytes from capture until sent, a
 bridge's wait of them at most, keeps the screen awake while a take runs (R-11), holds background time while a take that
 left the foreground ends (R-5), and forgets the take at a change of seat; let go, it closes everything it holds and lets
 the screen sleep.
@@ -1118,7 +1123,8 @@ gives, none for a code no row names, and for a take the door refused the refusal
 where the microphone or the capture ended it; `offersUndo` and `undone`, the offer and what the last Undo that was offered
 did; `pressedAt` and `mustEndBy`; `checking`; and `now()`, the take's clock while one runs and the store's otherwise. A
 `refusal` is what the last press said and wins over an earlier take's `ended`. `endedWhy` speaks for a take that ended
-`refused` or `service`; for a failed bridge the sentence comes from the end's cause. `TalkDriver.make(runtime:telemetry:saveTyping:transport:)` composes it from the runtime, its `transport` the
+`refused` or `service`; for a failed bridge the sentence comes from the end's cause. `mustEndBy` and `offersUndo` are
+read from every step, since a step by a new offset can bring the end nearer or end the offer. `TalkDriver.make(runtime:telemetry:saveTyping:transport:)` composes it from the runtime, its `transport` the
 place for `PlayedTalkService` (Debug, simulator), which plays the AI service's doors for tests. Nothing in the running app
 calls it yet.
 

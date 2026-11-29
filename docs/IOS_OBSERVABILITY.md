@@ -301,9 +301,9 @@ door and the capture, and tells what broke through `TalkTelemetry`:
   with reason page_changed, and no Sentry Issue. After either, the saves after it in that step are not run, and the take
   is given the page and the mark as the store holds them.
 - `journal-talk-read` (kind unexpected) for the first read of the page and the mark to fail since the take's press, when
-  that one threw outside the store's own reports; the take's end counts every failed read as reads_failed. A press, an
-  Undo or the store's word on a save whose read failed is not stepped; any other input of a running take is stepped over
-  the page as last read.
+  that one threw outside the store's own reports; the take's end counts every failed read as reads_failed. A press or an
+  Undo whose read failed is not stepped; the store's word on a save, and any other input of a running take, are stepped
+  over the page as last read.
 - `journal-talk-send` for audio not sent: kind overflow for a send that named frames dropped past a bridge's wait of them
   (100 frames), malformed for a frame the connection refused.
 - `journal-talk-recover` (kind refusal, code call_unknown) for a lost session that had said `started` whose result the
