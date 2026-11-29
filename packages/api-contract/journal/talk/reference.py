@@ -198,6 +198,8 @@ class Take:
         self.phase, self.sessions, self.reading = None, [], Reading()
         self.frames, self.kept, self.microphone, self.end_owed = 0, [], False, False
         self.cause, self.code, self.bridges, self.full, self.wrote = None, None, 0, False, False
+        # Whether a save of its own has written the page; until one has, the store's word gives it its head again.
+        self.page_saved = False
         self.bridge_ends = self.retry_at = self.end_sent = self.refusal = self.offer = None
 
     def press(self, at):
@@ -247,14 +249,14 @@ class Take:
         if body is not None and utf8(body) > PAGE_MAX:
             return False
         # What this save replaces, which the store's word that it did not land gives back.
-        stash = (self.written, self.wrote, [(session.saved, set(session.stored), session.last_stored) for session in self.sessions])
+        stash = (self.written, self.wrote, self.page_saved, [(session.saved, set(session.stored), session.last_stored) for session in self.sessions])
         self.out.taken.append((len(self.store.leaves), 'take', (self, stash)))
         for session, part in zip(self.sessions, self.parts()):
             session.saved = part
             session.stored = {number for number, turn in session.turns.items() if turn['settled']}
             session.last_stored = session.last is not None
         if body is not None:
-            self.written, self.wrote = body, bool(joined(self.parts()))
+            self.written, self.wrote, self.page_saved = body, bool(joined(self.parts())), True
         self.store.save(body, source, None if clear else self.mark())
         if body is not None:
             self.view = self.store.page
@@ -264,12 +266,20 @@ class Take:
     # save that did not, shows the page as stored once that is what it shows, and an ended take offers its Undo of that page.
     def unsaved(self, stash):
         if stash is not None:
-            self.written, self.wrote, states = stash
+            self.written, self.wrote, self.page_saved, states = stash
             for session, (saved, stored, last_stored) in zip(self.sessions, states):
                 session.saved, session.stored, session.last_stored = saved, stored, last_stored
-            if self.phase == 'ended':
-                self.offer = {'day': self.day, 'page': self.given, 'guard': self.written}
+        # A take that has saved no page of its own reads its head again from the page the store holds, as at its press.
+        if not self.page_saved:
+            self.given, self.before = self.store.found(), self.store.text()
+            self.head, self.written = self.before.rstrip(WHITESPACE), self.before
+        if stash is not None and self.phase == 'ended':
+            self.offer = self.offered()
         self.view = self.store.found()
+
+    # Its Undo: the page it found, the page as it or its own recovery last saved it, and the sessions that are its own.
+    def offered(self):
+        return {'day': self.day, 'page': self.given, 'guard': self.written, 'calls': [session.call for session in self.sessions]}
 
     def place(self, session, text):
         session.last, session.answered, session.last_stored = text, True, False
@@ -287,7 +297,7 @@ class Take:
         unanswered = any(not session.answered for session in self.sessions)
         if not self.save(clear=not unanswered):
             self.store.save(None, None, self.mark() if unanswered else None)
-        self.offer = {'day': self.day, 'page': self.given, 'guard': self.written}
+        self.offer = self.offered()
 
     def end(self, at, cause):
         if cause == 'background' and self.bridge_ends is not None:
@@ -526,7 +536,7 @@ class Take:
 
 
 class Recovery:
-    def __init__(self, store, offset, at, out):
+    def __init__(self, store, offset, at, out, flying=()):
         self.store, self.offset, self.reading, self.out = store, offset, Reading(), out
         self.answered, self.outcome, self.phase, self.sessions = 0, None, 'recovering', []
         mark = store.mark
@@ -540,7 +550,8 @@ class Recovery:
         for session in mark['sessions']:
             if at < session['heardAt'] + RECOVER_FOR:
                 self.reading.calls.append(session['callId'])
-                self.out.do.append({'read': session['callId']})
+                if session['callId'] not in flying:
+                    self.out.do.append({'read': session['callId']})
         self.settle()
 
     def drop(self):
@@ -701,7 +712,8 @@ class Driver:
             self.offer = None
         recovery = self.recovery
         if recovery is not None and recovery.phase == 'recovering' and not recovery.names(self.store.mark):
-            self.recovery = self.acting = Recovery(self.store, self.offset, at, self.now)
+            flying = {call for call in recovery.reading.calls if call not in recovery.reading.polls}
+            self.recovery = self.acting = Recovery(self.store, self.offset, at, self.now, flying)
 
     # An ended take hands its Undo to the driver.
     def collect(self):
@@ -738,7 +750,8 @@ class Driver:
             recovery = self.acting if self.acting is self.recovery else None
             before = (len(self.store.leaves), recovery.state(), (self.offer or {}).get('guard')) if recovery is not None else None
             written = self.acting.result(at, value)
-            if written is not None and self.offer is not None:
+            # A recovery moves an Undo's guard only when every session it reads is the take's own.
+            if written is not None and self.offer is not None and all(call in self.offer['calls'] for call, _ in recovery.sessions):
                 self.offer['guard'] = written
             if written is not None and recovery is not None:
                 index, state, guard = before

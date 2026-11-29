@@ -754,6 +754,22 @@ def end_stories():
     s.step(T + 9900, heard(B, turn(1, 'Tea first.')), shown=[['Tea first.']], saved=['Tea first.'], heard=[T + 9900], marked=True)
     s.end = None; out.append(s)
 
+    # A press in the step of the end wait's save, which did not land: the take has saved no page, so it reads its head again
+    # from the page the store holds, and its bridge's mark gives that page's length and digest.
+    s = ending_take('unsaved-press-takes-its-head-from-the-stored-page')
+    s.given['callIds'] = [A, B, C]
+    landed_page, landed_mark = s.stored, copy.deepcopy(s.mark)
+    s.stored, s.source = placed(s.before, [FIRST + ' Cold water']), 'spoken'
+    s.begins((B,))
+    s.step(T + 21000, {'press': True}, phase='connecting', do=[shut(A), door(B)], heard=[T + 21000], marked=True, wake=T + 21000 + OPEN_WAIT)
+    s.stored, s.mark = landed_page, landed_mark
+    s.begins((B,))
+    s.unsaved(T + 21050)
+    s.step(T + 21400, heard(B, started(B)), phase='listening', do=[MIC_OPEN], wake=T + 21000 + TAKE_MAX)
+    s.calls = [B, C]
+    s.step(T + 22000, lost(B), phase='bridging', do=[door(C), read(B)], heard=[T + 21400, T + 22000], marked=True, wake=T + 22000 + BRIDGE_WAIT)
+    out.append(s)
+
     # A step's two saves, the end wait's and an Undo's, of which only the first landed: the Undo guards on the page that landed.
     s = ending_take('unsaved-only-the-end-waits-save-landed')
     s.step(T + 21000, {'undo': True}, phase='ended', do=[shut(A)], shown=[[]], saved=[], source='typed', marked=False, wake=None)
@@ -1239,6 +1255,44 @@ def recovery_stories():
                    marked=False, wake=None)
             s.recovers(answered=1)
         out.append(s)
+
+    # A restart on an older take's mark writes that take's words, which move no Undo of this take's.
+    s = pressed('unsaved-restart-on-an-older-mark-moves-no-undo')
+    s.given['mark'] = copy.deepcopy(older)
+    s.mark = copy.deepcopy(older)
+    s.unsaved(T + 50)
+    s.step(T + 400, heard(A, started(A)), phase='listening', do=[MIC_OPEN], wake=T + TAKE_MAX)
+    s.step(T + 1000, heard(A, text(1, 'Walked')), shown=[[U('Walked')]])
+    s.step(T + 1500, {'end': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=T + 1500 + END_WAIT)
+    s.step(T + 16500, {'recover': True}, phase='recovering', do=[shut(A), read(A)], shown=[['Walked']], saved=['Walked'], source='spoken',
+           heard=[T + 1000], marked=True, wake=T + 1000 + RECOVER_FOR)
+    s.ends('person', heard=False, turns=1)
+    s.mark = copy.deepcopy(older)
+    s.unsaved(T + 16550, do=[read(C)], stored='Up early.\n', source='typed', wake=T - 1000 + RECOVER_FOR)
+    s.step(T + 16700, result(C, message=last('went_away', 'Tea first.')), phase='recovered', stored='Up early.\n\nTea first.', source='spoken',
+           marked=False, wake=None)
+    s.recovers(answered=1)
+    s.step(T + 16800, {'undo': True})
+    out.append(s)
+
+    # A recovery begun on the end wait's mark, which did not land, starts again on the turn's mark of the same session heard
+    # earlier; the read already in flight is not ordered again, and its second answer is no answer.
+    s = opening('unsaved-restart-on-the-same-session-heard-earlier')
+    s.step(T + 1000, heard(A, turn(1, 'Walked.')), shown=[['Walked.']], saved=['Walked.'], source='spoken', heard=[T + 1000])
+    s.step(T + 1500, heard(A, text(2, 'Cold')), shown=[['Walked.', U('Cold')]])
+    s.step(T + 1600, {'end': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=T + 1600 + END_WAIT)
+    landed_page, landed_mark = s.stored, copy.deepcopy(s.mark)
+    s.step(T + 16600, {'recover': True}, phase='recovering', do=[shut(A), read(A)], shown=[['Walked. Cold']], saved=['Walked. Cold'],
+           heard=[T + 1500], wake=T + 1500 + RECOVER_FOR)
+    s.ends('person', heard=False, turns=2)
+    s.stored, s.mark = landed_page, landed_mark
+    s.unsaved(T + 16650, wake=T + 1000 + RECOVER_FOR)
+    s.step(T + 16700, result(A, message=last('went_away', 'Walked. Cold water.')), phase='recovered', saved=['Walked. Cold water.'], marked=False,
+           wake=None)
+    s.recovers(answered=1)
+    s.step(T + 16800, result(A, message=last('went_away', 'Walked. Cold water.')))
+    s.step(T + 16900, {'undo': True}, saved=[], source='typed')
+    out.append(s)
 
     # A mark whose lengths stop short of the page: its last part is whitespace, and text follows it.
     s = Story.found('recover-mark-that-stops-short', before, ['Walked.', ' '], [T + 5800, T + 5800], calls=(A, B), stored='Up early.\n\nWalked.  Tea')

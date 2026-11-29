@@ -9,7 +9,7 @@ Talk runs every file here, and its runner fails on a file it does not run.
 it writes. `reference.py` is a second derivation: the pause rule, a take and a recovery, written from the
 specification and this file, reading nothing `generate.py` states. `check.py` requires the reference to give every
 answer the files state by hand, and holds the scripts to the AI wire and the marks to the registry;
-`check.py --self-test` also proves it refuses 110 wrong sets of files. The reference checks and writes nothing.
+`check.py --self-test` also proves it refuses 113 wrong sets of files. The reference checks and writes nothing.
 
 ```sh
 python3 packages/api-contract/journal/talk/generate.py --check
@@ -22,7 +22,7 @@ python3 packages/api-contract/journal/talk/check.py --self-test
 |---|---|---|
 | `pauses.json` | 6 frames and their energies, 22 sequences and their commits | `PauseRule` |
 | `saves.json` | 14 scenes | `SaveSpoken` |
-| `takes/<name>.json` | 134 stories, 944 steps | `Talk`, `Take`, `TakeRecovery` |
+| `takes/<name>.json` | 137 stories, 975 steps | `Talk`, `Take`, `TakeRecovery` |
 
 `pauses.json` and `saves.json` are the kit's arrays of `{name, input, expect}`, compared by JCS
 ([kit forms](../../domain-kit/README.md)). A file of `takes/` is one story in the form `journal-take/v1`, a
@@ -182,7 +182,7 @@ has one take at most and one recovery at most, in either order.
 | `{result: {callId, unread: true}}` | a result read | The read failed any other way. |
 | `{recover: true}` | the room | The journal room opened or came back to the foreground, or the take ended with its mark standing, and the journal's scope is pulled whole. While a take is in memory and has not ended it starts nothing. |
 | `{clock: true}` | the clock | A wake with nothing else. |
-| `{unsaved: {page, mark}}` | the store | A save the step before ordered did not commit, refused or failed: the page and the mark as the store now holds them. It is read before that step's deadlines. It orders nothing but the reads of a recovery that starts again from the stored mark, and moves no deadline but those of a recovery it takes back or starts again. |
+| `{unsaved: {page, mark}}` | the store | A save the step before ordered did not commit, refused or failed: the page and the mark as the store now holds them. It is read before that step's deadlines. It orders nothing but the reads of a recovery that starts again from the stored mark, for sessions it has no read in flight for, and moves no deadline but those of a recovery it takes back or starts again. |
 | `{changed: page}` | the store | The day's page became `{body, source}`, or null, by another hand: another device, or the person typing after a take. No part reads it at that step and no deadline takes effect at it: of the outputs only `saved` changes, and `page` stays as it was. |
 
 ### Outputs
@@ -297,8 +297,8 @@ empty, for the take, its recovery, Undo and `SaveSpoken`'s guard, while `saved` 
 - **Undo.** An ended take offers Undo while the page, as the take or the recovery after it last saved it, differs
   from the page the take found: one that wrote nothing, refused or ended while connecting, or whose passage emptied
   offers none until a recovery writes. `Talk` holds the offer, and only a press that opens another take withdraws it. It
-  is taken once, and writes only while the page's text is as the take or the recovery after it last saved it: the
-  page is again the page the take found, text and source, a mark still standing is cleared, and a recovery under way
+  is taken once, and writes only while the page's text is as the take or the recovery after it last saved it, a
+  recovery being the take's only while every session it reads is one of the take's: the page is again the page the take found, text and source, a mark still standing is cleared, and a recovery under way
   ends. A second Undo, and an Undo after the page changed, write nothing, and an Undo that writes nothing leaves a
   recovery reading.
 - **After the end** a take shows the page as it last wrote it, with nothing unsettled.
@@ -306,7 +306,8 @@ empty, for the take, its recovery, Undo and `SaveSpoken`'s guard, while `saved` 
   last that leaves the store as it now holds, the page's text byte for byte and the mark; they stand, and what each
   of the others changed is taken back, the latest first, and nothing else. A running take shows the words the store
   lacks as unsettled, and its next save writes the whole passage from the head it found (INV-2), also when another
-  hand changed the page meanwhile; an ended take shows the page as stored and offers Undo of it. An Undo whose write
+  hand changed the page meanwhile, while a take none of whose saves of the page has landed reads its head again from
+  the page stored, as at its press; an ended take shows the page as stored and offers Undo of it. An Undo whose write
   did not land is offered again while the page is still the one it guards on, and stays spent when another hand
   changed it. A press that began another take is no save: the Undo it withdrew stays withdrawn.
 
@@ -369,8 +370,8 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
   it was before that step and reads that answer's session again `RESULT_POLL` after the store's word. A clearing of
   the mark that did not land, after writes that did, leaves the mark standing for the next `recover`.
 - A recovery reads only by the mark the store holds: at `unsaved` it reads on while that mark names its sessions,
-  each last heard at the same instant, starts again from that mark when it names others, and ends `dropped` when
-  there is none.
+  each last heard at the same instant, starts again from that mark when it names others, ordering no read for a
+  session it already has one in flight for, and ends `dropped` when there is none.
 
 ### The stories
 
@@ -402,10 +403,12 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `unsaved-turn-then-next-turn`, `unsaved-last-save-of-an-ended-take`, `unsaved-recovery-write` | §5.3: a save the store did not take |
 | `unsaved-only-the-end-waits-save-landed`, `unsaved-only-a-recoverys-write-landed` | §5.3: a step whose first saves landed keeps them |
 | `unsaved-another-hands-page-is-not-the-takes` | §5.3: a page shown that is not the take's lights no passage |
+| `unsaved-press-takes-its-head-from-the-stored-page` | §5.3: a take that has saved no page reads its head from the page stored |
 | `undo-refused-by-another-hand`, `undo-not-saved-then-again`, `undo-refused-stays-spent-when-the-page-returns` | §5.4 step 4: an Undo the store did not take |
 | `unsaved-press-keeps-undo-withdrawn` | §5.4 step 4: a press withdraws Undo whatever its saves did |
+| `unsaved-restart-on-an-older-mark-moves-no-undo` | §5.4 step 4: Undo guards on what the take or its own recovery saved |
 | `unsaved-last-answer-is-read-again`, `unsaved-undo-during-a-recovery` | §5.6: a recovery an uncommitted write ended reads on |
-| `unsaved-recovery-begun-on-no-stored-mark`, `unsaved-recovery-begun-on-an-older-mark` | §5.6: a recovery reads by no mark the store does not hold |
+| `unsaved-recovery-begun-on-no-stored-mark`, `unsaved-recovery-begun-on-an-older-mark`, `unsaved-restart-on-the-same-session-heard-earlier` | §5.6: a recovery reads by no mark the store does not hold |
 | `end-wait-past-a-late-wake` | the orders of a step: `end` sent and the door closed in one step |
 | `late-message-after-refused-press` | §5.1 step 5: a press that opens no take shows the page it found and hears nothing |
 | `undo-at-the-end-wait`, `frames-empty-at-the-limit` | the clock: two writes at one instant, and a run of no frames |
@@ -457,6 +460,9 @@ Where the specification leaves a choice, this is the one the stories take, and t
 | The saves of a step that landed are read off the store as it is held, and only what the others changed is taken back. | `unsaved-only-the-end-waits-save-landed`, `unsaved-only-a-recoverys-write-landed`, `unsaved-press-keeps-undo-withdrawn` |
 | A recovery an uncommitted write ended reads that session again `RESULT_POLL` after the store's word. | `unsaved-last-answer-is-read-again`, `unsaved-recovery-write` |
 | A recovery whose sessions the stored mark does not name starts again from it, and ends `dropped` with none. | `unsaved-recovery-begun-on-an-older-mark`, `unsaved-recovery-begun-on-no-stored-mark` |
+| A stored mark names a recovery's sessions by `callId` and the instant each was heard, and a restart orders no read already in flight. | `unsaved-restart-on-the-same-session-heard-earlier` |
+| A recovery reading a mark the take did not write moves none of that take's Undo. | `unsaved-restart-on-an-older-mark-moves-no-undo` |
+| A take that has saved no page takes its head from the page the store holds. | `unsaved-press-takes-its-head-from-the-stored-page` |
 | A `recover` while a recovery reads, and one with no mark once a part acts, change nothing. | `recover-during-recovery`, `undo-after-recovery-and-room-returned` |
 | An open and a close of one `callId` in one step cancel; an order is listed once. | `bridge-retry-and-background-one-step`, `recover-at-a-due-poll` |
 | A page that holds no text is read as no page. | `page-whitespace-alone`, `undo-after-refused-take` |
