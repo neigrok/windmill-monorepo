@@ -105,6 +105,7 @@ add_library(windmill_platform
   platform/application/StatementLimits.cpp
   platform/application/WorkerPool.cpp
   platform/application/ProcessStop.cpp
+  platform/application/ServerEventResender.cpp
   platform/application/sync/SyncCatalog.cpp
   platform/application/sync/Admission.cpp
   platform/application/sync/ServerCall.cpp
@@ -734,6 +735,7 @@ add_executable(windmill_adapters_tests
   test/platform/adapters/http/RateLimiterTest.cpp
   test/platform/adapters/http/VendorCallTest.cpp
   test/platform/application/WriteObservationTest.cpp
+  test/platform/application/ServerEventResenderTest.cpp
   test/platform/adapters/http/WriteRoutesTest.cpp
   test/platform/adapters/http/AccessLogTest.cpp
   test/platform/adapters/ws/SyncSocketTest.cpp

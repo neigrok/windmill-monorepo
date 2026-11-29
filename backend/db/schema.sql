@@ -462,11 +462,18 @@ create table if not exists events (
 );
 -- The key an event the server recorded itself is recorded once under (server_event_keys); null for a client's.
 alter table events add column if not exists server_key text;
+-- When a server-origin event reached Amplitude; null until confirmed (and always null for a client's).
+alter table events add column if not exists forwarded_at timestamptz;
 create index if not exists events_name_ts on events (name, ts);
 -- The per-session ingest bound must stay a range scan over one session, never a scan of the stream.
 create index if not exists events_session_ts on events (session_key, ts);
 -- An account's erasure finds its events by owner.
 create index if not exists events_user on events (user_id) where user_id is not null;
+-- Server-origin events carry one unique key; marking forwarded_at looks up by it without scanning client rows.
+create unique index if not exists events_server_key on events (server_key) where server_key is not null;
+-- Unforwarded server events in recording order, for the resend pass: skips client rows and already-forwarded rows.
+create index if not exists events_unforwarded_server on events (ts, id)
+  where server_key is not null and forwarded_at is null;
 -- The key of every event the server recorded itself, a digest that names no person. It outlives the
 -- row, which retention and an account's erasure delete, so a source read again, as a restored
 -- subscription feed is, records no event twice.

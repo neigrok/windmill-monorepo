@@ -84,6 +84,7 @@
 #include "products/roadmap/application/TreeRegistry.h"
 #include "platform/application/ClosedAccountSweep.h"
 #include "platform/application/RetentionSweep.h"
+#include "platform/application/ServerEventResender.h"
 #include "products/roadmap/application/ReminderSweep.h"
 #include "products/roadmap/application/RoadmapDoor.h"
 #include "products/roadmap/routes.h"
@@ -671,18 +672,29 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
 
   // Accepted funnel events forward to Amplitude with the session-resolved user_id when
   // AMPLITUDE_API_KEY is set. AMPLITUDE_HOST overrides the region (api.eu.amplitude.com for EU).
+  auto eventRepo = std::make_shared<PgEventRepository>(pool);
   const char* amplitudeKey = std::getenv("AMPLITUDE_API_KEY");
   const char* amplitudeHost = std::getenv("AMPLITUDE_HOST");
   auto amplitude = std::make_shared<AmplitudeClient>(
       amplitudeKey ? amplitudeKey : "",
       (amplitudeHost && *amplitudeHost) ? amplitudeHost : "api2.amplitude.com", sentry);  // set-but-empty → default
   // What every LLM adapter is handed: the ledger, written first, mirrored to Amplitude.
-  lifetime.watch(amplitude);
+  lifetime.watch(amplitude, eventRepo);
   std::shared_ptr<UsageSink> aiSpendSink =
       std::make_shared<AmplitudeUsageSink>(aiUsageRepo, amplitude);
 
-  auto eventRepo = std::make_shared<PgEventRepository>(pool);
   auto eventsApi = std::make_shared<EventsApi>(eventRepo, authService, amplitude, sentry);
+
+  // Server-origin events (such as subscription lifecycle events) stay in `events` with `forwarded_at IS NULL` until
+  // Amplitude confirms delivery; this pass resends any that missed initial delivery using the exact same `insert_id`.
+  std::shared_ptr<ServerEventResender> serverEventResender;
+  if (amplitude->configured()) {
+    serverEventResender = std::make_shared<ServerEventResender>(*eventRepo, *amplitude, *sentry);
+    lifetime.watch(serverEventResender, eventRepo, amplitude, sentry);
+    serverEventResender->start();
+  } else {
+    LOG_INFO << "events: server-event resending is off (AMPLITUDE_API_KEY unset)";
+  }
 
   // The subscription service's feed, followed into the backend's own copy of every Windmill One entitlement
   // (docs/foundation/subscriptions.md §6.1), its lifecycle events recorded into the events store (§10), and the claim

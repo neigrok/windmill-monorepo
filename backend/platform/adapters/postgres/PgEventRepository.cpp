@@ -4,6 +4,8 @@
 
 #include <pqxx/pqxx>
 
+#include <algorithm>
+
 namespace wm {
 
 PgEventRepository::PgEventRepository(std::shared_ptr<PgPool> pool) : pool_(std::move(pool)) {}
@@ -63,6 +65,46 @@ std::optional<ServerEvent> PgEventRepository::recordOnce(pqxx::work& txn, const 
   recorded.sessionKey = stored[0][0].as<std::string>();
   recorded.user = stored[0][1].is_null() ? std::nullopt : std::optional<UserId>{UserId{stored[0][1].as<std::string>()}};
   return recorded;
+}
+
+std::vector<ServerEvent> PgEventRepository::unforwardedServerEvents(std::chrono::seconds minAge, int limit) {
+  if (limit <= 0) return {};
+  const double minAgeSecs = static_cast<double>(std::max<std::int64_t>(0, minAge.count()));
+  PgLease conn{*pool_};
+  pqxx::read_transaction txn{*conn};
+  const pqxx::result rows = txn.exec(
+      "SELECT coalesce(session_key, ''), user_id::text, name, coalesce(client_ms, 0), "
+      "coalesce(props::text, '{}'), server_key "
+      "FROM events "
+      "WHERE server_key IS NOT NULL AND forwarded_at IS NULL "
+      "AND ts <= now() - make_interval(secs => $1::double precision) "
+      "ORDER BY ts, id "
+      "LIMIT $2",
+      pqxx::params{minAgeSecs, limit});
+  std::vector<ServerEvent> out;
+  out.reserve(rows.size());
+  for (pqxx::result::size_type i = 0; i < rows.size(); ++i) {
+    ServerEvent item;
+    item.sessionKey = rows[i][0].as<std::string>();
+    item.user = rows[i][1].is_null() ? std::nullopt : std::optional<UserId>{UserId{rows[i][1].as<std::string>()}};
+    item.event.name = rows[i][2].as<std::string>();
+    item.event.clientMs = rows[i][3].as<std::int64_t>();
+    item.event.props = rows[i][4].as<std::string>();
+    item.event.id = rows[i][5].as<std::string>();
+    out.push_back(std::move(item));
+  }
+  return out;
+}
+
+bool PgEventRepository::markForwarded(const std::string& serverKey) {
+  if (serverKey.empty()) return false;
+  PgLease conn{*pool_};
+  pqxx::work txn{*conn};
+  const pqxx::result updated = txn.exec(
+      "UPDATE events SET forwarded_at = now() WHERE server_key = $1 AND forwarded_at IS NULL",
+      pqxx::params{serverKey});
+  txn.commit();
+  return updated.affected_rows() > 0;
 }
 
 }
