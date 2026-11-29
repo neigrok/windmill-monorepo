@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
+from decimal import Decimal
 from pathlib import Path
 import os
 import re
 import subprocess
 import tempfile
 import textwrap
+import tomllib
 import unittest
 
 
@@ -58,6 +60,50 @@ class AiInfrastructureTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0 if allowed else 1, result.stderr)
                 if not allowed:
                     self.assertIn(f"FAIL AI dependency rule: ai-{source} -> ai-{target}", result.stderr)
+
+    def test_the_funding_secret_reaches_the_ai_service_and_the_server_alone_and_the_server_its_internal_listener(self):
+        root = Path(__file__).resolve().parents[3]
+        compose = (root / "backend/deploy/docker-compose.yml").read_text()
+        services = compose.split("\nservices:\n", 1)[1].split("\nnetworks:\n", 1)[0]
+        blocks = dict(re.findall(r"^  ([a-z][a-z0-9-]*):\n((?:(?:    .*)?\n)*)", services, re.MULTILINE))
+        carrying = lambda key: sorted(name for name, block in blocks.items() if re.search(rf"^      {key}:", block, re.MULTILINE))
+        self.assertEqual(carrying("AI_FUNDING_SECRET"), ["ai", "server"])
+        self.assertEqual(carrying("AI_OPERATOR_SECRET"), ["ai"])
+        self.assertEqual(carrying("AI_INTERNAL_URL"), ["server"])
+        self.assertIn("      AI_FUNDING_SECRET: ${AI_FUNDING_SECRET:-}\n", blocks["server"])
+        self.assertIn("      AI_FUNDING_SECRET: ${AI_FUNDING_SECRET:-}\n", blocks["ai"])
+        # The URL arrives only with the secret, so the server never starts with one of the pair.
+        self.assertIn("      AI_INTERNAL_URL: ${AI_FUNDING_SECRET:+http://ai:8085}\n", blocks["server"])
+        self.assertIn("      AI_INTERNAL_ADDRESS: 0.0.0.0:8085\n", blocks["ai"])
+        self.assertNotIn("\n    networks:", blocks["ai"])
+        self.assertIn("\n    networks:\n      - default\n", blocks["server"])
+        for value, rendered in (("", ""), ("f" * 32, "http://ai:8085")):
+            result = subprocess.run(["bash", "-c", 'printf %s "${AI_FUNDING_SECRET:+http://ai:8085}"'],
+                env={"AI_FUNDING_SECRET": value}, capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.stdout, rendered)
+
+    def test_the_backends_period_amount_is_the_one_tiers_amount_while_both_ledgers_fund_a_paid_period(self):
+        # Owner ruling 2026-11-28: every default of AI_ONE_PERIOD_USD is the tier table's `one` amount, both read as text.
+        root = Path(__file__).resolve().parents[3]
+        tiers = tomllib.loads((root / "services/ai/config/tiers.toml").read_text())
+        one = Decimal(next(row["amount"] for row in tiers["rows"] if row["tier"] == "one"))
+        nanos = re.search(r"long long paidPeriodNanos = ([0-9']+);",
+                          (root / "backend/platform/domain/AiBudget.h").read_text())[1].replace("'", "")
+        # main.cpp reads the variable with AiBudgetLimits' default as its fallback, never a number of its own.
+        fallback = re.search(r'readUsd\("AI_ONE_PERIOD_USD", ([^)]+)\)', (root / "backend/platform/infra/main.cpp").read_text())[1]
+        self.assertEqual(fallback, "aiLimits.paidPeriodNanos")
+        defaults = {
+            "AiBudgetLimits::paidPeriodNanos": Decimal(nanos) / Decimal(1_000_000_000),
+            "docker-compose.yml": Decimal(re.search(r"AI_ONE_PERIOD_USD: \$\{AI_ONE_PERIOD_USD:-([0-9.]+)\}",
+                (root / "backend/deploy/docker-compose.yml").read_text())[1]),
+            "deploy.yml": Decimal(re.search(r"AI_ONE_PERIOD_USD: \$\{\{ vars\.AI_ONE_PERIOD_USD \|\| '([0-9.]+)' \}\}",
+                (root / ".github/workflows/deploy.yml").read_text())[1]),
+            "deploy/.env.example": Decimal(re.search(r"^AI_ONE_PERIOD_USD=([0-9.]+)$",
+                (root / "backend/deploy/.env.example").read_text(), re.MULTILINE)[1]),
+            ".env.example": Decimal(re.search(r"^AI_ONE_PERIOD_USD=([0-9.]+)$",
+                (root / "backend/.env.example").read_text(), re.MULTILINE)[1]),
+        }
+        self.assertEqual(defaults, {name: one for name in defaults})
 
     def test_container_grace_covers_service_drain_and_provider_timeout(self):
         root = Path(__file__).resolve().parents[3]

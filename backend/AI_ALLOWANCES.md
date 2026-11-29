@@ -73,6 +73,11 @@ nothing. The subscription service's feed funds one grant for each production per
 an account with a positive price and no refund, spanning the period, its reference the period's id
 (`platform/subscriptions/PeriodFunding`, [subscriptions.md](../docs/foundation/subscriptions.md)
 §6.3); a sandbox period, a free trial's period priced at nothing and a refunded one fund nothing.
+The same periods fund a grant in the AI service too while this ledger has a caller, delivered by the
+grant sweep ([ai-service.md](../docs/foundation/ai-service.md) I-7). That grant's amount is the AI
+service's `one` tier, whose home is its tier table; `AI_ONE_PERIOD_USD`'s default is held to it by
+`test/deploy/ai_infrastructure_test.py`, and the buy sheet's amount is the one `GET /v1/subscription` states from
+`AI_ONE_PERIOD_USD`.
 
 Each grant carries its source, account, funded period, amount and funding reference. Funding again
 a reference already funded for that account replays, whatever the grant's close or amount, and the

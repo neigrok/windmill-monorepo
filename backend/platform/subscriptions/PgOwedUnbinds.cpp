@@ -19,8 +19,8 @@ std::vector<OwedUnbind> PgOwedUnbinds::due(std::int64_t nowMs, int limit) {
       if (rows[at][column].is_null()) return std::nullopt;
       return rows[at][column].as<std::int64_t>();
     };
-    due.push_back(OwedUnbind{UserId{rows[at][0].as<std::string>()}, rows[at][1].as<std::int64_t>(),
-                             rows[at][2].as<int>(), instant(3), instant(4)});
+    due.push_back(OwedUnbind{UserId{rows[at][0].as<std::string>()},
+                             Owed{rows[at][1].as<std::int64_t>(), rows[at][2].as<int>(), instant(3), instant(4)}});
   }
   return due;
 }
@@ -30,7 +30,7 @@ void PgOwedUnbinds::keep(const OwedUnbind& owed) {
   pqxx::work txn{*lease};
   txn.exec("UPDATE owed_subscription_unbinds SET attempts = $2, next_attempt_ms = $3, reported_at_ms = $4 "
            "WHERE account_id = $1::uuid",
-           pqxx::params{owed.account.str(), owed.attempts, owed.nextAttemptMs, owed.reportedAtMs});
+           pqxx::params{owed.account.str(), owed.owed.attempts, owed.owed.nextAttemptMs, owed.owed.reportedAtMs});
   txn.commit();
 }
 

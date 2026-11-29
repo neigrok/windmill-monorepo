@@ -57,16 +57,21 @@ target_compile_definitions(utf8proc PUBLIC UTF8PROC_STATIC)
 add_library(windmill_platform
   platform/ai_passes/AiPasses.cpp
   platform/ai_passes/AiPassApi.cpp
+  platform/ai_service/AiGrantsClient.cpp
   platform/ai_service/AiServiceClient.cpp
   platform/ai_installations/AiInstallations.cpp
   platform/ai_installations/PgAiInstallations.cpp
   platform/ai_installations/AiInstallationApi.cpp
   platform/subscriptions/Feed.cpp
   platform/subscriptions/FeedFollower.cpp
+  platform/subscriptions/GrantRecorder.cpp
+  platform/subscriptions/GrantSweep.cpp
   platform/subscriptions/PeriodFunding.cpp
+  platform/subscriptions/PeriodGrants.cpp
   platform/subscriptions/PgEntitlementCopy.cpp
   platform/subscriptions/PgLifecycleEvents.cpp
   platform/subscriptions/PgOwedUnbinds.cpp
+  platform/subscriptions/PgPeriodGrants.cpp
   platform/subscriptions/SubscriptionApi.cpp
   platform/subscriptions/SubscriptionServiceClient.cpp
   platform/subscriptions/UnbindSweep.cpp
@@ -294,6 +299,7 @@ add_executable(windmill_domain_tests
   test/platform/domain/MailArmingTest.cpp
   test/platform/domain/OAuthTest.cpp
   test/platform/subscriptions/FeedTest.cpp
+  test/platform/subscriptions/PeriodGrantsTest.cpp
   test/platform/subscriptions/WindmillOneTest.cpp
   test/platform/application/AuthServiceTest.cpp
   test/platform/application/AppleLinkingTest.cpp
@@ -716,13 +722,16 @@ add_executable(windmill_adapters_tests
   test/platform/adapters/http/McpKeyApiTest.cpp
   test/platform/ai_passes/AiPassesTest.cpp
   test/platform/ai_passes/AiPassApiTest.cpp
+  test/platform/ai_service/AiGrantsClientTest.cpp
   test/platform/ai_service/AiServiceClientTest.cpp
   test/platform/ai_installations/AiInstallationApiTest.cpp
   test/platform/ai_installations/PgAiInstallationsTest.cpp
   test/platform/subscriptions/FeedFollowerTest.cpp
+  test/platform/subscriptions/GrantSweepTest.cpp
   test/platform/subscriptions/PeriodFundingTest.cpp
   test/platform/subscriptions/PgEntitlementCopyTest.cpp
   test/platform/subscriptions/PgLifecycleEventsTest.cpp
+  test/platform/subscriptions/PgPeriodGrantsTest.cpp
   test/platform/subscriptions/SubscriptionApiTest.cpp
   test/platform/subscriptions/SubscriptionServiceClientTest.cpp
   test/platform/subscriptions/UnbindSweepTest.cpp
