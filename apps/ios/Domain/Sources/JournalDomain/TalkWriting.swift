@@ -3,14 +3,6 @@ import SyncAPI
 import SyncCore
 import SyncSchema
 
-// INV-4: a Talk value that holds a person's words, a level or a callId shows lengths and counts alone when it is printed, dumped or named in a failed test.
-public protocol LengthsOnly: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {}
-
-extension LengthsOnly {
-  public var debugDescription: String { description }
-  public var customMirror: Mirror { Mirror(self, children: [:]) }
-}
-
 // D-5 the device row `talkTake`: the take in progress, written at the press, with each save and at each bridge, and read by its recovery.
 public struct TalkMark: Sendable, LengthsOnly {
   public static let key = "talkTake"
@@ -147,18 +139,6 @@ public struct Passage: Sendable, LengthsOnly {
   }
 
   public var description: String { "Passage(\(head.utf8.count) bytes before, \(parts.count) parts)" }
-}
-
-// What a part of Talk shows: the page's text, and one half-open range of UTF-16 offsets for each turn shown and not saved.
-public struct ShownPage: Sendable, LengthsOnly {
-  public let text: String
-  public let unsettled: [Range<Int>]
-
-  public init(text: String, unsettled: [Range<Int>] = []) {
-    self.text = text; self.unsettled = unsettled
-  }
-
-  public var description: String { "ShownPage(\(text.utf8.count) bytes, \(unsettled.count) unsettled)" }
 }
 
 // §5.3 the one write of a take and of a recovery: the page as SavePage saves it, with the day's ratings as the phone holds them, and the mark in the same local write.

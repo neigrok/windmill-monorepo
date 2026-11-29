@@ -70,6 +70,7 @@ struct TalkTests {
           }
           return callId
         }
+        #expect(stepped.saves.count <= 1, "\(file) step \(index + 1): more than one save")
         for save in stepped.saves { try store.run(save, at: at) }
         out = ["phase": stepped.phase.map { .string($0.rawValue) } ?? .null, "do": .array(stepped.do.map(\.form)),
                "send": .array(stepped.send.map(\.form)), "page": stepped.page.map(\.form) ?? .null, "saved": store.page,
