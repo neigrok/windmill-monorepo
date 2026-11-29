@@ -46,6 +46,24 @@ def day_end(at, offset):
     return ((at + offset * 1000) // DAY + 1) * DAY - offset * 1000
 
 
+# D-5: a page read by a mark's lengths, as its head and each session's part; None when the mark does not fit the page,
+# a length past its end or a boundary inside a character.
+def located(text, mark):
+    page, before = text.encode(), mark['bytesBefore']
+    lengths = [session['bytesSaved'] for session in mark['sessions']]
+    cursor, pieces = before + (2 if before and any(lengths) else 0), []
+    for length in lengths:
+        cursor += 1 if length and any(pieces) else 0
+        pieces.append(page[cursor:cursor + length])
+        cursor += length
+    if before > len(page) or cursor > len(page):
+        return None
+    try:
+        return page[:before].decode(), [piece.decode() for piece in pieces]
+    except UnicodeDecodeError:
+        return None
+
+
 def energy(samples):
     return sum(sample * sample for sample in samples) // SAMPLES
 
@@ -76,13 +94,18 @@ def commits(energies):
     return [number for number, level in enumerate(energies, 1) if rule.commits_after(level)]
 
 
-# The day's page and the mark as the device holds them, written as SaveSpoken writes them.
+# The day's page and the mark as the device holds them, written as SaveSpoken writes them. A page that holds no text
+# is read as no page: its text is empty.
 class Store:
     def __init__(self, page, mark):
         self.page, self.mark = page, mark
 
+    def found(self):
+        return self.page if self.page and holds_text(self.page['body']) else None
+
     def text(self):
-        return self.page['body'] if self.page else ''
+        page = self.found()
+        return page['body'] if page else ''
 
     def save(self, body, source, mark, while_page=None):
         if while_page is not None and digest(self.text()) != while_page:
@@ -116,6 +139,25 @@ class Reading:
         return 'again'
 
 
+# What one step orders and sends, whichever part does it: a take a press replaces keeps what it did in that step.
+class Out:
+    def __init__(self):
+        self.do, self.send = [], []
+
+
+# D9: a step's orders by kind, each once; an order to open a callId and one to close it cancel.
+def listed(orders):
+    opened = {order['open'] for order in orders if 'open' in order}
+    closed = {order['close'] for order in orders if 'close' in order}
+    kept = []
+    for order in orders:
+        (kind, value), = order.items()
+        if (kind in ('open', 'close') and value in opened & closed) or order in kept:
+            continue
+        kept.append(order)
+    return sorted(kept, key=lambda order: ORDERS.index(next(iter(order))))
+
+
 class Session:
     def __init__(self, call, at):
         self.call, self.heard, self.door, self.started, self.last, self.lost = call, at, True, False, None, False
@@ -131,16 +173,16 @@ class Session:
 
 
 class Take:
-    def __init__(self, store, offset, calls):
-        self.store, self.offset, self.calls = store, offset, calls
-        self.phase, self.sessions, self.reading, self.do, self.send = None, [], Reading(), [], []
+    def __init__(self, store, offset, calls, out):
+        self.store, self.offset, self.calls, self.out = store, offset, calls, out
+        self.phase, self.sessions, self.reading = None, [], Reading()
         self.frames, self.kept, self.microphone, self.end_owed = 0, [], False, False
-        self.cause, self.code, self.bridges, self.full, self.wrote, self.undone = None, None, 0, False, False, False
-        self.bridge_ends = self.retry_at = self.end_sent = self.refusal = None
+        self.cause, self.code, self.bridges, self.full, self.wrote, self.paged = None, None, 0, False, False, False
+        self.bridge_ends = self.retry_at = self.end_sent = self.refusal = self.offer = None
 
     def press(self, at):
         self.pressed, self.day, self.day_ends = at, local_day(at, self.offset), day_end(at, self.offset)
-        self.given, self.before, self.view = self.store.page, self.store.text(), self.store.page
+        self.given, self.before, self.view = self.store.found(), self.store.text(), self.store.found()
         self.head, self.written = self.before.rstrip(WHITESPACE), self.before
         if at >= self.day_ends - END_WAIT:
             return self.stop('dayEnd')
@@ -161,7 +203,7 @@ class Take:
     def open_session(self, at):
         self.current = Session(self.calls.pop(0), at)
         self.sessions.append(self.current)
-        self.do.append({'open': self.current.call})
+        self.out.do.append({'open': self.current.call})
 
     def mark(self):
         return {'day': self.day, 'bytesBefore': utf8(self.head), 'pageDigest': digest(self.written),
@@ -187,7 +229,7 @@ class Take:
         for session, part in zip(self.sessions, self.parts()):
             session.saved = part
         if body is not None:
-            self.written, self.wrote = body, bool(joined(self.parts()))
+            self.written, self.wrote, self.paged = body, bool(joined(self.parts())), True
         self.store.save(body, source, None if clear else self.mark())
         if body is not None:
             self.view = self.store.page
@@ -201,7 +243,7 @@ class Take:
 
     def finish(self):
         if self.microphone:
-            self.do.append({'microphone': 'closed'})
+            self.out.do.append({'microphone': 'closed'})
         for session in self.sessions:
             session.arrived = True
         self.phase, self.microphone, self.kept, self.end_owed, self.reading = 'ended', False, [], False, Reading()
@@ -209,6 +251,8 @@ class Take:
         unanswered = any(not session.answered for session in self.sessions)
         if not self.save(clear=not unanswered):
             self.store.save(None, None, self.mark() if unanswered else None)
+        if self.paged:
+            self.offer = {'day': self.day, 'page': self.given, 'guard': self.written}
 
     def end(self, at, cause):
         if cause == 'background' and self.bridge_ends is not None:
@@ -216,11 +260,11 @@ class Take:
         if self.phase in ('ending', 'ended'):
             return
         if self.phase == 'connecting':
-            self.do.append({'close': self.current.call})
+            self.out.do.append({'close': self.current.call})
             self.store.save(None, None, None)
             return self.stop(cause)
         self.because(cause)
-        self.do.append({'microphone': 'closed'})
+        self.out.do.append({'microphone': 'closed'})
         self.phase, self.microphone = 'ending', False
         if self.bridge_ends is None:
             return self.send_end(at)
@@ -230,13 +274,13 @@ class Take:
     def leave_bridge(self):
         session = self.current
         if session.door:
-            self.do.append({'close': session.call})
+            self.out.do.append({'close': session.call})
         session.lost, session.door = True, False
         self.because('background')
         self.finish()
 
     def send_end(self, at):
-        self.send.append({'type': 'end'})
+        self.out.send.append({'type': 'end'})
         self.end_sent, self.end_owed = at, False
 
     def frame(self, level):
@@ -248,22 +292,25 @@ class Take:
         self.kept.append((self.frames, level))
 
     def send_audio(self, number, level):
-        if self.send and self.send[-1].get('audio', [0, 0])[1] == number - 1:
-            self.send[-1]['audio'][1] = number
+        send = self.out.send
+        if send and send[-1].get('audio', [0, 0])[1] == number - 1:
+            send[-1]['audio'][1] = number
         else:
-            self.send.append({'audio': [number, number]})
+            send.append({'audio': [number, number]})
         if self.current.rule.commits_after(level):
-            self.send.append({'type': 'commit'})
+            send.append({'type': 'commit'})
             self.current.commits += 1
 
     def hears(self, call):
+        if self.phase == 'ended' or not self.sessions:
+            return False
         session = self.current
-        return self.phase != 'ended' and call == session.call and session.last is None and not session.lost
+        return call == session.call and session.last is None and not session.lost
 
     def heard(self, at, call, message):
-        session = self.current
         if not self.hears(call):
             return
+        session = self.current
         session.heard = at
         if message['type'] == 'started':
             return self.started(at, session)
@@ -283,7 +330,7 @@ class Take:
         session.started = True
         self.bridge_ends = self.retry_at = self.refusal = None
         if len(self.sessions) == 1:
-            self.do.append({'microphone': 'open'})
+            self.out.do.append({'microphone': 'open'})
             self.phase, self.microphone = 'listening', True
             return
         for number, level in self.kept:
@@ -309,7 +356,7 @@ class Take:
         if code != 'concurrency_exhausted' or len(self.sessions) == 1:
             return self.give_up(session, code)
         self.refusal = code
-        self.retry_at = at + BRIDGE_RETRY if at + BRIDGE_RETRY < self.bridge_ends else None
+        self.retry_at = at + BRIDGE_RETRY
 
     def give_up(self, session, code):
         if len(self.sessions) == 1:
@@ -320,14 +367,14 @@ class Take:
         self.finish()
 
     def unopened(self, call, code):
-        session = self.current
-        if self.phase == 'ended' or call != session.call or session.started:
+        if self.phase == 'ended' or not self.sessions or call != self.current.call or self.current.started:
             return
+        session = self.current
         session.door = False
         self.give_up(session, code)
 
     def defect(self, session):
-        self.do.append({'close': session.call})
+        self.out.do.append({'close': session.call})
         if self.phase == 'connecting':
             self.store.save(None, None, None)
             return self.stop('defect')
@@ -340,9 +387,9 @@ class Take:
             self.defect(self.current)
 
     def lost(self, at, call):
-        session = self.current
         if not self.hears(call):
             return
+        session = self.current
         session.lost, session.door = True, False
         if self.phase == 'connecting':
             self.store.save(None, None, None)
@@ -360,7 +407,7 @@ class Take:
         self.open_session(at)
         if lost.lost:
             self.reading.calls.append(lost.call)
-            self.do.append({'read': lost.call})
+            self.out.do.append({'read': lost.call})
         if self.bridge_ends is None:
             self.bridge_ends = at + BRIDGE_WAIT
         self.retry_at = self.refusal = None
@@ -371,15 +418,16 @@ class Take:
     def result(self, at, answer):
         call = answer['callId']
         if self.phase == 'ended' or call not in self.reading.calls:
-            return
+            return None
         outcome = self.reading.answer(at, call, answer)
         if outcome == 'again':
-            return
+            return None
         session = next(session for session in self.sessions if session.call == call)
         session.answered = session.arrived = True
         if outcome == 'text':
             self.place(session, answer['message']['text'])
         self.save()
+        return None
 
     def deadlines(self):
         if self.phase in (None, 'ended'):
@@ -403,13 +451,13 @@ class Take:
             return self.end(at, kind)
         if kind == 'poll':
             del self.reading.polls[call]
-            return self.do.append({'read': call})
+            return self.out.do.append({'read': call})
         if kind == 'retry':
             self.retry_at = self.refusal = None
             session.door = True
-            return self.do.append({'open': session.call})
+            return self.out.do.append({'open': session.call})
         if session.door:
-            self.do.append({'close': session.call})
+            self.out.do.append({'close': session.call})
         if kind == 'openWait':
             self.store.save(None, None, None)
             return self.stop('refused')
@@ -419,16 +467,6 @@ class Take:
         else:
             session.lost = True
         self.finish()
-
-    def undo(self, guard):
-        if self.phase != 'ended' or self.undone or not self.sessions:
-            return False
-        self.undone = True
-        given = self.given or {'body': '', 'source': 'typed'}
-        if not self.store.save(given['body'], given['source'], None, while_page=guard):
-            return False
-        self.view, self.written = self.given, self.before
-        return True
 
     def shows(self):
         if self.phase == 'ended' or self.full:
@@ -453,16 +491,19 @@ class Take:
 
 
 class Recovery:
-    def __init__(self, store, offset, at):
-        self.store, self.offset, self.reading, self.do = store, offset, Reading(), []
-        self.answered, self.outcome, self.written, self.phase = 0, None, None, 'recovering'
+    def __init__(self, store, offset, at, out):
+        self.store, self.offset, self.reading, self.out = store, offset, Reading(), out
+        self.answered, self.outcome, self.phase = 0, None, 'recovering'
         mark = store.mark
         if mark is None or mark['day'] != local_day(at, offset) or not mark['sessions']:
+            return self.drop()
+        # D13: a mark that does not fit the page that has its digest is no take's: it is dropped and nothing is written.
+        if digest(store.text()) == mark['pageDigest'] and located(store.text(), mark) is None:
             return self.drop()
         for session in mark['sessions']:
             if at < session['heardAt'] + RECOVER_FOR:
                 self.reading.calls.append(session['callId'])
-                self.do.append({'read': session['callId']})
+                self.out.do.append({'read': session['callId']})
         self.settle()
 
     def drop(self):
@@ -490,65 +531,71 @@ class Recovery:
     def fire(self, at, kind, call):
         if kind == 'poll':
             del self.reading.polls[call]
-            return self.do.append({'read': call})
+            return self.out.do.append({'read': call})
         self.reading.stop(call)
         self.settle()
 
+    # Answers the page it wrote, or None.
     def result(self, at, answer):
         call = answer['callId']
         if self.phase != 'recovering' or call not in self.reading.calls:
-            return
+            return None
         outcome = self.reading.answer(at, call, answer)
+        written = None
         if outcome == 'text':
             self.answered += 1
-            self.replace(call, answer['message']['text'])
+            written = self.replace(call, answer['message']['text'])
         self.settle()
+        return written
 
-    # D-5: a page that has the mark's digest is read by the mark's lengths, and the answered session's part replaced.
+    # D-5: a page that has the mark's digest is read by the mark's lengths, and the answered session's part replaced, under
+    # the digest; the mark's clearing that may follow is a write of its own.
     def replace(self, call, text):
-        mark, page = self.store.mark, self.store.text().encode()
-        lengths = [session['bytesSaved'] for session in mark['sessions']]
-        head, parts = page[:mark['bytesBefore']].decode(errors='replace'), []
-        cursor = mark['bytesBefore'] + (2 if mark['bytesBefore'] and any(lengths) else 0)
-        for length in lengths:
-            cursor += 1 if length and any(parts) else 0
-            parts.append(page[cursor:cursor + length].decode(errors='replace'))
-            cursor += length
-        index = [session['callId'] for session in mark['sessions']].index(call)
-        parts[index] = text if holds_text(text) else ''
+        mark, page = self.store.mark, self.store.text()
+        if digest(page) != mark['pageDigest']:
+            return None
+        read = located(page, mark)
+        if read is None:
+            return self.drop()
+        head, parts = read
+        parts[[session['callId'] for session in mark['sessions']].index(call)] = text if holds_text(text) else ''
         passage = joined(parts)
         body = (head + '\n\n' if head else '') + passage
         if not passage or utf8(body) > PAGE_MAX:
-            return
+            return None
         sessions = [dict(session, bytesSaved=utf8(part)) for session, part in zip(mark['sessions'], parts)]
-        if self.store.save(body, 'spoken', dict(mark, pageDigest=digest(body), sessions=sessions), while_page=mark['pageDigest']):
-            self.written = body
+        if not self.store.save(body, 'spoken', dict(mark, pageDigest=digest(body), sessions=sessions), while_page=mark['pageDigest']):
+            return None
+        return body
 
     def shows(self):
         return {'text': self.store.text(), 'unsettled': []}
 
 
-# The device around the pure parts: it holds the store, hands each input to the take or the recovery, and lets the
-# deadlines due at an input's instant take effect before the input.
+# The device around the pure parts: it holds the store and the Undo of the take that wrote to the page, hands each input
+# to the take or the recovery, and lets the deadlines due at an input's instant take effect before the input.
 class Driver:
     def __init__(self, given):
         self.store, self.offset, self.calls = Store(given['page'], given['mark']), given['offsetSeconds'], list(given['callIds'])
-        self.take = self.recovery = self.acting = self.shown = None
+        self.take = self.recovery = self.acting = self.shown = self.offer = None
+        self.now = Out()
 
     def step(self, at, given):
         (name, value), = given.items()
+        self.now = Out()
         for part in (self.take, self.recovery):
             if part is not None:
-                part.do = []
-        if self.take is not None:
-            self.take.send = []
+                part.out = self.now
         if name == 'changed':
             self.store.page = value
             return self.out(name)
+        self.advance(at)
         frames = expand(value) if name == 'frames' else [None]
         for index, level in enumerate(frames):
-            self.advance(at + FRAME * index)
+            if index:
+                self.advance(at + FRAME * index)
             self.hand(at + FRAME * index, name, level if name == 'frames' else value)
+            self.collect()
         return self.out(name)
 
     def advance(self, at):
@@ -562,30 +609,48 @@ class Driver:
             due = [(instant, DEADLINES.index(kind), marked.index(call) if call in marked else 0, kind, call)
                    for instant, kind, call in part.deadlines() if instant <= at]
             if not due:
-                return
+                break
             instant, _, _, kind, call = min(due)
             part.fire(instant, kind, call)
+        self.collect()
+
+    # A take that wrote to the page hands its Undo to the driver once it has ended.
+    def collect(self):
+        if self.take is not None and self.take.offer is not None:
+            self.offer, self.take.offer = self.take.offer, None
 
     def hand(self, at, name, value):
         take, recovery = self.take, self.recovery
-        if name in ('press', 'recover') and take is not None and take.phase != 'ended':
-            return
+        running = take is not None and take.phase != 'ended'
         if name == 'press':
-            self.take = Take(self.store, self.offset, self.calls)
-            self.take.press(at)
-            if self.take.phase == 'ended' and self.acting is not None:
+            if running:
                 return
+            pressed = Take(self.store, self.offset, self.calls, self.now)
+            pressed.press(at)
+            self.take = pressed
+            # A press that opens no take changes nothing else: the Undo offered stays, and a recovery stays acting.
+            if pressed.phase == 'ended':
+                if self.acting is None or self.acting is not recovery:
+                    self.acting = pressed
+                return
+            self.offer = None
             if recovery is not None and recovery.phase == 'recovering':
                 recovery.end('press')
-            self.acting = self.take
+            self.acting = pressed
         elif name == 'recover':
-            self.recovery = self.acting = Recovery(self.store, self.offset, at)
+            if running or (recovery is not None and recovery.phase == 'recovering'):
+                return
+            if self.store.mark is None and self.acting is not None:
+                return
+            self.recovery = self.acting = Recovery(self.store, self.offset, at, self.now)
         elif name == 'undo':
-            follows = self.acting is recovery and recovery.written is not None
-            if take.undo(digest(recovery.written if follows else take.written)) and self.acting is recovery and recovery.phase == 'recovering':
-                recovery.end('undo')
+            self.undo()
         elif name == 'result':
-            self.acting.result(at, value)
+            written = self.acting.result(at, value)
+            if written is not None and self.offer is not None:
+                self.offer['guard'] = written
+        elif take is None:
+            return
         elif name == 'frames':
             take.frame(value)
         elif name in ENDS:
@@ -599,12 +664,24 @@ class Driver:
         elif name == 'unreadable':
             take.unreadable(value['callId'])
 
+    # §5.4 step 4: once, while the page's text is as the take or the recovery after it last saved it, the page the take found
+    # is saved again, the mark is cleared and a recovery under way ends.
+    def undo(self):
+        offer, self.offer = self.offer, None
+        if offer is None:
+            return
+        page = offer['page'] or {'body': '', 'source': 'typed'}
+        if not self.store.save(page['body'], page['source'], None, while_page=digest(offer['guard'])):
+            return
+        self.take.view = self.store.page
+        if self.recovery is not None and self.recovery.phase == 'recovering':
+            self.recovery.end('undo')
+
     def out(self, name):
-        part, orders = self.acting, [order for part in (self.take, self.recovery) if part is not None for order in part.do]
+        part = self.acting
         if name != 'changed':
             self.shown = part.shows()
-        return {'phase': part.phase, 'do': sorted(orders, key=lambda order: ORDERS.index(next(iter(order)))),
-                'send': self.take.send if self.take is not None else [], 'page': self.shown, 'saved': self.store.page,
+        return {'phase': part.phase, 'do': listed(self.now.do), 'send': self.now.send, 'page': self.shown, 'saved': self.store.page,
                 'mark': self.store.mark, 'wakeAt': min((instant for instant, _, _ in part.deadlines()), default=None)}
 
 

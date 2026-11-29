@@ -91,6 +91,9 @@ extension AiClock {
     connections.removeAllObjects()
     transport.cancel()
   }
+  // The next request fetches a new pass, which states the plan the account holds now. Open live connections, requests in
+  // flight and the allowance last seen are kept.
+  public func forgetPass() { pass = nil }
   public func invalidAnswer() { diagnostics.failure(operation: "ai-call", kind: "wire") }
   public func stopAskingAgain() { stop = true; waitTask?.cancel(); cancelPreparation?() }
 
