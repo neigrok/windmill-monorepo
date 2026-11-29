@@ -128,6 +128,31 @@ public struct StoreTransaction {
     try record(of: id)?.meta
   }
 
+  // The replica's outbox as its state index counts it (`outbox_state`), no entry read: what a question about the work a
+  // replica holds asks, at any size of the outbox. The index is written with each entry, in its transaction.
+  public func outboxTally(of id: String) throws -> OutboxTally {
+    guard let handle = try handle(of: id) else { throw StoreError.noReplica(id) }
+    var counts: [EntryState: Int] = [:]
+    for record in try GRDB.Row.fetchAll(db.cachedStatement(sql: "SELECT state, COUNT(*) AS entries FROM outbox WHERE replica = ? GROUP BY state"),
+                                        arguments: [handle.value]) {
+      guard let state = EntryState(rawValue: record["state"]) else { throw StoreError.corrupt("entry state") }
+      counts[state] = record["entries"]
+    }
+    let gestures = try Int.fetchOne(db.cachedStatement(sql: """
+      SELECT COUNT(DISTINCT gesture_id) FROM outbox WHERE replica = ? AND state IN ('ready', 'sent')
+      """), arguments: [handle.value]) ?? 0
+    return OutboxTally(held: counts[.held] ?? 0, ready: counts[.ready] ?? 0, sent: counts[.sent] ?? 0, acked: counts[.acked] ?? 0,
+                       unsentGestures: gestures)
+  }
+
+  // Whether any view of the replica holds a row, confirmed or staged, without reading one.
+  public func holdsRows(_ id: String) throws -> Bool {
+    guard let handle = try handle(of: id) else { throw StoreError.noReplica(id) }
+    return try Bool.fetchOne(db, sql: """
+      SELECT EXISTS (SELECT 1 FROM row_set JOIN set_row ON set_row.row_set = row_set.id WHERE row_set.replica = ? AND row_set.role IS NOT NULL)
+      """, arguments: [handle.value]) == true
+  }
+
   // The replica of `id`: its handle, which every other table names it by, and its meta.
   func record(of id: String) throws -> (handle: ReplicaHandle, meta: ReplicaMeta, journaled: Bool)? {
     guard let record = try GRDB.Row.fetchOne(db.cachedStatement(sql: "SELECT * FROM replica WHERE id = ?"), arguments: [id]) else { return nil }
@@ -474,6 +499,25 @@ final class DecodedEntries {
     held[id] = nil
     written.insert(id)
   }
+}
+
+// How many of a replica's entries stand in each state, and how many gestures its unsent ones, ready or sent, belong to.
+public struct OutboxTally: Sendable, Hashable {
+  public let held: Int
+  public let ready: Int
+  public let sent: Int
+  public let acked: Int
+  public let unsentGestures: Int
+
+  public init(held: Int = 0, ready: Int = 0, sent: Int = 0, acked: Int = 0, unsentGestures: Int = 0) {
+    self.held = held
+    self.ready = ready
+    self.sent = sent
+    self.acked = acked
+    self.unsentGestures = unsentGestures
+  }
+
+  public var isEmpty: Bool { held + ready + sent + acked == 0 }
 }
 
 public enum StoreError: Error, Hashable, CustomStringConvertible {

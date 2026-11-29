@@ -516,6 +516,8 @@ struct LifecycleTests {
     #expect((session.ready, session.sent, session.pending, session.unsent) == (0, 1, 1, 2))
     try await session.finish(choice)
     #expect(try rig.engine.read(scope) { try $0.device(key) } == nil)
+    await rig.engine.settle()
+    #expect(await MainActor.run { rig.engine.status.keptWork } == (choice == .keep))
     if choice == .discard {
       #expect(try rig.engine.dormantReplicas().isEmpty)
       return
@@ -523,6 +525,8 @@ struct LifecycleTests {
     #expect(try rig.engine.dormantReplicas() == [DormantReplica(account: "A", ready: 0, sent: 1, pending: 1)])
     rig.connectivity.set(online: true)
     #expect(try await rig.signIn("A", holds: ["journal": true, "gym": false]).isComplete)
+    await rig.engine.settle()
+    #expect(await MainActor.run { rig.engine.status.keptWork } == false)
     #expect(try rig.engine.read(scope) { try $0.device(key) } == pending)
     let request = try #require(rig.store.number(at: rig.clock.nowMs()).value)
     #expect(request.intents.first?.command?.args["body"] == "First words.")
