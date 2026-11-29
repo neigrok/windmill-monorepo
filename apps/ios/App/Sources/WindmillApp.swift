@@ -11,6 +11,9 @@ struct WindmillApp: App {
   @State var workoutLink = false
   // A roadmap's address on the site that came before the model was ready, which it follows once it is.
   @State var roadmapLink: URL?
+  #if DEBUG
+  @State var purchaseHarnessPresented = PurchaseHarness.isEnabled()
+  #endif
   @UIApplicationDelegateAdaptor(OnboardingLaunchDelegate.self) var launchDelegate
   let settings: AppSettings
   let telemetry: AppTelemetry
@@ -71,6 +74,9 @@ struct WindmillApp: App {
       else if phase == .active { telemetry.event("app_foregrounded") }
     }
     .modifier(AppStartup(model: model))
+    #if DEBUG
+    .purchaseHarness(model: model, presented: $purchaseHarnessPresented, introduction: $introduction)
+    #endif
     .task(id: scenePhase) {
       guard scenePhase == .active, model == nil else { return }
       await Task.yield()
