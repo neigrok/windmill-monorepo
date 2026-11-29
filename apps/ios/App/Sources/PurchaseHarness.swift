@@ -170,6 +170,7 @@ final class PurchaseHarnessModel {
   var productState: ProductState = .idle
   var purchaseState: PurchaseState = .idle
   var copiedJWS = false
+  @ObservationIgnored var accountEpoch = 0
 
   init(
     store: any PurchaseHarnessStore = StoreKitPurchaseHarnessStore(),
@@ -190,9 +191,20 @@ final class PurchaseHarnessModel {
     return false
   }
 
+  var isFinishing: Bool {
+    if case .verified(_, _, finishing: true) = purchaseState { return true }
+    return false
+  }
+
   var canPurchase: Bool {
-    guard case .loaded = productState, case .success = accountState, !isPurchasing else { return false }
+    guard case .loaded = productState, case .success = accountState, !isPurchasing, !isFinishing else { return false }
     return true
+  }
+
+  func resetForAccountChange() {
+    accountEpoch += 1
+    copiedJWS = false
+    if !isPurchasing { purchaseState = .idle }
   }
 
   func loadProduct() async {
@@ -207,7 +219,7 @@ final class PurchaseHarnessModel {
   }
 
   func purchase() async {
-    guard !isPurchasing else { return }
+    guard !isPurchasing, !isFinishing else { return }
     guard case .loaded(let product) = productState else {
       purchaseState = .refused("Product is not loaded.")
       return
@@ -220,10 +232,15 @@ final class PurchaseHarnessModel {
       purchaseState = .refused(problem.message)
       return
     }
+    let epoch = accountEpoch
     copiedJWS = false
     purchaseState = .purchasing
     do {
       let outcome = try await store.purchase(productID: product.id, appAccountToken: accountUUID)
+      guard accountEpoch == epoch, case .success(let currentUUID) = accountState, currentUUID == accountUUID else {
+        purchaseState = .idle
+        return
+      }
       switch outcome {
       case .verified(let purchase):
         printJWS(purchase.jws)
@@ -238,14 +255,22 @@ final class PurchaseHarnessModel {
         purchaseState = .failed(message)
       }
     } catch {
+      guard accountEpoch == epoch, case .success(let currentUUID) = accountState, currentUUID == accountUUID else {
+        purchaseState = .idle
+        return
+      }
       purchaseState = .failed(error.localizedDescription)
     }
   }
 
   func finishTransaction() async {
     guard case .verified(let purchase, finished: false, finishing: false) = purchaseState else { return }
+    let epoch = accountEpoch
     purchaseState = .verified(purchase, finished: false, finishing: true)
     await purchase.finish()
+    guard accountEpoch == epoch,
+          case .verified(let current, finished: false, finishing: true) = purchaseState,
+          current.transactionID == purchase.transactionID else { return }
     purchaseState = .verified(purchase, finished: true, finishing: false)
   }
 
@@ -484,6 +509,9 @@ struct PurchaseHarnessModifier: ViewModifier {
           if ready, harness == nil, let model {
             harness = PurchaseHarnessModel(store: StoreKitPurchaseHarnessStore(), accountID: { model.account })
           }
+        }
+        .onChange(of: model?.account) { _, _ in
+          harness?.resetForAccountChange()
         }
         .overlay(alignment: .bottomTrailing) {
           if harness != nil, !presented {
