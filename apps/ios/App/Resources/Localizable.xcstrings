@@ -205,6 +205,9 @@
         }
       }
     },
+    "%@ left" : {
+      "comment" : "The time left in a Talk take's last minute, spoken: 42 seconds left\nThe time left in a Talk take's last minute: 0:42 left"
+    },
     "%@ no longer follows %@" : {
       "comment" : "A proposal's change: the step, and the step it stops following"
     },
@@ -1538,6 +1541,9 @@
         }
       }
     },
+    "Added to today" : {
+
+    },
     "Adding" : {
 
     },
@@ -1722,6 +1728,9 @@
     },
     "And %lld more." : {
       "comment" : "Under a plan's first steps: how many more steps it brings"
+    },
+    "Another AI request is still running. Nothing was recorded." : {
+
     },
     "Answer in progress" : {
 
@@ -2108,6 +2117,9 @@
 
     },
     "Connected log" : {
+
+    },
+    "Connecting…" : {
 
     },
     "Continue saved draft" : {
@@ -3037,6 +3049,9 @@
     "Listed by you" : {
 
     },
+    "Listening" : {
+
+    },
     "Load" : {
       "comment" : "The weight a set lifts"
     },
@@ -3635,6 +3650,9 @@
       "comment" : "A target of no sets: an open plan"
     },
     "Open Roadmap" : {
+
+    },
+    "Open Settings" : {
 
     },
     "Open Subtree" : {
@@ -4464,6 +4482,9 @@
     "Sign in to the same account. Your writing stays on this phone." : {
 
     },
+    "Sign in to use it on an account that has it." : {
+
+    },
     "Sign in to use this part of Gym." : {
 
     },
@@ -4513,6 +4534,9 @@
 
     },
     "Something changed while you chose. Sign out again." : {
+
+    },
+    "Something else took the microphone, so Talk stopped." : {
 
     },
     "Sort" : {
@@ -4642,6 +4666,48 @@
     "Takes in %@" : {
       "comment" : "A proposal's section: the step folded into this one"
     },
+    "Talk" : {
+
+    },
+    "Talk heard no words for a while, so it stopped." : {
+
+    },
+    "Talk is busy. Try again in a moment." : {
+
+    },
+    "Talk is not available now." : {
+
+    },
+    "Talk is part of Windmill One." : {
+
+    },
+    "Talk lost the connection. The last words may be missing." : {
+
+    },
+    "Talk lost the microphone and stopped." : {
+
+    },
+    "Talk needs a connection. Typing works offline." : {
+
+    },
+    "Talk returns when your Windmill One period is paid." : {
+
+    },
+    "Talk starts again after midnight." : {
+
+    },
+    "Talk stopped when you left Windmill." : {
+
+    },
+    "Talk stopped. Your words are on the page." : {
+
+    },
+    "Talk stops at ten minutes. Tap Talk to go on." : {
+
+    },
+    "Talk stops just before midnight." : {
+
+    },
     "Tap to write" : {
 
     },
@@ -4733,6 +4799,12 @@
 
     },
     "The log didn’t answer. The workout is saved." : {
+
+    },
+    "The microphone disconnected, so Talk stopped." : {
+
+    },
+    "The microphone is off for Windmill." : {
 
     },
     "The movement wasn’t created. Try again." : {
@@ -5001,6 +5073,12 @@
     "Today's page" : {
 
     },
+    "Today's page is full." : {
+
+    },
+    "Today's page is full. The last words did not fit." : {
+
+    },
     "Today’s page" : {
 
     },
@@ -5086,6 +5164,9 @@
 
     },
     "Update Windmill to sign in. Your work is saved on this phone." : {
+
+    },
+    "Update Windmill to use Talk." : {
 
     },
     "Update required" : {
@@ -5234,6 +5315,9 @@
     "Windmill" : {
 
     },
+    "Windmill keeps no audio. The service that writes it down keeps it for 30 days." : {
+
+    },
     "Window" : {
       "comment" : "The chart's window picker, read by VoiceOver: the stretch of time the chart shows"
     },
@@ -5268,6 +5352,9 @@
 
     },
     "Write tonight’s page" : {
+
+    },
+    "Writes what you say on today's page." : {
 
     },
     "Writing a proposal…" : {
@@ -5374,6 +5461,12 @@
     },
     "Your AI allowance has no room for this request." : {
 
+    },
+    "Your AI allowance is used." : {
+
+    },
+    "Your AI allowance is used. Talk returns on %@." : {
+      "comment" : "The band when the AI allowance is used: the day it returns, 1 October"
     },
     "Your Done mark goes" : {
 

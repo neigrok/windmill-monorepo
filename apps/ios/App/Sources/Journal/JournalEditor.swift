@@ -15,6 +15,14 @@ struct JournalBodyText: UIViewRepresentable {
   var minimumLines = 0
   // Today's page rides the keyboard with its own bar, Done alone at its trailing end.
   var writingBar = false
+  // Talk's words on today's page (journal-talk.md §5.3): each run not yet settled in ink-dim, dotted underneath where colour
+  // alone must not tell them, settling to ink in a 200 ms fade unless motion is reduced; and the take's passage lit while
+  // its Undo stands. While Talk holds the page it is still today's page, read-only, and VoiceOver reads its settled words.
+  var unsettled: [NSRange] = []
+  var underlinesUnsettled = false
+  var settlesWithFade = true
+  var litPassage: NSRange? = nil
+  var talkHolds = false
   static let placeholder = String(localized: "Start anywhere.")
 
   static func attributes(fontSize: CGFloat) -> [NSAttributedString.Key: Any] {
@@ -88,10 +96,15 @@ struct JournalBodyText: UIViewRepresentable {
     let interactive = focused || !editable
     if interactive || !view.isFirstResponder { editor.isUserInteractionEnabled = interactive }
     view.accessibilityLabel = day.map { String(localized: "\(JournalEchoStamp.long($0)), read only", comment: "An earlier journal page, spoken: August 4, 2026, read only") }
-      ?? (editable ? String(localized: "Today's page") : nil)
-    view.accessibilityIdentifier = day.map { "journal-body-\($0)" } ?? (editable ? "journal-editor" : nil)
-    context.coordinator.updateText(view, text: text, fontSize: fontSize)
+      ?? (editable || talkHolds ? String(localized: "Today's page") : nil)
+    view.accessibilityIdentifier = day.map { "journal-body-\($0)" } ?? (editable || talkHolds ? "journal-editor" : nil)
+    let settled = NSMutableString(string: text)
+    for run in unsettled.reversed() where NSMaxRange(run) <= settled.length { settled.deleteCharacters(in: run) }
+    view.settledText = unsettled.isEmpty ? nil : settled as String
+    context.coordinator.updateText(view, text: text, styling: Coordinator.Styling(fontSize: fontSize, unsettled: unsettled, underlined: underlinesUnsettled),
+                                   fades: settlesWithFade)
     context.coordinator.updateHighlight(view, range: highlightedRange)
+    editor.litPassage = litPassage
     let appending = context.coordinator.appendRequest != appendRequest
     context.coordinator.appendRequest = appendRequest
     guard editable && focused ? (!view.isFirstResponder || appending) : view.isFirstResponder else { return }
@@ -109,7 +122,15 @@ struct JournalBodyText: UIViewRepresentable {
   func makeCoordinator() -> Coordinator { Coordinator(self) }
 
   final class Coordinator: NSObject, UITextViewDelegate {
+    // How the words are set: their size, and Talk's runs not yet settled with whether they are underlined.
+    struct Styling: Equatable {
+      let fontSize: CGFloat
+      let unsettled: [NSRange]
+      let underlined: Bool
+    }
+
     var parent: JournalBodyText
+    var styling: Styling?
     // The last measure, so a layout pass that changes neither the words, the width nor the size measures nothing.
     var measured: (text: String, width: CGFloat, fontSize: CGFloat, height: CGFloat)?
     var initialized = false
@@ -118,19 +139,34 @@ struct JournalBodyText: UIViewRepresentable {
     var highlightedRange: NSRange?
     init(_ parent: JournalBodyText) { self.parent = parent }
 
-    func updateText(_ view: UITextView, text: String, fontSize: CGFloat) {
+    // A run that was unsettled and no longer is has settled: the change fades in unless motion is reduced.
+    func updateText(_ view: UITextView, text: String, styling: Styling, fades: Bool) {
       // Binding publication can reenter with the snapshot from before this keystroke.
       guard !publishingText, view.markedTextRange == nil else { return }
       let textChanged = !(view.text ?? "").utf8.elementsEqual(text.utf8)
-      let fontChanged = view.font?.pointSize != fontSize
-      guard textChanged || fontChanged else { return }
+      guard textChanged || styling != self.styling else { return }
+      let settling = fades && (self.styling?.unsettled ?? []).contains { run in !styling.unsettled.contains { $0.location == run.location } }
+      self.styling = styling
       let selection = initialized ? view.selectedRange : NSRange(location: text.utf16.count, length: 0)
-      if textChanged { view.text = text }
-      let attributes = JournalBodyText.attributes(fontSize: fontSize)
-      view.font = attributes[.font] as? UIFont
-      view.textStorage.setAttributes(attributes, range: NSRange(location: 0, length: view.textStorage.length))
+      let set = {
+        if textChanged { view.text = text }
+        let attributes = JournalBodyText.attributes(fontSize: styling.fontSize)
+        view.font = attributes[.font] as? UIFont
+        view.textStorage.setAttributes(attributes, range: NSRange(location: 0, length: view.textStorage.length))
+        for run in styling.unsettled where NSMaxRange(run) <= view.textStorage.length {
+          view.textStorage.addAttribute(.foregroundColor, value: JournalPalette.uiInkDim, range: run)
+          guard styling.underlined else { continue }
+          view.textStorage.addAttributes([.underlineStyle: NSUnderlineStyle.single.union(.patternDot).rawValue,
+                                          .underlineColor: JournalPalette.uiInkDim], range: run)
+        }
+        view.typingAttributes = attributes
+      }
+      if settling {
+        UIView.transition(with: view, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction], animations: set)
+      } else {
+        set()
+      }
       highlightedRange = nil
-      view.typingAttributes = attributes
       let selectionStart = min(selection.location, view.textStorage.length)
       view.selectedRange = NSRange(location: selectionStart, length: min(selection.length, view.textStorage.length - selectionStart))
       initialized = true
@@ -166,10 +202,19 @@ final class JournalEditorView: UIView, UIGestureRecognizerDelegate {
   let textView: JournalTextView
   let appendArea = UIView()
   let appendTap = UITapGestureRecognizer()
+  // A take's passage lit while its Undo stands (03.18P): one block of journal/lamp-soft behind its lines, the page's width
+  // and a little more.
+  let passageBlock = UIView()
+  var litPassage: NSRange? { didSet { setNeedsLayout() } }
 
   init(textView: JournalTextView) {
     self.textView = textView
     super.init(frame: .zero)
+    passageBlock.backgroundColor = JournalPalette.uiLampSoft
+    passageBlock.layer.cornerRadius = 8
+    passageBlock.isUserInteractionEnabled = false
+    passageBlock.isHidden = true
+    addSubview(passageBlock)
     addSubview(textView)
     addSubview(appendArea)
     appendArea.accessibilityElementsHidden = true
@@ -184,6 +229,16 @@ final class JournalEditorView: UIView, UIGestureRecognizerDelegate {
     super.layoutSubviews()
     textView.frame = bounds
     appendArea.frame = bounds
+    guard let passage = litPassage, passage.length > 0, NSMaxRange(passage) <= textView.textStorage.length,
+          let start = textView.position(from: textView.beginningOfDocument, offset: passage.location),
+          let end = textView.position(from: start, offset: passage.length), let range = textView.textRange(from: start, to: end) else {
+      passageBlock.isHidden = true
+      return
+    }
+    let lines = textView.selectionRects(for: range).map(\.rect).filter { !$0.isEmpty }.reduce(CGRect.null) { $0.union($1) }
+    passageBlock.isHidden = lines.isNull
+    guard !lines.isNull else { return }
+    passageBlock.frame = CGRect(x: -6, y: lines.minY - 2, width: bounds.width + 12, height: lines.height + 4)
   }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -209,6 +264,13 @@ final class JournalEditorView: UIView, UIGestureRecognizerDelegate {
 
 class JournalTextView: UITextView {
   var inkVisible = false
+  // The settled words alone, while Talk shows words not yet settled: what VoiceOver reads of the page then.
+  var settledText: String?
+
+  override var accessibilityValue: String? {
+    get { settledText ?? super.accessibilityValue }
+    set { super.accessibilityValue = newValue }
+  }
   var lastLineRect: CGRect {
     let lastCharacter = position(from: endOfDocument, offset: -1) ?? endOfDocument
     guard let lastLine = tokenizer.rangeEnclosingPosition(lastCharacter, with: .line,

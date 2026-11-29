@@ -21,6 +21,7 @@ enum BoardFixture {
   static func prepare(_ board: String, model: AppModel) async {
     #if DEBUG && targetEnvironment(simulator)
     if await JournalEchoFixture.prepare(board, model: model) { return }
+    if await TalkFixture.prepare(board, model: model) { return }
     if ProcessInfo.processInfo.arguments.contains("-routines-proposal-fixture"),
        let server = model.runtime?.auth.fake {
       do { try await model.signIn(server.identity(email: "routines-proposal-fixture@example.com")) }

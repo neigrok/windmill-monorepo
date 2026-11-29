@@ -651,21 +651,16 @@ extension TalkRefusal {
 
 extension TalkDriver {
   // Talk as the app composes it: the check and the live door on the runtime's origin, or on `transport` where a played
-  // service is given; the system's microphone in the foreground; the runtime's background time; the screen's idle timer,
-  // put back as it was once the take has ended; the system's monotonic clock; and callIds of 128 random bits.
+  // service is given; the system's microphone in the foreground; the runtime's background time; the app's one hold on the
+  // screen's sleep; the system's monotonic clock; and callIds of 128 random bits.
   static func make(runtime: AppRuntime, telemetry: any EventTelemetry, saveTyping: @escaping () -> Bool,
                    transport: (any AiTransport)? = nil) throws -> TalkDriver {
     let microphone = SystemMicrophone()
     let access = try TalkAccess.make(runtime: runtime, telemetry: telemetry, microphone: microphone, transport: transport)
-    var idleTimerWasDisabled = false
     return try TalkDriver(
       runner: runtime.runner, access: access,
       capture: MicrophoneCapture(microphone: microphone, foreground: ApplicationForeground(), telemetry: access.telemetry),
-      saveTyping: saveTyping, backgroundTime: runtime.background,
-      keepAwake: { awake in
-        if awake { idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled }
-        UIApplication.shared.isIdleTimerDisabled = awake || idleTimerWasDisabled
-      },
+      saveTyping: saveTyping, backgroundTime: runtime.background, keepAwake: { ScreenAwake.app.keep($0, for: .talk) },
       clock: AiSystemClock(),
       mint: {
         Data((0..<16).map { _ in UInt8.random(in: .min ... .max) }).base64EncodedString()

@@ -1,7 +1,8 @@
 # Talk — iOS Journal
 
-Status: ✅ Ready for dev, approved by the owner on 2026-11-28; 03.34P is a 🧪 proposal. Nothing is
-built. Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
+Status: ✅ Ready for dev, approved by the owner on 2026-11-28; 03.34P is a 🧪 proposal. Built on the iPhone: the
+bar, the Talk line, the band and the sign-in door from Talk. Without Windmill One the band says *Talk is part of Windmill
+One.* until the store door exists. Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
 file holds what a person sees on the iPhone and every word Talk says there.
 
 The boards are in [03 · Windmill One — Talk and Echoes](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=259-1850)

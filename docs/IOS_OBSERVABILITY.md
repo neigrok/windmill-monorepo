@@ -307,6 +307,11 @@ door and the capture, and tells what broke through `TalkTelemetry`:
 - A press whose check passed while its session went before the take could open: `journal_talk_refused` signedOut with
   phase before; one whose read of the page failed, `journal_talk_refused` busy with phase before. A press the app left
   during, that a change of seat let go or whose driver was let go, tells nothing.
+- `journal-talk-access` (kind unexpected, `room` journal) once at launch where a build with a server cannot compose the
+  driver; that build shows no Talk.
+
+The journal room draws what the driver publishes and adds no event of its own: a band sent away, Undo's control (the
+driver tells `journal_talk_undone`) and a press of Talk or Stop tell nothing beyond the driver's events.
 
 Each of the driver's own reports carries `room` journal. A refusal the check or the door gives, the end of a take by any
 cause and the frames a take let go when it ended are events or nothing. The driver describes itself, its held frames and

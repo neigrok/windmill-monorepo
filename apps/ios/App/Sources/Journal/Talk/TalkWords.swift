@@ -1,0 +1,149 @@
+import Foundation
+import DomainKit
+import JournalDomain
+import SyncCore
+
+// What the room's band says for Talk (docs/design/ios/journal-talk.md, When a take ends and When Talk cannot start): one
+// sentence and at most one control, read from what the driver published. A refusal is what the last press met and wins
+// over an earlier take's end; signed out, the press opens the sign-in door and the band says nothing. A take the person
+// ended before it wrote a word says nothing either; any other take that wrote nothing says why with the dismiss, and one
+// that wrote offers Undo.
+nonisolated struct TalkBand: Equatable, Sendable {
+  enum Control: Equatable {
+    case undo, dismiss, update, openSettings
+
+    var title: String {
+      switch self {
+      case .undo: String(localized: "Undo")
+      case .dismiss: String(localized: "Dismiss")
+      case .update: String(localized: "Update")
+      case .openSettings: String(localized: "Open Settings")
+      }
+    }
+  }
+
+  // How the last take ended, as the band reads it: its cause and code, and whether it ever opened the microphone.
+  struct Ending: Equatable {
+    let cause: TakeEnd.Cause
+    let code: String?
+    let opened: Bool
+
+    init(_ cause: TakeEnd.Cause, code: String? = nil, opened: Bool = true) { self.cause = cause; self.code = code; self.opened = opened }
+
+    @MainActor init(_ ended: TalkDriver.Ended) { self.init(ended.end.cause, code: ended.end.code, opened: ended.opened) }
+  }
+
+  let sentence: String
+  let control: Control
+
+  init(_ sentence: String, _ control: Control) { self.sentence = sentence; self.control = control }
+
+  init?(refusal: TalkRefusal?, ending: Ending?, endedWhy: TalkRefusal?, stop: CaptureStop?, offersUndo: Bool) {
+    if let refusal {
+      guard let band = Self.refused(refusal) else { return nil }
+      self = band
+      return
+    }
+    guard let ending else { return nil }
+    if !ending.opened, let band = Self.atThePress(ending.cause) {
+      self = band
+      return
+    }
+    if ending.cause == .person && !offersUndo { return nil }
+    self.init(Self.why(ending, endedWhy: endedWhy, stop: stop), offersUndo ? .undo : .dismiss)
+  }
+
+  // Why Talk cannot start, by the row of §4 that held.
+  static func refused(_ refusal: TalkRefusal) -> TalkBand? {
+    switch refusal {
+    case .signedOut: nil
+    case .offline: TalkBand(String(localized: "Talk needs a connection. Typing works offline."), .dismiss)
+    case .updateRequired: TalkBand(String(localized: "Update Windmill to use Talk."), .update)
+    // The store door the design opens here does not exist on the iPhone: until it does, the band says what Talk is part of.
+    case .noWindmillOne: TalkBand(String(localized: "Talk is part of Windmill One."), .dismiss)
+    case .notFunded: TalkBand(String(localized: "Talk returns when your Windmill One period is paid."), .dismiss)
+    case .allowanceUsed(let returnsAt): TalkBand(allowanceUsed(returnsAt), .dismiss)
+    case .microphone: TalkBand(String(localized: "The microphone is off for Windmill."), .openSettings)
+    case .anotherRequest: TalkBand(String(localized: "Another AI request is still running. Nothing was recorded."), .dismiss)
+    case .busy: TalkBand(String(localized: "Talk is busy. Try again in a moment."), .dismiss)
+    case .off, .defect: TalkBand(String(localized: "Talk is not available now."), .dismiss)
+    }
+  }
+
+  // A take that ended at the press, before the microphone: the page already full, or the day's last seconds.
+  static func atThePress(_ cause: TakeEnd.Cause) -> TalkBand? {
+    switch cause {
+    case .pageFull: TalkBand(String(localized: "Today's page is full."), .dismiss)
+    case .dayEnd: TalkBand(String(localized: "Talk starts again after midnight."), .dismiss)
+    default: nil
+    }
+  }
+
+  // Why a take ended, by its cause; for a take the service ended, by the row its code reads as, and after a bridge that
+  // failed, by that cause whatever its code.
+  static func why(_ end: Ending, endedWhy: TalkRefusal?, stop: CaptureStop?) -> String {
+    switch end.cause {
+    case .person: String(localized: "Added to today")
+    case .limit: String(localized: "Talk stops at ten minutes. Tap Talk to go on.")
+    case .dayEnd: String(localized: "Talk stops just before midnight.")
+    case .background: String(localized: "Talk stopped when you left Windmill.")
+    case .microphone where stop == .deviceGone: String(localized: "The microphone disconnected, so Talk stopped.")
+    case .microphone: String(localized: "Something else took the microphone, so Talk stopped.")
+    case .capture: String(localized: "Talk lost the microphone and stopped.")
+    case .pageFull: String(localized: "Today's page is full. The last words did not fit.")
+    case .bridge: String(localized: "Talk lost the connection. The last words may be missing.")
+    case .defect: String(localized: "Talk is not available now.")
+    case .service, .refused: cut(end.code, endedWhy: endedWhy)
+    }
+  }
+
+  // The service's own end: the row of its code, or a cut Talk has no sentence for.
+  static func cut(_ code: String?, endedWhy: TalkRefusal?) -> String {
+    switch endedWhy {
+    case .allowanceUsed(let returnsAt)?: allowanceUsed(returnsAt)
+    case .notFunded?: String(localized: "Talk returns when your Windmill One period is paid.")
+    case .off?, .defect?: String(localized: "Talk is not available now.")
+    case .busy?: String(localized: "Talk is busy. Try again in a moment.")
+    case nil where code == "idle": String(localized: "Talk heard no words for a while, so it stopped.")
+    default: String(localized: "Talk stopped. Your words are on the page.")
+    }
+  }
+
+  // The allowance used, with the day its budget returns on this phone's calendar; with no day, the first sentence alone.
+  static func allowanceUsed(_ returnsAt: Instant?) -> String {
+    guard let returnsAt else { return String(localized: "Your AI allowance is used.") }
+    let format = DateFormatter()
+    format.locale = .copy
+    format.dateFormat = "d MMMM"
+    let day = format.string(from: Date(timeIntervalSince1970: Double(returnsAt.ms) / 1_000))
+    return String(localized: "Your AI allowance is used. Talk returns on \(day).", comment: "The band when the AI allowance is used: the day it returns, 1 October")
+  }
+}
+
+// The take's time in the capsule (03.14P, 03.19P), on the take's own clock: elapsed since the press, and in the last minute
+// before the take must end, the time left.
+nonisolated struct TakeTime: Equatable, Sendable {
+  let seconds: Int
+  let left: Bool
+
+  init(now: Int64, pressedAt: Int64, mustEndBy: Int64) {
+    let remaining = mustEndBy - now
+    if remaining <= 60_000 {
+      (seconds, left) = (Int((max(0, remaining) + 999) / 1_000), true)
+      return
+    }
+    (seconds, left) = (Int(max(0, now - pressedAt) / 1_000), false)
+  }
+
+  var shown: String {
+    let clock = Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond))
+    guard left else { return clock }
+    return String(localized: "\(clock) left", locale: .copy, comment: "The time left in a Talk take's last minute: 0:42 left")
+  }
+
+  var spoken: String {
+    let length = Duration.seconds(seconds).formatted(.units(allowed: [.minutes, .seconds], width: .wide))
+    guard left else { return length }
+    return String(localized: "\(length) left", locale: .copy, comment: "The time left in a Talk take's last minute, spoken: 42 seconds left")
+  }
+}

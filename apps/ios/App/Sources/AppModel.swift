@@ -201,6 +201,13 @@ final class AppModel {
     discardOwed = OwedDiscard(preferences)
     holdGym()
     journal.app = self
+    // Talk in the journal room, where the build has a server to talk to (journal-talk.md §5); the room's typing save is the
+    // room handing today's page over at a press.
+    if let runtime, runtime.settings.baseURL != nil {
+      do {
+        journal.talk = try TalkDriver.make(runtime: runtime, telemetry: telemetry, saveTyping: { [weak journal = self.journal] in journal?.handOverToTalk() ?? false })
+      } catch { telemetry.failure("journal-talk-access", kind: "unexpected", properties: ["room": "journal"]) }
+    }
     refresh()
     if let account {
       accountEmail = preferences.string(forKey: "accountEmail:\(account)") ?? ""
@@ -404,9 +411,9 @@ final class AppModel {
     }
   }
 
-  // Leaving releases every delete the engine holds, so the Roadmap room's band goes with its Undo, and a note open on its
-  // screen is saved.
-  func background() { journal.background(); gym.background(); roadmap?.flush() }
+  // Leaving ends a Talk take with the words it has (journal-talk.md R-5), and releases every delete the engine holds, so the
+  // Roadmap room's band goes with its Undo, and a note open on its screen is saved.
+  func background() { journal.talk?.background(); journal.background(); gym.background(); roadmap?.flush() }
 
   @discardableResult func flushRooms() -> Bool {
     if journal.dirty && !journal.save() { error = journal.error; return false }
@@ -418,6 +425,7 @@ final class AppModel {
   // the Roadmap room's open note is saved and its band leaves with its Undo, which would name a replica that goes, and the
   // room keeps nothing in memory of the account before: no line, no change set aside, no roadmap's name.
   func beforeAccountChange() {
+    journal.talkSeatWillChange()
     roadmap?.flush()
     roadmap?.landed.forget()
   }
@@ -524,9 +532,10 @@ final class AppModel {
   func keep(routines: Bool = false) { keepRoutines = routines; choose("keep", screen: selectedRoom.rawValue); journal.done(); keepSheetPresented = true; sheet = .keep }
 
   // What a room opens the sign-in for: Fork on a shared roadmap's cover or a gallery row (Roadmap · iOS 09.9a), Sign In on
-  // a link the phone could not open, which may be the person's own (09.10b), or Sign In on the Share sheet (09.2a).
+  // a link the phone could not open, which may be the person's own (09.10b), Sign In on the Share sheet (09.2a), or Talk
+  // pressed signed out (Journal · iOS 03.12P).
   enum RoomSignIn {
-    case fork, link, share
+    case fork, link, share, talk
   }
 
   // The shell's sign-in, opened by a room for one of its own verbs, as a sheet of its own: closing it leaves the journal's

@@ -21,7 +21,7 @@ final class JournalModel {
   var keepInvitationShown = false
   var room: JournalRoom?
   var document = PageDocument()
-  var editing = false
+  var editing = false { didSet { if editing { bandLeft = true } } }
   var dirty = false
   var readFailed = false
   var error: String?
@@ -30,6 +30,19 @@ final class JournalModel {
   var firstKept = false
   @ObservationIgnored var saveTask: Task<Void, Never>?
   var editorDay: LocalDay
+  // Talk in this room (journal-talk.md): the driver of its takes, none where the build has no server.
+  var talk: TalkDriver? { didSet { followTalk() } }
+  // Today's page is Talk's from a press until its take has ended and the room has read the page again (§5.3): the editor
+  // takes no typing and is not focused, and today is drawn from what Talk shows.
+  private(set) var talkHolds = false
+  // Today's page as Talk last showed it, kept only when it changed.
+  private(set) var talkPage: TalkPage?
+  // The band was sent away, by its control, a swipe, Write, leaving the room or a new day; a press brings its own answer.
+  private(set) var bandLeft = false
+  // A press opened the sign-in door; a sign-in from it presses again (R-4).
+  @ObservationIgnored var signingInForTalk = false
+  // How many of the room's presses of Talk have had their answer, so the same refusal twice is felt twice.
+  private(set) var talkAnswers = 0
 
   init(runner: ActionRunner, preferences: UserDefaults, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), echoService: (any JournalEchoServing)? = nil) throws {
     self.telemetry = telemetry
@@ -48,8 +61,8 @@ final class JournalModel {
   var authPaused: Bool { runtime?.engine.status.authPaused == true }
   var compactAccountSheet: Bool { app?.compactAccountSheet == true }
   var editorReadOnly: Bool { app?.editorReadOnly == true }
-  // Write stands only over a page the person can write now: no account step or account sheet in front.
-  var writable: Bool { !editorReadOnly && sheet == nil }
+  // Write stands only over a page the person can write now: no account step, account sheet or Talk in front.
+  var writable: Bool { !editorReadOnly && sheet == nil && !talkHolds }
   var keepDismissed: Bool { app?.keepDismissed ?? preferences.bool(forKey: "keepDismissed") }
   var welcome: Bool { app?.welcome ?? !preferences.bool(forKey: "journalOpened") }
   var today: LocalDay { (try? runner.moment().today) ?? editorDay }
@@ -105,7 +118,7 @@ final class JournalModel {
   }
 
   func type(_ text: String) {
-    guard !editorReadOnly else { return }
+    guard !editorReadOnly, !talkHolds else { return }
     liftInk()
     if PageDocument(body: text).hasText && room?.state.placeholder == "pending" {
       do { _ = try runner.run(RetireJournalInvitation("placeholder")); room = try runner.read(Journal.scope, JournalRoom.init) }
@@ -163,6 +176,7 @@ final class JournalModel {
   func transitionDay() throws -> Bool {
     let current = try runner.moment().today
     guard editorDay != current else { return false }
+    bandLeft = true
     let destination = try runner.read(Journal.scope, JournalRoom.init).days.first(where: { $0.day == current })?.document ?? PageDocument()
     if dirty || (editing && document.isWritten) {
       document.body = JournalWriting.claimBody(destination.body, document.body)
@@ -203,4 +217,104 @@ final class JournalModel {
   }
 
   func keep() { app?.keep() }
+
+  // A press of Talk, by its button or Magic Tap; one while a press is being checked joins nothing. Signed out, its answer
+  // opens the Shell's sign-in door with Talk's reason.
+  func pressTalk() {
+    guard let talk, !talk.checking, let press = talk.press() else { return }
+    Task { [weak self] in
+      await press.value
+      guard let self else { return }
+      talkAnswers += 1
+      guard talk.refusal == .signedOut, app?.sheet == nil else { return }
+      signingInForTalk = true
+      app?.signIn(for: .talk)
+    }
+  }
+
+  // The sign-in door Talk opened has closed: signed in now with a session the server takes, Talk goes on to the checks.
+  func talkSignInEnded() {
+    guard signingInForTalk else { return }
+    signingInForTalk = false
+    if account != nil && !authPaused { pressTalk() }
+  }
+
+  func stopTalk() { talk?.end() }
+
+  // Undo of the take the band offers it for: the page is read again, and the band goes whatever the Undo wrote.
+  func undoTalk() {
+    talk?.undo()
+    bandLeft = true
+    refresh()
+  }
+
+  func dismissTalkBand() { bandLeft = true }
+
+  // The room hands today's page to Talk at a press, before its check: the editor lets go of the keyboard, typing that waits
+  // unsaved is saved, and the band leaves for what the press answers. A save that fails keeps the page the room's, and the
+  // press opens nothing. This is the driver's typing save.
+  func handOverToTalk() -> Bool {
+    editing = false
+    guard !dirty || save() else { return false }
+    (talkHolds, bandLeft) = (true, false)
+    return true
+  }
+
+  // The account changes or signs out: the take's end is saved and Talk forgets it, and the page is the room's again.
+  func talkSeatWillChange() {
+    talk?.seatWillChange()
+    (talkHolds, talkPage) = (false, nil)
+    refresh()
+  }
+
+  // Whether a press is being checked or a take runs or still ends, as the driver publishes it.
+  var talkRuns: Bool {
+    guard let talk else { return false }
+    if talk.checking { return true }
+    switch talk.phase {
+    case .connecting?, .listening?, .bridging?, .ending?: return true
+    case .ended?, .recovering?, .recovered?, nil: return false
+    }
+  }
+
+  var talkBand: TalkBand? {
+    guard let talk, !bandLeft, !talkHolds else { return nil }
+    return TalkBand(refusal: talk.refusal, ending: talk.ended.map(TalkBand.Ending.init), endedWhy: talk.endedWhy, stop: talk.stop,
+                    offersUndo: talk.offersUndo)
+  }
+
+  // Each step Talk publishes, followed. Where the page it shows moved, or no press or take holds the page any longer, the
+  // room reads the page again where nothing of its own waits unsaved, so the document holds every save a take made; then,
+  // and only then, the editor is given the page back.
+  func followTalk() {
+    guard let talk else { return }
+    withObservationTracking {
+      _ = talk.phase; _ = talk.page; _ = talk.checking
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in
+        guard let self, self.talk === talk else { return }
+        followTalk()
+        let page = talk.page.map(TalkPage.init)
+        let released = talkHolds && !talkRuns
+        guard page != talkPage || released else { return }
+        talkPage = page
+        refresh()
+        if released { talkHolds = false }
+      }
+    }
+  }
+}
+
+// Today's page as Talk shows it (§5.3): its text, each run of words not yet settled, and the passage of the take, as
+// ranges of the text's UTF-16.
+struct TalkPage: Equatable {
+  let text: String
+  let unsettled: [NSRange]
+  let passage: NSRange?
+
+  init(_ page: ShownPage) {
+    text = page.text
+    unsettled = page.unsettled.map { NSRange(location: $0.lowerBound, length: $0.count) }
+    passage = page.passage.map { NSRange(location: $0.lowerBound, length: $0.count) }
+  }
 }
