@@ -15,8 +15,9 @@ import WindmillPlatform
 // input goes to the journal domain's `Talk` with the page as the store holds it, and the step it gives is carried out
 // whole before the next input is read: its saves in order until one does not commit, then its frames, then its orders,
 // then the store's word on a save that did not commit. A take is timed on the store's clock read at its press, run on by
-// a monotonic clock and moved on to the store's wherever that is later. A screen draws what it publishes. Nothing it
-// holds or tells carries a word, a level, audio, a callId or a pass (INV-1, INV-4).
+// a monotonic clock and moved on to the store's wherever that is later; each step reads the day by the offset of the
+// store's zone at its instant. A screen draws what it publishes. Nothing it holds or tells carries a word, a level,
+// audio, a callId or a pass (INV-1, INV-4).
 @MainActor @Observable final class TalkDriver {
   // How the last take ended, as a screen tells it: the logic's end, and whether that take ever opened its microphone.
   struct Ended: Equatable, Sendable {
@@ -148,6 +149,8 @@ import WindmillPlatform
   // A monotonic clock, which times a take, its timer and its background time.
   let clock: any AiClock
   let mint: () -> String
+  // The store's zone, which dates its saves: each step is given its offset at that step's instant, so a take keeps to
+  // the day the journal writes it on.
   let zone: any Zone
   @ObservationIgnored private(set) var talk: Talk
   @ObservationIgnored private(set) var doors = Sessions<LiveDoor>()
@@ -168,13 +171,15 @@ import WindmillPlatform
   private var pressing: Press?
   @ObservationIgnored private var presses = 0
   @ObservationIgnored private var told = Told()
+  // The system's word that its zone or its clock changed, held for as long as the driver is.
+  @ObservationIgnored private var timeChanges: [NotificationWatch] = []
 
   init(runner: ActionRunner, access: TalkAccess, capture: MicrophoneCapture, saveTyping: @escaping () -> Bool,
        backgroundTime: BackgroundActivity, keepAwake: @escaping (Bool) -> Void, clock: any AiClock, mint: @escaping () -> String) throws {
     self.runner = runner; self.access = access; self.capture = capture; self.saveTyping = saveTyping
     self.backgroundTime = backgroundTime; self.keepAwake = keepAwake; self.clock = clock; self.mint = mint
     zone = try runner.moment().zone
-    talk = Talk(zone: zone)
+    talk = Talk()
   }
 
   isolated deinit { letGo() }
@@ -222,6 +227,13 @@ import WindmillPlatform
 
   func end() { feed(.end) }
 
+  // The system's zone or its clock changed: a running take, or an ended one whose Undo is offered, is stepped at once by
+  // the offset now, which ends a take that left its day and withdraws an Undo offered outside it.
+  func timeChanged() {
+    guard running || talk.offersUndo else { return }
+    feed(.clock)
+  }
+
   // An Undo while one is offered, told once its write committed: the one save of a step that a digest guards is Undo's.
   // One while none is offered is none, so `undone` keeps what the Undo before it did.
   func undo() {
@@ -249,12 +261,13 @@ import WindmillPlatform
   // that account's, for its recovery.
   func seatWillChange() {
     if running, let page = stored()?.held ?? held {
-      for save in talk.step(.end, at: takeNow(), held: page, minting: mint).saves { _ = run(save) }
+      let at = takeNow()
+      for save in talk.step(.end, at: at, offsetSeconds: zone.offsetSeconds(at: Instant(ms: at)), held: page, minting: mint).saves { _ = run(save) }
       if let take = talk.take { access.telemetry.event("journal_talk_ended", properties: endedProperties("seat", of: take, end: nil)) }
     }
     letGo()
     access.client.seatWillChange()
-    talk = Talk(zone: zone)
+    talk = Talk()
     seat = nil
     held = nil
     timing = nil
@@ -294,7 +307,7 @@ import WindmillPlatform
       current = nil
     }
     let numbered = talk.take?.captured
-    let step = talk.step(input, at: at, held: held, minting: mint)
+    let step = talk.step(input, at: at, offsetSeconds: zone.offsetSeconds(at: Instant(ms: at)), held: held, minting: mint)
     if let frame, let take = talk.take, take.captured != numbered { unsent.hold(frame.bytes, as: take.captured) }
     var committed: [SaveSpoken] = []
     for save in step.saves {
@@ -652,13 +665,14 @@ extension TalkRefusal {
 extension TalkDriver {
   // Talk as the app composes it: the check and the live door on the runtime's origin, or on `transport` where a played
   // service is given; the system's microphone in the foreground; the runtime's background time; the screen's idle timer,
-  // put back as it was once the take has ended; the system's monotonic clock; and callIds of 128 random bits.
+  // put back as it was once the take has ended; the system's monotonic clock; callIds of 128 random bits; and the
+  // system's word that its zone or its clock changed. The runtime's runner dates saves by the system's zone as it is now.
   static func make(runtime: AppRuntime, telemetry: any EventTelemetry, saveTyping: @escaping () -> Bool,
                    transport: (any AiTransport)? = nil) throws -> TalkDriver {
     let microphone = SystemMicrophone()
     let access = try TalkAccess.make(runtime: runtime, telemetry: telemetry, microphone: microphone, transport: transport)
     var idleTimerWasDisabled = false
-    return try TalkDriver(
+    let driver = try TalkDriver(
       runner: runtime.runner, access: access,
       capture: MicrophoneCapture(microphone: microphone, foreground: ApplicationForeground(), telemetry: access.telemetry),
       saveTyping: saveTyping, backgroundTime: runtime.background,
@@ -671,5 +685,9 @@ extension TalkDriver {
         Data((0..<16).map { _ in UInt8.random(in: .min ... .max) }).base64EncodedString()
           .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
       })
+    driver.timeChanges = [Notification.Name.NSSystemTimeZoneDidChange, UIApplication.significantTimeChangeNotification].map { name in
+      NotificationWatch(name) { [weak driver] in driver?.timeChanged() }
+    }
+    return driver
   }
 }

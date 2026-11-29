@@ -240,8 +240,9 @@ because the zone moved either way or the step came later than the margin covers,
 take running or ending ends there, `dayEnd`, the microphone closes, `end` is sent to a session that
 has started and not had it, the door closes, nothing is waited for, the page it shows is the page as
 stored, and its mark is cleared as a recovery clears a mark whose day has passed. Words not yet
-saved at that step are lost. An Undo at such a step writes nothing and ends the offer; nothing wakes
-at midnight to withdraw it.
+saved at that step are lost. An Undo at such a step writes nothing and ends the offer. On the iPhone
+the system's word that its zone or its clock changed, which it also gives at midnight, is such a step
+at once, so the offer ends then.
 
 | The service says | The take |
 |---|---|

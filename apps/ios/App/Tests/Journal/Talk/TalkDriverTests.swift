@@ -109,6 +109,16 @@ final class InterleavedReplica: Replica {
   }
 }
 
+// The phone's zone as a test plays it, which the store dates its saves by and the driver reads the day by: its offset,
+// which the test moves as the system's zone or clock changes.
+final class PlayedZone: Zone {
+  let offset: Mutex<Int>
+
+  init(_ seconds: Int) { offset = Mutex(seconds) }
+
+  func offsetSeconds(at instant: Instant) -> Int { offset.withLock { $0 } }
+}
+
 // Background time the system lends, as a test plays it: each grant numbered from 1, and each one handed back.
 @MainActor final class PlayedBackgroundTime: BackgroundTime {
   var begun: [String] = []
@@ -210,6 +220,9 @@ extension Contract {
     let lent: PlayedBackgroundTime
     let room: PlayedRoom
     let subscription: PlayedSubscription
+    let zone: PlayedZone
+    // The day the rig began on, whose page a take writes.
+    let day: LocalDay
 
     var now: Int64 { time.nowMs }
 
@@ -260,11 +273,12 @@ extension Contract {
       return socket
     }
 
-    // Today's page and the mark as the store holds them, and the page as drawn, one that holds no text too.
+    // Today's page and the mark as the store holds them, and the page of the rig's day as drawn, one that holds no text
+    // too.
     func stored() throws -> HeldPage { try inspect.read(Journal.scope) { try HeldPage($0) } }
 
     func page() throws -> PageDocument? {
-      try inspect.read(Journal.scope) { read in try read.repository(Page.self).all(in: .drawn).first { $0.id.day == read.moment.today }?.document }
+      try inspect.read(Journal.scope) { read in try read.repository(Page.self).all(in: .drawn).first { $0.id.day == day }?.document }
     }
 
     func mark(before: Int, page: String, sessions: [(String, Int, Int64)]) -> JSON {
@@ -279,8 +293,9 @@ extension Contract {
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: start, rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
                                commandResultWrites: JournalWriting.resultWrites, pendingDeviceWork: JournalWriting.pendingWork)
     let replica = InterleavedReplica(engine.replica)
-    let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: offsetSeconds))
-    let inspect = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: offsetSeconds))
+    let zone = PlayedZone(offsetSeconds)
+    let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: zone)
+    let inspect = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: zone)
     if page != nil || mark != nil {
       _ = try runner.run(SaveSpoken(day: try runner.moment().today, body: page?.body, source: page?.source ?? "typed", mark: mark))
     }
@@ -302,7 +317,8 @@ extension Contract {
       backgroundTime: BackgroundActivity(time: lent), keepAwake: { room.awake.append($0) }, clock: time,
       mint: { minted.popFirst() ?? String(repeating: "Z", count: 22) })
     return Rig(driver: driver, engine: engine, runner: runner, inspect: inspect, replica: replica, service: service, microphone: microphone,
-               foreground: foreground, time: time, telemetry: telemetry, lent: lent, room: room, subscription: subscription)
+               foreground: foreground, time: time, telemetry: telemetry, lent: lent, room: room, subscription: subscription, zone: zone,
+               day: try runner.moment().today)
   }
 
   static func waitUntil(_ condition: () -> Bool) async throws {
@@ -986,6 +1002,87 @@ extension Contract {
     #expect(Self.told(rig.driver.ended?.end) == "background code:none heard:false turns:0 commits:1 bridges:0")
   }
 
+  // MARK: - The take's day
+
+  // A zone that moves on during a listening take brings its day's end nearer: the time change steps it by the new
+  // offset, the last minute is counted to the new end, and the take ends `dayEnd` there with its words saved on its day.
+  @Test func aZoneThatMovesOnBringsTheDaysEndNearer() async throws {
+    let rig = try rig(at: 1_790_898_600_000)
+    await rig.driver.press()?.value
+    let socket = try await rig.started("AAAAAAAAAAAAAAAAAAAAAA")
+    try await rig.say(socket, try Contract.text(1, "Late walk"))
+    #expect(rig.driver.mustEndBy == 1_790_899_180_000)
+    try await rig.moveOn(60_000)
+    rig.zone.offset.withLock { $0 = 420 }
+    try await rig.fed { rig.driver.timeChanged() }
+    #expect(rig.driver.phase == .listening && rig.driver.mustEndBy == 1_790_898_760_000 && rig.driver.timer?.at == 1_790_898_760_000)
+    try await rig.move(to: 1_790_898_760_000)
+    #expect(rig.driver.phase == .ending && rig.driver.mustEndBy == 1_790_898_760_000)
+    try await rig.move(to: 1_790_898_775_000)
+    #expect(rig.driver.phase == .ended && Self.told(rig.driver.ended?.end) == "dayEnd code:none heard:false turns:1 commits:0 bridges:0")
+    Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nLate walk", "the words, on the take's day")
+    #expect(!rig.telemetry.all.contains { if case .failure = $0 { true } else { false } })
+  }
+
+  // A zone that leaves the take's day, while it listens and while it ends: the time change ends it there, the door closes
+  // and the screen sleeps; its page is not written, so nothing is refused, its mark is cleared and its end told once.
+  @Test(arguments: ["listening", "ending"])
+  func aZoneThatLeavesTheTakesDayEndsItThereWithNoPageWritten(_ phase: String) async throws {
+    let rig = try rig()
+    let socket = try await rig.listening()
+    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
+    try await rig.say(socket, try Contract.text(2, "Cold"))
+    if phase == "ending" { try await rig.fed { rig.driver.end() } }
+    rig.zone.offset.withLock { $0 = 46_800 }
+    try await rig.fed { rig.driver.timeChanged() }
+    #expect(rig.driver.phase == .ended && rig.driver.ended?.end.cause == (phase == "ending" ? .person : .dayEnd))
+    #expect(socket.closed && rig.room.awake == [true, false] && rig.driver.doors.isEmpty && rig.driver.timer == nil && rig.driver.mustEndBy == nil)
+    Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river.", "the take's day as last saved")
+    Self.same(Self.shown(rig.driver.page), "|[]", "the page as the store holds it now, the new day's")
+    #expect(try rig.stored().mark == nil && !rig.driver.offersUndo)
+    let fed = rig.fed
+    rig.driver.timeChanged()
+    #expect(rig.fed == fed)
+    #expect(rig.telemetry.all.filter { if case .event("journal_talk_ended", _) = $0 { true } else { false } }.count == 1)
+    #expect(!rig.telemetry.all.contains { if case .failure = $0 { true } else { false } })
+  }
+
+  // An Undo offered, then a change into the next day, by the zone or by the clock passing midnight: the time change
+  // withdraws the offer, and a tap writes nothing.
+  @Test(arguments: ["zone", "midnight"])
+  func anUndoOfferedIsWithdrawnByATimeChangeIntoTheNextDay(_ change: String) async throws {
+    let rig = try rig(at: change == "zone" ? 1_790_856_000_000 : 1_790_899_135_000)
+    let socket = try await rig.listening()
+    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
+    try await rig.fed { rig.driver.end() }
+    try await rig.say(socket, try Contract.last("completed", "Walked to the river."))
+    #expect(rig.driver.offersUndo)
+    if change == "zone" { rig.zone.offset.withLock { $0 = 46_800 } } else { rig.time.move(to: 1_790_899_201_000) }
+    try await rig.fed { rig.driver.timeChanged() }
+    #expect(!rig.driver.offersUndo)
+    let fed = rig.fed
+    rig.driver.undo()
+    #expect(rig.driver.undone == nil && rig.fed == fed)
+    Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river.", "the take's words, kept")
+  }
+
+  // The end wait's last instant is DAY_MARGIN before midnight: a wake four seconds late still saves inside the store's
+  // day, which the journal's own day check takes; one past the margin writes no page and clears the mark.
+  @Test(arguments: [(Int64(4_000), true), (5_000, false)])
+  func aWakeLateAtTheEndWaitsLastInstant(_ late: Int64, _ saves: Bool) async throws {
+    let rig = try rig(at: 1_790_899_135_000)
+    await rig.driver.press()?.value
+    let socket = try await rig.started("AAAAAAAAAAAAAAAAAAAAAA")
+    try await rig.say(socket, try Contract.text(1, "Late walk"))
+    try await rig.move(to: 1_790_899_180_000)
+    #expect(rig.driver.phase == .ending && rig.driver.timer?.at == 1_790_899_195_000)
+    try await rig.move(to: 1_790_899_195_000 + late)
+    #expect(rig.driver.phase == .ended && Self.told(rig.driver.ended?.end) == "dayEnd code:none heard:false turns:1 commits:0 bridges:0")
+    Self.same(Self.page(try rig.page()), saves ? "spoken:Up early.\n\nLate walk" : "typed:Up early.\n", "the page of the take's day")
+    #expect((try rig.stored().mark != nil) == saves)
+    #expect(!rig.telemetry.all.contains { if case .failure = $0 { true } else { false } })
+  }
+
   // MARK: - A change of account
 
   // The take's end is told as the seat's: the logic has not ended it, so its own code and counts are not known.
@@ -1330,23 +1427,25 @@ extension Contract {
     try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
     try await rig.moveOn(60_000)
     rig.engine.clock.jump(ms: 30_000)
-    try await rig.move(to: midnight - 40_000)
+    try await rig.move(to: midnight - 50_000)
     try await rig.speak([0])
-    #expect(rig.driver.phase == .ending && rig.driver.now() == midnight - 10_000 && rig.driver.timer?.at == midnight - 1)
+    #expect(rig.driver.phase == .ending && rig.driver.now() == midnight - 20_000 && rig.driver.timer?.at == midnight - 5_000)
     try await rig.moveOn(5_000)
     try await rig.say(socket, try Contract.last("completed", "Walked to the river. Cold water."))
     #expect(rig.driver.phase == .ended && TalkDriverTests.told(rig.driver.ended?.end) == "dayEnd code:none heard:true turns:1 commits:1 bridges:0")
     Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river. Cold water.", "the last words, on the store's day")
   }
 
-  // A wall clock jumped past midnight mid-take: the next input steps the take at the store's instant, past its limit and
-  // its day's end, so it ends at once and sends nothing more; the journal takes no write to the day the store has left.
+  // A wall clock jumped past midnight mid-take: the next input steps the take at the store's instant, outside its day, so
+  // it ends there, `dayEnd`, and sends nothing more; it writes no page to the day the store has left, so nothing is
+  // refused.
   @Test func aWallClockJumpPastMidnightEndsTheTakeAtItsNextStep() async throws {
     let rig = try rig()
     let socket = try await rig.listening()
     rig.engine.clock.jump(ms: 13 * 3_600_000)
     try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
-    #expect(rig.driver.phase == .ended && Self.told(rig.driver.ended?.end) == "limit code:none heard:false turns:0 commits:1 bridges:0")
+    #expect(rig.driver.phase == .ended && Self.told(rig.driver.ended?.end) == "dayEnd code:none heard:false turns:0 commits:1 bridges:0")
+    #expect(!rig.telemetry.all.contains { if case .failure = $0 { true } else { false } })
     #expect(socket.closed && Self.received(socket).count == 31 && Self.received(socket).last == #"{"type":"end"}"#)
     #expect(rig.room.awake == [true, false] && rig.driver.timer == nil)
   }
@@ -1466,18 +1565,24 @@ extension Contract {
 
   // MARK: - The shared stories, replayed
 
-  // A story played through the driver: the person's acts on it, the door and the microphone played from the story's own
-  // inputs, the clock moved to each step's instant; after every step the store's page and mark are the story's `saved` and
-  // `mark`, and what the driver publishes, its wake and what reached the door are the step's. A step the story follows
-  // with `unsaved` is played with the store's refusal: another hand puts the page and the mark as `unsaved` gives them
-  // right after the step's read, and the store takes none of its saves, so the driver feeds `unsaved` itself and the two
-  // steps are checked as one. A failure names the story and the step, never a word. Every story is played but those that
-  // feed `recover`, which is the room's, and `defect-started-twice`, whose second `started` the live connection gives as
-  // a wire defect: the take reads it as unreadable, which ends it the same way, and its mark keeps the time the session
-  // was last read.
+  // A story played through the driver: the person's acts on it, the door, the microphone and the phone's zone played from
+  // the story's own inputs, the clock moved to each step's instant; after every step the store's page of the story's day
+  // and its mark are the story's `saved` and `mark`, and what the driver publishes, its wake and what reached the door
+  // are the step's. A step the story follows with `unsaved` is played with the store's refusal: another hand puts the
+  // page and the mark as `unsaved` gives them right after the step's read, and the store takes none of its saves, so the
+  // driver feeds `unsaved` itself and the two steps are checked as one. A `zone` input moves the played zone, which the
+  // store dates its saves by, and tells the driver the time changed. A failure names the story and the step, never a
+  // word. Every story is played but those that feed `recover`, which is the room's; `defect-started-twice`, whose second
+  // `started` the live connection gives as a wire defect: the take reads it as unreadable, which ends it the same way,
+  // and its mark keeps the time the session was last read; and the three whose running take leaves its day, at whose last
+  // step the driver shows the page the store holds for the new day, the page `HeldPage` reads, where a story's one page
+  // is the take's own.
+  nonisolated static let unplayable: Set<String> = ["defect-started-twice", "end-wait-later-than-the-margin",
+                                                     "zone-leaves-the-takes-day-while-ending", "zone-leaves-the-takes-day-while-listening"]
+
   nonisolated static func playable() throws -> [String] {
     try Contract.files(under: "journal/talk/takes").filter { file in
-      guard !file.hasSuffix("/defect-started-twice.json") else { return false }
+      guard !unplayable.contains(where: { file.hasSuffix("/\($0).json") }) else { return false }
       return try !Contract.json(file).member("steps").asArray().contains { try $0.member("in")["recover"] != nil }
     }
   }
@@ -1560,6 +1665,10 @@ extension Contract {
         }
         if rig.service.results.waiters(for: callId) > 0 { try await rig.fed { rig.service.results.give(reply, to: callId) } }
       case "unsaved": break
+      case "zone":
+        let offset = Int(try value.asInteger())
+        rig.zone.offset.withLock { $0 = offset }
+        rig.driver.timeChanged()
       case "changed":
         let mark = try rig.stored().mark
         _ = try rig.runner.run(SaveSpoken(day: rig.today, body: value.isNull ? "" : try value.member("body").asString(),
