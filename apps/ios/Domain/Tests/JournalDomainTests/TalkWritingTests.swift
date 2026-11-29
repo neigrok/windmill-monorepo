@@ -26,12 +26,12 @@ struct TalkWritingTests {
     let day = JournalDomainTests.day
     _ = try phone.runner.run(SavePage(day: day, document: PageDocument(body: "Up early.\n")))
     try phone.bind()
-    var talk = Talk(zone: FixedZone(offsetSeconds: 0))
+    var talk = Talk()
     var minted = ["AAAAAAAAAAAAAAAAAAAAAA"][...]
     func step(_ input: TakeInput) throws -> HeldPage {
       phone.clock.advance(ms: 100)
       let held = try phone.runner.read(Journal.scope, HeldPage.init)
-      for save in talk.step(input, at: phone.clock.nowMs(), held: held, minting: { minted.popFirst() ?? "" }).saves {
+      for save in talk.step(input, at: phone.clock.nowMs(), offsetSeconds: 0, held: held, minting: { minted.popFirst() ?? "" }).saves {
         guard case .committed = try phone.runner.run(save) else { throw ContractError("a save of the take did not commit") }
       }
       return try phone.runner.read(Journal.scope, HeldPage.init)
@@ -70,12 +70,12 @@ struct TalkWritingTests {
     let mark = TalkMark(day: day.text, bytesBefore: 9, pageDigest: TalkMark.digest(of: spoken),
                         sessions: [TalkMark.Session(callId: "AAAAAAAAAAAAAAAAAAAAAA", bytesSaved: 20, heardAt: phone.clock.nowMs())])
     _ = try phone.runner.run(SaveSpoken(day: day, body: nil, mark: mark))
-    var talk = Talk(zone: FixedZone(offsetSeconds: 0))
+    var talk = Talk()
     phone.clock.advance(ms: 100)
-    let recovering = talk.step(.recover, at: phone.clock.nowMs(), held: try phone.runner.read(Journal.scope, HeldPage.init)) { "" }
+    let recovering = talk.step(.recover, at: phone.clock.nowMs(), offsetSeconds: 0, held: try phone.runner.read(Journal.scope, HeldPage.init)) { "" }
     phone.clock.advance(ms: 100)
     let answered = talk.step(.result(callId: "AAAAAAAAAAAAAAAAAAAAAA", .message(text: "Walked to the river. Cold water.")), at: phone.clock.nowMs(),
-                             held: try phone.runner.read(Journal.scope, HeldPage.init)) { "" }
+                             offsetSeconds: 0, held: try phone.runner.read(Journal.scope, HeldPage.init)) { "" }
     let typed = spoken + " And home."
     _ = try phone.runner.run(SavePage(day: day, document: PageDocument(body: typed, source: "spoken")))
     var outcomes: [String] = []

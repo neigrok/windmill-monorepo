@@ -145,7 +145,7 @@ both together and reads the rows once both have answered. It stops at the first 
    code as §4 maps it, and clears the mark. So does a door that has not said `started` within
    `OPEN_WAIT`.
 4. Talk sends no `context` frame and names no language.
-5. A take is not opened within `END_WAIT` of the end of the day, nor while a take is running or
+5. A take is not opened within `END_WAIT` of its day's end (§5.4), nor while a take is running or
    still ending. A press that opens no take changes nothing: a mark still standing stays, and its
    recovery goes on.
 
@@ -210,7 +210,7 @@ The room keeps the screen awake while a take runs, so Auto-Lock does not end it.
 ### §5.4 End
 
 A take ends when the person ends it; at `TAKE_MAX`, whose last minute is counted down; `END_WAIT`
-before the day ends; when the app leaves the foreground (R-5); when the system takes the microphone
+before its day's end; when the app leaves the foreground (R-5); when the system takes the microphone
 for a call, an alarm or its assistant, or the microphone's device goes; and when capture fails.
 
 1. The microphone closes at once. The device sends `end`.
@@ -218,17 +218,28 @@ for a call, an alarm or its assistant, or the microphone's device goes; and when
    session has answered; while a lost session's result is still to come the mark stays, that
    session's words are saved as they arrived, and the device goes on reading as §5.6 does. On the
    iPhone it asks the system for that long when it has left the foreground.
-3. With no `ended` in that time, or by the day's last millisecond when that comes first, or when
+3. With no `ended` in that time, or at its day's end when that comes first, or when
    the connection is lost after `end` was sent, it saves the unsettled words as they arrived, and
    the mark stays for §5.6. The wait's end comes before an `ended` of the same instant.
-4. An ended take offers Undo once while the page differs from the page it found, which removes its passage in one
-   save: the page's text and `source` are again what they were before the take, and a mark still
-   standing is cleared. Undo writes only while the page's text is as the take or its recovery last
-   saved it, a recovery being the take's only while every session it reads is one of the take's,
-   and it ends a recovery under way. An Undo the store did not take is offered again while
-   the page is still that one. A press that begins another take ends the offer.
+4. An ended take offers Undo once while the page differs from the page it found, which removes its
+   passage in one save: the page's text and `source` are again what they were before the take, and a
+   mark still standing is cleared. It is offered only while the phone's day is the take's. Undo
+   writes only while the page's text is as the take or its recovery last saved it, a recovery being
+   the take's only while every session it reads is one of the take's, and it ends a recovery under
+   way. An Undo the store did not take is offered again while the page is still that one. A press
+   that begins another take ends the offer.
 
 A session the service ends is read the same way: its `text` is placed and saved.
+
+**Its day.** A take writes, and offers to write, only inside its day, and its day ends `DAY_MARGIN`
+before the phone's midnight. Its day is the local day of its press, as its mark keeps it; every
+step reads the phone's offset at that step, and the take's day's end is that offset's midnight
+less `DAY_MARGIN`. A step at which the phone's local day is not the take's, because the zone moved
+either way or the step came later than the margin covers, writes no page: a take running or ending
+ends there, `dayEnd`, the microphone closes, `end` is sent, the door closes, nothing is waited for,
+the page it shows is the page as stored, and its mark is cleared as a recovery clears a mark whose
+day has passed. Words not yet saved at that step are lost. An Undo at such a step writes nothing
+and ends the offer; nothing wakes at midnight to withdraw it.
 
 | The service says | The take |
 |---|---|
@@ -280,9 +291,10 @@ When the journal room opens or returns to the foreground with no take in memory,
 with its mark standing, and a mark exists, the device recovers it, once it has pulled the journal's
 scope whole. A recovery never starts while a take is in memory and has not ended, nor while one is under way.
 
-- A mark whose day is no longer today, or that names no session, is cleared and nothing is written,
-  at the recovery's start and at any answer after the day has ended. A mark is a row of the replica
-  that ran its take, so a device reads only the mark of the seat it holds.
+- A mark whose day is no longer today, by the phone's offset at that step, or that names no session,
+  is cleared and nothing is written, at the recovery's start and at any answer after the day has
+  ended. A mark is a row of the replica that ran its take, so a device reads only the mark of the
+  seat it holds.
 - Otherwise the device reads the result of each marked session heard from within `RECOVER_FOR`, as
   §5.5 step 5 reads one. A session that answers with its text has its part replaced by it; one
   whose result is gone or unknown keeps its part.
@@ -401,6 +413,7 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | `MAX_BRIDGES` | 3 | Talk's |
 | `BRIDGE_RETRY` | 2 s | Talk's |
 | `END_WAIT` | 15 s, over the service's `LIVE_CLOSE_WAIT` | Talk's |
+| `DAY_MARGIN` | 5 s: how long before the phone's midnight a take's day ends, so that a save ordered at its last deadline commits inside the day when its timer is late | Talk's |
 | `RESULT_POLL` | 5 s | Talk's |
 | `RECOVER_FOR` | 10 min from when a session was last heard, the service's `RESULT_LINGER` | Talk's |
 

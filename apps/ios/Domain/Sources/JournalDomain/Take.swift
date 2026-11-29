@@ -67,6 +67,8 @@ public struct Take: Sendable, LengthsOnly {
   public static let maxBridges = 3
   public static let bridgeRetry: Int64 = 2_000
   public static let endWait: Int64 = 15_000
+  // How long before the phone's midnight a take's day ends, so that a save ordered at its last deadline commits inside the day when its wake is late.
+  public static let dayMargin: Int64 = 5_000
 
   struct Session: Sendable {
     struct Turn: Sendable {
@@ -136,8 +138,9 @@ public struct Take: Sendable, LengthsOnly {
   public let pressedAt: Int64
   // When the microphone closed for good; nil while it is open or before it opened.
   public private(set) var microphoneClosedAt: Int64?
+  // The local day of its press, which its mark keeps, and the phone's offset at the latest step, by which its day's end is worked out.
   let day: LocalDay
-  let dayEndsAt: Int64
+  var offsetSeconds: Int
   // The page as the press found it, or as stored while no save of its own has written it: what Undo, and a passage emptied after a save, return to.
   var found: PageDocument?
   var before: String
@@ -160,13 +163,10 @@ public struct Take: Sendable, LengthsOnly {
   var shownAfter: String
 
   // The press reads the page once; within END_WAIT of the day's end, or on a page with no room for the blank line and one byte, nothing opens and nothing is written.
-  init(at: Int64, in zone: any Zone, minting mint: () -> String, _ effects: inout Effects) {
-    let dayMs: Int64 = 86_400_000
-    let offset = Int64(zone.offsetSeconds(at: Instant(ms: at))) * 1_000
-    let local = at + offset
+  init(at: Int64, offsetSeconds: Int, minting mint: () -> String, _ effects: inout Effects) {
     pressedAt = at
-    day = LocalDay(Instant(ms: at), in: zone)
-    dayEndsAt = local - ((local % dayMs) + dayMs) % dayMs + dayMs - offset
+    day = LocalDay(Instant(ms: at), offsetSeconds: offsetSeconds)
+    self.offsetSeconds = offsetSeconds
     found = effects.held.page
     before = effects.held.text
     written = before
@@ -184,8 +184,15 @@ public struct Take: Sendable, LengthsOnly {
     effects.save(SaveSpoken(day: day, body: nil, mark: mark))
   }
 
-  // The instant the take must end by: TAKE_MAX after the press, or END_WAIT before the day's end where that comes first.
+  // The instant the take must end by: TAKE_MAX after the press, or END_WAIT before its day's end where that comes first.
   public var mustEndBy: Int64 { min(pressedAt + Self.takeMax, dayEndsAt - Self.endWait) }
+
+  // Its day's end: the phone's midnight that ends the day of its press, by the latest step's offset, less DAY_MARGIN.
+  var dayEndsAt: Int64 {
+    (Int64(Self.epoch.days(until: day)) + 1) * 86_400_000 - Int64(offsetSeconds) * 1_000 - Self.dayMargin
+  }
+
+  static let epoch = LocalDay(Instant(ms: 0), offsetSeconds: 0)
 
   public var end: TakeEnd? {
     guard phase == .ended, let cause else { return nil }
@@ -229,7 +236,7 @@ public struct Take: Sendable, LengthsOnly {
     if phase == .connecting { due.append(Deadline(at: pressedAt + Self.openWait, kind: .openWait)) }
     if let bridge { due.append(Deadline(at: bridge.endsAt, kind: .bridgeWait)) }
     if let retryAt = bridge?.retryAt { due.append(Deadline(at: retryAt, kind: .retry)) }
-    if let endSentAt { due.append(Deadline(at: min(endSentAt + Self.endWait, dayEndsAt - 1), kind: .endWait)) }
+    if let endSentAt { due.append(Deadline(at: min(endSentAt + Self.endWait, dayEndsAt), kind: .endWait)) }
     return due
   }
 
@@ -533,6 +540,25 @@ public struct Take: Sendable, LengthsOnly {
     if current.door { effects.orders.append(.close(callId: current.callId)) }
   }
 
+  // A step outside its day writes no page: a running or ending take ends there, `dayEnd`, waits for nothing, shows the page as stored, and clears its mark.
+  mutating func leaveDay(_ at: Int64, in today: LocalDay, showing page: String, _ effects: inout Effects) {
+    guard phase != .ended else { return }
+    because(.dayEnd)
+    if microphoneOpen {
+      effects.orders.append(.microphone(.closed))
+      microphoneClosedAt = at
+    }
+    if phase == .listening { effects.sent.append(.end) }
+    closeDoor(&effects)
+    for index in sessions.indices { sessions[index].arrived = true }
+    phase = .ended
+    bridge = nil
+    endSentAt = nil
+    reading = TakeRecovery.Reading()
+    effects.save(SaveSpoken(day: today, body: nil, mark: nil))
+    shownAfter = page
+  }
+
   // After an Undo the take shows the page as it was restored.
   mutating func undone(showing page: String) {
     shownAfter = page
@@ -611,14 +637,15 @@ public struct TakeRecovery: Sendable, LengthsOnly {
 
   public private(set) var phase = TakePhase.recovering
   public private(set) var recovered: RecoveryEnd?
-  let zone: any Zone
+  // The phone's offset at the latest step, by which it reads the day.
+  var offsetSeconds: Int
   var mark: TalkMark?
   var reading = Reading()
   var answered = 0
 
   // From the mark and the page as held: no mark does nothing; one of another day, of no session or that misfits is dropped; the rest are read, unless in flight.
-  init(at: Int64, in zone: any Zone, inFlight: Set<String> = [], _ effects: inout Effects) {
-    self.zone = zone
+  init(at: Int64, offsetSeconds: Int, inFlight: Set<String> = [], _ effects: inout Effects) {
+    self.offsetSeconds = offsetSeconds
     mark = effects.held.mark
     guard let mark else {
       end(.dropped)
@@ -649,7 +676,7 @@ public struct TakeRecovery: Sendable, LengthsOnly {
   // A recovery shows the page as held.
   func shown(_ held: HeldPage) -> ShownPage { ShownPage(text: held.text) }
 
-  func day(_ at: Int64) -> LocalDay { LocalDay(Instant(ms: at), in: zone) }
+  func day(_ at: Int64) -> LocalDay { LocalDay(Instant(ms: at), offsetSeconds: offsetSeconds) }
 
   mutating func end(_ cause: RecoveryEnd.Cause) {
     phase = .recovered

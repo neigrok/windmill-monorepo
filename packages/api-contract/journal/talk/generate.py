@@ -167,6 +167,7 @@ def save_scenes():
 
 
 TAKE_MAX, OPEN_WAIT, END_WAIT, BRIDGE_WAIT, BRIDGE_RETRY, RESULT_POLL, RECOVER_FOR = 600000, 15000, 15000, 10000, 2000, 5000, 600000
+DAY_MARGIN = 5000
 COMMIT, END = {'type': 'commit'}, {'type': 'end'}
 MIC_OPEN, MIC_CLOSED = {'microphone': 'open'}, {'microphone': 'closed'}
 KEEP = object()
@@ -372,6 +373,11 @@ def open_stories():
     s.step(T + 43200000 - END_WAIT, {'press': True}, phase='ended')
     s.ends('dayEnd', heard=False); out.append(s)
 
+    # A press at an instant that once opened a take: it is within END_WAIT of the take's day's end, DAY_MARGIN before midnight.
+    s = Story('open-within-end-wait-of-the-takes-days-end', 'Up early.\n', calls=())
+    s.step(T + 43200000 - END_WAIT - 1000, {'press': True}, phase='ended')
+    s.ends('dayEnd', heard=False); out.append(s)
+
     s = Story.found('press-with-mark-standing', 'Up early.\n', [FIRST], [T + 5800])
     s.given['callIds'] = [B]
     s.begins((B,))
@@ -535,7 +541,7 @@ def ended_take(name):
 def late_take(name):
     late = NOON + 43200000 - 60000
     s = pressed(name, at=late)
-    s.step(late + 400, heard(A, started(A)), phase='listening', do=[MIC_OPEN], wake=NOON + 43200000 - END_WAIT)
+    s.step(late + 400, heard(A, started(A)), phase='listening', do=[MIC_OPEN], wake=NOON + 43200000 - DAY_MARGIN - END_WAIT)
     s.step(late + 3900, heard(A, turn(1, FIRST)), shown=[[FIRST]], saved=[FIRST], source='spoken', heard=[late + 3900])
     s.step(late + 4000, {'end': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=late + 4000 + END_WAIT)
     s.step(late + 4700, heard(A, last('completed', FIRST)), phase='ended', marked=False, wake=None)
@@ -554,10 +560,10 @@ def end_stories():
     midnight = press + 600000
     s = Story('end-before-day-end', 'Up early.\n', offset=-7200)
     s.step(press, {'press': True}, phase='connecting', do=[door(A)], heard=[press], marked=True, wake=press + OPEN_WAIT)
-    s.step(press + 400, heard(A, started(A)), phase='listening', do=[MIC_OPEN], wake=midnight - END_WAIT)
+    s.step(press + 400, heard(A, started(A)), phase='listening', do=[MIC_OPEN], wake=midnight - DAY_MARGIN - END_WAIT)
     s.step(press + 500, {'frames': [[QUIET, 10], [SPEECH, 12], [QUIET, 7]]}, send=[audio(1, 29), COMMIT])
     s.step(press + 3400, heard(A, text(1, 'Late walk')), shown=[[U('Late walk')]])
-    s.step(midnight - END_WAIT, {'clock': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=midnight - 1)
+    s.step(midnight - END_WAIT, {'clock': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=midnight - DAY_MARGIN)
     s.step(midnight - 1, {'clock': True}, phase='ended', do=[shut(A)], shown=[['Late walk']], saved=['Late walk'], source='spoken', heard=[press + 3400], wake=None)
     s.ends('dayEnd', heard=False, turns=1, commits=1)
     s.step(midnight + 1000, {'recover': True}, phase='recovered', marked=False)
@@ -611,11 +617,75 @@ def end_stories():
     s.step(T + TAKE_MAX + 700, heard(A, last('completed', FIRST)), phase='ended', marked=False, wake=None)
     s.ends('limit', turns=1, commits=1); out.append(s)
 
+    # Once the instant the take's day's end and TAKE_MAX fell due together; the day's end is DAY_MARGIN earlier now.
     together = T + 43200000 - END_WAIT - TAKE_MAX
-    s = opening('end-day-end-and-limit-together', at=together)
-    s.step(together + TAKE_MAX, {'clock': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=T + 43200000 - 1)
+    s = pressed('end-day-end-and-limit-together', at=together)
+    s.step(together + 400, heard(A, started(A)), phase='listening', do=[MIC_OPEN], wake=T + 43200000 - DAY_MARGIN - END_WAIT)
+    s.step(together + TAKE_MAX, {'clock': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=T + 43200000 - DAY_MARGIN)
     s.step(together + TAKE_MAX + 600, heard(A, last('completed', '')), phase='ended', marked=False, wake=None)
     s.ends('dayEnd'); out.append(s)
+
+    together = T + 43200000 - DAY_MARGIN - END_WAIT - TAKE_MAX
+    s = opening('end-day-end-and-limit-together-at-the-margin', at=together)
+    s.step(together + TAKE_MAX, {'clock': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=T + 43200000 - DAY_MARGIN)
+    s.step(together + TAKE_MAX + 600, heard(A, last('completed', '')), phase='ended', marked=False, wake=None)
+    s.ends('dayEnd'); out.append(s)
+
+    # A take keeps to its day: its end wait's last instant is DAY_MARGIN before midnight, which covers a wake that comes late.
+    day_end = T + 43200000 - DAY_MARGIN
+    for late, name in [(1, 'end-wait-a-millisecond-late-at-the-days-end'), (4000, 'end-wait-four-seconds-late-at-the-days-end')]:
+        press = day_end - 60000
+        s = pressed(name, at=press)
+        s.step(press + 400, heard(A, started(A)), phase='listening', do=[MIC_OPEN], wake=day_end - END_WAIT)
+        s.step(press + 3400, heard(A, text(1, 'Late walk')), shown=[[U('Late walk')]])
+        s.step(day_end - END_WAIT, {'clock': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=day_end)
+        s.step(day_end + late, {'clock': True}, phase='ended', do=[shut(A)], shown=[['Late walk']], saved=['Late walk'], source='spoken',
+               heard=[press + 3400], wake=None)
+        s.ends('dayEnd', heard=False, turns=1); out.append(s)
+
+    # A wake later than the margin is in the next day: the take ends there with no write, and its mark is cleared.
+    press = day_end - 60000
+    s = pressed('end-wait-later-than-the-margin', at=press)
+    s.step(press + 400, heard(A, started(A)), phase='listening', do=[MIC_OPEN], wake=day_end - END_WAIT)
+    s.step(press + 3400, heard(A, text(1, 'Late walk')), shown=[[U('Late walk')]])
+    s.step(day_end - END_WAIT, {'clock': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=day_end)
+    s.step(day_end + DAY_MARGIN, {'clock': True}, phase='ended', do=[shut(A)], shown=[[]], marked=False, wake=None)
+    s.ends('dayEnd', heard=False, turns=1); out.append(s)
+
+    # The phone's zone moves seven minutes ahead: the take's day's end comes nearer, and the take ends there with its words.
+    midnight = T + 43200000
+    press, nearer = midnight - 600000, midnight - 420000 - DAY_MARGIN
+    s = pressed('zone-forward-brings-the-days-end-nearer', at=press)
+    s.step(press + 400, heard(A, started(A)), phase='listening', do=[MIC_OPEN], wake=midnight - DAY_MARGIN - END_WAIT)
+    s.step(press + 3400, heard(A, text(1, 'Late walk')), shown=[[U('Late walk')]])
+    s.step(press + 60000, {'zone': 420}, wake=nearer - END_WAIT)
+    s.step(nearer - END_WAIT, {'clock': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=nearer)
+    s.step(nearer, {'clock': True}, phase='ended', do=[shut(A)], shown=[['Late walk']], saved=['Late walk'], source='spoken', heard=[press + 3400],
+           wake=None)
+    s.ends('dayEnd', heard=False, turns=1); out.append(s)
+
+    # The phone's zone moves into the next day: the take ends there, `dayEnd`, its unsettled words lost, its mark cleared.
+    s = opening('zone-leaves-the-takes-day-while-listening'); first_turn(s)
+    s.step(T + 4450, heard(A, text(2, 'Cold')), shown=[[FIRST, U('Cold')]])
+    s.step(T + 5000, {'zone': 46800}, phase='ended', do=[MIC_CLOSED, shut(A)], send=[END], shown=[[FIRST]], marked=False, wake=None)
+    s.ends('dayEnd', heard=False, turns=2, commits=1); out.append(s)
+
+    s = ending_take('zone-leaves-the-takes-day-while-ending')
+    s.step(T + 7000, {'zone': 46800}, phase='ended', do=[shut(A)], shown=[[FIRST]], marked=False, wake=None)
+    s.ends('person', heard=False, turns=2, commits=2); out.append(s)
+
+    # Undo is offered only while the phone's day is the take's: a step in the next day ends the offer, and an Undo writes nothing.
+    s = late_take('undo-not-offered-in-the-next-day')
+    s.ends('person', turns=1)
+    s.step(T + 43200000 + 1000, {'clock': True})
+    s.step(T + 43200000 + 2000, {'undo': True})
+    out.append(s)
+
+    s = ended_take('undo-ended-by-a-zone-into-the-next-day')
+    s.step(T + 9000, {'zone': 46800})
+    s.step(T + 9500, {'zone': 0})
+    s.step(T + 10000, {'undo': True})
+    out.append(s)
 
     s = opening('cut-completed-unasked'); first_turn(s)
     s.step(T + 9000, heard(A, last('completed', FIRST)), phase='ended', do=[MIC_CLOSED], marked=False, wake=None)
@@ -1293,6 +1363,12 @@ def recovery_stories():
     s.step(T + 16800, result(A, message=last('went_away', 'Walked. Cold water.')))
     s.step(T + 16900, {'undo': True}, saved=[], source='typed')
     out.append(s)
+
+    # A recovery reads its day by the phone's offset at each step: a zone into the next day drops the mark.
+    s = Story.found('recover-zone-leaves-the-marks-day', before, [FIRST], [T + 5800])
+    s.step(R, {'recover': True}, phase='recovering', do=[read(A)], wake=expiry)
+    s.step(R + 1000, {'zone': 46800}, phase='recovered', marked=False, wake=None)
+    s.recovers('dropped'); out.append(s)
 
     # A mark whose lengths stop short of the page: its last part is whitespace, and text follows it.
     s = Story.found('recover-mark-that-stops-short', before, ['Walked.', ' '], [T + 5800, T + 5800], calls=(A, B), stored='Up early.\n\nWalked.  Tea')

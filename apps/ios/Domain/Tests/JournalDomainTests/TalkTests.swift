@@ -36,11 +36,10 @@ struct TalkTests {
   @Test(arguments: try Contract.files(under: "journal/talk/takes"))
   func story(_ file: String) throws {
     let story = try Self.reading(file) { try TakeStory(Contract.json(file)) }
-    let zone = FixedZone(offsetSeconds: story.offsetSeconds)
     var store = StoryStore(offsetSeconds: story.offsetSeconds, page: story.page, mark: story.mark)
     var minted = story.callIds[...]
     var overdrawn = false
-    var talk = Talk(zone: zone)
+    var talk = Talk()
     var out: JSON = .null
     var witness = PassageWitness()
     for (index, step) in story.steps.enumerated() {
@@ -60,13 +59,15 @@ struct TalkTests {
       } else {
         let given = try Self.reading(place) { try Self.input(input) }
         let pressedBefore = talk.take?.pressedAt
+        // The phone's zone: its offset is the one this step and every later step is given.
+        if let zone = input["zone"] { store.offsetSeconds = Int(try Self.reading(place) { try zone.asInteger() }) }
         if let unsaved = input["unsaved"] {
           store.page = try Self.reading(place) { try unsaved.member("page") }
           store.mark = try Self.reading(place) { try unsaved.member("mark") }
           witness.unsaved(store)
         }
         let held = try Self.reading(place) { try store.held(at: at) }
-        let stepped = talk.step(given, at: at, held: held) {
+        let stepped = talk.step(given, at: at, offsetSeconds: store.offsetSeconds, held: held) {
           guard let callId = minted.popFirst() else {
             overdrawn = true
             return String(repeating: "Z", count: 22)
@@ -101,35 +102,38 @@ struct TalkTests {
 
   // D5: what the driver reads of a take for its events and its last minute.
   @Test func aTakeSaysWhenItWasPressed() {
-    var talk = Talk(zone: FixedZone(offsetSeconds: 0))
-    _ = talk.step(.press, at: 1_790_856_000_000, held: HeldPage(page: nil, mark: nil)) { "AAAAAAAAAAAAAAAAAAAAAA" }
+    var talk = Talk()
+    _ = talk.step(.press, at: 1_790_856_000_000, offsetSeconds: 0, held: HeldPage(page: nil, mark: nil)) { "AAAAAAAAAAAAAAAAAAAAAA" }
     #expect(talk.take?.pressedAt == 1_790_856_000_000)
   }
 
   @Test func aTakeSaysWhenItsMicrophoneClosedForGood() {
-    var talk = Talk(zone: FixedZone(offsetSeconds: 0))
+    var talk = Talk()
     var minted = ["AAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBBB"][...]
     var closed: [Int64?] = []
     for (input, at) in [(TakeInput.press, 1_790_856_000_000), (.heard(callId: "AAAAAAAAAAAAAAAAAAAAAA", .started), 1_790_856_000_400),
                         (.lost(callId: "AAAAAAAAAAAAAAAAAAAAAA"), 1_790_856_001_000), (.heard(callId: "BBBBBBBBBBBBBBBBBBBBBB", .started), 1_790_856_001_500),
                         (.end, 1_790_856_002_000), (.heard(callId: "BBBBBBBBBBBBBBBBBBBBBB", .ended(code: nil, text: "")), 1_790_856_002_600)] as [(TakeInput, Int64)] {
-      _ = talk.step(input, at: at, held: HeldPage(page: nil, mark: nil)) { minted.popFirst() ?? "" }
+      _ = talk.step(input, at: at, offsetSeconds: 0, held: HeldPage(page: nil, mark: nil)) { minted.popFirst() ?? "" }
       closed.append(talk.take?.microphoneClosedAt)
     }
     #expect(closed == [nil, nil, nil, nil, 1_790_856_002_000, 1_790_856_002_000])
-    var unopened = Talk(zone: FixedZone(offsetSeconds: 0))
-    _ = unopened.step(.press, at: 1_790_856_000_000, held: HeldPage(page: nil, mark: nil)) { "AAAAAAAAAAAAAAAAAAAAAA" }
-    _ = unopened.step(.end, at: 1_790_856_000_200, held: HeldPage(page: nil, mark: nil)) { "" }
+    var unopened = Talk()
+    _ = unopened.step(.press, at: 1_790_856_000_000, offsetSeconds: 0, held: HeldPage(page: nil, mark: nil)) { "AAAAAAAAAAAAAAAAAAAAAA" }
+    _ = unopened.step(.end, at: 1_790_856_000_200, offsetSeconds: 0, held: HeldPage(page: nil, mark: nil)) { "" }
     #expect(unopened.take?.phase == .ended && unopened.take?.microphoneClosedAt == nil)
   }
 
   @Test func aTakeSaysTheInstantItMustEndBy() {
-    var noon = Talk(zone: FixedZone(offsetSeconds: 0))
-    _ = noon.step(.press, at: 1_790_856_000_000, held: HeldPage(page: nil, mark: nil)) { "AAAAAAAAAAAAAAAAAAAAAA" }
-    var late = Talk(zone: FixedZone(offsetSeconds: -7_200))
-    _ = late.step(.press, at: 1_790_906_100_000, held: HeldPage(page: nil, mark: nil)) { "AAAAAAAAAAAAAAAAAAAAAA" }
+    var noon = Talk()
+    _ = noon.step(.press, at: 1_790_856_000_000, offsetSeconds: 0, held: HeldPage(page: nil, mark: nil)) { "AAAAAAAAAAAAAAAAAAAAAA" }
+    var late = Talk()
+    _ = late.step(.press, at: 1_790_906_100_000, offsetSeconds: -7_200, held: HeldPage(page: nil, mark: nil)) { "AAAAAAAAAAAAAAAAAAAAAA" }
     #expect(noon.take?.mustEndBy == 1_790_856_600_000)
-    #expect(late.take?.mustEndBy == 1_790_906_385_000)
+    #expect(late.take?.mustEndBy == 1_790_906_380_000)
+    // It follows the take's day's end as each step works it out: five minutes further west, midnight is five minutes later.
+    _ = late.step(.clock, at: 1_790_906_101_000, offsetSeconds: -7_500, held: HeldPage(page: nil, mark: nil)) { "" }
+    #expect(late.take?.mustEndBy == 1_790_906_680_000)
   }
 
   static let outputs = ["phase", "do", "send", "page", "saved", "mark", "wakeAt"]
@@ -162,7 +166,7 @@ struct TalkTests {
     case "unreadable": return .unreadable(callId: try value.member("callId").asString())
     case "result": return .result(callId: try value.member("callId").asString(), try answer(value))
     case "recover": return .recover
-    case "clock": return .clock
+    case "clock", "zone": return .clock
     case "unsaved": return .unsaved
     case let name: throw ContractError("no Talk input \(name)")
     }
@@ -287,7 +291,7 @@ struct PassageWitness {
 
 // A story's one page and its mark, as the reference's store holds them, read through the journal's reader and each save run as the journal's action.
 struct StoryStore {
-  let offsetSeconds: Int
+  var offsetSeconds: Int
   var page: JSON
   var mark: JSON
   var devices = JSON.Object()
