@@ -196,19 +196,34 @@ room's Coach, its composer's words and what they are about (`About`: the roadmap
 roadmap gone into among them, or what a conversation's record says, and whether Coach writes there), a turn sent, stopped,
 recovered by its mark and a turn nobody ends ended stale, holding a question in the field while a turn is read back or the
 seat changes, each direct write offered in the room's band with its Undo, which records the receipt's fate, each turn's
-tool host kept while a write of it can still be undone, and the conversation, History and its delete, held with the room's
-band, read from the phone's copy; `RoadmapTurnHost` is the Coach engine's tool host over
-the room's runner and `RoadmapToolHost`, writing the turn's records as roadmap's acts under the turn's lease, the text at
-most once a second, and at the end the facts of its calls and receipts; `CoachProfile` reads the words the bundle carries
-from `packages/api-contract/roadmap/coach/` and the catalog; `CoachReceiptLine` words a receipt, as `receipts.json` holds
-it; `CoachComposer` is the composer, its suggestions, the turn's step line with Stop, and the notice above it;
-`CoachSheet` is the conversation sheet with History and What Coach Read; and `PlayedAiService`, Debug alone, is the AI
-service a launch plays with `-coach-play` (and `-coach-allowance spent` or `capacity`), which the flows
-(`RoadmapCoachFlowTests`) and captures (`RoadmapCoachCaptures`) run their turns on. A board launched with Coach runs the
+tool host kept while a write of it can still be undone, the conversation, History and its delete, held with the room's
+band, read from the phone's copy, a photo in the draft, and each proposal: its card and review read from the domain's
+`ProposalReview`, read once a revision, the review opened over the proposal's roadmap, which the room brings up first, a
+subtree through its parent's step (`bringUp`), the opening marking a proposal that no longer folds out of date and keeping
+why a roadmap still arriving, held deletes or a roadmap gone stop it, and run again where the copy changes under it, Apply
+as one act with the room's band offering its Undo and then settled, Reject, a row found applying settled and stray photo
+rows swept as Coach starts, and the draft cleared as the seat changes; `RoadmapTurnHost` is the Coach
+engine's tool host over the room's runner and `RoadmapToolHost`, writing the turn's records as roadmap's acts under the
+turn's lease, the text at most once a second, a proposal through the tool host's propose route, and at the end the facts of
+its calls and receipts; `CoachProfile` reads the words the bundle carries from `packages/api-contract/roadmap/coach/` and
+the catalog; `CoachWords` words a receipt and a proposal, as `receipts.json` and `changes.json` hold them; `CoachComposer`
+is the composer, its suggestions, its attach menu and the photo in its draft, the turn's step line with Stop, and the notice
+above it; `CoachSheet` is the conversation sheet with History and What Coach Read, which takes the review's place while a
+proposal is reviewed; `CoachReview` is the card and the review sheet, whose Graph seats the review's union on the room's
+`RoadmapGraph` and draws its marks (`GraphMarks`); `Sources/Coach/CoachPhoto.swift` prepares a photo for either room; and
+`PlayedAiService`, Debug alone, is the AI service a launch plays with `-coach-play` (and `-coach-allowance spent` or
+`capacity`), which the flows (`RoadmapCoachFlowTests`, `RoadmapProposalFlowTests`) and captures (`RoadmapCoachCaptures`)
+run their turns on, with `-coach-photo` handing Choose File a photo and `-coach-refuse arriving`, `heldDelete` or `gone`
+refusing every Apply. A board launched with Coach runs the
 phone's clock, and the model server's with it, on from the board's moment (`RunningBoardClock`), so turns asked one after
 another are said in that order; `-board roadmap-signed-out` is a phone never signed in that holds *Learn to sail* with
 three steps done, and `-board roadmap-coach-history` an account whose other phone had five conversations, today, yesterday
-and days before, about *Learn to sail*, its *Read the wind*, every roadmap, *Spanish B1* and *Become a day skipper*.
+and days before, about *Learn to sail*, its *Read the wind*, every roadmap, *Spanish B1* and *Become a day skipper*, the
+last two answered by a proposal the person rejected and one out of date;
+`-board roadmap-coach-proposal` an account whose other phone asked about *Learn to sail* and got the boards' proposal of
+three changes, and `-changed` and `-deleted` beside it the same, once the launched phone holds the proposal with that phone
+rewriting *Rig the boat*'s description, or with the launched phone deleting the step while the server answers none of what
+it sends, and `-offline` the same, the launched phone losing its connection once it has asked a question of its own.
 `RoadmapCoachIntegrationFlowTests` runs against `tools/coach-e2e/room_stack.py`.
 
 `RoadmapRoom.swift` is the room's one `NavigationStack` over the model's `path`: the room capsule and the account in the bar,
@@ -233,8 +248,7 @@ empty name, so the old one stays there too; and a name of blanks alone is writte
 roadmap*. *Delete Roadmap* asks once under the title, naming the steps of other roadmaps that open this one, and then
 the band holds *Undo* for the hold's nine seconds. *Share* and *Export* are `Sharing/`'s. While several steps are
 selected the title counts them, with no progress and no menu. Before iOS 26 the name and the progress stand in the bar's
-principal slot (`roomTitle`) with the same menu attached; no iOS 18 runtime has drawn that menu's tiles or tried its
-rename.
+principal slot (`roomTitle`) with the same menu attached, its tiles and its rename as on iOS 26.
 
 `Roadmaps/RoadmapsList.swift` is All Roadmaps, pushed on the stack: every roadmap in the domain's order, the open one
 checked. That order is by when a server last received each, or, for a roadmap no server has received, by the newest

@@ -2,11 +2,12 @@
 
 An ability is a pure function of the roadmaps a device holds and an input, which answers what it read, the writes to
 make, or a refusal ([Roadmap Coach](../../../../docs/foundation/roadmap-coach.md) §3). A file here is one ability of
-`../catalog.json`, named `<ability>.json`, or the context Coach is told at the start of a turn, `context.json`
-([The context](#the-context)), and holds an array of cases, each giving the function both and what it must answer:
+`../catalog.json`, named `<ability>.json`, the context Coach is told at the start of a turn, `context.json`
+([The context](#the-context)), or what a read saw, `seen.json` ([What a read saw](#what-a-read-saw)), and holds an array of
+cases, each giving the function both and what it must answer:
 
 ```json
-{"case": "…", "about": "t_…", "given": {"trees": […], "held": […], "subtasks": […], "ids": […], "stamps": […], "seen": […]}, "call": {"name": "…", "input": {…}}, "expect": {…}}
+{"case": "…", "about": "t_…", "given": {"trees": […], "held": […], "subtasks": […], "ids": […], "stamps": […], "seen": […], "proposed": […]}, "call": {"name": "…", "input": {…}}, "expect": {…}}
 ```
 
 - `case` says what the case shows.
@@ -37,6 +38,8 @@ make, or a refusal ([Roadmap Coach](../../../../docs/foundation/roadmap-coach.md
   of every record its base names that the roadmap holds.
 - `given.seen`, which a case may leave out, are the stamps of the registers the turn's context and reads returned, in
   the same form, as the tool host noted them (§5): what the turn saw. A case that leaves them out saw nothing.
+- `given.proposed`, which a case may leave out, are the roadmaps the turn has proposed about already, which the tool host
+  keeps (§8): a proposal about one of them is refused `one-proposal`, naming the roadmap, before anything else is read.
 - `call` names the file's ability and gives its input. The input stands inside the ability's `input` schema, but in a
   case that expects `invalid-input`. A text of an input may hold U+0000, escaped in the file, where a case shows a direct
   write refusing text the domain cannot store. A lone surrogate is refused the same way, but no case here holds one: a
@@ -70,6 +73,15 @@ A page of a read is measured, in bytes, on its canonical text, the same on every
 
 How a read fills its pages, splits an object too long for one, and writes `nextCursor` is the spec's §5.2. A later page
 is a case of its own, whose `cursor` is the `nextCursor` of the case before.
+
+## What a read saw
+
+`seen.json` holds what the tool host notes of each read for a proposal's base (§5, §7): a case gives the roadmaps and their
+stamps as an ability's case does, and a read as its `call`, a read ability or `{"name": "context", "input": {"step": …}}`
+for the context of a conversation about `about`. `expect` is `{"seen": […]}`, the copy's stamps the read noted, in the order
+the case gives them: of each step the read answered, in a line of `steps`, as a completion or as the step a conversation
+started from, its record, its mark and each link into it; and of a roadmap whose header it answered, each kind. A read of no
+one roadmap, or one refused, notes nothing.
 
 ## The context
 
@@ -173,6 +185,7 @@ It does not run an ability, so it does not check what only running one shows: th
 prerequisites and unlock count, a cursor's digest or where a page is cut, what a fold leaves, which code a refusal is,
 which steps lie around the frontier and in what order they are taken, or which guides lie above a roadmap. Those are
 the executors' to claim. `../check_test.py` holds a broken case for each refusal `check.py` makes. The web's runner,
-`web/test/products/roadmap/domain/abilities/corpus.test.js`, claims every file, `context.json` among them, and the
-iPhone's, `apps/ios/Domain/Tests/RoadmapDomainTests/Coach/AbilitiesCorpusTests.swift`, every file but `context.json`. Each draws new ids from the case's `ids`, folds a minted proposal's record again over the case's
+`web/test/products/roadmap/domain/abilities/corpus.test.js`, and the iPhone's,
+`apps/ios/Domain/Tests/RoadmapDomainTests/Coach/AbilitiesCorpusTests.swift`, each claim every file, `context.json` and
+`seen.json` among them. Each draws new ids from the case's `ids`, folds a minted proposal's record again over the case's
 roadmaps for `folded`, and compares each answer whole by canonical text.

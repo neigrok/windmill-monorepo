@@ -160,12 +160,12 @@ class ThemeLiteralTests(unittest.TestCase):
             source = Path(temporary)
             for root in check_theme_literals.SOURCE_ROOTS:
                 (source / root).mkdir()
-            transport = source / "Sources/Gym/Coach/CoachTransport.swift"
+            transport = source / "Sources/Coach/CoachPhoto.swift"
             transport.parent.mkdir(parents=True)
             transport.write_text("if !png { UIColor.white.setFill(); context.fill(rect) }\nlet other = UIColor.white\n")
-            with self.assertRaisesRegex(ValueError, "CoachTransport.swift:2: error: system named colours") as failure:
+            with self.assertRaisesRegex(ValueError, "CoachPhoto.swift:2: error: system named colours") as failure:
                 check_theme_literals.check(source)
-            self.assertNotIn("CoachTransport.swift:1:", str(failure.exception))
+            self.assertNotIn("CoachPhoto.swift:1:", str(failure.exception))
             transport.write_text("let flattened = true\n")
             with self.assertRaisesRegex(ValueError, "allowlisted colour no longer appears: if !png"):
                 check_theme_literals.check(source)
@@ -225,13 +225,13 @@ class ThemeLiteralTests(unittest.TestCase):
             source = Path(temporary)
             for root in check_theme_literals.SOURCE_ROOTS:
                 (source / root).mkdir()
-            transport = source / "Sources/Gym/Coach/CoachTransport.swift"
+            transport = source / "Sources/Coach/CoachPhoto.swift"
             transport.parent.mkdir(parents=True)
             transport.write_text("let flattened = true\nif !png { UIColor.white.setFill(); context.fill(rect) }\n")
             command = [sys.executable, str(Path(check_theme_literals.__file__)), "--source", str(source)]
             result = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual(0, result.returncode)
-            self.assertEqual("Sources/Gym/Coach/CoachTransport.swift:2: allowed: a JPEG has no alpha, so a photo is flattened onto white before encoding\n"
+            self.assertEqual("Sources/Coach/CoachPhoto.swift:2: allowed: a JPEG has no alpha, so a photo is flattened onto white before encoding\n"
                              "Theme colour literal check passed: 0 literals outside Sources/Theme, 0 fades outside a named role.\n", result.stdout)
 
     def test_missing_source_root_fails_closed(self):

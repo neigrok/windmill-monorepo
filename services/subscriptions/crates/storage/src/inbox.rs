@@ -1,6 +1,6 @@
 use std::fmt;
 
-use domain::{Environment, Store};
+use domain::{Environment, Instant, Store};
 use sqlx::{FromRow, PgConnection};
 
 use crate::ledger::{self, Ledger, PgQuery, StorageError, commit};
@@ -13,6 +13,15 @@ const SELECT_KEPT_UNSETTLED: &str = "select store, notification_id, environment,
 const SELECT_UNSETTLED: &str = "select store, notification_id, environment, signed_payload from inbox \
      where settled_at is null and (next_attempt_at is null or next_attempt_at <= now_millis()) \
      order by received_at, notification_id limit $1";
+const SELECT_NEWEST_RECEIVED_AT: &str = "select max(received_at) from inbox \
+     where store = $1 and environment = $2";
+const SELECT_HISTORY_WATERMARK: &str = "select synced_through from history_watermarks \
+     where store = $1 and environment = $2";
+const SEED_HISTORY_WATERMARK: &str = "insert into history_watermarks (store, environment, synced_through) \
+     values ($1, $2, $3) on conflict (store, environment) do nothing";
+const ADVANCE_HISTORY_WATERMARK: &str = "insert into history_watermarks (store, environment, synced_through) \
+     values ($1, $2, $3) on conflict (store, environment) \
+     do update set synced_through = greatest(history_watermarks.synced_through, excluded.synced_through)";
 // A kept notification's lock. Every write that changes its inbox row holds it first, so the door, a redelivery and the
 // sweep apply it once, and a settle, a postponement or a failed attempt counted beside an apply waits for the apply to
 // end. `receive` only inserts the row.
@@ -111,6 +120,69 @@ impl Ledger {
             .fetch_all(&self.pool)
             .await?;
         rows.into_iter().map(KeptNotification::try_from).collect()
+    }
+
+    // §7 step 4: when the ledger last kept a notification for this store and environment, if ever.
+    pub async fn newest_inbox_received_at(
+        &self,
+        store: Store,
+        environment: Environment,
+    ) -> Result<Option<Instant>, StorageError> {
+        let received_at: Option<i64> = sqlx::query_scalar(SELECT_NEWEST_RECEIVED_AT)
+            .bind(store.name())
+            .bind(environment.name())
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(received_at.map(Instant::from_epoch_millis))
+    }
+
+    // §7 step 4: the persisted instant through which notification history has been cleanly synced.
+    pub async fn history_synced_through(
+        &self,
+        store: Store,
+        environment: Environment,
+    ) -> Result<Option<Instant>, StorageError> {
+        let synced_through: Option<i64> = sqlx::query_scalar(SELECT_HISTORY_WATERMARK)
+            .bind(store.name())
+            .bind(environment.name())
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(synced_through.map(Instant::from_epoch_millis))
+    }
+
+    // Records an initial history watermark only if none exists yet, so a partial first pass that inserts rows into
+    // `inbox` before failing never advances the fallback past pages it did not finish.
+    pub async fn seed_history_watermark(
+        &self,
+        store: Store,
+        environment: Environment,
+        through: Instant,
+    ) -> Result<(), StorageError> {
+        let mut transaction = self.begin_write().await?;
+        sqlx::query(SEED_HISTORY_WATERMARK)
+            .bind(store.name())
+            .bind(environment.name())
+            .bind(through.epoch_millis())
+            .execute(&mut *transaction)
+            .await?;
+        commit(transaction).await
+    }
+
+    // Advances the persisted history watermark monotonically once a history pass finishes all pages cleanly.
+    pub async fn advance_history_watermark(
+        &self,
+        store: Store,
+        environment: Environment,
+        through: Instant,
+    ) -> Result<(), StorageError> {
+        let mut transaction = self.begin_write().await?;
+        sqlx::query(ADVANCE_HISTORY_WATERMARK)
+            .bind(store.name())
+            .bind(environment.name())
+            .bind(through.epoch_millis())
+            .execute(&mut *transaction)
+            .await?;
+        commit(transaction).await
     }
 
     // Settles a notification there is nothing to apply for, such as Apple's test, with the code of what it was.

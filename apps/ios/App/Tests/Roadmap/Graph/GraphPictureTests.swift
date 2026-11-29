@@ -127,4 +127,42 @@ import SyncSchema
     let loop = GraphPicture.Steps(seated: [step("a", ["b"]), step("b", ["a"])], done: [false, false])
     await #expect(throws: SkillTree.Malformed.cycle) { try await GraphPicture(loop) }
   }
+
+  // 11.10: a step a review proposes sits in free room near the steps it links to, on a seat no other step's disc comes
+  // within `clearance` of, and its caption leads the captions, placed and shown at once.
+  @Test func aProposedStepSitsInFreeRoomNearItsLinksAndItsCaptionLeads() async throws {
+    let step = { (id: String, label: String, follows: [String]) -> GraphPicture.Seated in
+      GraphPicture.Seated(id: UTF16Text(id), label: UTF16Text(label), ord: UTF16Text(id), born: .unset, follows: follows.map { UTF16Text($0) }, hue: UTF16Text("sky"))
+    }
+    let union = [
+      step("choose", "Choose a sailing course", []), step("parts", "Name the boat parts", ["choose"]), step("rig", "Rig the boat", ["parts"]),
+      step("read", "Read the wind", ["parts"]), step("tie", "Tie a bowline", ["parts"]), step("leave", "Leave the dock", ["rig", "read"]),
+      step("tri", "Sail a triangle", ["leave"]), step("solo", "Sail solo", ["tri", "instructor"]), step("instructor", "Sail with an instructor", ["tri"]),
+    ]
+    let proposed = UTF16Text("instructor")
+    let picture = try await GraphPicture(GraphPicture.Steps(seated: union, done: union.map { _ in false }, proposed: [proposed]))
+    let at = try #require(picture.placeOf[proposed])
+    let seat = picture.seats[at]
+    let nearest = picture.seats.indices.filter { $0 != at }.map { hypot(picture.seats[$0].x - seat.x, picture.seats[$0].y - seat.y) }.min() ?? 0
+    #expect(nearest >= GraphPicture.clearance, "the nearest step stands \(nearest) away")
+    let linked = ["tri", "solo"].compactMap { picture.placeOf[UTF16Text($0)] }.map { picture.seats[$0] }
+    let span = linked.map { hypot($0.x - seat.x, $0.y - seat.y) }.max() ?? 0
+    // Where the layout's own seat stands clear, the proposed step sits no farther from its links than that seat would.
+    let laid = try await GraphPicture(GraphPicture.Steps(seated: union, done: union.map { _ in false }))
+    let laidSeat = laid.seats[at]
+    let laidLinked = ["tri", "solo"].compactMap { laid.placeOf[UTF16Text($0)] }.map { laid.seats[$0] }
+    let laidSpan = laidLinked.map { hypot($0.x - laidSeat.x, $0.y - laidSeat.y) }.max() ?? 0
+    let laidNearest = laid.seats.indices.filter { $0 != at }.map { hypot(laid.seats[$0].x - laidSeat.x, laid.seats[$0].y - laidSeat.y) }.min() ?? 0
+    #expect(laidNearest < GraphPicture.clearance || span <= laidSpan + 0.001, "\(span) against the layout's \(laidSpan)")
+
+    var placer = CaptionPlacer()
+    placer.setModel(picture.model, picture.grid)
+    placer.setMetrics(picture.metrics)
+    placer.setContext(selected: proposed, hovered: nil)
+    let viewport = Viewport(width: 402, height: 575)
+    let camera = GraphCamera(framing: picture.model.bounds, in: viewport, under: Insets())
+    let captions = placer.place(camera: camera.frame, viewport: viewport, now: 0).captions
+    #expect(captions.first.map { "\($0.id == proposed) \($0.shown) \($0.lines)" } == "true true [\"Sail with an\", \"instructor\"]"
+            || captions.first.map { "\($0.id == proposed) \($0.shown) \($0.lines)" } == "true true [\"Sail with an instructor\"]")
+  }
 }

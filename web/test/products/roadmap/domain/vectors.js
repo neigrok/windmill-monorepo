@@ -20,8 +20,8 @@ import { AddStepLink, AddSubtask, ChangeStepLink, ChangeSubtask, DeleteStepLink,
 import { ClearLanding, cannotLand, landingOf } from '../../../../src/products/roadmap/domain/landing.js';
 import { RoadmapRefusals, RoadmapScopes, refusalForm } from '../../../../src/products/roadmap/domain/roadmapRules.js';
 import { Contract, VECTOR_REPLICA, savedForm, viewRecords } from '../../../platform/domain-kit/vectors.js';
-import { CoachMessage, CoachProposal, CoachThread, Conversation, EndTurn, MintProposal, OpenTurn, CoachPicture, WithdrawTurn, pendingProposal } from '../../../../src/products/roadmap/domain/conversation.js';
-import { ApplyProposal, ProposalUndone, RejectProposal, SettleApplying } from '../../../../src/products/roadmap/domain/apply.js';
+import { CoachMessage, CoachProposal, CoachThread, Conversation, EndTurn, MintProposal, OpenTurn, CoachPicture, SweepPictures, WithdrawTurn, pendingProposal } from '../../../../src/products/roadmap/domain/conversation.js';
+import { ApplyProposal, ProposalUndone, RejectProposal, ReviewProposal, SettleApplying } from '../../../../src/products/roadmap/domain/apply.js';
 import { ActDecision } from '../../../../src/platform/domain-kit/acts.js';
 import { precondition } from '../../../../src/platform/domain-kit/values.js';
 import { ProposalAbilities } from '../../../../src/products/roadmap/domain/abilities/proposals.js';
@@ -91,14 +91,17 @@ function actOf(input) {
     case 'DeleteStepLink': return DeleteStepLink(given.tree, given.link);
     case 'ClearLanding': return new ClearLanding(given.tree, given.told);
     case 'OpenTurn': return new OpenTurn({ thread: given.thread === undefined ? null : new Id(given.thread, CoachThread), about: given.about ?? null,
-      question: given.question, pictures: (given.pictures ?? []).map((/** @type {any} */ picture) => new CoachPicture(picture.id, picture.mediaType, picture.localOnly ?? false)) });
+      question: given.question, pictures: (given.pictures ?? []).map((/** @type {any} */ picture) => new CoachPicture(picture.id, picture.mediaType, picture.localOnly ?? false)),
+      kept: given.kept ?? {} });
     case 'EndTurn': return new EndTurn(new Id(given.message, CoachMessage), { state: given.state, text: given.text ?? null, truncated: given.truncated ?? false,
       refusal: given.refusal ?? null });
     case 'WithdrawTurn': return new WithdrawTurn({ thread: new Id(given.thread, CoachThread), person: new Id(given.person, CoachMessage),
       coach: new Id(given.coach, CoachMessage) });
+    case 'SweepPictures': return new SweepPictures();
     case 'MintProposal': return new MintProposal({ proposal: new Id(given.proposal, CoachProposal), treeId: given.treeId, thread: new Id(given.thread, CoachThread),
       message: new Id(given.message, CoachMessage), changes: given.changes, base: given.base });
     case 'ApplyProposal': return new ApplyProposal(new Id(given.proposal, CoachProposal));
+    case 'ReviewProposal': return new ReviewProposal(new Id(given.proposal, CoachProposal));
     case 'SettleApplying': return new SettleApplying();
     case 'RejectProposal': return new RejectProposal(new Id(given.proposal, CoachProposal));
     case 'ProposalUndone': return new ProposalUndone(new Id(given.proposal, CoachProposal), given.undo);
@@ -129,7 +132,8 @@ function readResult(vector) {
     return corpus.read(vector, RoadmapScopes.account, (read) => {
       const conversation = Conversation.read(read, new Id(input.input.thread, CoachThread));
       return conversation === null ? null : { thread: conversation.thread.id.json, messages: conversation.messages.map((message) => message.id.json),
-        fates: conversation.fates.map((fate) => fate.id.json) };
+        fates: conversation.fates.map((fate) => fate.id.json),
+        proposals: conversation.proposals.map(({ proposal, state }) => ({ id: proposal.id.json, state })) };
     });
   }
   if (input.read === 'pendingProposal') {

@@ -12,3 +12,4 @@ pub use events::{FeedEntry, FeedPage, RecordedEvent};
 pub use inbox::{KeptNotification, Notification, Receipt};
 pub use ledger::{DatabaseUrl, Ledger, MalformedDatabaseUrl, StorageError};
 pub use store_hints::{HintRefusal, StoreHint};
+pub use subscriptions::{SweepCandidate, SweepCursor};
