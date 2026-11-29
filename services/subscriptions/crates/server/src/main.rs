@@ -246,9 +246,17 @@ async fn serve(config: Config, verifier: SignedDataVerifier) -> ExitCode {
         });
     }
 
-    // On start, so what the last run kept and left unsettled is applied first, then every minute.
-    let sweep =
-        tokio::spawn(Sweep::new(ledger.clone(), app_store.clone(), sweep::EVERY).run(stop.clone()));
+    // On start, so what the last run kept and left unsettled is applied first and missed history is recovered, then
+    // step 1 and store hints every minute and steps 2 to 4 every hour.
+    let sweep = tokio::spawn(
+        Sweep::new(
+            ledger.clone(),
+            app_store.clone(),
+            sweep::EVERY,
+            sweep::HOURLY,
+        )
+        .run(stop.clone()),
+    );
 
     let signal = tokio::select! {
         _ = terminate.recv() => "SIGTERM",

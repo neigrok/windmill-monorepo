@@ -23,6 +23,11 @@ One user message, in this order:
 
 A refused call reads `{"code", "message"}`, the message the sentence beside its code here.
 
+`changes.json` holds what a person reads of a proposal ([Roadmap Coach](../../../../docs/foundation/roadmap-coach.md) §7):
+each case a row of its review (`../domain/proposal-review.json`) with the counts after, and the card's line, the review's
+section subtitle, the facts under it and its footer; a decided card's outcome; and the counts the card, the review and the
+band say. The web claims it in `web/test/products/roadmap/coach/changeLine.test.js`, the iPhone in its App's unit tests.
+
 `receipts.json` holds what a person reads, not the model: each case a direct write's receipt as its Coach message records
 it (roadmap-coach.md §9), and the line the conversation shows of it, in English, at most eight words. The web claims it in
 `web/test/products/roadmap/coach/receiptLine.test.js`, the iPhone in its App's unit tests.

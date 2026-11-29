@@ -40,7 +40,8 @@ struct CoachSheet: View {
           case .read(let message): WhatCoachRead(coach: coach, roadmap: roadmap, message: message)
           }
         }
-        .safeAreaInset(edge: .bottom) {
+        // The room's band stands in the sheet's foot over the composer while the sheet is up (11.12, 11.7b).
+        .roadmapFoot(roadmap, inSheet: true) {
           CoachComposer(coach: coach, entry: .sheet).padding(.horizontal, RoomSpace.inset).padding(.vertical, 6).background(RoadmapPalette.canvas)
         }
     }
@@ -85,10 +86,12 @@ struct CoachSheetTitle: ViewModifier {
 
 // The thread (11.5, 11.6, 11.6b, 11.6c): each question as a bubble, each answer as text with its steps as links, its line of
 // what Coach read, and its receipts, one row each, Undone where its write was taken back. A short thread starts under the
-// bar; one that overflows keeps its bottom in view.
+// bar; one that overflows keeps its bottom in view, as its content grows and as the space it shows in shrinks: the sheet
+// settling at medium as the review gives way to it, the keyboard, or the room's band coming into the foot (11.12).
 struct CoachThreadView: View {
   let coach: RoadmapCoach
   let roadmap: RoadmapModel
+  @State private var position = ScrollPosition(edge: .bottom)
 
   var body: some View {
     let _ = coach.revision
@@ -100,9 +103,15 @@ struct CoachThreadView: View {
         }
       }.padding(.horizontal, RoomSpace.inset).padding(.vertical, 12)
     }
+    .scrollPosition($position)
     .defaultScrollAnchor(.top, for: .alignment)
     .defaultScrollAnchor(.bottom, for: .initialOffset)
     .defaultScrollAnchor(.bottom, for: .sizeChanges)
+    .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom } action: { shown, showing in
+      if showing < shown { position.scrollTo(edge: .bottom) }
+    }
+    // A scroll of the thread puts the keyboard away, so a card's decisions under it come into reach.
+    .scrollDismissesKeyboard(.immediately)
     .background(RoadmapPalette.canvas)
     .environment(\.openURL, OpenURLAction { url in
       guard url.scheme == "windmill-step", let step = url.host() else { return .systemAction }
@@ -111,13 +120,26 @@ struct CoachThreadView: View {
     })
   }
 
+  // A question as its bubble, trailing, with its photo over it (11.16c): the one this phone keeps, or a square saying it is not
+  // on this phone.
   func question(_ message: CoachMessage) -> some View {
-    HStack {
-      Spacer(minLength: 48)
-      Text(message.text).foregroundStyle(RoadmapPalette.ink).padding(.horizontal, 14).padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(RoadmapPalette.accentSoft))
-        .accessibilityIdentifier("roadmap-coach-question")
-    }
+    VStack(alignment: .trailing, spacing: 6) {
+      ForEach(message.pictures, id: \.id) { picture in
+        Group {
+          if let image = coach.image(picture) {
+            Image(uiImage: image).resizable().scaledToFill()
+          } else {
+            Image(systemName: "photo").foregroundStyle(RoadmapPalette.inkDim).frame(maxWidth: .infinity, maxHeight: .infinity).background(RoadmapPalette.raised)
+              .accessibilityLabel(Text("Photo unavailable"))
+          }
+        }.frame(width: 132, height: 132).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)).accessibilityIdentifier("roadmap-coach-question-photo")
+      }
+      if !message.text.isEmpty {
+        Text(message.text).foregroundStyle(RoadmapPalette.ink).padding(.horizontal, 14).padding(.vertical, 9)
+          .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(RoadmapPalette.accentSoft))
+          .accessibilityIdentifier("roadmap-coach-question")
+      }
+    }.frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 48)
   }
 
   @ViewBuilder func answer(_ message: CoachMessage, in conversation: Conversation?) -> some View {
@@ -136,8 +158,9 @@ struct CoachThreadView: View {
             .font(.footnote).foregroundStyle(RoadmapPalette.inkDim).accessibilityIdentifier("roadmap-coach-receipt")
         }
       }
-      // A direct write's answer is its receipt alone (11.6c); an answer in words says what Coach read for it.
-      if !text.isEmpty, let read = Self.readLine(message.calls) {
+      // A direct write's answer is its receipt alone (11.6c); an answer in words says what Coach read for it, the photo first
+      // where its question carried one (11.16c).
+      if !text.isEmpty, let read = Self.readLine(message.calls, photo: Self.question(of: message, in: conversation)?.pictures.isEmpty == false) {
         NavigationLink(value: CoachSheet.Page.read(message.id)) {
           Label { Text(read) + Text(" ›") } icon: { Image(systemName: "doc.text") }
         }.font(.footnote).foregroundStyle(RoadmapPalette.inkDim).accessibilityIdentifier("roadmap-coach-read")
@@ -145,13 +168,27 @@ struct CoachThreadView: View {
       if message.state == .running && coach.running?.turn.coach != message.id {
         Text("Answering on another device…").font(.footnote).foregroundStyle(RoadmapPalette.inkDim)
       }
+      // Each proposal the answer minted, as its card (11.9).
+      ForEach((conversation?.proposals(of: message.id) ?? []).compactMap { coach.proposal($0) }, id: \.record.id) { proposal in
+        CoachProposalCard(coach: coach, proposal: proposal)
+      }
     }
   }
 
-  // The line under an answer (11.5): what Coach was told and read, which opens What Coach Read.
-  static func readLine(_ calls: [CoachCall]?) -> String? {
+  // The question an answer answers: the person's message said before it.
+  static func question(of answer: CoachMessage, in conversation: Conversation?) -> CoachMessage? {
+    guard let messages = conversation?.messages, let at = messages.firstIndex(where: { $0.id == answer.id }) else { return nil }
+    return messages[..<at].last { !$0.isCoach }
+  }
+
+  // The line under an answer (11.5): what Coach was told and read, which opens What Coach Read, the photo first where its
+  // question carried one (11.16c).
+  static func readLine(_ calls: [CoachCall]?, photo: Bool = false) -> String? {
     guard let context = calls?.first(where: { $0.ability == CoachCall.context }), context.outcome == "ok" else { return nil }
     let steps = context.steps ?? 0
+    if photo && context.treeId != nil {
+      return String(localized: "Read the photo · your roadmap · \(steps) steps", locale: .copy, comment: "Under a Coach answer to a photo: the photo, and how many steps Coach read")
+    }
     if context.treeId == nil { return String(localized: "Read your roadmaps · \(steps)", locale: .copy, comment: "Under a Coach answer: how many roadmaps Coach read") }
     return String(localized: "Read your roadmap · \(steps) steps", locale: .copy, comment: "Under a Coach answer: how many steps Coach read")
   }
@@ -223,7 +260,7 @@ struct CoachHistoryView: View {
   }
 
   // A row's tag: what the conversation is about, and the proposal it minted, its changes counted and its state where it is
-  // not pending.
+  // not pending; one out of date by its state alone, as 11.7 draws it, since nothing of it can be applied.
   func tag(_ row: CoachHistory.Row) -> String {
     let about: String
     if let treeId = row.thread.treeId, let step = row.thread.stepId, let label = roadmap.label(of: step, in: treeId) {
@@ -234,11 +271,12 @@ struct CoachHistoryView: View {
       about = String(localized: "All roadmaps")
     }
     guard let proposal = row.proposal else { return about }
+    if proposal.state == .stale { return [about, String(localized: "Out of date")].joined(separator: " · ") }
     var parts = [about, String(localized: "\(proposal.changes) changes", locale: .copy, comment: "A History row: how many changes the conversation's proposal holds")]
     switch proposal.state {
     case .applied: parts.append(proposal.undone ? String(localized: "Undone") : String(localized: "Applied"))
     case .rejected: parts.append(String(localized: "Rejected"))
-    case .stale: parts.append(String(localized: "Out of date"))
+    case .stale: break
     case .replaced: parts.append(String(localized: "Replaced"))
     case .pending: break
     }
@@ -320,15 +358,25 @@ struct WhatCoachRead: View {
   }
 }
 
-// Coach's sheet over the room, while a conversation is open (11.5).
+// Coach's sheet over the room, while a conversation or a review is open (11.5, 11.10).
 struct CoachSheets: ViewModifier {
   let roadmap: RoadmapModel
   let app: AppModel
 
   func body(content: Content) -> some View {
     if let coach = roadmap.coach {
-      content.sheet(isPresented: Binding(get: { coach.sheet }, set: { coach.sheet = $0 })) {
-        CoachSheet(coach: coach, roadmap: roadmap).environment(app)
+      // One sheet: the conversation, or the review in its place, which gives way to it again on Apply, Reject or Close.
+      content.sheet(isPresented: Binding(get: { coach.sheet || coach.reviewing != nil }, set: { shown in
+        guard !shown else { return }
+        (coach.sheet, coach.reviewing) = (false, nil)
+      })) {
+        Group {
+          if coach.reviewing != nil {
+            CoachReviewSheet(coach: coach, roadmap: roadmap).presentationDetents([.large])
+          } else {
+            CoachSheet(coach: coach, roadmap: roadmap)
+          }
+        }.environment(app)
       }
     } else {
       content

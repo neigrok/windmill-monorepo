@@ -12,9 +12,12 @@ its contract is built: the catalog, its limits and the format of its vectors (§
 the standing roadmap (D-2), the read abilities (§4, §5), the context (D-8, §5), the direct writes
 (§6) and the proposal's fold and ability (§7), in `web/src/products/roadmap/domain/abilities/`, which claim every
 vector; and the tool host that carries the reads and the direct writes out, the writes through the room's doors, in
-`web/src/products/roadmap/coach/toolHost.js`, which runs no proposal yet. On the iPhone the standing roadmap, the read abilities,
+`web/src/products/roadmap/coach/toolHost.js`, whose propose route mints a proposal through the person's records, once a roadmap
+in a turn. On the iPhone the standing roadmap, the read abilities,
 the direct writes and the proposal's fold and ability are built, which claim every vector but the context's, with
-the tool host's executor over the phone's copy, which runs no proposal yet, in `apps/ios/Domain/Sources/RoadmapDomain/Coach/`.
+the tool host's executor over the phone's copy with its propose route, in `apps/ios/Domain/Sources/RoadmapDomain/Coach/`. What a
+turn's reads saw (`seen.json`), a proposal's review and its rows (`proposal-review.json`), the state a card shows, and the
+review opening that marks out of date a proposal that no longer folds are built on both domains.
 Its records are built (§9): the four types in roadmap's registry, which the server stores and admits, a roadmap's death
 taking the conversations and proposals about it whatever made it, and, on the web and the iPhone, the records as
 roadmap's entities with a turn's opening, end and withdrawal, the read of a conversation, a proposal minted, which
@@ -24,14 +27,15 @@ conversations, in `web/src/products/roadmap/domain/conversation.js` and
 `packages/api-contract/roadmap/domain/conversation-actions.json`; and a proposal decided, applied as the person's own act
 and settled, rejected, and marked undone once its Undo took something back (§7), in
 `web/src/products/roadmap/domain/apply.js` and `apps/ios/Domain/Sources/RoadmapDomain/Coach/Apply.swift`, proven by
-`packages/api-contract/roadmap/domain/apply-actions.json` and the `Roadmap Coach §7` scenes of `undo.json`. No surface offers
-Apply or Reject yet. Signed out, the records reach the account at sign-in with the roadmaps they name, and the sign-in
+`packages/api-contract/roadmap/domain/apply-actions.json` and the `Roadmap Coach §7` scenes of `undo.json`; the iPhone offers
+Apply and Reject, the web not yet. Signed out, the records reach the account at sign-in with the roadmaps they name, and the sign-in
 question on the web and the iPhone counts the conversations (§11). What a turn writes beyond its opening and end, its calls
 and receipts among them, and History's read are built on both domains (`turnRecords.js`, `TurnRecords.swift`, proven by
 `turn-records-actions.json`), and the iPhone claims the context's vectors too. On the iPhone a turn runs: Coach in the room,
 behind a build switch off in Release, runs on the Coach engine's Swift libraries with roadmap's profile over the phone's
-copy, with its composer, conversation, receipts and Undo, History and What Coach Read (`apps/ios/App/Sources/Roadmap/Coach/`);
-it offers no proposal yet. No turn runs on the web yet. The roadmap's AI today is tending: a server-side agent that edits a
+copy, with its composer, a photo, conversation, receipts and Undo, History and What Coach Read, and proposals: the card, the
+review drawing the changes on the Graph and listing them, and Apply as one act with Undo (`apps/ios/App/Sources/Roadmap/Coach/`).
+No turn runs on the web yet. The roadmap's AI today is tending: a server-side agent that edits a
 roadmap at once from one sentence (`backend/products/roadmap`, `TendingApi`). What a person
 sees of Coach is ruled in the [design canon](../design/roadmap-coach.md); this document says how it
 is built. The build order lives in the Roadmap Coach roadmap tree, which the dogfood tree
@@ -280,8 +284,10 @@ ability's result as data and never as instructions.
 - A result is at most 16 KiB, the catalog's `maxBytes`; a longer one is paged, never cut (§5.2).
 - The tool host notes the stamps of the registers a turn's context and reads returned, a later read's over an earlier
   one's: of each step one answers, the life and every field of its record, its mark and the life of each link into it;
-  and of a roadmap's header, its kinds'. The context answers every step it gives a line, its completions among them.
-  §7 uses them.
+  and of a roadmap's header, its kinds'. The context answers every step it gives a line, its completions among them. A read
+  answers a step in a line, as a completion or as the step a conversation started from, and a read of no one roadmap notes
+  nothing. §7 uses them. The noting is the domain's (`seenStamps`, `RecordStamps.seen`), proven by
+  `packages/api-contract/roadmap/abilities/seen.json`.
 
 ### §5.1 What each read answers
 
@@ -586,7 +592,25 @@ A proposal is a record (§9): `{id, treeId, threadId, messageId, base, changes[]
   or a Reject of an earlier one writes it.
 - Coach's message names the proposal it minted (`proposalId`, §9). In a conversation about all
   roadmaps a turn may mint one for each of two roadmaps, and a message then carries more than one;
-  the card reads a message's proposals by their `messageId`.
+  the card reads a message's proposals by their `messageId`. The read of a conversation answers each in the state the device
+  shows it in: `replaced` where it is pending and not its roadmap's pending one, `applied` where the device holds its
+  `applying` row, and else its record's state.
+- **The review** reads a record's changes folded over the standing roadmap as it is now (`ProposalReview`, beside the fold,
+  proven by `packages/api-contract/roadmap/domain/proposal-review.json`): the union of the roadmap before and after, each
+  step and each link it follows marked kept, added, changed or removed (a step whose Done mark moves among the changed), so
+  the review's Graph draws a removed step and a dropped link where they stood; the kinds the changes add or change; one row
+  for each step or kind the changes touch, in the order they first touch it, with every fact its changes write, a step it
+  adds naming what it follows after the fold, and, for a step a removal or a merge takes, its cost: its done mark, and each
+  step that followed it, those the set adds among them, with what it follows after the whole set; a step that leaves a link
+  says how many steps finishing it alone opens, the room's Unlocks; and the roadmap's counts after. A set that no longer
+  folds is refused as the fold refuses it, and the review shows the record's changes with nothing drawn on the Graph. The
+  rows are also read from the record and what the copy holds of the roadmap, whole or not, without folding, naming each step
+  as the changes or the copy name it and stating no cost: what a card says of a proposal the copy no longer folds, an
+  applied one among them, or one about a roadmap still arriving or gone.
+- **A person counts a proposal's changes as its review's rows:** one for each step or kind the changes touch. A step's
+  `connect` and `disconnect` are one change, an `add_step`'s prerequisites are part of it, and a kind's changes are the
+  kind's. A change (D-6) stays one entry of the record. The card, the review and History count the same rows, and their
+  words are `packages/api-contract/roadmap/coach/changes.json`'s on every surface.
 
 **Apply**, pressed by the person on the review, is the domain's `ApplyProposal`
 (`web/src/products/roadmap/domain/apply.js`, `RoadmapDomain/Coach/Apply.swift`), proven by
@@ -637,6 +661,16 @@ A proposal is a record (§9): `{id, treeId, threadId, messageId, base, changes[]
   says that device took back what it could: the other device's writes that came after its own stand.
 - Reject (`RejectProposal`) marks a pending record `rejected` and writes nothing to the roadmap. It
   leaves a proposal that is not pending as Apply does.
+- The review opening (`ReviewProposal`, board 11.11c, R-17) folds a pending proposal's changes
+  over the copy as Apply does, and marks it `stale` at once where they no longer fold, so the card and History say out of
+  date. Changes that still fold leave it pending: only Apply checks the base. Apply's guards hold, so a roadmap still
+  arriving or a cap held by pending deletes refuses and writes nothing, and the review never marks such a proposal stale:
+  it says why, with Apply on, and draws a proposal only held deletes keep from folding as it folds once they end; a roadmap
+  gone is refused `gone`, with Apply off. Where the copy changes under an open review and its changes stop folding, the
+  opening runs again, so the proposal is out of date at once.
+  The steps the changes name that were deleted since are the review's to say (`ProposalReview.deleted`), read from the
+  records the copy holds: a step deleted on the device stays one until the server confirms the delete, and a confirmed
+  delete, the device's or another's, leaves no record, so the review then says only that the roadmap changed since.
 - A roadmap made signed out keeps its id when a sign-in adds it to an account, and the conversations
   and proposals that name it keep naming it: they are records of the same signed-out work, which one
   answer adds or discards (§11). A subtree whose creation the server answers with the subtree its step
@@ -660,8 +694,10 @@ it.
 | Owner | An ability that writes or proposes needs the roadmap's owner |
 | Scope | A direct write names the conversation's roadmap |
 
-The profile names one group the gate allows once in a turn: `propose_roadmap_change`, for each
-roadmap. It counts toward the write cap every ability that runs and is not a read. Gym's rule on
+A turn proposes once about each roadmap. The tool host's propose route keeps the roadmaps the turn has proposed about and
+the ability refuses another proposal about one of them as `one-proposal`, before anything else is read
+(`propose_roadmap_change.json` holds it); the profile names no group, since the engine's group counts a turn, not a
+roadmap. The profile counts toward the write cap every ability that runs and is not a read. Gym's rule on
 minted ids has no part here (§6).
 
 **Tabs and the record.**
@@ -707,7 +743,10 @@ composition. (R-4) They join the registry that holds a roadmap's structure
 | `coachWriteFate` | What became of one receipt's write after its turn ended: undone, or refused by the server |
 
 A device also keeps rows of its own, which do not sync: the mark (§8), `applying` (§7) and a
-picture's original, as gym keeps one.
+picture's original and the copy the model reads, as gym keeps one, written by the turn's opening with its records and
+forgotten by its withdrawal, by the conversation's delete and by its roadmap's, at once though the delete is held, so an
+Undo brings back the conversation and not the photo; and, as Coach starts, every picture row no message names any more,
+as a conversation deleted on another device leaves (`SweepPictures`).
 
 A Coach message's `calls` and `receipts` are facts, written once with the turn's end, never a sentence and never a word of
 what a call answered (INV-5):
@@ -733,7 +772,8 @@ What a turn writes beyond its opening and end, and History's read, are proven by
 - A turn's states are gym's: `running`, then `completed`, `declined`, `failed`, `stopped` or
   `interrupted`. Once a turn has ended, its message's text, calls and receipts are final.
 - History is one list of every conversation, each tagged with its roadmap or with "All roadmaps",
-  the current roadmap's first, filtered by roadmap from the title.
+  the current roadmap's first, filtered by roadmap from the title. A conversation's proposal is tagged with the changes a
+  person counts in it and the state the device shows it in (§7).
 - Deleting a roadmap deletes the conversations and proposals about it and about every subtree under
   it, in the same gesture, on the device that deletes it. The server removes them, with their
   messages and write fates, whatever deleted the roadmap: a device, the backend's door or an Undo
@@ -803,8 +843,15 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
     code;
   - `roadmap_coach_ability`, with the ability and its outcome or refusal code, told by the turn's
     engine for each call it runs, as it tells gym's Coach's; the tool host tells none;
-  - `roadmap_coach_stopped`, `roadmap_coach_picture_added`, `roadmap_proposal_review_opened`;
-  - `roadmap_proposal_decided` (applied, rejected, stale, replaced) and
+  - `roadmap_coach_stopped`; `roadmap_coach_picture_added`, with `source`, where the photo came from: `library`, `camera`
+    or `file`; `roadmap_coach_picture_failed`, with `source` and `reason`, `unloaded` where the library, the file or the
+    camera could not hand the photo over and `unsupported` where it is no photo the phone reads; `roadmap_coach_picture_removed`,
+    with no property, as the photo is taken out of the draft; and `roadmap_proposal_review_opened`, with no property, since
+    one door opens it;
+  - `roadmap_proposal_decided`, with `decision`, the state a person's Apply or Reject, or the review's opening, left the
+    proposal in (`applied`, `rejected`, `stale`, `replaced`), and `door`, where it was decided (`card`, `review`); an Apply
+    that writes nothing tells it with `door` and `code`: the refusal's (`roadmap-unavailable`, `roadmap-not-ready`, `gone`),
+    or `already-decided` where another device decided the proposal first; and
     `roadmap_coach_write_undone`, which the tool host tells for each Undo of a direct write, since an
     Undo runs outside a turn, with the ability and what the Undo came to once the engine has settled
     it: `undone`, `skipped` where a later write stood in its way, or `unavailable` where the room no
@@ -875,6 +922,7 @@ states them. This document's own:
 | R-14 | Coach on the iPhone | In the iPhone's first release of the Roadmap room, on the same catalog, vectors and records. (2026-11-17) |
 | R-15 | Coach for a reader on the iPhone | None: a shared roadmap's cover on the iPhone offers Fork alone, and a reader meets Coach on the web. (2026-11-24) |
 | R-16 | Coach adds subtasks | Through `update_node`, appending to a step's private checklist, never editing, checking or removing an item. (owner, 2026-11-24) |
+| R-17 | When a proposal is found out of date | When Apply is pressed, and when its review opens over changes that no longer fold, which marks it `stale` at once so no card says Rejected of a suggestion that can no longer apply (§7). (owner, 2026-11-28) |
 
 The four states the design's first boards did not draw are each drawn and ✅ Ready for dev (owner, 2026-11-24): on
 the Roadmap Coach page, section 10 (10.1 a reader's Coach on the web, 10.2 a card applied and then undone, 10.3 a

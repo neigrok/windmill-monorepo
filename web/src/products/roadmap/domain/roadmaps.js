@@ -13,7 +13,7 @@ import { GENESIS_KINDS, HeldRecord, Restore, RoadmapChecks, RoadmapLimits, Roadm
 import { RoadmapStep, StepsImport, readNote, readTree } from './steps.js';
 import { StepMark, StepPointer } from './progress.js';
 import { RoadmapTree } from './records.js';
-import { CoachProposal, CoachThread } from './conversation.js';
+import { CoachMessage, CoachProposal, CoachThread, forgetPictures } from './conversation.js';
 
 /** @typedef {{ tree: string, step: string }} RoadmapParent */
 /** @typedef {import('../../../platform/domain-kit/reading.js').Reader} Reader */
@@ -245,7 +245,7 @@ export class CreateRoadmap {
 // that owns it, so only a root's record is deleted here. The device's notes (§6) of the roadmap and of every subtree
 // under it go at once, and an Undo within the hold does not bring them back. Roadmap Coach §9: the conversations about
 // the roadmap and about every subtree under it, and the proposals about them, go in the same hold; the server's rule
-// takes their messages and write fates.
+// takes their messages and write fates. The photos those conversations kept on this device go at once, as the notes do.
 export class DeleteRoadmap {
   /** @param {string} tree */
   constructor(tree) {
@@ -277,23 +277,26 @@ export class DeleteRoadmap {
           throw error;
         }
       }).sort(Id.compare);
+      const conversations = about(CoachThread);
       return {
         roadmap: account.repository(Roadmap).find(this.id, 'drawn'),
         notes: under.map(RoadmapScopes.landing).filter((key) => account.device(key) !== null),
-        conversations: about(CoachThread),
+        conversations,
+        messages: conversations.flatMap((thread) => account.repository(CoachMessage).children(thread, 'threadId', 'stored')),
         proposals: about(CoachProposal),
       };
     });
   }
 
   /** @param {ReturnType<DeleteRoadmap['load']>} loaded */
-  decide({ roadmap, notes, conversations, proposals }) {
+  decide({ roadmap, notes, conversations, messages, proposals }) {
     if (roadmap === null) return ActDecision.unchanged(null);
     if (roadmap.parent !== null) return ActDecision.refuse(RoadmapRefusals.ofRefused(new Refused('not-a-root', this.id.ref, null, 'predicted')));
     const plan = new Plan();
     plan.remove(this.id);
     for (const id of [...conversations, ...proposals]) plan.remove(id);
     for (const key of notes) plan.device(key, null);
+    forgetPictures(plan, messages);
     return writeIn(RoadmapScopes.account, plan, null);
   }
 }

@@ -5,9 +5,10 @@ import RoadmapDomain
 import SyncCore
 
 // Roadmap Coach §8, engine D-3: roadmap's profile for the Coach engine, as plain data. Its words are the contract's files,
-// which the app carries as they are (packages/api-contract/roadmap/coach); its tools are catalog roadmap/1's abilities that
-// run on the copy, `list_trees` in a conversation about all roadmaps and the direct writes in one about a roadmap; the model
-// class, effort, output and limits are §8's. A proposal is not offered yet: the gate refuses one as not offered.
+// which the app carries as they are (packages/api-contract/roadmap/coach); its tools are catalog roadmap/1's abilities: the
+// reads, `list_trees` in a conversation about all roadmaps, the direct writes in one about a roadmap of the person's own, and
+// `propose_roadmap_change` in both; the model class, effort, output and limits are §8's. It names no group: the tool host
+// keeps a turn to one proposal a roadmap (§8).
 struct CoachProfile {
   // The words a turn's model reads (first-content.json and refusals.json beside the prompt).
   struct Words: Decodable {
@@ -53,10 +54,11 @@ struct CoachProfile {
     })
   }
 
-  // The profile of a turn under `seat`, about one roadmap (`about`) or all of the person's: the reads, and the direct
-  // writes in a roadmap Coach `writes` in, the person's own.
+  // The profile of a turn under `seat`, about one roadmap (`about`) or all of the person's: the reads, the direct writes in a
+  // roadmap Coach `writes` in, the person's own, and a proposal there or about any roadmap of theirs.
   func profile(seat: Agent.Seat.Kind, about: String?, writes: Bool) throws -> Profile {
     let offered = Catalog.roadmap.abilities.filter { ability in
+      if ability.agent == .proposes { return about == nil || writes }
       guard ability.agent == .runs else { return false }
       if ability.name == "list_trees" { return about == nil }
       return ability.kind == .read || (about != nil && writes)

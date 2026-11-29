@@ -28,6 +28,8 @@ public struct CoachRefusal: Error, Equatable, Sendable {
     case hueTaken = "hue-taken"
     case roadmapChanged = "roadmap-changed"
     case noChange = "no-change"
+    // The gate's, which the tool host keeps for a proposal (§8): a turn proposes once about each roadmap.
+    case oneProposal = "one-proposal"
   }
 
   public let code: Code
