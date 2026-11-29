@@ -5,7 +5,7 @@ use ai_domain::{
 use ai_providers::{LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
-    config::{Config, LIVE_BURST, LIVE_EXTEND, LIVE_IDLE, LIVE_QUIET},
+    config::{Config, HEARTBEAT, LIVE_BURST, LIVE_EXTEND, LIVE_IDLE, LIVE_PONG, LIVE_QUIET},
     guards::{Rates, Refusals},
     policy::Policy,
     public_router,
@@ -786,6 +786,16 @@ async fn a_caller_that_goes_quiet_is_cut_as_gone_after_live_quiet_and_its_place_
             text(next(&mut bridge).await),
             json!({"type":"ended","stop":"completed","code":null,"text":"","seconds":0,"charged":"0","allowance":gone["allowance"]})
         );
+        quiet.close(None).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while logs.calls().len() < 3 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the quiet session's end line was not written once its caller closed");
+        let mut lines = logs.calls();
+        lines.sort_by_key(|line| line["id"].as_i64().unwrap_or(0));
         let principal = Principal::Account("pinging".to_owned());
         let quiet_call = live
             .service
@@ -808,10 +818,10 @@ async fn a_caller_that_goes_quiet_is_cut_as_gone_after_live_quiet_and_its_place_
             .unwrap()
             .unwrap();
         assert_eq!(
-            logs.calls(),
+            lines,
             vec![
                 json!({"level":"INFO","message":"refused","operation":"call.transcription","product":"ai","door":"public","code":"concurrency_exhausted","client":"ios","tier":"one","label":"talk","environment":"development"}),
-                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":quiet_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"quiet","stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1}),
+                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":quiet_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"quiet","late_frames":0,"stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1}),
                 json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":bridge_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","stop":"completed","state":"settled","reservation":17000000,"charged":0,"http_status":101,"failure_kind":"None","seconds":0,"turns":0}),
             ]
         );
@@ -823,7 +833,8 @@ async fn a_caller_that_goes_quiet_is_cut_as_gone_after_live_quiet_and_its_place_
 }
 
 #[tokio::test]
-async fn pings_alone_never_start_the_quiet_clock_and_after_a_first_frame_they_do_not_hold_it() {
+async fn pings_alone_never_start_the_quiet_clock_and_after_a_first_audio_frame_they_do_not_hold_it()
+{
     let scenario = async {
         let live = Live::start(Arc::new(Notify::new()), false).await;
         let fixture = fixtures();
@@ -859,7 +870,7 @@ async fn pings_alone_never_start_the_quiet_clock_and_after_a_first_frame_they_do
         );
         let first_frame = Instant::now();
         caller
-            .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
+            .send(Message::Binary(vec![0; 48000].into()))
             .await
             .unwrap();
         for ping in 0..8 {
@@ -873,17 +884,19 @@ async fn pings_alone_never_start_the_quiet_clock_and_after_a_first_frame_they_do
                 Message::Pong(format!("ping {ping}").into_bytes().into())
             );
         }
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
+        let cut = first_frame.elapsed();
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
         assert_eq!(
             text(next(&mut caller).await),
-            json!({"type":"ended","stop":"cut","code":"went_away","text":"","seconds":0,"charged":"0","allowance":fixture["allowances"]["one_owner"]})
+            fixture["liveTerminals"]["went_away"]
         );
-        let cut = first_frame.elapsed();
         assert!(
             cut >= LIVE_QUIET,
             "a caller sending only pings after its first frame was cut {cut:?} after it"
         );
         assert!(
-            cut <= LIVE_QUIET + Duration::from_millis(100 + 1000),
+            cut <= LIVE_QUIET + Duration::from_millis(100 + 400),
             "a caller sending only pings after its first frame was cut {cut:?} after it"
         );
         live.finish().await;
@@ -894,7 +907,8 @@ async fn pings_alone_never_start_the_quiet_clock_and_after_a_first_frame_they_do
 }
 
 #[tokio::test]
-async fn a_caller_whose_first_frame_comes_after_live_quiet_is_not_cut_and_ends_completed() {
+async fn a_caller_whose_first_audio_frame_comes_after_a_context_and_live_quiet_is_not_cut_and_ends_completed()
+ {
     let scenario = async {
         let live = Live::start(Arc::new(Notify::new()), false).await;
         let fixture = fixtures();
@@ -903,6 +917,10 @@ async fn a_caller_whose_first_frame_comes_after_live_quiet_is_not_cut_and_ends_c
             text(next(&mut caller).await),
             json!({"type":"started","callId":"a_caller_with_a_slow_microphone","remainingSeconds":24705})
         );
+        caller
+            .send(Message::Text(fixture["liveFrames"][0].to_string().into()))
+            .await
+            .unwrap();
         tokio::time::sleep(LIVE_QUIET + Duration::from_secs(2)).await;
         caller
             .send(Message::Binary(vec![0; 48000].into()))
@@ -965,11 +983,11 @@ async fn a_caller_the_service_paces_for_longer_than_live_quiet_is_not_cut_and_ha
         assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
         assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
         let mut allowance = fixture["liveTerminals"]["completed"]["allowance"].clone();
-        allowance["used"] = json!("0.003966667");
-        allowance["remaining"] = json!("6.996033333");
+        allowance["used"] = json!("0.004533334");
+        allowance["remaining"] = json!("6.995466666");
         assert_eq!(
             text(next(&mut caller).await),
-            json!({"type":"ended","stop":"completed","code":null,"text":"Hello","seconds":14,"charged":"0.003966667","allowance":allowance})
+            json!({"type":"ended","stop":"completed","code":null,"text":"Hello","seconds":16,"charged":"0.004533334","allowance":allowance})
         );
         live.finish().await;
     };
@@ -979,14 +997,15 @@ async fn a_caller_the_service_paces_for_longer_than_live_quiet_is_not_cut_and_ha
 }
 
 #[tokio::test]
-async fn a_caller_whose_frame_waits_on_a_slow_slice_for_longer_than_live_quiet_is_not_cut() {
+async fn a_caller_whose_frame_waits_on_a_slow_slice_is_not_cut_and_has_live_quiet_again_after_the_wait()
+ {
     let scenario = async {
         let live = Live::start(Arc::new(Notify::new()), false).await;
         let fixture = fixtures();
         let pool = sqlx::PgPool::connect(&live.url).await.unwrap();
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE FUNCTION slow_slice() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.slices > OLD.slices THEN PERFORM pg_sleep({}); END IF; RETURN NEW; END $$",
-            ((LIVE_QUIET + LIVE_EXTEND) / 2).as_secs_f64()
+            (LIVE_EXTEND - Duration::from_secs(1)).as_secs_f64()
         )))
         .execute(&pool)
         .await
@@ -1080,11 +1099,11 @@ async fn a_caller_sending_a_frame_every_tenth_of_a_second_for_three_times_live_q
         assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
         assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
         let mut allowance = fixture["liveTerminals"]["completed"]["allowance"].clone();
-        allowance["used"] = json!("0.00255");
-        allowance["remaining"] = json!("6.99745");
+        allowance["used"] = json!("0.00425");
+        allowance["remaining"] = json!("6.99575");
         assert_eq!(
             text(next(&mut caller).await),
-            json!({"type":"ended","stop":"completed","code":null,"text":"Hello","seconds":9,"charged":"0.00255","allowance":allowance})
+            json!({"type":"ended","stop":"completed","code":null,"text":"Hello","seconds":15,"charged":"0.00425","allowance":allowance})
         );
         live.finish().await;
     };
@@ -1195,7 +1214,7 @@ async fn forty_words_that_pile_up_behind_a_burst_wait_all_reach_a_reading_caller
 }
 
 #[tokio::test]
-async fn a_caller_that_stops_reading_is_cut_as_gone_once_the_writers_deadline_passes_and_its_place_opens()
+async fn a_caller_that_stops_reading_is_cut_as_gone_unread_once_one_write_passes_the_writers_deadline_and_its_place_opens()
  {
     let logs = Captured::default();
     let _scope = tracing::subscriber::set_default(
@@ -1261,26 +1280,42 @@ async fn a_caller_that_stops_reading_is_cut_as_gone_once_the_writers_deadline_pa
             .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
             .await
             .unwrap();
-        let mut duty = tokio::time::interval(LIVE_QUIET / 6);
-        let stored = loop {
-            tokio::select! {
-                stored = live.stored_result("a_caller_that_stops_reading") => break stored,
-                _ = duty.tick() => silent
-                    .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
-                    .await
-                    .unwrap(),
-            }
-        };
-        let cut = committed.elapsed();
         let writer_deadline = Duration::from_secs(2);
+        let principal = Principal::Account("pinging".to_owned());
+        let silent_id = CallerId::new("a_caller_that_stops_reading".to_owned()).unwrap();
+        let mut duty = tokio::time::interval(LIVE_QUIET / 6);
+        let mut look = tokio::time::interval(Duration::from_millis(20));
+        tokio::time::timeout_at(
+            committed + writer_deadline + Duration::from_millis(1500),
+            async {
+                loop {
+                    tokio::select! {
+                        _ = look.tick() => if live
+                            .service
+                            .ledger
+                            .lookup(&principal, &silent_id)
+                            .await
+                            .unwrap()
+                            .is_some_and(|call| call.state == CallState::Settled)
+                        {
+                            break;
+                        },
+                        _ = duty.tick() => silent
+                            .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
+                            .await
+                            .unwrap(),
+                    }
+                }
+            },
+        )
+        .await
+        .expect("a caller that stopped reading was not cut within the writer's deadline and 1.5 s");
+        let cut = committed.elapsed();
         assert!(
             cut >= writer_deadline,
             "a caller that stopped reading was cut {cut:?} after its commit"
         );
-        assert!(
-            cut <= writer_deadline + Duration::from_millis(1500),
-            "a caller that stopped reading was cut {cut:?} after its commit"
-        );
+        let stored = live.stored_result("a_caller_that_stops_reading").await;
         let mut gone = fixture["liveTerminals"]["went_away"].clone();
         gone["allowance"]["reserved"] = json!("0.017");
         gone["allowance"]["remaining"] = json!("6.982716666");
@@ -1298,14 +1333,10 @@ async fn a_caller_that_stops_reading_is_cut_as_gone_once_the_writers_deadline_pa
             text(next(&mut next_session).await),
             json!({"type":"ended","stop":"completed","code":null,"text":"","seconds":0,"charged":"0","allowance":gone["allowance"]})
         );
-        let principal = Principal::Account("pinging".to_owned());
         let silent_call = live
             .service
             .ledger
-            .lookup(
-                &principal,
-                &CallerId::new("a_caller_that_stops_reading".to_owned()).unwrap(),
-            )
+            .lookup(&principal, &silent_id)
             .await
             .unwrap()
             .unwrap();
@@ -1322,7 +1353,7 @@ async fn a_caller_that_stops_reading_is_cut_as_gone_once_the_writers_deadline_pa
         assert_eq!(
             logs.calls(),
             vec![
-                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":silent_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"closed","stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1}),
+                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":silent_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"unread","stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1}),
                 json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":next_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","stop":"completed","state":"settled","reservation":17000000,"charged":0,"http_status":101,"failure_kind":"None","seconds":0,"turns":0}),
             ]
         );
@@ -1379,6 +1410,262 @@ async fn a_caller_that_pauses_its_reading_within_the_writers_deadline_hears_ever
         live.finish().await;
     };
     tokio::time::timeout(Duration::from_secs(30), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_caller_whose_uplink_stalls_for_what_the_phone_rides_out_is_not_cut_and_a_longer_stall_is_cut_quiet()
+ {
+    let logs = Captured::default();
+    let _scope = tracing::subscriber::set_default(
+        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone())),
+    );
+    let scenario = async {
+        let fixture = fixtures();
+        for hold in [2900, 3300, 3900, 5500] {
+            let earlier = logs.calls().len();
+            let live = Live::start(Arc::new(Notify::new()), false).await;
+            let id = format!("an_uplink_that_stalls_{hold}");
+            let mut caller = live.open(&id).await;
+            assert_eq!(
+                text(next(&mut caller).await),
+                json!({"type":"started","callId":id,"remainingSeconds":24705})
+            );
+            let (mut sink, mut stream) = caller.split();
+            let reader = tokio::spawn(async move {
+                let mut heard = Vec::new();
+                while let Some(Ok(message)) = stream.next().await {
+                    let last = message.is_text()
+                        && matches!(
+                            text(message.clone())["type"].as_str(),
+                            Some("ended" | "failed")
+                        );
+                    heard.push(message);
+                    if last {
+                        break;
+                    }
+                }
+                heard
+            });
+            let origin = Instant::now();
+            let held_from = Duration::from_secs(2);
+            let release = held_from + Duration::from_millis(hold);
+            let mut held = Vec::new();
+            let mut pings = Vec::new();
+            let mut after_release = 0;
+            for k in 0..=90u32 {
+                let at = Duration::from_millis(100) * k;
+                tokio::time::sleep_until(origin + at).await;
+                let mut out = vec![Message::Binary(vec![0; 4800].into())];
+                if k % 20 == 0 {
+                    pings.push(Message::Pong(format!("ping {k}").into_bytes().into()));
+                    out.push(Message::Ping(format!("ping {k}").into_bytes().into()));
+                }
+                if at > held_from && at < release {
+                    held.extend(out);
+                    continue;
+                }
+                for message in held.drain(..).chain(out) {
+                    if at >= release && !message.is_ping() {
+                        after_release += 1;
+                    }
+                    sink.send(message).await.unwrap();
+                }
+                if reader.is_finished() {
+                    break;
+                }
+            }
+            sink.send(Message::Text(fixture["liveFrames"][2].to_string().into()))
+                .await
+                .unwrap();
+            after_release += 1;
+            let heard = tokio::time::timeout(Duration::from_secs(15), reader)
+                .await
+                .expect("the stalled session sent no last message")
+                .unwrap();
+            let texts = heard
+                .iter()
+                .filter(|message| message.is_text())
+                .map(|message| text(message.clone()))
+                .collect::<Vec<_>>();
+            let mut allowance = fixture["liveTerminals"]["completed"]["allowance"].clone();
+            if hold < 5000 {
+                allowance["used"] = json!("0.002833334");
+                allowance["remaining"] = json!("6.997166666");
+                assert_eq!(
+                    texts,
+                    vec![
+                        fixture["liveEvents"][1].clone(),
+                        fixture["liveEvents"][2].clone(),
+                        json!({"type":"ended","stop":"completed","code":null,"text":"Hello","seconds":10,"charged":"0.002833334","allowance":allowance}),
+                    ],
+                    "a stall of {hold} ms"
+                );
+                assert_eq!(
+                    live.received_audio.load(Ordering::SeqCst),
+                    91 * 4800,
+                    "a stall of {hold} ms"
+                );
+                assert!(
+                    pings.iter().all(|pong| heard.contains(pong)),
+                    "a stall of {hold} ms left a ping unanswered"
+                );
+                drop(sink);
+                live.finish().await;
+                continue;
+            }
+            allowance["used"] = json!("0.00085");
+            allowance["remaining"] = json!("6.99915");
+            assert_eq!(
+                texts,
+                vec![
+                    fixture["liveEvents"][1].clone(),
+                    fixture["liveEvents"][2].clone(),
+                    json!({"type":"ended","stop":"cut","code":"went_away","text":"Hello","seconds":3,"charged":"0.00085","allowance":allowance}),
+                ]
+            );
+            assert_eq!(live.received_audio.load(Ordering::SeqCst), 21 * 4800);
+            let call = live
+                .service
+                .ledger
+                .lookup(
+                    &Principal::Account("pinging".to_owned()),
+                    &CallerId::new(id.clone()).unwrap(),
+                )
+                .await
+                .unwrap()
+                .unwrap();
+            drop(sink);
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while logs.calls().len() == earlier {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("the quiet session's end line was not written once its caller closed");
+            assert_eq!(
+                logs.calls().split_off(earlier),
+                vec![
+                    json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"quiet","late_frames":after_release,"stop":"cut","state":"settled","reservation":17000000,"charged":850000,"http_status":101,"failure_kind":"None","seconds":3,"turns":1})
+                ]
+            );
+            live.finish().await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(90), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn pongs_a_caller_sends_unasked_after_its_first_audio_frame_do_not_hold_the_session() {
+    let scenario = async {
+        let live = Live::start(Arc::new(Notify::new()), false).await;
+        let fixture = fixtures();
+        let mut caller = live.open("a_caller_that_sends_pongs").await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_caller_that_sends_pongs","remainingSeconds":24705})
+        );
+        let first_frame = Instant::now();
+        caller
+            .send(Message::Binary(vec![0; 48000].into()))
+            .await
+            .unwrap();
+        let mut beat = tokio::time::interval(Duration::from_millis(500));
+        let first = tokio::time::timeout(LIVE_QUIET + Duration::from_millis(100 + 400), async {
+            loop {
+                tokio::select! {
+                    message = next(&mut caller) => break message,
+                    _ = beat.tick() => caller
+                        .send(Message::Pong(b"beat".to_vec().into()))
+                        .await
+                        .unwrap(),
+                }
+            }
+        })
+        .await
+        .expect("a caller sending only pongs after its first audio frame was not cut");
+        let cut = first_frame.elapsed();
+        assert_eq!(text(first), fixture["liveEvents"][1]);
+        assert!(
+            cut >= LIVE_QUIET,
+            "a caller sending only pongs was cut {cut:?} after its first audio frame"
+        );
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
+        assert_eq!(
+            text(next(&mut caller).await),
+            fixture["liveTerminals"]["went_away"]
+        );
+        live.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(30), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_caller_that_answers_no_ping_before_its_first_frame_is_cut_as_gone_unanswered() {
+    let logs = Captured::default();
+    let _scope = tracing::subscriber::set_default(
+        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone())),
+    );
+    let scenario = async {
+        let live = Live::start(Arc::new(Notify::new()), false).await;
+        let fixture = fixtures();
+        let opened = Instant::now();
+        let mut caller = live.open("a_caller_that_answers_no_ping").await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_caller_that_answers_no_ping","remainingSeconds":24705})
+        );
+        let started = Instant::now();
+        let principal = Principal::Account("pinging".to_owned());
+        let id = CallerId::new("a_caller_that_answers_no_ping".to_owned()).unwrap();
+        tokio::time::timeout_at(
+            started + HEARTBEAT + LIVE_PONG + Duration::from_millis(1500),
+            async {
+                while !live
+                    .service
+                    .ledger
+                    .lookup(&principal, &id)
+                    .await
+                    .unwrap()
+                    .is_some_and(|call| call.state == CallState::Settled)
+                {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            },
+        )
+        .await
+        .expect("a caller that answered no ping was not cut within HEARTBEAT, LIVE_PONG and 1.5 s");
+        assert!(
+            opened.elapsed() >= HEARTBEAT + LIVE_PONG,
+            "a caller that answered no ping was cut {:?} after it opened",
+            opened.elapsed()
+        );
+        assert_eq!(
+            live.stored_result("a_caller_that_answers_no_ping").await,
+            json!({"type":"ended","stop":"cut","code":"went_away","text":"","seconds":0,"charged":"0","allowance":fixture["allowances"]["one_owner"]})
+        );
+        let call = live
+            .service
+            .ledger
+            .lookup(&principal, &id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            logs.calls(),
+            vec![
+                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"unanswered","stop":"cut","state":"settled","reservation":17000000,"charged":0,"http_status":101,"failure_kind":"None","seconds":0,"turns":0})
+            ]
+        );
+        drop(caller);
+        live.finish().await;
+    };
+    tokio::time::timeout(HEARTBEAT + LIVE_PONG + Duration::from_secs(30), scenario)
         .await
         .unwrap();
 }

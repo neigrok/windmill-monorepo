@@ -1049,6 +1049,7 @@ async fn text_task(
         refusal: outcome.failure.as_ref().and_then(|failure| failure.refusal),
         usage,
         went_away: None,
+        late_frames: None,
     };
     let charged = settle(
         service.clone(),
@@ -1105,16 +1106,18 @@ pub async fn settle(
             .await
             {
                 Ok(Ok(outcome)) => {
-                    signal.finish(&call, &settlement, &outcome, service.config.environment);
+                    if let Some(sender) = sender.take() {
+                        let _ = sender.send(Some(outcome.charged));
+                    }
                     if outcome.excess > NanoUsd::ZERO {
                         telemetry::report_failure("ledger.settle", "reservation_excess", None);
                     }
                     if outcome.state == CallState::Assumed {
                         telemetry::report_failure("ledger.settle", "assumed", None);
                     }
-                    if let Some(sender) = sender.take() {
-                        let _ = sender.send(Some(outcome.charged));
-                    }
+                    signal
+                        .finish(&call, &settlement, &outcome, service.config.environment)
+                        .await;
                     break;
                 }
                 Ok(Err(StaticCode::InvalidRequest))
