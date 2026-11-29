@@ -22,6 +22,8 @@ public enum TakeInput: Sendable, LengthsOnly {
   case result(callId: String, ResultAnswer)
   case recover
   case clock
+  // The store's: a save the step before ordered did not commit; the step is given the page and the mark as the store now holds them.
+  case unsaved
 
   public var description: String {
     switch self {
@@ -39,6 +41,7 @@ public enum TakeInput: Sendable, LengthsOnly {
     case .result(_, let answer): "result(\(answer))"
     case .recover: "recover"
     case .clock: "clock"
+    case .unsaved: "unsaved"
     }
   }
 }
@@ -117,16 +120,17 @@ public enum CallerFrame: Sendable, Equatable {
   case end
 }
 
-// What a part of Talk shows: the page's text, and one half-open range of UTF-16 offsets for each turn shown and not saved.
+// What a part shows: the page's text, a UTF-16 range for each turn shown and not saved, and the range of the take's passage, nil where none is shown.
 public struct ShownPage: Sendable, LengthsOnly {
   public let text: String
   public let unsettled: [Range<Int>]
+  public let passage: Range<Int>?
 
-  public init(text: String, unsettled: [Range<Int>] = []) {
-    self.text = text; self.unsettled = unsettled
+  public init(text: String, unsettled: [Range<Int>] = [], passage: Range<Int>? = nil) {
+    self.text = text; self.unsettled = unsettled; self.passage = passage
   }
 
-  public var description: String { "ShownPage(\(text.utf8.count) bytes, \(unsettled.count) unsettled)" }
+  public var description: String { "ShownPage(\(text.utf8.count) bytes, \(unsettled.count) unsettled\(passage == nil ? "" : ", a passage"))" }
 }
 
 // What one step of Talk gives the driver: the acting part's phase, what to do and send, the page to show, the saves to run in order, and when to wake.
@@ -196,10 +200,14 @@ struct Effects {
   var sent: [CallerFrame] = []
   var saves: [SaveSpoken] = []
   var held: HeldPage
+  var ledger = Ledger()
 
-  mutating func save(_ save: SaveSpoken) {
+  // One save, and what it changes in what a part believes, which the store's word that it did not land takes back.
+  mutating func save(_ save: SaveSpoken, changing belief: Ledger.Belief? = nil) {
+    if let belief { ledger.note(belief, save: saves.count) }
     saves.append(save)
     held = held.applying(save)
+    ledger.leaves.append(held)
   }
 
   mutating func sendAudio(_ number: Int) {
@@ -223,7 +231,32 @@ struct Effects {
   }
 }
 
-// Talk in the journal room: the take a press began, the recovery of a mark, the Undo of a take that wrote, which part acts, and the one step of every input.
+// A step's saves as the store's word on them reads them: what each leaves standing, and what each changed in what a part believes.
+struct Ledger: Sendable {
+  enum Belief: Sendable {
+    // A take's save: what the take believed the store held before it.
+    case take(Take.Stash)
+    // An Undo's save: the offer it spent, and the recovery it ended as that recovery was.
+    case undo(TakeUndo, ended: TakeRecovery?)
+    // A recovery's write of an answer: the recovery as it was before the answer, and the Undo's guard before the write moved it.
+    case answer(callId: String, before: TakeRecovery, guarded: String?)
+  }
+
+  var leaves: [HeldPage] = []
+  var changes: [(save: Int, belief: Belief)] = []
+
+  mutating func note(_ belief: Belief, save: Int) {
+    changes.append((save, belief))
+  }
+
+  // What the saves that did not land changed, the latest first; those that landed are every save up to the last that leaves the store as it is held.
+  func takenBack(by held: HeldPage) -> [Belief] {
+    let landed = (leaves.lastIndex { $0.same(as: held) } ?? -1) + 1
+    return changes.filter { $0.save >= landed }.reversed().map(\.belief)
+  }
+}
+
+// Talk in the journal room: the take a press began, the recovery of a mark, the Undo an ended take offers, which part acts, and the one step of every input.
 public struct Talk: Sendable, LengthsOnly {
   enum Acting: Sendable { case take, recovery }
 
@@ -232,18 +265,22 @@ public struct Talk: Sendable, LengthsOnly {
   let zone: any Zone
   var acting: Acting?
   var undoOffer: TakeUndo?
+  // The step before's saves, which the store's word on them reads.
+  var ledger = Ledger()
 
   public init(zone: any Zone) { self.zone = zone }
 
-  // Whether an Undo would be heard: a take that wrote to the page has ended, and no press has opened another take since.
-  public var offersUndo: Bool { undoOffer != nil }
+  // Whether an Undo would be heard: an ended take's page, as it or the recovery after it last saved it, differs from the page it found.
+  public var offersUndo: Bool { undoOffer?.offered ?? false }
 
-  // One input at its instant: the deadlines due by then take effect first, in their order, then the input is read.
+  // One input at its instant: the store's word on the step before comes first, then the deadlines due by then in their order, then the input.
   public mutating func step(_ input: TakeInput, at: Int64, held: HeldPage, minting mint: () -> String) -> TakeStep {
     var effects = Effects(held: held)
+    if case .unsaved = input { takeBack(at: at, &effects) }
     advance(to: at, &effects)
     hand(input, at: at, minting: mint, &effects)
     takeUndo()
+    ledger = effects.ledger
     let (phase, page, wakeAt): (TakePhase?, ShownPage?, Int64?) = switch acting {
     case .take?: (take?.phase, take?.shown, take?.wakeAt)
     case .recovery?: (recovery?.phase, recovery?.shown(effects.held), recovery?.wakeAt)
@@ -264,7 +301,37 @@ public struct Talk: Sendable, LengthsOnly {
     takeUndo()
   }
 
-  // A take that wrote to the page hands the room its Undo once it has ended.
+  // A save of the step before did not land: what each save that did not land changed is taken back, the latest first; then a recovery reads by the stored mark.
+  mutating func takeBack(at: Int64, _ effects: inout Effects) {
+    let held = effects.held
+    var restoring: Take.Stash?
+    var returned = false
+    for belief in ledger.takenBack(by: held) {
+      switch belief {
+      case .take(let stash): restoring = stash
+      case .undo(let offer, let ended):
+        undoOffer = offer
+        returned = true
+        if let ended { recovery = ended }
+      case .answer(let callId, let before, let guarded):
+        recovery = before
+        recovery?.read(callId, againAt: at + TakeRecovery.resultPoll)
+        if let guarded { undoOffer?.saved = guarded }
+      }
+    }
+    let pressedAt = take?.pressedAt
+    take?.unsaved(held, restoring: restoring.flatMap { $0.pressedAt == pressedAt ? $0 : nil })
+    takeUndo()
+    if returned, let offer = undoOffer, TalkMark.digest(of: held.text) != TalkMark.digest(of: offer.saved) { undoOffer = nil }
+    guard let reading = recovery, reading.phase == .recovering else { return }
+    if let mark = held.mark, reading.names(mark) {
+      recovery?.mark = mark
+    } else {
+      recovery = TakeRecovery(at: at, in: zone, inFlight: reading.inFlight, &effects)
+    }
+  }
+
+  // An ended take hands the room its Undo.
   mutating func takeUndo() {
     guard let offer = take?.offer else { return }
     undoOffer = offer
@@ -282,7 +349,11 @@ public struct Talk: Sendable, LengthsOnly {
         take?.capture(energy, &effects)
       }
     case .result(let callId, let answer) where acting == .recovery:
-      if let page = recovery?.result(answer, of: callId, at: at, &effects) { undoOffer?.saved = page }
+      guard let before = recovery else { break }
+      let save = effects.saves.count, guarded = undoOffer?.saved
+      guard let page = recovery?.result(answer, of: callId, at: at, &effects) else { break }
+      if undoOffer?.isRecovered(by: before) == true { undoOffer?.saved = page }
+      effects.ledger.note(.answer(callId: callId, before: before, guarded: guarded), save: save)
     case .result(let callId, let answer): take?.result(answer, of: callId, at: at, &effects)
     case .end: take?.end(at, because: .person, &effects)
     case .background: take?.end(at, because: .background, &effects)
@@ -292,7 +363,7 @@ public struct Talk: Sendable, LengthsOnly {
     case .lost(let callId): take?.lost(callId, at: at, minting: mint, &effects)
     case .unopened(let callId, let code): take?.unopened(callId, code: code, at: at, &effects)
     case .unreadable(let callId): take?.unreadable(callId, at: at, &effects)
-    case .clock: break
+    case .clock, .unsaved: break
     }
   }
 
@@ -319,15 +390,17 @@ public struct Talk: Sendable, LengthsOnly {
     acting = .recovery
   }
 
-  // §5.4 step 4: taken once, it writes only while the page's text is as the take or the recovery after it last saved it, and ends a recovery under way.
+  // §5.4 step 4: heard while offered and taken once, it writes only while the page is as the take or its recovery last saved it, and ends a recovery.
   mutating func undo(_ effects: inout Effects) {
-    guard let offer = undoOffer else { return }
+    guard let offer = undoOffer, offer.offered else { return }
     undoOffer = nil
     let digest = TalkMark.digest(of: offer.saved)
     guard TalkMark.digest(of: effects.held.text) == digest else { return }
-    effects.save(SaveSpoken(day: offer.day, body: offer.restores?.body ?? "", source: offer.restores?.source ?? "typed", mark: nil, whilePage: digest))
+    let ended = recovery?.phase == .recovering ? recovery : nil
+    effects.save(SaveSpoken(day: offer.day, body: offer.restores?.body ?? "", source: offer.restores?.source ?? "typed", mark: nil, whilePage: digest),
+                 changing: .undo(offer, ended: ended))
     take?.undone(showing: effects.held.text)
-    if recovery?.phase == .recovering { recovery?.end(.undo) }
+    if ended != nil { recovery?.end(.undo) }
   }
 
   public var description: String {
