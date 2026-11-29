@@ -1,8 +1,11 @@
-use ai_domain::{CallState, CallerId, Principal, Stop};
+use ai_domain::{
+    Admission, AdmissionOutcome, CallState, CallerId, Client, Identity, ModelClass, ModelRoute,
+    Plan, Principal, Provider, Reservation, Stop,
+};
 use ai_providers::{LiveClient, LiveConfig, Secret};
 use ai_server::{
     Service,
-    config::Config,
+    config::{Config, LIVE_BURST, LIVE_EXTEND, LIVE_IDLE, LIVE_QUIET},
     guards::{Rates, Refusals},
     policy::Policy,
     public_router,
@@ -15,6 +18,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
+    io::{self, Write},
     net::SocketAddr,
     sync::{
         Arc, Mutex,
@@ -26,6 +30,7 @@ use tokio::{
     io::AsyncReadExt,
     net::{TcpListener, TcpStream},
     sync::{Notify, Semaphore},
+    time::Instant,
 };
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream,
@@ -33,8 +38,46 @@ use tokio_tungstenite::{
 };
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
+use tracing_subscriber::prelude::*;
 
 type Caller = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Captured {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
+    type Writer = Self;
+    fn make_writer(&'a self) -> Self {
+        self.clone()
+    }
+}
+
+impl Captured {
+    fn calls(&self) -> Vec<Value> {
+        String::from_utf8(self.0.lock().unwrap().clone())
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|line| line["operation"] == "call.transcription")
+            .map(|mut line| {
+                let fields = line.as_object_mut().unwrap();
+                fields.remove("timestamp");
+                assert!(fields.remove("duration_ms").unwrap().is_u64());
+                line
+            })
+            .collect()
+    }
+}
 
 struct Live {
     service: Arc<Service>,
@@ -67,57 +110,68 @@ impl Live {
         let provider_audio = received_audio.clone();
         let provider_commits = received_commits.clone();
         let provider = tokio::spawn(async move {
-            let (socket, _) = provider_listener.accept().await.unwrap();
-            let mut socket = tokio_tungstenite::accept_async(socket).await.unwrap();
-            while let Some(Ok(message)) = socket.next().await {
-                if message.is_close() {
-                    break;
-                }
-                if !message.is_text() {
-                    continue;
-                }
-                let value: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
-                if value["type"] == "input_audio_buffer.append" {
-                    provider_audio.fetch_add(
-                        base64::engine::general_purpose::STANDARD
-                            .decode(value["audio"].as_str().unwrap())
-                            .unwrap()
-                            .len(),
-                        Ordering::SeqCst,
-                    );
-                }
-                if value["type"] == "input_audio_buffer.commit" {
-                    provider_commits.fetch_add(1, Ordering::SeqCst);
-                }
-                let events = match value["type"].as_str().unwrap() {
-                    "session.update" => {
-                        vec![json!({"type":"session.updated","session":value["session"]})]
+            loop {
+                let (socket, _) = provider_listener.accept().await.unwrap();
+                let provider_audio = provider_audio.clone();
+                let provider_commits = provider_commits.clone();
+                let release_final = release_final.clone();
+                tokio::spawn(async move {
+                    let mut socket = tokio_tungstenite::accept_async(socket).await.unwrap();
+                    let mut items = 0;
+                    while let Some(Ok(message)) = socket.next().await {
+                        if message.is_close() {
+                            break;
+                        }
+                        if !message.is_text() {
+                            continue;
+                        }
+                        let value: Value =
+                            serde_json::from_str(message.to_text().unwrap()).unwrap();
+                        if value["type"] == "input_audio_buffer.append" {
+                            provider_audio.fetch_add(
+                                base64::engine::general_purpose::STANDARD
+                                    .decode(value["audio"].as_str().unwrap())
+                                    .unwrap()
+                                    .len(),
+                                Ordering::SeqCst,
+                            );
+                        }
+                        if value["type"] == "input_audio_buffer.commit" {
+                            provider_commits.fetch_add(1, Ordering::SeqCst);
+                            items += 1;
+                        }
+                        let item = format!("item-{items}");
+                        let events = match value["type"].as_str().unwrap() {
+                            "session.update" => {
+                                vec![json!({"type":"session.updated","session":value["session"]})]
+                            }
+                            "input_audio_buffer.commit" => vec![
+                                json!({"type":"input_audio_buffer.committed","item_id":item,"previous_item_id":null}),
+                                json!({"type":"conversation.item.input_audio_transcription.delta","item_id":item,"delta":"Hello"}),
+                            ],
+                            _ => vec![],
+                        };
+                        for event in events {
+                            socket
+                                .send(Message::Text(event.to_string().into()))
+                                .await
+                                .unwrap();
+                        }
+                        if value["type"] == "input_audio_buffer.commit" {
+                            if hold_final {
+                                release_final.notified().await;
+                            }
+                            socket
+                                .send(Message::Text(
+                                    json!({"type":"conversation.item.input_audio_transcription.completed","item_id":item,"transcript":"Hello"})
+                                        .to_string()
+                                        .into(),
+                                ))
+                                .await
+                                .unwrap();
+                        }
                     }
-                    "input_audio_buffer.commit" => vec![
-                        json!({"type":"input_audio_buffer.committed","item_id":"item-1","previous_item_id":null}),
-                        json!({"type":"conversation.item.input_audio_transcription.delta","item_id":"item-1","delta":"Hello"}),
-                    ],
-                    _ => vec![],
-                };
-                for event in events {
-                    socket
-                        .send(Message::Text(event.to_string().into()))
-                        .await
-                        .unwrap();
-                }
-                if value["type"] == "input_audio_buffer.commit" {
-                    if hold_final {
-                        release_final.notified().await;
-                    }
-                    socket
-                        .send(Message::Text(
-                            json!({"type":"conversation.item.input_audio_transcription.completed","item_id":"item-1","transcript":"Hello"})
-                                .to_string()
-                                .into(),
-                        ))
-                        .await
-                        .unwrap();
-                }
+                });
             }
         });
         let variables = HashMap::from([
@@ -187,9 +241,9 @@ impl Live {
         }
     }
 
-    async fn open(&self) -> Caller {
+    async fn open(&self, caller: &str) -> Caller {
         let mut request = format!(
-            "ws://{}/v1/calls/a_session_that_pings_0/transcription?label=talk",
+            "ws://{}/v1/calls/{caller}/transcription?label=talk",
             self.address
         )
         .into_client_request()
@@ -205,11 +259,11 @@ impl Live {
         tokio_tungstenite::connect_async(request).await.unwrap().0
     }
 
-    async fn stored_result(&self) -> Value {
+    async fn stored_result(&self, caller: &str) -> Value {
         loop {
             let response = public_router(self.service.clone())
                 .oneshot(
-                    axum::http::Request::get("/v1/calls/a_session_that_pings_0/result")
+                    axum::http::Request::get(format!("/v1/calls/{caller}/result"))
                         .header(header::AUTHORIZATION, format!("Bearer {}", pass()))
                         .body(axum::body::Body::empty())
                         .unwrap(),
@@ -295,7 +349,7 @@ async fn a_callers_ping_is_answered_and_the_session_goes_on_to_settle() {
     let scenario = async {
         let live = Live::start(Arc::new(Notify::new()), false).await;
         let fixture = fixtures();
-        let mut caller = live.open().await;
+        let mut caller = live.open("a_session_that_pings_0").await;
         assert_eq!(
             text(next(&mut caller).await),
             json!({"type":"started","callId":"a_session_that_pings_0","remainingSeconds":24705})
@@ -348,7 +402,7 @@ async fn a_caller_that_closes_before_ended_finds_its_last_message_in_the_result_
         let release_final = Arc::new(Notify::new());
         let live = Live::start(release_final.clone(), true).await;
         let fixture = fixtures();
-        let mut caller = live.open().await;
+        let mut caller = live.open("a_session_that_pings_0").await;
         assert_eq!(
             text(next(&mut caller).await),
             json!({"type":"started","callId":"a_session_that_pings_0","remainingSeconds":24705})
@@ -373,7 +427,7 @@ async fn a_caller_that_closes_before_ended_finds_its_last_message_in_the_result_
         caller.close(None).await.unwrap();
         release_final.notify_one();
         assert_eq!(
-            live.stored_result().await,
+            live.stored_result("a_session_that_pings_0").await,
             fixture["liveTerminals"]["completed"]
         );
         let call = live
@@ -413,10 +467,14 @@ async fn a_caller_that_closes_before_ended_finds_its_last_message_in_the_result_
 
 #[tokio::test]
 async fn a_caller_whose_connection_drops_without_closing_is_cut_as_gone_and_a_broken_frame_fails() {
+    let logs = Captured::default();
+    let _scope = tracing::subscriber::set_default(
+        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone())),
+    );
     let scenario = async {
         let live = Live::start(Arc::new(Notify::new()), false).await;
         let fixture = fixtures();
-        let mut caller = live.open().await;
+        let mut caller = live.open("a_session_that_pings_0").await;
         assert_eq!(
             text(next(&mut caller).await),
             json!({"type":"started","callId":"a_session_that_pings_0","remainingSeconds":24705})
@@ -433,13 +491,29 @@ async fn a_caller_whose_connection_drops_without_closing_is_cut_as_gone_and_a_br
         assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
         drop(caller);
         assert_eq!(
-            live.stored_result().await,
+            live.stored_result("a_session_that_pings_0").await,
             fixture["liveTerminals"]["went_away"]
+        );
+        let call = live
+            .service
+            .ledger
+            .lookup(
+                &Principal::Account("pinging".to_owned()),
+                &CallerId::new("a_session_that_pings_0".to_owned()).unwrap(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            logs.calls(),
+            vec![
+                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"closed","stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1})
+            ]
         );
         live.finish().await;
 
         let live = Live::start(Arc::new(Notify::new()), false).await;
-        let mut caller = live.open().await;
+        let mut caller = live.open("a_session_that_pings_0").await;
         assert_eq!(
             text(next(&mut caller).await),
             json!({"type":"started","callId":"a_session_that_pings_0","remainingSeconds":24705})
@@ -478,7 +552,7 @@ fn an_open_transcription_fuse_is_reported_once_from_the_live_door() {
                         .unwrap();
                     pool.close().await;
                     for _ in 0..2 {
-                        let mut caller = live.open().await;
+                        let mut caller = live.open("a_session_that_pings_0").await;
                         assert_eq!(
                             text(next(&mut caller).await),
                             fixture["liveFirstFailures"]["paused"]
@@ -507,7 +581,7 @@ async fn pings_are_answered_through_the_tail_of_a_session_the_service_cut_and_wh
         let release_final = Arc::new(Notify::new());
         let live = Live::start(release_final.clone(), true).await;
         let fixture = fixtures();
-        let mut caller = live.open().await;
+        let mut caller = live.open("a_session_that_pings_0").await;
         assert_eq!(
             text(next(&mut caller).await),
             json!({"type":"started","callId":"a_session_that_pings_0","remainingSeconds":24705})
@@ -571,7 +645,7 @@ async fn a_cut_sessions_connection_closes_with_the_session_though_the_caller_nev
     let scenario = async {
         let live = Live::start(Arc::new(Notify::new()), false).await;
         let fixture = fixtures();
-        let mut caller = live.open().await;
+        let mut caller = live.open("a_session_that_pings_0").await;
         assert_eq!(
             text(next(&mut caller).await),
             json!({"type":"started","callId":"a_session_that_pings_0","remainingSeconds":24705})
@@ -606,6 +680,389 @@ async fn a_cut_sessions_connection_closes_with_the_session_though_the_caller_nev
         live.finish().await;
     };
     tokio::time::timeout(Duration::from_secs(45), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_caller_that_goes_quiet_is_cut_as_gone_after_live_quiet_and_its_place_opens_to_the_next_session()
+ {
+    let logs = Captured::default();
+    let _scope = tracing::subscriber::set_default(
+        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone())),
+    );
+    let scenario = async {
+        let live = Live::start(Arc::new(Notify::new()), false).await;
+        let fixture = fixtures();
+        let identity = Identity {
+            principal: Principal::Account("pinging".to_owned()),
+            plan: Plan::One,
+            owner_grant: true,
+            installation: None,
+            client: Client::Ios,
+        };
+        live.service
+            .ledger
+            .prepare(&identity, 1800000000000)
+            .await
+            .unwrap();
+        assert!(matches!(
+            live.service
+                .ledger
+                .admit(
+                    Admission {
+                        expected_route: ModelRoute {
+                            provider: Provider::OpenAi,
+                            model: "gpt-live-transcribe".to_owned(),
+                            served: ModelClass::Small,
+                        },
+                        identity: identity.clone(),
+                        caller_id: CallerId::new("the_other_place_is_held".to_owned()).unwrap(),
+                        label: "talk".to_owned(),
+                        requested: ModelClass::Small,
+                        reservation: Reservation::Transcription,
+                    },
+                    1800000000000,
+                )
+                .await
+                .unwrap(),
+            AdmissionOutcome::Admitted(_)
+        ));
+        let mut quiet = live.open("a_caller_that_goes_quiet").await;
+        assert_eq!(
+            text(next(&mut quiet).await),
+            json!({"type":"started","callId":"a_caller_that_goes_quiet","remainingSeconds":24645})
+        );
+        let last_frame = Instant::now();
+        quiet
+            .send(Message::Binary(vec![0; 48000].into()))
+            .await
+            .unwrap();
+        let mut bridge = live.open("the_session_that_bridges").await;
+        assert_eq!(
+            text(next(&mut bridge).await),
+            fixture["liveFirstFailures"]["concurrency_exhausted"]
+        );
+        assert_eq!(text(next(&mut quiet).await), fixture["liveEvents"][1]);
+        let cut = last_frame.elapsed();
+        assert!(
+            cut >= LIVE_QUIET,
+            "a quiet caller was cut {cut:?} after its last frame"
+        );
+        assert!(
+            cut <= LIVE_QUIET + Duration::from_millis(100 + 400),
+            "a quiet caller was cut {cut:?} after its last frame"
+        );
+        assert_eq!(text(next(&mut quiet).await), fixture["liveEvents"][2]);
+        let mut gone = fixture["liveTerminals"]["went_away"].clone();
+        gone["allowance"]["reserved"] = json!("0.017");
+        gone["allowance"]["remaining"] = json!("6.982716666");
+        assert_eq!(text(next(&mut quiet).await), gone);
+        assert_eq!(live.stored_result("a_caller_that_goes_quiet").await, gone);
+        let mut bridge = live.open("the_session_that_bridges").await;
+        assert_eq!(
+            text(next(&mut bridge).await),
+            json!({"type":"started","callId":"the_session_that_bridges","remainingSeconds":24644})
+        );
+        bridge
+            .send(Message::Text(fixture["liveFrames"][2].to_string().into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            text(next(&mut bridge).await),
+            json!({"type":"ended","stop":"completed","code":null,"text":"","seconds":0,"charged":"0","allowance":gone["allowance"]})
+        );
+        let principal = Principal::Account("pinging".to_owned());
+        let quiet_call = live
+            .service
+            .ledger
+            .lookup(
+                &principal,
+                &CallerId::new("a_caller_that_goes_quiet".to_owned()).unwrap(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        let bridge_call = live
+            .service
+            .ledger
+            .lookup(
+                &principal,
+                &CallerId::new("the_session_that_bridges".to_owned()).unwrap(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            logs.calls(),
+            vec![
+                json!({"level":"INFO","message":"refused","operation":"call.transcription","product":"ai","door":"public","code":"concurrency_exhausted","client":"ios","tier":"one","label":"talk","environment":"development"}),
+                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":quiet_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"quiet","stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1}),
+                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":bridge_call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","stop":"completed","state":"settled","reservation":17000000,"charged":0,"http_status":101,"failure_kind":"None","seconds":0,"turns":0}),
+            ]
+        );
+        live.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(30), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_caller_that_sends_only_pings_is_cut_as_gone_after_live_quiet_and_every_ping_is_answered()
+{
+    let scenario = async {
+        let live = Live::start(Arc::new(Notify::new()), false).await;
+        let fixture = fixtures();
+        let opened = Instant::now();
+        let mut caller = live.open("a_caller_that_only_pings").await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_caller_that_only_pings","remainingSeconds":24705})
+        );
+        let started = Instant::now();
+        let every = LIVE_QUIET / 8;
+        for ping in 0..8 {
+            tokio::time::sleep_until(started + every * ping).await;
+            caller
+                .send(Message::Ping(format!("ping {ping}").into_bytes().into()))
+                .await
+                .unwrap();
+            assert_eq!(
+                next(&mut caller).await,
+                Message::Pong(format!("ping {ping}").into_bytes().into())
+            );
+        }
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"ended","stop":"cut","code":"went_away","text":"","seconds":0,"charged":"0","allowance":fixture["allowances"]["one_owner"]})
+        );
+        assert!(
+            opened.elapsed() >= LIVE_QUIET,
+            "a caller sending only pings was cut {:?} after it opened",
+            opened.elapsed()
+        );
+        assert!(
+            started.elapsed() <= LIVE_QUIET + Duration::from_millis(100 + 1000),
+            "a caller sending only pings was cut {:?} after started",
+            started.elapsed()
+        );
+        live.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(30), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_caller_the_service_paces_for_longer_than_live_quiet_is_not_cut_and_has_live_quiet_again_after_the_last_wait()
+ {
+    let scenario = async {
+        let live = Live::start(Arc::new(Notify::new()), false).await;
+        let fixture = fixtures();
+        let mut caller = live.open("a_caller_ahead_of_its_time").await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_caller_ahead_of_its_time","remainingSeconds":24705})
+        );
+        let seconds = LIVE_BURST + LIVE_QUIET.as_secs() + 1;
+        let sent = Instant::now();
+        for _ in 0..seconds {
+            caller
+                .send(Message::Binary(vec![0; 48000].into()))
+                .await
+                .unwrap();
+        }
+        tokio::time::timeout(Duration::from_secs(LIVE_BURST), async {
+            while live.received_audio.load(Ordering::SeqCst) < seconds as usize * 48000 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the service did not forward the paced audio");
+        let paced = Instant::now();
+        assert!(
+            paced - sent >= LIVE_QUIET,
+            "the service paced the caller for {:?}",
+            paced - sent
+        );
+        tokio::time::sleep_until(paced + LIVE_QUIET - Duration::from_millis(500)).await;
+        caller
+            .send(Message::Text(fixture["liveFrames"][2].to_string().into()))
+            .await
+            .unwrap();
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
+        let mut allowance = fixture["liveTerminals"]["completed"]["allowance"].clone();
+        allowance["used"] = json!("0.003966667");
+        allowance["remaining"] = json!("6.996033333");
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"ended","stop":"completed","code":null,"text":"Hello","seconds":14,"charged":"0.003966667","allowance":allowance})
+        );
+        live.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(30), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_caller_whose_frame_waits_on_a_slow_slice_for_longer_than_live_quiet_is_not_cut() {
+    let scenario = async {
+        let live = Live::start(Arc::new(Notify::new()), false).await;
+        let fixture = fixtures();
+        let pool = sqlx::PgPool::connect(&live.url).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CREATE FUNCTION slow_slice() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.slices > OLD.slices THEN PERFORM pg_sleep({}); END IF; RETURN NEW; END $$",
+            ((LIVE_QUIET + LIVE_EXTEND) / 2).as_secs_f64()
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("CREATE TRIGGER slow_slice BEFORE UPDATE ON ai_calls FOR EACH ROW EXECUTE FUNCTION slow_slice()")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+        let mut caller = live.open("a_caller_behind_a_slow_slice").await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_caller_behind_a_slow_slice","remainingSeconds":24705})
+        );
+        for _ in 0..30 {
+            caller
+                .send(Message::Binary(vec![0; 48002].into()))
+                .await
+                .unwrap();
+            caller
+                .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
+                .await
+                .unwrap();
+        }
+        caller
+            .send(Message::Binary(vec![0; 4800].into()))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(3 * LIVE_BURST) + LIVE_EXTEND, async {
+            while live.received_audio.load(Ordering::SeqCst) < 30 * 48002 + 4800 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the service did not forward the frame past its slice");
+        let extended = Instant::now();
+        tokio::time::sleep_until(extended + LIVE_QUIET - Duration::from_millis(500)).await;
+        caller
+            .send(Message::Text(fixture["liveFrames"][2].to_string().into()))
+            .await
+            .unwrap();
+        let mut heard = Vec::new();
+        for _ in 0..63 {
+            heard.push(text(next(&mut caller).await));
+        }
+        let mut expected = (1..=31)
+            .flat_map(|turn| {
+                [
+                    json!({"type":"text","turn":turn,"delta":"Hello"}),
+                    json!({"type":"turn","turn":turn,"text":"Hello"}),
+                ]
+            })
+            .collect::<Vec<_>>();
+        let mut allowance = fixture["liveTerminals"]["completed"]["allowance"].clone();
+        allowance["used"] = json!("0.017283334");
+        allowance["remaining"] = json!("6.982716666");
+        expected.push(json!({"type":"ended","stop":"completed","code":null,"text":vec!["Hello"; 31].join(" "),"seconds":61,"charged":"0.017283334","allowance":allowance}));
+        assert_eq!(heard, expected);
+        live.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(60), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_caller_sending_a_frame_every_tenth_of_a_second_for_three_times_live_quiet_is_not_cut() {
+    let scenario = async {
+        let live = Live::start(Arc::new(Notify::new()), false).await;
+        let fixture = fixtures();
+        let mut caller = live.open("a_caller_keeping_its_duty").await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_caller_keeping_its_duty","remainingSeconds":24705})
+        );
+        let every = Duration::from_millis(100);
+        let first = Instant::now();
+        for frame in 0..(3 * LIVE_QUIET).as_millis() / every.as_millis() {
+            tokio::time::sleep_until(first + every * frame as u32).await;
+            caller
+                .send(Message::Binary(vec![0; 4800].into()))
+                .await
+                .unwrap();
+        }
+        caller
+            .send(Message::Text(fixture["liveFrames"][2].to_string().into()))
+            .await
+            .unwrap();
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
+        let mut allowance = fixture["liveTerminals"]["completed"]["allowance"].clone();
+        allowance["used"] = json!("0.00255");
+        allowance["remaining"] = json!("6.99745");
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"ended","stop":"completed","code":null,"text":"Hello","seconds":9,"charged":"0.00255","allowance":allowance})
+        );
+        live.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(30), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_caller_that_sends_controls_and_no_audio_still_ends_idle_at_live_idle() {
+    let scenario = async {
+        let live = Live::start(Arc::new(Notify::new()), false).await;
+        let fixture = fixtures();
+        let opened = Instant::now();
+        let mut caller = live.open("a_caller_that_never_speaks").await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_caller_that_never_speaks","remainingSeconds":24705})
+        );
+        let started = Instant::now();
+        let mut commits = tokio::time::interval(LIVE_QUIET / 3);
+        let ended = loop {
+            tokio::select! {
+                message = caller.next() => match message.unwrap().unwrap() {
+                    message @ Message::Text(_) => break text(message),
+                    Message::Ping(_) => {}
+                    _ => panic!("the service sent a frame other than a message or a ping"),
+                },
+                _ = commits.tick() => caller
+                    .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
+                    .await
+                    .unwrap(),
+            }
+        };
+        assert_eq!(
+            ended,
+            json!({"type":"ended","stop":"cut","code":"idle","text":"","seconds":0,"charged":"0","allowance":fixture["allowances"]["one_owner"]})
+        );
+        assert!(
+            opened.elapsed() >= LIVE_IDLE,
+            "a caller sending only controls was cut {:?} after it opened",
+            opened.elapsed()
+        );
+        assert!(
+            started.elapsed() <= LIVE_IDLE + Duration::from_millis(100 + 1000),
+            "a caller sending only controls was cut {:?} after started",
+            started.elapsed()
+        );
+        live.finish().await;
+    };
+    tokio::time::timeout(LIVE_IDLE + Duration::from_secs(30), scenario)
         .await
         .unwrap();
 }

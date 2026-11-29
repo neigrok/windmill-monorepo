@@ -35,6 +35,7 @@ pub const LIVE_IDLE: Duration = Duration::from_secs(60);
 pub const LIVE_EXTEND: Duration = Duration::from_secs(5);
 pub const LIVE_CLOSE_WAIT: Duration = Duration::from_secs(10);
 pub const TURN_WAIT: Duration = Duration::from_secs(30);
+pub const LIVE_QUIET: Duration = Duration::from_secs(3);
 pub const LIVE_PONG: Duration = Duration::from_secs(20);
 pub const LIVE_BURST: u64 = 10;
 pub const LIVE_SILENT: u64 = 180;

@@ -1048,6 +1048,7 @@ async fn text_task(
         failure_kind: outcome.failure.as_ref().map(|failure| failure.kind),
         refusal: outcome.failure.as_ref().and_then(|failure| failure.refusal),
         usage,
+        went_away: None,
     };
     let charged = settle(
         service.clone(),
