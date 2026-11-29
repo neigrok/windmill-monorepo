@@ -351,7 +351,7 @@ impl Ledger {
         Ok(())
     }
 
-    pub async fn fund(&self, request: Fund, _now: i64) -> Result<GrantOutcome, StaticCode> {
+    pub async fn fund(&self, request: Fund, _now: i64) -> Result<FundDecision, StaticCode> {
         let mut writer = self.writer.lock().await;
         let connection = writer.as_mut().ok_or(StaticCode::AccountingUnavailable)?;
         let mut tx = connection
@@ -361,24 +361,46 @@ impl Ledger {
         let existing = sqlx::query("SELECT g.*,b.limit_nanos,b.spent,b.held FROM ai_grants g JOIN ai_budgets b ON b.id=g.budget_id WHERE g.source='subscription' AND g.reference=$1").bind(&request.reference).fetch_optional(&mut *tx).await.map_err(|_| StaticCode::AccountingUnavailable)?;
         let existing = existing.as_ref().map(rows::grant).transpose()?;
         let grants = account_grants(&mut tx, &request.account_id).await?;
-        let period = match request.decide(existing.as_ref(), &grants)? {
-            FundDecision::Fund(period) => period,
-            FundDecision::Replay => return Ok(GrantOutcome::Replay),
-            FundDecision::Conflict => return Ok(GrantOutcome::Conflict),
-        };
-        create_grant(
-            &mut tx,
-            &request.reference,
-            &request.account_id,
-            GrantSource::Subscription,
-            period,
-            self.tiers.row(Tier::One)?.amount,
-        )
-        .await?;
+        let decision = request.decide(existing.as_ref(), &grants)?;
+        match decision {
+            FundDecision::Fund(period, _) => {
+                create_grant(
+                    &mut tx,
+                    &request.reference,
+                    &request.account_id,
+                    GrantSource::Subscription,
+                    period,
+                    self.tiers.row(Tier::One)?.amount,
+                )
+                .await?
+            }
+            FundDecision::Move { grant, period } => {
+                let budget_id: i64 = sqlx::query_scalar(
+                    "UPDATE ai_grants SET period_start=$2 WHERE id=$1 RETURNING budget_id",
+                )
+                .bind(grant)
+                .bind(period.start)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| StaticCode::AccountingUnavailable)?;
+                sqlx::query("UPDATE ai_budgets SET period_start=$2,budget_key=$3 WHERE id=$1")
+                    .bind(budget_id)
+                    .bind(period.start)
+                    .bind(grant_budget_key(
+                        GrantSource::Subscription,
+                        &request.reference,
+                        period,
+                    ))
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(|_| StaticCode::AccountingUnavailable)?;
+            }
+            FundDecision::Keep | FundDecision::Conflict(_) => return Ok(decision),
+        }
         tx.commit()
             .await
             .map_err(|_| StaticCode::AccountingUnavailable)?;
-        Ok(GrantOutcome::Ok)
+        Ok(decision)
     }
 
     pub async fn close(&self, reference: &str, closed_at: i64) -> Result<GrantOutcome, StaticCode> {
@@ -936,6 +958,14 @@ fn budget_key(kind: BudgetKind, owner: &str, period: Option<Period>) -> String {
     )
 }
 
+fn grant_budget_key(source: GrantSource, reference: &str, period: Period) -> String {
+    budget_key(
+        BudgetKind::Grant,
+        &format!("{}:{}:{reference}", source.as_str(), reference.len()),
+        Some(period),
+    )
+}
+
 async fn configured_budget(
     connection: &mut PgConnection,
     kind: BudgetKind,
@@ -973,8 +1003,7 @@ async fn create_grant(
     period: Period,
     amount: NanoUsd,
 ) -> Result<(), StaticCode> {
-    let owner = format!("{}:{}:{reference}", source.as_str(), reference.len());
-    let budget_id: i64 = sqlx::query_scalar("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,$2,'account',$3,$4,$5,$6) RETURNING id").bind(budget_key(BudgetKind::Grant, &owner, Some(period))).bind(BudgetKind::Grant.as_str()).bind(account).bind(period.start).bind(period.end).bind(amount.nanos()).fetch_one(&mut *connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
+    let budget_id: i64 = sqlx::query_scalar("INSERT INTO ai_budgets(budget_key,kind,principal_kind,principal_id,period_start,period_end,limit_nanos) VALUES($1,$2,'account',$3,$4,$5,$6) RETURNING id").bind(grant_budget_key(source, reference, period)).bind(BudgetKind::Grant.as_str()).bind(account).bind(period.start).bind(period.end).bind(amount.nanos()).fetch_one(&mut *connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
     sqlx::query("INSERT INTO ai_grants(reference,account_id,source,plan,period_start,period_end,budget_id) VALUES($1,$2,$3,'one',$4,$5,$6)").bind(reference).bind(account).bind(source.as_str()).bind(period.start).bind(period.end).bind(budget_id).execute(connection).await.map_err(|_| StaticCode::AccountingUnavailable)?;
     Ok(())
 }
