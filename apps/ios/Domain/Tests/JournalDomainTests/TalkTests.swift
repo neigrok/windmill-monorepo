@@ -42,7 +42,7 @@ struct TalkTests {
     var overdrawn = false
     var talk = Talk(zone: zone)
     var out: JSON = .null
-    var bytesBefore: Int?
+    var witness = PassageWitness()
     for (index, step) in story.steps.enumerated() {
       let place = "\(file) step \(index + 1)"
       let (at, input, expected) = try Self.reading(place) {
@@ -63,6 +63,7 @@ struct TalkTests {
         if let unsaved = input["unsaved"] {
           store.page = try Self.reading(place) { try unsaved.member("page") }
           store.mark = try Self.reading(place) { try unsaved.member("mark") }
+          witness.unsaved(store)
         }
         let held = try Self.reading(place) { try store.held(at: at) }
         let stepped = talk.step(given, at: at, held: held) {
@@ -72,15 +73,19 @@ struct TalkTests {
           }
           return callId
         }
-        for save in stepped.saves { try Self.reading(place) { try store.run(save, at: at) } }
+        witness.begin()
+        for save in stepped.saves {
+          try Self.reading(place) { try store.run(save, at: at) }
+          witness.saved(save, store)
+        }
         out = ["phase": stepped.phase.map { .string($0.rawValue) } ?? .null, "do": .array(stepped.do.map(\.form)),
                "send": .array(stepped.send.map(\.form)), "page": stepped.page.map(\.form) ?? .null, "saved": store.page,
                "mark": store.mark, "wakeAt": stepped.wakeAt.map { JSON($0) } ?? .null]
-        // A take places its passage by the mark its press wrote, which keeps its head while the take runs; a press that opened none shows no passage.
         if case .press = given, talk.take?.pressedAt != pressedBefore {
-          bytesBefore = stepped.phase == .connecting ? try Self.reading(place) { Int(try store.mark.member("bytesBefore").asInteger()) } : nil
+          let bytesBefore = stepped.phase == .connecting ? try Self.reading(place) { Int(try store.mark.member("bytesBefore").asInteger()) } : nil
+          witness.opened(bytesBefore: bytesBefore, store)
         }
-        let told = Self.passage(in: stepped.page?.text ?? "", bytesBefore: stepped.phase.map(Self.takePhases.contains) == true ? bytesBefore : nil)
+        let told = witness.passage(shown: stepped.page?.text ?? "", phase: stepped.phase, store)
         #expect(stepped.page?.passage == told, "\(place): the passage's range differs")
       }
       let differing = Self.outputs.filter { out[$0] != expected[$0] }
@@ -128,16 +133,6 @@ struct TalkTests {
   }
 
   static let outputs = ["phase", "do", "send", "page", "saved", "mark", "wakeAt"]
-  static let takePhases: Set<TakePhase> = [.connecting, .listening, .bridging, .ending, .ended]
-
-  // The passage's range as the take's mark places it in a shown text: after the head of `bytesBefore` bytes and its blank line, to the end, where text follows.
-  static func passage(in text: String, bytesBefore: Int?) -> Range<Int>? {
-    guard let bytesBefore else { return nil }
-    let bytes = Array(text.utf8), opening = bytesBefore + (bytesBefore > 0 ? 2 : 0)
-    guard bytes.count >= opening, bytesBefore == 0 || bytes[bytesBefore..<opening].elementsEqual("\n\n".utf8),
-          Passage.holdsText(String(decoding: bytes[opening...], as: UTF8.self)) else { return nil }
-    return String(decoding: bytes[..<opening], as: UTF8.self).utf16.count..<text.utf16.count
-  }
 
   // A story's JSON error quotes the value it found, which may be a story's words: a failure names the place and the runner's own reason, nothing more.
   static func reading<T>(_ place: String, _ body: () throws -> T) throws -> T {
@@ -230,6 +225,53 @@ struct TakeStory {
   }
 }
 
+// What the runner knows of a take's passage from the store's side: its press's head, the page it last saved that landed, and the step before's saves.
+struct PassageWitness {
+  static let takePhases: Set<TakePhase> = [.connecting, .listening, .bridging, .ending, .ended]
+
+  var bytesBefore: Int?
+  var own = ""
+  var ownBefore = ""
+  var leaves: [(text: String, mark: JSON, written: String?)] = []
+
+  // The store's word that a save of the step before did not land: those that landed are every save up to the last that left the store as it now holds.
+  mutating func unsaved(_ store: StoryStore) {
+    let landed = (leaves.lastIndex { $0.text.utf8.elementsEqual(store.text.utf8) && $0.mark == store.mark } ?? -1) + 1
+    own = leaves.prefix(landed).compactMap(\.written).last ?? ownBefore
+  }
+
+  mutating func begin() {
+    ownBefore = own
+    leaves = []
+  }
+
+  // A save as it left the store; a take's own save of the page is the one no guard holds.
+  mutating func saved(_ save: SaveSpoken, _ store: StoryStore) {
+    leaves.append((store.text, store.mark, save.whilePage == nil ? save.body : nil))
+    if save.whilePage == nil, let body = save.body { own = body }
+  }
+
+  // A take a press opened finds the page as the step's saves left it, and the saves before its press were another take's.
+  mutating func opened(bytesBefore: Int?, _ store: StoryStore) {
+    self.bytesBefore = bytesBefore
+    own = store.text
+    ownBefore = own
+    leaves = leaves.map { ($0.text, $0.mark, nil) }
+  }
+
+  // The passage's range after the head of `bytesBefore` bytes and its blank line, to the end, where text follows; none over a page not the take's own.
+  func passage(shown text: String, phase: TakePhase?, _ store: StoryStore) -> Range<Int>? {
+    guard let bytesBefore, let phase, Self.takePhases.contains(phase) else { return nil }
+    let own = text.utf8.elementsEqual(self.own.utf8)
+    // An ended take shows a page; a running one shows its words, or the stored page once the page is full.
+    if phase == .ended ? !own : !own && text.utf8.elementsEqual(store.text.utf8) { return nil }
+    let bytes = Array(text.utf8), opening = bytesBefore + (bytesBefore > 0 ? 2 : 0)
+    guard bytes.count >= opening, bytesBefore == 0 || bytes[bytesBefore..<opening].elementsEqual("\n\n".utf8),
+          Passage.holdsText(String(decoding: bytes[opening...], as: UTF8.self)) else { return nil }
+    return String(decoding: bytes[..<opening], as: UTF8.self).utf16.count..<text.utf16.count
+  }
+}
+
 // A story's one page and its mark, as the reference's store holds them, read through the journal's reader and each save run as the journal's action.
 struct StoryStore {
   let offsetSeconds: Int
@@ -250,6 +292,12 @@ struct StoryStore {
     var held = devices
     held[TalkMark.key] = mark.isNull ? nil : mark
     return ["records": ["drawn": .array(rows)], "now": JSON(at), "offsetSeconds": JSON(offsetSeconds), "actor": "writer:a", "devices": .object(held)]
+  }
+
+  // The page's text as the journal reads it: a page that holds no text is none.
+  var text: String {
+    guard let body = try? page["body"]?.asString(), Passage.holdsText(body) else { return "" }
+    return body
   }
 
   func held(at: Int64) throws -> HeldPage {

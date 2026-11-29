@@ -3,10 +3,10 @@ import SyncCore
 import SyncSchema
 
 // D-5 the device row `talkTake`: the take in progress, written at the press, with each save and at each bridge, and read by its recovery.
-public struct TalkMark: Sendable, LengthsOnly {
+public struct TalkMark: Sendable, Equatable, LengthsOnly {
   public static let key = "talkTake"
 
-  public struct Session: Sendable, LengthsOnly {
+  public struct Session: Sendable, Equatable, LengthsOnly {
     public let callId: String
     public let bytesSaved: Int
     public let heardAt: Int64
@@ -79,6 +79,9 @@ public struct HeldPage: Sendable, LengthsOnly {
   }
 
   public var text: String { page?.body ?? "" }
+
+  // Whether two holdings are one: the page's text byte for byte, and the same mark.
+  func same(as other: HeldPage) -> Bool { text.utf8.elementsEqual(other.text.utf8) && mark == other.mark }
 
   // What a save leaves standing, as SaveSpoken writes it: nothing where its guard fails, else its page and its mark.
   func applying(_ save: SaveSpoken) -> HeldPage {
