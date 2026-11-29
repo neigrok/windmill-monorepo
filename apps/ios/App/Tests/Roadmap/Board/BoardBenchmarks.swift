@@ -30,6 +30,9 @@ import SyncSchema
     let listed: Record?
     let tree: [Record]
     let overlay: [Record]
+
+    // The tree scope's records as its views hand them over, the same records while the views keep them.
+    var views: [RecordsView.Snapshot] { [RecordsView.Snapshot(records: tree, firstPullComplete: true)] }
   }
 
   // The handbook planted on a phone in memory, as the simulator's board plants it.
@@ -46,9 +49,10 @@ import SyncSchema
   }
 
   // The domain's reading of a roadmap from its records, as the room's model takes it at every change: the roadmap's
-  // records, the account, the graph, the Board, the legend, the effects, the openings and the guides.
-  func domainReading(of id: ID<RoadmapEntry>, _ held: Held) throws -> BoardRead {
-    let tree = try RoadmapTree(id: id, listed: held.listed, tree: held.tree, overlay: held.overlay)
+  // records over the tree scope `scopes` holds while its records stand, the account, the graph, the Board, the legend,
+  // the effects, the openings and the guides.
+  func domainReading(of id: ID<RoadmapEntry>, _ held: Held, over scopes: inout RoadmapModel.TreeScopes) throws -> BoardRead {
+    let tree = try RoadmapTree(id: id, listed: held.listed, scope: scopes.scope(of: id, in: held.views), overlay: held.overlay)
     let account = RoadmapAccount([tree])
     let graph = try #require(account.graph(id.description))
     _ = (LegendRead(tree), EffectsRead(graph, ids: [String]()).kept, account.openings(of: id.description), account.guides(id.description))
@@ -93,7 +97,8 @@ import SyncSchema
     let (phone, planted) = try plantedHandbook()
     let id = planted.tree
     var held = try records(of: id, on: phone)
-    let upNext = try #require(try domainReading(of: id, held).columns.first { $0.name == .upNext }?.ids)
+    var scopes = RoadmapModel.TreeScopes()
+    let upNext = try #require(try domainReading(of: id, held, over: &scopes).columns.first { $0.name == .upNext }?.ids)
     var marking: [Double] = []
     var renaming: [Double] = []
     for (place, step) in upNext.prefix(10).enumerated() {
@@ -101,14 +106,14 @@ import SyncSchema
       guard case .committed = try phone.runner.runAct(MarkStep.complete(tree: id, step: step)) else { throw AppFailure(message: "No mark was written.") }
       held = Held(listed: held.listed, tree: held.tree, overlay: try records(of: id, on: phone).overlay)
       var began = ContinuousClock.now
-      let marked = try domainReading(of: id, held)
+      let marked = try domainReading(of: id, held, over: &scopes)
       marking.append(ms(ContinuousClock.now - began))
       #expect(marked.overall.done == 121 + place)
       let changes = RoadmapStep.Changes(label: "Renamed step \(place)")
       guard case .committed = try phone.runner.runAct(ChangeStep(tree: id, step: step, changes: changes)) else { throw AppFailure(message: "No step was renamed.") }
       held = try records(of: id, on: phone)
       began = ContinuousClock.now
-      let renamed = try domainReading(of: id, held)
+      let renamed = try domainReading(of: id, held, over: &scopes)
       renaming.append(ms(ContinuousClock.now - began))
       #expect(renamed.overall.done == 121 + place)
     }
