@@ -42,11 +42,20 @@ public struct PauseRule: Sendable, LengthsOnly {
   public var description: String { "PauseRule(\(blocks.count) blocks)" }
 }
 
-// §5.4 step 4: what the Undo of a take that wrote to the page restores, and the page's text as the take or the recovery after it last saved it.
+// §5.4 step 4: what an ended take's Undo restores, and the page's text as the take or the recovery after it last saved it.
 struct TakeUndo: Sendable {
   let day: LocalDay
   let restores: PageDocument?
   var saved: String
+  // The take's own sessions: a recovery is the take's, and moves its guard, only while every session it reads is one of them.
+  let calls: [String]
+
+  // Undo is offered only while the page differs from the page the take found, byte for byte.
+  var offered: Bool { !saved.utf8.elementsEqual((restores?.body ?? "").utf8) }
+
+  func isRecovered(by recovery: TakeRecovery) -> Bool {
+    recovery.mark?.sessions.allSatisfy { calls.contains($0.callId) } ?? false
+  }
 }
 
 // One use of Talk, from the press until it ends (§5.1 to §5.5).
@@ -78,11 +87,29 @@ public struct Take: Sendable, LengthsOnly {
     var rule = PauseRule()
     var commits = 0
     var saved = ""
+    // The turns, and the last text, whose words the store holds.
+    var stored: Set<Int> = []
+    var lastStored = false
 
     var words: [Passage.Words] {
       if let last { return [Passage.Words(last)] }
       return turns.sorted { $0.key < $1.key }.map { Passage.Words($0.value.text, unsettled: !$0.value.settled && !arrived) }
     }
+
+    // Words are shown settled only while the store holds them.
+    var shownWords: [Passage.Words] {
+      if let last { return [Passage.Words(last, unsettled: !lastStored)] }
+      return turns.sorted { $0.key < $1.key }.map { Passage.Words($0.value.text, unsettled: !arrived && !($0.value.settled && stored.contains($0.key))) }
+    }
+  }
+
+  // What a save replaced, which `unsaved` gives back: the take it was of, each session's part and stored words, and the page as saved before it.
+  struct Stash: Sendable {
+    let pressedAt: Int64
+    let sessions: [(saved: String, stored: Set<Int>, lastStored: Bool)]
+    let written: String
+    let wrote: Bool
+    let pageSaved: Bool
   }
 
   // A connection lost and the new session not yet started: its wait, a retry of a refused opening, the frames kept meanwhile, and an end owed.
@@ -111,9 +138,9 @@ public struct Take: Sendable, LengthsOnly {
   public private(set) var microphoneClosedAt: Int64?
   let day: LocalDay
   let dayEndsAt: Int64
-  // The page as the press found it: what Undo, and a passage emptied after a save, return to.
-  let found: PageDocument?
-  let before: String
+  // The page as the press found it, or as stored while no save of its own has written it: what Undo, and a passage emptied after a save, return to.
+  var found: PageDocument?
+  var before: String
   var sessions: [Session] = []
   var reading = TakeRecovery.Reading()
   var bridge: Bridge?
@@ -123,8 +150,9 @@ public struct Take: Sendable, LengthsOnly {
   var bridges = 0
   var full = false
   var wrote = false
-  // It has written to the page, so it offers Undo once it has ended; the room takes the offer.
-  var paged = false
+  // Whether a save of its own has written the page; until one has, the store's word that a save did not land gives it its head again.
+  var pageSaved = false
+  // The Undo it offers once it has ended, which the room takes.
   var offer: TakeUndo?
   // The page's text as the take last saved it, or found it before any save.
   var written: String
@@ -185,7 +213,12 @@ public struct Take: Sendable, LengthsOnly {
              sessions: sessions.map { TalkMark.Session(callId: $0.callId, bytesSaved: $0.saved.utf8.count, heardAt: $0.heardAt) })
   }
 
-  var shown: ShownPage { phase == .ended || full ? ShownPage(text: shownAfter) : Passage(after: before, parts: sessions.map(\.words)).shown }
+  // Once it has ended, or the page is full, it shows a page, whose passage it lights only while that page is its own as it last saved it.
+  var shown: ShownPage {
+    let passage = Passage(after: before, parts: sessions.map(\.shownWords))
+    guard phase == .ended || full else { return passage.shown }
+    return ShownPage(text: shownAfter, passage: shownAfter.utf8.elementsEqual(written.utf8) ? passage.range(in: shownAfter) : nil)
+  }
 
   var deadlines: [Deadline] {
     guard phase != .ended else { return [] }
@@ -224,14 +257,19 @@ public struct Take: Sendable, LengthsOnly {
 
   // One save: the page and each part as `writing` gives them, and the mark or its clear; the caller has asked whether it fits.
   mutating func save(_ writing: Writing, clearing clear: Bool = false, _ effects: inout Effects) {
-    for (index, part) in writing.parts.enumerated() { sessions[index].saved = part }
+    let stash = Stash(pressedAt: pressedAt, sessions: sessions.map { ($0.saved, $0.stored, $0.lastStored) }, written: written, wrote: wrote, pageSaved: pageSaved)
+    for (index, part) in writing.parts.enumerated() {
+      sessions[index].saved = part
+      sessions[index].stored = Set(sessions[index].turns.filter { $0.value.settled }.keys)
+      sessions[index].lastStored = sessions[index].last != nil
+    }
     if let page = writing.page {
       written = page.body
       wrote = writing.holdsText
-      paged = true
+      pageSaved = true
       shownAfter = Passage.holdsText(page.body) ? page.body : ""
     }
-    effects.save(SaveSpoken(day: day, body: writing.page?.body, source: writing.page?.source ?? "spoken", mark: clear ? nil : mark))
+    effects.save(SaveSpoken(day: day, body: writing.page?.body, source: writing.page?.source ?? "spoken", mark: clear ? nil : mark), changing: .take(stash))
   }
 
   mutating func capture(_ energy: Int, _ effects: inout Effects) {
@@ -299,11 +337,14 @@ public struct Take: Sendable, LengthsOnly {
     finish(at: at, &effects)
   }
 
-  // A session's last text replaces its part only when the page then fits.
+  // A session's last text replaces its part only when the page then fits; else its part stands as stored.
   mutating func place(_ text: String, in index: Int) {
     sessions[index].last = text
     sessions[index].answered = true
-    if !writing.fits { sessions[index].last = sessions[index].saved }
+    sessions[index].lastStored = false
+    guard !writing.fits else { return }
+    sessions[index].last = sessions[index].saved
+    sessions[index].lastStored = true
   }
 
   // A bridge's session refused `concurrency_exhausted` is opened again BRIDGE_RETRY later; a retry at or past the wait's end never comes, the wait's end coming first.
@@ -443,8 +484,11 @@ public struct Take: Sendable, LengthsOnly {
     } else {
       effects.save(SaveSpoken(day: day, body: nil, mark: unanswered ? mark : nil))
     }
-    if paged { offer = TakeUndo(day: day, restores: found, saved: written) }
+    offer = undo
   }
+
+  // Its Undo as it now stands.
+  var undo: TakeUndo { TakeUndo(day: day, restores: found, saved: written, calls: sessions.map(\.callId)) }
 
   // A lost session's result, read as a recovery reads one: its text replaces its part, or its words stand as they arrived.
   mutating func result(_ answer: ResultAnswer, of callId: String, at: Int64, _ effects: inout Effects) {
@@ -492,6 +536,28 @@ public struct Take: Sendable, LengthsOnly {
   // After an Undo the take shows the page as it was restored.
   mutating func undone(showing page: String) {
     shownAfter = page
+  }
+
+  // A save of the step before did not land: the take believes what the store held before its first save that did not, and shows the stored page.
+  mutating func unsaved(_ held: HeldPage, restoring stash: Stash?) {
+    if let stash {
+      for (index, kept) in zip(sessions.indices, stash.sessions) {
+        sessions[index].saved = kept.saved
+        sessions[index].stored = kept.stored
+        sessions[index].lastStored = kept.lastStored
+      }
+      written = stash.written
+      wrote = stash.wrote
+      pageSaved = stash.pageSaved
+    }
+    // A take that has saved no page of its own reads its head again from the page the store holds, as at its press.
+    if !pageSaved {
+      found = held.page
+      before = held.text
+      written = before
+    }
+    if stash != nil, phase == .ended { offer = undo }
+    shownAfter = held.text
   }
 
   public var description: String { "Take(\(phase.rawValue), \(sessions.count) sessions, \(captured) frames)" }
@@ -550,8 +616,8 @@ public struct TakeRecovery: Sendable, LengthsOnly {
   var reading = Reading()
   var answered = 0
 
-  // From the mark and the page as held: no mark does nothing; one of another day, of no session or that does not fit its page is dropped; the rest are read.
-  init(at: Int64, in zone: any Zone, _ effects: inout Effects) {
+  // From the mark and the page as held: no mark does nothing; one of another day, of no session or that misfits is dropped; the rest are read, unless in flight.
+  init(at: Int64, in zone: any Zone, inFlight: Set<String> = [], _ effects: inout Effects) {
     self.zone = zone
     mark = effects.held.mark
     guard let mark else {
@@ -565,7 +631,7 @@ public struct TakeRecovery: Sendable, LengthsOnly {
     }
     for session in mark.sessions where at < session.heardAt + Self.recoverFor {
       reading.calls.append(session.callId)
-      effects.orders.append(.read(callId: session.callId))
+      if !inFlight.contains(session.callId) { effects.orders.append(.read(callId: session.callId)) }
     }
     settle(at, &effects)
   }
@@ -645,6 +711,20 @@ public struct TakeRecovery: Sendable, LengthsOnly {
     effects.save(SaveSpoken(day: day(at), body: page, mark: saved, whilePage: mark.pageDigest))
     self.mark = saved
     return page
+  }
+
+  // Whether a mark is the one it reads: the same sessions, each last heard at the same instant.
+  func names(_ other: TalkMark) -> Bool {
+    guard let mark else { return false }
+    return mark.sessions.map(\.callId) == other.sessions.map(\.callId) && mark.sessions.map(\.heardAt) == other.sessions.map(\.heardAt)
+  }
+
+  // The sessions it has ordered read and awaits, with no read again pending.
+  var inFlight: Set<String> { Set(reading.calls.filter { reading.polls[$0] == nil }) }
+
+  // A session whose answer was not written is read again at an instant.
+  mutating func read(_ callId: String, againAt at: Int64) {
+    reading.polls[callId] = at
   }
 
   public var description: String { "TakeRecovery(\(phase.rawValue), \(reading.calls.count) reading, \(answered) answered)" }

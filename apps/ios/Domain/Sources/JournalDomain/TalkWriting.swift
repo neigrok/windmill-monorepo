@@ -3,10 +3,10 @@ import SyncCore
 import SyncSchema
 
 // D-5 the device row `talkTake`: the take in progress, written at the press, with each save and at each bridge, and read by its recovery.
-public struct TalkMark: Sendable, LengthsOnly {
+public struct TalkMark: Sendable, Equatable, LengthsOnly {
   public static let key = "talkTake"
 
-  public struct Session: Sendable, LengthsOnly {
+  public struct Session: Sendable, Equatable, LengthsOnly {
     public let callId: String
     public let bytesSaved: Int
     public let heardAt: Int64
@@ -80,6 +80,9 @@ public struct HeldPage: Sendable, LengthsOnly {
 
   public var text: String { page?.body ?? "" }
 
+  // Whether two holdings are one: the page's text byte for byte, and the same mark.
+  func same(as other: HeldPage) -> Bool { text.utf8.elementsEqual(other.text.utf8) && mark == other.mark }
+
   // What a save leaves standing, as SaveSpoken writes it: nothing where its guard fails, else its page and its mark.
   func applying(_ save: SaveSpoken) -> HeldPage {
     guard save.admits(self) else { return self }
@@ -127,12 +130,17 @@ public struct Passage: Sendable, LengthsOnly {
       spans.append(cursor..<cursor + session.bytesSaved)
       cursor += session.bytesSaved
     }
-    guard mark.bytesBefore <= bytes.count, cursor <= bytes.count, let head = String(validating: bytes[..<mark.bytesBefore], as: UTF8.self) else { return nil }
+    guard mark.bytesBefore <= bytes.count, cursor <= bytes.count, let head = String(validating: bytes[..<mark.bytesBefore], as: UTF8.self),
+          let tail = String(validating: bytes[mark.bytesBefore...], as: UTF8.self) else { return nil }
     var parts: [[Words]] = []
     for span in spans {
       guard let part = String(validating: bytes[span], as: UTF8.self) else { return nil }
       parts.append([Words(part)])
     }
+    // It fits only the page it gives back byte for byte: the head, the blank line and the parts that have bytes one space apart, or, while none has, the head and whitespace.
+    let pieces = spans.filter { !$0.isEmpty }.map { bytes[$0] }
+    let rebuilt = Array(bytes[..<mark.bytesBefore]) + (mark.bytesBefore > 0 ? Array("\n\n".utf8) : []) + Array(pieces.joined(separator: [UInt8(ascii: " ")]))
+    guard pieces.isEmpty ? !Self.holdsText(tail) : rebuilt == bytes else { return nil }
     self.init(before: head, head: head, parts: parts)
   }
 
@@ -151,12 +159,13 @@ public struct Passage: Sendable, LengthsOnly {
     return head.isEmpty ? passage : head + "\n\n" + passage
   }
 
-  // The page as shown: every word that holds text, the unsettled ones marked by UTF-16 offsets; the page as it was while none has arrived.
+  // The page as shown: every word that holds text, the unsettled ones and the whole passage marked by UTF-16 offsets; the page as it was while none has arrived.
   public var shown: ShownPage {
     let words = parts.joined().filter { Self.holdsText($0.text) }
     guard !words.isEmpty else { return ShownPage(text: before) }
     var text = head.isEmpty ? "" : head + "\n\n"
-    var offset = text.utf16.count
+    let start = text.utf16.count
+    var offset = start
     var unsettled: [Range<Int>] = []
     for (index, word) in words.enumerated() {
       if index > 0 { text += " "; offset += 1 }
@@ -165,7 +174,16 @@ public struct Passage: Sendable, LengthsOnly {
       text += word.text
       offset += length
     }
-    return ShownPage(text: text, unsettled: unsettled)
+    return ShownPage(text: text, unsettled: unsettled, passage: start..<offset)
+  }
+
+  // Where a page this passage's take saved holds the passage: after the head and its blank line, to the end, when text follows; nil for the page as it was.
+  func range(in page: String) -> Range<Int>? {
+    let separator = head.isEmpty ? "" : "\n\n"
+    let opening = Array((head + separator).utf8)
+    let bytes = Array(page.utf8)
+    guard bytes.starts(with: opening), Self.holdsText(String(decoding: bytes[opening.count...], as: UTF8.self)) else { return nil }
+    return (head + separator).utf16.count..<page.utf16.count
   }
 
   public var description: String { "Passage(\(head.utf8.count) bytes before, \(parts.count) parts)" }

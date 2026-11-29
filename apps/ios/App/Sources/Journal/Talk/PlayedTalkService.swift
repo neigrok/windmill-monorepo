@@ -4,9 +4,10 @@ import SyncCore
 import WindmillPlatform
 
 // The AI service as Talk calls it, played inside a test or a Debug launch (journal-talk.md §9: no test calls the service):
-// the pass door and the allowance answered at once, and each live door's upgrade and each result read answered by what is
-// given for its callId, in the order given, a request waiting until its answer is. Whoever gives an answer gives it in the
-// wire's own shapes (packages/api-contract/ai/wire/fixtures.json). Every request is kept.
+// the pass door and the allowance answered at once, each pass numbered in the order fetched, and each live door's upgrade
+// and each result read answered by what is given for its callId, in the order given, a request waiting until its answer
+// is. Whoever gives an answer gives it in the wire's own shapes (packages/api-contract/ai/wire/fixtures.json). Every
+// request is kept.
 @MainActor final class PlayedTalkService: AiTransport {
   enum Upgrade: Sendable {
     case open(PlayedLiveSocket)
@@ -21,6 +22,7 @@ import WindmillPlatform
 
   var allowance: JSON
   private(set) var requests: [AiRequest] = []
+  private(set) var passes = 0
   let upgrades = PlayedAnswers<Upgrade>()
   let results = PlayedAnswers<Reply>()
 
@@ -31,7 +33,9 @@ import WindmillPlatform
   func send(_ request: AiRequest) async throws -> AiResponse {
     requests.append(request)
     switch (request.method, request.path) {
-    case ("POST", "/v1/ai/passes"): return Self.json(["pass": "played-pass", "expiresIn": 600_000], status: 200)
+    case ("POST", "/v1/ai/passes"):
+      passes += 1
+      return Self.json(["pass": .string("played-pass-\(passes)"), "expiresIn": 600_000], status: 200)
     case ("GET", "/v1/allowance"): return Self.json(allowance, status: 200)
     case ("GET", let path) where path.hasPrefix("/v1/calls/") && path.hasSuffix("/result"):
       switch await results.next(for: Self.callId(path)) {

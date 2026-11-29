@@ -13,9 +13,10 @@ import WindmillPlatform
 
 // A take of Talk, run (journal-talk.md §5). A press saves the room's typing and runs the check of §4; from then on each
 // input goes to the journal domain's `Talk` with the page as the store holds it, and the step it gives is carried out
-// whole before the next input is read: its saves in order, then its frames, then its orders. A take is timed on the
-// store's clock read at its press and run on by a monotonic clock. A screen draws what it publishes. Nothing it holds or
-// tells carries a word, a level, audio, a callId or a pass (INV-1, INV-4).
+// whole before the next input is read: its saves in order until one does not commit, then its frames, then its orders,
+// then the store's word on a save that did not commit. A take is timed on the store's clock read at its press, run on by
+// a monotonic clock and moved on to the store's wherever that is later. A screen draws what it publishes. Nothing it
+// holds or tells carries a word, a level, audio, a callId or a pass (INV-1, INV-4).
 @MainActor @Observable final class TalkDriver {
   // How the last take ended, as a screen tells it: the logic's end, and whether that take ever opened its microphone.
   struct Ended: Equatable, Sendable {
@@ -89,18 +90,25 @@ import WindmillPlatform
     var allowance: JSON?
   }
 
-  // A press in flight: its number, the task that saves, checks and opens, and whether the app left while it ran.
+  // A press in flight: its number, and the task that checks and opens.
   struct Press {
     let number: Int
     let task: Task<Void, Never>
-    var left = false
   }
 
   // A take's clock: the store's clock read at its press, and the monotonic clock then; each instant after is the first
-  // plus the time the second has run since.
+  // plus the time the second has run since. A store's clock read later than it moves it on to that, so a clock stepped
+  // back cannot stretch a take and one stepped on ends it inside the store's day.
   struct Timing {
-    let store: Int64
-    let monotonic: Int64
+    var store: Int64
+    var monotonic: Int64
+
+    func now(_ monotonic: Int64) -> Int64 { store + monotonic - self.monotonic }
+
+    mutating func reach(_ store: Int64, at monotonic: Int64) {
+      guard store > now(monotonic) else { return }
+      (self.store, self.monotonic) = (store, monotonic)
+    }
   }
 
   // LIVENESS (§11), the live connection's own check.
@@ -116,8 +124,8 @@ import WindmillPlatform
 
   // What Talk shows, for a screen: the acting part's phase and page; the last frame's energy while listening; why the last
   // press opened no take, or the door refused one; how the last take ended, the row of its code and the capture's stop
-  // that ended it; whether its Undo is offered and what the last Undo did; when it was pressed and must end by; and a
-  // check in flight.
+  // that ended it; whether its Undo is offered and what the last Undo that was offered did; when it was pressed and must
+  // end by; and a check in flight.
   private(set) var phase: TakePhase?
   private(set) var page: ShownPage?
   private(set) var level: Int?
@@ -129,7 +137,7 @@ import WindmillPlatform
   private(set) var undone: Bool?
   private(set) var pressedAt: Int64?
   private(set) var mustEndBy: Int64?
-  private(set) var checking = false
+  var checking: Bool { pressing != nil }
 
   let runner: ActionRunner
   let access: TalkAccess
@@ -157,7 +165,7 @@ import WindmillPlatform
   @ObservationIgnored private var held: HeldPage?
   @ObservationIgnored private var timing: Timing?
   @ObservationIgnored private var awake = false
-  @ObservationIgnored private var pressing: Press?
+  private var pressing: Press?
   @ObservationIgnored private var presses = 0
   @ObservationIgnored private var told = Told()
 
@@ -173,29 +181,26 @@ import WindmillPlatform
 
   // The take's clock while a take runs, for its elapsed time and its last minute; the store's clock otherwise.
   func now() -> Int64 {
-    if let timing, running { return timing.store + clock.nowMs - timing.monotonic }
-    return (try? runner.moment().now.ms) ?? timing.map { $0.store + clock.nowMs - $0.monotonic } ?? 0
+    if let timing, running { return timing.now(clock.nowMs) }
+    return (try? runner.moment().now.ms) ?? timing?.now(clock.nowMs) ?? 0
   }
 
-  // A press of Talk: none while a take runs or still ends; otherwise the room's typing saved, the check, then the take. A
-  // press made while another's runs waits for it; one the app left during, or a change of seat let go, opens nothing.
-  func press() async {
-    if let pressing { return await pressing.task.value }
-    guard !running else { return }
+  // A press of Talk: none while a take runs or still ends, or while the room's typing would not save; otherwise the
+  // check, then the take. A press made while another's check runs joins it, and answers that press; the app leaving, a
+  // change of seat and a driver let go each let a press go, and it opens nothing. The check holds no driver, so a screen
+  // that taps and lets go keeps nothing alive. A press the store could not be read for is busy. Answers the press in
+  // flight, for whoever waits on it.
+  @discardableResult
+  func press() -> Task<Void, Never>? {
+    if let pressing { return pressing.task }
+    guard !running, saveTyping() else { return nil }
     presses += 1
-    let number = presses
-    let task = Task {
-      defer {
-        if pressing?.number == number {
-          pressing = nil
-          checking = false
-        }
-      }
-      guard saveTyping() else { return }
-      checking = true
+    let number = presses, access = access
+    let task = Task { [weak self] in
+      defer { if self?.pressing?.number == number { self?.pressing = nil } }
       let refused: TalkRefusal?
       do { refused = try await access.check() } catch { return }
-      guard let press = pressing, press.number == number, !press.left else { return }
+      guard let self, pressing?.number == number else { return }
       refusal = refused
       guard refused == nil else { return }
       guard let session = access.session() else {
@@ -204,28 +209,33 @@ import WindmillPlatform
         return
       }
       seat = Agent.Seat(kind: .bound, key: session.account)
-      told = Told()
-      current = nil
-      feed(.press)
+      guard feed(.press) != nil else {
+        refusal = .busy
+        access.telemetry.refused(.busy, phase: .before, code: nil)
+        return
+      }
       if running { undone = nil }
     }
     pressing = Press(number: number, task: task)
-    await task.value
+    return task
   }
 
   func end() { feed(.end) }
 
-  // Undo is told once its write committed: the one save of a step that a digest guards is Undo's.
+  // An Undo while one is offered, told once its write committed: the one save of a step that a digest guards is Undo's.
+  // One while none is offered is none, so `undone` keeps what the Undo before it did.
   func undo() {
-    let wrote = feed(.undo).contains { $0.whilePage != nil }
+    guard talk.offersUndo else { return }
+    let wrote = feed(.undo)?.contains { $0.whilePage != nil } ?? false
     undone = wrote
     if wrote { access.telemetry.event("journal_talk_undone") }
   }
 
-  // R-5, R-8: the take ends and sends no audio after, and a press whose check runs opens nothing; background time is held
-  // until the take has ended, END_WAIT at most, so its last words are saved.
+  // R-5, R-8: the take ends and sends no audio after, and a press in flight is let go, so the next press runs its own
+  // check; background time is held until the take has ended, END_WAIT at most, so its last words are saved.
   func background() {
-    pressing?.left = true
+    pressing?.task.cancel()
+    pressing = nil
     feed(.background)
     guard running, lease == nil else { return }
     let deadline = clock.nowMs + Take.endWait
@@ -234,15 +244,13 @@ import WindmillPlatform
     backgroundTime.run(named: "journal-talk") { await lease.value }
   }
 
-  // The account changes or signs out: a press in flight is let go, the take's end is saved and told, then everything it
-  // holds is let go at once and it is forgotten. A mark left standing is that account's, for its recovery.
+  // The account changes or signs out: the take's end is saved and told, as one the change forgot before it ended, then
+  // everything it holds, a press in flight among them, is let go at once and it is forgotten. A mark left standing is
+  // that account's, for its recovery.
   func seatWillChange() {
-    pressing?.task.cancel()
-    pressing = nil
-    checking = false
     if running, let page = stored()?.held ?? held {
       for save in talk.step(.end, at: takeNow(), held: page, minting: mint).saves { _ = run(save) }
-      if let take = talk.take { access.telemetry.event("journal_talk_ended", properties: endedProperties("seat", of: take, end: take.end)) }
+      if let take = talk.take { access.telemetry.event("journal_talk_ended", properties: endedProperties("seat", of: take, end: nil)) }
     }
     letGo()
     access.client.seatWillChange()
@@ -258,13 +266,15 @@ import WindmillPlatform
 
   private var running: Bool { talk.take.map { $0.phase != .ended } ?? false }
 
-  // One input carried out whole; when a save did not commit, the clock is fed over the page as the store now holds it.
-  // A press and an Undo read the page, so one whose read fails does nothing; any other input of a running take is
-  // stepped over the page as last held. Answers the saves that committed.
+  // One input carried out whole. A press, an Undo and the store's word on a save read the page, so one whose read fails
+  // is not stepped; any other input of a running take is stepped over the page as last held. A press's step begins what
+  // is told of its take. The saves run in order until one does not commit, the rest being not taken, and then the
+  // store's word is fed: `unsaved`, over the page and the mark as the store now holds them. Answers the saves that
+  // committed, or nil where the input was not stepped.
   @discardableResult
-  private func feed(_ input: TakeInput, frame: AudioFrame? = nil, bridgedBy cause: String? = nil) -> [SaveSpoken] {
+  private func feed(_ input: TakeInput, frame: AudioFrame? = nil, bridgedBy cause: String? = nil) -> [SaveSpoken]? {
     let readsThePage: Bool = switch input {
-    case .press, .undo: true
+    case .press, .undo, .unsaved: true
     default: false
     }
     let timed = running
@@ -274,16 +284,23 @@ import WindmillPlatform
     case let read? where timed: (at, held) = (takeNow(), read.held)
     case let read?: (at, held) = (read.at, read.held)
     case nil where timed && !readsThePage:
-      guard let last = self.held else { return [] }
+      guard let last = self.held else { return nil }
       (at, held) = (takeNow(), last)
-    case nil: return []
+    case nil: return nil
     }
-    if case .press = input { timing = Timing(store: at, monotonic: clock.nowMs) }
+    if case .press = input {
+      timing = Timing(store: at, monotonic: clock.nowMs)
+      told = Told()
+      current = nil
+    }
     let numbered = talk.take?.captured
     let step = talk.step(input, at: at, held: held, minting: mint)
     if let frame, let take = talk.take, take.captured != numbered { unsent.hold(frame.bytes, as: take.captured) }
     var committed: [SaveSpoken] = []
-    for save in step.saves where run(save) { committed.append(save) }
+    for save in step.saves {
+      guard run(save) else { break }
+      committed.append(save)
+    }
     for sending in step.send {
       guard let connection = current.flatMap({ doors[$0]?.connection }) else { continue }
       switch sending {
@@ -323,18 +340,20 @@ import WindmillPlatform
         })
       }
     }
-    if committed.count < step.saves.count { feed(.clock) }
+    if committed.count < step.saves.count { feed(.unsaved) }
     return committed
   }
 
-  private func takeNow() -> Int64 { timing.map { $0.store + clock.nowMs - $0.monotonic } ?? 0 }
+  private func takeNow() -> Int64 { timing?.now(clock.nowMs) ?? 0 }
 
-  // The store's moment and the page and the mark as it holds them now, kept as the page last held. A read that fails is
-  // counted for the take's end, and the first of a take is reported.
+  // The store's moment and the page and the mark as it holds them now, kept as the page last held, and a running take's
+  // clock moved on to that moment where it is later. A read that fails is counted for the take's end, and the first
+  // since a take's press is reported where it threw outside the store's own reports.
   private func stored() -> (at: Int64, held: HeldPage)? {
     do {
       let read = try runner.read(Journal.scope) { read in (at: read.moment.now.ms, held: try HeldPage(read)) }
       held = read.held
+      if running { timing?.reach(read.at, at: clock.nowMs) }
       return read
     } catch {
       told.unread += 1
@@ -482,20 +501,22 @@ import WindmillPlatform
       (ended, endedWhy, stop) = (nil, nil, nil)
       return
     }
+    // The row of the end's code; a take the door refused is told as a refusal, a defect where no row names its code.
+    let row = end.code.flatMap { TalkRefusal(endCode: $0, allowance: told.allowance) }
+    let why = end.cause == .refused ? row ?? (end.code == nil ? .busy : .defect) : row
     ended = Ended(end: end, opened: told.listened)
-    endedWhy = end.code.flatMap { TalkRefusal(endCode: $0, allowance: told.allowance) }
+    endedWhy = why
     stop = end.cause == .microphone || end.cause == .capture ? told.stop : nil
     guard !told.ended else { return }
     told.ended = true
     access.telemetry.event("journal_talk_ended", properties: endedProperties(end.cause.rawValue, of: take, end: end))
-    guard end.cause == .refused else { return }
-    let refused = end.code.map { TalkRefusal(endCode: $0, allowance: told.allowance) ?? .defect } ?? .busy
-    refusal = refused
-    access.telemetry.refused(refused, phase: .during, code: end.code)
+    guard end.cause == .refused, let why else { return }
+    refusal = why
+    access.telemetry.refused(why, phase: .during, code: end.code)
   }
 
   // `journal_talk_ended`'s properties: how the take ended, its length as a bucket, what began each bridge and how many
-  // reads of the store failed; and the logic's code and counts where it has ended.
+  // reads of the store failed; and the logic's code and counts where the take ended, none for one a change of seat forgot.
   private func endedProperties(_ cause: String, of take: Take, end: TakeEnd?) -> [String: String] {
     var properties = ["cause": cause, "bridges": String(told.bridges.count), "reads_failed": String(told.unread)]
     if let end {
@@ -509,9 +530,11 @@ import WindmillPlatform
     return properties
   }
 
-  // Every door, read, the microphone, the timer and the background time let go, the frames held dropped and the screen
-  // let sleep (R-11).
+  // The press in flight, every door, read, the microphone, the timer and the background time let go, the frames held
+  // dropped and the screen let sleep (R-11).
   private func letGo() {
+    pressing?.task.cancel()
+    pressing = nil
     for door in doors.values { door.close() }
     for read in reads.values { read.cancel() }
     doors = Sessions()
@@ -614,12 +637,13 @@ extension AiLiveLoss {
 
 extension TalkRefusal {
   // The row of the code a take ended with, the door's or the service's, with the date of the allowance that came with
-  // it: no connection, the pass door's rows, or the live door's as §4 and §5.4 read them; none for a cut no row names
-  // (`idle`, `went_away`, `session_limit`), which a screen tells by its code.
+  // it: no connection, the pass door's rows, or the live door's as §4 and §5.4 read them; none for a code no row names, a
+  // cut's (`idle`, `went_away`, `session_limit`), which a screen tells by its code, or one the client does not know.
   init?(endCode code: String, allowance: JSON?) {
     switch code {
     case "idle", "went_away", "session_limit": return nil
     case "offline": self = .offline
+    case _ where !Self.codes.contains(code): return nil
     default: self = TalkRefusal(passDoor: code) ?? TalkRefusal(firstFailure: code, allowance: allowance)
     }
   }

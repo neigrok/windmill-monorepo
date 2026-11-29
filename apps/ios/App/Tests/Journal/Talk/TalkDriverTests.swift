@@ -18,24 +18,29 @@ import WindmillPlatform
 
 // A stepped engine's replica as the driver reads it, with one hand of the test's: the write it is given runs once, after the
 // next read and before anything that follows it, as a change made elsewhere lands between a read of the page and a save of
-// it. It counts its reads: the driver reads the store once for each input it carries out, and once at a change of seat. And
-// its next reads can be made to fail, as a store that cannot be read at that instant.
+// it. It counts its reads: the driver reads the store once for each input it carries out, the store's word on a save that
+// did not commit among them, and once at a change of seat. Its next reads can be made to fail, as a store that cannot be
+// read at that instant, and its commits refused while `refusing`, as a store that takes no write.
 final class InterleavedReplica: Replica {
   struct Unreadable: Error {}
+  struct Refused: Error {}
   let base: any Replica
   let hand = Mutex<(@Sendable () -> Void)?>(nil)
   let reads = Mutex(0)
   let failing = Mutex(0)
+  let refusing = Mutex(false)
 
   init(_ base: any Replica) { self.base = base }
 
   func commit<T>(_ scope: ScopeRef, _ body: (any CommitContext) throws -> (Gesture?, T)) throws -> (outcome: CommitOutcome?, value: T) {
-    try base.commit(scope, body)
+    if refusing.withLock({ $0 }) { throw Refused() }
+    return try base.commit(scope, body)
   }
 
   func commitAct<T>(_ prepare: (any ActContext) throws -> (ActRequest?, T),
                     segment: (T, Int, any CommitContext) throws -> Gesture) throws -> (outcome: ActCommitOutcome?, value: T) {
-    try base.commitAct(prepare, segment: segment)
+    if refusing.withLock({ $0 }) { throw Refused() }
+    return try base.commitAct(prepare, segment: segment)
   }
 
   func cancelHeld(_ gestureId: String) throws -> Bool { try base.cancelHeld(gestureId) }
@@ -249,7 +254,7 @@ extension Contract {
     // A take pressed, its first session started and a first sentence spoken: a second of quiet, ten frames of speech and
     // the pause after them, so one commit follows the 29th frame.
     func listening() async throws -> PlayedLiveSocket {
-      await driver.press()
+      await driver.press()?.value
       let socket = try await started("AAAAAAAAAAAAAAAAAAAAAA")
       try await speak(Array(repeating: 0, count: 10) + Array(repeating: 1_000_000, count: 12) + Array(repeating: 0, count: 7))
       return socket
@@ -413,7 +418,7 @@ extension Contract {
   @Test func aWholeTakeWritesTheWordsOnTodaysPageAndItsUndoTakesThemBack() async throws {
     let rig = try rig()
     let pressed = rig.now
-    await rig.driver.press()
+    await rig.driver.press()?.value
     try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
     #expect(rig.driver.phase == .connecting && !rig.driver.checking && rig.driver.refusal == nil && rig.driver.ended == nil)
     Self.same(Self.shown(rig.driver.page), "Up early.\n|[]", "the page shown while connecting")
@@ -519,7 +524,7 @@ extension Contract {
                     ("provider_unavailable", .off), ("paused", .off), ("invalid_request", .defect), ("conflict", .defect)])
   func aFirstFailureOfTheDoorEndsTheTakeRefusedAndSaysWhy(_ code: String, _ refusal: TalkRefusal) async throws {
     let rig = try rig()
-    await rig.driver.press()
+    await rig.driver.press()?.value
     try await rig.fed { rig.service.open("AAAAAAAAAAAAAAAAAAAAAA").say(try Contract.firstFailure(code)) }
     #expect(rig.driver.phase == .ended && rig.driver.refusal == refusal && rig.microphone.opened == 0 && rig.room.awake == [true, false])
     #expect(Self.told(rig.driver.ended?.end) == "refused code:\(code) heard:false turns:0 commits:0 bridges:0")
@@ -617,11 +622,12 @@ extension Contract {
 
   // MARK: - Each mapping of a step's outputs and of what comes back
 
-  // What an opening that never says `started` comes to: its code, the refusal said, and what it tells.
+  // What an opening that never says `started` comes to: its code, the refusal said, which is also its end's row, and what
+  // it tells.
   @Test(arguments: ["refused", "offline", "429", "503", "403", "unreadable", "closed"])
   func anOpeningThatNeverStartsIsTheInputItsAnswerNames(_ answer: String) async throws {
     let rig = try rig()
-    await rig.driver.press()
+    await rig.driver.press()?.value
     let callId = "AAAAAAAAAAAAAAAAAAAAAA"
     try await rig.fed {
       switch answer {
@@ -641,8 +647,7 @@ extension Contract {
     }
     let code: String? = ["refused": "invalid_request", "offline": "offline", "429": "busy", "503": "busy", "403": "invalid-answer"][answer]
     let refusal: TalkRefusal = ["offline": .offline, "429": .busy, "503": .busy, "closed": .busy][answer] ?? .defect
-    #expect(try rig.stored().mark == nil && rig.driver.phase == .ended && rig.driver.refusal == refusal)
-    #expect(rig.driver.endedWhy == code.flatMap { TalkRefusal(endCode: $0, allowance: nil) })
+    #expect(try rig.stored().mark == nil && rig.driver.phase == .ended && rig.driver.refusal == refusal && rig.driver.endedWhy == refusal)
     #expect(Self.told(rig.driver.ended?.end) == "refused code:\(code ?? "none") heard:false turns:0 commits:0 bridges:0")
     let before: [TelemetryLog.Entry] = switch answer {
     case "refused": [Self.live("wire")]
@@ -658,7 +663,7 @@ extension Contract {
   @Test func anOpeningStillWaitingWhenItsWaitEndsIsCancelledAndComesToNothing() async throws {
     let rig = try rig()
     let pressed = rig.now
-    await rig.driver.press()
+    await rig.driver.press()?.value
     try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
     try await rig.move(to: pressed + 15_000)
     try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0 }
@@ -691,7 +696,7 @@ extension Contract {
   func aMessageOfAnOpenSessionIsTheInputItNames(_ message: String) async throws {
     let rig = try rig()
     let pressed = rig.now
-    await rig.driver.press()
+    await rig.driver.press()?.value
     let socket = rig.service.open("AAAAAAAAAAAAAAAAAAAAAA")
     socket.answersPings = message != "ping"
     try await rig.say(socket, try Contract.started("AAAAAAAAAAAAAAAAAAAAAA"))
@@ -805,7 +810,7 @@ extension Contract {
   @Test func eachStepsWakeReplacesTheTimerAndNoneCancelsIt() async throws {
     let rig = try rig()
     let pressed = rig.now
-    await rig.driver.press()
+    await rig.driver.press()?.value
     #expect(rig.driver.timer?.at == pressed + 15_000)
     try await Self.waitUntil { rig.time.sleepers.map(\.until) == [pressed + 15_000] }
     let socket = try await rig.started("AAAAAAAAAAAAAAAAAAAAAA")
@@ -825,10 +830,10 @@ extension Contract {
     let rig = try rig()
     _ = try await rig.listening()
     let (fed, requests) = (rig.fed, rig.service.requests.count)
-    await rig.driver.press()
+    await rig.driver.press()?.value
     #expect(rig.room.saves == 1 && rig.subscription.reads == 1 && rig.fed == fed && rig.service.requests.count == requests)
     try await rig.fed { rig.driver.end() }
-    await rig.driver.press()
+    await rig.driver.press()?.value
     #expect(rig.room.saves == 1 && rig.subscription.reads == 1 && rig.fed == fed + 1 && rig.service.requests.count == requests)
     #expect(rig.driver.phase == .ending && !rig.driver.checking)
   }
@@ -836,24 +841,38 @@ extension Contract {
   @Test func aSecondPressDuringTheCheckJoinsIt() async throws {
     let rig = try rig()
     rig.subscription.holding = true
-    let first = Task { await rig.driver.press() }
+    let first = rig.driver.press()
     try await Self.waitUntil { rig.driver.checking && rig.subscription.reads == 1 }
-    let second = Task { await rig.driver.press() }
+    let second = rig.driver.press()
     for _ in 0..<20 { await Task.yield() }
     #expect(rig.driver.checking && rig.room.saves == 1)
     rig.subscription.letGo()
-    await first.value
-    await second.value
+    await first?.value
+    await second?.value
     try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
     #expect(!rig.driver.checking && rig.driver.phase == .connecting && rig.room.saves == 1 && rig.subscription.reads == 1 && rig.fed == 1)
     Self.same(rig.service.paths, ["POST /v1/ai/passes", "GET /v1/allowance", "GET /v1/calls/AAAAAAAAAAAAAAAAAAAAAA/transcription?label=talk"],
               "one check and one take for both presses")
   }
 
+  // The live door a press opens right after its check uses the pass that check fetched: one pass for each press, none
+  // for its door.
+  @Test func theLiveDoorAfterACheckUsesThePressPass() async throws {
+    let rig = try rig()
+    await rig.driver.press()?.value
+    try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
+    try await rig.fed { rig.driver.end() }
+    await rig.driver.press()?.value
+    try await Self.waitUntil { rig.service.upgrades.waiters(for: "BBBBBBBBBBBBBBBBBBBBBB") == 1 }
+    let doors = rig.service.requests.filter { $0.path.hasSuffix("/transcription?label=talk") }.map { $0.headers["Authorization"] ?? "none" }
+    #expect(rig.service.passes == 2)
+    Self.same(doors, ["Bearer played-pass-1", "Bearer played-pass-2"], "the pass each door was opened with")
+  }
+
   @Test func aPressWhoseTypingWouldNotSaveOpensNothing() async throws {
     let rig = try rig()
     rig.room.saving = false
-    await rig.driver.press()
+    await rig.driver.press()?.value
     #expect(rig.room.saves == 1 && rig.subscription.reads == 0 && rig.service.requests.isEmpty && rig.fed == 0)
     #expect(rig.driver.phase == nil && !rig.driver.checking && rig.room.awake == [] && rig.driver.refusal == nil && rig.telemetry.all.isEmpty)
     #expect(try rig.stored().mark == nil)
@@ -862,20 +881,20 @@ extension Contract {
   @Test func aRefusalOfTheCheckIsPublishedAndOpensNothing() async throws {
     let rig = try rig()
     rig.subscription.windmillOne = false
-    await rig.driver.press()
+    await rig.driver.press()?.value
     #expect(rig.driver.refusal == .noWindmillOne && rig.driver.phase == nil && rig.fed == 0 && rig.room.awake == [])
     #expect(try rig.stored().mark == nil && rig.service.paths == ["POST /v1/ai/passes", "GET /v1/allowance"])
     #expect(rig.telemetry.all == [Self.refused("noWindmillOne", phase: "before")])
     rig.subscription.windmillOne = true
-    await rig.driver.press()
+    await rig.driver.press()?.value
     #expect(rig.driver.refusal == nil && rig.driver.phase == .connecting)
     Self.leavesWhole(rig)
   }
 
   // MARK: - A save that does not commit
 
-  // The other hand's words survive and the refusal is reported; an ended take shows the page its Undo wrote, since no input
-  // of Talk's says a save did not commit.
+  // The other hand's words survive and the refusal is told; the store's word on the Undo's write leaves the ended take
+  // showing the page as the store holds it, and its offer spent, the page being no longer the one it guards on.
   @Test func anUndoThePageChangedUnderIsReportedAndKeepsTheOtherHandsWords() async throws {
     let rig = try rig()
     let socket = try await rig.listening()
@@ -889,19 +908,24 @@ extension Contract {
     rig.replica.hand.withLock { $0 = { _ = try? other.run(SaveWords(day: day, body: typed)) } }
     try await rig.fed(2) { rig.driver.undo() }
     Self.same(Self.page(try rig.page()), "spoken:" + typed, "the other hand's page, whole")
-    #expect(try rig.stored().mark == nil && !rig.driver.offersUndo)
-    Self.same(Self.shown(rig.driver.page), "Up early.\n|[]", "the page the take shows")
+    #expect(try rig.stored().mark == nil && !rig.driver.offersUndo && rig.driver.undone == false)
+    Self.same(Self.shown(rig.driver.page), typed + "|[]", "the page the take shows, the store's")
+    #expect(rig.driver.page?.passage == nil)
     #expect(rig.telemetry.all == [.event("journal_talk_started", [:]), Self.ended("person", turns: 1, commits: 1),
                                   .event("journal_save_refused", ["reason": "page_changed"])])
     Self.leavesWhole(rig)
   }
 
+  // A turn whose save failed is shown unsettled, as the store lacks it, after the store's word on it; the next save
+  // writes the whole passage.
   @Test func aSaveThatFailsIsReportedAndTheNextSaveWritesTheWholePage() async throws {
     let rig = try rig()
     let socket = try await rig.listening()
     rig.engine.failNextCommit()
     try await rig.fed(2) { socket.say(try Contract.turn(1, "Walked to the river.")) }
     Self.same(Self.page(try rig.page()), "typed:Up early.\n", "the page the failed save left")
+    Self.same(Self.shown(rig.driver.page), "Up early.\n\nWalked to the river.|[\"11-31\"]", "the turn shown unsettled")
+    #expect(rig.driver.page?.passage == 11..<31)
     #expect(rig.telemetry.all == [.event("journal_talk_started", [:]), .failure("journal-talk-save", kind: "unexpected", ["room": "journal"])])
     try await rig.say(socket, try Contract.turn(2, "Cold water."))
     Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river. Cold water.", "the next save, whole")
@@ -985,25 +1009,37 @@ extension Contract {
     #expect(rig.telemetry.all == [.event("journal_talk_started", [:]),
                                   .event("journal_talk_ended", ["cause": "seat", "bridges": "0", "reads_failed": "0", "seconds": "0-10"])])
     Self.leavesWhole(rig)
-    await rig.driver.press()
+    await rig.driver.press()?.value
     #expect(rig.driver.phase == .connecting && rig.room.awake == [true, false, true])
     try await Self.waitUntil { rig.service.upgrades.waiters(for: "BBBBBBBBBBBBBBBBBBBBBB") == 1 }
+  }
+
+  // A take forgotten while it still connects carries what the driver counted alone, though its end has ended it, and the
+  // mark its press wrote is cleared: nothing was recorded.
+  @Test func aChangeOfAccountWhileATakeConnectsTellsItAsTheSeats() async throws {
+    let rig = try rig()
+    await rig.driver.press()?.value
+    #expect(try rig.stored().mark != nil)
+    rig.driver.seatWillChange()
+    #expect(try rig.stored().mark == nil && rig.driver.phase == nil && rig.driver.doors.isEmpty)
+    #expect(rig.telemetry.all == [.event("journal_talk_ended", ["cause": "seat", "bridges": "0", "reads_failed": "0"])])
+    Self.leavesWhole(rig)
   }
 
   // MARK: - The screen awake
 
   @Test func theScreenStaysAwakeFromThePressThatOpensATakeUntilItHasEndedAndNeverAfter() async throws {
     let late = try rig(at: 1_790_899_190_000)
-    await late.driver.press()
+    await late.driver.press()?.value
     #expect(late.driver.phase == .ended && late.room.awake == [] && late.driver.refusal == nil)
     #expect(Self.told(late.driver.ended?.end) == "dayEnd code:none heard:false turns:0 commits:0 bridges:0")
     #expect(late.telemetry.all == [Self.ended("dayEnd", seconds: nil)])
     let rig = try rig()
-    await rig.driver.press()
+    await rig.driver.press()?.value
     #expect(rig.room.awake == [true])
     try await rig.fed { rig.service.open("AAAAAAAAAAAAAAAAAAAAAA").say(try Contract.firstFailure("busy")) }
     #expect(rig.room.awake == [true, false])
-    await rig.driver.press()
+    await rig.driver.press()?.value
     let socket = try await rig.started("BBBBBBBBBBBBBBBBBBBBBB")
     #expect(rig.room.awake == [true, false, true])
     try await rig.fed { rig.driver.end() }
@@ -1070,7 +1106,7 @@ extension Contract {
       saveTyping: { true }, backgroundTime: BackgroundActivity(time: rig.lent), keepAwake: { room.awake.append($0) }, clock: rig.time,
       mint: { minted.popFirst() ?? String(repeating: "Y", count: 22) })
     weak let watched = driver
-    await driver?.press()
+    await driver?.press()?.value
     let socket = rig.service.open("EEEEEEEEEEEEEEEEEEEEEE")
     socket.say(try Contract.started("EEEEEEEEEEEEEEEEEEEEEE"))
     try await Self.waitUntil { driver?.phase == .listening }
@@ -1116,15 +1152,16 @@ extension Contract {
     Self.leavesWhole(rig)
   }
 
-  // A press and an Undo read the page: one whose read fails does nothing, and is reported.
+  // A press and an Undo read the page: a press whose read fails opens nothing and is busy, an Undo whose read fails
+  // writes nothing and stays offered, and each is reported.
   @Test func aPressOrAnUndoWhoseReadFailsDoesNothing() async throws {
     let rig = try rig()
     rig.replica.failing.withLock { $0 = 1 }
-    await rig.driver.press()
+    await rig.driver.press()?.value
     for _ in 0..<50 { await Task.yield() }
     let read = TelemetryLog.Entry.failure("journal-talk-read", kind: "unexpected", ["room": "journal"])
     #expect(try rig.stored().mark == nil && rig.driver.phase == nil && rig.room.awake == [] && rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0)
-    #expect(rig.telemetry.all == [read])
+    #expect(rig.driver.refusal == .busy && !rig.driver.checking && rig.telemetry.all == [read, Self.refused("busy", phase: "before")])
     let socket = try await rig.listening()
     try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
     try await rig.fed { rig.driver.end() }
@@ -1136,38 +1173,97 @@ extension Contract {
     try await rig.fed { rig.driver.undo() }
     #expect(!rig.driver.offersUndo && rig.driver.undone == true)
     Self.same(Self.page(try rig.page()), "typed:Up early.\n", "the page the Undo after it restored")
-    #expect(rig.telemetry.all == [read, .event("journal_talk_started", [:]), Self.ended("person", turns: 1, commits: 1), read,
+    #expect(rig.telemetry.all == [read, Self.refused("busy", phase: "before"), .event("journal_talk_started", [:]),
+                                  Self.ended("person", turns: 1, commits: 1), read, .event("journal_talk_undone", [:])])
+  }
+
+  // A press whose read fails leaves what was told of the take before it: that take's end is not told again, and it still
+  // reads as one that opened its microphone.
+  @Test func aPressWhoseReadFailsLeavesTheLastTakeAsTold() async throws {
+    let rig = try rig()
+    let socket = try await rig.listening()
+    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
+    try await rig.fed { rig.driver.end() }
+    try await rig.say(socket, try Contract.last("completed", "Walked to the river."))
+    rig.replica.failing.withLock { $0 = 1 }
+    await rig.driver.press()?.value
+    try await rig.fed { rig.driver.undo() }
+    #expect(rig.driver.ended?.opened == true && rig.driver.undone == true && rig.driver.refusal == .busy)
+    #expect(rig.telemetry.all == [.event("journal_talk_started", [:]), Self.ended("person", turns: 1, commits: 1),
+                                  .failure("journal-talk-read", kind: "unexpected", ["room": "journal"]), Self.refused("busy", phase: "before"),
                                   .event("journal_talk_undone", [:])])
   }
 
-  // The app leaving while a press's check runs drops that press: no take opens once the app has left.
+  // The app leaving while a press's check runs lets that press go: no take opens once the app has left.
   @Test func theAppLeavingDuringAPressCheckOpensNothing() async throws {
     let rig = try rig()
     rig.subscription.holding = true
-    let press = Task { await rig.driver.press() }
+    let press = rig.driver.press()
     try await Self.waitUntil { rig.driver.checking && rig.subscription.reads == 1 }
     rig.foreground.isActive = false
     rig.driver.background()
     rig.subscription.letGo()
-    await press.value
+    await press?.value
     for _ in 0..<50 { await Task.yield() }
     #expect(try rig.stored().mark == nil && rig.driver.phase == nil && !rig.driver.checking && rig.room.awake == [] && rig.lent.begun == [])
     #expect(rig.service.paths.filter { $0.hasSuffix("/transcription?label=talk") }.isEmpty && rig.driver.refusal == nil)
+  }
+
+  // Leaving during a press's check and coming back, then pressing again while that check still runs: the press made in
+  // the foreground runs a check of its own and opens the take.
+  @Test func aPressAfterComingBackDuringADroppedCheckOpensATake() async throws {
+    let rig = try rig()
+    rig.subscription.holding = true
+    let first = rig.driver.press()
+    try await Self.waitUntil { rig.driver.checking && rig.subscription.reads == 1 }
+    rig.driver.background()
+    #expect(!rig.driver.checking)
+    let second = rig.driver.press()
+    try await Self.waitUntil { rig.subscription.reads == 2 }
+    rig.subscription.letGo()
+    await first?.value
+    await second?.value
+    try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
+    #expect(rig.driver.phase == .connecting && !rig.driver.checking && rig.room.saves == 2 && rig.room.awake == [true])
+    #expect(rig.service.paths.filter { $0.hasSuffix("/transcription?label=talk") }.count == 1)
+  }
+
+  // A driver let go while its press's check runs: the check holds no driver, so it goes at once, the check is left, and
+  // when its reads answer no door is asked for and the screen was never kept awake.
+  @Test func aDriverLetGoDuringACheckOpensNoDoorAndLeavesNothing() async throws {
+    let rig = try rig()
+    rig.subscription.holding = true
+    let room = PlayedRoom()
+    var driver: TalkDriver? = try TalkDriver(
+      runner: rig.runner, access: rig.driver.access,
+      capture: MicrophoneCapture(microphone: rig.microphone, foreground: rig.foreground, telemetry: rig.driver.access.telemetry,
+                                 sleep: PlayedTicks().sleep),
+      saveTyping: { true }, backgroundTime: BackgroundActivity(time: rig.lent), keepAwake: { room.awake.append($0) }, clock: rig.time,
+      mint: { "EEEEEEEEEEEEEEEEEEEEEE" })
+    weak let watched = driver
+    let press = driver?.press()
+    try await Self.waitUntil { rig.subscription.reads == 1 }
+    driver = nil
+    try await Self.waitUntil { watched == nil && rig.driver.access.running == nil }
+    rig.subscription.letGo()
+    await press?.value
+    for _ in 0..<100 { await Task.yield() }
+    #expect(rig.service.paths.filter { $0.hasSuffix("/transcription?label=talk") }.isEmpty && room.awake == [] && rig.fed == 0)
   }
 
   // A change of seat lets the press in flight go, and the next account's press runs a check of its own and opens its take.
   @Test func aPressAfterASeatChangeDuringACheckRunsItsOwnCheck() async throws {
     let rig = try rig()
     rig.subscription.holding = true
-    let first = Task { await rig.driver.press() }
+    let first = rig.driver.press()
     try await Self.waitUntil { rig.driver.checking && rig.subscription.reads == 1 }
     rig.driver.seatWillChange()
     #expect(!rig.driver.checking)
-    let second = Task { await rig.driver.press() }
+    let second = rig.driver.press()
     try await Self.waitUntil { rig.subscription.reads == 2 }
     rig.subscription.letGo()
-    await first.value
-    await second.value
+    await first?.value
+    await second?.value
     try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
     #expect(rig.driver.phase == .connecting && rig.room.saves == 2 && rig.room.awake == [true])
   }
@@ -1176,7 +1272,7 @@ extension Contract {
   @Test func aPressWhoseSessionIsGoneOnceItsCheckPassedIsSignedOut() async throws {
     let rig = try rig()
     rig.room.signedInFor = 3
-    await rig.driver.press()
+    await rig.driver.press()?.value
     #expect(try rig.stored().mark == nil && rig.driver.refusal == .signedOut && rig.driver.phase == nil && rig.room.awake == [] && rig.fed == 0)
     #expect(rig.room.sessionReads == 4 && rig.telemetry.all == [Self.refused("signedOut", phase: "before")])
     Self.leavesWhole(rig)
@@ -1224,10 +1320,41 @@ extension Contract {
     #expect(rig.driver.now() == pressed + 300_000)
   }
 
+  // A store's clock stepped on near midnight, as by a server offset learned at a pull: the next input, a frame as a
+  // listening take hears ten a second, steps the take at the store's instant, so the day's end takes it inside the store's
+  // day and its last words are saved there.
+  @Test func aStoreClockSteppedOnNearMidnightKeepsTheLastWords() async throws {
+    let midnight: Int64 = 1_790_899_200_000
+    let rig = try rig(at: midnight - 120_000)
+    let socket = try await rig.listening()
+    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
+    try await rig.moveOn(60_000)
+    rig.engine.clock.jump(ms: 30_000)
+    try await rig.move(to: midnight - 40_000)
+    try await rig.speak([0])
+    #expect(rig.driver.phase == .ending && rig.driver.now() == midnight - 10_000 && rig.driver.timer?.at == midnight - 1)
+    try await rig.moveOn(5_000)
+    try await rig.say(socket, try Contract.last("completed", "Walked to the river. Cold water."))
+    #expect(rig.driver.phase == .ended && TalkDriverTests.told(rig.driver.ended?.end) == "dayEnd code:none heard:true turns:1 commits:1 bridges:0")
+    Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river. Cold water.", "the last words, on the store's day")
+  }
+
+  // A wall clock jumped past midnight mid-take: the next input steps the take at the store's instant, past its limit and
+  // its day's end, so it ends at once and sends nothing more; the journal takes no write to the day the store has left.
+  @Test func aWallClockJumpPastMidnightEndsTheTakeAtItsNextStep() async throws {
+    let rig = try rig()
+    let socket = try await rig.listening()
+    rig.engine.clock.jump(ms: 13 * 3_600_000)
+    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
+    #expect(rig.driver.phase == .ended && Self.told(rig.driver.ended?.end) == "limit code:none heard:false turns:0 commits:1 bridges:0")
+    #expect(socket.closed && Self.received(socket).count == 31 && Self.received(socket).last == #"{"type":"end"}"#)
+    #expect(rig.room.awake == [true, false] && rig.driver.timer == nil)
+  }
+
   // The level is the last frame's energy while the take listens or bridges, and none once it does neither.
   @Test func theLevelIsTheLastFramesEnergyWhileATakeListens() async throws {
     let rig = try rig()
-    await rig.driver.press()
+    await rig.driver.press()?.value
     let socket = try await rig.started("AAAAAAAAAAAAAAAAAAAAAA")
     Self.same(rig.driver.level, nil, "the level before a frame")
     try await rig.speak([0, 1_000_000])
@@ -1251,23 +1378,33 @@ extension Contract {
   }
 
   // An end's code is published as its row, with the date the allowance that came with it gives; a refused take's row is
-  // also its refusal, and a cut no row names has none.
+  // also its refusal, a defect where no row names its code, and a cut whose code no row names has none.
   @Test func anEndsCodeIsPublishedAsItsRow() async throws {
     let refused = try rig()
-    await refused.driver.press()
+    await refused.driver.press()?.value
     try await refused.fed { refused.service.open("AAAAAAAAAAAAAAAAAAAAAA").say(try Contract.firstFailure("subject_exhausted")) }
     #expect(refused.driver.endedWhy == .allowanceUsed(returnsAt: Instant(ms: 1_801_440_000_000)) && refused.driver.refusal == refused.driver.endedWhy)
-    let cuts: [(String, TalkRefusal?)] = [("subject_exhausted", .allowanceUsed(returnsAt: nil)), ("funding_required", .notFunded), ("paused", .off),
-                                         ("restarting", .off), ("accounting_unavailable", .busy), ("idle", nil), ("went_away", nil), ("session_limit", nil)]
-    for (code, row) in cuts {
+    let unknown = try rig()
+    await unknown.driver.press()?.value
+    var failure = try Contract.firstFailure("busy").asObject()
+    failure["code"] = .string("unknown_code")
+    try await unknown.fed { unknown.service.open("AAAAAAAAAAAAAAAAAAAAAA").say(.object(failure)) }
+    #expect(unknown.driver.ended?.end.cause == .refused && unknown.driver.endedWhy == .defect && unknown.driver.refusal == .defect)
+    let ends: [(String, TalkRefusal?)] = [("subject_exhausted", .allowanceUsed(returnsAt: nil)), ("funding_required", .notFunded), ("paused", .off),
+                                         ("restarting", .off), ("accounting_unavailable", .busy), ("invalid_request", .defect), ("idle", nil),
+                                         ("went_away", nil), ("session_limit", nil), ("unknown_code", nil)]
+    for (code, row) in ends {
       let rig = try rig()
       let socket = try await rig.listening()
-      try await rig.say(socket, try Contract.last(code, ""))
+      var last = try Contract.last(code == "unknown_code" ? "idle" : code, "").asObject()
+      last["code"] = .string(code)
+      try await rig.say(socket, .object(last))
       #expect(rig.driver.ended?.end.code == code && rig.driver.endedWhy == row && rig.driver.refusal == nil, "\(code)")
     }
   }
 
-  // What the last Undo did: none until one, then whether it wrote, and none again once a press opens another take.
+  // What the last Undo that was offered did: none until one, then whether it wrote; a second tap, which finds no offer,
+  // leaves it standing; and none again once a press opens another take.
   @Test func whatTheLastUndoDidIsPublished() async throws {
     let rig = try rig()
     let socket = try await rig.listening()
@@ -1277,19 +1414,20 @@ extension Contract {
     #expect(rig.driver.undone == nil)
     try await rig.fed { rig.driver.undo() }
     #expect(rig.driver.undone == true)
-    try await rig.fed { rig.driver.undo() }
-    #expect(rig.driver.undone == false)
-    await rig.driver.press()
+    let fed = rig.fed
+    rig.driver.undo()
+    #expect(rig.driver.undone == true && rig.fed == fed && rig.telemetry.all.filter { $0 == .event("journal_talk_undone", [:]) }.count == 1)
+    await rig.driver.press()?.value
     #expect(rig.driver.phase == .connecting && rig.driver.undone == nil)
   }
 
   // An end says whether its take ever opened its microphone: one ended while connecting never did.
   @Test func anEndSaysWhetherItsTakeEverOpenedItsMicrophone() async throws {
     let rig = try rig()
-    await rig.driver.press()
+    await rig.driver.press()?.value
     try await rig.fed { rig.driver.end() }
     #expect(rig.driver.ended?.opened == false && rig.driver.ended?.end.cause == .person)
-    await rig.driver.press()
+    await rig.driver.press()?.value
     let socket = try await rig.started("BBBBBBBBBBBBBBBBBBBBBB")
     try await rig.fed { rig.driver.end() }
     try await rig.say(socket, try Contract.last("completed", ""))
@@ -1330,31 +1468,24 @@ extension Contract {
 
   // A story played through the driver: the person's acts on it, the door and the microphone played from the story's own
   // inputs, the clock moved to each step's instant; after every step the store's page and mark are the story's `saved` and
-  // `mark`, and what the driver publishes, its wake and what reached the door are the step's. A failure names the story
-  // and the step, never a word. Every story is played but those that feed `recover`, which is the room's, and
-  // `defect-started-twice`, whose second `started` the live connection gives as a wire defect: the take reads it as
-  // unreadable, which ends it the same way, and its mark keeps the time the session was last read.
-  @Test(arguments: [
-    "open-and-end", "open-refused", "open-provider-unavailable", "open-unopened", "open-no-started", "open-lost", "open-near-day-end",
-    "open-near-day-end-full-page", "open-page-full", "open-empty-page", "end-while-connecting", "press-with-mark-standing",
-    "press-while-ending", "press-in-the-step-its-wait-ends", "delta-after-settled", "turn-unseen", "multibyte", "turn-combining",
-    "turn-out-of-order", "turn-empty", "turn-whitespace-alone", "turn-forced", "ended-text-replaces-part", "page-trailing-whitespace",
-    "page-whitespace-alone", "page-crlf", "page-astral", "passage-empties", "page-full", "page-full-failed", "other-device-meanwhile",
-    "end-at-take-max",
-    "end-background", "end-microphone-taken", "end-capture-failed", "end-limit-inside-frames", "end-day-end-and-limit-together",
-    "end-no-ended", "end-lost", "end-provider-failed", "end-undo", "end-undo-mark-standing", "end-undo-after-typing",
-    "undo-after-refused-press", "undo-after-press-on-a-full-page", "undo-after-refused-take", "undo-after-end-while-connecting",
-    "undo-after-a-take-that-wrote-nothing", "late-message-after-refused-press", "undo-at-the-end-wait", "frames-empty-at-the-limit",
-    "bridge-retry-and-background-one-step", "frames-while-closed", "cut-idle", "cut-subject-exhausted", "cut-funding-required",
-    "cut-paused", "cut-restarting", "bridge-provider-failed", "failed-accounting-unavailable", "failed-invalid-request", "cut-unnamed",
-    "cut-completed-unasked", "defect-unreadable", "bridge-lost", "bridge-lost-again", "bridge-pause-in-kept",
-    "bridge-concurrency-retry", "bridge-retry-past-wait", "bridge-retry-unanswered", "bridge-microphone-taken", "bridge-ended-then-lost",
-    "bridge-background", "bridge-background-retry-pending", "bridge-ended-then-background", "bridge-no-started", "bridge-refused",
-    "bridge-ended-then-wait", "bridge-result-replaces", "bridge-result-gone", "bridge-result-unknown", "bridge-max",
-    "bridge-max-while-ending",
-  ])
-  func aStoryPlayedThroughTheDriverLeavesTheStoreAsItSays(_ name: String) async throws {
-    let story = try Contract.json("journal/talk/takes/\(name).json")
+  // `mark`, and what the driver publishes, its wake and what reached the door are the step's. A step the story follows
+  // with `unsaved` is played with the store's refusal: another hand puts the page and the mark as `unsaved` gives them
+  // right after the step's read, and the store takes none of its saves, so the driver feeds `unsaved` itself and the two
+  // steps are checked as one. A failure names the story and the step, never a word. Every story is played but those that
+  // feed `recover`, which is the room's, and `defect-started-twice`, whose second `started` the live connection gives as
+  // a wire defect: the take reads it as unreadable, which ends it the same way, and its mark keeps the time the session
+  // was last read.
+  nonisolated static func playable() throws -> [String] {
+    try Contract.files(under: "journal/talk/takes").filter { file in
+      guard !file.hasSuffix("/defect-started-twice.json") else { return false }
+      return try !Contract.json(file).member("steps").asArray().contains { try $0.member("in")["recover"] != nil }
+    }
+  }
+
+  @Test(arguments: try TalkDriverTests.playable())
+  func aStoryPlayedThroughTheDriverLeavesTheStoreAsItSays(_ file: String) async throws {
+    let name = String(file.split(separator: "/").last ?? "").replacingOccurrences(of: ".json", with: "")
+    let story = try Contract.json(file)
     let given = try story.member("given"), steps = try story.member("steps").asArray()
     let page = try given.member("page"), mark = try given.member("mark")
     let rig = try rig(at: try steps[0].member("at").asInteger() - 1_000, offsetSeconds: Int(try given.member("offsetSeconds").asInteger()),
@@ -1369,14 +1500,29 @@ extension Contract {
       sockets[callId] = opened
       return opened
     }
+    // What reached each socket before the steps checked next, and what those steps sent.
+    var sentBefore: [String: Int] = [:]
+    var expected: [String] = []
     for (index, step) in steps.enumerated() {
       let place = Comment(rawValue: "\(name) step \(index + 1)")
       let at = try step.member("at").asInteger(), out = try step.member("out")
       guard let (kind, value) = try step.member("in").asObject().members.first.map({ ($0.key, $0.value) }) else { throw ContractError("\(place)") }
-      let sentBefore = Dictionary(uniqueKeysWithValues: sockets.map { ($0.key, $0.value.sent.count) })
+      let unsaved = index + 1 < steps.count ? try steps[index + 1].member("in")["unsaved"] : nil
+      if kind != "unsaved" {
+        sentBefore = Dictionary(uniqueKeysWithValues: sockets.map { ($0.key, $0.value.sent.count) })
+        expected = []
+      }
       try await rig.move(to: at)
+      if let unsaved {
+        let page = try unsaved.member("page"), mark = try unsaved.member("mark")
+        let saved = SaveSpoken(day: rig.today, body: page.isNull ? "" : try page.member("body").asString(),
+                               source: page.isNull ? "typed" : try page.member("source").asString(), mark: mark.isNull ? nil : try TalkMark(json: mark))
+        let other = rig.inspect
+        rig.replica.hand.withLock { $0 = { _ = try? other.run(saved) } }
+        rig.replica.refusing.withLock { $0 = true }
+      }
       switch kind {
-      case "press": await rig.driver.press()
+      case "press": await rig.driver.press()?.value
       case "end": rig.driver.end()
       case "undo": rig.driver.undo()
       case "background": rig.driver.background()
@@ -1413,6 +1559,7 @@ extension Contract {
           try Contract.resultRefused(try value.member("code").asString())
         }
         if rig.service.results.waiters(for: callId) > 0 { try await rig.fed { rig.service.results.give(reply, to: callId) } }
+      case "unsaved": break
       case "changed":
         let mark = try rig.stored().mark
         _ = try rig.runner.run(SaveSpoken(day: rig.today, body: value.isNull ? "" : try value.member("body").asString(),
@@ -1424,6 +1571,13 @@ extension Contract {
         if let callId = order["close"] { try await Self.waitUntil { rig.service.upgrades.waiters(for: (try? callId.asString()) ?? "") == 0 } }
         if let callId = order["read"] { try await Self.waitUntil { rig.service.results.waiters(for: (try? callId.asString()) ?? "") > 0 } }
       }
+      expected += try out.member("send").asArray().flatMap { frame -> [String] in
+        guard let range = frame["audio"] else { return [frame.jcsText] }
+        let numbers = try range.asArray().map { try $0.asInteger() }
+        return Array(repeating: "audio 4800", count: Int(numbers[1] - numbers[0] + 1))
+      }
+      rig.replica.refusing.withLock { $0 = false }
+      guard unsaved == nil else { continue }
       // A page that holds no text is no page, and the journal saves one as an empty document.
       let held = try rig.stored(), drawn = try rig.page(), expectedSaved = try out.member("saved")
       let saved = try expectedSaved.isNull || !Passage.holdsText(expectedSaved.member("body").asString()) ? drawn?.hasText != true
@@ -1436,11 +1590,6 @@ extension Contract {
         case .binary(let bytes): "audio \(bytes.count)"
         case .text(let text): text
         }
-      }
-      let expected = try out.member("send").asArray().flatMap { frame -> [String] in
-        guard let range = frame["audio"] else { return [frame.jcsText] }
-        let numbers = try range.asArray().map { try $0.asInteger() }
-        return Array(repeating: "audio 4800", count: Int(numbers[1] - numbers[0] + 1))
       }
       let outputs: [(String, Bool)] = [
         ("saved", saved), ("mark", (held.mark?.json ?? .null) == (try out.member("mark"))),
