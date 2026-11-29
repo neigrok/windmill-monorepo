@@ -31,20 +31,20 @@ Json::Value propsObject(const std::string& props) {
 }
 
 struct DeliveryCompletion {
-  explicit DeliveryCompletion(std::function<void(bool)> callback) : callback_(std::move(callback)) {}
-  ~DeliveryCompletion() { finish(false); }
+  explicit DeliveryCompletion(std::function<void(ForwardOutcome)> callback) : callback_(std::move(callback)) {}
+  ~DeliveryCompletion() { finish(ForwardOutcome::TransientFailure); }
 
-  void finish(bool delivered) {
-    if (std::exchange(done_, true) || !callback_) return;
+  void finish(ForwardOutcome outcome) {
+    if (done_.exchange(true) || !callback_) return;
     try {
-      callback_(delivered);
+      callback_(outcome);
     } catch (...) {
     }
   }
 
 private:
-  std::function<void(bool)> callback_;
-  bool done_ = false;
+  std::function<void(ForwardOutcome)> callback_;
+  std::atomic<bool> done_{false};
 };
 
 std::string baseUrl(const std::string& host) {
@@ -64,7 +64,7 @@ void sendBatch(const drogon::HttpClientPtr& client, const drogon::HttpRequestPtr
         WriteContext context(*observation);
         if (call.succeeded(result, response)) {
           observation->finish();
-          completion->finish(true);
+          completion->finish(ForwardOutcome::Delivered);
           return;
         }
         const int status = response ? static_cast<int>(response->getStatusCode()) : 0;
@@ -87,11 +87,11 @@ void sendBatch(const drogon::HttpClientPtr& client, const drogon::HttpRequestPtr
         }
         if (status >= 400 && status < 500) {
           observation->finish(status == 429 ? "rate_limited" : "http_" + std::to_string(status));
-          completion->finish(false);
+          completion->finish(status == 429 ? ForwardOutcome::TransientFailure : ForwardOutcome::Rejected);
           return;
         }
         observation->fail(std::runtime_error("Amplitude delivery failed"));
-        completion->finish(false);
+        completion->finish(ForwardOutcome::TransientFailure);
       }, timing.timeoutSeconds);
 }
 }
@@ -138,10 +138,10 @@ void AmplitudeClient::forward(const std::string& sessionKey, const std::optional
 
 void AmplitudeClient::forwardWithCallback(const std::string& sessionKey, const std::optional<UserId>& user,
                                           const std::vector<FunnelEvent>& events,
-                                          std::function<void(bool)> onComplete, const std::string& idSeed) {
+                                          std::function<void(ForwardOutcome)> onComplete, const std::string& idSeed) {
   auto completion = std::make_shared<DeliveryCompletion>(std::move(onComplete));
   if (apiKey_.empty() || events.empty() || stopping_.load()) {
-    completion->finish(false);
+    completion->finish(ForwardOutcome::TransientFailure);
     return;
   }
   auto observation = std::make_shared<WriteObservation>("amplitude.forward", "platform", "background",
@@ -167,7 +167,7 @@ void AmplitudeClient::forwardWithCallback(const std::string& sessionKey, const s
     sendBatch(client, req, failures_, timing_.attempts, timing_, observation, completion);
   } catch (const std::exception& error) {
     observation->fail(error);
-    completion->finish(false);
+    completion->finish(ForwardOutcome::TransientFailure);
   }
 }
 

@@ -50,13 +50,22 @@ struct EventRepository {
   virtual int countInLastDay(const std::string& sessionKey) = 0;
 };
 
+// An unforwarded server-origin event due for resend, with how many resend failures it has already suffered.
+struct PendingServerEvent {
+  ServerEvent event;
+  int attempts = 0;
+};
+
 // Durable forwarding state of server-origin events: rows with a server_key whose delivery to Amplitude has not yet been
 // confirmed stay unforwarded until marked, or until account erasure or retention deletes the row.
 struct ServerEventStore {
   virtual ~ServerEventStore() = default;
-  virtual std::vector<ServerEvent> unforwardedServerEvents(std::chrono::seconds minAge, int limit) = 0;
+  virtual std::vector<PendingServerEvent> unforwardedServerEvents(std::chrono::seconds minAge, int limit) = 0;
   virtual bool markForwarded(const std::string& serverKey) = 0;
+  virtual void backoffForward(const std::string& serverKey, std::chrono::seconds delay) = 0;
 };
+
+enum class ForwardOutcome { Delivered, TransientFailure, Rejected };
 
 // Where stored events go next, Amplitude in production: the intake forwards a client batch it stored, the subscription
 // follower each event the server recorded. A forward does not throw: a delivery that fails is the forwarder's to report.
@@ -64,12 +73,13 @@ struct EventForwarder {
   virtual ~EventForwarder() = default;
   virtual void forward(const std::string& sessionKey, const std::optional<UserId>& user,
                        const std::vector<FunnelEvent>& events, const std::string& idSeed = "") = 0;
-  // Notifies `onComplete` once delivery finishes (true on confirmed 2xx, false otherwise).
+  // Notifies `onComplete` once delivery finishes (Delivered on HTTP 2xx, Rejected on non-429 4xx, TransientFailure otherwise).
   virtual void forwardWithCallback(const std::string& sessionKey, const std::optional<UserId>& user,
-                                   const std::vector<FunnelEvent>& events, std::function<void(bool)> onComplete,
+                                   const std::vector<FunnelEvent>& events,
+                                   std::function<void(ForwardOutcome)> onComplete,
                                    const std::string& idSeed = "") {
     forward(sessionKey, user, events, idSeed);
-    if (onComplete) onComplete(true);
+    if (onComplete) onComplete(ForwardOutcome::Delivered);
   }
 };
 

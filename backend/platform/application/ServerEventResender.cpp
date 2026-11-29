@@ -5,7 +5,9 @@
 
 #include <trantor/utils/Logger.h>
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <exception>
 #include <string>
 #include <utility>
@@ -14,16 +16,28 @@
 namespace wm {
 
 namespace {
-constexpr std::array<WriteMetadataField, 2> kResendMetadata{{
+constexpr std::array<WriteMetadataField, 3> kResendMetadata{{
     {"sent", {}, 12, true},
     {"failed", {}, 12, true},
+    {"rejected", {}, 12, true},
 }};
+
+std::chrono::seconds backoffDelay(int attempts, std::chrono::seconds base, std::chrono::seconds maxDelay) {
+  const std::int64_t baseSecs = std::max<std::int64_t>(0, base.count());
+  const std::int64_t capSecs = std::max(baseSecs, maxDelay.count());
+  if (baseSecs == 0) return std::chrono::seconds(0);
+  const int shift = std::clamp(attempts, 0, 10);
+  const std::int64_t factor = std::int64_t{1} << shift;
+  if (baseSecs > capSecs / factor) return std::chrono::seconds(capSecs);
+  return std::chrono::seconds(baseSecs * factor);
+}
 }
 
 ServerEventResender::ServerEventResender(ServerEventStore& store, EventForwarder& forwarder, FailureReporter& failures,
                                          ServerEventResendTiming timing, Now now)
     : store_(store), forwarder_(forwarder), failures_(failures), timing_(timing), now_(std::move(now)),
-      sustainedFailures_(failures, "events.resend.failed", timing_.reportWindow, now_) {}
+      sustainedFailures_(failures, "events.resend.failed", timing_.reportWindow, now_),
+      rejectedFailures_(failures, "events.resend.rejected", timing_.rejectedReportWindow, now_) {}
 
 void ServerEventResender::start() {
   LOG_INFO << "events: resending unforwarded server events every " << timing_.period.count()
@@ -72,36 +86,44 @@ ServerEventResendReport ServerEventResender::pass() {
   WriteContext context{observation};
   ServerEventResendReport report;
   auto recordCounts = [&] {
-    observation.metadata(kResendMetadata,
-                         {{"sent", std::to_string(report.sent)}, {"failed", std::to_string(report.failed)}});
+    observation.metadata(kResendMetadata, {{"sent", std::to_string(report.sent)},
+                                           {"failed", std::to_string(report.failed)},
+                                           {"rejected", std::to_string(report.rejected)}});
   };
   bool cancelled = false;
   try {
-    const std::vector<ServerEvent> pending = store_.unforwardedServerEvents(timing_.minAge, timing_.batchLimit);
+    const std::vector<PendingServerEvent> pending = store_.unforwardedServerEvents(timing_.minAge, timing_.batchLimit);
     report.found = static_cast<int>(pending.size());
     if (pending.empty()) {
-      firstFailedAt_.reset();
       observation.skip();
       return report;
     }
     int consecutiveFailures = 0;
-    for (const ServerEvent& event : pending) {
-      const std::optional<bool> delivered = deliverOne(event);
-      if (!delivered) {
+    for (const PendingServerEvent& item : pending) {
+      const std::optional<ForwardOutcome> outcome = deliverOne(item.event);
+      if (!outcome) {
         cancelled = true;
         break;
       }
-      if (*delivered) {
-        store_.markForwarded(event.event.id);
+      if (*outcome == ForwardOutcome::Delivered) {
+        store_.markForwarded(item.event.event.id);
         ++report.sent;
         consecutiveFailures = 0;
         continue;
       }
+      if (*outcome == ForwardOutcome::Rejected) {
+        store_.backoffForward(item.event.event.id,
+                              backoffDelay(item.attempts, timing_.rejectedBackoffBase, timing_.rejectedBackoffMax));
+        ++report.rejected;
+        continue;
+      }
+      store_.backoffForward(item.event.event.id,
+                            backoffDelay(item.attempts, timing_.transientBackoffBase, timing_.transientBackoffMax));
       ++report.failed;
       ++consecutiveFailures;
       if (timing_.maxConsecutiveFailures > 0 && consecutiveFailures >= timing_.maxConsecutiveFailures) break;
     }
-    if (cancelled && report.sent == 0 && report.failed == 0) {
+    if (cancelled && report.sent == 0 && report.failed == 0 && report.rejected == 0) {
       observation.skip();
       return report;
     }
@@ -109,23 +131,33 @@ ServerEventResendReport ServerEventResender::pass() {
     if (report.sent > 0) observation.wrote();
     if (report.failed == 0) {
       firstFailedAt_.reset();
+      lastFailedAt_.reset();
+    }
+    if (report.failed == 0 && report.rejected == 0) {
       observation.finish(cancelled ? "stopped" : "ok");
       return report;
     }
-    observation.finish(report.sent > 0 ? "partial" : "unavailable");
-    watchForSustainedFailure(report.failed);
+    const std::string outcomeName = report.sent > 0      ? "partial"
+                                    : report.failed > 0  ? "unavailable"
+                                                         : "rejected";
+    observation.finish(outcomeName);
+    if (report.failed > 0) watchForSustainedFailure(report.failed);
+    if (report.rejected > 0) {
+      WriteContext own{freshWriteRequestId()};
+      rejectedFailures_.report("rejected=" + std::to_string(report.rejected));
+    }
     return report;
   } catch (const std::exception& error) {
-    if (report.sent > 0 || report.failed > 0) recordCounts();
+    if (report.sent > 0 || report.failed > 0 || report.rejected > 0) recordCounts();
     observation.fail(error);
   } catch (...) {
-    if (report.sent > 0 || report.failed > 0) recordCounts();
+    if (report.sent > 0 || report.failed > 0 || report.rejected > 0) recordCounts();
     observation.failUnknown();
   }
   return report;
 }
 
-std::optional<bool> ServerEventResender::deliverOne(const ServerEvent& event) {
+std::optional<ForwardOutcome> ServerEventResender::deliverOne(const ServerEvent& event) {
   auto state = std::make_shared<WaitState>();
   {
     std::lock_guard lock{mutex_};
@@ -143,23 +175,26 @@ std::optional<bool> ServerEventResender::deliverOne(const ServerEvent& event) {
 
   {
     WriteContext own{freshWriteRequestId()};
-    forwarder_.forwardWithCallback(event.sessionKey, event.user, {event.event}, [state](bool ok) {
+    forwarder_.forwardWithCallback(event.sessionKey, event.user, {event.event}, [state](ForwardOutcome outcome) {
       {
         std::lock_guard lock{state->mutex};
-        state->delivered = ok;
+        state->outcome = outcome;
       }
       state->done.notify_one();
     });
   }
   std::unique_lock lock{state->mutex};
-  state->done.wait(lock, [&] { return state->delivered.has_value() || state->cancelled; });
+  state->done.wait(lock, [&] { return state->outcome.has_value() || state->cancelled; });
   if (state->cancelled) return std::nullopt;
-  return state->delivered;
+  return state->outcome;
 }
 
 void ServerEventResender::watchForSustainedFailure(int failed) {
   const auto at = now_();
-  if (!firstFailedAt_) firstFailedAt_ = at;
+  const auto streakResetGap =
+      std::chrono::duration_cast<std::chrono::milliseconds>(timing_.transientBackoffMax) + timing_.period * 2;
+  if (!firstFailedAt_ || (lastFailedAt_ && at - *lastFailedAt_ > streakResetGap)) firstFailedAt_ = at;
+  lastFailedAt_ = at;
   if (at - *firstFailedAt_ < timing_.sustainedFailure) return;
   WriteContext own{freshWriteRequestId()};
   sustainedFailures_.report("failed=" + std::to_string(failed));

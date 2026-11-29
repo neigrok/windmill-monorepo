@@ -56,7 +56,8 @@ public:
   void forward(const std::string& sessionKey, const std::optional<UserId>& user,
                const std::vector<FunnelEvent>& events, const std::string& idSeed = "") override;
   void forwardWithCallback(const std::string& sessionKey, const std::optional<UserId>& user,
-                           const std::vector<FunnelEvent>& events, std::function<void(bool)> onComplete,
+                           const std::vector<FunnelEvent>& events,
+                           std::function<void(ForwardOutcome)> onComplete,
                            const std::string& idSeed = "") override;
 
 private:

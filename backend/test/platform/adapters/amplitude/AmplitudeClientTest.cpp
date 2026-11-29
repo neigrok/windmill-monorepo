@@ -75,21 +75,21 @@ TEST(amplitude_an_event_told_under_its_account_alone_names_no_device) {
       R"("insert_id":"6927e7ab1d4daf287bbe9eaf1cb62da8","time":1000,"user_id":"user-123"}])"));
 }
 
-TEST(amplitude_forward_with_callback_retries_transient_5xx_and_reports_true_on_200) {
+TEST(amplitude_forward_with_callback_retries_transient_5xx_and_reports_delivered_on_200) {
   StubAmplitude server{{StubAmplitude::reply(503, "{}"), StubAmplitude::reply(200)}};
   auto failures = std::make_shared<CapturedFailures>();
   AmplitudeClient client{"test-api-key", server.url(), failures, AmplitudeTiming{3, 0.01, 2.0}};
   CHECK(client.configured());
 
-  std::promise<bool> done;
+  std::promise<ForwardOutcome> done;
   auto future = done.get_future();
   const FunnelEvent event{"subscription_started", 1796292000000,
                           R"({"environment":"production","offer_kind":"none","store":"app_store"})",
                           "6927e7ab1d4daf287bbe9eaf1cb62da8"};
-  client.forwardWithCallback("", UserId{"user-123"}, {event}, [&done](bool ok) { done.set_value(ok); });
+  client.forwardWithCallback("", UserId{"user-123"}, {event}, [&done](ForwardOutcome outcome) { done.set_value(outcome); });
 
   REQUIRE(future.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
-  CHECK(future.get());
+  CHECK(future.get() == ForwardOutcome::Delivered);
   const std::vector<std::string> bodies = server.bodies();
   REQUIRE_EQ(bodies.size(), std::size_t{2});
   CHECK_EQ(bodies[0], bodies[1]);
@@ -99,28 +99,43 @@ TEST(amplitude_forward_with_callback_retries_transient_5xx_and_reports_true_on_2
   CHECK(failures->reported.empty());
 }
 
-TEST(amplitude_forward_with_callback_reports_false_on_exhausted_failure_and_empty_key) {
+TEST(amplitude_forward_with_callback_distinguishes_transient_failure_empty_key_and_4xx_rejection) {
   auto failures = std::make_shared<CapturedFailures>();
   {
     AmplitudeClient unconfigured{"", "http://127.0.0.1:1", failures, AmplitudeTiming{2, 0.01, 1.0}};
     CHECK_FALSE(unconfigured.configured());
-    std::promise<bool> done;
+    std::promise<ForwardOutcome> done;
     auto future = done.get_future();
     unconfigured.forwardWithCallback("", UserId{"user-123"}, {{"subscription_started", 1000, "{}", "k1"}},
-                                     [&done](bool ok) { done.set_value(ok); });
+                                     [&done](ForwardOutcome outcome) { done.set_value(outcome); });
     REQUIRE(future.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
-    CHECK_FALSE(future.get());
+    CHECK(future.get() == ForwardOutcome::TransientFailure);
     CHECK(failures->reported.empty());
   }
 
+  // Non-429 4xx returns Rejected immediately with no retries and no FailureReporter Issue.
+  {
+    StubAmplitude server{{StubAmplitude::reply(400, R"({"error":"bad"})")}};
+    AmplitudeClient client{"test-api-key", server.url(), failures, AmplitudeTiming{3, 0.01, 2.0}};
+    std::promise<ForwardOutcome> done;
+    auto future = done.get_future();
+    client.forwardWithCallback("", UserId{"user-123"}, {{"subscription_started", 1000, "{}", "k400"}},
+                               [&done](ForwardOutcome outcome) { done.set_value(outcome); });
+    REQUIRE(future.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+    CHECK(future.get() == ForwardOutcome::Rejected);
+    CHECK_EQ(server.bodies().size(), std::size_t{1});
+    CHECK(failures->reported.empty());
+  }
+
+  // Exhausted 5xx returns TransientFailure and reports an Issue.
   StubAmplitude server{{StubAmplitude::reply(500, "{}"), StubAmplitude::reply(500, "{}")}};
   AmplitudeClient client{"test-api-key", server.url(), failures, AmplitudeTiming{2, 0.01, 2.0}};
-  std::promise<bool> done;
+  std::promise<ForwardOutcome> done;
   auto future = done.get_future();
   client.forwardWithCallback("", UserId{"user-123"}, {{"subscription_started", 1000, "{}", "k2"}},
-                             [&done](bool ok) { done.set_value(ok); });
+                             [&done](ForwardOutcome outcome) { done.set_value(outcome); });
   REQUIRE(future.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
-  CHECK_FALSE(future.get());
+  CHECK(future.get() == ForwardOutcome::TransientFailure);
   CHECK_EQ(server.bodies().size(), std::size_t{2});
   CHECK_EQ(failures->reported.size(), std::size_t{1});
 }
@@ -134,17 +149,18 @@ TEST(amplitude_lost_response_after_ingestion_retries_with_identical_insert_id) {
                           R"({"environment":"production","offer_kind":"none","store":"app_store"})",
                           "43ce59fb286068f6dab570bf4feecc28"};
 
-  std::promise<bool> first;
+  std::promise<ForwardOutcome> first;
   auto firstFuture = first.get_future();
-  client.forwardWithCallback("", UserId{"user-123"}, {event}, [&first](bool ok) { first.set_value(ok); });
+  client.forwardWithCallback("", UserId{"user-123"}, {event}, [&first](ForwardOutcome outcome) { first.set_value(outcome); });
   REQUIRE(firstFuture.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
-  CHECK_FALSE(firstFuture.get());
+  CHECK(firstFuture.get() == ForwardOutcome::TransientFailure);
 
-  std::promise<bool> resend;
+  std::promise<ForwardOutcome> resend;
   auto resendFuture = resend.get_future();
-  client.forwardWithCallback("", UserId{"user-123"}, {event}, [&resend](bool ok) { resend.set_value(ok); });
+  client.forwardWithCallback("", UserId{"user-123"}, {event},
+                             [&resend](ForwardOutcome outcome) { resend.set_value(outcome); });
   REQUIRE(resendFuture.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
-  CHECK(resendFuture.get());
+  CHECK(resendFuture.get() == ForwardOutcome::Delivered);
 
   const std::vector<std::string> bodies = server.bodies();
   REQUIRE_EQ(bodies.size(), std::size_t{2});

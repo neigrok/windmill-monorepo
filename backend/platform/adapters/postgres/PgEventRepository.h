@@ -23,8 +23,12 @@ public:
   // was recorded before.
   std::optional<ServerEvent> recordOnce(pqxx::work& txn, const ServerEvent& event);
 
-  std::vector<ServerEvent> unforwardedServerEvents(std::chrono::seconds minAge, int limit) override;
+  std::vector<PendingServerEvent> unforwardedServerEvents(std::chrono::seconds minAge, int limit) override;
   bool markForwarded(const std::string& serverKey) override;
+  // Bounded mark for async callbacks (e.g. AmplitudeClient's event loop) so slow Postgres never stalls forwarding.
+  bool tryMarkForwarded(const std::string& serverKey,
+                        std::chrono::milliseconds budget = std::chrono::milliseconds(250));
+  void backoffForward(const std::string& serverKey, std::chrono::seconds delay) override;
 
 private:
   std::shared_ptr<PgPool> pool_;

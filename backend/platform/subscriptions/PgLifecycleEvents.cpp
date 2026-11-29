@@ -50,10 +50,10 @@ void PgLifecycleEvents::consume(PageTxn& page, const FeedEntry& entry) {
     if (!recorded) return finishCurrentWriteUnchanged();
     page.afterCommit([events = &events_, forwarder = &forwarder_, told = std::move(*recorded)] {
       forwarder->forwardWithCallback(told.sessionKey, told.user, {told.event},
-                                     [events, key = told.event.id](bool delivered) {
-                                       if (!delivered) return;
+                                     [events, key = told.event.id](ForwardOutcome outcome) {
+                                       if (outcome != ForwardOutcome::Delivered) return;
                                        try {
-                                         events->markForwarded(key);
+                                         events->tryMarkForwarded(key);
                                        } catch (const std::exception& error) {
                                          WriteObservation observation{"events.mark_forwarded", "platform", "background",
                                                                       freshWriteRequestId()};
