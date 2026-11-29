@@ -131,6 +131,13 @@ import SyncCore
     #expect(time.shown == "0:42 left")
   }
 
+  // The limit or the day's end has fired and the take is still ending: what is left stays at zero and never counts up.
+  @Test func pastTheInstantATakeMustEndByTheTimeLeftStaysAtZero() {
+    let shown = [1, 999, 1_000, 15_000, 600_000].map { TakeTime(now: Self.mustEndBy + Int64($0), pressedAt: Self.pressedAt, mustEndBy: Self.mustEndBy) }
+    #expect(shown.map(\.shown) == Array(repeating: "0:00 left", count: 5))
+    #expect(shown.map(\.spoken) == Array(repeating: "0 seconds left", count: 5))
+  }
+
   @Test func aTakeThatMustEndWithinAMinuteOfItsPressCountsDownFromThePress() {
     let time = TakeTime(now: Self.pressedAt, pressedAt: Self.pressedAt, mustEndBy: Self.pressedAt + 45_000)
     #expect(time.seconds == 45 && time.left)

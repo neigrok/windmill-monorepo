@@ -317,8 +317,8 @@ nonisolated final class CaptureReports: Telemetry {
     #expect(Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") as? String == purpose)
   }
 
-  // INV-1 and INV-4: Talk's capture, its check, the subscription read it makes, the driver of a take and the service a test
-  // plays write nothing to storage and log nothing; a frame is handed on and gone.
+  // INV-1 and INV-4: Talk's capture, its check, the subscription read it makes, the driver of a take, the room's parts and
+  // words, and the service a test or a board plays write nothing to storage and log nothing; a frame is handed on and gone.
   @Test func talksCaptureWritesAndLogsNothing() throws {
     let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent().appending(path: "Sources")
@@ -332,7 +332,8 @@ nonisolated final class CaptureReports: Telemetry {
       found += forbidden.filter(text.contains).map { "\(file.lastPathComponent): \($0)" }
     }
     #expect(Set(files.map(\.lastPathComponent)) == ["AudioFrame.swift", "MicrophoneCapture.swift", "SystemMicrophone.swift", "TalkAccess.swift",
-                                                     "TalkDriver.swift", "PlayedTalkService.swift", "Subscription.swift"])
+                                                     "TalkDriver.swift", "PlayedTalkService.swift", "TalkFixture.swift", "TalkViews.swift",
+                                                     "TalkWords.swift", "Subscription.swift"])
     #expect(found == [])
   }
 }

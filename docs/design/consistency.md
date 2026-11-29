@@ -1380,6 +1380,10 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   03.1P–03.8P is 🗄 archived. The web's Talk is still the finished recording, and is not drawn live.
   Its *No audio is kept anywhere* (`journal.talk.promise`) is untrue of the service's 30 days, and
   `web/public/privacy.html` names OpenAI for Talk without them; both change with the build that ships live Talk.
+- **Talk · the sign-in door's chrome.** 03.12P draws the Shell's room sign-in under an xmark circle with no title and a
+  white *Use email instead*; the built door is the Shell's own, as Roadmap's Fork opens it: *Close*, the title *Sign in*
+  and the email door in the Shell's brand. Talk's reason over it is as drawn. Redraw 03.12P on the Shell's door, or rule
+  the door's chrome for every room.
 - **Talk · the lit passage's colour in the NOTE.** The NOTE of 03 · Talk is live names
   `JournalPalette.uiHighlight`, the lamp at 24 %, for the passage lit while Undo stands; the design's words and the
   drawn 03.18P, 03.20P, 03.24P and 03.30P use `journal/lamp-soft` in a block radius 8, which the iPhone builds. Bring
