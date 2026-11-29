@@ -1312,8 +1312,9 @@ class, a subclass of `DesignCapture`: `ShellCaptures`, `JournalCaptures`, `Chrom
 `RoadmapSharingCaptures` and `RoadmapCoachCaptures`. The CI shards leave
 the suite out and check that its guard remains.
 
-A capture's name is its screen, then `-375` on a 375 pt phone, `-ax3` at the largest text, and its appearance:
-`gym-log-end-375-ax3-dark`. A screen drawn on a Figma board starts with the board's number, its direction letter included: `02L.1-routines-dark`
+A capture's name is its screen, then the phone's width on a phone narrower than 380 pt (`-375`, `-320`), the
+accessibility text size it is taken at (`-ax3`, `Look.bothAtAX3`, or `-ax5` at the largest text, `Look.bothAtAX5`), and its
+appearance: `gym-log-end-375-ax3-dark`, `12.5-roadmap-board-320-dark`. A screen drawn on a Figma board starts with the board's number, its direction letter included: `02L.1-routines-dark`
 and `02.1-routines-daylight` sit beside board 02.1. Every test takes its captures in both appearances, and
 `captureBoard` takes one board's pair in one call:
 
@@ -1358,6 +1359,14 @@ it launches and answers no query for longer than XCTest waits for one, so the ca
 one PNG per capture named by the capture, `$CAPTURES/02L.1-routines-dark.png`, replacing that capture's PNG from an
 earlier export, and a `capture-manifest.json` linking each PNG to its test and result bundle. Two captures with one
 name in a result fail the export.
+
+Section 12 of the Roadmap · iOS page takes the room at the largest text, on a 320 pt screen and on iOS 18, in the tests
+of `RoadmapCaptures` and `RoadmapCoachCaptures` whose captures start `12.`. They launch with Coach in the room where the
+board draws it, and 12.1 also takes the Board as the room ships, with New step alone at its foot. 12.5 runs on an iPhone
+SE (3rd generation) zoomed to 320 × 568 pt and skips on any other screen. simctl sets no Display Zoom, so it is set in
+the simulator's Settings after each boot: Developer › Display Zoom › View, *Larger Text*, *Set*, then *Use Zoomed*, after
+which SpringBoard restarts zoomed until the simulator shuts down. 12.6 to 12.10 draw iOS 18 and skip on iOS 26 and later.
+12.3 and 12.8 differ from their boards by Coach's composer at the step form's foot, which the form does not have.
 
 ## TestFlight releases
 

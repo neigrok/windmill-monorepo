@@ -187,7 +187,7 @@ final class LogCaptures: DesignCapture {
   }
 
   func testWeighInValidationAndKeyboardClearance() {
-    for look in Look.both + Look.bothAtLargestText {
+    for look in Look.both + Look.bothAtAX3 {
       let app = openLog(look)
       app.buttons["gym-weigh-in"].tap()
       let field = app.textFields["gym-weigh-in-weight"]
@@ -290,7 +290,7 @@ final class LogCaptures: DesignCapture {
       return app
     }
   }
-  func testScreensLargestText() { for look in Look.bothAtLargestText { screens(look) } }
+  func testScreensLargestText() { for look in Look.bothAtAX3 { screens(look) } }
 
   // Swipe deletes reveal the round red trash circle: a workout on The log, a set in the workout's detail.
   func testSwipeDeletes() {
@@ -317,7 +317,7 @@ final class LogCaptures: DesignCapture {
 
   // At the largest text the log's end scrolls clear above the floating Weigh in.
   func testWeighInClearsTheEndAtLargestText() {
-    for look in Look.bothAtLargestText {
+    for look in Look.bothAtAX3 {
       let app = launch("shell-anonymous", look, arguments: ["-gym-log-fixture"])
       openGymFromWelcome(app, opensOn: .coach)
       open(.log, app)

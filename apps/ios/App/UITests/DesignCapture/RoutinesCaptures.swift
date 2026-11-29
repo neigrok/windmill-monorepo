@@ -89,7 +89,7 @@ final class RoutinesCaptures: DesignCapture {
 
   // 02L.7: Start across the summary's foot, then the last movement scrolled clear of it.
   func testRoutineSummary() {
-    for look in Look.both + Look.bothAtLargestText {
+    for look in Look.both + Look.bothAtAX3 {
       let app = launchSignedInCoach(look, arguments: ["-coach-board", "routines"])
       open(.routines, app)
       app.buttons["routine-board-routine"].tap()
@@ -218,7 +218,7 @@ final class RoutinesCaptures: DesignCapture {
 
   // 02L.8: the movement form at the largest text, the stepper rows stacked and the Load field under its label.
   func testMovementFormAtLargestText() {
-    for look in Look.bothAtLargestText {
+    for look in Look.bothAtAX3 {
       let app = launch("shell-last-room", look)
       openGymFromJournal(app, opensOn: .coach); open(.routines, app)
       app.buttons["new-routine"].tap()

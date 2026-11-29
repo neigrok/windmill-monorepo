@@ -385,7 +385,7 @@ import XCTest
     XCTAssertTrue(app.buttons["roadmap-reset"].exists)
   }
 
-  // Roadmap · iOS 03.1, at the largest text, where the page is longer than the screen: the bar takes the step's name
+  // Roadmap · iOS 03.1, at AX3, where the page is longer than the screen: the bar takes the step's name
   // once the name has scrolled away, and gives it back.
   func testAStepsNameTakesTheBarOnceItHasScrolledAway() {
     let app = XCUIApplication()

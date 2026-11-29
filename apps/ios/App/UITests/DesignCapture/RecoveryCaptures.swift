@@ -95,5 +95,5 @@ final class RecoveryCaptures: DesignCapture {
       return app
     }
   }
-  func testRecoveryLargestText() { for look in Look.bothAtLargestText { recovery(look) } }
+  func testRecoveryLargestText() { for look in Look.bothAtAX3 { recovery(look) } }
 }
