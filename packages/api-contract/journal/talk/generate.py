@@ -32,6 +32,11 @@ def head_of(text):
     return text.rstrip(WHITESPACE)
 
 
+# A page that holds no text is read as no page: its text is empty.
+def text_of(body):
+    return body if body and body.strip(WHITESPACE) else ''
+
+
 # The page's text with these parts as its passage (§5.3): untouched while no part holds text.
 def placed(before, parts):
     texts = [part for part in parts if part]
@@ -227,7 +232,7 @@ def result(call, **answer):
 # session's last message, and a step that names `saved`, `heard` or `marked` is a write of the mark.
 class Story:
     def __init__(self, name, body=None, source='typed', offset=0, calls=(A,)):
-        self.name, self.before, self.calls = name, body or '', list(calls)
+        self.name, self.before, self.calls = name, text_of(body), list(calls)
         self.given = {'offsetSeconds': offset, 'page': None if body is None else {'body': body, 'source': source}, 'mark': None, 'callIds': list(calls)}
         self.steps, self.end, self.recovered = [], None, None
         self.phase, self.shown, self.parts, self.heard, self.marked, self.mark, self.wake = None, [], [], [], False, None, None
@@ -252,7 +257,7 @@ class Story:
         if heard is not None: self.heard = heard
         if marked is not None: self.marked = marked
         if saved is not None or heard is not None or marked is not None:
-            self.mark = mark_of(self.before, self.parts, self.heard, self.calls, self.stored or '') if self.marked else None
+            self.mark = mark_of(self.before, self.parts, self.heard, self.calls, text_of(self.stored)) if self.marked else None
         if wake is not KEEP: self.wake = wake
         self.steps.append({'at': at, 'in': given, 'out': {
             'phase': self.phase, 'do': list(do), 'send': list(send), 'page': self.steps[-1]['out']['page'] if 'changed' in given else self.page(),
@@ -261,7 +266,7 @@ class Story:
 
     # What is shown: the stored page once a recovery reads it, and before that the page with every word of the take.
     def page(self):
-        if self.phase in ('recovering', 'recovered'): return {'text': self.stored or '', 'unsettled': []}
+        if self.phase in ('recovering', 'recovered'): return {'text': text_of(self.stored), 'unsettled': []}
         runs = [run for part in self.shown for run in part if run]
         if not runs: return {'text': self.before, 'unsettled': []}
         head = head_of(self.before)
@@ -274,7 +279,7 @@ class Story:
 
     # A take begins on the page as stored: the words there become the page's text before it.
     def begins(self, calls):
-        self.before, self.calls, self.shown, self.parts, self.heard = self.stored or '', list(calls), [], [], []
+        self.before, self.calls, self.shown, self.parts, self.heard = text_of(self.stored), list(calls), [], [], []
 
     def ends(self, cause, code=None, heard=True, turns=0, commits=0, bridges=0):
         self.end = {'cause': cause, 'code': code, 'heard': heard, 'turns': turns, 'commits': commits, 'bridges': bridges}
@@ -519,6 +524,17 @@ def ended_take(name):
     return s
 
 
+# A take the person ends a minute before the day's end, after one settled turn, whose `ended` comes.
+def late_take(name):
+    late = NOON + 43200000 - 60000
+    s = pressed(name, at=late)
+    s.step(late + 400, heard(A, started(A)), phase='listening', do=[MIC_OPEN], wake=NOON + 43200000 - END_WAIT)
+    s.step(late + 3900, heard(A, turn(1, FIRST)), shown=[[FIRST]], saved=[FIRST], source='spoken', heard=[late + 3900])
+    s.step(late + 4000, {'end': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=late + 4000 + END_WAIT)
+    s.step(late + 4700, heard(A, last('completed', FIRST)), phase='ended', marked=False, wake=None)
+    return s
+
+
 def end_stories():
     T, out = NOON, []
     s = opening('end-at-take-max'); first_turn(s)
@@ -631,6 +647,62 @@ def end_stories():
     s = opening('defect-started-twice')
     s.step(T + 600, heard(A, started(A)), phase='ended', do=[MIC_CLOSED, shut(A)], heard=[T + 600], wake=None)
     s.ends('defect', heard=False); out.append(s)
+
+    s = late_take('undo-after-refused-press')
+    s.step(T + 43200000 - END_WAIT, {'press': True})
+    s.ends('dayEnd', heard=False)
+    s.step(T + 43200000 - END_WAIT + 1000, {'undo': True}, shown=[[]], saved=[], source='typed')
+    out.append(s)
+
+    s = opening('undo-after-press-on-a-full-page', 'a' * 131060)
+    s.step(T + 3900, heard(A, turn(1, 'Walked on.')), shown=[['Walked on.']], saved=['Walked on.'], source='spoken', heard=[T + 3900])
+    s.step(T + 4500, heard(A, last('completed', 'Walked on.')), phase='ended', do=[MIC_CLOSED], marked=False, wake=None)
+    s.step(T + 9000, {'press': True})
+    s.ends('pageFull', heard=False)
+    s.step(T + 9500, {'undo': True}, shown=[[]], saved=[], source='typed')
+    out.append(s)
+
+    typed = placed('Up early.\n', [FIRST]) + ' And home.'
+    s = late_take('late-message-after-refused-press')
+    s.step(T + 43200000 - 50000, {'changed': {'body': typed, 'source': 'spoken'}}, stored=typed)
+    s.begins(())
+    s.step(T + 43200000 - END_WAIT, {'press': True})
+    s.ends('dayEnd', heard=False)
+    s.step(T + 43200000 - END_WAIT + 10, lost(A))
+    s.step(T + 43200000 - END_WAIT + 1000, {'undo': True})
+    out.append(s)
+
+    s = ending_take('undo-at-the-end-wait')
+    s.step(T + 21000, {'undo': True}, phase='ended', do=[shut(A)], shown=[[]], saved=[], source='typed', marked=False, wake=None)
+    s.ends('person', heard=False, turns=2, commits=2); out.append(s)
+
+    s = pressed('undo-after-refused-take', ' \n')
+    s.step(T + 300, {'unopened': {'callId': A, 'code': 'offline'}}, phase='ended', marked=False, wake=None)
+    s.ends('refused', 'offline', heard=False)
+    s.step(T + 9500, {'undo': True})
+    out.append(s)
+
+    s = pressed('undo-after-end-while-connecting', ' \n')
+    s.step(T + 200, {'end': True}, phase='ended', do=[shut(A)], marked=False, wake=None)
+    s.ends('person', heard=False)
+    s.step(T + 9500, {'undo': True})
+    out.append(s)
+
+    s = opening('undo-after-a-take-that-wrote-nothing', ' \n')
+    s.step(T + 1000, {'end': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=T + 1000 + END_WAIT)
+    s.step(T + 1600, heard(A, last('completed', '')), phase='ended', marked=False, wake=None)
+    s.ends('person')
+    s.step(T + 9500, {'undo': True})
+    out.append(s)
+
+    s = opening('frames-empty-at-the-limit')
+    s.step(T + TAKE_MAX, {'frames': []}, phase='ending', do=[MIC_CLOSED], send=[END], wake=T + TAKE_MAX + END_WAIT)
+    out.append(s)
+
+    s = pressed('press-in-the-step-its-wait-ends', calls=(A, B))
+    s.begins((B,))
+    s.step(T + OPEN_WAIT, {'press': True}, phase='connecting', do=[shut(A), door(B)], heard=[T + OPEN_WAIT], wake=T + 2 * OPEN_WAIT)
+    out.append(s)
     return out
 
 
@@ -812,6 +884,24 @@ def bridge_stories():
     s.step(T + 5400, {'end': True}, phase='ending', do=[MIC_CLOSED])
     s.step(T + 5600, lost(D), phase='ended', heard=[T + 3900, T + 4300, T + 4900, T + 5200], wake=None)
     s.ends('person', heard=False, turns=1, commits=1, bridges=3); out.append(s)
+
+    s = bridged('bridge-retry-and-background-one-step')
+    s.step(T + 12000, heard(B, refusal('concurrency_exhausted')), wake=T + 12000 + BRIDGE_RETRY)
+    s.step(T + 14005, {'background': True}, phase='ended', do=[MIC_CLOSED], shown=[[cold], []], saved=[cold], heard=[T + 4450, T + 12000], wake=None)
+    s.ends('background', heard=False, turns=2, commits=1, bridges=1); out.append(s)
+
+    s = pressed('frames-while-closed', calls=(A, B))
+    s.step(T + 100, {'frames': [[SPEECH, 3]]})
+    s.step(T + 400, heard(A, started(A)), phase='listening', do=[MIC_OPEN], wake=T + TAKE_MAX)
+    s.step(T + 500, {'frames': [[QUIET, 10], [SPEECH, 12], [QUIET, 7]]}, send=[audio(1, 29), COMMIT])
+    s.step(T + 3900, heard(A, turn(1, FIRST)), shown=[[FIRST]], saved=[FIRST], source='spoken', heard=[T + 3900])
+    s.step(T + 4000, lost(A), phase='bridging', do=[door(B), read(A)], heard=[T + 3900, T + 4000], wake=T + 4000 + BRIDGE_WAIT)
+    s.step(T + 4100, {'frames': [[QUIET, 10]]})
+    s.step(T + 5100, {'end': True}, phase='ending', do=[MIC_CLOSED])
+    s.step(T + 5200, {'frames': [[SPEECH, 4]]})
+    s.step(T + 5600, heard(B, started(B)), send=[audio(30, 39), END], wake=T + 5600 + END_WAIT)
+    s.step(T + 6200, heard(B, last('completed', '')), phase='ended', shown=[[FIRST], []], saved=[FIRST], heard=[T + 3900, T + 6200], wake=None)
+    s.ends('person', turns=1, commits=1, bridges=1); out.append(s)
     return out
 
 
@@ -957,6 +1047,45 @@ def recovery_stories():
     s.recovers(answered=1)
     s.step(T + 25000, {'undo': True}, saved=[], source='typed')
     out.append(s)
+
+    s = unsettled_end('undo-after-recovery-and-room-returned')
+    s.step(T + 21100, {'recover': True}, phase='recovering', do=[read(A)], wake=expiry)
+    s.step(T + 21300, result(A, message=last('went_away', water)), phase='recovered', saved=[water], marked=False, wake=None)
+    s.recovers(answered=1)
+    s.step(T + 24000, {'recover': True})
+    s.step(T + 25000, {'undo': True}, saved=[], source='typed')
+    out.append(s)
+
+    then = 'Tea first. Then out.'
+    s = Story.found('recover-during-recovery', before, [FIRST, 'Tea first'], [T + 4450, T + 8200], calls=(A, B))
+    s.step(R, {'recover': True}, phase='recovering', do=[read(A), read(B)], wake=T + 4450 + RECOVER_FOR)
+    s.step(R + 200, result(B, message=last('went_away', then)), saved=[FIRST, then])
+    s.step(R + 300, {'recover': True})
+    s.step(R + 400, result(A, message=last('went_away', water)), phase='recovered', saved=[water, then], marked=False, wake=None)
+    s.recovers(answered=2); out.append(s)
+
+    s = Story.found('recover-at-a-due-poll', before, [FIRST], [T + 5800])
+    s.step(R, {'recover': True}, phase='recovering', do=[read(A)], wake=expiry)
+    s.step(R + 100, result(A, code='conflict'), wake=R + 100 + RESULT_POLL)
+    s.step(R + 100 + RESULT_POLL, {'recover': True}, do=[read(A)], wake=expiry)
+    s.step(R + 5300, result(A, message=last('went_away', water)), phase='recovered', saved=[water], marked=False, wake=None)
+    s.recovers(answered=1); out.append(s)
+
+    s = Story.found('undo-after-refused-press-with-mark-standing', before, [FIRST], [late])
+    s.step(late + 180000, {'recover': True}, phase='recovering', do=[read(A)], wake=late + RECOVER_FOR)
+    s.step(T + 43200000 - 10000, {'press': True})
+    s.ends('dayEnd', heard=False)
+    s.step(T + 43200000 - 9000, {'undo': True})
+    s.step(T + 43200000 - 5000, result(A, message=last('went_away', water)), phase='recovered', saved=[water], marked=False, wake=None)
+    s.recovers(answered=1); out.append(s)
+
+    # Marks no take writes: a part one byte short of its last character, and a part longer than the page holds.
+    for name, parts, cut in [('recover-mark-cuts-a-character', ['Caf\u00e9', 'Tea'], -1), ('recover-mark-past-the-page', [FIRST], 5)]:
+        s = Story.found(name, before, parts, [T + 5800] * len(parts), calls=(A, B)[:len(parts)])
+        s.mark['sessions'][0]['bytesSaved'] += cut
+        s.given['mark'] = copy.deepcopy(s.mark)
+        s.step(R, {'recover': True}, phase='recovered', marked=False)
+        s.recovers('dropped'); out.append(s)
     return out
 
 
