@@ -1054,14 +1054,17 @@ The app declares no audio background mode, and a unit test holds that.
 
 `TalkAccess` (`Sources/Journal/Talk/TalkAccess.swift`) is the check a press of Talk runs before the microphone opens
 (§4). Signed out, with a session the server refused, or offline, it reads nothing. Otherwise it reads Windmill One from
-`GET /v1/subscription` through `SubscriptionREST` (`Sources/Subscription.swift`, which names no product) and the
-allowance under Talk's use `journal.talk` from the AI service, both at once; the subscription's read ends by its 10-second
-deadline and the allowance's, its pass included, is given up after 10 seconds. It answers nil, a take may open, or the
-first `TalkRefusal` that holds, told as `journal_talk_refused`; the microphone is asked for only once no row has held.
-Answers read while the account or seat changed start it over once, and a second time it is busy. Its pass is fetched with
-the session of the account signed in and no installation credential. `TalkAccess.make(runtime:telemetry:microphone:)`
-composes it from the runtime, and `TalkRefusal(firstFailure:allowance:)` reads a take refused as it opens; nothing in the
-app calls either yet.
+`GET /v1/subscription` through `SubscriptionREST` (`Sources/Subscription.swift`, which names no product and refuses
+redirects) and the allowance under Talk's use `journal.talk` from the AI service, both at once; the subscription's read
+ends by its 10-second deadline and the allowance's, its pass included, is given up after 10 seconds. It answers nil, a
+take may open, or the first `TalkRefusal` that holds, told as `journal_talk_refused`. Not funded is read once more under a
+new pass (`ServiceAiClient.forgetPass()`), since a kept pass states the plan from before a purchase. A refused microphone
+is the last row, and the microphone is asked for only once no row has held. Answers read while the account or seat
+changed, or the session changed during the system's prompt, start it over once, and a second time it is busy; a check
+under another account than the last one's first tells the client its seat changed. Presses made while a check runs share
+it. Its pass is fetched with the session of the account signed in and no installation credential.
+`TalkAccess.make(runtime:telemetry:microphone:)` composes it from the runtime, and `TalkRefusal(firstFailure:allowance:)`
+reads a take refused as it opens; nothing in the app calls either yet.
 
 Fonts are bundled from official OFL sources, with licences alongside each family:
 

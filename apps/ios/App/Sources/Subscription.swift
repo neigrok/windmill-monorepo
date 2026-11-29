@@ -28,8 +28,9 @@ nonisolated enum SubscriptionFailure: Error, Equatable, Sendable {
   func read() async throws -> Subscription
 }
 
-// `GET /v1/subscription` under the session of the account signed in. A failed read is an `api_request_failed` metric, and
-// one no one expects, outside the statuses the app expects and a missing connection, is also a report.
+// `GET /v1/subscription` under the session of the account signed in, on the server's origin alone: a redirect is refused.
+// A failed read is an `api_request_failed` metric, and one no one expects is also a report; the statuses the app expects, a
+// missing connection, and a 429 or 5xx, an outage the backend reports itself, are metrics alone.
 @MainActor final class SubscriptionREST: SubscriptionReading {
   let runtime: AppRuntime
   let telemetry: any Telemetry
@@ -44,7 +45,7 @@ nonisolated enum SubscriptionFailure: Error, Equatable, Sendable {
     configuration.urlCache = nil; configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
     configuration.waitsForConnectivity = false
     configuration.timeoutIntervalForRequest = deadline; configuration.timeoutIntervalForResource = deadline
-    self.session = URLSession(configuration: configuration)
+    self.session = URLSession(configuration: configuration, delegate: AiInstallationRedirects(), delegateQueue: nil)
   }
 
   deinit { session.invalidateAndCancel() }
@@ -52,7 +53,7 @@ nonisolated enum SubscriptionFailure: Error, Equatable, Sendable {
   func read() async throws -> Subscription {
     try Task.checkCancellation()
     // A build with no server signs no one in.
-    guard let url = runtime.settings.baseURL.flatMap({ URL(string: "/v1/subscription", relativeTo: $0)?.absoluteURL }),
+    guard let baseURL = runtime.settings.baseURL, let url = URL(string: "/v1/subscription", relativeTo: baseURL)?.absoluteURL,
           let account = try? runtime.account(), !runtime.engine.status.authPaused,
           let token = runtime.tokens.token(for: account) else { throw SubscriptionFailure.signedOut }
     var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: deadline)
@@ -78,7 +79,8 @@ nonisolated enum SubscriptionFailure: Error, Equatable, Sendable {
       try Task.checkCancellation()
       guard (try? runtime.account()) == account, runtime.tokens.token(for: account) == token,
             !runtime.engine.status.authPaused else { throw SubscriptionFailure.stale }
-      guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+      guard let response = response as? HTTPURLResponse, response.url?.host == baseURL.host, response.url?.scheme == baseURL.scheme,
+            response.url?.port == baseURL.port else { throw URLError(.badServerResponse) }
       status = response.statusCode
       guard (200..<300).contains(response.statusCode) else {
         kind = "http"
@@ -108,7 +110,7 @@ nonisolated enum SubscriptionFailure: Error, Equatable, Sendable {
     var properties = ["method": "GET", "route": "/v1/subscription", "operation": "subscription_read", "failure_kind": kind]
     if let status { properties["status"] = String(status) }
     telemetry.event("api_request_failed", properties: properties, durationMs: ms)
-    if kind != "offline", !ExpectedStatuses.contains(status) {
+    if kind != "offline", !ExpectedStatuses.contains(status), !(500...599).contains(status ?? 0) {
       telemetry.failure("subscription_read", kind: kind, properties: properties, durationMs: ms)
     }
     throw failure

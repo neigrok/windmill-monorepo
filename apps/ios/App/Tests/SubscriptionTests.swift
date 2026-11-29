@@ -12,9 +12,10 @@ import SyncTesting
 @testable import Windmill
 
 // `GET /v1/subscription` as a test plays it: one route for each test's own host, so tests run side by side. Each request
-// takes the next of its replies, the last kept for every request after it. A held answer waits for the test to give it.
+// takes the next of its replies, the last kept for every request after it. A held answer waits for the test to give it; a
+// redirect sends the request on to another address.
 nonisolated final class PlayedSubscriptionRoute: URLProtocol, @unchecked Sendable {
-  enum Reply: Sendable { case http(Int, String), failure(URLError.Code), held }
+  enum Reply: Sendable { case http(Int, String), failure(URLError.Code), held, redirect(String) }
   struct Route: Sendable {
     var replies: [Reply]
     var requests: [URLRequest] = []
@@ -38,6 +39,11 @@ nonisolated final class PlayedSubscriptionRoute: URLProtocol, @unchecked Sendabl
     switch reply {
     case .http(let status, let body)?: answer(status, body)
     case .failure(let code)?: client?.urlProtocol(self, didFailWithError: URLError(code, userInfo: [NSLocalizedDescriptionKey: "private-marker"]))
+    case .redirect(let target)?:
+      let moved = HTTPURLResponse(url: request.url!, statusCode: 302, httpVersion: nil, headerFields: ["Location": target])!
+      client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: URL(string: target)!), redirectResponse: moved)
+      client?.urlProtocol(self, didReceive: moved, cacheStoragePolicy: .notAllowed)
+      client?.urlProtocolDidFinishLoading(self)
     case .held?, nil: break
     }
   }
@@ -183,12 +189,34 @@ extension Contract {
     #expect(TelemetryLog.admitted(rig.telemetry.all))
   }
 
-  @Test func aSubscriptionTheBackendCannotReadIsRefusedAndReported() async throws {
-    let rig = try await rig(.http(503, #"{"error":"Your subscription can't be read right now.","code":"subscription_unavailable"}"#))
-    #expect(await failure { try await rig.reader.read() } as? SubscriptionFailure == .refused(status: 503))
-    let properties = ["method": "GET", "route": "/v1/subscription", "operation": "subscription_read", "failure_kind": "http", "status": "503"]
+  // R11: an outage the backend reports itself, its 429 or 5xx, is a metric alone.
+  @Test(arguments: [(429, #"{"error":"slow down"}"#), (500, "{}"), (502, "<html><body>Bad Gateway</body></html>"),
+                    (503, #"{"error":"Your subscription can't be read right now.","code":"subscription_unavailable"}"#)])
+  func aSubscriptionTheBackendCannotReadNowIsRefusedAndOnlyAMetric(status: Int, body: String) async throws {
+    let rig = try await rig(.http(status, body))
+    #expect(await failure { try await rig.reader.read() } as? SubscriptionFailure == .refused(status: status))
+    #expect(rig.telemetry.all == [.event("api_request_failed", ["method": "GET", "route": "/v1/subscription", "operation": "subscription_read",
+                                                                 "failure_kind": "http", "status": String(status)])])
+  }
+
+  @Test func aStatusNoOneExpectsIsRefusedAndReported() async throws {
+    let rig = try await rig(.http(418, "{}"))
+    #expect(await failure { try await rig.reader.read() } as? SubscriptionFailure == .refused(status: 418))
+    let properties = ["method": "GET", "route": "/v1/subscription", "operation": "subscription_read", "failure_kind": "http", "status": "418"]
     #expect(rig.telemetry.all == [.event("api_request_failed", properties), .failure("subscription_read", kind: "http", properties)])
     #expect(TelemetryLog.admitted(rig.telemetry.all))
+  }
+
+  // R8: a redirect is refused, so no answer from another origin is believed and nothing is sent there.
+  @Test func aRedirectToAnotherOriginIsRefused() async throws {
+    let rig = try await rig(.http(200, "{}"))
+    let elsewhere = UUID().uuidString.lowercased() + ".invalid"
+    PlayedSubscriptionRoute.play(.redirect("https://\(elsewhere)/v1/subscription"), on: rig.host)
+    PlayedSubscriptionRoute.play(.http(200, try Contract.subscription("active")), on: elsewhere)
+    #expect(await failure { try await rig.reader.read() } as? SubscriptionFailure == .refused(status: 302))
+    #expect(PlayedSubscriptionRoute.requests(on: elsewhere).isEmpty)
+    let properties = ["method": "GET", "route": "/v1/subscription", "operation": "subscription_read", "failure_kind": "http", "status": "302"]
+    #expect(rig.telemetry.all == [.event("api_request_failed", properties), .failure("subscription_read", kind: "http", properties)])
   }
 
   @Test(arguments: [#"{"windmillOne":"yes"}"#, #"{"plan":"windmill_one"}"#, "private-marker", ""])

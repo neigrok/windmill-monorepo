@@ -200,7 +200,7 @@ rules refuse, records `journal_save_refused` with its reason alone.
 | Refused save | `journal_save_refused` | reason: too_large (over the page's byte limit, refused on the phone), invalid, claim_conflict, other (the log's refusal); never the page |
 | Echo sheet | `journal_echo_ink` | action: open, close, back |
 | Echoes | `journal_echo_shown`, `journal_echo_reader_opened`, `journal_echo_intro_dismissed`, `journal_echo_opened`, `journal_echo_useful`, `journal_echo_dismissed` | no properties |
-| Journal Talk, refused | `journal_talk_refused` | reason: the row of [Journal Talk](foundation/journal-talk.md) §4 that held, signedOut, offline, updateRequired, noWindmillOne, notFunded, allowanceUsed, microphone, anotherRequest, busy, off or defect; phase: before (at the press) or during (once a take has opened); code: the wire code that made the row hold, one of busy, rate_limited, paused, funding_required, subject_exhausted, concurrency_exhausted, accounting_unavailable, provider_unavailable, provider_failed, invalid_request, conflict, idle, went_away, session_limit, restarting, client-update-required, not-found and invalid-answer, `other` for any other code, absent where none did. One a refusal; a press that may open tells nothing. Never a word, a `callId`, a pass, an amount or a date |
+| Journal Talk, refused | `journal_talk_refused` | reason: the row of [Journal Talk](foundation/journal-talk.md) §4 that held, signedOut (signed out, or a session refused), offline, updateRequired, noWindmillOne, notFunded, allowanceUsed, anotherRequest, busy, off, defect or microphone; phase: before (at the press) or during (once a take has opened); code: the code that made the row hold, one of busy, rate_limited, paused, funding_required, subject_exhausted, concurrency_exhausted, accounting_unavailable, provider_unavailable, provider_failed, invalid_request, conflict, too_large, idle, went_away, session_limit, restarting, pass_missing, pass_signature, pass_audience, pass_malformed, pass_expired, client-update-required, unauthenticated, invalid_installation, device_bound, unavailable, anonymous_ai_unavailable, not-found and invalid-answer, `other` for a code the client does not know, absent where no code did. One a refusal, however many presses shared the check; a press that may open tells nothing. Never a word, a `callId`, a pass, an amount or a date |
 | Synchronization | `sync_pull_outcome`, `sync_push_outcome` | outcome: ok, failed; failure_kind, status, duration_ms |
 | Undo of an act | `sync_inverse` | an Undo or Redo of a journaled act (engine K-3). Requested: outcome ok (cancelled in place, or settled at once), pending (its slots wait or travel), unavailable (an act it cannot invert), failed (the transaction did not commit). A request the phone sent that settles later: outcome settled, with `applied` and `skipped` operation counts and `skip_reason`, why operations were skipped: none, the phone's own refusals to send (history-changed, epoch-changed, reference-unbound), the server's conditions (version-changed, record-changed, record-present, scope-changed), or other (a refusal, an unreadable answer, a discard, an ended scope); when slots skipped for several reasons, the first in that order. At engine start, while requests still wait: outcome pending, with how many (`waiting`) and the oldest one's `age_ms`. At sign-in's Add, when the acts it adopted gave up Undo targets because the account's dormant replica holds writes of their records (engine §7.10): outcome adopted, with how many (`given_up`); an Undo asked later plans nothing for them. No act, request or record id and no value |
 | Reliability | `api_request_failed`, `client_error` | operation, method, route, status, failure_kind, duration_ms; optional coarse scope_kind |
@@ -241,15 +241,31 @@ device name, number or error message enters a report, and the capture emits no p
 room's.
 
 Journal Talk's check (`TalkAccess`, [Journal Talk](foundation/journal-talk.md) §4) reads `GET /v1/subscription` and the AI
-service's `GET /v1/allowance` together at a press and tells each refusal as `journal_talk_refused`. The subscription read
-(`SubscriptionREST`) reports as Echoes do, under the static operation `subscription_read` and route `/v1/subscription`: a
-401 or a 429 is a metric alone, a timeout is a metric as a lost connection is, and a 503 `subscription_unavailable`,
-another unexpected status, TLS or a body that is not a subscription also reaches Sentry. The AI client's own reports reach Sentry through `TalkTelemetry`, as
-`ai-pass` and `ai-call` with their kinds. A defect no read has already reported, a refusal Talk has no row for, files one
-report under `journal-talk-access`: kind refusal with `route` `/v1/ai` (the pass door) or `/v1/allowance` and the code,
-bounded as the event's, or kind http with `route` `/v1/subscription` and the status. Signed out, offline, a stale answer,
-a cancelled press and every refusal a person can act on are events alone. No `callId`, pass, session, account, allowance
-amount or reset time enters a report or an event.
+service's `GET /v1/allowance` together at a press, and each refusal arrives as one `journal_talk_refused`. What else
+arrives:
+
+- The subscription read (`SubscriptionREST`, operation `subscription_read`, route `/v1/subscription`, method GET). No
+  connection: `api_request_failed` with failure_kind offline. A timeout: the same `api_request_failed`, failure_kind
+  offline. Either is the first of its outage alone, with one Sentry info event of those tags, and nothing more until a
+  sync or a sign-in succeeds. A 401, a 429, a 5xx and the other statuses the app expects (400, 403, 404, 409, 410, 422,
+  426): `api_request_failed` with failure_kind http and the status, and nothing in Sentry. Any other status, a redirect
+  refused among them, a body that is not a subscription (failure_kind decode, status 200), TLS (tls) or another transport
+  failure (transport): that `api_request_failed`, a Sentry Issue under `subscription_read` with the same tags, and a
+  `client_error`.
+- The AI client's own reports, through `TalkTelemetry`: a Sentry Issue under `ai-pass` or `ai-call` with failure_kind wire,
+  refusal or transport and `room` journal, and a `client_error` with the same three, for a malformed answer, an unexpected
+  transport failure and the refusals its own table calls defects. A proxy's page, a refusal it cannot read, a lost
+  connection and a timeout reach no report of the client's.
+- One Sentry Issue and `client_error` under `journal-talk-access`, for the row that held, when the read it came from filed
+  nothing in this press: a defect of the AI read (kind refusal, `route` `/v1/ai` for the pass door or `/v1/allowance`, and
+  its code, bounded as the event's), a defect of the subscription read (kind http, `route` `/v1/subscription` and the
+  status), or an AI door the client could not read while the backend answered, which is Busy (kind transport, `route`
+  `/v1/ai`).
+- Nothing at all for a press that may open, a cancelled press, or answers made stale that start the check over; a second
+  stale answer is `journal_talk_refused` busy. Signed out, a paused session and no connection at the press are the event
+  alone.
+
+No `callId`, pass, session, account, allowance amount, reset time or body enters a report or an event.
 
 Coach archive migration and read failures report under `gym_read`; save, selection and removal
 failures use `gym_action`. A turn's failures at the wire or the store report under `gym_coach_turn`
