@@ -262,21 +262,26 @@ public struct Talk: Sendable, LengthsOnly {
 
   public private(set) var take: Take?
   public private(set) var recovery: TakeRecovery?
-  let zone: any Zone
+  // The phone's offset at the step being taken, which every part reads the day by.
+  var offsetSeconds = 0
   var acting: Acting?
   var undoOffer: TakeUndo?
   // The step before's saves, which the store's word on them reads.
   var ledger = Ledger()
 
-  public init(zone: any Zone) { self.zone = zone }
+  public init() {}
 
   // Whether an Undo would be heard: an ended take's page, as it or the recovery after it last saved it, differs from the page it found.
   public var offersUndo: Bool { undoOffer?.offered ?? false }
 
-  // One input at its instant: the store's word on the step before comes first, then the deadlines due by then in their order, then the input.
-  public mutating func step(_ input: TakeInput, at: Int64, held: HeldPage, minting mint: () -> String) -> TakeStep {
+  // One input at its instant and the phone's offset then: the store's word on the step before, the take's day, the deadlines due in their order, the input.
+  public mutating func step(_ input: TakeInput, at: Int64, offsetSeconds: Int, held: HeldPage, minting mint: () -> String) -> TakeStep {
     var effects = Effects(held: held)
+    self.offsetSeconds = offsetSeconds
+    take?.offsetSeconds = offsetSeconds
+    recovery?.offsetSeconds = offsetSeconds
     if case .unsaved = input { takeBack(at: at, &effects) }
+    keepToDay(at: at, &effects)
     advance(to: at, &effects)
     hand(input, at: at, minting: mint, &effects)
     takeUndo()
@@ -327,8 +332,15 @@ public struct Talk: Sendable, LengthsOnly {
     if let mark = held.mark, reading.names(mark) {
       recovery?.mark = mark
     } else {
-      recovery = TakeRecovery(at: at, in: zone, inFlight: reading.inFlight, &effects)
+      recovery = TakeRecovery(at: at, offsetSeconds: offsetSeconds, inFlight: reading.inFlight, &effects)
     }
+  }
+
+  // A step outside the take's day writes no page: a take running or ending ends there, and its Undo is offered no more.
+  mutating func keepToDay(at: Int64, _ effects: inout Effects) {
+    let today = LocalDay(Instant(ms: at), offsetSeconds: offsetSeconds)
+    if let offer = undoOffer, offer.day != today { undoOffer = nil }
+    if let take, take.day != today { self.take?.leaveDay(at, in: today, showing: effects.held.text, &effects) }
   }
 
   // An ended take hands the room its Undo.
@@ -370,7 +382,7 @@ public struct Talk: Sendable, LengthsOnly {
   // A press during a take is none; one that opens a take withdraws Undo and ends a recovery, and one that opens none changes nothing else but what acts.
   mutating func press(_ at: Int64, minting mint: () -> String, _ effects: inout Effects) {
     if let take, take.phase != .ended { return }
-    let pressed = Take(at: at, in: zone, minting: mint, &effects)
+    let pressed = Take(at: at, offsetSeconds: offsetSeconds, minting: mint, &effects)
     take = pressed
     guard pressed.phase != .ended else {
       if acting != .recovery { acting = .take }
@@ -386,7 +398,7 @@ public struct Talk: Sendable, LengthsOnly {
     if let take, take.phase != .ended { return }
     if recovery?.phase == .recovering { return }
     if effects.held.mark == nil && acting != nil { return }
-    recovery = TakeRecovery(at: at, in: zone, &effects)
+    recovery = TakeRecovery(at: at, offsetSeconds: offsetSeconds, &effects)
     acting = .recovery
   }
 
