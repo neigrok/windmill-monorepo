@@ -92,9 +92,11 @@ requests use passes; neither internal bearer works as a public pass.
    principal only within this protected response; logs intentionally contain neither identifier.
 2. Read `GET /internal/v1/calls/<id>` using the service's numeric ID. It reports the pinned tier,
    model, price version, reservation, usage, state and charge. Find the completion log by this ID.
-   A live session cut `went_away` says how there: `closed` when its connection closed, dropped or
-   took nothing for 2 s, `unanswered` when it answered no ping, `quiet` when it sent nothing for
-   `LIVE_QUIET` after its first frame.
+   A live session cut `went_away` says how there: `closed` when its connection closed or dropped,
+   `unread` when a write of one message to it did not finish within 2 s, `unanswered` when it
+   answered no ping, `quiet` when it sent nothing for `LIVE_QUIET` after its first audio frame. A
+   `quiet` line's `late_frames` counts the frames that still arrived after the cut: 0 means the
+   caller had gone, more means it had only stalled.
 3. Read `GET /internal/v1/principals/<kind>/<id>` for that principal's budgets, grants, bindings and
    calls. Use `GET /internal/v1/budgets` for the free and background pools and provider fuses.
 

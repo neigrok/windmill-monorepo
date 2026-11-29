@@ -438,6 +438,30 @@ def negative_probes(fixture):
     return len(probes)
 
 
+def live_quiet_outlasts_the_phone(config, talk):
+    quiet = re.search(r'^pub const LIVE_QUIET: Duration = Duration::from_secs\((\d+)\);$', config, re.MULTILINE)
+    liveness = re.search(r'^\| `LIVENESS` \| (\d+) s\b', talk, re.MULTILINE)
+    require(quiet is not None and liveness is not None, "LIVE_QUIET or Journal Talk's LIVENESS not found")
+    require(int(quiet[1]) > 2 * int(liveness[1]), "LIVE_QUIET must be more than twice Journal Talk's LIVENESS")
+
+
+def quiet_probes(config, talk):
+    quiet = re.search(r'^pub const LIVE_QUIET: Duration = Duration::from_secs\((\d+)\);$', config, re.MULTILINE)
+    liveness = int(re.search(r'^\| `LIVENESS` \| (\d+) s\b', talk, re.MULTILINE)[1])
+    probes = [
+        ('LIVE_QUIET at twice LIVENESS', config.replace(quiet[0], quiet[0].replace(f'({quiet[1]})', f'({2 * liveness})')), talk),
+        ('LIVENESS at half LIVE_QUIET', config, talk.replace(f'| `LIVENESS` | {liveness} s', f'| `LIVENESS` | {int(quiet[1]) // 2 + 1} s')),
+        ('LIVE_QUIET missing', config.replace(quiet[0], ''), talk),
+    ]
+    for name, changed_config, changed_talk in probes:
+        try:
+            live_quiet_outlasts_the_phone(changed_config, changed_talk)
+        except ValueError:
+            continue
+        raise ValueError(f'checker accepted {name}')
+    return len(probes)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('path', nargs='?', type=Path, default=Path(__file__).resolve().parent / 'wire' / 'fixtures.json')
@@ -445,7 +469,11 @@ def main():
     args = parser.parse_args()
     fixture = json.loads(args.path.read_text())
     check(fixture)
-    count = negative_probes(fixture)
+    root = Path(__file__).resolve().parents[3]
+    config = (root / 'services/ai/crates/server/src/config.rs').read_text()
+    talk = (root / 'docs/foundation/journal-talk.md').read_text()
+    live_quiet_outlasts_the_phone(config, talk)
+    count = negative_probes(fixture) + quiet_probes(config, talk)
     print(f'AI wire contracts verified; {count} independent negative probes rejected')
 
 

@@ -9,7 +9,9 @@ doors. This package supplies executable examples for issuers and callers.
   events, call states, grants, corrections and operator inspection.
 - `wire/generate.py` writes deterministic wire examples. `check.py` independently checks their fields,
   states, integer counts, exact money, pagination and scenario coverage. Its negative probes must
-  reject malformed examples.
+  reject malformed examples. It also fails unless the service's `LIVE_QUIET`, read from
+  `services/ai/crates/server/src/config.rs`, is more than twice Journal Talk's `LIVENESS`, read from
+  the values table of `docs/foundation/journal-talk.md` (§6.6 of the specification says why).
 
 Money is an exact, nonnegative USD string with at most nine fractional digits. Call IDs are opaque
 caller identifiers; internal service IDs and pagination cursors are positive integers. Lists descend

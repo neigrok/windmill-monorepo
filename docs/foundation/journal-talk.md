@@ -226,10 +226,11 @@ refused one.
    it, and opens a new session under a new `callId`, added to the mark.
 2. A new session refused `concurrency_exhausted` is tried again every `BRIDGE_RETRY` within
    `BRIDGE_WAIT`, under the same `callId`: the lost session holds its place until the service has
-   cut it and settled it. A session that received a frame is cut `LIVE_QUIET` after the last one,
-   so its place is free a few seconds on, or up to the service's `LIVE_CLOSE_WAIT` later while the
-   provider is slow with its last words; one that received none is cut only when its ping goes
-   unanswered, the service's `HEARTBEAT` and `LIVE_PONG` after `started`.
+   cut it and settled it. A session that received audio is cut about `LIVE_QUIET` after the last
+   frame it received; its tail then takes the forced commit, up to 1 s, the wait for the last words,
+   up to the service's `LIVE_CLOSE_WAIT`, and the provider's close, up to 2 s. One that received no
+   audio is cut only when its ping goes unanswered, the service's `HEARTBEAT` and `LIVE_PONG` after
+   `started`.
 3. When the new session answers `started`, the device sends what it kept, then the live audio. A
    take that ends meanwhile, by the person or any other cause, is answered the same way: the kept
    audio is sent, then `end`. Leaving the foreground is the exception (INV-3, R-8): the kept audio
@@ -356,7 +357,7 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | `PAUSE` | 7 frames | the pause rule's |
 | `MIN_TURN` | 10 speech frames, the service's 1 s | the pause rule's |
 | `SPEECH_MIN` | an energy of 10,737, which is −50 dBFS | the pause rule's |
-| `LIVENESS` | 2 s | Talk's |
+| `LIVENESS` | 2 s, under half the service's `LIVE_QUIET`: the phone gives a stalled session up, within twice `LIVENESS`, before the service cuts it | Talk's |
 | `OPEN_WAIT` | 15 s, over the service's `LIVE_OPEN` | Talk's |
 | `BRIDGE_WAIT` | 10 s, the service's `LIVE_BURST` | Talk's |
 | `MAX_BRIDGES` | 3 | Talk's |

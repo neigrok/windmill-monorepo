@@ -533,7 +533,8 @@ does.
   so one principal cannot push out another's. After that, and after a restart, the answer is 410
   `result_gone`: what the call cost was paid, and its answer is lost. The call's state, cost and
   failure code stay readable at `GET /v1/calls/{callId}`.
-- A reader that is slow or gone never slows the read from the provider (INV-8).
+- A reader of a result that is slow or gone never slows the read from the provider (INV-8). A live
+  session's caller can (§6.6).
 - **INV-13.** Prompts, messages, tool inputs and results, images, audio, transcripts and every
   provider answer live in the service's memory only. A request's content is dropped once it is sent;
   an answer's, when its linger ends; a picture a caller uploaded, when its hold ends (§6.7). None is written to the database, a log line, a Sentry report, a
@@ -600,12 +601,18 @@ not open fetches a new pass and tries once more. An admitted call is marked
 | `{"type": "commit"}` | The person paused: finish this turn |
 | `{"type": "end"}` | The session is over |
 
-A caller sends one of these at least every `LIVE_QUIET` from its first frame until its `end`. A
-session that has received a first frame and then none for `LIVE_QUIET` of time in which the service
-was ready to read is cut `went_away`; before the first frame only `LIVE_IDLE` and the heartbeat
-apply. The service is not ready to read while a frame waits for its slice or for `LIVE_BURST`, while
-it writes to the provider, and while it waits to hand a message to the caller's connection; that
-time does not count, and after a frame's wait the caller has the whole of `LIVE_QUIET` again.
+A caller sends one of these at least every `LIVE_QUIET` from its first audio frame until its `end`.
+A session that has received a first audio frame and then none of these for `LIVE_QUIET` of time in
+which the service was ready to read is cut `went_away`. Before the first audio frame only `LIVE_IDLE`
+and the heartbeat apply, and a control message does not start the clock. The service is not ready to
+read while a frame waits for its slice or for `LIVE_BURST`, while it writes to the provider, and
+while it waits to hand a message to the caller's connection; that time does not count, and after a
+frame's wait the caller has the whole of `LIVE_QUIET` again.
+
+`LIVE_QUIET` is tied to the caller's own check. A caller that checks its connection every interval
+and gives the session up when a check goes unanswered for that interval more has always given a
+stalled session up within twice the interval. `LIVE_QUIET` is longer than twice Journal Talk's
+`LIVENESS`, so the phone gives up first, and the AI contract's check fails when it is not.
 
 Every message the service sends is a JSON text frame with a `type` and the fields beside it:
 
@@ -618,8 +625,9 @@ Every message the service sends is a JSON text frame with a `type` and the field
 | `failed` | `{code, text, seconds, charged, allowance}` |
 
 The service sends its messages in order and drops none. While the caller's connection has not taken
-the earlier ones, it waits, and reads nothing more from the caller or the provider meanwhile. A
-connection that takes nothing for 2 s has gone, and the session is cut `went_away`.
+the earlier ones, the service waits, and reads nothing more from the caller or the provider
+meanwhile. A write of one message to the caller that does not finish within 2 s ends the session
+`went_away`.
 
 Turns:
 
@@ -631,8 +639,8 @@ Turns:
   above `MAX_AUDIO_FRAME` end the session as `failed` with `invalid_request`.
 - A WebSocket ping from the caller is answered with a pong and counts for nothing: it is not audio
   and keeps no session open. The service answers a ping when it next reads the socket. It reads
-  nothing while a frame waits for its slice or for `LIVE_BURST`, so a ping sent after that frame
-  waits with it. Once the session stops taking audio, after `end` or a cut, the service reads and
+  nothing while a frame waits for its slice or for `LIVE_BURST`, while it writes to the provider and
+  while it waits to hand a message to the caller, so a ping sent then waits with it. Once the session stops taking audio, after `end` or a cut, the service reads and
   discards every frame until it has sent its last message and the caller has closed, or for at
   most 3 s after that message, so pings are answered there too, nothing it reads is forwarded, and
   the connection closes without a reset.
@@ -659,7 +667,7 @@ reason in `code`:
 | `paused` | the provider's fuse opened |
 | `session_limit` | it reached `MAX_SESSION` |
 | `idle` | no audio arrived for `LIVE_IDLE`, or `LIVE_SILENT` of audio produced no text |
-| `went_away` | the caller closed, its connection dropped or took nothing for 2 s, it sent nothing for `LIVE_QUIET` after its first frame, or it answered no ping within `LIVE_PONG` |
+| `went_away` | the caller closed or its connection dropped, a write of one message to it did not finish within 2 s, it sent nothing for `LIVE_QUIET` after its first audio frame, or it answered no ping within `LIVE_PONG` |
 | `restarting` | the service was told to stop |
 
 The service then commits what it forwarded, waits up to `LIVE_CLOSE_WAIT` for the last turns, closes
@@ -889,7 +897,7 @@ Configuration, with the values the service ships with:
 | `READS_PER_MINUTE` | 120 | `LIVE_SLICE` | 60 s of audio |
 | `MAX_SESSION`, `LIVE_IDLE` | 55 min, 60 s | `MAX_TURN`, `MIN_TURN` | 60 s, 1 s of audio |
 | `LIVE_OPEN`, `LIVE_EXTEND` | 10 s, 5 s | `LIVE_CLOSE_WAIT`, `TURN_WAIT` | 10 s, 30 s |
-| `LIVE_BURST`, `LIVE_SILENT` | 10 s, 180 s | `LIVE_QUIET`, `LIVE_PONG`, `LIVE_SESSIONS_MAX` | 3 s, 20 s, 64 |
+| `LIVE_BURST`, `LIVE_SILENT` | 10 s, 180 s | `LIVE_QUIET`, `LIVE_PONG`, `LIVE_SESSIONS_MAX` | 5 s, 20 s, 64 |
 | `MAX_PICTURE`, `PICTURE_HOLD` | 2 MiB, 30 min | `PICTURES_PER_PRINCIPAL`, `PICTURES_TOTAL` | 8 MiB, 256 MiB |
 
 ## §10 Observability
@@ -906,9 +914,11 @@ Configuration, with the values the service ships with:
   `schema_unsupported`, `prompt_too_long`, `max_tokens`, `invalid_request_other`,
   `request_too_large`, `unparsed`). The provider's error text is never kept. A `paused` refusal
   adds `ceiling`: `fuse` or `background_hour`. A live session cut `went_away` adds `went_away`:
-  `closed` when its connection closed, dropped or took nothing for 2 s, `unanswered` when it
-  answered no ping within `LIVE_PONG`, `quiet` when it sent nothing for `LIVE_QUIET` after its first
-  frame.
+  `closed` when its connection closed or dropped, `unread` when a write of one message to it did not
+  finish within 2 s, `unanswered` when it answered no ping within `LIVE_PONG`, `quiet` when it sent
+  nothing for `LIVE_QUIET` after its first audio frame. A `quiet` cut adds `late_frames`: the frames
+  the service read and discarded after the cut until the connection closed, 0 from a caller that
+  has gone and more from one that only stalled; its line is written once that count is known.
 - A request refused before or at the pass, and one refused as `rate_limited` or `busy`, is counted by
   code; a line with the counts is written at most once a second.
 - The internal doors log `grant.fund`, `grant.close`, `grant.reopen` and `call.correct` with their

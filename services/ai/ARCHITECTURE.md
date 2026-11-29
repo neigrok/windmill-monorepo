@@ -83,9 +83,9 @@ adapter has no retry or redirect policy. A malformed or oversized provider strea
 content discarded, bounded by the call deadline. Only known unconsumed work releases a reservation.
 Live provider writes have a one-second deadline; cancellation drops the unfinished transport write.
 Attempted audio remains accounted even when that write times out. A live session hands each
-message to its connection's writer in order and waits for room rather than dropping one; a writer
-that cannot write to the caller for two seconds ends the session as gone, and a hand-over waiting
-on it fails at once.
+message to its connection's writer in order and waits for room rather than dropping one; a write of
+one message to the caller that does not finish within two seconds ends the session as gone, and a
+hand-over waiting on that writer fails at once.
 
 An admission and its in-memory owner registration share a lifecycle lock with orphan recovery.
 The sweep cannot mistake a newly committed call for an abandoned one. The same coordination closes
@@ -149,7 +149,8 @@ core dumps are disabled.
 Shared-pool crossings are recorded transactionally with an outbox and reported with the pool's kind;
 a crossing that does not read is reported and the others still are. A `paused` refusal line names
 its `ceiling`: `fuse` or `background_hour`. A live session's terminal line cut `went_away` names how
-in `went_away`: `closed`, `unanswered` or `quiet`. A background call's terminal line and its refusal
+in `went_away`: `closed`, `unread`, `unanswered` or `quiet`, and a `quiet` one counts its
+`late_frames`. A background call's terminal line and its refusal
 lines carry `client: server` and `tier: background`, except an `accounting_unavailable` refusal,
 whose line has no tier. Pre-authentication refusals, rate refusals and process-cap refusals,
 background work's included, are aggregated by code with no tier or client. The public listener never
