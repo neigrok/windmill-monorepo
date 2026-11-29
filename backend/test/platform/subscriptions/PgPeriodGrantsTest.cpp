@@ -135,9 +135,10 @@ struct FakeClock : Clock {
 
 // The AI service's ledger as ai-service.md §5.5 and its decisions decide grants. Fund funds a period from the close, or
 // the end, of the account's grant whose stretch up to its close holds the period's start; it conflicts where nothing is
-// left or what is left overlaps a grant of the account up to its close, and under a reference it holds it replays the
-// same account and end for a start no later than the one it stored. Close keeps the earliest close; Reopen conflicts
-// where the whole period overlaps another grant. `down` is a service that does not answer.
+// left or what is left overlaps a grant of the account up to its close. Under a reference it holds, it replays the same
+// account and end for a start no later than the one it stored, and moves the stored start back to where the same rule,
+// against the account's other grants, would fund the period from today. Close keeps the earliest close; Reopen
+// conflicts where the whole period overlaps another grant. `down` is a service that does not answer.
 struct ModelAiLedger : AiGrantDoor {
   struct Grant {
     std::string account;
@@ -153,20 +154,29 @@ struct ModelAiLedger : AiGrantDoor {
   static bool overlaps(const Grant& grant, std::int64_t start, std::int64_t end) {
     return grant.start < until(grant) && grant.start < end && start < until(grant);
   }
+  // Where a period of `account` is funded from against its grants other than `reference`'s; none for a conflict.
+  std::optional<std::int64_t> fundedFrom(const std::string& reference, const std::string& account, std::int64_t start,
+                                         std::int64_t end) const {
+    std::int64_t from = start;
+    for (const auto& [id, grant] : grants)
+      if (id != reference && grant.account == account && grant.start <= start && start < until(grant)) from = until(grant);
+    if (from >= end) return std::nullopt;
+    for (const auto& [id, grant] : grants)
+      if (id != reference && grant.account == account && overlaps(grant, from, end)) return std::nullopt;
+    return from;
+  }
   GrantAnswer fund(const std::string& reference, const UserId& account, std::int64_t start, std::int64_t end) override {
     ++calls;
     if (down) return {GrantAnswer::Outcome::unanswered, "unreachable"};
+    const std::optional<std::int64_t> from = fundedFrom(reference, account.str(), start, end);
     if (const auto held = grants.find(reference); held != grants.end()) {
-      const bool same = held->second.account == account.str() && held->second.end == end && start <= held->second.start;
-      return same ? GrantAnswer{GrantAnswer::Outcome::replay, "replay"} : GrantAnswer{GrantAnswer::Outcome::conflict, "conflict"};
+      if (held->second.account != account.str() || held->second.end != end || start > held->second.start)
+        return {GrantAnswer::Outcome::conflict, "conflict"};
+      if (from && *from < held->second.start) held->second.start = *from;
+      return {GrantAnswer::Outcome::replay, "replay"};
     }
-    std::int64_t from = start;
-    for (const auto& [id, grant] : grants)
-      if (grant.account == account.str() && grant.start <= start && start < until(grant)) from = until(grant);
-    if (from >= end) return {GrantAnswer::Outcome::conflict, "conflict"};
-    for (const auto& [id, grant] : grants)
-      if (grant.account == account.str() && overlaps(grant, from, end)) return {GrantAnswer::Outcome::conflict, "conflict"};
-    grants.emplace(reference, Grant{account.str(), from, end, std::nullopt});
+    if (!from) return {GrantAnswer::Outcome::conflict, "conflict"};
+    grants.emplace(reference, Grant{account.str(), *from, end, std::nullopt});
     return {GrantAnswer::Outcome::ok, "ok"};
   }
   GrantAnswer close(const std::string& reference, std::int64_t closedAt) override {
@@ -189,6 +199,10 @@ struct ModelAiLedger : AiGrantDoor {
     return {GrantAnswer::Outcome::ok, "ok"};
   }
   void stop() override {}
+
+  // What a backup of the ledger holds, and the ledger restored from one.
+  std::map<std::string, Grant> backup() const { return grants; }
+  void restore(std::map<std::string, Grant> taken) { grants = std::move(taken); }
 
   std::string asText() const {
     std::string text;
@@ -819,7 +833,7 @@ TEST(pg_period_grants_a_grant_the_services_ledger_lost_to_a_restore_is_funded_ag
   GrantLines lines;
 
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  ledgers.ai.grants.clear();
+  ledgers.ai.restore({});
   ledgers.clock.now += 23 * 3'600'000;
   ledgers.sweep.pass();
   CHECK_EQ(ledgers.ai.asText(), std::string());
@@ -866,7 +880,7 @@ void eraseTheAccount() {
 }
 }
 
-TEST(pg_period_grants_a_resubscription_funded_before_the_refunds_close_landed_keeps_only_its_rest_in_the_service) {
+TEST(pg_period_grants_a_resubscription_funded_before_the_refunds_close_landed_is_made_whole_in_the_pass_after_it) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
   freshLedger();
   const long long refundAt = kStart + 2 * kDay, secondStart = kStart + 3 * kDay, secondEnd = kStart + 33 * kDay;
@@ -878,31 +892,76 @@ TEST(pg_period_grants_a_resubscription_funded_before_the_refunds_close_landed_ke
   GrantLines lines;
 
   // The refund's Close waits out a missed attempt, so the re-subscription's Fund reaches the service first. It starts
-  // inside the grant still open there and is funded from that grant's end. The Close then lands, and the grant keeps
-  // the rest it was funded with: each day's check closes the refunded grant again and replays the rest.
+  // inside the grant still open there and is funded from that grant's end. Once the service takes the Close, the
+  // account's funded grants are owed again at once, and the next pass's Fund moves the re-subscription's start back.
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
   ledgers.ai.down = true;
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
   ledgers.ai.down = false;
   ledgers.clock.now += 10'000;
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  CHECK_EQ(ledgers.door.calls.back(), std::string("fund:ok"));
-  ledgers.passEvery(60'000, 5 * 60'000);
-  ledgers.passEvery(kHour, 25 * kHour);
+  CHECK_EQ(ledgers.ai.asText(), "6a1d2c3b " + at(kEnd) + "-" + at(secondEnd) + " closed=-\ne2b8f0a4 " + at(kStart) +
+                                    "-" + at(kEnd) + " closed=-\n");
+  ledgers.passEvery(60'000, 2 * 60'000);
 
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=" + at(refundAt) +
                                       "\n6a1d2c3b " + at(secondStart) + "-" + at(secondEnd) + " amount=7000000000 closed=-\n");
-  CHECK_EQ(ledgers.ai.asText(), "6a1d2c3b " + at(kEnd) + "-" + at(secondEnd) + " closed=-\ne2b8f0a4 " + at(kStart) +
-                                    "-" + at(kEnd) + " closed=" + at(refundAt) + "\n");
+  CHECK_EQ(ledgers.ai.asText(), "6a1d2c3b " + at(secondStart) + "-" + at(secondEnd) + " closed=-\ne2b8f0a4 " +
+                                    at(kStart) + "-" + at(kEnd) + " closed=" + at(refundAt) + "\n");
   CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) + " refunded=" + at(refundAt) +
                              " statement=c09a3ab3/2 owed=- answer=closed\n"
                              "6a1d2c3b account=3f6c2a1e " + at(secondStart) + "-" + at(secondEnd) +
                              " refunded=- statement=c09a3ab3/3 owed=- answer=funded\n");
-  CHECK_EQ(ledgers.door.calls, (std::vector<std::string>{"fund:ok", "close:unreachable", "fund:ok", "close:ok", "close:ok",
+  CHECK_EQ(ledgers.door.calls, (std::vector<std::string>{"fund:ok", "close:unreachable", "fund:ok", "close:ok",
                                                          "fund:replay", "reopen:ok"}));
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe ok", "deliver funded code=ok", "owe ok", "deliver owed code=unreachable",
                                                     "owe ok", "deliver funded code=ok", "deliver closed code=ok",
-                                                    "deliver closed code=ok", "deliver funded code=ok"}));
+                                                    "deliver funded code=ok"}));
+  CHECK(ledgers.reports.taken().empty());
+}
+
+TEST(pg_period_grants_a_restored_service_sent_the_fund_before_the_close_ends_with_the_period_whole) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  freshLedger();
+  const long long refundAt = kStart + 2 * kDay, secondStart = kStart + 3 * kDay, secondEnd = kStart + 33 * kDay;
+  FakeFeed feed;
+  feed.serve(0, pageOf({entryOf(1, "period_recorded", kBought, kStart, kEnd)}));
+  feed.serve(1, pageOf({entryOf(2, "period_refunded", kBought, kStart, kEnd, Json::Int64(refundAt))}));
+  feed.serve(2, pageOf({entryOf(3, "period_recorded", kSecond, secondStart, secondEnd)}));
+  Ledgers ledgers{feed};
+  GrantLines lines;
+
+  // The service is restored from a backup taken once the bought period was funded, just after it takes the refund's
+  // Close again at a day's check: it holds the bought period open and the re-subscription not at all. The
+  // re-subscription, owed again by that Close, reaches it before any Close does and is funded from the open grant's
+  // end; the next day's Close owes it again, and the Fund after moves its start back.
+  CHECK(ledgers.followAndDeliver() == FollowStep::applied);
+  const auto backup = ledgers.ai.backup();
+  ledgers.clock.now += kHour;
+  CHECK(ledgers.followAndDeliver() == FollowStep::applied);
+  ledgers.clock.now += kHour;
+  CHECK(ledgers.followAndDeliver() == FollowStep::applied);
+  ledgers.door.duringStep = "close";
+  ledgers.door.during = [&] { ledgers.ai.restore(backup); };
+  ledgers.passEvery(kHour, 25 * kHour);
+  CHECK_EQ(ledgers.ai.asText(), "6a1d2c3b " + at(kEnd) + "-" + at(secondEnd) + " closed=-\ne2b8f0a4 " + at(kStart) +
+                                    "-" + at(kEnd) + " closed=-\n");
+  ledgers.passEvery(kHour, 25 * kHour);
+
+  CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=" + at(refundAt) +
+                                      "\n6a1d2c3b " + at(secondStart) + "-" + at(secondEnd) + " amount=7000000000 closed=-\n");
+  CHECK_EQ(ledgers.ai.asText(), "6a1d2c3b " + at(secondStart) + "-" + at(secondEnd) + " closed=-\ne2b8f0a4 " +
+                                    at(kStart) + "-" + at(kEnd) + " closed=" + at(refundAt) + "\n");
+  CHECK_EQ(rowsAsText(), "e2b8f0a4 account=3f6c2a1e " + at(kStart) + "-" + at(kEnd) + " refunded=" + at(refundAt) +
+                             " statement=c09a3ab3/2 owed=- answer=closed\n"
+                             "6a1d2c3b account=3f6c2a1e " + at(secondStart) + "-" + at(secondEnd) +
+                             " refunded=- statement=c09a3ab3/3 owed=- answer=funded\n");
+  CHECK_EQ(ledgers.door.calls, (std::vector<std::string>{"fund:ok", "close:ok", "fund:ok", "close:ok", "fund:ok",
+                                                         "close:ok", "fund:replay", "reopen:ok"}));
+  CHECK_EQ(lines.taken(), (std::vector<std::string>{"owe ok", "deliver funded code=ok", "owe ok", "deliver closed code=ok",
+                                                    "owe ok", "deliver funded code=ok", "deliver closed code=ok",
+                                                    "deliver funded code=ok", "deliver closed code=ok",
+                                                    "deliver funded code=ok"}));
   CHECK(ledgers.reports.taken().empty());
 }
 
@@ -1094,7 +1153,8 @@ TEST(pg_period_grants_of_two_subscriptions_over_one_stretch_both_ledgers_fund_th
   ledgers.ai.down = false;
   ledgers.passEvery(kHour, 2 * kHour);
   CHECK(ledgers.followAndDeliver() == FollowStep::applied);
-  ledgers.passEvery(kHour, 48 * kHour);
+  // Each day's Close of the second finds nothing there and owes the first again, which the pass after brings.
+  ledgers.passEvery(kHour, 49 * kHour);
 
   CHECK_EQ(backendGrantsAsText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " amount=7000000000 closed=-\n");
   CHECK_EQ(ledgers.ai.asText(), "e2b8f0a4 " + at(kStart) + "-" + at(kEnd) + " closed=-\n");
