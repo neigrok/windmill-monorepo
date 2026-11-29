@@ -41,6 +41,69 @@ impl Database {
     }
 }
 
+#[derive(Debug, PartialEq)]
+struct StoredGrant {
+    reference: String,
+    account_id: String,
+    source: GrantSource,
+    period: Period,
+    closed_at: Option<i64>,
+    amount: NanoUsd,
+    spent: NanoUsd,
+    held: NanoUsd,
+}
+
+impl StoredGrant {
+    fn funded(account: &str, reference: &str, period: (i64, i64), closed_at: Option<i64>) -> Self {
+        Self {
+            reference: reference.to_owned(),
+            account_id: account.to_owned(),
+            source: GrantSource::Subscription,
+            period: Period::new(period.0, period.1).unwrap(),
+            closed_at,
+            amount: NanoUsd::new(7_000_000_000).unwrap(),
+            spent: NanoUsd::ZERO,
+            held: NanoUsd::ZERO,
+        }
+    }
+
+    async fn id(ledger: &Ledger, account: &str, reference: &str) -> i64 {
+        ledger
+            .principal(&Principal::Account(account.to_owned()), 0, None)
+            .await
+            .unwrap()
+            .grants
+            .into_iter()
+            .find(|grant| grant.reference == reference)
+            .unwrap()
+            .id
+    }
+
+    async fn of(ledger: &Ledger, account: &str) -> Vec<Self> {
+        ledger
+            .principal(&Principal::Account(account.to_owned()), 0, None)
+            .await
+            .unwrap()
+            .grants
+            .into_iter()
+            .map(|grant| Self {
+                reference: grant.reference,
+                account_id: grant.account_id,
+                source: grant.source,
+                period: grant.period,
+                closed_at: grant.closed_at,
+                amount: grant.amount,
+                spent: grant.spent,
+                held: grant.held,
+            })
+            .collect()
+    }
+}
+
+fn funds(start: i64, end: i64, stretch: Stretch) -> FundDecision {
+    FundDecision::Fund(Period::new(start, end).unwrap(), stretch)
+}
+
 fn account(name: &str, plan: Plan) -> Identity {
     Identity {
         principal: Principal::Account(name.to_owned()),
@@ -398,7 +461,8 @@ async fn grants_replay_overlap_close_reopen_owner_cap_and_source_precedence() {
     let (left, right) = tokio::join!(ledger.fund(request(), now), ledger.fund(request(), now));
     assert!(matches!(
         (left.unwrap(), right.unwrap()),
-        (GrantOutcome::Ok, GrantOutcome::Replay) | (GrantOutcome::Replay, GrantOutcome::Ok)
+        (FundDecision::Fund(period, Stretch::Whole), FundDecision::Keep)
+            | (FundDecision::Keep, FundDecision::Fund(period, Stretch::Whole)) if period == month
     ));
     assert_eq!(
         ledger.allowance(&owner, now).await.unwrap().period,
@@ -416,7 +480,7 @@ async fn grants_replay_overlap_close_reopen_owner_cap_and_source_precedence() {
             )
             .await
             .unwrap(),
-        GrantOutcome::Conflict
+        FundDecision::Conflict(FundConflict::Reference)
     );
     assert_eq!(
         ledger.close(&reference, now + 10).await.unwrap(),
@@ -439,7 +503,7 @@ async fn grants_replay_overlap_close_reopen_owner_cap_and_source_precedence() {
             )
             .await
             .unwrap(),
-        GrantOutcome::Ok
+        FundDecision::Fund(Period::new(now + 10, month.end).unwrap(), Stretch::Whole)
     );
     assert_eq!(
         ledger.reopen(&reference).await.unwrap(),
@@ -466,6 +530,918 @@ async fn grants_replay_overlap_close_reopen_owner_cap_and_source_precedence() {
             .len(),
         3
     );
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_renewal_dated_inside_the_period_it_renews_is_funded_for_the_rest() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let (november, charged, refunded, december, renewal_end) = (
+        1_793_491_200_000,
+        1_796_068_800_000,
+        1_796_076_000_000,
+        1_796_083_200_000,
+        1_798_660_800_000,
+    );
+    let fund = |reference: &str, start: i64, end: i64| Fund {
+        reference: reference.to_owned(),
+        account_id: "subscriber".to_owned(),
+        plan: Plan::One,
+        period: Period::new(start, end).unwrap(),
+    };
+    let subscriber = account("subscriber", Plan::One);
+    let standing = async |now: i64| {
+        let allowance = ledger.allowance(&subscriber, now).await.unwrap();
+        let in_force = ledger
+            .principal(&subscriber.principal, now, None)
+            .await
+            .unwrap()
+            .grants
+            .into_iter()
+            .filter(|grant| grant.in_force(now))
+            .map(|grant| grant.reference)
+            .collect::<Vec<_>>();
+        (
+            allowance.tier,
+            allowance.period,
+            allowance.limit.usd(),
+            allowance.resets_at,
+            in_force,
+        )
+    };
+    let paid = |resets_at: i64, reference: &str| {
+        (
+            Tier::One,
+            AllowancePeriod::BillingPeriod,
+            "7".to_owned(),
+            Some(resets_at),
+            vec![reference.to_owned()],
+        )
+    };
+    let free = |resets_at: i64| {
+        (
+            Tier::Free,
+            AllowancePeriod::CalendarMonthUtc,
+            "0.5".to_owned(),
+            Some(resets_at),
+            Vec::new(),
+        )
+    };
+    assert_eq!(
+        (
+            ledger
+                .fund(fund("november", november, december), november)
+                .await
+                .unwrap(),
+            ledger
+                .fund(fund("renewal", charged, renewal_end), charged)
+                .await
+                .unwrap(),
+        ),
+        (
+            funds(november, december, Stretch::Whole),
+            funds(december, renewal_end, Stretch::Rest(Trim::UnderADay))
+        )
+    );
+    let funded = || {
+        vec![
+            StoredGrant::funded("subscriber", "november", (november, december), None),
+            StoredGrant::funded("subscriber", "renewal", (december, renewal_end), None),
+        ]
+    };
+    assert_eq!(StoredGrant::of(&ledger, "subscriber").await, funded());
+    let mut seam = Vec::new();
+    for now in [
+        november - 1,
+        november,
+        charged,
+        december - 1,
+        december,
+        renewal_end - 1,
+        renewal_end,
+    ] {
+        seam.push(standing(now).await);
+    }
+    assert_eq!(
+        seam,
+        vec![
+            free(november),
+            paid(december, "november"),
+            paid(december, "november"),
+            paid(december, "november"),
+            paid(renewal_end, "renewal"),
+            paid(renewal_end, "renewal"),
+            free(1_798_761_600_000),
+        ]
+    );
+    let mut answers = Vec::new();
+    for request in [
+        fund("renewal", charged, renewal_end),
+        fund("renewal", december, renewal_end),
+        fund("renewal", december + 1, renewal_end),
+        fund("renewal", charged, renewal_end + 3_600_000),
+        Fund {
+            account_id: "other".to_owned(),
+            ..fund("renewal", charged, renewal_end)
+        },
+    ] {
+        answers.push(ledger.fund(request, charged).await.unwrap());
+    }
+    assert_eq!(
+        answers,
+        [
+            FundDecision::Keep,
+            FundDecision::Keep,
+            FundDecision::Conflict(FundConflict::Reference),
+            FundDecision::Conflict(FundConflict::Reference),
+            FundDecision::Conflict(FundConflict::Reference),
+        ]
+    );
+    assert_eq!(StoredGrant::of(&ledger, "subscriber").await, funded());
+    assert!(StoredGrant::of(&ledger, "other").await.is_empty());
+    assert_eq!(
+        ledger.close("renewal", refunded).await.unwrap(),
+        GrantOutcome::Ok
+    );
+    assert_eq!(
+        StoredGrant::of(&ledger, "subscriber").await,
+        [
+            StoredGrant::funded("subscriber", "november", (november, december), None),
+            StoredGrant::funded(
+                "subscriber",
+                "renewal",
+                (december, renewal_end),
+                Some(refunded)
+            ),
+        ]
+    );
+    let mut closed = Vec::new();
+    for now in [refunded, december, 1_797_292_800_000, renewal_end - 1] {
+        closed.push(standing(now).await);
+    }
+    assert_eq!(
+        closed,
+        vec![
+            paid(december, "november"),
+            free(1_798_761_600_000),
+            free(1_798_761_600_000),
+            free(1_798_761_600_000),
+        ]
+    );
+    assert_eq!(ledger.reopen("renewal").await.unwrap(), GrantOutcome::Ok);
+    assert_eq!(StoredGrant::of(&ledger, "subscriber").await, funded());
+    assert_eq!(standing(december).await, paid(renewal_end, "renewal"));
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_close_moves_where_the_rest_starts_and_no_rest_or_an_overlap_funds_nothing() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let (october_15, november, november_5, november_15, november_20, november_25) = (
+        1_792_022_400_000,
+        1_793_491_200_000,
+        1_793_836_800_000,
+        1_794_700_800_000,
+        1_795_132_800_000,
+        1_795_564_800_000,
+    );
+    let (charged, december, december_15, renewal_end, january_15) = (
+        1_796_068_800_000,
+        1_796_083_200_000,
+        1_797_292_800_000,
+        1_798_660_800_000,
+        1_799_971_200_000,
+    );
+    let fund = |account: &str, reference: &str, start: i64, end: i64| Fund {
+        reference: reference.to_owned(),
+        account_id: account.to_owned(),
+        plan: Plan::One,
+        period: Period::new(start, end).unwrap(),
+    };
+    for (account, start, rest, stretch) in [
+        (
+            "before",
+            november_15,
+            november_20,
+            Stretch::Rest(Trim::ADayOrMore),
+        ),
+        ("at", november_20, november_20, Stretch::Whole),
+        ("after", november_25, november_25, Stretch::Whole),
+    ] {
+        let earlier = format!("{account}-november");
+        let later = format!("{account}-renewal");
+        let end = start + 30 * 86_400_000;
+        assert_eq!(
+            (
+                ledger
+                    .fund(fund(account, &earlier, november, december), november)
+                    .await
+                    .unwrap(),
+                ledger.close(&earlier, november_20).await.unwrap(),
+                ledger
+                    .fund(fund(account, &later, start, end), start)
+                    .await
+                    .unwrap(),
+                ledger.reopen(&earlier).await.unwrap(),
+            ),
+            (
+                funds(november, december, Stretch::Whole),
+                GrantOutcome::Ok,
+                funds(rest, end, stretch),
+                GrantOutcome::Conflict
+            ),
+            "{account}"
+        );
+        assert_eq!(
+            StoredGrant::of(&ledger, account).await,
+            [
+                StoredGrant::funded(account, &earlier, (november, december), Some(november_20)),
+                StoredGrant::funded(account, &later, (rest, end), None),
+            ],
+            "{account}"
+        );
+    }
+    assert_eq!(
+        (
+            ledger
+                .fund(fund("held", "november", november, december), november)
+                .await
+                .unwrap(),
+            ledger
+                .fund(fund("held", "december", december_15, january_15), november)
+                .await
+                .unwrap(),
+        ),
+        (
+            funds(november, december, Stretch::Whole),
+            funds(december_15, january_15, Stretch::Whole)
+        )
+    );
+    assert_eq!(
+        (
+            ledger
+                .fund(fund("seam", "seam-november", november, december), november)
+                .await
+                .unwrap(),
+            ledger
+                .fund(
+                    fund("seam", "seam-december", december, renewal_end),
+                    december
+                )
+                .await
+                .unwrap(),
+            ledger
+                .fund(fund("seam", "seam-january", december, january_15), december)
+                .await
+                .unwrap(),
+        ),
+        (
+            funds(november, december, Stretch::Whole),
+            funds(december, renewal_end, Stretch::Whole),
+            funds(renewal_end, january_15, Stretch::Rest(Trim::ADayOrMore))
+        )
+    );
+    assert_eq!(
+        StoredGrant::of(&ledger, "seam").await,
+        [
+            StoredGrant::funded("seam", "seam-november", (november, december), None),
+            StoredGrant::funded("seam", "seam-december", (december, renewal_end), None),
+            StoredGrant::funded("seam", "seam-january", (renewal_end, january_15), None),
+        ]
+    );
+    let mut answers = Vec::new();
+    for (start, end) in [
+        (november_5, november_25),
+        (november_5, december),
+        (november, december),
+        (charged, renewal_end),
+        (october_15, november_15),
+        (october_15, december_15),
+    ] {
+        answers.push(
+            ledger
+                .fund(
+                    fund("held", &format!("refused-{start}-{end}"), start, end),
+                    start,
+                )
+                .await
+                .unwrap(),
+        );
+    }
+    assert_eq!(
+        answers,
+        [
+            FundDecision::Conflict(FundConflict::Empty),
+            FundDecision::Conflict(FundConflict::Empty),
+            FundDecision::Conflict(FundConflict::Empty),
+            FundDecision::Conflict(FundConflict::Overlap),
+            FundDecision::Conflict(FundConflict::Overlap),
+            FundDecision::Conflict(FundConflict::Overlap),
+        ]
+    );
+    assert_eq!(
+        StoredGrant::of(&ledger, "held").await,
+        [
+            StoredGrant::funded("held", "november", (november, december), None),
+            StoredGrant::funded("held", "december", (december_15, january_15), None),
+        ]
+    );
+    assert_eq!(
+        (
+            ledger
+                .fund(
+                    fund("own-start", "own-start-december", december, renewal_end),
+                    december
+                )
+                .await
+                .unwrap(),
+            ledger.close("own-start-december", december).await.unwrap(),
+            ledger
+                .fund(
+                    fund("own-start", "own-start-around", november_25, january_15),
+                    november_25
+                )
+                .await
+                .unwrap(),
+            ledger.reopen("own-start-december").await.unwrap(),
+        ),
+        (
+            funds(december, renewal_end, Stretch::Whole),
+            GrantOutcome::Ok,
+            funds(november_25, january_15, Stretch::Whole),
+            GrantOutcome::Conflict
+        )
+    );
+    assert_eq!(
+        StoredGrant::of(&ledger, "own-start").await,
+        [
+            StoredGrant::funded(
+                "own-start",
+                "own-start-december",
+                (december, renewal_end),
+                Some(december)
+            ),
+            StoredGrant::funded(
+                "own-start",
+                "own-start-around",
+                (november_25, january_15),
+                None
+            ),
+        ]
+    );
+    database.finish(ledger).await;
+}
+
+#[tokio::test]
+async fn a_fund_of_a_reference_it_holds_moves_its_start_back_once_the_grant_it_started_in_is_closed()
+ {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let day = 86_400_000;
+    let (november, november_10, november_15, november_16, november_20) = (
+        1_793_491_200_000,
+        1_794_268_800_000,
+        1_794_700_800_000,
+        1_794_787_200_000,
+        1_795_132_800_000,
+    );
+    let (charged, refunded, december, december_5, december_15, renewal_end) = (
+        1_796_068_800_000,
+        1_796_076_000_000,
+        1_796_083_200_000,
+        1_796_428_800_000,
+        1_797_292_800_000,
+        1_798_660_800_000,
+    );
+    let fund = |account: &str, reference: &str, start: i64, end: i64| Fund {
+        reference: format!("{account}-{reference}"),
+        account_id: account.to_owned(),
+        plan: Plan::One,
+        period: Period::new(start, end).unwrap(),
+    };
+    let moved = async |account: &str, reference: &str, start: i64, end: i64| FundDecision::Move {
+        grant: StoredGrant::id(&ledger, account, &format!("{account}-{reference}")).await,
+        period: Period::new(start, end).unwrap(),
+    };
+    let grant = |account: &str, reference: &str, period: (i64, i64), closed_at: Option<i64>| {
+        StoredGrant::funded(
+            account,
+            &format!("{account}-{reference}"),
+            period,
+            closed_at,
+        )
+    };
+
+    let (start, end) = (1_796_292_000_000, 1_798_970_400_000);
+    for (account, earlier, later, closed_at) in [
+        (
+            "late",
+            (november, december),
+            (november_15, december_15),
+            november_10,
+        ),
+        (
+            "overtaken",
+            (start, end),
+            (start + 3 * day, start + 33 * day),
+            start + 2 * day,
+        ),
+        (
+            "refunded-before",
+            (november, december),
+            (charged, renewal_end),
+            charged - 2 * 3_600_000,
+        ),
+    ] {
+        assert_eq!(
+            (
+                ledger
+                    .fund(fund(account, "a", earlier.0, earlier.1), earlier.0)
+                    .await
+                    .unwrap(),
+                ledger
+                    .fund(fund(account, "c", later.0, later.1), later.0)
+                    .await
+                    .unwrap(),
+                ledger
+                    .close(&format!("{account}-a"), closed_at)
+                    .await
+                    .unwrap(),
+            ),
+            (
+                funds(earlier.0, earlier.1, Stretch::Whole),
+                funds(
+                    earlier.1,
+                    later.1,
+                    if earlier.1 - later.0 < day {
+                        Stretch::Rest(Trim::UnderADay)
+                    } else {
+                        Stretch::Rest(Trim::ADayOrMore)
+                    }
+                ),
+                GrantOutcome::Ok
+            ),
+            "{account}"
+        );
+        assert_eq!(
+            (
+                ledger
+                    .fund(fund(account, "c", later.0, later.1), later.0 + day)
+                    .await
+                    .unwrap(),
+                ledger.reopen(&format!("{account}-c")).await.unwrap(),
+            ),
+            (
+                moved(account, "c", later.0, later.1).await,
+                GrantOutcome::Ok
+            ),
+            "{account}"
+        );
+        assert_eq!(
+            StoredGrant::of(&ledger, account).await,
+            [
+                grant(account, "a", earlier, Some(closed_at)),
+                grant(account, "c", later, None),
+            ],
+            "{account}"
+        );
+    }
+
+    let renewal = |account: &str| fund(account, "renewal", charged, renewal_end);
+    assert_eq!(
+        (
+            ledger
+                .fund(fund("in-between", "november", november, december), november)
+                .await
+                .unwrap(),
+            ledger.fund(renewal("in-between"), charged).await.unwrap(),
+            ledger.close("in-between-november", refunded).await.unwrap(),
+            ledger.fund(renewal("in-between"), charged).await.unwrap(),
+            ledger.reopen("in-between-november").await.unwrap(),
+            ledger.fund(renewal("in-between"), charged).await.unwrap(),
+        ),
+        (
+            funds(november, december, Stretch::Whole),
+            funds(december, renewal_end, Stretch::Rest(Trim::UnderADay)),
+            GrantOutcome::Ok,
+            moved("in-between", "renewal", refunded, renewal_end).await,
+            GrantOutcome::Conflict,
+            FundDecision::Keep
+        )
+    );
+    assert_eq!(
+        StoredGrant::of(&ledger, "in-between").await,
+        [
+            grant(
+                "in-between",
+                "november",
+                (november, december),
+                Some(refunded)
+            ),
+            grant("in-between", "renewal", (refunded, renewal_end), None),
+        ]
+    );
+
+    assert_eq!(
+        (
+            ledger
+                .fund(fund("third", "a", november, december), november)
+                .await
+                .unwrap(),
+            ledger
+                .fund(fund("third", "c", november_15, december_15), november_15)
+                .await
+                .unwrap(),
+            ledger.close("third-a", november_10).await.unwrap(),
+            ledger
+                .fund(fund("third", "t", november_16, november_20), november_16)
+                .await
+                .unwrap(),
+            ledger
+                .fund(fund("third", "c", november_15, december_15), november_20)
+                .await
+                .unwrap(),
+        ),
+        (
+            funds(november, december, Stretch::Whole),
+            funds(december, december_15, Stretch::Rest(Trim::ADayOrMore)),
+            GrantOutcome::Ok,
+            funds(november_16, november_20, Stretch::Whole),
+            FundDecision::Keep
+        )
+    );
+    assert_eq!(
+        StoredGrant::of(&ledger, "third").await,
+        [
+            grant("third", "a", (november, december), Some(november_10)),
+            grant("third", "c", (december, december_15), None),
+            grant("third", "t", (november_16, november_20), None),
+        ]
+    );
+
+    assert_eq!(
+        (
+            ledger
+                .fund(fund("later-start", "a", november, december), november)
+                .await
+                .unwrap(),
+            ledger
+                .fund(
+                    fund("later-start", "c", november_15, december_15),
+                    november_15
+                )
+                .await
+                .unwrap(),
+            ledger.close("later-start-a", november_10).await.unwrap(),
+            ledger
+                .fund(
+                    fund("later-start", "c", december + 1, december_15),
+                    december
+                )
+                .await
+                .unwrap(),
+            ledger
+                .fund(fund("later-start", "c", november_20, december_15), december)
+                .await
+                .unwrap(),
+        ),
+        (
+            funds(november, december, Stretch::Whole),
+            funds(december, december_15, Stretch::Rest(Trim::ADayOrMore)),
+            GrantOutcome::Ok,
+            FundDecision::Conflict(FundConflict::Reference),
+            moved("later-start", "c", november_20, december_15).await
+        )
+    );
+    assert_eq!(
+        StoredGrant::of(&ledger, "later-start").await,
+        [
+            grant("later-start", "a", (november, december), Some(november_10)),
+            grant("later-start", "c", (november_20, december_15), None),
+        ]
+    );
+
+    let spender = account("spender", Plan::One);
+    let spend = async |name: &str, at: i64| {
+        let call = admitted(
+            ledger
+                .admit(text(&spender, name, 1000, 100), at)
+                .await
+                .unwrap(),
+        );
+        ledger.dispatch(call.id, at).await.unwrap();
+        ledger
+            .settle(
+                call.id,
+                settlement(Charge::Usage(TokenUsage {
+                    input: 1000,
+                    output: 100,
+                    ..TokenUsage::default()
+                })),
+                at,
+            )
+            .await
+            .unwrap()
+            .charged
+    };
+    assert_eq!(
+        (
+            ledger
+                .fund(fund("spender", "a", november, december), november)
+                .await
+                .unwrap(),
+            ledger
+                .fund(fund("spender", "c", november_15, december_15), november_15)
+                .await
+                .unwrap(),
+        ),
+        (
+            funds(november, december, Stretch::Whole),
+            funds(december, december_15, Stretch::Rest(Trim::ADayOrMore))
+        )
+    );
+    let before_the_move = spend("before_the_move", december + day).await;
+    assert_eq!(
+        (
+            ledger.close("spender-c", december_5).await.unwrap(),
+            ledger.close("spender-a", november_10).await.unwrap(),
+            ledger
+                .fund(fund("spender", "c", november_15, december_15), december_5)
+                .await
+                .unwrap(),
+        ),
+        (
+            GrantOutcome::Ok,
+            GrantOutcome::Ok,
+            moved("spender", "c", november_15, december_15).await
+        )
+    );
+    let mut either_side = Vec::new();
+    for now in [november_15 - 1, november_15] {
+        let allowance = ledger.allowance(&spender, now).await.unwrap();
+        either_side.push((
+            allowance.tier,
+            allowance.limit.usd(),
+            allowance.used,
+            allowance.resets_at,
+        ));
+    }
+    assert_eq!(
+        either_side,
+        [
+            (Tier::Free, "0.5".to_owned(), NanoUsd::ZERO, Some(december)),
+            (
+                Tier::One,
+                "7".to_owned(),
+                before_the_move,
+                Some(december_15)
+            ),
+        ]
+    );
+    let inside_the_move = spend("inside_the_move", november_16).await;
+    assert_eq!(
+        StoredGrant::of(&ledger, "spender").await,
+        [
+            grant("spender", "a", (november, december), Some(november_10)),
+            StoredGrant {
+                spent: before_the_move.checked_add(inside_the_move).unwrap(),
+                ..grant("spender", "c", (november_15, december_15), Some(december_5))
+            },
+        ]
+    );
+    assert!(before_the_move > NanoUsd::ZERO && inside_the_move > NanoUsd::ZERO);
+    let spender_ledger = ledger
+        .principal(&spender.principal, november_16, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        spender_ledger
+            .budgets
+            .iter()
+            .filter(|budget| budget.kind == BudgetKind::Grant)
+            .map(|budget| (budget.period, budget.limit, budget.spent, budget.held))
+            .collect::<Vec<_>>(),
+        spender_ledger
+            .grants
+            .iter()
+            .map(|grant| (Some(grant.period), grant.amount, grant.spent, grant.held))
+            .collect::<Vec<_>>()
+    );
+    database.finish(ledger).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn racing_funds_of_one_account_never_store_overlapping_grants_or_a_reference_twice() {
+    let database = Database::new().await;
+    let ledger = Ledger::connect(&database.url, tiers(), prices())
+        .await
+        .unwrap();
+    assert!(ledger.acquire_lock().await.unwrap());
+    let (november, charged, december, renewal_end) = (
+        1_793_491_200_000,
+        1_796_068_800_000,
+        1_796_083_200_000,
+        1_798_660_800_000,
+    );
+    let fund = |account: &str, reference: &str, start: i64, end: i64| Fund {
+        reference: format!("{account}-{reference}"),
+        account_id: account.to_owned(),
+        plan: Plan::One,
+        period: Period::new(start, end).unwrap(),
+    };
+    let (in_order, renewal_first) = tokio::join!(
+        async {
+            tokio::join!(
+                biased;
+                ledger.fund(fund("in-order", "november", november, december), november),
+                ledger.fund(fund("in-order", "renewal", charged, renewal_end), charged),
+            )
+        },
+        async {
+            tokio::join!(
+                biased;
+                ledger.fund(fund("renewal-first", "renewal", charged, renewal_end), charged),
+                ledger.fund(fund("renewal-first", "november", november, december), november),
+            )
+        },
+    );
+    assert_eq!(
+        (
+            (in_order.0.unwrap(), in_order.1.unwrap()),
+            StoredGrant::of(&ledger, "in-order").await
+        ),
+        (
+            (
+                funds(november, december, Stretch::Whole),
+                funds(december, renewal_end, Stretch::Rest(Trim::UnderADay))
+            ),
+            vec![
+                StoredGrant::funded("in-order", "in-order-november", (november, december), None),
+                StoredGrant::funded(
+                    "in-order",
+                    "in-order-renewal",
+                    (december, renewal_end),
+                    None
+                ),
+            ]
+        )
+    );
+    assert_eq!(
+        (
+            (renewal_first.0.unwrap(), renewal_first.1.unwrap()),
+            StoredGrant::of(&ledger, "renewal-first").await
+        ),
+        (
+            (
+                funds(charged, renewal_end, Stretch::Whole),
+                FundDecision::Conflict(FundConflict::Overlap)
+            ),
+            vec![StoredGrant::funded(
+                "renewal-first",
+                "renewal-first-renewal",
+                (charged, renewal_end),
+                None
+            )]
+        )
+    );
+    assert_eq!(
+        ledger
+            .fund(fund("twice", "november", november, december), november)
+            .await
+            .unwrap(),
+        funds(november, december, Stretch::Whole)
+    );
+    let mut racers = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        let ledger = ledger.clone();
+        let request = fund("twice", "renewal", charged, renewal_end);
+        racers.spawn(async move { ledger.fund(request, charged).await.unwrap() });
+    }
+    let mut answers = racers.join_all().await;
+    answers.sort_by_key(|decision| decision.outcome().as_str());
+    assert_eq!(
+        answers,
+        [
+            vec![funds(december, renewal_end, Stretch::Rest(Trim::UnderADay))],
+            vec![FundDecision::Keep; 7]
+        ]
+        .concat()
+    );
+    assert_eq!(
+        StoredGrant::of(&ledger, "twice").await,
+        [
+            StoredGrant::funded("twice", "twice-november", (november, december), None),
+            StoredGrant::funded("twice", "twice-renewal", (december, renewal_end), None),
+        ]
+    );
+    let (november_10, november_15, december_15) =
+        (1_794_268_800_000, 1_794_700_800_000, 1_797_292_800_000);
+    for account in [
+        "fund-then-close",
+        "close-then-fund",
+        "fund-then-reopen",
+        "reopen-then-fund",
+    ] {
+        assert_eq!(
+            (
+                ledger
+                    .fund(fund(account, "november", november, december), november)
+                    .await
+                    .unwrap(),
+                ledger
+                    .fund(
+                        fund(account, "again", november_15, december_15),
+                        november_15
+                    )
+                    .await
+                    .unwrap(),
+            ),
+            (
+                funds(november, december, Stretch::Whole),
+                funds(december, december_15, Stretch::Rest(Trim::ADayOrMore))
+            ),
+            "{account}"
+        );
+    }
+    for account in ["fund-then-reopen", "reopen-then-fund"] {
+        assert_eq!(
+            ledger
+                .close(&format!("{account}-november"), november_10)
+                .await
+                .unwrap(),
+            GrantOutcome::Ok
+        );
+    }
+    let again =
+        |account: &str| ledger.fund(fund(account, "again", november_15, december_15), december);
+    let (fund_then_close, close_then_fund, fund_then_reopen, reopen_then_fund) = tokio::join!(
+        async {
+            tokio::join!(biased; again("fund-then-close"), ledger.close("fund-then-close-november", november_10))
+        },
+        async {
+            tokio::join!(biased; ledger.close("close-then-fund-november", november_10), again("close-then-fund"))
+        },
+        async {
+            tokio::join!(biased; again("fund-then-reopen"), ledger.reopen("fund-then-reopen-november"))
+        },
+        async {
+            tokio::join!(biased; ledger.reopen("reopen-then-fund-november"), again("reopen-then-fund"))
+        },
+    );
+    let moved = async |account: &str| FundDecision::Move {
+        grant: StoredGrant::id(&ledger, account, &format!("{account}-again")).await,
+        period: Period::new(november_15, december_15).unwrap(),
+    };
+    assert_eq!(
+        [
+            (fund_then_close.0.unwrap(), fund_then_close.1.unwrap()),
+            (close_then_fund.1.unwrap(), close_then_fund.0.unwrap()),
+            (fund_then_reopen.0.unwrap(), fund_then_reopen.1.unwrap()),
+            (reopen_then_fund.1.unwrap(), reopen_then_fund.0.unwrap()),
+        ],
+        [
+            (FundDecision::Keep, GrantOutcome::Ok),
+            (moved("close-then-fund").await, GrantOutcome::Ok),
+            (moved("fund-then-reopen").await, GrantOutcome::Conflict),
+            (FundDecision::Keep, GrantOutcome::Ok),
+        ]
+    );
+    for (account, november_closed, again_start) in [
+        ("fund-then-close", Some(november_10), december),
+        ("close-then-fund", Some(november_10), november_15),
+        ("fund-then-reopen", Some(november_10), november_15),
+        ("reopen-then-fund", None, december),
+    ] {
+        assert_eq!(
+            StoredGrant::of(&ledger, account).await,
+            [
+                StoredGrant::funded(
+                    account,
+                    &format!("{account}-november"),
+                    (november, december),
+                    november_closed
+                ),
+                StoredGrant::funded(
+                    account,
+                    &format!("{account}-again"),
+                    (again_start, december_15),
+                    None
+                ),
+            ],
+            "{account}"
+        );
+    }
     database.finish(ledger).await;
 }
 

@@ -117,9 +117,10 @@ PeriodGrants::Rewrite PgPeriodGrants::rewrite(const std::string& periodId,
                             known ? std::optional{known->atMs} : std::nullopt,
                             known ? known->closedAtMs : std::nullopt});
     }
-    if (grant.freesConflicts())
+    if (grant.owesTheAccountsGrantsAgain())
       txn.exec("UPDATE period_grants SET owed_since_ms = $2, attempts = 0, next_attempt_ms = NULL, reported_at_ms = NULL "
-               "WHERE account_id = $1::uuid AND answer = 'conflict' AND owed_since_ms IS NULL AND period_end_ms > $2",
+               "WHERE account_id = $1::uuid AND answer IN ('funded', 'conflict') AND owed_since_ms IS NULL "
+               "AND period_end_ms > $2",
                pqxx::params{grant.account->str(), nowMs});
     txn.commit();
     return Rewrite::written;
