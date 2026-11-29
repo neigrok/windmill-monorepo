@@ -28,13 +28,13 @@ struct TalkWritingTests {
     try phone.bind()
     var talk = Talk(zone: FixedZone(offsetSeconds: 0))
     var minted = ["AAAAAAAAAAAAAAAAAAAAAA"][...]
-    func step(_ input: TakeInput) throws -> Talk.Stored {
+    func step(_ input: TakeInput) throws -> HeldPage {
       phone.clock.advance(ms: 100)
-      let stored = try phone.runner.read(Journal.scope, Talk.Stored.init)
-      for save in talk.step(input, at: phone.clock.nowMs(), stored: stored, minting: { minted.popFirst() ?? "" }).saves {
+      let held = try phone.runner.read(Journal.scope, HeldPage.init)
+      for save in talk.step(input, at: phone.clock.nowMs(), held: held, minting: { minted.popFirst() ?? "" }).saves {
         guard case .committed = try phone.runner.run(save) else { throw ContractError("a save of the take did not commit") }
       }
-      return try phone.runner.read(Journal.scope, Talk.Stored.init)
+      return try phone.runner.read(Journal.scope, HeldPage.init)
     }
     let mark = { (page: String, bytesSaved: Int) -> JSON in
       ["day": .string(day.text), "bytesBefore": 9, "pageDigest": .string(TalkMark.digest(of: page)),
@@ -58,5 +58,40 @@ struct TalkWritingTests {
     #expect(drawnKeepsTheClaim)
     #expect(endClearsTheMark)
     #expect(undoReturnsThePage)
+  }
+
+  // D12: a recovery's last answer is a guarded write of the page and a clear of the mark; a page another hand changed before they run keeps its words.
+  @Test func aRecoverysLastAnswerOverAPageChangedMeanwhileKeepsThePageAndClearsTheMark() throws {
+    let phone = try JournalDomainTests.Device()
+    try phone.bind()
+    let day = JournalDomainTests.day
+    let spoken = "Up early.\n\nWalked to the river."
+    _ = try phone.runner.run(SavePage(day: day, document: PageDocument(body: spoken, source: "spoken")))
+    let mark = TalkMark(day: day.text, bytesBefore: 9, pageDigest: TalkMark.digest(of: spoken),
+                        sessions: [TalkMark.Session(callId: "AAAAAAAAAAAAAAAAAAAAAA", bytesSaved: 20, heardAt: phone.clock.nowMs())])
+    _ = try phone.runner.run(SaveSpoken(day: day, body: nil, mark: mark))
+    var talk = Talk(zone: FixedZone(offsetSeconds: 0))
+    phone.clock.advance(ms: 100)
+    let recovering = talk.step(.recover, at: phone.clock.nowMs(), held: try phone.runner.read(Journal.scope, HeldPage.init)) { "" }
+    phone.clock.advance(ms: 100)
+    let answered = talk.step(.result(callId: "AAAAAAAAAAAAAAAAAAAAAA", .message(text: "Walked to the river. Cold water.")), at: phone.clock.nowMs(),
+                             held: try phone.runner.read(Journal.scope, HeldPage.init)) { "" }
+    let typed = spoken + " And home."
+    _ = try phone.runner.run(SavePage(day: day, document: PageDocument(body: typed, source: "spoken")))
+    var outcomes: [String] = []
+    for save in answered.saves {
+      switch try phone.runner.run(save) {
+      case .committed: outcomes.append("committed")
+      case .unchanged: outcomes.append("unchanged")
+      case .refused: outcomes.append("refused")
+      }
+    }
+    let after = try phone.runner.read(Journal.scope, HeldPage.init)
+    let readsOne = recovering.do.count == 1 && recovering.phase == .recovering
+    let theWordsStandAndTheMarkGoes = after.page == PageDocument(body: typed, source: "spoken") && after.mark == nil
+    #expect(readsOne)
+    #expect(outcomes == ["unchanged", "committed"])
+    #expect(theWordsStandAndTheMarkGoes)
+    #expect(talk.recovery?.recovered?.cause == .recovered && talk.recovery?.recovered?.answered == 1)
   }
 }

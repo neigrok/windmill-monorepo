@@ -42,6 +42,13 @@ public struct PauseRule: Sendable, LengthsOnly {
   public var description: String { "PauseRule(\(blocks.count) blocks)" }
 }
 
+// §5.4 step 4: what the Undo of a take that wrote to the page restores, and the page's text as the take or the recovery after it last saved it.
+struct TakeUndo: Sendable {
+  let day: LocalDay
+  let restores: PageDocument?
+  var saved: String
+}
+
 // One use of Talk, from the press until it ends (§5.1 to §5.5).
 public struct Take: Sendable, LengthsOnly {
   public static let takeMax: Int64 = 600_000
@@ -87,10 +94,21 @@ public struct Take: Sendable, LengthsOnly {
     var endOwed = false
   }
 
+  // What a save writes now: the page with every settled turn in place and each session's part. The page's size limit is this one rule.
+  struct Writing {
+    let page: (body: String, source: String)?
+    let parts: [String]
+    let holdsText: Bool
+
+    var fits: Bool { (page?.body.utf8.count ?? 0) <= JournalRules.body.max }
+  }
+
   public private(set) var phase = TakePhase.connecting
   // Frames captured while the microphone was open, numbered from 1.
   public private(set) var captured = 0
-  let pressedAt: Int64
+  public let pressedAt: Int64
+  // When the microphone closed for good; nil while it is open or before it opened.
+  public private(set) var microphoneClosedAt: Int64?
   let day: LocalDay
   let dayEndsAt: Int64
   // The page as the press found it: what Undo, and a passage emptied after a save, return to.
@@ -98,7 +116,6 @@ public struct Take: Sendable, LengthsOnly {
   let before: String
   var sessions: [Session] = []
   var reading = TakeRecovery.Reading()
-  var microphone = false
   var bridge: Bridge?
   var endSentAt: Int64?
   var cause: TakeEnd.Cause?
@@ -106,7 +123,9 @@ public struct Take: Sendable, LengthsOnly {
   var bridges = 0
   var full = false
   var wrote = false
-  var undone = false
+  // It has written to the page, so it offers Undo once it has ended; the room takes the offer.
+  var paged = false
+  var offer: TakeUndo?
   // The page's text as the take last saved it, or found it before any save.
   var written: String
   // The page's text as the take last wrote it, shown once it has ended.
@@ -120,8 +139,8 @@ public struct Take: Sendable, LengthsOnly {
     pressedAt = at
     day = LocalDay(Instant(ms: at), in: zone)
     dayEndsAt = local - ((local % dayMs) + dayMs) % dayMs + dayMs - offset
-    found = effects.stored.page
-    before = found?.body ?? ""
+    found = effects.held.page
+    before = effects.held.text
     written = before
     shownAfter = before
     let head = Passage(after: before).head
@@ -137,8 +156,8 @@ public struct Take: Sendable, LengthsOnly {
     effects.save(SaveSpoken(day: day, body: nil, mark: mark))
   }
 
-  // An ended take offers Undo once; a press that opened no take offers none.
-  public var offersUndo: Bool { phase == .ended && !undone && !sessions.isEmpty }
+  // The instant the take must end by: TAKE_MAX after the press, or END_WAIT before the day's end where that comes first.
+  public var mustEndBy: Int64 { min(pressedAt + Self.takeMax, dayEndsAt - Self.endWait) }
 
   public var end: TakeEnd? {
     guard phase == .ended, let cause else { return nil }
@@ -147,29 +166,26 @@ public struct Take: Sendable, LengthsOnly {
     return TakeEnd(cause: cause, code: code, heard: heard, turns: turns, commits: sessions.map(\.commits).reduce(0, +), bridges: bridges)
   }
 
+  var microphoneOpen: Bool { phase == .listening || phase == .bridging }
+
   var current: Session {
     get { sessions[sessions.count - 1] }
     set { sessions[sessions.count - 1] = newValue }
   }
 
-  var passage: Passage {
-    Passage(after: before, parts: sessions.map { full && $0.last == nil ? [Passage.Words($0.saved)] : $0.words })
+  // The passage after the page's text; the page as found once a saved passage holds no text; no page while none was saved.
+  var writing: Writing {
+    let passage = Passage(after: before, parts: sessions.map { full && $0.last == nil ? [Passage.Words($0.saved)] : $0.words })
+    if let text = passage.page { return Writing(page: (text, "spoken"), parts: passage.savedParts, holdsText: true) }
+    return Writing(page: wrote ? (before, found?.source ?? "typed") : nil, parts: passage.savedParts, holdsText: false)
   }
-
-  // The page a save would write now: the passage after the page's text; the page as found once a saved passage holds no text; nothing while none was saved.
-  var page: (body: String, source: String)? {
-    if let text = passage.page { return (text, "spoken") }
-    return wrote ? (before, found?.source ?? "typed") : nil
-  }
-
-  var fits: Bool { (page?.body.utf8.count ?? 0) <= JournalRules.body.max }
 
   var mark: TalkMark {
     TalkMark(day: day.text, bytesBefore: Passage(after: before).head.utf8.count, pageDigest: TalkMark.digest(of: written),
              sessions: sessions.map { TalkMark.Session(callId: $0.callId, bytesSaved: $0.saved.utf8.count, heardAt: $0.heardAt) })
   }
 
-  var shown: ShownPage { phase == .ended || full ? ShownPage(text: shownAfter) : passage.shown }
+  var shown: ShownPage { phase == .ended || full ? ShownPage(text: shownAfter) : Passage(after: before, parts: sessions.map(\.words)).shown }
 
   var deadlines: [Deadline] {
     guard phase != .ended else { return [] }
@@ -183,6 +199,8 @@ public struct Take: Sendable, LengthsOnly {
     if let endSentAt { due.append(Deadline(at: min(endSentAt + Self.endWait, dayEndsAt - 1), kind: .endWait)) }
     return due
   }
+
+  var wakeAt: Int64? { deadlines.min()?.at }
 
   func hears(_ callId: String) -> Bool {
     phase != .ended && sessions.last.map { $0.callId == callId && $0.last == nil && !$0.lost } == true
@@ -204,21 +222,20 @@ public struct Take: Sendable, LengthsOnly {
     self.code = code ?? self.code
   }
 
-  // One save: the page with every settled turn in place, and the mark or its clear, after `fits` has said the page fits.
-  mutating func save(clearing clear: Bool = false, _ effects: inout Effects) {
-    let passage = self.passage
-    let page = self.page
-    for (index, part) in passage.savedParts.enumerated() { sessions[index].saved = part }
-    if let page {
+  // One save: the page and each part as `writing` gives them, and the mark or its clear; the caller has asked whether it fits.
+  mutating func save(_ writing: Writing, clearing clear: Bool = false, _ effects: inout Effects) {
+    for (index, part) in writing.parts.enumerated() { sessions[index].saved = part }
+    if let page = writing.page {
       written = page.body
-      wrote = passage.page != nil
+      wrote = writing.holdsText
+      paged = true
       shownAfter = Passage.holdsText(page.body) ? page.body : ""
     }
-    effects.save(SaveSpoken(day: day, body: page?.body, source: page?.source ?? "spoken", mark: clear ? nil : mark))
+    effects.save(SaveSpoken(day: day, body: writing.page?.body, source: writing.page?.source ?? "spoken", mark: clear ? nil : mark))
   }
 
   mutating func capture(_ energy: Int, _ effects: inout Effects) {
-    guard microphone else { return }
+    guard microphoneOpen else { return }
     captured += 1
     if phase == .listening { return send(captured, energy, &effects) }
     bridge?.kept.append((captured, energy))
@@ -247,14 +264,13 @@ public struct Take: Sendable, LengthsOnly {
   }
 
   mutating func started(_ at: Int64, _ effects: inout Effects) {
-    guard !current.started else { return defect(&effects) }
+    guard !current.started else { return defect(at, &effects) }
     current.started = true
     let held = bridge
     bridge = nil
     if sessions.count == 1 {
       effects.orders.append(.microphone(.open))
       phase = .listening
-      microphone = true
       return
     }
     for frame in held?.kept ?? [] { send(frame.number, frame.energy, &effects) }
@@ -266,60 +282,62 @@ public struct Take: Sendable, LengthsOnly {
   mutating func settle(_ number: Int, text: String, at: Int64, _ effects: inout Effects) {
     current.turns[number] = Session.Turn(text: text, settled: true)
     guard !full else { return }
-    guard fits else {
+    let writing = self.writing
+    guard writing.fits else {
       full = true
       return end(at, because: .pageFull, &effects)
     }
-    save(&effects)
+    save(writing, &effects)
   }
 
   // A session's last message places its text; a provider's failure while listening is bridged, anything else after `started` ends the take.
   mutating func lastMessage(code: String?, text: String, at: Int64, minting mint: () -> String, _ effects: inout Effects) {
     guard current.started else { return refused(code, at: at, &effects) }
     place(text, in: sessions.count - 1)
-    if code == "provider_failed" && phase == .listening { return bridge(at, written: true, minting: mint, &effects) }
+    if code == "provider_failed" && phase == .listening { return bridge(afterFailureAt: at, minting: mint, &effects) }
     because(.service, code: code)
-    finish(&effects)
+    finish(at: at, &effects)
   }
 
   // A session's last text replaces its part only when the page then fits.
   mutating func place(_ text: String, in index: Int) {
     sessions[index].last = text
     sessions[index].answered = true
-    if !fits { sessions[index].last = sessions[index].saved }
+    if !writing.fits { sessions[index].last = sessions[index].saved }
   }
 
+  // A bridge's session refused `concurrency_exhausted` is opened again BRIDGE_RETRY later; a retry at or past the wait's end never comes, the wait's end coming first.
   mutating func refused(_ code: String?, at: Int64, _ effects: inout Effects) {
     current.door = false
-    guard code == "concurrency_exhausted", sessions.count > 1, let endsAt = bridge?.endsAt else { return giveUp(code, &effects) }
+    guard code == "concurrency_exhausted", sessions.count > 1, bridge != nil else { return giveUp(code, at: at, &effects) }
     bridge?.refusal = code
-    bridge?.retryAt = at + Self.bridgeRetry < endsAt ? at + Self.bridgeRetry : nil
+    bridge?.retryAt = at + Self.bridgeRetry
   }
 
   // A first session refused clears the mark, since nothing was recorded; a bridge's ends the take with its words.
-  mutating func giveUp(_ code: String?, _ effects: inout Effects) {
+  mutating func giveUp(_ code: String?, at: Int64, _ effects: inout Effects) {
     guard sessions.count > 1 else {
       effects.save(SaveSpoken(day: day, body: nil, mark: nil))
       return stop(.refused, code: code)
     }
     current.answered = true
     because(.bridge, code: code)
-    finish(&effects)
+    finish(at: at, &effects)
   }
 
-  mutating func unopened(_ callId: String, code: String, _ effects: inout Effects) {
+  mutating func unopened(_ callId: String, code: String, at: Int64, _ effects: inout Effects) {
     guard phase != .ended, let session = sessions.last, session.callId == callId, !session.started else { return }
     current.door = false
-    giveUp(code, &effects)
+    giveUp(code, at: at, &effects)
   }
 
-  mutating func unreadable(_ callId: String, _ effects: inout Effects) {
+  mutating func unreadable(_ callId: String, at: Int64, _ effects: inout Effects) {
     guard hears(callId) else { return }
-    defect(&effects)
+    defect(at, &effects)
   }
 
   // A defect closes the connection; before `started` it clears the mark, after it the words shown are saved and the mark stays.
-  mutating func defect(_ effects: inout Effects) {
+  mutating func defect(_ at: Int64, _ effects: inout Effects) {
     effects.orders.append(.close(callId: current.callId))
     if phase == .connecting {
       effects.save(SaveSpoken(day: day, body: nil, mark: nil))
@@ -327,7 +345,7 @@ public struct Take: Sendable, LengthsOnly {
     }
     current.lost = true
     because(.defect)
-    finish(&effects)
+    finish(at: at, &effects)
   }
 
   mutating func lost(_ callId: String, at: Int64, minting mint: () -> String, _ effects: inout Effects) {
@@ -338,32 +356,44 @@ public struct Take: Sendable, LengthsOnly {
       effects.save(SaveSpoken(day: day, body: nil, mark: nil))
       return stop(.refused)
     }
-    if endSentAt != nil { return finish(&effects) }
-    bridge(at, written: false, minting: mint, &effects)
+    if endSentAt != nil { return finish(at: at, &effects) }
+    bridge(afterLossAt: at, minting: mint, &effects)
   }
 
-  // §5.5: a new session under a new callId, added to the mark in the same write, three times at most; the lost one is read for its words.
-  mutating func bridge(_ at: Int64, written: Bool, minting mint: () -> String, _ effects: inout Effects) {
+  // §5.5: a lost session is read for its words, and the take bridges to a new session, which the mark gains in a write of its own.
+  mutating func bridge(afterLossAt at: Int64, minting mint: () -> String, _ effects: inout Effects) {
     let lost = current
+    guard opensBridge(at, minting: mint, &effects) else { return }
+    reading.calls.append(lost.callId)
+    effects.orders.append(.read(callId: lost.callId))
+    effects.save(SaveSpoken(day: day, body: nil, mark: mark))
+  }
+
+  // A provider's failure while listening gave the session's words in its last message: the take bridges, and saves them with the mark where the page fits.
+  mutating func bridge(afterFailureAt at: Int64, minting mint: () -> String, _ effects: inout Effects) {
+    guard opensBridge(at, minting: mint, &effects) else { return }
+    let writing = self.writing
+    guard writing.fits else { return effects.save(SaveSpoken(day: day, body: nil, mark: mark)) }
+    save(writing, &effects)
+  }
+
+  // A new session under a new callId, MAX_BRIDGES times at most; a loss past them ends the take with its words.
+  mutating func opensBridge(_ at: Int64, minting mint: () -> String, _ effects: inout Effects) -> Bool {
     guard bridges < Self.maxBridges else {
       because(.bridge)
-      return finish(&effects)
+      finish(at: at, &effects)
+      return false
     }
     bridges += 1
     open(at, minting: mint, &effects)
-    if lost.lost {
-      reading.calls.append(lost.callId)
-      effects.orders.append(.read(callId: lost.callId))
-    }
     bridge = Bridge(endsAt: bridge?.endsAt ?? at + Self.bridgeWait, kept: bridge?.kept ?? [], endOwed: bridge?.endOwed ?? false)
     if phase == .listening { phase = .bridging }
-    guard written && fits else { return effects.save(SaveSpoken(day: day, body: nil, mark: mark)) }
-    save(&effects)
+    return true
   }
 
   // An end: the microphone closes and `end` is sent, after the kept frames where a bridge is under way; before `started` the connection closes and the mark clears.
   mutating func end(_ at: Int64, because cause: TakeEnd.Cause, _ effects: inout Effects) {
-    if cause == .background && bridge != nil { return leaveBridge(&effects) }
+    if cause == .background && bridge != nil { return leaveBridge(at, &effects) }
     guard phase != .ending && phase != .ended else { return }
     if phase == .connecting {
       effects.orders.append(.close(callId: current.callId))
@@ -372,8 +402,8 @@ public struct Take: Sendable, LengthsOnly {
     }
     because(cause)
     effects.orders.append(.microphone(.closed))
+    microphoneClosedAt = at
     phase = .ending
-    microphone = false
     guard bridge == nil else {
       bridge?.endOwed = true
       return
@@ -382,12 +412,12 @@ public struct Take: Sendable, LengthsOnly {
   }
 
   // INV-3, R-8: a bridge does not go on in the background; its kept frames are dropped, its opening closed, and the take ends with its words.
-  mutating func leaveBridge(_ effects: inout Effects) {
+  mutating func leaveBridge(_ at: Int64, _ effects: inout Effects) {
     closeDoor(&effects)
     current.lost = true
     current.door = false
     because(.background)
-    finish(&effects)
+    finish(at: at, &effects)
   }
 
   mutating func sendEnd(_ at: Int64, _ effects: inout Effects) {
@@ -395,18 +425,25 @@ public struct Take: Sendable, LengthsOnly {
     endSentAt = at
   }
 
-  // The take ends: every word shown is saved as it arrived, and the mark clears once every session has answered, or stays for the recovery.
-  mutating func finish(_ effects: inout Effects) {
-    if microphone { effects.orders.append(.microphone(.closed)) }
+  // The take ends: every word shown is saved as it arrived, the mark clears once all have answered or stays for the recovery, and its Undo is offered.
+  mutating func finish(at: Int64, _ effects: inout Effects) {
+    if microphoneOpen {
+      effects.orders.append(.microphone(.closed))
+      microphoneClosedAt = at
+    }
     for index in sessions.indices { sessions[index].arrived = true }
     phase = .ended
-    microphone = false
     bridge = nil
     endSentAt = nil
     reading = TakeRecovery.Reading()
     let unanswered = sessions.contains { !$0.answered }
-    guard fits else { return effects.save(SaveSpoken(day: day, body: nil, mark: unanswered ? mark : nil)) }
-    save(clearing: !unanswered, &effects)
+    let writing = self.writing
+    if writing.fits {
+      save(writing, clearing: !unanswered, &effects)
+    } else {
+      effects.save(SaveSpoken(day: day, body: nil, mark: unanswered ? mark : nil))
+    }
+    if paged { offer = TakeUndo(day: day, restores: found, saved: written) }
   }
 
   // A lost session's result, read as a recovery reads one: its text replaces its part, or its words stand as they arrived.
@@ -417,7 +454,8 @@ public struct Take: Sendable, LengthsOnly {
     sessions[index].answered = true
     sessions[index].arrived = true
     if case .text(let text) = outcome { place(text, in: index) }
-    if fits { save(&effects) }
+    let writing = self.writing
+    if writing.fits { save(writing, &effects) }
   }
 
   mutating func fire(_ deadline: Deadline, _ effects: inout Effects) {
@@ -438,11 +476,11 @@ public struct Take: Sendable, LengthsOnly {
       closeDoor(&effects)
       current.answered = true
       because(.bridge, code: bridge?.refusal)
-      finish(&effects)
+      finish(at: deadline.at, &effects)
     case .endWait:
       closeDoor(&effects)
       current.lost = true
-      finish(&effects)
+      finish(at: deadline.at, &effects)
     case .expiry: break
     }
   }
@@ -451,21 +489,15 @@ public struct Take: Sendable, LengthsOnly {
     if current.door { effects.orders.append(.close(callId: current.callId)) }
   }
 
-  // §5.4 step 4: once, after the end, while the page's text has the digest of the page as the take or its recovery last saved it.
-  mutating func undo(whilePage digest: String, _ effects: inout Effects) -> Bool {
-    guard offersUndo else { return false }
-    undone = true
-    guard TalkMark.digest(of: effects.stored.page?.body ?? "") == digest else { return false }
-    effects.save(SaveSpoken(day: day, body: before, source: found?.source ?? "typed", mark: nil, whilePage: digest))
-    written = before
-    shownAfter = before
-    return true
+  // After an Undo the take shows the page as it was restored.
+  mutating func undone(showing page: String) {
+    shownAfter = page
   }
 
   public var description: String { "Take(\(phase.rawValue), \(sessions.count) sessions, \(captured) frames)" }
 }
 
-// §5.6 the same step for a mark with no take in memory, and the one home of the rules for reading a session's result.
+// §5.6 a recovery of a mark with no take in memory, and the one home of the rules for reading a session's result.
 public struct TakeRecovery: Sendable, LengthsOnly {
   public static let resultPoll: Int64 = 5_000
   public static let recoverFor: Int64 = 600_000
@@ -517,18 +549,17 @@ public struct TakeRecovery: Sendable, LengthsOnly {
   var mark: TalkMark?
   var reading = Reading()
   var answered = 0
-  // The page's text as this recovery last wrote it.
-  var written: String?
 
-  // A recovery begins from the mark and the page as stored: no mark does nothing, a mark of another day or of no session is dropped, and each session heard within RECOVER_FOR is read.
+  // From the mark and the page as held: no mark does nothing; one of another day, of no session or that does not fit its page is dropped; the rest are read.
   init(at: Int64, in zone: any Zone, _ effects: inout Effects) {
     self.zone = zone
-    mark = effects.stored.mark
+    mark = effects.held.mark
     guard let mark else {
       end(.dropped)
       return
     }
-    guard mark.day == day(at).text, !mark.sessions.isEmpty else {
+    let misfit = TalkMark.digest(of: effects.held.text) == mark.pageDigest && Passage(reading: effects.held.text, by: mark) == nil
+    guard mark.day == day(at).text, !mark.sessions.isEmpty, !misfit else {
       drop(at, &effects)
       return
     }
@@ -546,6 +577,11 @@ public struct TakeRecovery: Sendable, LengthsOnly {
       Deadline(at: $0.element.heardAt + Self.recoverFor, kind: .expiry(callId: $0.element.callId), session: $0.offset)
     }
   }
+
+  var wakeAt: Int64? { deadlines.min()?.at }
+
+  // A recovery shows the page as held.
+  func shown(_ held: HeldPage) -> ShownPage { ShownPage(text: held.text) }
 
   func day(_ at: Int64) -> LocalDay { LocalDay(Instant(ms: at), in: zone) }
 
@@ -582,27 +618,34 @@ public struct TakeRecovery: Sendable, LengthsOnly {
     }
   }
 
-  // A session's text replaces its part while the page has the mark's digest, in one guarded write that also clears the mark when it is the last answer.
-  mutating func result(_ answer: ResultAnswer, of callId: String, at: Int64, _ effects: inout Effects) {
-    guard phase == .recovering, let mark, reading.calls.contains(callId) else { return }
-    let outcome = reading.answer(answer, of: callId, at: at)
-    guard case .text(let text) = outcome else { return settle(at, &effects) }
-    answered += 1
-    let stored = effects.stored.page?.body ?? ""
-    guard TalkMark.digest(of: stored) == mark.pageDigest, let index = mark.sessions.firstIndex(where: { $0.callId == callId }) else {
-      return settle(at, &effects)
+  // A session's answer, and the page it wrote, if any; the mark's clearing after the last answer is a write of its own, under no guard.
+  mutating func result(_ answer: ResultAnswer, of callId: String, at: Int64, _ effects: inout Effects) -> String? {
+    guard phase == .recovering, let mark, reading.calls.contains(callId) else { return nil }
+    guard case .text(let text) = reading.answer(answer, of: callId, at: at) else {
+      settle(at, &effects)
+      return nil
     }
-    var passage = Passage(reading: stored, by: mark)
+    answered += 1
+    let written = replace(callId, with: text, in: mark, at: at, &effects)
+    settle(at, &effects)
+    return written
+  }
+
+  // While the page has the mark's digest, the session's part is replaced by its text in a write guarded by that digest; a mark that does not fit is dropped.
+  mutating func replace(_ callId: String, with text: String, in mark: TalkMark, at: Int64, _ effects: inout Effects) -> String? {
+    let held = effects.held.text
+    guard TalkMark.digest(of: held) == mark.pageDigest, let index = mark.sessions.firstIndex(where: { $0.callId == callId }) else { return nil }
+    guard var passage = Passage(reading: held, by: mark) else {
+      drop(at, &effects)
+      return nil
+    }
     passage.parts[index] = [Passage.Words(text)]
-    guard let page = passage.page, page.utf8.count <= JournalRules.body.max else { return settle(at, &effects) }
-    let saved = mark.saving(page, parts: passage.savedParts)
-    let last = reading.calls.isEmpty
-    effects.save(SaveSpoken(day: day(at), body: page, mark: last ? nil : saved, whilePage: mark.pageDigest))
+    guard let page = passage.page, page.utf8.count <= JournalRules.body.max else { return nil }
+    let saved = TalkMark(mark, saving: page, parts: passage.savedParts)
+    effects.save(SaveSpoken(day: day(at), body: page, mark: saved, whilePage: mark.pageDigest))
     self.mark = saved
-    written = page
-    if last { end(.recovered) }
+    return page
   }
 
   public var description: String { "TakeRecovery(\(phase.rawValue), \(reading.calls.count) reading, \(answered) answered)" }
 }
-

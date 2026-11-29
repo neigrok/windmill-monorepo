@@ -83,6 +83,7 @@ PINS = {
         '§5.1 step 2, a press over a standing mark': ['press-with-mark-standing', 'press-during-recovery'],
         '§5.1 step 5, a press that opens no take': ['press-refused-with-mark-standing', 'press-while-ending'],
         '§5.1 step 5, the day\'s end': ['open-near-day-end', 'open-near-day-end-full-page'],
+        '§5.1 step 5, a late message after a press that opens no take': ['late-message-after-refused-press'],
         '§5.3 words, a turn and its number': ['delta-after-settled', 'turn-unseen', 'multibyte', 'turn-combining'],
         '§5.3 a part in turn order': ['turn-out-of-order'],
         '§5.3 a turn that holds no text': ['turn-empty', 'turn-whitespace-alone'],
@@ -97,6 +98,13 @@ PINS = {
         '§5.4 step 3, no `ended`': ['end-no-ended', 'end-lost', 'end-ended-at-deadline'],
         '§5.4 step 4, Undo': ['end-undo', 'end-undo-mark-standing', 'end-undo-after-typing', 'undo-after-recovery', 'undo-during-recovery',
                               'undo-after-press-over-recovery', 'undo-refused-during-recovery'],
+        '§5.4 step 4, Undo after a press that opens no take': ['undo-after-refused-press', 'undo-after-press-on-a-full-page',
+                                                              'undo-after-refused-press-with-mark-standing'],
+        '§5.4 step 4, only a take that wrote to the page offers Undo': ['undo-after-refused-take', 'undo-after-end-while-connecting',
+                                                                       'undo-after-a-take-that-wrote-nothing'],
+        '§5.2 a frame captured while the microphone is closed': ['frames-while-closed'],
+        'the orders of a step': ['bridge-retry-and-background-one-step', 'press-in-the-step-its-wait-ends'],
+        'the clock: two saves at one instant, and an empty run of frames': ['undo-at-the-end-wait', 'frames-empty-at-the-limit'],
         '§5.4 table, `cut` with `idle`': ['cut-idle'],
         '§5.4 table, `cut` with a refusal of the next slice': ['cut-subject-exhausted', 'cut-funding-required'],
         '§5.4 table, `cut` with `paused` or `restarting`': ['cut-paused', 'cut-restarting'],
@@ -120,6 +128,9 @@ PINS = {
         '§5.6 a result gone or unknown': ['recover-gone-keeps', 'recover-unknown-keeps'],
         '§5.6 writes only while the page has the digest': ['recover-page-changed', 'recover-same-length-edit', 'recover-changed-meanwhile'],
         '§5.6 reads repeat, and RECOVER_FOR': ['recover-still-open', 'recover-expired'],
+        '§5.6 a recover while a recovery reads, and after one': ['recover-during-recovery', 'recover-at-a-due-poll',
+                                                                 'undo-after-recovery-and-room-returned'],
+        '§5.6 a mark that does not fit its page': ['recover-mark-cuts-a-character', 'recover-mark-past-the-page'],
         'INV-2 another device meanwhile': ['other-device-meanwhile'],
     },
 }
@@ -321,7 +332,9 @@ def check_take(story, shape, fixtures, played):
             require(name == 'changed' and (value is None or (set(value) == {'body', 'source'} and value['source'] in {'typed', 'spoken'})), 'unknown input')
         written, mark = step['out']['mark'] not in (None, mark), step['out']['mark']
         if written:
-            located(step['out']['saved']['body'] if step['out']['saved'] else '', mark, shape)
+            # The page as the device reads it: one that holds no text is no page.
+            body = step['out']['saved']['body'] if step['out']['saved'] else ''
+            located(body if body.strip(WHITESPACE) else '', mark, shape)
     outs, end, recovered = reference.play(copy.deepcopy(story))
     for index, (step, out) in enumerate(zip(steps, outs)):
         differing = [key for key in out if step['out'][key] != out[key]]
@@ -482,6 +495,20 @@ def negative_probes(documents, reasons=None):
         'unsettled_off_by_one': lambda docs: out(docs, 'multibyte', 5)['page']['unsettled'][0].__setitem__(1, out(docs, 'multibyte', 5)['page']['unsettled'][0][1] - 1),
         'wake_end_wait_ignores_midnight': lambda docs: each(docs, 'end-before-day-end', lambda output: output['wakeAt'] == 1790906399999 and output.update(wakeAt=1790906400000)),
         'wake_second_late': lambda docs: out(docs, 'open-and-end', 8).update(wakeAt=out(docs, 'open-and-end', 8)['wakeAt'] + 1000),
+        # The rulings of 2026-11-29 on the Swift domain's review.
+        'a press that opens no take withdraws Undo': lambda docs: out(docs, 'undo-after-refused-press', -1).update(
+            {key: copy.deepcopy(out(docs, 'undo-after-refused-press', -2)[key]) for key in ('saved', 'page')}),
+        'Undo offered by a take that wrote nothing': lambda docs: out(docs, 'undo-after-refused-take', -1).update(saved=None),
+        'a recover that starts a running recovery over': lambda docs: out(docs, 'recover-during-recovery', 2).update(do=[{'read': 'A' * 22}, {'read': 'B' * 22}]),
+        'a read listed twice': lambda docs: out(docs, 'recover-at-a-due-poll', 2)['do'].append({'read': 'A' * 22}),
+        'an open and a close of one callId both listed': lambda docs: out(docs, 'bridge-retry-and-background-one-step', -1)['do'].extend([{'close': 'B' * 22}, {'open': 'B' * 22}]),
+        'the close of a take a press replaced dropped': lambda docs: out(docs, 'press-in-the-step-its-wait-ends', 1).update(do=[{'open': 'B' * 22}]),
+        'a frame numbered while the microphone is closed': lambda docs: out(docs, 'frames-while-closed', 3).update(send=[{'audio': [4, 32]}, {'type': 'commit'}]),
+        'no deadline at an empty run of frames': lambda docs: out(docs, 'frames-empty-at-the-limit', -1).update(
+            {key: copy.deepcopy(out(docs, 'frames-empty-at-the-limit', -2)[key]) for key in ('phase', 'wakeAt')}, do=[], send=[]),
+        'a mark that does not fit read into its page': lambda docs: out(docs, 'recover-mark-past-the-page', 0).update(
+            phase='recovering', do=[{'read': 'A' * 22}], mark=story(docs, 'recover-mark-past-the-page')['given']['mark']),
+        'a page of whitespace read as text': lambda docs: out(docs, 'page-whitespace-alone', 0)['mark'].update(pageDigest=digest(' \n')),
     }
     for name, mutate in probes.items():
         invalid = copy.deepcopy(documents)

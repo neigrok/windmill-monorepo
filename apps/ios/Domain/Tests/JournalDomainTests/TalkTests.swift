@@ -32,67 +32,98 @@ struct TalkTests {
     #expect(same, "\(vector)")
   }
 
-  // The README's runner: the story's page and mark kept here, each step handed to Talk and each save run as the journal's action, the seven outputs compared whole.
+  // The README's runner: the page and the mark read as the app reads them, each save run in order as the journal's action, the outputs compared whole.
   @Test(arguments: try Contract.files(under: "journal/talk/takes"))
   func story(_ file: String) throws {
-    let story = try Contract.json(file)
-    try story.asObject().expectKeys(required: ["format", "name", "given", "steps", "end", "recovered"])
-    guard try story.member("format").asString() == "journal-take/v1" else { throw ContractError("\(file) is not a journal-take/v1 story") }
-    let given = try story.member("given")
-    try given.asObject().expectKeys(required: ["offsetSeconds", "page", "mark", "callIds"])
-    let steps = try story.member("steps").asArray()
-    let offset = Int(try given.member("offsetSeconds").asInteger())
-    let zone = FixedZone(offsetSeconds: offset)
-    let day = LocalDay(Instant(ms: try steps.first?.member("at").asInteger() ?? 0), offsetSeconds: offset)
-    var store = StoryStore(day: day, offsetSeconds: offset, page: try given.member("page"), mark: try given.member("mark"))
-    var minted = try given.member("callIds").asArray().map { try $0.asString() }[...]
+    let story = try Self.reading(file) { try TakeStory(Contract.json(file)) }
+    let zone = FixedZone(offsetSeconds: story.offsetSeconds)
+    var store = StoryStore(offsetSeconds: story.offsetSeconds, page: story.page, mark: story.mark)
+    var minted = story.callIds[...]
     var overdrawn = false
     var talk = Talk(zone: zone)
     var out: JSON = .null
-    for (index, step) in steps.enumerated() {
-      let (at, input, expected) = try Self.reading("\(file) step \(index + 1)") {
+    for (index, step) in story.steps.enumerated() {
+      let place = "\(file) step \(index + 1)"
+      let (at, input, expected) = try Self.reading(place) {
         try step.asObject().expectKeys(required: ["at", "in", "out"])
         try step.member("out").asObject().expectKeys(required: Self.outputs)
         return (try step.member("at").asInteger(), try step.member("in"), try step.member("out"))
       }
       if let page = input["changed"] {
         store.page = page
-        var unchanged = try out.asObject()
+        var unchanged = try Self.reading(place) { try out.asObject() }
         unchanged["do"] = []
         unchanged["send"] = []
         unchanged["saved"] = page
         out = .object(unchanged)
       } else {
-        let stepped = talk.step(try Self.reading("\(file) step \(index + 1)") { try Self.input(input) }, at: at, stored: try store.stored) {
+        let given = try Self.reading(place) { try Self.input(input) }
+        let held = try Self.reading(place) { try store.held(at: at) }
+        let stepped = talk.step(given, at: at, held: held) {
           guard let callId = minted.popFirst() else {
             overdrawn = true
             return String(repeating: "Z", count: 22)
           }
           return callId
         }
-        #expect(stepped.saves.count <= 1, "\(file) step \(index + 1): more than one save")
-        for save in stepped.saves { try store.run(save, at: at) }
+        for save in stepped.saves { try Self.reading(place) { try store.run(save, at: at) } }
         out = ["phase": stepped.phase.map { .string($0.rawValue) } ?? .null, "do": .array(stepped.do.map(\.form)),
                "send": .array(stepped.send.map(\.form)), "page": stepped.page.map(\.form) ?? .null, "saved": store.page,
                "mark": store.mark, "wakeAt": stepped.wakeAt.map { JSON($0) } ?? .null]
       }
       let differing = Self.outputs.filter { out[$0] != expected[$0] }
-      #expect(differing.isEmpty, "\(file) step \(index + 1): \(differing.joined(separator: ", ")) differ")
+      #expect(differing.isEmpty, "\(place): \(differing.joined(separator: ", ")) differ")
       guard differing.isEmpty else { return }
     }
-    let ended = talk.take?.end.map(\.form) ?? .null
-    let recovered = talk.recovery?.recovered.map(\.form) ?? .null
-    let endsAsTold = ended == story["end"], recoversAsTold = recovered == story["recovered"]
+    let endsAsTold = (talk.take?.end.map(\.form) ?? .null) == story.end
+    let recoversAsTold = (talk.recovery?.recovered.map(\.form) ?? .null) == story.recovered
     #expect(endsAsTold, "\(file): end differs")
     #expect(recoversAsTold, "\(file): recovered differs")
     #expect(minted.isEmpty && !overdrawn, "\(file): the take mints every callId given, and no more")
   }
 
+  // D5: what the driver reads of a take for its events and its last minute.
+  @Test func aTakeSaysWhenItWasPressed() {
+    var talk = Talk(zone: FixedZone(offsetSeconds: 0))
+    _ = talk.step(.press, at: 1_790_856_000_000, held: HeldPage(page: nil, mark: nil)) { "AAAAAAAAAAAAAAAAAAAAAA" }
+    #expect(talk.take?.pressedAt == 1_790_856_000_000)
+  }
+
+  @Test func aTakeSaysWhenItsMicrophoneClosedForGood() {
+    var talk = Talk(zone: FixedZone(offsetSeconds: 0))
+    var minted = ["AAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBBB"][...]
+    var closed: [Int64?] = []
+    for (input, at) in [(TakeInput.press, 1_790_856_000_000), (.heard(callId: "AAAAAAAAAAAAAAAAAAAAAA", .started), 1_790_856_000_400),
+                        (.lost(callId: "AAAAAAAAAAAAAAAAAAAAAA"), 1_790_856_001_000), (.heard(callId: "BBBBBBBBBBBBBBBBBBBBBB", .started), 1_790_856_001_500),
+                        (.end, 1_790_856_002_000), (.heard(callId: "BBBBBBBBBBBBBBBBBBBBBB", .ended(code: nil, text: "")), 1_790_856_002_600)] as [(TakeInput, Int64)] {
+      _ = talk.step(input, at: at, held: HeldPage(page: nil, mark: nil)) { minted.popFirst() ?? "" }
+      closed.append(talk.take?.microphoneClosedAt)
+    }
+    #expect(closed == [nil, nil, nil, nil, 1_790_856_002_000, 1_790_856_002_000])
+    var unopened = Talk(zone: FixedZone(offsetSeconds: 0))
+    _ = unopened.step(.press, at: 1_790_856_000_000, held: HeldPage(page: nil, mark: nil)) { "AAAAAAAAAAAAAAAAAAAAAA" }
+    _ = unopened.step(.end, at: 1_790_856_000_200, held: HeldPage(page: nil, mark: nil)) { "" }
+    #expect(unopened.take?.phase == .ended && unopened.take?.microphoneClosedAt == nil)
+  }
+
+  @Test func aTakeSaysTheInstantItMustEndBy() {
+    var noon = Talk(zone: FixedZone(offsetSeconds: 0))
+    _ = noon.step(.press, at: 1_790_856_000_000, held: HeldPage(page: nil, mark: nil)) { "AAAAAAAAAAAAAAAAAAAAAA" }
+    var late = Talk(zone: FixedZone(offsetSeconds: -7_200))
+    _ = late.step(.press, at: 1_790_906_100_000, held: HeldPage(page: nil, mark: nil)) { "AAAAAAAAAAAAAAAAAAAAAA" }
+    #expect(noon.take?.mustEndBy == 1_790_856_600_000)
+    #expect(late.take?.mustEndBy == 1_790_906_385_000)
+  }
+
   static let outputs = ["phase", "do", "send", "page", "saved", "mark", "wakeAt"]
 
-  // A story's JSON error quotes the value it found, which may be a story's words: the failure names the place alone, and the runner's own errors stand.
+  // A story's JSON error quotes the value it found, which may be a story's words: a failure names the place and the runner's own reason, nothing more.
   static func reading<T>(_ place: String, _ body: () throws -> T) throws -> T {
-    do { return try body() } catch let error as ContractError { throw error } catch { throw ContractError("\(place) does not read as a story's") }
+    do { return try body() } catch let error as ContractError {
+      throw ContractError("\(place): \(error.description)")
+    } catch {
+      throw ContractError("\(place) does not read as a story's")
+    }
   }
 
   static func input(_ json: JSON) throws -> TakeInput {
@@ -151,22 +182,40 @@ struct TalkTests {
   }
 }
 
-// A story's page and mark, each save of the take run as the journal's action over them and its page and device writes kept.
+// A journal-take/v1 story as the runner reads it.
+struct TakeStory {
+  let steps: [JSON]
+  let offsetSeconds: Int
+  let page: JSON
+  let mark: JSON
+  let callIds: [String]
+  let end: JSON
+  let recovered: JSON
+
+  init(_ json: JSON) throws {
+    try json.asObject().expectKeys(required: ["format", "name", "given", "steps", "end", "recovered"])
+    guard try json.member("format").asString() == "journal-take/v1" else { throw ContractError("not a journal-take/v1 story") }
+    let given = try json.member("given")
+    try given.asObject().expectKeys(required: ["offsetSeconds", "page", "mark", "callIds"])
+    steps = try json.member("steps").asArray()
+    offsetSeconds = Int(try given.member("offsetSeconds").asInteger())
+    page = try given.member("page")
+    mark = try given.member("mark")
+    callIds = try given.member("callIds").asArray().map { try $0.asString() }
+    end = try json.member("end")
+    recovered = try json.member("recovered")
+  }
+}
+
+// A story's one page and its mark, as the reference's store holds them, read through the journal's reader and each save run as the journal's action.
 struct StoryStore {
-  let day: LocalDay
   let offsetSeconds: Int
   var page: JSON
   var mark: JSON
   var devices = JSON.Object()
 
-  var stored: Talk.Stored {
-    get throws {
-      Talk.Stored(page: page.isNull ? nil : PageDocument(body: try page.member("body").asString(), source: try page.member("source").asString()),
-                  mark: mark.isNull ? nil : try TalkMark(json: mark))
-    }
-  }
-
-  mutating func run(_ save: SaveSpoken, at: Int64) throws {
+  // What the journal's reader reads at an instant: the story's page as the record of the day it asks for, the mark and every device row a save wrote.
+  func scene(at: Int64, day: LocalDay) throws -> JSON {
     let stamp: JSON = "1000:0:r_aaaaaaaaaaaa"
     var rows: [JSON] = []
     if !page.isNull {
@@ -177,9 +226,17 @@ struct StoryStore {
     }
     var held = devices
     held[TalkMark.key] = mark.isNull ? nil : mark
-    let input: JSON = ["records": ["drawn": .array(rows)], "now": JSON(at), "offsetSeconds": JSON(offsetSeconds), "actor": "writer:a",
-                       "devices": .object(held)]
-    let form = try JournalRulesTests.decision(save, Vector(file: "journal/talk/takes", name: "a save of the take", input: input, expect: .null),
+    return ["records": ["drawn": .array(rows)], "now": JSON(at), "offsetSeconds": JSON(offsetSeconds), "actor": "writer:a", "devices": .object(held)]
+  }
+
+  func held(at: Int64) throws -> HeldPage {
+    let moment = Moment(now: Instant(ms: at), zone: FixedZone(offsetSeconds: offsetSeconds))
+    let scene = try scene(at: at, day: moment.today)
+    return try HeldPage(Reader(JournalVectorReader(scene), scope: Journal.scope, moment: moment, registry: SyncSchema.registry))
+  }
+
+  mutating func run(_ save: SaveSpoken, at: Int64) throws {
+    let form = try JournalRulesTests.decision(save, Vector(file: "journal/talk/takes", name: "a save of the take", input: scene(at: at, day: save.day), expect: .null),
                                               result: { .of($0) })
     let decision = try form.member("decision")
     if decision["unchanged"] != nil { return }

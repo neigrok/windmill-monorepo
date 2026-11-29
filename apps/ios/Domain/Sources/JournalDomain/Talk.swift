@@ -84,7 +84,7 @@ public enum TakePhase: String, Sendable {
 }
 
 // The driver's orders of a step, listed in this order of kinds.
-public enum TakeOrder: Sendable, LengthsOnly {
+public enum TakeOrder: Sendable, Equatable, LengthsOnly {
   public enum Microphone: String, Sendable { case open, closed }
   case microphone(Microphone)
   case close(callId: String)
@@ -195,69 +195,61 @@ struct Effects {
   var orders: [TakeOrder] = []
   var sent: [CallerFrame] = []
   var saves: [SaveSpoken] = []
-  var stored: Talk.Stored
+  var held: HeldPage
 
   mutating func save(_ save: SaveSpoken) {
     saves.append(save)
-    stored.apply(save)
+    held = held.applying(save)
   }
 
   mutating func sendAudio(_ number: Int) {
     guard case .audio(let range)? = sent.last, range.upperBound == number - 1 else { return sent.append(.audio(number...number)) }
     sent[sent.count - 1] = .audio(range.lowerBound...number)
   }
+
+  // The step's orders by kind, each once; an open and a close of one callId cancel, so no door opens for a session the same step closed.
+  var listed: [TakeOrder] {
+    let opened = Set(orders.compactMap { order -> String? in if case .open(let callId) = order { callId } else { nil } })
+    let closed = Set(orders.compactMap { order -> String? in if case .close(let callId) = order { callId } else { nil } })
+    var kept: [TakeOrder] = []
+    for order in orders where !kept.contains(order) {
+      switch order {
+      case .open(let callId), .close(let callId): if opened.contains(callId) && closed.contains(callId) { continue }
+      case .microphone, .read: break
+      }
+      kept.append(order)
+    }
+    return kept.enumerated().sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }.map(\.element)
+  }
 }
 
-// Talk in the journal room: the take a press began and the recovery of a mark, which of the two acts, and the one step the driver hands every input to.
+// Talk in the journal room: the take a press began, the recovery of a mark, the Undo of a take that wrote, which part acts, and the one step of every input.
 public struct Talk: Sendable, LengthsOnly {
-  // The page and the mark as stored at an instant: today's page as this device holds it, and the device row `talkTake`.
-  public struct Stored: Sendable, LengthsOnly {
-    public var page: PageDocument?
-    public var mark: TalkMark?
-
-    public init(page: PageDocument?, mark: TalkMark?) {
-      self.page = page; self.mark = mark
-    }
-
-    public init(_ read: Reader) throws {
-      page = try JournalWriteState(read, day: read.moment.today).held
-      mark = try read.device(TalkMark.key).flatMap { $0.isNull ? nil : try TalkMark(json: $0) }
-    }
-
-    // What a save leaves standing, as SaveSpoken writes it: nothing when its guard fails, else its page, gone when it holds no text, and its mark.
-    mutating func apply(_ save: SaveSpoken) {
-      guard save.admits(page?.body ?? "") else { return }
-      if let body = save.body {
-        page = Passage.holdsText(body) ? PageDocument(body: body, mood: page?.mood, energy: page?.energy, source: save.source) : nil
-      }
-      mark = save.mark
-    }
-
-    public var description: String { "Stored(\(page.map { "\($0.body.utf8.count) bytes" } ?? "no page"), \(mark == nil ? "no mark" : "a mark"))" }
-  }
-
   enum Acting: Sendable { case take, recovery }
 
   public private(set) var take: Take?
   public private(set) var recovery: TakeRecovery?
   let zone: any Zone
   var acting: Acting?
+  var undoOffer: TakeUndo?
 
   public init(zone: any Zone) { self.zone = zone }
 
+  // Whether an Undo would be heard: a take that wrote to the page has ended, and no press has opened another take since.
+  public var offersUndo: Bool { undoOffer != nil }
+
   // One input at its instant: the deadlines due by then take effect first, in their order, then the input is read.
-  public mutating func step(_ input: TakeInput, at: Int64, stored: Stored, minting mint: () -> String) -> TakeStep {
-    var effects = Effects(stored: stored)
+  public mutating func step(_ input: TakeInput, at: Int64, held: HeldPage, minting mint: () -> String) -> TakeStep {
+    var effects = Effects(held: held)
     advance(to: at, &effects)
     hand(input, at: at, minting: mint, &effects)
-    let orders = effects.orders.enumerated().sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }.map(\.element)
-    // A recovery shows the page as stored; a take, the page as it last wrote it or its passage arriving.
+    takeUndo()
     let (phase, page, wakeAt): (TakePhase?, ShownPage?, Int64?) = switch acting {
-    case .take?: (take?.phase, take?.shown, take?.deadlines.min()?.at)
-    case .recovery?: (recovery?.phase, ShownPage(text: effects.stored.page?.body ?? ""), recovery?.deadlines.min()?.at)
+    case .take?: (take?.phase, take?.shown, take?.wakeAt)
+    case .recovery?: (recovery?.phase, recovery?.shown(effects.held), recovery?.wakeAt)
     case nil: (nil, nil, nil)
     }
-    return TakeStep(phase: phase, do: orders, send: effects.sent, page: page, saves: effects.saves, wakeAt: wakeAt)
+    return TakeStep(phase: phase, do: effects.listed, send: effects.sent, page: page, saves: effects.saves, wakeAt: wakeAt)
   }
 
   mutating func advance(to at: Int64, _ effects: inout Effects) {
@@ -269,6 +261,14 @@ public struct Talk: Sendable, LengthsOnly {
       while let due = recovery?.deadlines.filter({ $0.at <= at }).min() { recovery?.fire(due, &effects) }
     case nil: break
     }
+    takeUndo()
+  }
+
+  // A take that wrote to the page hands the room its Undo once it has ended.
+  mutating func takeUndo() {
+    guard let offer = take?.offer else { return }
+    undoOffer = offer
+    take?.offer = nil
   }
 
   mutating func hand(_ input: TakeInput, at: Int64, minting mint: () -> String, _ effects: inout Effects) {
@@ -281,7 +281,8 @@ public struct Talk: Sendable, LengthsOnly {
         if index > 0 { advance(to: at + Take.frame * Int64(index), &effects) }
         take?.capture(energy, &effects)
       }
-    case .result(let callId, let answer) where acting == .recovery: recovery?.result(answer, of: callId, at: at, &effects)
+    case .result(let callId, let answer) where acting == .recovery:
+      if let page = recovery?.result(answer, of: callId, at: at, &effects) { undoOffer?.saved = page }
     case .result(let callId, let answer): take?.result(answer, of: callId, at: at, &effects)
     case .end: take?.end(at, because: .person, &effects)
     case .background: take?.end(at, because: .background, &effects)
@@ -289,38 +290,47 @@ public struct Talk: Sendable, LengthsOnly {
     case .captureFailed: take?.end(at, because: .capture, &effects)
     case .heard(let callId, let message): take?.heard(message, from: callId, at: at, minting: mint, &effects)
     case .lost(let callId): take?.lost(callId, at: at, minting: mint, &effects)
-    case .unopened(let callId, let code): take?.unopened(callId, code: code, &effects)
-    case .unreadable(let callId): take?.unreadable(callId, &effects)
+    case .unopened(let callId, let code): take?.unopened(callId, code: code, at: at, &effects)
+    case .unreadable(let callId): take?.unreadable(callId, at: at, &effects)
     case .clock: break
     }
   }
 
-  // A press while a take runs or is still ending is no press; one that opens a take ends a recovery under way, and one that opens none leaves whatever acts.
+  // A press during a take is none; one that opens a take withdraws Undo and ends a recovery, and one that opens none changes nothing else but what acts.
   mutating func press(_ at: Int64, minting mint: () -> String, _ effects: inout Effects) {
     if let take, take.phase != .ended { return }
     let pressed = Take(at: at, in: zone, minting: mint, &effects)
     take = pressed
-    if pressed.phase == .ended && acting != nil { return }
+    guard pressed.phase != .ended else {
+      if acting != .recovery { acting = .take }
+      return
+    }
+    undoOffer = nil
     if recovery?.phase == .recovering { recovery?.end(.press) }
     acting = .take
   }
 
-  // A recovery never starts while a take is in memory and has not ended.
+  // A recovery never starts while a take runs or a recovery reads, and a `recover` with no mark standing changes nothing once a part acts.
   mutating func recover(_ at: Int64, _ effects: inout Effects) {
     if let take, take.phase != .ended { return }
+    if recovery?.phase == .recovering { return }
+    if effects.held.mark == nil && acting != nil { return }
     recovery = TakeRecovery(at: at, in: zone, &effects)
     acting = .recovery
   }
 
-  // Undo's guard is the page as the recovery that followed the take last wrote it, or else as the take did; an Undo that writes ends that recovery.
+  // §5.4 step 4: taken once, it writes only while the page's text is as the take or the recovery after it last saved it, and ends a recovery under way.
   mutating func undo(_ effects: inout Effects) {
-    guard let written = take?.written else { return }
-    let followed = acting == .recovery ? recovery?.written : nil
-    guard take?.undo(whilePage: TalkMark.digest(of: followed ?? written), &effects) == true else { return }
-    if acting == .recovery && recovery?.phase == .recovering { recovery?.end(.undo) }
+    guard let offer = undoOffer else { return }
+    undoOffer = nil
+    let digest = TalkMark.digest(of: offer.saved)
+    guard TalkMark.digest(of: effects.held.text) == digest else { return }
+    effects.save(SaveSpoken(day: offer.day, body: offer.restores?.body ?? "", source: offer.restores?.source ?? "typed", mark: nil, whilePage: digest))
+    take?.undone(showing: effects.held.text)
+    if recovery?.phase == .recovering { recovery?.end(.undo) }
   }
 
   public var description: String {
-    "Talk(\(take.map { "\($0)" } ?? "no take"), \(recovery.map { "\($0)" } ?? "no recovery"))"
+    "Talk(\(take.map { "\($0)" } ?? "no take"), \(recovery.map { "\($0)" } ?? "no recovery"), \(undoOffer == nil ? "no Undo" : "Undo offered"))"
   }
 }

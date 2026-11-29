@@ -9,8 +9,9 @@ roadmap nodes can cite them.
 **Status:** Specified, and approved by the owner on 2026-11-17. The journal's registry holds the mark's row (D-5);
 the iPhone's `JournalDomain` holds the pause rule, the passage, the take's states and `SaveSpoken`, which run every
 story of §9; `WindmillPlatform` holds a pass for a use, the live connection and the result and allowance reads; and
-the iPhone app holds the microphone capture (§5.2) and the microphone's permission text. Nothing starts a take or
-asks for the microphone yet; nothing else is built. Talk exists on the web only, as a
+the iPhone app holds the microphone capture (§5.2) and the microphone's permission text, with which the probe app's
+pause recorder records frame energies for the floor's revision (§12). Nothing in the app starts a take or asks for
+the microphone yet; nothing else is built. Talk exists on the web only, as a
 finished recording sent to the backend's `POST /v1/journal/transcribe`
 ([journal architecture](../../backend/products/journal/ARCHITECTURE.md)). The iPhone has no Talk.
 The build order lives in the Journal Talk roadmap tree, which the dogfood tree
@@ -171,7 +172,8 @@ The room keeps the screen awake while a take runs, so Auto-Lock does not end it.
   whitespace, as the journal decides that a page holds text; text that holds text is never trimmed.
 - **The passage** is the sessions' parts that hold text, joined by one space. It follows the page's
   text, with its trailing whitespace removed, after a blank line, which is two line feeds; on an
-  empty page it stands alone. While the passage holds no text the page is not saved: its text and
+  empty page it stands alone, and a page that holds no text is read as empty. While the passage
+  holds no text the page is not saved: its text and
   its `source` stand, and only the mark is written. A passage that holds no text after a save
   returns the page to its text and `source` before the take, byte for byte.
 - **Showing.** The device shows the whole passage as it changes. Unsettled words are shown only:
@@ -201,7 +203,7 @@ for a call, an alarm or its assistant, or the microphone's device goes; and when
 3. With no `ended` in that time, or by the day's last millisecond when that comes first, or when
    the connection is lost after `end` was sent, it saves the unsettled words as they arrived, and
    the mark stays for §5.6. The wait's end comes before an `ended` of the same instant.
-4. An ended take offers Undo once, which removes its passage in one save: the page's text and
+4. An ended take that wrote to the page offers Undo once, which removes its passage in one save: the page's text and
    `source` are again what they were before the take, and a mark still standing is cleared. Undo
    writes only while the page's text is as the take or its recovery last saved it, and it ends a
    recovery under way. A press that begins another take ends the offer.
@@ -252,7 +254,7 @@ refused one.
 
 When the journal room opens or returns to the foreground with no take in memory, or a take ends
 with its mark standing, and a mark exists, the device recovers it, once it has pulled the journal's
-scope whole. A recovery never starts while a take is in memory and has not ended.
+scope whole. A recovery never starts while a take is in memory and has not ended, nor while one is under way.
 
 - A mark whose day is no longer today, or that names no session, is cleared and nothing is written,
   at the recovery's start and at any answer after the day has ended. A mark is a row of the replica
@@ -261,7 +263,8 @@ scope whole. A recovery never starts while a take is in memory and has not ended
   §5.5 step 5 reads one. A session that answers with its text has its part replaced by it; one
   whose result is gone or unknown keeps its part.
 - It writes only while the page's text has the mark's digest; the mark's lengths then say where
-  each part stands. Otherwise it changes nothing but the mark.
+  each part stands. Otherwise it changes nothing but the mark. A mark whose lengths do not fit that
+  page, past its end or inside a character, is no take's: it is cleared and nothing is written.
 - It clears the mark once every session has answered or `RECOVER_FOR` has passed for it.
 - It never opens a session and never records, and it writes nothing once a take has begun on the
   device.

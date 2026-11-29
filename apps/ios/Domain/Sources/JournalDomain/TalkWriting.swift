@@ -1,5 +1,4 @@
 import DomainKit
-import SyncAPI
 import SyncCore
 import SyncSchema
 
@@ -54,13 +53,41 @@ public struct TalkMark: Sendable, LengthsOnly {
   // The first 16 lowercase hexadecimal characters of the SHA-256 of the text's UTF-8 bytes.
   public static func digest(of text: String) -> String { String(SHA256Hex.of(Array(text.utf8)).prefix(16)) }
 
-  // A recovery's write keeps the day, the lengths before, the callIds and when each was heard, and moves the digest and each part's length.
-  func saving(_ page: String, parts: [String]) -> TalkMark {
-    TalkMark(day: day, bytesBefore: bytesBefore, pageDigest: Self.digest(of: page),
-             sessions: zip(sessions, parts).map { Session(callId: $0.callId, bytesSaved: $1.utf8.count, heardAt: $0.heardAt) })
+  // A recovery's write: the same day, lengths before, callIds and times heard, with the page it saved and each part's length.
+  init(_ mark: TalkMark, saving page: String, parts: [String]) {
+    self.init(day: mark.day, bytesBefore: mark.bytesBefore, pageDigest: Self.digest(of: page),
+              sessions: zip(mark.sessions, parts).map { Session(callId: $0.callId, bytesSaved: $1.utf8.count, heardAt: $0.heardAt) })
   }
 
   public var description: String { "TalkMark(\(bytesBefore) bytes before, \(sessions.count) sessions)" }
+}
+
+// Today's page and the mark as the device holds them, which every step of Talk is given. A page that holds no text is no page: its text is empty.
+public struct HeldPage: Sendable, LengthsOnly {
+  public let page: PageDocument?
+  public let mark: TalkMark?
+
+  public init(page: PageDocument?, mark: TalkMark?) {
+    self.page = page?.hasText == true ? page : nil
+    self.mark = mark
+  }
+
+  // The day's page as the journal holds it, a pending claim's or else the drawn record, and the device row `talkTake`.
+  public init(_ read: Reader) throws {
+    self.init(page: try JournalWriteState(read, day: read.moment.today).held,
+              mark: try read.device(TalkMark.key).flatMap { $0.isNull ? nil : try TalkMark(json: $0) })
+  }
+
+  public var text: String { page?.body ?? "" }
+
+  // What a save leaves standing, as SaveSpoken writes it: nothing where its guard fails, else its page and its mark.
+  func applying(_ save: SaveSpoken) -> HeldPage {
+    guard save.admits(self) else { return self }
+    let page = save.body.map { PageDocument(body: $0, mood: self.page?.mood, energy: self.page?.energy, source: save.source) } ?? self.page
+    return HeldPage(page: page, mark: save.mark)
+  }
+
+  public var description: String { "HeldPage(\(text.utf8.count) bytes, \(mark == nil ? "no mark" : "a mark"))" }
 }
 
 // D-4 the span of today's page a take writes: each session's words, in the order the sessions opened, after the page's text before the take.
@@ -78,32 +105,35 @@ public struct Passage: Sendable, LengthsOnly {
   }
 
   public let before: String
-  // The page's text before the take with its trailing whitespace removed: what the passage follows after a blank line.
+  // What the passage follows after a blank line: the page's text before the take with its trailing whitespace removed.
   public let head: String
   public var parts: [[Words]]
 
-  public init(after before: String, parts: [[Words]] = []) {
-    var scalars = before.unicodeScalars[...]
-    while let last = scalars.last, TextWhitespace.contains(last) { scalars = scalars.dropLast() }
-    self.before = before
-    head = String(Substring(scalars))
-    self.parts = parts
+  init(before: String, head: String, parts: [[Words]]) {
+    self.before = before; self.head = head; self.parts = parts
   }
 
-  // D-5: a page that has the mark's digest, read by its lengths: the bytes before, a blank line when a part has bytes and the page had text, each part one space after another.
-  public init(reading page: String, by mark: TalkMark) {
+  public init(after before: String, parts: [[Words]] = []) {
+    self.init(before: before, head: JournalWriting.trim(before, leading: false), parts: parts)
+  }
+
+  // D-5: a page read by the mark's lengths, its head, a blank line and each part one space after another; nil where the mark does not fit the page.
+  public init?(reading page: String, by mark: TalkMark) {
     let bytes = Array(page.utf8)
-    let text = { (start: Int, count: Int) in String(decoding: bytes[min(start, bytes.count)..<min(start + count, bytes.count)], as: UTF8.self) }
     var cursor = mark.bytesBefore + (mark.bytesBefore > 0 && mark.sessions.contains { $0.bytesSaved > 0 } ? 2 : 0)
-    var parts: [[Words]] = []
-    var follows = false
+    var spans: [Range<Int>] = []
     for session in mark.sessions {
-      if session.bytesSaved > 0 && follows { cursor += 1 }
-      parts.append([Words(text(cursor, session.bytesSaved))])
-      follows = follows || session.bytesSaved > 0
+      if session.bytesSaved > 0 && spans.contains(where: { !$0.isEmpty }) { cursor += 1 }
+      spans.append(cursor..<cursor + session.bytesSaved)
       cursor += session.bytesSaved
     }
-    self.init(after: text(0, mark.bytesBefore), parts: parts)
+    guard mark.bytesBefore <= bytes.count, cursor <= bytes.count, let head = String(validating: bytes[..<mark.bytesBefore], as: UTF8.self) else { return nil }
+    var parts: [[Words]] = []
+    for span in spans {
+      guard let part = String(validating: bytes[span], as: UTF8.self) else { return nil }
+      parts.append([Words(part)])
+    }
+    self.init(before: head, head: head, parts: parts)
   }
 
   // Text holds text when it has a character that is not whitespace, as the journal decides that a page holds text.
@@ -161,7 +191,7 @@ public struct SaveSpoken: Action, LengthsOnly {
   public func load(_ read: Reader) throws -> JournalWriteState { try JournalWriteState(read, day: day) }
 
   public func decide(_ loaded: JournalWriteState, ids: IDSource) throws(Violation) -> Decision<String?, JournalRefusal> {
-    guard admits(loaded.held?.body ?? "") else { return .unchanged(nil) }
+    guard admits(HeldPage(page: loaded.held, mark: nil)) else { return .unchanged(nil) }
     var markAlone = Plan()
     markAlone.device(TalkMark.key, mark?.json)
     guard let body else { return .write(markAlone, nil) }
@@ -175,8 +205,8 @@ public struct SaveSpoken: Action, LengthsOnly {
     }
   }
 
-  // The guard, read against the page's text as the device holds it, empty where the day has no page.
-  func admits(_ text: String) -> Bool { whilePage.map { $0 == TalkMark.digest(of: text) } ?? true }
+  // The guard, read against the page's text as the device holds it.
+  func admits(_ held: HeldPage) -> Bool { whilePage.map { $0 == TalkMark.digest(of: held.text) } ?? true }
 
   public var description: String {
     "SaveSpoken(\(day), \(body.map { "\($0.utf8.count) bytes" } ?? "the mark alone"), \(mark.map { "\($0.sessions.count) sessions" } ?? "clears the mark")\(whilePage == nil ? "" : ", guarded"))"
