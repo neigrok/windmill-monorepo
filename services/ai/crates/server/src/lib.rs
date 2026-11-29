@@ -1092,7 +1092,6 @@ pub async fn settle(
 ) -> Option<NanoUsd> {
     let (sender, receiver) = oneshot::channel();
     tokio::spawn(async move {
-        let _active = active;
         let mut sender = Some(sender);
         let start = Instant::now();
         let mut reported = false;
@@ -1106,6 +1105,7 @@ pub async fn settle(
             .await
             {
                 Ok(Ok(outcome)) => {
+                    drop(active);
                     if let Some(sender) = sender.take() {
                         let _ = sender.send(Some(outcome.charged));
                     }
