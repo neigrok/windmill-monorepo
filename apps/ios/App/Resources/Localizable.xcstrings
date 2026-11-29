@@ -2206,9 +2206,6 @@
     "Couldn't sign out. Try again." : {
 
     },
-    "Couldn’t undo. The page changed." : {
-
-    },
     "Couldn’t bring back %@" : {
       "comment" : "The band after an Undo of a delete brought nothing back: the name of the step, the roadmap or the kind, or a subtask's words or a link's title"
     },
@@ -2258,6 +2255,9 @@
     },
     "Couldn’t undo" : {
       "comment" : "The band after an Undo that brought nothing back of an act that is not a delete"
+    },
+    "Couldn’t undo. The page changed." : {
+
     },
     "Create" : {
 
@@ -5076,13 +5076,13 @@
     "Today's page" : {
 
     },
+    "Today’s page" : {
+
+    },
     "Today’s page is full." : {
 
     },
     "Today’s page is full. The last words did not fit." : {
-
-    },
-    "Today’s page" : {
 
     },
     "Tonight" : {

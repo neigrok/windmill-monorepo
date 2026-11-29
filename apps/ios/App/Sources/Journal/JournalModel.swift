@@ -374,9 +374,18 @@ final class JournalModel {
 }
 
 // Today's page as a part draws it: its text, each run of words not yet settled, and the passage lit, as ranges of the
-// text's UTF-16.
-struct DrawnPage: Equatable {
+// text's UTF-16. Printed, it shows its lengths alone.
+nonisolated struct DrawnPage: Equatable, Sendable, LengthsOnly {
   let text: String
   let unsettled: [NSRange]
   let lit: NSRange?
+
+  var description: String { "DrawnPage(bytes:\(text.utf8.count),unsettled:\(unsettled.count),lit:\(lit != nil))" }
+}
+
+// The room holds the journal's pages: printed, dumped or named in a failed test, it shows its counts alone (INV-4).
+extension JournalModel: @MainActor CustomStringConvertible, @MainActor CustomDebugStringConvertible, @MainActor CustomReflectable {
+  var description: String { "JournalModel(days:\(room?.days.count ?? 0),today:\(document.body.utf8.count),talkHolds:\(talkHolds))" }
+  var debugDescription: String { description }
+  var customMirror: Mirror { Mirror(self, children: [:]) }
 }

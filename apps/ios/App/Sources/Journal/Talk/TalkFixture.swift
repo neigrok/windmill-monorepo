@@ -199,7 +199,7 @@ enum TalkFixture {
       guard let first = await opened(1) else { return }
       await speak(Self.turns[0..<2], then: "and for once I didn't reach for my", on: first)
       first.hangUp()
-      try? await Task.sleep(for: .seconds(3))
+      try? await Task.sleep(for: .seconds(6))
       let heard = Self.turns[0..<2] + ["and for once I didn't reach for my"]
       service.results.give(.json(Self.ended(heard, stop: "completed", code: nil, allowance: Self.allowance()), status: 200), to: Self.call(1))
       if case .bridgeFails = script.service { return service.upgrades.give(.offline, to: Self.call(2)) }

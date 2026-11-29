@@ -90,8 +90,8 @@ import SyncSchema
     try await take(room)
     Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page the take left")
     await room.driver.press()?.value
-    let after = try room.rig.stored().text
-    #expect(after.contains("Walked to the river."), "the page after the second press: \(after.utf8.count) bytes")
+    let after = try room.rig.stored().text, kept = after.contains("Walked to the river.")
+    #expect(kept, "the page after the second press: \(after.utf8.count) bytes")
     #expect(!room.driver.offersUndo)
   }
 
@@ -188,8 +188,8 @@ import SyncSchema
     room.model.editing = true
     room.model.type(room.model.document.body + "x")
     _ = room.model.save()
-    let after = try room.rig.stored().text
-    #expect(after.contains("Walked to the river."), "after one typed character the store holds \(after.utf8.count) bytes")
+    let after = try room.rig.stored().text, kept = after.contains("Walked to the river.")
+    #expect(kept, "after one typed character the store holds \(after.utf8.count) bytes")
   }
 
   // The poll reads while the take still ends: the page stays Talk's until the take has ended.
@@ -306,7 +306,8 @@ import SyncSchema
     let stored = try room.rig.stored().text
     Self.same(room.model.document.body, stored, "the editor's page once given back")
     Self.same(room.model.drawnToday.text, stored, "the page drawn once given back")
-    #expect(!stored.contains("Rang home."), "the take's next save writes from the head it found")
+    let overwritten = !stored.contains("Rang home.")
+    #expect(overwritten, "the take's next save writes from the head it found")
   }
 
   // A turn whose save the store does not take is drawn unsettled; once a later save lands and the take ends, the room
@@ -409,7 +410,8 @@ import SyncSchema
     #expect(room.model.talkBand == TalkBand("Talk stops just before midnight.", .undo))
     room.rig.time.move(to: mustEndBy + 60_000)
     room.model.refresh()
-    #expect(room.model.editorDay == room.model.today && room.model.document.body.isEmpty)
+    let empty = room.model.document.body.isEmpty
+    #expect(room.model.editorDay == room.model.today && empty)
     #expect(room.model.talkBand == TalkBand("Talk stops just before midnight.", room.driver.offersUndo ? .undo : .dismiss))
   }
 
