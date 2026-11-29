@@ -92,6 +92,8 @@ PINS = {
                                                    'page-whitespace-alone', 'passage-empties'],
         '§5.3 the page\'s size limit': ['page-full', 'open-page-full', 'page-full-failed'],
         '§5.3 a save the store did not take': ['unsaved-turn-then-next-turn', 'unsaved-last-save-of-an-ended-take', 'unsaved-recovery-write'],
+        '§5.3 a step whose first saves landed keeps them': ['unsaved-only-the-end-waits-save-landed', 'unsaved-only-a-recoverys-write-landed'],
+        '§5.3 a shown page that is not the take\'s lights no passage': ['unsaved-another-hands-page-is-not-the-takes'],
         '§5.2 the service commits a turn itself': ['turn-forced'],
         '§5.4 an end before the first `started`': ['end-while-connecting'],
         '§5.4 the causes of an end': ['end-at-take-max', 'end-before-day-end', 'end-background', 'end-microphone-taken', 'end-capture-failed',
@@ -104,6 +106,7 @@ PINS = {
         '§5.4 step 4, Undo only while the page differs from the page found': ['undo-after-refused-take', 'undo-after-end-while-connecting',
                                                                             'undo-after-a-take-that-wrote-nothing', 'undo-after-the-passage-emptied'],
         '§5.4 step 4, an Undo the store did not take': ['undo-refused-by-another-hand', 'undo-not-saved-then-again', 'undo-refused-stays-spent-when-the-page-returns'],
+        '§5.4 step 4, a press withdraws Undo whatever its saves did': ['unsaved-press-keeps-undo-withdrawn'],
         '§5.2 a frame captured while the microphone is closed': ['frames-while-closed'],
         'the orders of a step': ['bridge-retry-and-background-one-step', 'press-in-the-step-its-wait-ends', 'end-wait-past-a-late-wake'],
         'the clock: two saves at one instant, and an empty run of frames': ['undo-at-the-end-wait', 'frames-empty-at-the-limit'],
@@ -134,6 +137,8 @@ PINS = {
                                                                  'undo-after-recovery-and-room-returned'],
         '§5.6 a mark that does not fit its page': ['recover-mark-cuts-a-character', 'recover-mark-past-the-page', 'recover-mark-that-stops-short',
                                                     'recover-mark-whose-space-is-a-newline'],
+        '§5.6 a recovery an uncommitted write ended reads on': ['unsaved-last-answer-is-read-again', 'unsaved-undo-during-a-recovery'],
+        '§5.6 a recovery reads by no mark the store does not hold': ['unsaved-recovery-begun-on-no-stored-mark', 'unsaved-recovery-begun-on-an-older-mark'],
         'INV-2 another device meanwhile': ['other-device-meanwhile'],
     },
 }
@@ -534,6 +539,17 @@ def negative_probes(documents, reasons=None):
         'Undo offered over the page the take found': lambda docs: out(docs, 'undo-after-the-passage-emptied', 6).update(mark=None),
         'a late wake that does not reach the end wait': lambda docs: out(docs, 'end-wait-past-a-late-wake', -1).update(
             phase='ending', do=[{'microphone': 'closed'}]),
+        # The fix pass of 2026-11-29 on what the store's word takes back.
+        'an Undo a press withdrew returned by the store\'s word': lambda docs: out(docs, 'unsaved-press-keeps-undo-withdrawn', 9).update(
+            saved={'body': 'Up early.\n', 'source': 'typed'}),
+        'an Undo guarded on the page before the save that landed': lambda docs: out(docs, 'unsaved-only-the-end-waits-save-landed', -1).update(
+            {key: copy.deepcopy(out(docs, 'unsaved-only-the-end-waits-save-landed', -2)[key]) for key in ('saved', 'mark', 'page')}),
+        'an Undo guarded on the page before the write that landed': lambda docs: out(docs, 'unsaved-only-a-recoverys-write-landed', -1).update(
+            {key: copy.deepcopy(out(docs, 'unsaved-only-a-recoverys-write-landed', -2)[key]) for key in ('saved', 'mark', 'page')}),
+        'a recovery that reads by a mark the store never held': lambda docs: out(docs, 'unsaved-recovery-begun-on-no-stored-mark', 6).update(
+            phase='recovering', wakeAt=story(docs, 'unsaved-recovery-begun-on-no-stored-mark')['steps'][5]['out']['wakeAt']),
+        'an answer not written read no more': lambda docs: out(docs, 'unsaved-last-answer-is-read-again', 3).update(do=[]),
+        'a recovery an unwritten Undo had ended left ended': lambda docs: out(docs, 'unsaved-undo-during-a-recovery', 11).update(phase='recovered', wakeAt=None),
     }
     for name, mutate in probes.items():
         invalid = copy.deepcopy(documents)

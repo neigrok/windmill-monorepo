@@ -194,8 +194,10 @@ The room keeps the screen awake while a take runs, so Auto-Lock does not end it.
 - **Saving.** At each `turn`, and at each session's end, `SaveSpoken` saves the page with every
   settled turn in place, and writes the mark's lengths and digest in the same local write. It
   replaces the page's text whole, as typing does, and never carries a page into another day.
-  When the store says a save did not commit, the take shows the words the store lacks as unsettled,
-  or not at all once it has ended, and its next save writes the whole passage again.
+  When the store says a save did not commit, the saves of that step that left the store as it now
+  holds stand, and what the others changed is taken back: the take shows the words the store lacks
+  as unsettled, or not at all once it has ended, and its next save writes the whole passage again
+  from the head it found, also when another hand changed the page meanwhile.
 - A page Talk has written into has `source` `spoken`, and typing keeps it.
 - While a take runs, the page takes no typing on that device, and in a browser no other tab types
   on it.
@@ -282,6 +284,9 @@ scope whole. A recovery never starts while a take is in memory and has not ended
   each part stands. Otherwise it changes nothing but the mark. A mark whose head, blank line and
   parts do not give that page back byte for byte is no take's: it is cleared and nothing is written.
 - It clears the mark once every session has answered or `RECOVER_FOR` has passed for it.
+- When the store says a write of its own or an Undo's did not commit, it is as it was before that
+  write, and reads that session's result again. It reads only by the mark the store holds: when
+  that mark names other sessions it starts again from it, and with none it ends.
 - It never opens a session and never records, and it writes nothing once a take has begun on the
   device.
 

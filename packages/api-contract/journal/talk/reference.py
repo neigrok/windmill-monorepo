@@ -105,6 +105,8 @@ def commits(energies):
 class Store:
     def __init__(self, page, mark):
         self.page, self.mark = page, mark
+        # The page's text and the mark as each save of the step leaves them, which the store's word on that step is matched against.
+        self.leaves = []
 
     def found(self):
         return self.page if self.page and holds_text(self.page['body']) else None
@@ -119,6 +121,7 @@ class Store:
         if body is not None:
             self.page = {'body': body, 'source': source} if holds_text(body) else None
         self.mark = mark
+        self.leaves.append((self.text(), copy.deepcopy(mark)))
         return True
 
 
@@ -149,6 +152,8 @@ class Reading:
 class Out:
     def __init__(self):
         self.do, self.send = [], []
+        # What a save changed in what a part believes, beside the save's place among the step's saves.
+        self.taken = []
 
 
 # D9: a step's orders by kind, each once; an order to open a callId and one to close it cancel.
@@ -193,7 +198,7 @@ class Take:
         self.phase, self.sessions, self.reading = None, [], Reading()
         self.frames, self.kept, self.microphone, self.end_owed = 0, [], False, False
         self.cause, self.code, self.bridges, self.full, self.wrote = None, None, 0, False, False
-        self.bridge_ends = self.retry_at = self.end_sent = self.refusal = self.offer = self.stash = None
+        self.bridge_ends = self.retry_at = self.end_sent = self.refusal = self.offer = None
 
     def press(self, at):
         self.pressed, self.day, self.day_ends = at, local_day(at, self.offset), day_end(at, self.offset)
@@ -241,9 +246,9 @@ class Take:
         body, source = self.page()
         if body is not None and utf8(body) > PAGE_MAX:
             return False
-        # What this save replaces, which the store's word that it did not commit gives back.
-        if self.stash is None:
-            self.stash = (self.written, self.wrote, [(session.saved, set(session.stored), session.last_stored) for session in self.sessions])
+        # What this save replaces, which the store's word that it did not land gives back.
+        stash = (self.written, self.wrote, [(session.saved, set(session.stored), session.last_stored) for session in self.sessions])
+        self.out.taken.append((len(self.store.leaves), 'take', (self, stash)))
         for session, part in zip(self.sessions, self.parts()):
             session.saved = part
             session.stored = {number for number, turn in session.turns.items() if turn['settled']}
@@ -255,16 +260,15 @@ class Take:
             self.view = self.store.page
         return True
 
-    # The store says a save of the step before did not commit: the take believes again what its save before that left,
-    # shows the page as stored once that is what it shows, and an ended take offers its Undo of that page.
-    def unsaved(self):
-        if self.stash is not None:
-            self.written, self.wrote, states = self.stash
+    # The store says a save of the step before did not land: the take believes again what the store held before its first
+    # save that did not, shows the page as stored once that is what it shows, and an ended take offers its Undo of that page.
+    def unsaved(self, stash):
+        if stash is not None:
+            self.written, self.wrote, states = stash
             for session, (saved, stored, last_stored) in zip(self.sessions, states):
                 session.saved, session.stored, session.last_stored = saved, stored, last_stored
             if self.phase == 'ended':
                 self.offer = {'day': self.day, 'page': self.given, 'guard': self.written}
-        self.stash = None
         self.view = self.store.found()
 
     def place(self, session, text):
@@ -524,10 +528,12 @@ class Take:
 class Recovery:
     def __init__(self, store, offset, at, out):
         self.store, self.offset, self.reading, self.out = store, offset, Reading(), out
-        self.answered, self.outcome, self.phase = 0, None, 'recovering'
+        self.answered, self.outcome, self.phase, self.sessions = 0, None, 'recovering', []
         mark = store.mark
         if mark is None or mark['day'] != local_day(at, offset) or not mark['sessions']:
             return self.drop()
+        # The sessions it reads, each with the instant it was last heard; the store's mark is its own while it names them.
+        self.day, self.sessions = mark['day'], [(session['callId'], session['heardAt']) for session in mark['sessions']]
         # D13: a mark that does not fit the page that has its digest is no take's: it is dropped and nothing is written.
         if digest(store.text()) == mark['pageDigest'] and located(store.text(), mark) is None:
             return self.drop()
@@ -550,13 +556,25 @@ class Recovery:
             self.end('recovered')
 
     def check_day(self, at):
-        if self.phase == 'recovering' and self.store.mark['day'] != local_day(at, self.offset):
+        if self.phase == 'recovering' and self.day != local_day(at, self.offset):
             self.drop()
+
+    def names(self, mark):
+        return mark is not None and [(session['callId'], session['heardAt']) for session in mark['sessions']] == self.sessions
+
+    def state(self):
+        return copy.deepcopy((self.phase, self.reading, self.answered, self.outcome))
+
+    def restore(self, state):
+        self.phase, self.reading, self.answered, self.outcome = copy.deepcopy(state)
+
+    def read_again(self, call, at):
+        self.reading.polls[call] = at
 
     def deadlines(self):
         if self.phase != 'recovering':
             return []
-        heard = {session['callId']: session['heardAt'] for session in self.store.mark['sessions']}
+        heard = dict(self.sessions)
         return [(at, 'poll', call) for call, at in self.reading.polls.items()] + [(heard[call] + RECOVER_FOR, 'expiry', call) for call in self.reading.calls]
 
     def fire(self, at, kind, call):
@@ -609,8 +627,8 @@ class Driver:
     def __init__(self, given):
         self.store, self.offset, self.calls = Store(given['page'], given['mark']), given['offsetSeconds'], list(given['callIds'])
         self.take = self.recovery = self.acting = self.shown = self.offer = None
-        # What the step before did to Undo that a save not committed takes back: the offer as it began, and the one it spent.
-        self.offer_before = self.spent = None
+        # The step before's saves: what each left in the store, and what each changed in what a part believes.
+        self.ledger = ([], [])
         self.now = Out()
 
     def step(self, at, given):
@@ -622,12 +640,11 @@ class Driver:
         if name == 'changed':
             self.store.page = value
             return self.out(name)
+        self.store.leaves = []
         # The store's word on the saves of the step before is read before the deadlines of this one.
         if name == 'unsaved':
             self.store.page, self.store.mark = value['page'], value['mark']
-            self.take_back()
-        else:
-            self.confirm()
+            self.take_back(at)
         self.advance(at)
         frames = expand(value) if name == 'frames' else [None]
         for index, level in enumerate(frames):
@@ -635,6 +652,7 @@ class Driver:
                 self.advance(at + FRAME * index)
             self.hand(at + FRAME * index, name, level if name == 'frames' else value)
             self.collect()
+        self.ledger = (self.store.leaves, self.now.taken)
         return self.out(name)
 
     def advance(self, at):
@@ -653,23 +671,37 @@ class Driver:
             part.fire(instant, kind, call)
         self.collect()
 
-    # The saves of the step before committed.
-    def confirm(self):
+    # A save of the step before did not land: those that landed are every save up to the last that leaves the store as it is
+    # held, what the others changed is taken back, the latest first, and then a recovery reads by the stored mark.
+    def take_back(self, at):
+        leaves, taken = self.ledger
+        held = (self.store.text(), self.store.mark)
+        landed = max((index + 1 for index, leave in enumerate(leaves) if leave == held), default=0)
+        stash, returned = None, False
+        for index, kind, payload in reversed(taken):
+            if index < landed:
+                continue
+            if kind == 'take':
+                stash = payload
+            elif kind == 'undo':
+                offer, state = payload
+                self.offer, returned = copy.deepcopy(offer), True
+                if state is not None:
+                    self.recovery.restore(state)
+            else:
+                call, state, guard = payload
+                self.recovery.restore(state)
+                self.recovery.read_again(call, at + RESULT_POLL)
+                if guard is not None and self.offer is not None:
+                    self.offer['guard'] = guard
         if self.take is not None:
-            self.take.stash = None
-        self.offer_before, self.spent = copy.deepcopy(self.offer), None
-
-    # A save of the step before did not commit: each part believes the store again. An Undo it spent returns while the page
-    # is still the one it guards on; an offer a recovery's write moved goes back.
-    def take_back(self):
-        if self.take is not None:
-            self.take.unsaved()
-        if self.spent is not None:
-            self.offer = self.spent if digest(self.store.text()) == digest(self.spent['guard']) else None
-        else:
-            self.offer = copy.deepcopy(self.offer_before)
+            self.take.unsaved(stash[1] if stash is not None and stash[0] is self.take else None)
         self.collect()
-        self.offer_before, self.spent = copy.deepcopy(self.offer), None
+        if returned and self.offer is not None and digest(self.store.text()) != digest(self.offer['guard']):
+            self.offer = None
+        recovery = self.recovery
+        if recovery is not None and recovery.phase == 'recovering' and not recovery.names(self.store.mark):
+            self.recovery = self.acting = Recovery(self.store, self.offset, at, self.now)
 
     # An ended take hands its Undo to the driver.
     def collect(self):
@@ -703,9 +735,14 @@ class Driver:
         elif name == 'undo':
             self.undo()
         elif name == 'result':
+            recovery = self.acting if self.acting is self.recovery else None
+            before = (len(self.store.leaves), recovery.state(), (self.offer or {}).get('guard')) if recovery is not None else None
             written = self.acting.result(at, value)
             if written is not None and self.offer is not None:
                 self.offer['guard'] = written
+            if written is not None and recovery is not None:
+                index, state, guard = before
+                self.now.taken.append((index, 'answer', (value['callId'], state, guard)))
         elif take is None:
             return
         elif name == 'frames':
@@ -729,11 +766,13 @@ class Driver:
         if offer is None or offer['guard'] == page['body']:
             return
         self.offer = None
+        index, reading = len(self.store.leaves), self.recovery is not None and self.recovery.phase == 'recovering'
+        state = self.recovery.state() if reading else None
         if not self.store.save(page['body'], page['source'], None, while_page=digest(offer['guard'])):
             return
-        self.spent = offer
+        self.now.taken.append((index, 'undo', (copy.deepcopy(offer), state)))
         self.take.view = self.store.page
-        if self.recovery is not None and self.recovery.phase == 'recovering':
+        if reading:
             self.recovery.end('undo')
 
     def out(self, name):
