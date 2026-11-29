@@ -962,6 +962,12 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   steps, is not listed, as on the web; a person whose last roadmap was deleted elsewhere stands on *No roadmaps yet*,
   which has no title menu and so no way to Set Aside; and 10.5a draws the title menu before 01.3's tiles, which the room
   draws there too.
+- **Roadmap · iOS · the foot's + at the largest text.** Section 12's note gives the foot's + and the Coach
+  circle `.accessibilityShowsLargeContentViewer()`, and 02.16 gives the +'s long press the menu with *Paste Steps*. At the
+  accessibility sizes the Large Content Viewer takes the long press, and lifting the finger opens New Step, so *Paste
+  Steps* could not be reached there. The + keeps its size at every text size and its menu, with no Large Content Viewer
+  (`RoadmapRoom.swift`); the Coach circle and the switch row's circles show it. To rule: the + as built, or another way
+  to *Paste Steps* at the accessibility sizes.
 - **Roadmap · iOS · what Coach's proposals leave for the boards.** Section 11's proposals, their review and Coach's
   photo are built from 11.7b, 11.9 to 11.16c, 11.22b and 11.24. The review's Graph (11.10, 11.14 to 11.14d) draws the roadmap in the room's own Graph layout, as the
   Graph tab shows it, where the boards draw a top-down tree; the marks and the legend are as drawn, and a proposed step

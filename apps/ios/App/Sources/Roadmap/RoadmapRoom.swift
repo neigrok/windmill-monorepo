@@ -28,8 +28,8 @@ struct RoadmapRoom: View {
           if let selection = roadmap.selection, let open = roadmap.shown {
             BoardSelectionBar(roadmap: roadmap, selection: selection, open: open)
           } else {
-            ToolbarItem(placement: .topBarLeading) { RoomMenu(app: app) }
-            ToolbarItem(placement: .topBarTrailing) { RoomAccountButton(action: app.openYou).disabled(app.editorReadOnly) }
+            ToolbarItem(placement: .topBarLeading) { RoomMenu(app: app).heldAtBarSize() }
+            ToolbarItem(placement: .topBarTrailing) { RoomAccountButton(action: app.openYou).disabled(app.editorReadOnly).heldAtBarSize() }
           }
         }.roomBar(.roadmap)
         .navigationDestination(for: RoadmapModel.Stacked.self) { stacked in RoadmapScreen(root: roadmap, stacked: stacked, app: app) }
@@ -191,10 +191,11 @@ struct RoadmapViews: View {
 
 extension RoadmapViews {
   // 02.16: a tap is New Step, and a long press offers it above Paste Steps. The tap is a Button's, since a Menu's primary
-  // action opens nothing on iOS 26.3 when the app is built with the iOS 27 SDK.
+  // action opens nothing on iOS 26.3 when the app is built with the iOS 27 SDK. The long press stays the menu's at every
+  // text size, so the circle shows no Large Content Viewer, which would take that press.
   var newStep: some View {
     Button("New Step", systemImage: "plus") { roadmap.newStep(from: .foot) }
-      .modifier(GlassCircle())
+      .modifier(GlassCircle(showsLargeContent: false))
       .contextMenu {
         Button("New Step", systemImage: "plus") { roadmap.newStep(from: .foot) }
         Button("Paste Steps", systemImage: "list.clipboard") { Task { await roadmap.pasteSteps() } }.accessibilityIdentifier("roadmap-paste-steps")
@@ -274,12 +275,23 @@ extension View {
     if #available(iOS 26.0, *) { safeAreaBar(edge: .top) { if !away { SwitchRow(roadmap: roadmap, open: open, graph: graph) } } }
     else { safeAreaInset(edge: .top) { if !away { SwitchRow(roadmap: roadmap, open: open, graph: graph).background(.bar) } } }
   }
+
+  // A control of the room's bar, its switch row or its foot (Roadmap · iOS 12.1): held at the size the system's bar items
+  // keep, and, unless its long press is taken, shown in the Large Content Viewer on a long press at the accessibility sizes.
+  @ViewBuilder func heldAtBarSize(showsLargeContent: Bool = true) -> some View {
+    if showsLargeContent { dynamicTypeSize(...DynamicTypeSize.large).accessibilityShowsLargeContentViewer() }
+    else { dynamicTypeSize(...DynamicTypeSize.large) }
+  }
 }
 
-// One symbol in a circle of the system's glass, bordered before iOS 26, in the room's ink: the switch row's tools and New step.
+// One symbol in a circle of the system's glass, bordered before iOS 26, in the room's ink: the switch row's tools, New step,
+// the Coach circle and the composer's attach. It keeps the bar's size at every text size.
 struct GlassCircle: ViewModifier {
+  var showsLargeContent = true
+
   func body(content: Content) -> some View {
     shaped(content.labelStyle(.iconOnly)).buttonBorderShape(.circle).controlSize(.large).tint(RoadmapPalette.ink)
+      .heldAtBarSize(showsLargeContent: showsLargeContent)
   }
 
   @ViewBuilder func shaped(_ control: some View) -> some View {

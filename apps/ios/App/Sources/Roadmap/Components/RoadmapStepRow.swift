@@ -1,9 +1,11 @@
 import SwiftUI
 import RoadmapDomain
 
-// A step's row wherever the room lists steps (Roadmap · iOS 01.1, 03.1, 07.1): a link to the step's page, with its state's
-// symbol on its first line, in its kind's colour and said by the kind's name, or by the hue's where no kind names it;
-// the step's name; the line its list says under it; and on the Board the pill of the roadmap it opens and its excerpt.
+// A step's row wherever the room lists steps (Roadmap · iOS 01.1, 03.1, 07.1, 12.1): a link to the step's page, with its
+// state's symbol on its first line, in its kind's colour and said by the kind's name, or by the hue's where no kind names
+// it; the step's name; the line its list says under it; and on the Board the pill of the roadmap it opens and its
+// excerpt. At the accessibility sizes the symbol leads the name alone, and what the row says under it takes the row's
+// full width.
 struct RoadmapStepRow: View {
   let roadmap: RoadmapModel
   let row: RoadmapModel.Row
@@ -11,25 +13,50 @@ struct RoadmapStepRow: View {
   // On the Board, why the step stands in its group; on a step's page, the step's state.
   let line: String?
   var excerpt = false
-  // The column the state symbols stand in, so every row's words start on one line down the list at any text size.
+  // The column the state symbols stand in, so every row's name starts on one line down the list at any text size.
   @ScaledMetric(relativeTo: .body) var symbolColumn = 24.0
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     NavigationLink(value: roadmap.stacked(.step(row.id, by: door))) {
-      HStack(alignment: .firstTextBaseline, spacing: 12) {
-        Image(systemName: row.card.column.symbol).imageScale(.large).foregroundStyle(RoadmapPalette.kind(row.step.color))
-          .frame(width: symbolColumn).accessibilityLabel(row.colour ?? "").accessibilityHidden(row.colour == nil)
+      if typeSize.isAccessibilitySize {
+        // The row's height is its words' whole height: offered less, the list's cell cuts the name and the line short.
         VStack(alignment: .leading, spacing: 2) {
-          Text(row.name).foregroundStyle(row.card.column == .locked ? RoadmapPalette.inkDim : RoadmapPalette.ink)
-          if let line { Text(line).font(.footnote.weight(.semibold)).foregroundStyle(RoadmapPalette.inkDim) }
-          if excerpt, let opening = row.opening { OpeningPill(opening: opening) }
-          if excerpt && !row.step.description.isEmpty {
-            Text(row.step.description).font(.subheadline).foregroundStyle(RoadmapPalette.inkDim).lineLimit(2)
+          HStack(alignment: .firstTextBaseline, spacing: 12) {
+            symbol
+            name
+          }
+          under
+        }.fixedSize(horizontal: false, vertical: true)
+      } else {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+          symbol
+          VStack(alignment: .leading, spacing: 2) {
+            name
+            under
           }
         }
       }
     }.listRowInsets(EdgeInsets(top: 11, leading: RoomSpace.inset, bottom: 11, trailing: 13))
       .accessibilityElement(children: .combine).accessibilityIdentifier("roadmap-step")
+  }
+
+  var symbol: some View {
+    Image(systemName: row.card.column.symbol).imageScale(.large).foregroundStyle(RoadmapPalette.kind(row.step.color))
+      .frame(width: symbolColumn).accessibilityLabel(row.colour ?? "").accessibilityHidden(row.colour == nil)
+  }
+
+  var name: some View {
+    Text(row.name).foregroundStyle(row.card.column == .locked ? RoadmapPalette.inkDim : RoadmapPalette.ink)
+  }
+
+  // What the row says under the step's name: its list's line, and on the Board the pill and the two-line excerpt.
+  @ViewBuilder var under: some View {
+    if let line { Text(line).font(.footnote.weight(.semibold)).foregroundStyle(RoadmapPalette.inkDim) }
+    if excerpt, let opening = row.opening { OpeningPill(opening: opening) }
+    if excerpt && !row.step.description.isEmpty {
+      Text(row.step.description).font(.subheadline).foregroundStyle(RoadmapPalette.inkDim).lineLimit(2)
+    }
   }
 }
 

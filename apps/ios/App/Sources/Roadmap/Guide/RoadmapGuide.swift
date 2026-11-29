@@ -46,19 +46,12 @@ struct RoadmapGuide: View {
         }.fontWeight(.semibold).disabled(!draft.changed || !draft.fits).accessibilityIdentifier("roadmap-guide-save")
       }
     } else {
-      ToolbarItem(placement: .cancellationAction) { close }
+      ToolbarItem(placement: .cancellationAction) {
+        SheetClose(word: "Done") { roadmap.closeGuide() }.accessibilityIdentifier("roadmap-guide-close")
+      }
       if sheet.written {
         ToolbarItem(placement: .primaryAction) { Button("Edit") { sheet.edit(via: .edit) }.accessibilityIdentifier("roadmap-guide-edit") }
       }
-    }
-  }
-
-  // The sheet's close, the system's on iOS 26.
-  @ViewBuilder var close: some View {
-    if #available(iOS 26.0, *) {
-      Button(role: .close) { roadmap.closeGuide() }.accessibilityIdentifier("roadmap-guide-close")
-    } else {
-      Button("Done") { roadmap.closeGuide() }.accessibilityIdentifier("roadmap-guide-close")
     }
   }
 

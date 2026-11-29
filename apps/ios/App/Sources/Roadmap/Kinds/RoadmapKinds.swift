@@ -24,7 +24,9 @@ struct RoadmapKinds: View {
       }.background { RoadmapPalette.canvas.ignoresSafeArea() }
         .navigationTitle("Kinds").navigationBarTitleDisplayMode(.inline)
         .toolbar {
-          ToolbarItem(placement: .cancellationAction) { close }
+          ToolbarItem(placement: .cancellationAction) {
+            SheetClose(word: "Done") { roadmap.closeKinds() }.accessibilityIdentifier("roadmap-kinds-close")
+          }
           // Edit in the bar's ink; active, the system's checkmark in the room's accent, as 06.5 draws it.
           ToolbarItem(placement: .topBarTrailing) {
             EditButton().tint(editing.isEditing ? RoadmapPalette.accent : RoadmapPalette.ink).accessibilityIdentifier("roadmap-kinds-edit")
@@ -42,15 +44,6 @@ struct RoadmapKinds: View {
         }
         .onChange(of: path.isEmpty) { _, back in if back { naming = nil } }
     }.tint(RoadmapPalette.accent).presentationDetents([.large]).presentationDragIndicator(.visible)
-  }
-
-  // The sheet's close, the system's on iOS 26.
-  @ViewBuilder var close: some View {
-    if #available(iOS 26.0, *) {
-      Button(role: .close) { roadmap.closeKinds() }.accessibilityIdentifier("roadmap-kinds-close")
-    } else {
-      Button("Done") { roadmap.closeKinds() }.accessibilityIdentifier("roadmap-kinds-close")
-    }
   }
 
   func list(_ open: RoadmapModel.OpenRoadmap) -> some View {
