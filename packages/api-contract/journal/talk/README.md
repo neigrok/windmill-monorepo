@@ -309,9 +309,11 @@ empty, for the take, its recovery, Undo and `SaveSpoken`'s guard, while `saved` 
 - **Its day.** A take writes, and offers to write, only inside its day. A step at which the phone's local day is not
   the take's, because a `zone` input moved it either way or the step came later than `DAY_MARGIN` covers, writes no
   page: a take running or ending ends there, `dayEnd` unless another cause came first; the microphone closes, `end`
-  is sent while the take is `listening`, the door closes, nothing is waited for, it shows the page as stored, and its
-  mark is cleared as a recovery clears one whose day has passed. Words not yet saved at that step are lost. Undo is
-  offered only while the phone's day is the take's: such a step ends the offer, and an `undo` there writes nothing.
+  is sent while the take is `listening`, the door closes, nothing is waited for, it shows the page it is given, and
+  its mark is cleared as a recovery clears one whose day has passed. Words not yet saved at that step are lost. Undo
+  is offered only while the phone's day is the take's: such a step ends the offer, and an `undo` there writes nothing.
+  A story holds one page, so the page such a step is given, and shows, is the take's day's as stored; a device gives
+  the step its own today's page, the new day's, and a driver replaying the story compares `page` with that one.
 - **A save the store did not take.** At `unsaved` the saves of the step before that landed are every one up to the
   last that leaves the store as it now holds, the page's text byte for byte and the mark; they stand, and what each
   of the others changed is taken back, the latest first, and nothing else. A running take shows the words the store
