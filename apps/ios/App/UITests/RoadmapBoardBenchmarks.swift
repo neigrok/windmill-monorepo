@@ -83,5 +83,10 @@ import XCTest
                  work[work.count / 2], work[Int(Double(work.count) * 0.95)], work[Int(Double(work.count) * 0.99)], work[work.count - 1]))
     XCTAssertEqual(over, [], "scrolls over the budget: more than a tenth of their frames late, or the median of a frame's work past a frame")
     XCTAssertTrue(firsts.allSatisfy { $0 <= 1_000 }, "a first frame came later than a second after the switch")
+    // The system's witness of the same list, printed beside the frames above, which judge it: the hitch time ratio of
+    // five flings' deceleration as UIKit's signposts time it.
+    let options = XCTMeasureOptions()
+    options.iterationCount = 5
+    measure(metrics: [XCTOSSignpostMetric.scrollDecelerationMetric], options: options) { list.swipeUp(velocity: .fast) }
   }
 }

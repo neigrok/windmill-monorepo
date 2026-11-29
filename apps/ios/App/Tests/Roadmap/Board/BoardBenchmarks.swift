@@ -3,6 +3,7 @@ import Testing
 import DomainKit
 import DomainKitTesting
 import RoadmapDomain
+import SyncAPI
 import SyncCore
 import SyncEngine
 import SyncModelServer
@@ -14,21 +15,44 @@ import SyncSchema
 // room's read of the open roadmap, which is the Board's work before it draws, and the Board read again under each
 // query a person asks of it. Each measure prints one `bench` line beside its budget with the share of the budget it
 // used, and fails when it passes it. A query's read, which Find takes at every key, is held to a frame at 60 a second,
-// the frame the keystroke's redraw stands in. The budgets are held here on the Mac that runs the simulator: the share
-// says how wide the margin is for a phone, which is slower. The screen's own benchmark, `RoadmapBoardBenchmarks`, measures
+// the frame the keystroke's redraw stands in. The domain's reading after a change, which the room takes on the main
+// actor, is held to a frame after a change of marks alone and to the web's 50 ms after a change of the roadmap's
+// records. The budgets are held here on the Mac that runs the simulator: the share says how wide the margin is for a
+// phone, which is slower. The screen's own benchmark, `RoadmapBoardBenchmarks`, measures
 // the first frame and a scroll. Recolor and Delete N Steps are measured as the acts they write, against the App Hang
 // report's two seconds. The suite runs only under WM_BOARD_BENCH=1, which `Tools/board_bench.sh` sets on a
 // Release-configuration build.
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["WM_BOARD_BENCH"] == "1", "the Board's benchmarks run under WM_BOARD_BENCH=1"))
 @MainActor struct BoardBenchmarks {
-  // The handbook planted on a phone in memory, and its records as the room's model reads them.
-  func handbook() throws -> RoadmapTree {
+  // A roadmap's records as the room's views hold them: its entry in the person's list, and every record of its tree scope
+  // and of their overlay of it.
+  struct Held {
+    let listed: Record?
+    let tree: [Record]
+    let overlay: [Record]
+  }
+
+  // The handbook planted on a phone in memory, as the simulator's board plants it.
+  func plantedHandbook() throws -> (phone: Harness, planted: CreateRoadmap.Result) {
     let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
                         rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
-    let id = try RoadmapFixture.plantHandbook(phone.runner).tree
-    return try RoadmapTree(id: id, listed: phone.runner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).record(id, in: .drawn) },
-                           tree: phone.runner.read(id.tree) { try $0.records(in: .drawn) },
-                           overlay: phone.runner.read(id.overlay) { try $0.records(in: .drawn) })
+    return (phone, try RoadmapFixture.plantHandbook(phone.runner))
+  }
+
+  func records(of id: ID<RoadmapEntry>, on phone: Harness) throws -> Held {
+    Held(listed: try phone.runner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).record(id, in: .drawn) },
+         tree: try phone.runner.read(id.tree) { try $0.records(in: .drawn) },
+         overlay: try phone.runner.read(id.overlay) { try $0.records(in: .drawn) })
+  }
+
+  // The domain's reading of a roadmap from its records, as the room's model takes it at every change: the roadmap's
+  // records, the account, the graph, the Board, the legend, the effects, the openings and the guides.
+  func domainReading(of id: ID<RoadmapEntry>, _ held: Held) throws -> BoardRead {
+    let tree = try RoadmapTree(id: id, listed: held.listed, tree: held.tree, overlay: held.overlay)
+    let account = RoadmapAccount([tree])
+    let graph = try #require(account.graph(id.description))
+    _ = (LegendRead(tree), EffectsRead(graph, ids: [String]()).kept, account.openings(of: id.description), account.guides(id.description))
+    return BoardRead(graph)
   }
 
   func ms(_ duration: Duration) -> Double {
@@ -45,14 +69,16 @@ import SyncSchema
     return median <= budgetMs
   }
 
-  // §5: the room's read of the open roadmap, as the model takes it at every change of the phone's copy: the account's
-  // read, the domain's Board and legend, every step's row, the groups and what follows each step.
+  // §5: the room's read of the open roadmap, as the model takes it at every change of the phone's copy: the domain's
+  // records of it from its views' records, the account's read, the domain's Board and legend, every step's row, the
+  // groups and what follows each step.
   @Test func theRoomsReadOfFiveThousandStepsIsTakenWithinTheFirstFramesSecond() throws {
-    let tree = try handbook()
+    let (phone, planted) = try plantedHandbook()
+    let held = try records(of: planted.tree, on: phone)
     var reading: [Double] = []
     for _ in 0..<5 {
       let began = ContinuousClock.now
-      let account = RoadmapAccount([tree])
+      let account = RoadmapAccount([try RoadmapTree(id: planted.tree, listed: held.listed, tree: held.tree, overlay: held.overlay)])
       let open = try #require(account.list().first.flatMap { RoadmapModel.OpenRoadmap($0, in: account) })
       reading.append(ms(ContinuousClock.now - began))
       #expect(open.board.overall.total == 5_000 && open.board.overall.done == 120 && open.rows.count == 5_000)
@@ -60,11 +86,43 @@ import SyncSchema
     #expect(report("the room's read of the open roadmap", reading, budgetMs: 1_000))
   }
 
+  // A change of the open roadmap, read again by the domain as the room's model reads it after each: a change of marks
+  // alone (Complete, Reset, a mark that arrives), whose tree scope's views keep the records they hold, within a frame at
+  // 60 a second; and a change of the roadmap's records (a step, a link, a kind) within the web's 50 ms.
+  @Test func aChangeOfFiveThousandStepsIsReadWithinItsBudget() throws {
+    let (phone, planted) = try plantedHandbook()
+    let id = planted.tree
+    var held = try records(of: id, on: phone)
+    let upNext = try #require(try domainReading(of: id, held).columns.first { $0.name == .upNext }?.ids)
+    var marking: [Double] = []
+    var renaming: [Double] = []
+    for (place, step) in upNext.prefix(10).enumerated() {
+      let step = ID<RoadmapStep>(RecordID(step))
+      guard case .committed = try phone.runner.runAct(MarkStep.complete(tree: id, step: step)) else { throw AppFailure(message: "No mark was written.") }
+      held = Held(listed: held.listed, tree: held.tree, overlay: try records(of: id, on: phone).overlay)
+      var began = ContinuousClock.now
+      let marked = try domainReading(of: id, held)
+      marking.append(ms(ContinuousClock.now - began))
+      #expect(marked.overall.done == 121 + place)
+      let changes = RoadmapStep.Changes(label: "Renamed step \(place)")
+      guard case .committed = try phone.runner.runAct(ChangeStep(tree: id, step: step, changes: changes)) else { throw AppFailure(message: "No step was renamed.") }
+      held = try records(of: id, on: phone)
+      began = ContinuousClock.now
+      let renamed = try domainReading(of: id, held)
+      renaming.append(ms(ContinuousClock.now - began))
+      #expect(renamed.overall.done == 121 + place)
+    }
+    let holds = [report("the domain's reading after a change of marks", marking, budgetMs: 1_000.0 / 60),
+                report("the domain's reading after a change of a step", renaming, budgetMs: 50)]
+    #expect(holds == [true, true])
+  }
+
   // Each query the Board asks of the domain's read: another order, a kind shown, Find's words a key at a time, and a
   // branch, each read over the whole roadmap as the Board's list draws it.
   @Test func eachQueryOfFiveThousandStepsIsReadWithinAFrame() throws {
-    let tree = try handbook()
-    let account = RoadmapAccount([tree])
+    let (phone, planted) = try plantedHandbook()
+    let records = try records(of: planted.tree, on: phone)
+    let account = RoadmapAccount([try RoadmapTree(id: planted.tree, listed: records.listed, tree: records.tree, overlay: records.overlay)])
     let open = try #require(account.list().first.flatMap { RoadmapModel.OpenRoadmap($0, in: account) })
     let middle = open.tree.index.nodes[2_500].id
     let asked: [(measure: String, ask: (BoardReading) -> Void)] = [
