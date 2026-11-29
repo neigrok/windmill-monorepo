@@ -1,31 +1,121 @@
 use crate::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FundDecision {
+    Fund(Period, Stretch),
+    Move { grant: i64, period: Period },
+    Keep,
+    Conflict(FundConflict),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FundLabels {
+    pub funded: Option<&'static str>,
+    pub trimmed: Option<&'static str>,
+    pub reason: Option<&'static str>,
+}
+
+impl FundDecision {
+    pub fn outcome(self) -> GrantOutcome {
+        match self {
+            Self::Fund(..) => GrantOutcome::Ok,
+            Self::Move { .. } | Self::Keep => GrantOutcome::Replay,
+            Self::Conflict(_) => GrantOutcome::Conflict,
+        }
+    }
+
+    pub fn labels(self) -> FundLabels {
+        match self {
+            Self::Fund(_, Stretch::Whole) => FundLabels {
+                funded: Some("whole"),
+                ..FundLabels::default()
+            },
+            Self::Fund(_, Stretch::Rest(trim)) => FundLabels {
+                funded: Some("rest"),
+                trimmed: Some(trim.as_str()),
+                reason: None,
+            },
+            Self::Move { .. } => FundLabels {
+                funded: Some("moved"),
+                ..FundLabels::default()
+            },
+            Self::Keep => FundLabels {
+                funded: Some("kept"),
+                ..FundLabels::default()
+            },
+            Self::Conflict(reason) => FundLabels {
+                reason: Some(reason.as_str()),
+                ..FundLabels::default()
+            },
+        }
+    }
+}
+
 impl Fund {
     pub fn decide(
         &self,
         existing: Option<&Grant>,
         account_grants: &[Grant],
-    ) -> Result<GrantOutcome, StaticCode> {
+    ) -> Result<FundDecision, StaticCode> {
         if self.plan != Plan::One || self.reference.is_empty() || self.reference.len() > 256 {
             return Err(StaticCode::InvalidRequest);
         }
         Principal::new("account", self.account_id.clone())?;
         Period::new(self.period.start, self.period.end)?;
-        if let Some(grant) = existing {
-            if grant.account_id == self.account_id && grant.period == self.period {
-                return Ok(GrantOutcome::Replay);
-            }
-            return Ok(GrantOutcome::Conflict);
+        let Some(grant) = existing else {
+            return Ok(match self.funded_against(account_grants) {
+                Ok((period, stretch)) => FundDecision::Fund(period, stretch),
+                Err(reason) => FundDecision::Conflict(reason),
+            });
+        };
+        if grant.account_id != self.account_id
+            || grant.period.end != self.period.end
+            || self.period.start > grant.period.start
+        {
+            return Ok(FundDecision::Conflict(FundConflict::Reference));
         }
-        if account_grants.iter().any(|grant| {
-            grant.source == GrantSource::Subscription
-                && grant
-                    .effective_period()
-                    .is_some_and(|period| period.overlaps(self.period))
-        }) {
-            return Ok(GrantOutcome::Conflict);
+        match self.funded_against(account_grants.iter().filter(|other| other.id != grant.id)) {
+            Ok((period, _)) if period.start < grant.period.start => Ok(FundDecision::Move {
+                grant: grant.id,
+                period,
+            }),
+            _ => Ok(FundDecision::Keep),
         }
-        Ok(GrantOutcome::Ok)
+    }
+
+    fn funded_against<'a>(
+        &self,
+        grants: impl IntoIterator<Item = &'a Grant>,
+    ) -> Result<(Period, Stretch), FundConflict> {
+        let held: Vec<Period> = grants
+            .into_iter()
+            .filter(|grant| {
+                grant.source == GrantSource::Subscription && grant.account_id == self.account_id
+            })
+            .filter_map(Grant::effective_period)
+            .collect();
+        let start = held
+            .iter()
+            .find(|period| period.contains(self.period.start))
+            .map_or(self.period.start, |period| period.end);
+        if start >= self.period.end {
+            return Err(FundConflict::Empty);
+        }
+        let funded = Period {
+            start,
+            end: self.period.end,
+        };
+        if held.iter().any(|period| period.overlaps(funded)) {
+            return Err(FundConflict::Overlap);
+        }
+        let trimmed = start - self.period.start;
+        if trimmed == 0 {
+            return Ok((funded, Stretch::Whole));
+        }
+        if trimmed < 86_400_000 {
+            return Ok((funded, Stretch::Rest(Trim::UnderADay)));
+        }
+        Ok((funded, Stretch::Rest(Trim::ADayOrMore)))
     }
 }
 

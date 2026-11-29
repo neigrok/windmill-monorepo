@@ -251,47 +251,50 @@ fn prices_every_usage_category_and_long_prompt_independently() {
     );
 }
 
+fn fund(reference: &str, start: i64, end: i64) -> Fund {
+    Fund {
+        reference: reference.to_owned(),
+        account_id: "account".to_owned(),
+        plan: Plan::One,
+        period: Period::new(start, end).unwrap(),
+    }
+}
+
+fn funded(start: i64, end: i64, stretch: Stretch) -> Result<FundDecision, StaticCode> {
+    Ok(FundDecision::Fund(
+        Period::new(start, end).unwrap(),
+        stretch,
+    ))
+}
+
 #[test]
 fn grants_are_idempotent_and_only_same_source_overlaps_conflict() {
     let existing = grant(1, 100, 200, GrantSource::Subscription);
-    let request = Fund {
-        reference: existing.reference.clone(),
-        account_id: "account".to_owned(),
-        plan: Plan::One,
-        period: existing.period,
-    };
-    assert_eq!(
-        request.decide(Some(&existing), &[]),
-        Ok(GrantOutcome::Replay)
-    );
+    let request = fund(&existing.reference, 100, 200);
+    assert_eq!(request.decide(Some(&existing), &[]), Ok(FundDecision::Keep));
     assert_eq!(
         Fund {
             account_id: "other".to_owned(),
             ..request
         }
         .decide(Some(&existing), &[]),
-        Ok(GrantOutcome::Conflict)
+        Ok(FundDecision::Conflict(FundConflict::Reference))
     );
-    let request = Fund {
-        reference: "second".to_owned(),
-        account_id: "account".to_owned(),
-        plan: Plan::One,
-        period: Period::new(150, 250).unwrap(),
-    };
+    let request = fund("second", 50, 150);
     assert_eq!(
         request.decide(None, std::slice::from_ref(&existing)),
-        Ok(GrantOutcome::Conflict)
+        Ok(FundDecision::Conflict(FundConflict::Overlap))
     );
     assert_eq!(
         request.decide(None, &[grant(2, 100, 300, GrantSource::Owner)]),
-        Ok(GrantOutcome::Ok)
+        funded(50, 150, Stretch::Whole)
     );
     let mut closed = existing.clone();
     closed.closed_at = Some(existing.close_at(150).unwrap());
     assert_eq!(closed.close_at(180), Ok(150));
     assert_eq!(
-        request.decide(None, &[closed.clone()]),
-        Ok(GrantOutcome::Ok)
+        fund("second", 150, 250).decide(None, &[closed.clone()]),
+        funded(150, 250, Stretch::Whole)
     );
     assert_eq!(
         closed.reopen_outcome(&[grant(3, 150, 250, GrantSource::Subscription)]),
@@ -312,6 +315,443 @@ fn grants_are_idempotent_and_only_same_source_overlaps_conflict() {
             OwnerGrantDecision::Cap,
             OwnerGrantDecision::Existing
         )
+    );
+}
+
+#[test]
+fn a_period_starting_inside_a_held_grant_is_funded_for_the_rest_of_it() {
+    let (october_15, november, november_5, november_15, november_20, november_25) = (
+        1_792_022_400_000,
+        1_793_491_200_000,
+        1_793_836_800_000,
+        1_794_700_800_000,
+        1_795_132_800_000,
+        1_795_564_800_000,
+    );
+    let (charged, december, december_15, december_20, december_25, renewal_end, january_15) = (
+        1_796_068_800_000,
+        1_796_083_200_000,
+        1_797_292_800_000,
+        1_797_724_800_000,
+        1_798_156_800_000,
+        1_798_660_800_000,
+        1_799_971_200_000,
+    );
+    let day = 86_400_000;
+    let held = grant(1, november, december, GrantSource::Subscription);
+    let refunded = Grant {
+        closed_at: Some(november_20),
+        ..held.clone()
+    };
+    let later = grant(3, december_15, january_15, GrantSource::Subscription);
+    let renewed = grant(4, december, renewal_end, GrantSource::Subscription);
+    let elsewhere = [
+        Grant {
+            account_id: "other".to_owned(),
+            ..held.clone()
+        },
+        grant(2, november, december, GrantSource::Owner),
+    ];
+    for (grants, start, end, decision) in [
+        (
+            vec![held.clone()],
+            charged,
+            renewal_end,
+            funded(december, renewal_end, Stretch::Rest(Trim::UnderADay)),
+        ),
+        (
+            vec![held.clone()],
+            december - day + 1,
+            renewal_end,
+            funded(december, renewal_end, Stretch::Rest(Trim::UnderADay)),
+        ),
+        (
+            vec![held.clone()],
+            december - day,
+            renewal_end,
+            funded(december, renewal_end, Stretch::Rest(Trim::ADayOrMore)),
+        ),
+        (
+            elsewhere.to_vec(),
+            charged,
+            renewal_end,
+            funded(charged, renewal_end, Stretch::Whole),
+        ),
+        (
+            vec![refunded.clone()],
+            november_15,
+            december_15,
+            funded(november_20, december_15, Stretch::Rest(Trim::ADayOrMore)),
+        ),
+        (
+            vec![refunded.clone()],
+            november_20,
+            december_20,
+            funded(november_20, december_20, Stretch::Whole),
+        ),
+        (
+            vec![refunded.clone()],
+            november_25,
+            december_25,
+            funded(november_25, december_25, Stretch::Whole),
+        ),
+        (
+            vec![held.clone(), renewed.clone()],
+            december,
+            january_15,
+            funded(renewal_end, january_15, Stretch::Rest(Trim::ADayOrMore)),
+        ),
+        (
+            vec![held.clone()],
+            november_5,
+            november_25,
+            Ok(FundDecision::Conflict(FundConflict::Empty)),
+        ),
+        (
+            vec![held.clone()],
+            november_5,
+            december,
+            Ok(FundDecision::Conflict(FundConflict::Empty)),
+        ),
+        (
+            vec![held.clone()],
+            november,
+            december,
+            Ok(FundDecision::Conflict(FundConflict::Empty)),
+        ),
+        (
+            vec![held.clone(), later.clone()],
+            charged,
+            renewal_end,
+            Ok(FundDecision::Conflict(FundConflict::Overlap)),
+        ),
+        (
+            vec![held.clone()],
+            october_15,
+            november_15,
+            Ok(FundDecision::Conflict(FundConflict::Overlap)),
+        ),
+        (
+            vec![refunded.clone()],
+            october_15,
+            november_15,
+            Ok(FundDecision::Conflict(FundConflict::Overlap)),
+        ),
+        (
+            vec![held.clone()],
+            october_15,
+            december_15,
+            Ok(FundDecision::Conflict(FundConflict::Overlap)),
+        ),
+    ] {
+        assert_eq!(
+            fund("renewal", start, end).decide(None, &grants),
+            decision,
+            "{start}..{end}"
+        );
+    }
+    let closed_at_its_start = Grant {
+        closed_at: Some(december),
+        ..renewed.clone()
+    };
+    let around = Grant {
+        reference: "around".to_owned(),
+        ..grant(5, november_25, january_15, GrantSource::Subscription)
+    };
+    assert_eq!(
+        fund("around", november_25, january_15)
+            .decide(None, std::slice::from_ref(&closed_at_its_start)),
+        funded(november_25, january_15, Stretch::Whole)
+    );
+    assert_eq!(
+        closed_at_its_start.reopen_outcome(&[closed_at_its_start.clone(), around]),
+        GrantOutcome::Conflict
+    );
+}
+
+#[test]
+fn a_grant_funded_for_the_rest_replays_closes_reopens_and_meets_the_one_before_at_one_seam() {
+    let (november, november_15, november_20, charged, refunded, december) = (
+        1_793_491_200_000,
+        1_794_700_800_000,
+        1_795_132_800_000,
+        1_796_068_800_000,
+        1_796_076_000_000,
+        1_796_083_200_000,
+    );
+    let (december_15, renewal_end) = (1_797_292_800_000, 1_798_660_800_000);
+    let earlier = grant(1, november, december, GrantSource::Subscription);
+    let renewal = Grant {
+        reference: "renewal".to_owned(),
+        ..grant(2, december, renewal_end, GrantSource::Subscription)
+    };
+    let held = [earlier.clone(), renewal.clone()];
+    for (request, decision) in [
+        (fund("renewal", charged, renewal_end), FundDecision::Keep),
+        (fund("renewal", december, renewal_end), FundDecision::Keep),
+        (
+            fund("renewal", december + 1, renewal_end),
+            FundDecision::Conflict(FundConflict::Reference),
+        ),
+        (
+            fund("renewal", charged, renewal_end + 3_600_000),
+            FundDecision::Conflict(FundConflict::Reference),
+        ),
+        (
+            fund("renewal", charged, renewal_end - 3_600_000),
+            FundDecision::Conflict(FundConflict::Reference),
+        ),
+        (
+            Fund {
+                account_id: "other".to_owned(),
+                ..fund("renewal", charged, renewal_end)
+            },
+            FundDecision::Conflict(FundConflict::Reference),
+        ),
+    ] {
+        assert_eq!(
+            request.decide(Some(&renewal), &held),
+            Ok(decision),
+            "{}..{}",
+            request.period.start,
+            request.period.end
+        );
+    }
+    let in_force = |grants: &[Grant], now: i64| {
+        grants
+            .iter()
+            .filter(|grant| grant.in_force(now))
+            .map(|grant| grant.reference.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        [
+            november - 1,
+            november,
+            charged,
+            december - 1,
+            december,
+            renewal_end - 1,
+            renewal_end,
+        ]
+        .map(|now| in_force(&held, now)),
+        [
+            vec![],
+            vec![earlier.reference.clone()],
+            vec![earlier.reference.clone()],
+            vec![earlier.reference.clone()],
+            vec!["renewal".to_owned()],
+            vec!["renewal".to_owned()],
+            vec![],
+        ]
+    );
+    let closed = Grant {
+        closed_at: Some(renewal.close_at(refunded).unwrap()),
+        ..renewal.clone()
+    };
+    assert_eq!(
+        (closed.closed_at, closed.effective_period()),
+        (Some(refunded), None)
+    );
+    let held = [earlier.clone(), closed.clone()];
+    assert_eq!(
+        [refunded, december, december_15, renewal_end - 1].map(|now| in_force(&held, now)),
+        [vec![earlier.reference.clone()], vec![], vec![], vec![]]
+    );
+    assert_eq!(closed.reopen_outcome(&held), GrantOutcome::Ok);
+    assert_eq!(
+        in_force(&[earlier.clone(), renewal.clone()], december),
+        vec!["renewal".to_owned()]
+    );
+    let refunded_earlier = Grant {
+        closed_at: Some(november_20),
+        ..earlier.clone()
+    };
+    let rest = Grant {
+        reference: "rest".to_owned(),
+        ..grant(4, november_20, december_15, GrantSource::Subscription)
+    };
+    assert_eq!(
+        fund("rest", november_15, december_15)
+            .decide(None, std::slice::from_ref(&refunded_earlier)),
+        funded(november_20, december_15, Stretch::Rest(Trim::ADayOrMore))
+    );
+    assert_eq!(
+        refunded_earlier.reopen_outcome(&[refunded_earlier.clone(), rest]),
+        GrantOutcome::Conflict
+    );
+}
+
+#[test]
+fn a_fund_of_a_reference_it_holds_moves_its_start_back_to_where_it_would_be_funded_from_today() {
+    let (november, november_10, november_14, november_15, november_16, november_20) = (
+        1_793_491_200_000,
+        1_794_268_800_000,
+        1_794_614_400_000,
+        1_794_700_800_000,
+        1_794_787_200_000,
+        1_795_132_800_000,
+    );
+    let (charged, refunded, december, december_5, december_15, renewal_end) = (
+        1_796_068_800_000,
+        1_796_076_000_000,
+        1_796_083_200_000,
+        1_796_428_800_000,
+        1_797_292_800_000,
+        1_798_660_800_000,
+    );
+    let earlier = grant(1, november, december, GrantSource::Subscription);
+    let refunded_early = Grant {
+        closed_at: Some(november_10),
+        ..earlier.clone()
+    };
+    let resubscribed = Grant {
+        reference: "resubscribed".to_owned(),
+        ..grant(2, december, december_15, GrantSource::Subscription)
+    };
+    let between = |start, end| Grant {
+        reference: "between".to_owned(),
+        ..grant(3, start, end, GrantSource::Subscription)
+    };
+    for (grants, request, decision) in [
+        (
+            vec![refunded_early.clone(), resubscribed.clone()],
+            fund("resubscribed", november_15, december_15),
+            FundDecision::Move {
+                grant: 2,
+                period: Period::new(november_15, december_15).unwrap(),
+            },
+        ),
+        (
+            vec![earlier.clone(), resubscribed.clone()],
+            fund("resubscribed", november_15, december_15),
+            FundDecision::Keep,
+        ),
+        (
+            vec![
+                refunded_early.clone(),
+                between(november_16, november_20),
+                resubscribed.clone(),
+            ],
+            fund("resubscribed", november_15, december_15),
+            FundDecision::Keep,
+        ),
+        (
+            vec![
+                refunded_early.clone(),
+                between(november_14, november_16),
+                resubscribed.clone(),
+            ],
+            fund("resubscribed", november_15, december_15),
+            FundDecision::Move {
+                grant: 2,
+                period: Period::new(november_16, december_15).unwrap(),
+            },
+        ),
+        (
+            vec![refunded_early.clone(), resubscribed.clone()],
+            fund("resubscribed", november_20, december_15),
+            FundDecision::Move {
+                grant: 2,
+                period: Period::new(november_20, december_15).unwrap(),
+            },
+        ),
+        (
+            vec![refunded_early.clone(), resubscribed.clone()],
+            fund("resubscribed", december + 1, december_15),
+            FundDecision::Conflict(FundConflict::Reference),
+        ),
+        (
+            vec![
+                refunded_early.clone(),
+                Grant {
+                    closed_at: Some(december_5),
+                    ..resubscribed.clone()
+                },
+            ],
+            fund("resubscribed", november_15, december_15),
+            FundDecision::Move {
+                grant: 2,
+                period: Period::new(november_15, december_15).unwrap(),
+            },
+        ),
+    ] {
+        let stored = grants.last().unwrap().clone();
+        assert_eq!(
+            request.decide(Some(&stored), &grants),
+            Ok(decision),
+            "{}..{} against {}",
+            request.period.start,
+            request.period.end,
+            grants.len()
+        );
+    }
+    let renewal = Grant {
+        reference: "renewal".to_owned(),
+        ..grant(2, december, renewal_end, GrantSource::Subscription)
+    };
+    let refunded_late = Grant {
+        closed_at: Some(refunded),
+        ..earlier.clone()
+    };
+    let renew = fund("renewal", charged, renewal_end);
+    assert_eq!(
+        renew.decide(Some(&renewal), &[refunded_late.clone(), renewal.clone()]),
+        Ok(FundDecision::Move {
+            grant: 2,
+            period: Period::new(refunded, renewal_end).unwrap(),
+        })
+    );
+    let moved = Grant {
+        period: Period::new(refunded, renewal_end).unwrap(),
+        ..renewal.clone()
+    };
+    assert_eq!(
+        refunded_late.reopen_outcome(&[refunded_late.clone(), moved.clone()]),
+        GrantOutcome::Conflict
+    );
+    for others in [refunded_late.clone(), earlier.clone()] {
+        assert_eq!(
+            renew.decide(Some(&moved), &[others, moved.clone()]),
+            Ok(FundDecision::Keep)
+        );
+    }
+}
+
+#[test]
+fn a_fund_decision_names_what_it_funded_in_fixed_words() {
+    let period = Period::new(100, 200).unwrap();
+    let words = |decision: FundDecision| {
+        let labels = decision.labels();
+        (
+            decision.outcome(),
+            labels.funded,
+            labels.trimmed,
+            labels.reason,
+        )
+    };
+    assert_eq!(
+        [
+            FundDecision::Fund(period, Stretch::Whole),
+            FundDecision::Fund(period, Stretch::Rest(Trim::UnderADay)),
+            FundDecision::Fund(period, Stretch::Rest(Trim::ADayOrMore)),
+            FundDecision::Move { grant: 1, period },
+            FundDecision::Keep,
+            FundDecision::Conflict(FundConflict::Reference),
+            FundDecision::Conflict(FundConflict::Empty),
+            FundDecision::Conflict(FundConflict::Overlap),
+        ]
+        .map(words),
+        [
+            (GrantOutcome::Ok, Some("whole"), None, None),
+            (GrantOutcome::Ok, Some("rest"), Some("under_a_day"), None),
+            (GrantOutcome::Ok, Some("rest"), Some("a_day_or_more"), None),
+            (GrantOutcome::Replay, Some("moved"), None, None),
+            (GrantOutcome::Replay, Some("kept"), None, None),
+            (GrantOutcome::Conflict, None, None, Some("reference")),
+            (GrantOutcome::Conflict, None, None, Some("empty")),
+            (GrantOutcome::Conflict, None, None, Some("overlap")),
+        ]
     );
 }
 

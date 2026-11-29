@@ -144,13 +144,13 @@ TEST(period_grant_an_answer_is_kept_as_a_fact_and_owes_what_the_grant_now_wants_
   const PeriodGrant unanswered = grantOf(std::nullopt, std::nullopt, Owed{kNow, 1, kNow, std::nullopt}).brought(std::nullopt, kNow, pace);
   CHECK(!unanswered.known);
   CHECK(unanswered.owed == (Owed{kNow, 2, kNow + 120'000, std::nullopt}));
-  // An erased account's grant the service holds closed is forgotten, and a close frees its account's conflicts.
+  // An erased account's grant the service holds closed is forgotten, and a close owes its account's grants again.
   const PeriodGrant erased = grantOf(std::nullopt, std::nullopt, Owed{kNow}, kNow).brought(Known{Settled::closed, kNow, kNow}, kNow, pace);
   CHECK(erased.forgotten());
-  CHECK_FALSE(erased.freesConflicts());
-  CHECK(grantOf(refund, Known{Settled::closed, kNow, refund}).freesConflicts());
-  CHECK(grantOf(refund, Known{Settled::unchanged, kNow, std::nullopt}).freesConflicts());
-  CHECK_FALSE(grantOf(std::nullopt, Known{Settled::funded, kNow, std::nullopt}).freesConflicts());
+  CHECK_FALSE(erased.owesTheAccountsGrantsAgain());
+  CHECK(grantOf(refund, Known{Settled::closed, kNow, refund}).owesTheAccountsGrantsAgain());
+  CHECK(grantOf(refund, Known{Settled::unchanged, kNow, std::nullopt}).owesTheAccountsGrantsAgain());
+  CHECK_FALSE(grantOf(std::nullopt, Known{Settled::funded, kNow, std::nullopt}).owesTheAccountsGrantsAgain());
 }
 
 TEST(period_grant_a_pass_delivers_closes_before_funds_then_by_start_and_the_statement_that_recorded_it) {
