@@ -42,6 +42,7 @@ struct TalkTests {
     var overdrawn = false
     var talk = Talk(zone: zone)
     var out: JSON = .null
+    var bytesBefore: Int?
     for (index, step) in story.steps.enumerated() {
       let place = "\(file) step \(index + 1)"
       let (at, input, expected) = try Self.reading(place) {
@@ -58,6 +59,11 @@ struct TalkTests {
         out = .object(unchanged)
       } else {
         let given = try Self.reading(place) { try Self.input(input) }
+        let pressedBefore = talk.take?.pressedAt
+        if let unsaved = input["unsaved"] {
+          store.page = try Self.reading(place) { try unsaved.member("page") }
+          store.mark = try Self.reading(place) { try unsaved.member("mark") }
+        }
         let held = try Self.reading(place) { try store.held(at: at) }
         let stepped = talk.step(given, at: at, held: held) {
           guard let callId = minted.popFirst() else {
@@ -70,6 +76,12 @@ struct TalkTests {
         out = ["phase": stepped.phase.map { .string($0.rawValue) } ?? .null, "do": .array(stepped.do.map(\.form)),
                "send": .array(stepped.send.map(\.form)), "page": stepped.page.map(\.form) ?? .null, "saved": store.page,
                "mark": store.mark, "wakeAt": stepped.wakeAt.map { JSON($0) } ?? .null]
+        // A take places its passage by the mark its press wrote, which keeps its head while the take runs; a press that opened none shows no passage.
+        if case .press = given, talk.take?.pressedAt != pressedBefore {
+          bytesBefore = stepped.phase == .connecting ? try Self.reading(place) { Int(try store.mark.member("bytesBefore").asInteger()) } : nil
+        }
+        let told = Self.passage(in: stepped.page?.text ?? "", bytesBefore: stepped.phase.map(Self.takePhases.contains) == true ? bytesBefore : nil)
+        #expect(stepped.page?.passage == told, "\(place): the passage's range differs")
       }
       let differing = Self.outputs.filter { out[$0] != expected[$0] }
       #expect(differing.isEmpty, "\(place): \(differing.joined(separator: ", ")) differ")
@@ -116,6 +128,16 @@ struct TalkTests {
   }
 
   static let outputs = ["phase", "do", "send", "page", "saved", "mark", "wakeAt"]
+  static let takePhases: Set<TakePhase> = [.connecting, .listening, .bridging, .ending, .ended]
+
+  // The passage's range as the take's mark places it in a shown text: after the head of `bytesBefore` bytes and its blank line, to the end, where text follows.
+  static func passage(in text: String, bytesBefore: Int?) -> Range<Int>? {
+    guard let bytesBefore else { return nil }
+    let bytes = Array(text.utf8), opening = bytesBefore + (bytesBefore > 0 ? 2 : 0)
+    guard bytes.count >= opening, bytesBefore == 0 || bytes[bytesBefore..<opening].elementsEqual("\n\n".utf8),
+          Passage.holdsText(String(decoding: bytes[opening...], as: UTF8.self)) else { return nil }
+    return String(decoding: bytes[..<opening], as: UTF8.self).utf16.count..<text.utf16.count
+  }
 
   // A story's JSON error quotes the value it found, which may be a story's words: a failure names the place and the runner's own reason, nothing more.
   static func reading<T>(_ place: String, _ body: () throws -> T) throws -> T {
@@ -146,6 +168,7 @@ struct TalkTests {
     case "result": return .result(callId: try value.member("callId").asString(), try answer(value))
     case "recover": return .recover
     case "clock": return .clock
+    case "unsaved": return .unsaved
     case let name: throw ContractError("no Talk input \(name)")
     }
   }

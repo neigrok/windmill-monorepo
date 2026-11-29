@@ -22,6 +22,8 @@ public enum TakeInput: Sendable, LengthsOnly {
   case result(callId: String, ResultAnswer)
   case recover
   case clock
+  // The store's: a save the step before ordered did not commit; the step is given the page and the mark as the store now holds them.
+  case unsaved
 
   public var description: String {
     switch self {
@@ -39,6 +41,7 @@ public enum TakeInput: Sendable, LengthsOnly {
     case .result(_, let answer): "result(\(answer))"
     case .recover: "recover"
     case .clock: "clock"
+    case .unsaved: "unsaved"
     }
   }
 }
@@ -117,16 +120,17 @@ public enum CallerFrame: Sendable, Equatable {
   case end
 }
 
-// What a part of Talk shows: the page's text, and one half-open range of UTF-16 offsets for each turn shown and not saved.
+// What a part shows: the page's text, a UTF-16 range for each turn shown and not saved, and the range of the take's passage, nil where none is shown.
 public struct ShownPage: Sendable, LengthsOnly {
   public let text: String
   public let unsettled: [Range<Int>]
+  public let passage: Range<Int>?
 
-  public init(text: String, unsettled: [Range<Int>] = []) {
-    self.text = text; self.unsettled = unsettled
+  public init(text: String, unsettled: [Range<Int>] = [], passage: Range<Int>? = nil) {
+    self.text = text; self.unsettled = unsettled; self.passage = passage
   }
 
-  public var description: String { "ShownPage(\(text.utf8.count) bytes, \(unsettled.count) unsettled)" }
+  public var description: String { "ShownPage(\(text.utf8.count) bytes, \(unsettled.count) unsettled\(passage == nil ? "" : ", a passage"))" }
 }
 
 // What one step of Talk gives the driver: the acting part's phase, what to do and send, the page to show, the saves to run in order, and when to wake.
@@ -232,15 +236,19 @@ public struct Talk: Sendable, LengthsOnly {
   let zone: any Zone
   var acting: Acting?
   var undoOffer: TakeUndo?
+  // What the step before did to Undo, which `unsaved` takes back: the offer as that step began, and the one it spent in a save.
+  var undoBefore: TakeUndo?
+  var undoSpent: TakeUndo?
 
   public init(zone: any Zone) { self.zone = zone }
 
-  // Whether an Undo would be heard: a take that wrote to the page has ended, and no press has opened another take since.
-  public var offersUndo: Bool { undoOffer != nil }
+  // Whether an Undo would be heard: an ended take's page, as it or the recovery after it last saved it, differs from the page it found.
+  public var offersUndo: Bool { undoOffer?.offered ?? false }
 
-  // One input at its instant: the deadlines due by then take effect first, in their order, then the input is read.
+  // One input at its instant: the store's word on the step before comes first, then the deadlines due by then in their order, then the input.
   public mutating func step(_ input: TakeInput, at: Int64, held: HeldPage, minting mint: () -> String) -> TakeStep {
     var effects = Effects(held: held)
+    if case .unsaved = input { takeBack(effects.held) } else { confirm() }
     advance(to: at, &effects)
     hand(input, at: at, minting: mint, &effects)
     takeUndo()
@@ -264,7 +272,28 @@ public struct Talk: Sendable, LengthsOnly {
     takeUndo()
   }
 
-  // A take that wrote to the page hands the room its Undo once it has ended.
+  // The saves of the step before committed.
+  mutating func confirm() {
+    take?.confirm()
+    undoBefore = undoOffer
+    undoSpent = nil
+  }
+
+  // A save of the step before did not commit: each part believes the store again, a spent Undo returns while the page still guards, a moved offer goes back.
+  mutating func takeBack(_ held: HeldPage) {
+    take?.unsaved(held)
+    recovery?.unsaved(held)
+    if let spent = undoSpent {
+      undoOffer = TalkMark.digest(of: held.text) == TalkMark.digest(of: spent.saved) ? spent : nil
+    } else {
+      undoOffer = undoBefore
+    }
+    takeUndo()
+    undoBefore = undoOffer
+    undoSpent = nil
+  }
+
+  // An ended take hands the room its Undo.
   mutating func takeUndo() {
     guard let offer = take?.offer else { return }
     undoOffer = offer
@@ -292,7 +321,7 @@ public struct Talk: Sendable, LengthsOnly {
     case .lost(let callId): take?.lost(callId, at: at, minting: mint, &effects)
     case .unopened(let callId, let code): take?.unopened(callId, code: code, at: at, &effects)
     case .unreadable(let callId): take?.unreadable(callId, at: at, &effects)
-    case .clock: break
+    case .clock, .unsaved: break
     }
   }
 
@@ -319,13 +348,14 @@ public struct Talk: Sendable, LengthsOnly {
     acting = .recovery
   }
 
-  // §5.4 step 4: taken once, it writes only while the page's text is as the take or the recovery after it last saved it, and ends a recovery under way.
+  // §5.4 step 4: heard while offered and taken once, it writes only while the page is as the take or its recovery last saved it, and ends a recovery.
   mutating func undo(_ effects: inout Effects) {
-    guard let offer = undoOffer else { return }
+    guard let offer = undoOffer, offer.offered else { return }
     undoOffer = nil
     let digest = TalkMark.digest(of: offer.saved)
     guard TalkMark.digest(of: effects.held.text) == digest else { return }
     effects.save(SaveSpoken(day: offer.day, body: offer.restores?.body ?? "", source: offer.restores?.source ?? "typed", mark: nil, whilePage: digest))
+    undoSpent = offer
     take?.undone(showing: effects.held.text)
     if recovery?.phase == .recovering { recovery?.end(.undo) }
   }
