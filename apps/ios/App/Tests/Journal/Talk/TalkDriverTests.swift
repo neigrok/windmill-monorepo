@@ -1572,17 +1572,14 @@ extension Contract {
   // page and the mark as `unsaved` gives them right after the step's read, and the store takes none of its saves, so the
   // driver feeds `unsaved` itself and the two steps are checked as one. A `zone` input moves the played zone, which the
   // store dates its saves by, and tells the driver the time changed. A failure names the story and the step, never a
-  // word. Every story is played but those that feed `recover`, which is the room's; `defect-started-twice`, whose second
+  // word. From the step at which a running take leaves its day, it shows the page that step was given, which on a device
+  // is today's as stored, the new day's, where a story's one page is the take's own: `page` is compared with today's.
+  // Every story is played but those that feed `recover`, which is the room's, and `defect-started-twice`, whose second
   // `started` the live connection gives as a wire defect: the take reads it as unreadable, which ends it the same way,
-  // and its mark keeps the time the session was last read; and the three whose running take leaves its day, at whose last
-  // step the driver shows the page the store holds for the new day, the page `HeldPage` reads, where a story's one page
-  // is the take's own.
-  nonisolated static let unplayable: Set<String> = ["defect-started-twice", "end-wait-later-than-the-margin",
-                                                     "zone-leaves-the-takes-day-while-ending", "zone-leaves-the-takes-day-while-listening"]
-
+  // and its mark keeps the time the session was last read.
   nonisolated static func playable() throws -> [String] {
     try Contract.files(under: "journal/talk/takes").filter { file in
-      guard !unplayable.contains(where: { file.hasSuffix("/\($0).json") }) else { return false }
+      guard !file.hasSuffix("/defect-started-twice.json") else { return false }
       return try !Contract.json(file).member("steps").asArray().contains { try $0.member("in")["recover"] != nil }
     }
   }
@@ -1607,6 +1604,8 @@ extension Contract {
     }
     // What reached each socket before the steps checked next, and what those steps sent.
     var sentBefore: [String: Int] = [:]
+    // The day of the take the last press began, and whether a running take has left it.
+    var takeDay = rig.day, leftItsDay = false
     var expected: [String] = []
     for (index, step) in steps.enumerated() {
       let place = Comment(rawValue: "\(name) step \(index + 1)")
@@ -1617,6 +1616,7 @@ extension Contract {
         sentBefore = Dictionary(uniqueKeysWithValues: sockets.map { ($0.key, $0.value.sent.count) })
         expected = []
       }
+      let ran = rig.driver.phase.map { [.connecting, .listening, .bridging, .ending].contains($0) } ?? false
       try await rig.move(to: at)
       if let unsaved {
         let page = try unsaved.member("page"), mark = try unsaved.member("mark")
@@ -1691,9 +1691,12 @@ extension Contract {
       let held = try rig.stored(), drawn = try rig.page(), expectedSaved = try out.member("saved")
       let saved = try expectedSaved.isNull || !Passage.holdsText(expectedSaved.member("body").asString()) ? drawn?.hasText != true
         : drawn.map { ["body": .string($0.body), "source": .string($0.source)] } == expectedSaved
+      if kind == "press" { takeDay = rig.today }
+      if ran && rig.today != takeDay { leftItsDay = true }
       let shown: JSON = rig.driver.page.map { page in
         ["text": .string(page.text), "unsettled": .array(page.unsettled.map { [JSON($0.lowerBound), JSON($0.upperBound)] })]
       } ?? .null
+      let expectedPage: JSON = leftItsDay ? ["text": .string(try rig.stored().text), "unsettled": []] : try out.member("page")
       let sent = sockets.flatMap { $0.value.sent.dropFirst(sentBefore[$0.key] ?? 0) }.map { frame -> String in
         switch frame {
         case .binary(let bytes): "audio \(bytes.count)"
@@ -1703,7 +1706,7 @@ extension Contract {
       let outputs: [(String, Bool)] = [
         ("saved", saved), ("mark", (held.mark?.json ?? .null) == (try out.member("mark"))),
         ("phase", (rig.driver.phase.map { JSON.string($0.rawValue) } ?? .null) == (try out.member("phase"))),
-        ("page", shown == (try out.member("page"))), ("wakeAt", (rig.driver.timer.map { JSON($0.at) } ?? .null) == (try out.member("wakeAt"))),
+        ("page", shown == expectedPage), ("wakeAt", (rig.driver.timer.map { JSON($0.at) } ?? .null) == (try out.member("wakeAt"))),
         ("send", sent == expected),
       ]
       let differing = outputs.filter { !$0.1 }.map(\.0)
