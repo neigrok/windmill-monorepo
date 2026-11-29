@@ -124,6 +124,31 @@ struct TalkTests {
     #expect(unopened.take?.phase == .ended && unopened.take?.microphoneClosedAt == nil)
   }
 
+  // The store's word on the step before is read before the day: an Undo whose save did not land is offered again before midnight, and not after it.
+  @Test func anUndoNotSavedIsNotOfferedAgainOnceItsDayHasGone() throws {
+    let a = "AAAAAAAAAAAAAAAAAAAAAA", midnight: Int64 = 1_790_899_200_000
+    var store = StoryStore(offsetSeconds: 0, page: ["body": "Up early.\n", "source": "typed"], mark: .null)
+    var talk = Talk()
+    func step(_ input: TakeInput, _ at: Int64) throws {
+      let stepped = talk.step(input, at: at, offsetSeconds: 0, held: try store.held(at: at)) { a }
+      for save in stepped.saves { try store.run(save, at: at) }
+    }
+    try step(.press, midnight - 60_000)
+    try step(.heard(callId: a, .started), midnight - 59_600)
+    try step(.heard(callId: a, .turn(1, text: "Walked.")), midnight - 59_000)
+    try step(.end, midnight - 58_500)
+    try step(.heard(callId: a, .ended(code: nil, text: "Walked.")), midnight - 58_200)
+    let (page, mark) = (store.page, store.mark)
+    try step(.undo, midnight - 1_000)
+    let (spent, spentStore) = (talk, store)
+    for (told, offered) in [(midnight - 500, true), (midnight + 1_000, false)] {
+      (talk, store) = (spent, spentStore)
+      (store.page, store.mark) = (page, mark)
+      try step(.unsaved, told)
+      #expect(talk.offersUndo == offered)
+    }
+  }
+
   @Test func aTakeSaysTheInstantItMustEndBy() {
     var noon = Talk()
     _ = noon.step(.press, at: 1_790_856_000_000, offsetSeconds: 0, held: HeldPage(page: nil, mark: nil)) { "AAAAAAAAAAAAAAAAAAAAAA" }
