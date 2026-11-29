@@ -234,6 +234,22 @@ pub enum GrantOutcome {
     NotFound,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stretch {
+    Whole,
+    Rest(Trim),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trim {
+    UnderADay,
+    ADayOrMore,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FundConflict {
+    Reference,
+    Empty,
+    Overlap,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AllowancePeriod {
     Lifetime,
     CalendarMonthUtc,
@@ -269,6 +285,8 @@ labels!(CallState, CallState::Reserved => "reserved", CallState::Dispatched => "
 labels!(Stop, Stop::Completed => "completed", Stop::ToolCalls => "tool_calls", Stop::Truncated => "truncated", Stop::Declined => "declined", Stop::Cut => "cut");
 labels!(GrantSource, GrantSource::Subscription => "subscription", GrantSource::Owner => "owner");
 labels!(GrantOutcome, GrantOutcome::Ok => "ok", GrantOutcome::Replay => "replay", GrantOutcome::Conflict => "conflict", GrantOutcome::NotFound => "not_found");
+labels!(Trim, Trim::UnderADay => "under_a_day", Trim::ADayOrMore => "a_day_or_more");
+labels!(FundConflict, FundConflict::Reference => "reference", FundConflict::Empty => "empty", FundConflict::Overlap => "overlap");
 labels!(AllowancePeriod, AllowancePeriod::Lifetime => "lifetime", AllowancePeriod::CalendarMonthUtc => "calendar_month_utc", AllowancePeriod::BillingPeriod => "billing_period");
 labels!(BudgetKind, BudgetKind::Installation => "installation", BudgetKind::AccountMonth => "account_month", BudgetKind::FreeMonth => "free_month", BudgetKind::FreeDay => "free_day", BudgetKind::Grant => "grant", BudgetKind::BackgroundAccountMonth => "background_account_month", BudgetKind::BackgroundMonth => "background_month", BudgetKind::BackgroundDay => "background_day");
 
