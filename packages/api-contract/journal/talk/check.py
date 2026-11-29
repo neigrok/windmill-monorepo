@@ -98,7 +98,7 @@ PINS = {
         '§5.2 the service commits a turn itself': ['turn-forced'],
         '§5.4 an end before the first `started`': ['end-while-connecting'],
         '§5.4 the causes of an end': ['end-at-take-max', 'end-before-day-end', 'end-background', 'end-microphone-taken', 'end-capture-failed',
-                                     'end-limit-inside-frames', 'end-day-end-and-limit-together', 'end-day-end-and-limit-together-at-the-margin'],
+                                     'end-limit-inside-frames', 'end-day-end-shortly-before-the-limit', 'end-day-end-and-limit-together-at-the-margin'],
         '§5.4 its day: it writes only inside it, and it ends DAY_MARGIN before midnight': [
             'end-wait-a-millisecond-late-at-the-days-end', 'end-wait-four-seconds-late-at-the-days-end', 'end-wait-later-than-the-margin',
             'zone-forward-brings-the-days-end-nearer', 'zone-leaves-the-takes-day-while-listening', 'zone-leaves-the-takes-day-while-ending'],
