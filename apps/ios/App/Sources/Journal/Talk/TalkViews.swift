@@ -2,7 +2,8 @@ import SwiftUI
 import JournalDomain
 
 // Stop in the bar's capsule while a take runs (03.13P, 03.14P, 03.19P): alone while connecting, then with the take's time,
-// which ticks in its own timeline so nothing else redraws each second. VoiceOver reads the time when Stop takes focus.
+// which ticks in its own timeline so nothing else redraws each second. The bottom bar draws a Label's icon alone whatever
+// its style, so the timed Stop is the symbol and the time side by side. VoiceOver reads the time when Stop takes focus.
 struct TakeStop: View {
   let talk: TalkDriver
   let phase: TakePhase
@@ -11,29 +12,39 @@ struct TakeStop: View {
   @State private var spoken = ""
 
   var body: some View {
-    Button(action: stop) {
-      if phase == .connecting {
-        Label("Stop", systemImage: "stop.fill").labelStyle(.iconOnly)
-      } else {
-        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-          let time = time()
-          Label { Text(time?.shown ?? "").monospacedDigit() } icon: { Image(systemName: "stop.fill") }
-            .labelStyle(.titleAndIcon)
-            .sensoryFeedback(trigger: time?.left ?? false) { before, now in !before && now ? .impact(weight: .light) : nil }
+    TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+      if let time = phase == .connecting ? nil : time() {
+        Button(action: stop) {
+          HStack(spacing: RoomSpace.related) {
+            Image(systemName: "stop.fill")
+            Text(time.shown).monospacedDigit()
+          }
         }
+        .modifier(StopAccessibility(spoken: spoken, focused: $focused))
+        .sensoryFeedback(trigger: time.left) { before, now in !before && now ? .impact(weight: .light) : nil }
+      } else {
+        Button(action: stop) { Label("Stop", systemImage: "stop.fill") }
+          .labelStyle(.iconOnly)
+          .modifier(StopAccessibility(spoken: spoken, focused: $focused))
       }
     }
-    .accessibilityLabel(Text("Stop"))
-    .accessibilityValue(Text(spoken))
-    .accessibilityFocused($focused)
-    .accessibilityShowsLargeContentViewer()
-    .accessibilityIdentifier("talk-stop")
     .onChange(of: focused, initial: true) { _, focused in if focused { spoken = time()?.spoken ?? "" } }
   }
 
   func time() -> TakeTime? {
     guard let pressedAt = talk.pressedAt, let mustEndBy = talk.mustEndBy else { return nil }
     return TakeTime(now: talk.now(), pressedAt: pressedAt, mustEndBy: mustEndBy)
+  }
+
+  // Stop to VoiceOver and the Large Content Viewer, the time it read when Stop took focus as its value.
+  struct StopAccessibility: ViewModifier {
+    let spoken: String
+    let focused: AccessibilityFocusState<Bool>.Binding
+
+    func body(content: Content) -> some View {
+      content.accessibilityLabel(Text("Stop")).accessibilityValue(Text(spoken)).accessibilityFocused(focused)
+        .accessibilityShowsLargeContentViewer().accessibilityIdentifier("talk-stop")
+    }
   }
 }
 

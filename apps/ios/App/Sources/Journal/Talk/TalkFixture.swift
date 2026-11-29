@@ -194,15 +194,18 @@ enum TalkFixture {
       socket.say(.object(["type": "failed", "code": .string(code), "text": .string(Self.turns[0..<3].joined(separator: " ")), "seconds": 3,
                           "charged": .null, "allowance": Self.allowance()]))
     case .bridges, .bridgeFails:
+      // The lost session heard up to "reach for my", which its result says once the bridge has stood a while; the new
+      // session hears the rest.
       guard let first = await opened(1) else { return }
       await speak(Self.turns[0..<2], then: "and for once I didn't reach for my", on: first)
       first.hangUp()
-      service.results.give(.json(Self.ended(Self.turns[0..<2], stop: "completed", code: nil, allowance: Self.allowance()), status: 200), to: Self.call(1))
       try? await Task.sleep(for: .seconds(3))
+      let heard = Self.turns[0..<2] + ["and for once I didn't reach for my"]
+      service.results.give(.json(Self.ended(heard, stop: "completed", code: nil, allowance: Self.allowance()), status: 200), to: Self.call(1))
       if case .bridgeFails = script.service { return service.upgrades.give(.offline, to: Self.call(2)) }
       guard let second = await opened(2) else { return }
-      await speak(Self.turns[2..<3], then: nil, on: second)
-      await finish(Self.turns[2..<3], on: second)
+      await speak(["phone."], then: nil, on: second)
+      await finish(["phone."], on: second)
     case .fillsThePage:
       guard let socket = await opened(1) else { return }
       await speak(Self.turns[0..<4], then: nil, on: socket)

@@ -155,15 +155,22 @@ final class JournalTalkCaptures: DesignCapture {
     }
   }
 
-  // 03.1Pb the system asking for the microphone the first time, with Talk's purpose.
+  // 03.1Pb the system asking for the microphone the first time, with Talk's purpose. The system's question outlives the
+  // app, so each look answers it before the next launch.
   func testTheMicrophoneAsked() {
-    captureBoard("journal-03.1Pb-microphone-asked", settle: 1.0) { look in
-      let app = XCUIApplication()
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    for look in Look.both {
+      let app = board("microphone-ask", look)
       app.resetAuthorizationStatus(for: .microphone)
-      let launched = board("microphone-ask", look)
-      launched.buttons["talk"].tap()
-      XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForExistence(timeout: 20))
-      return launched
+      app.launch()
+      XCTAssertTrue(app.buttons["talk"].waitForExistence(timeout: 30))
+      app.buttons["talk"].tap()
+      let question = springboard.alerts.firstMatch
+      XCTAssertTrue(question.waitForExistence(timeout: 20))
+      capture("journal-03.1Pb-microphone-asked", look, app, settle: 1.0)
+      question.buttons.element(boundBy: 0).tap()
+      XCTAssertTrue(question.waitForNonExistence(timeout: 10))
+      app.terminate()
     }
   }
 
@@ -175,13 +182,16 @@ final class JournalTalkCaptures: DesignCapture {
       XCTAssertTrue(connecting.descendants(matching: .any)["talk-line"].waitForExistence(timeout: 10))
       capture("journal-03.28P-talk-connecting", look, connecting, settle: 1.0)
       connecting.terminate()
-      let words = board("idle", look)
+      let words = board("words", look)
       words.buttons["talk"].tap()
       XCTAssertTrue(words.textViews["journal-editor"].waitForValue(Self.settled, timeout: 15))
-      capture("journal-03.29P-talk-words-arriving", look, words, settle: 0.6)
-      XCTAssertTrue(band(words).waitForExistence(timeout: 20))
-      capture("journal-03.30P-talk-ended", look, words, settle: 1.0)
+      capture("journal-03.29P-talk-words-arriving", look, words, settle: 1.6)
       words.terminate()
+      let ended = board("idle", look)
+      ended.buttons["talk"].tap()
+      XCTAssertTrue(band(ended).waitForExistence(timeout: 20))
+      capture("journal-03.30P-talk-ended", look, ended, settle: 1.0)
+      ended.terminate()
       let refused = board("microphone-off", look)
       refused.buttons["talk"].tap()
       XCTAssertTrue(band(refused).waitForExistence(timeout: 20))
