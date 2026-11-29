@@ -145,7 +145,7 @@ public struct TakeStep: Sendable, LengthsOnly {
 
 // How a take ended (§10's counts): what first ended it, the service's or the door's code, and whether its last session was heard to its end.
 public struct TakeEnd: Sendable, Equatable {
-  public enum Cause: String, Sendable {
+  public enum Cause: String, Sendable, CaseIterable {
     case person, limit, dayEnd, background, microphone, capture, pageFull, refused, service, bridge, defect
   }
   public let cause: Cause

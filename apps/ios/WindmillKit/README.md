@@ -24,7 +24,9 @@ on the pinned origin, with the pass as `Authorization`. URLSession gives a refus
 and never its body, so a 401 renews the pass and tries once more; a second 401, a 400, a redirect and
 a handshake that answers no subprotocol or another one are reported defects, and any other status is
 lost with that status. The opening answers `started` with an `AiLiveConnection`, a refusal, a first
-`failed`, or `lost` with its `AiLiveLoss`. A first `failed` may be uncharged or charged `0`, and its
+`failed`, `lost` with its `AiLiveLoss` when the door never opened (no pass, no connection, a refused
+upgrade), or `dropped` with its `AiLiveLoss` when the door opened and its connection was lost before
+the first message, or that message could not be read (`wire`, reported). A first `failed` may be uncharged or charged `0`, and its
 charge does not say whether the call was admitted: its code does. `callIdFree` is true after
 `concurrency_exhausted`, `subject_exhausted`, `funding_required` or `paused`, when the `callId` may
 be offered again; after any other first failure the caller uses a new one. The wait for `started` is

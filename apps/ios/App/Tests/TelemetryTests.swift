@@ -752,6 +752,37 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     #expect(json.contains("day_kind") && json.contains("ios-0.2.0-abc123"))
   }
 
+  // An event's counts reach the intake as numbers, clamped as the filter clamps them, and nothing more: a take of Talk's, a
+  // Coach turn's and an Undo's of the engine, through the app's telemetry and the queue's delivery.
+  @Test func anEventsCountsReachTheIntakeAsNumbers() async throws {
+    let dir = directory(); defer { try? FileManager.default.removeItem(at: dir) }
+    let delivery = TelemetryDelivery()
+    let telemetry = AppTelemetry(info: info, baseURL: URL(string: "https://first-party.invalid"), directory: dir, debug: true, deliver: delivery.send)
+    defer { SentrySDK.close() }
+    telemetry.event("journal_talk_ended", properties: ["cause": "person", "turns": "2", "commits": "3", "bridges": "1", "reads_failed": "0",
+                                                       "words": "private-marker"])
+    telemetry.event("coach_turn", properties: ["state": "completed", "ability_calls": "4", "answer_bytes": "20000000", "mood": "7"])
+    telemetry.event("sync_inverse", properties: ["outcome": "settled", "applied": "3", "skipped": "1"])
+    let queue = try #require(telemetry.queue)
+    for _ in 0..<500 { if await queue.state.events.count == 3 { break }; try await Task.sleep(for: .milliseconds(5)) }
+    await queue.flush()
+    var delivered: [String: [String: EventValue]] = [:]
+    for body in delivery.state.withLock({ $0.requests.compactMap(\.httpBody) }) {
+      let events = try #require((try JSONSerialization.jsonObject(with: body) as? [String: Any])?["events"] as? [[String: Any]])
+      for event in events {
+        let name = try #require(event["name"] as? String)
+        delivered[name] = try JSONDecoder().decode([String: EventValue].self, from: JSONSerialization.data(withJSONObject: event["props"] as Any))
+      }
+    }
+    let metadata = TelemetryMetadata(info: info).properties
+    #expect(delivered == [
+      "journal_talk_ended": metadata.merging(["cause": .label("person"), "turns": .number(2), "commits": .number(3), "bridges": .number(1),
+                                              "reads_failed": .number(0)]) { $1 },
+      "coach_turn": metadata.merging(["state": .label("completed"), "ability_calls": .number(4), "answer_bytes": .number(10_000_000)]) { $1 },
+      "sync_inverse": metadata.merging(["outcome": .label("settled"), "applied": .number(3), "skipped": .number(1)]) { $1 },
+    ])
+  }
+
   @Test func batchesNeverExceedFifty() async throws {
     let dir = directory(); defer { try? FileManager.default.removeItem(at: dir) }
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

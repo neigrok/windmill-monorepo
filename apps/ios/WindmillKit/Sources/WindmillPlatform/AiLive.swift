@@ -6,7 +6,10 @@ nonisolated public enum AiLiveOpening: Sendable, CustomStringConvertible, Custom
   case started(AiLiveConnection)
   case refused(AiFailure)
   case failed(AiLiveEnd, callIdFree: Bool)
+  // The door never opened: no pass or no connection was had, or the upgrade was refused with its status.
   case lost(AiLiveLoss)
+  // The door opened and its connection was lost before its first message, or that message could not be read (`wire`).
+  case dropped(AiLiveLoss)
 
   public var description: String {
     switch self {
@@ -14,6 +17,7 @@ nonisolated public enum AiLiveOpening: Sendable, CustomStringConvertible, Custom
     case .refused(let failure): "refused(\(failure))"
     case .failed(let end, let callIdFree): "failed(\(end), callIdFree: \(callIdFree))"
     case .lost(let loss): "lost(\(loss))"
+    case .dropped(let loss): "dropped(\(loss))"
     }
   }
   public var debugDescription: String { description }
@@ -199,7 +203,7 @@ extension AiLiveMessage {
   }
 
   func firstMessage(callId: String) async throws -> AiLiveOpening {
-    guard let socket else { return .lost(.closed) }
+    guard let socket else { return .dropped(.closed) }
     let result: Result<AiSocketFrame?, any Error>
     do {
       result = .success(try await withTaskCancellationHandler(operation: { try await socket.receive() },
@@ -208,8 +212,8 @@ extension AiLiveMessage {
     if fenced { throw HostFailure.staleSeat }
     try Task.checkCancellation()
     guard let frame = frame(result) else {
-      if case .lost(let loss)? = last { return .lost(loss) }
-      return .lost(.closed)
+      if case .lost(let loss)? = last { return .dropped(loss) }
+      return .dropped(.closed)
     }
     do {
       guard case .text(let text) = frame else { throw AiTransportFailure.invalidResponse }
@@ -227,7 +231,7 @@ extension AiLiveMessage {
     } catch {
       diagnostics.failure(operation: "ai-live", kind: "wire")
       finish(.lost(.wire))
-      return .refused(AiFailure(source: .wire, code: "invalid-answer"))
+      return .dropped(.wire)
     }
     start(socket)
     return .started(self)

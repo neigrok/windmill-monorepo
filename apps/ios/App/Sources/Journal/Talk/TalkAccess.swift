@@ -26,21 +26,33 @@ nonisolated enum TalkRefusal: Equatable, Sendable {
     "provider_unavailable", "provider_failed", "invalid_request", "conflict", "too_large", "idle", "went_away", "session_limit",
     "restarting", "pass_missing", "pass_signature", "pass_audience", "pass_malformed", "pass_expired", "client-update-required",
     "unauthenticated", "invalid_installation", "device_bound", "unavailable", "anonymous_ai_unavailable", "not-found",
-    "invalid-answer",
+    "invalid-answer", "offline",
   ]
 
   // A code as telemetry names it: one of `codes`, or `other` for a code the client does not know, never itself.
   static func label(_ code: String) -> String { codes.contains(code) ? code : "other" }
 
-  // A take refused after it opened: the live door's first message `failed` (§5.1), its code as §4's table reads it.
+  // A take refused after it opened: the live door's first message `failed` (§5.1), or its code ending a session (§5.4), as
+  // §4's table reads it.
   init(firstFailure code: String?, allowance: JSON?) {
     switch code {
     case "funding_required": self = .notFunded
     case "subject_exhausted": self = .allowanceUsed(returnsAt: allowance.map(TalkAccess.Allowance.init)?.returnsAt)
     case "concurrency_exhausted": self = .anotherRequest
     case "busy", "rate_limited", "accounting_unavailable": self = .busy
-    case "provider_unavailable", "paused": self = .off
+    case "provider_unavailable", "paused", "restarting": self = .off
     default: self = .defect
+    }
+  }
+
+  // A refusal of the pass door as §4's rows read it: this build retired, a session refused, or no AI for Talk; none for a
+  // code its rows read another way. The check and a take the door refused read it alike.
+  init?(passDoor code: String) {
+    switch code {
+    case "client-update-required": self = .updateRequired
+    case "unauthenticated", "invalid_installation": self = .signedOut
+    case "not-found", "unavailable": self = .off
+    default: return nil
     }
   }
 
@@ -173,7 +185,7 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
       case nil:
         self.init(.busy)
         report = Report(kind: "transport", properties: ["route": "/v1/ai"], filedUnder: Self.ai)
-      case "not-found" where failure.source == .pass, "unavailable" where failure.source == .pass: self.init(.off, code: failure.code)
+      case let code? where failure.source == .pass && TalkRefusal(passDoor: code) == .off: self.init(.off, code: code)
       case let code?:
         self.init(.defect, code: code)
         report = Report(kind: "refusal", properties: ["route": route, "code": TalkRefusal.label(code)], filedUnder: Self.ai)
@@ -307,11 +319,11 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
   // the first that holds, or nil when none does.
   func held(_ subscription: Read<Subscription, SubscriptionFailure>, _ allowance: Read<Allowance, AiFailure>) -> Held? {
     let windmillOne = subscription.answer?.windmillOne, read = allowance.answer, failure = allowance.failure
-    let passCode = failure?.source == .pass ? failure?.code : nil
+    let passRow = failure?.source == .pass ? failure?.code.flatMap(TalkRefusal.init(passDoor:)) : nil
     if subscription.failure == .offline || subscription.failure == .timedOut || !client.connected { return Held(.offline) }
-    if let failure, passCode == "client-update-required" { return Held(.updateRequired, code: failure.code) }
+    if let failure, passRow == .updateRequired { return Held(.updateRequired, code: failure.code) }
     if subscription.failure == .signedOut { return Held(.signedOut) }
-    if let failure, ["unauthenticated", "invalid_installation"].contains(passCode) { return Held(.signedOut, code: failure.code) }
+    if let failure, passRow == .signedOut { return Held(.signedOut, code: failure.code) }
     if windmillOne == false { return Held(.noWindmillOne) }
     if windmillOne == true, read?.transcription == false { return Held(.notFunded) }
     // Windmill One unknown and no funded allowance read: no row below may promise a date or point to Settings.
