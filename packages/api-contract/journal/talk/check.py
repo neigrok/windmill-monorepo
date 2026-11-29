@@ -103,7 +103,7 @@ PINS = {
                                                               'undo-after-refused-press-with-mark-standing'],
         '§5.4 step 4, Undo only while the page differs from the page found': ['undo-after-refused-take', 'undo-after-end-while-connecting',
                                                                             'undo-after-a-take-that-wrote-nothing', 'undo-after-the-passage-emptied'],
-        '§5.4 step 4, an Undo the store did not take': ['undo-refused-by-another-hand', 'undo-not-saved-then-again'],
+        '§5.4 step 4, an Undo the store did not take': ['undo-refused-by-another-hand', 'undo-not-saved-then-again', 'undo-refused-stays-spent-when-the-page-returns'],
         '§5.2 a frame captured while the microphone is closed': ['frames-while-closed'],
         'the orders of a step': ['bridge-retry-and-background-one-step', 'press-in-the-step-its-wait-ends', 'end-wait-past-a-late-wake'],
         'the clock: two saves at one instant, and an empty run of frames': ['undo-at-the-end-wait', 'frames-empty-at-the-limit'],
@@ -132,7 +132,8 @@ PINS = {
         '§5.6 reads repeat, and RECOVER_FOR': ['recover-still-open', 'recover-expired'],
         '§5.6 a recover while a recovery reads, and after one': ['recover-during-recovery', 'recover-at-a-due-poll',
                                                                  'undo-after-recovery-and-room-returned'],
-        '§5.6 a mark that does not fit its page': ['recover-mark-cuts-a-character', 'recover-mark-past-the-page', 'recover-mark-that-stops-short'],
+        '§5.6 a mark that does not fit its page': ['recover-mark-cuts-a-character', 'recover-mark-past-the-page', 'recover-mark-that-stops-short',
+                                                    'recover-mark-whose-space-is-a-newline'],
         'INV-2 another device meanwhile': ['other-device-meanwhile'],
     },
 }

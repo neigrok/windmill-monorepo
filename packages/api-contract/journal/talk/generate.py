@@ -743,6 +743,15 @@ def end_stories():
     s.step(T + 9500, {'undo': True}, shown=[[]], saved=[], source='typed')
     out.append(s)
 
+    # An Undo another hand refused stays spent, even once the page is again the text the take saved.
+    took = placed('Up early.\n', [FIRST])
+    s = ended_take('undo-refused-stays-spent-when-the-page-returns')
+    s.step(T + 9000, {'undo': True}, shown=[[]], saved=[], source='typed')
+    s.unsaved(T + 9100, shown=[[FIRST + ' And home.']], stored=typed, source='spoken')
+    s.step(T + 9300, {'changed': {'body': took, 'source': 'spoken'}}, stored=took)
+    s.step(T + 9500, {'undo': True})
+    out.append(s)
+
     # A passage that emptied leaves the page as the take found it: Undo is not offered, and the mark a lost session holds
     # stands until its recovery writes; then Undo is offered.
     s = opening('undo-after-the-passage-emptied', calls=(A, B))
@@ -1144,6 +1153,13 @@ def recovery_stories():
 
     # A mark whose lengths stop short of the page: its last part is whitespace, and text follows it.
     s = Story.found('recover-mark-that-stops-short', before, ['Walked.', ' '], [T + 5800, T + 5800], calls=(A, B), stored='Up early.\n\nWalked.  Tea')
+    s.mark['pageDigest'] = digest(s.stored)
+    s.given['mark'] = copy.deepcopy(s.mark)
+    s.step(R, {'recover': True}, phase='recovered', marked=False)
+    s.recovers('dropped'); out.append(s)
+
+    # A mark whose lengths cover the page, but whose parts a newline parts where a take writes a space.
+    s = Story.found('recover-mark-whose-space-is-a-newline', before, ['Walked.', 'Tea'], [T + 5800, T + 5800], calls=(A, B), stored='Up early.\n\nWalked.\nTea')
     s.mark['pageDigest'] = digest(s.stored)
     s.given['mark'] = copy.deepcopy(s.mark)
     s.step(R, {'recover': True}, phase='recovered', marked=False)

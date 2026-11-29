@@ -22,7 +22,7 @@ python3 packages/api-contract/journal/talk/check.py --self-test
 |---|---|---|
 | `pauses.json` | 6 frames and their energies, 22 sequences and their commits | `PauseRule` |
 | `saves.json` | 14 scenes | `SaveSpoken` |
-| `takes/<name>.json` | 124 stories, 848 steps | `Talk`, `Take`, `TakeRecovery` |
+| `takes/<name>.json` | 126 stories, 860 steps | `Talk`, `Take`, `TakeRecovery` |
 
 `pauses.json` and `saves.json` are the kit's arrays of `{name, input, expect}`, compared by JCS
 ([kit forms](../../domain-kit/README.md)). A file of `takes/` is one story in the form `journal-take/v1`, a
@@ -393,7 +393,7 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `undo-after-refused-press`, `undo-after-press-on-a-full-page`, `undo-after-refused-press-with-mark-standing` | §5.4 step 4: Undo after a press that opens no take |
 | `undo-after-refused-take`, `undo-after-end-while-connecting`, `undo-after-a-take-that-wrote-nothing`, `undo-after-the-passage-emptied` | §5.4 step 4: Undo only while the page differs from the page the take found |
 | `unsaved-turn-then-next-turn`, `unsaved-last-save-of-an-ended-take`, `unsaved-recovery-write` | §5.3: a save the store did not take |
-| `undo-refused-by-another-hand`, `undo-not-saved-then-again` | §5.4 step 4: an Undo the store did not take |
+| `undo-refused-by-another-hand`, `undo-not-saved-then-again`, `undo-refused-stays-spent-when-the-page-returns` | §5.4 step 4: an Undo the store did not take |
 | `end-wait-past-a-late-wake` | the orders of a step: `end` sent and the door closed in one step |
 | `late-message-after-refused-press` | §5.1 step 5: a press that opens no take shows the page it found and hears nothing |
 | `undo-at-the-end-wait`, `frames-empty-at-the-limit` | the clock: two writes at one instant, and a run of no frames |
@@ -418,7 +418,7 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `recover-page-changed`, `recover-same-length-edit`, `recover-changed-meanwhile` | §5.6: writes only while the page has the digest |
 | `recover-still-open`, `recover-expired` | §5.6: reads repeat, and `RECOVER_FOR` |
 | `recover-during-recovery`, `recover-at-a-due-poll`, `undo-after-recovery-and-room-returned` | §5.6: a `recover` while a recovery reads, and after one |
-| `recover-mark-cuts-a-character`, `recover-mark-past-the-page`, `recover-mark-that-stops-short` | §5.6: a mark that does not fit its page |
+| `recover-mark-cuts-a-character`, `recover-mark-past-the-page`, `recover-mark-that-stops-short`, `recover-mark-whose-space-is-a-newline` | §5.6: a mark that does not fit its page |
 
 Every frame sequence of a story begins its session with a quiet second and sets speech at 1,000,000 against a
 quiet of 0, so a revised floor does not move a commit here.
@@ -440,8 +440,8 @@ Where the specification leaves a choice, this is the one the stories take, and t
 | A failed bridge's `end.code` is the refusal that answered the last opening of its door, null on the wait or a loss. | `bridge-retry-past-wait`, `bridge-retry-unanswered`, `bridge-no-started`, `bridge-max` |
 | A press that opens no take keeps the Undo an earlier take offers, and is the take `end` reads. | `undo-after-refused-press`, `undo-after-press-on-a-full-page` |
 | Undo is offered only while the page differs from the page the take found. | `undo-after-refused-take`, `undo-after-a-take-that-wrote-nothing`, `undo-after-the-passage-emptied` |
-| A save the store did not take is taken back: the words it lacks are unsettled, and an Undo returns only while the page still guards. | `unsaved-turn-then-next-turn`, `undo-not-saved-then-again`, `undo-refused-by-another-hand` |
-| A mark fits only the page it rebuilds byte for byte. | `recover-mark-that-stops-short` |
+| A save the store did not take is taken back: the words it lacks are unsettled, and an Undo returns only while the page still guards. | `unsaved-turn-then-next-turn`, `undo-not-saved-then-again`, `undo-refused-by-another-hand`, `undo-refused-stays-spent-when-the-page-returns` |
+| A mark fits only the page it rebuilds byte for byte. | `recover-mark-that-stops-short`, `recover-mark-whose-space-is-a-newline` |
 | A `recover` while a recovery reads, and one with no mark once a part acts, change nothing. | `recover-during-recovery`, `undo-after-recovery-and-room-returned` |
 | An open and a close of one `callId` in one step cancel; an order is listed once. | `bridge-retry-and-background-one-step`, `recover-at-a-due-poll` |
 | A page that holds no text is read as no page. | `page-whitespace-alone`, `undo-after-refused-take` |
