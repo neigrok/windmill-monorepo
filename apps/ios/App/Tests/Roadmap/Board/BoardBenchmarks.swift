@@ -111,7 +111,9 @@ import SyncSchema
       #expect(marked.overall.done == 121 + place)
       let changes = RoadmapStep.Changes(label: "Renamed step \(place)")
       guard case .committed = try phone.runner.runAct(ChangeStep(tree: id, step: step, changes: changes)) else { throw AppFailure(message: "No step was renamed.") }
-      held = try records(of: id, on: phone)
+      // The step's view reads again the one record the change touched, and hands over every other as it held it.
+      let read = try #require(try records(of: id, on: phone).tree.first { $0.type == RoadmapStep.type && $0.id == step.record })
+      held = Held(listed: held.listed, tree: held.tree.map { $0.type == read.type && $0.id == read.id ? read : $0 }, overlay: held.overlay)
       began = ContinuousClock.now
       let renamed = try domainReading(of: id, held, over: &scopes)
       renaming.append(ms(ContinuousClock.now - began))

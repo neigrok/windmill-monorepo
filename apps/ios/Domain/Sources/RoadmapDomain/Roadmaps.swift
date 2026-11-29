@@ -152,7 +152,7 @@ extension RoadmapTree {
     let place: RoadmapEntry.Parent?
     if let listed { place = try RoadmapEntry(Fields(listed)).parent } else { place = scope.meta?.parent }
     let received = ([listed?.ru, scope.received] + overlaid.map(\.ru)).compactMap { $0 }.max()
-    let stamped = (([listed].compactMap { $0 } + overlaid).flatMap(TreeScope.stamps(of:)) + [scope.stamped].compactMap { $0 }).max()
+    let stamped = [TreeScope.newestStamp(of: [listed].compactMap { $0 } + overlaid), scope.stamped].compactMap { $0 }.max()
     let madeHere = !scope.isEmpty && scope.unreceived && overlaid.allSatisfy { $0.ru == nil }
     let metadata = scope.meta.map { (meta: RoadmapMeta) -> Metadata in
       Metadata(title: meta.title, guide: meta.guide, guideInherited: meta.guideInherited, root: (meta.root ?? id).description, depth: meta.depth,
@@ -181,21 +181,30 @@ extension RoadmapTree {
     let isEmpty: Bool
     // None of its records carries the server's `ru`.
     let unreceived: Bool
-    let parts: [RecordKey: (record: Record, part: Part)]
+    // Its records in the order they came, and what the domain read of each, at the same place.
+    let records: [Record]
+    let parts: [Part]
 
-    // `held` is the same scope read from records before: a record that stands as it read it is not decoded again.
+    // `held` is the same scope read from records before: a record that stands as it read it is not decoded again. The
+    // views hand over the records a change left alone as they were, in their places, so while the scope holds as many
+    // records as before each is compared with the one at its place, and otherwise found by its key.
     public init(_ tree: [Record], over held: TreeScope? = nil) throws(DecodeError) {
-      var parts: [RecordKey: (record: Record, part: Part)] = [:]
+      let placed = held?.records.count == tree.count
+      var kept: [RecordKey: Int] = [:]
+      if let held, !placed {
+        kept = Dictionary(held.records.enumerated().map { (RecordKey($0.element.type, $0.element.id), $0.offset) }) { first, _ in first }
+      }
+      var parts: [Part] = []
       parts.reserveCapacity(tree.count)
       var meta: RoadmapMeta?
       var nodes: [Step] = []
       var edges: [Edge] = []
       var kinds: [Kind] = []
-      for record in tree {
-        let key = RecordKey(record.type, record.id)
+      for (place, record) in tree.enumerated() {
+        let before = placed ? place : kept[RecordKey(record.type, record.id)]
         let part: Part
-        if let kept = held?.parts[key], kept.record == record { part = kept.part } else { part = try Self.part(of: record) }
-        parts[key] = (record, part)
+        if let held, let before, held.records[before] == record { part = held.parts[before] } else { part = try Self.part(of: record) }
+        parts.append(part)
         switch part {
         case .meta(let read): meta = read
         case .step(let step): nodes.append(step)
@@ -207,9 +216,10 @@ extension RoadmapTree {
       self.meta = meta
       structure = Structure(nodes: nodes, edges: edges, kinds: kinds)
       received = tree.compactMap(\.ru).max()
-      stamped = tree.flatMap(Self.stamps(of:)).max()
+      stamped = Self.newestStamp(of: tree)
       isEmpty = tree.isEmpty
       unreceived = tree.allSatisfy { $0.ru == nil }
+      records = tree
       self.parts = parts
     }
 
@@ -235,9 +245,19 @@ extension RoadmapTree {
       return .other
     }
 
-    // A record's engine stamps: its birth's, its life's and every register's.
-    static func stamps(of record: Record) -> [Stamp] {
-      [record.born, record.life?.stamp].compactMap { $0 } + Array(record.stamps.values)
+    // The newest engine stamp among records: each one's birth's, its life's and every register's.
+    static func newestStamp(of records: [Record]) -> Stamp? {
+      var newest: Stamp?
+      func take(_ stamp: Stamp?) {
+        guard let stamp, newest.map({ stamp > $0 }) ?? true else { return }
+        newest = stamp
+      }
+      for record in records {
+        take(record.born)
+        take(record.life?.stamp)
+        for stamp in record.stamps.values { take(stamp) }
+      }
+      return newest
     }
   }
 }

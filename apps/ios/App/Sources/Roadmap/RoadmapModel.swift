@@ -125,7 +125,7 @@ final class RoadmapModel {
   // decodes, sorts and indexes none of its steps, links or kinds; any other read decodes again only the records that
   // changed.
   struct TreeScopes {
-    var held: [ID<RoadmapEntry>: (records: [RecordsView.Snapshot], scope: RoadmapTree.TreeScope)] = [:]
+    private var held: [ID<RoadmapEntry>: (records: [RecordsView.Snapshot], scope: RoadmapTree.TreeScope)] = [:]
 
     // The tree scope of `id` that its views hold as `records`.
     mutating func scope(of id: ID<RoadmapEntry>, in records: [RecordsView.Snapshot]) throws -> RoadmapTree.TreeScope {
