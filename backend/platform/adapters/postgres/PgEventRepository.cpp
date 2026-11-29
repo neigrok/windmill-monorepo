@@ -1,8 +1,12 @@
 #include "platform/adapters/postgres/PgEventRepository.h"
 
+#include "platform/adapters/clock/SystemClock.h"
 #include "platform/adapters/postgres/PgPool.h"
+#include "platform/application/StatementLimits.h"
 
 #include <pqxx/pqxx>
+
+#include <algorithm>
 
 namespace wm {
 
@@ -63,6 +67,71 @@ std::optional<ServerEvent> PgEventRepository::recordOnce(pqxx::work& txn, const 
   recorded.sessionKey = stored[0][0].as<std::string>();
   recorded.user = stored[0][1].is_null() ? std::nullopt : std::optional<UserId>{UserId{stored[0][1].as<std::string>()}};
   return recorded;
+}
+
+std::vector<PendingServerEvent> PgEventRepository::unforwardedServerEvents(std::chrono::seconds minAge, int limit) {
+  if (limit <= 0) return {};
+  const double minAgeSecs = static_cast<double>(std::max<std::int64_t>(0, minAge.count()));
+  PgLease conn{*pool_};
+  pqxx::read_transaction txn{*conn};
+  const pqxx::result rows = txn.exec(
+      "SELECT coalesce(session_key, ''), user_id::text, name, coalesce(client_ms, 0), "
+      "coalesce(props::text, '{}'), server_key, forward_attempts "
+      "FROM events "
+      "WHERE server_key IS NOT NULL AND forwarded_at IS NULL "
+      "AND ts <= now() - make_interval(secs => $1::double precision) "
+      "AND (next_forward_at IS NULL OR next_forward_at <= now()) "
+      "ORDER BY coalesce(next_forward_at, ts), ts, id "
+      "LIMIT $2",
+      pqxx::params{minAgeSecs, limit});
+  std::vector<PendingServerEvent> out;
+  out.reserve(rows.size());
+  for (pqxx::result::size_type i = 0; i < rows.size(); ++i) {
+    PendingServerEvent item;
+    item.event.sessionKey = rows[i][0].as<std::string>();
+    item.event.user =
+        rows[i][1].is_null() ? std::nullopt : std::optional<UserId>{UserId{rows[i][1].as<std::string>()}};
+    item.event.event.name = rows[i][2].as<std::string>();
+    item.event.event.clientMs = rows[i][3].as<std::int64_t>();
+    item.event.event.props = rows[i][4].as<std::string>();
+    item.event.event.id = rows[i][5].as<std::string>();
+    item.attempts = rows[i][6].as<int>();
+    out.push_back(std::move(item));
+  }
+  return out;
+}
+
+bool PgEventRepository::markForwarded(const std::string& serverKey) {
+  if (serverKey.empty()) return false;
+  PgLease conn{*pool_};
+  pqxx::work txn{*conn};
+  const pqxx::result updated = txn.exec(
+      "UPDATE events SET forwarded_at = now() WHERE server_key = $1 AND forwarded_at IS NULL",
+      pqxx::params{serverKey});
+  txn.commit();
+  return updated.affected_rows() > 0;
+}
+
+bool PgEventRepository::tryMarkForwarded(const std::string& serverKey, std::chrono::milliseconds budget) {
+  if (serverKey.empty()) return false;
+  const auto clamped = std::max<std::int64_t>(1, budget.count());
+  const auto lockWait = std::chrono::milliseconds(std::min<std::int64_t>(clamped, 250));
+  SystemClock clock;
+  StatementLimits limits{lockWait, clock, clock.nowMs() + static_cast<std::uint64_t>(clamped)};
+  return markForwarded(serverKey);
+}
+
+void PgEventRepository::backoffForward(const std::string& serverKey, std::chrono::seconds delay) {
+  if (serverKey.empty()) return;
+  const double delaySecs = static_cast<double>(std::max<std::int64_t>(0, delay.count()));
+  PgLease conn{*pool_};
+  pqxx::work txn{*conn};
+  txn.exec("UPDATE events "
+           "SET forward_attempts = forward_attempts + 1, "
+           "    next_forward_at = now() + make_interval(secs => $2::double precision) "
+           "WHERE server_key = $1 AND forwarded_at IS NULL",
+           pqxx::params{serverKey, delaySecs});
+  txn.commit();
 }
 
 }
