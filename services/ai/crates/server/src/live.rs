@@ -24,8 +24,6 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::{mpsc, oneshot};
-#[cfg(test)]
-use tokio_util::sync::CancellationToken;
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
@@ -269,6 +267,14 @@ async fn write_while_active(
         _=tokio::time::sleep_until(deadline)=>Err(SessionEnd::Cut(StaticCode::SessionLimit)),
         result=write=>result.map_err(SessionEnd::Failed),
     }
+}
+
+fn still_answering(frame: Option<Result<Message, axum::Error>>, late_frames: &mut u64) -> bool {
+    *late_frames += u64::from(matches!(
+        frame,
+        Some(Ok(Message::Binary(_) | Message::Text(_)))
+    ));
+    matches!(frame, Some(Ok(_)))
 }
 
 async fn hand_over(
@@ -849,10 +855,7 @@ async fn session(
             tokio::select! {
                 biased;
                 () = &mut tail => break,
-                frame = source.next(), if answering => {
-                    late_frames += u64::from(matches!(frame, Some(Ok(Message::Binary(_) | Message::Text(_)))));
-                    answering = matches!(frame, Some(Ok(_)));
-                },
+                frame = source.next(), if answering => answering = still_answering(frame, &mut late_frames),
             }
         }
     }
@@ -863,10 +866,7 @@ async fn session(
     while !written || answering {
         tokio::select! {
             _ = &mut writer, if !written => written = true,
-            frame = source.next(), if answering => {
-                late_frames += u64::from(matches!(frame, Some(Ok(Message::Binary(_) | Message::Text(_)))));
-                answering = matches!(frame, Some(Ok(_)));
-            },
+            frame = source.next(), if answering => answering = still_answering(frame, &mut late_frames),
             () = &mut closing => break,
         }
     }
@@ -876,6 +876,7 @@ async fn session(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio_util::sync::CancellationToken;
 
     #[tokio::test]
     async fn audio_timeout_counts_the_attempted_frame_and_drops_provider_socket() {

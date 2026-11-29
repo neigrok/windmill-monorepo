@@ -1722,3 +1722,172 @@ async fn after_its_first_audio_frame_a_caller_keeps_its_session_with_control_mes
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn a_caller_that_resets_its_connection_while_the_service_waits_to_hand_it_a_message_is_cut_closed_not_unread()
+ {
+    let logs = Captured::default();
+    let _scope = tracing::subscriber::set_default(
+        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone())),
+    );
+    let scenario = async {
+        let live = Live::speaking(
+            Arc::new(Notify::new()),
+            false,
+            vec!["word ".repeat(64 * 1024 / 5); 150],
+        )
+        .await;
+        let fixture = fixtures();
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.set_recv_buffer_size(8 * 1024).unwrap();
+        let mut caller = live
+            .open_through("a_caller_that_resets_its_link", socket)
+            .await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_caller_that_resets_its_link","remainingSeconds":24705})
+        );
+        caller
+            .send(Message::Binary(vec![0; 48000].into()))
+            .await
+            .unwrap();
+        let committed = Instant::now();
+        caller
+            .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
+            .await
+            .unwrap();
+        let writer_deadline = Duration::from_secs(2);
+        tokio::time::sleep_until(committed + writer_deadline / 2).await;
+        let MaybeTlsStream::Plain(connection) = caller.get_mut() else {
+            panic!("the test connection is plain TCP");
+        };
+        #[allow(deprecated)]
+        connection.set_linger(Some(Duration::ZERO)).unwrap();
+        drop(caller);
+        let principal = Principal::Account("pinging".to_owned());
+        let id = CallerId::new("a_caller_that_resets_its_link".to_owned()).unwrap();
+        tokio::time::timeout_at(
+            committed + writer_deadline + Duration::from_millis(1500),
+            async {
+                while !live
+                    .service
+                    .ledger
+                    .lookup(&principal, &id)
+                    .await
+                    .unwrap()
+                    .is_some_and(|call| call.state == CallState::Settled)
+                {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            },
+        )
+        .await
+        .expect(
+            "a caller that reset its connection was not cut within the writer's deadline and 1.5 s",
+        );
+        assert_eq!(
+            live.stored_result("a_caller_that_resets_its_link").await,
+            fixture["liveTerminals"]["went_away"]
+        );
+        let call = live
+            .service
+            .ledger
+            .lookup(&principal, &id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            logs.calls(),
+            vec![
+                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"closed","stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1})
+            ]
+        );
+        live.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(30), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn frames_a_caller_sends_while_its_quiet_cut_settles_are_counted_as_late() {
+    let logs = Captured::default();
+    let _scope = tracing::subscriber::set_default(
+        tracing_subscriber::registry().with(ai_server::telemetry::json_lines(logs.clone())),
+    );
+    let scenario = async {
+        let live = Live::start(Arc::new(Notify::new()), false).await;
+        let fixture = fixtures();
+        let settling = Duration::from_secs(2);
+        let pool = sqlx::PgPool::connect(&live.url).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CREATE FUNCTION slow_settle() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.state = 'settled' AND OLD.state <> 'settled' THEN PERFORM pg_sleep({}); END IF; RETURN NEW; END $$",
+            settling.as_secs_f64()
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("CREATE TRIGGER slow_settle BEFORE UPDATE ON ai_calls FOR EACH ROW EXECUTE FUNCTION slow_settle()")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+        let mut caller = live.open("a_caller_that_resumes_in_the_tail").await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_caller_that_resumes_in_the_tail","remainingSeconds":24705})
+        );
+        caller
+            .send(Message::Binary(vec![0; 48000].into()))
+            .await
+            .unwrap();
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
+        let cut = Instant::now();
+        let resumed = 10;
+        for frame in 0..resumed {
+            tokio::time::sleep_until(cut + Duration::from_millis(100) * frame).await;
+            caller
+                .send(Message::Binary(vec![0; 4800].into()))
+                .await
+                .unwrap();
+        }
+        assert!(
+            cut.elapsed() < settling,
+            "the caller's late frames took {:?}, past the slowed settlement",
+            cut.elapsed()
+        );
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
+        assert_eq!(
+            text(next(&mut caller).await),
+            fixture["liveTerminals"]["went_away"]
+        );
+        caller.close(None).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while logs.calls().is_empty() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the quiet session's end line was not written once its caller closed");
+        let call = live
+            .service
+            .ledger
+            .lookup(
+                &Principal::Account("pinging".to_owned()),
+                &CallerId::new("a_caller_that_resumes_in_the_tail".to_owned()).unwrap(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            logs.calls(),
+            vec![
+                json!({"level":"INFO","message":"call ended","operation":"call.transcription","product":"ai","door":"public","outcome":"settled","id":call.id,"label":"talk","client":"ios","environment":"development","tier":"one","provider":"openai","requested":"small","served":"small","code":"went_away","went_away":"quiet","late_frames":resumed,"stop":"cut","state":"settled","reservation":17000000,"charged":283334,"http_status":101,"failure_kind":"None","seconds":1,"turns":1})
+            ]
+        );
+        live.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(30), scenario)
+        .await
+        .unwrap();
+}
