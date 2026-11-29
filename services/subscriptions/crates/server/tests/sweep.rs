@@ -114,7 +114,8 @@ impl CapturedLogs {
             Targets::new().with_targets(SERVICE_CRATES.map(|name| (name, LevelFilter::TRACE)));
         let guard = tracing::subscriber::set_default(
             tracing_subscriber::registry()
-                .with(json_lines(move || writer.clone()).with_filter(own_lines)),
+                .with(own_lines)
+                .with(json_lines(move || writer.clone())),
         );
         (captured, guard)
     }
