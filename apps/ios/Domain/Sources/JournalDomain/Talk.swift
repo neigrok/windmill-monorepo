@@ -327,7 +327,7 @@ public struct Talk: Sendable, LengthsOnly {
     if let mark = held.mark, reading.names(mark) {
       recovery?.mark = mark
     } else {
-      recovery = TakeRecovery(at: at, in: zone, &effects)
+      recovery = TakeRecovery(at: at, in: zone, inFlight: reading.inFlight, &effects)
     }
   }
 
@@ -352,7 +352,7 @@ public struct Talk: Sendable, LengthsOnly {
       guard let before = recovery else { break }
       let save = effects.saves.count, guarded = undoOffer?.saved
       guard let page = recovery?.result(answer, of: callId, at: at, &effects) else { break }
-      undoOffer?.saved = page
+      if undoOffer?.isRecovered(by: before) == true { undoOffer?.saved = page }
       effects.ledger.note(.answer(callId: callId, before: before, guarded: guarded), save: save)
     case .result(let callId, let answer): take?.result(answer, of: callId, at: at, &effects)
     case .end: take?.end(at, because: .person, &effects)

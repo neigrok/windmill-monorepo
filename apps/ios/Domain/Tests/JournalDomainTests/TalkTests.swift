@@ -232,23 +232,34 @@ struct PassageWitness {
   var bytesBefore: Int?
   var own = ""
   var ownBefore = ""
+  // Whether a save of the take's own has written the page, and whether one had before the step.
+  var paged = false
+  var pagedBefore = false
   var leaves: [(text: String, mark: JSON, written: String?)] = []
 
-  // The store's word that a save of the step before did not land: those that landed are every save up to the last that left the store as it now holds.
+  // The store's word on the step before: its saves up to the last that left the store as now held landed; a take with no page saved finds its head again.
   mutating func unsaved(_ store: StoryStore) {
     let landed = (leaves.lastIndex { $0.text.utf8.elementsEqual(store.text.utf8) && $0.mark == store.mark } ?? -1) + 1
-    own = leaves.prefix(landed).compactMap(\.written).last ?? ownBefore
+    let written = leaves.prefix(landed).compactMap(\.written)
+    own = written.last ?? ownBefore
+    paged = !written.isEmpty || pagedBefore
+    guard !paged, bytesBefore != nil else { return }
+    own = store.text
+    bytesBefore = Passage(after: store.text).head.utf8.count
   }
 
   mutating func begin() {
     ownBefore = own
+    pagedBefore = paged
     leaves = []
   }
 
   // A save as it left the store; a take's own save of the page is the one no guard holds.
   mutating func saved(_ save: SaveSpoken, _ store: StoryStore) {
     leaves.append((store.text, store.mark, save.whilePage == nil ? save.body : nil))
-    if save.whilePage == nil, let body = save.body { own = body }
+    guard save.whilePage == nil, let body = save.body else { return }
+    own = body
+    paged = true
   }
 
   // A take a press opened finds the page as the step's saves left it, and the saves before its press were another take's.
@@ -256,6 +267,8 @@ struct PassageWitness {
     self.bytesBefore = bytesBefore
     own = store.text
     ownBefore = own
+    paged = false
+    pagedBefore = false
     leaves = leaves.map { ($0.text, $0.mark, nil) }
   }
 
