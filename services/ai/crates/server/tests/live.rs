@@ -809,21 +809,47 @@ async fn a_caller_that_goes_quiet_is_cut_as_gone_after_live_quiet_and_its_place_
 }
 
 #[tokio::test]
-async fn a_caller_that_sends_only_pings_is_cut_as_gone_after_live_quiet_and_every_ping_is_answered()
-{
+async fn pings_alone_never_start_the_quiet_clock_and_after_a_first_frame_they_do_not_hold_it() {
     let scenario = async {
         let live = Live::start(Arc::new(Notify::new()), false).await;
         let fixture = fixtures();
-        let opened = Instant::now();
         let mut caller = live.open("a_caller_that_only_pings").await;
         assert_eq!(
             text(next(&mut caller).await),
             json!({"type":"started","callId":"a_caller_that_only_pings","remainingSeconds":24705})
         );
         let started = Instant::now();
-        let every = LIVE_QUIET / 8;
+        for ping in 0..9 {
+            tokio::time::sleep_until(started + LIVE_QUIET / 4 * ping).await;
+            caller
+                .send(Message::Ping(format!("ping {ping}").into_bytes().into()))
+                .await
+                .unwrap();
+            assert_eq!(
+                next(&mut caller).await,
+                Message::Pong(format!("ping {ping}").into_bytes().into())
+            );
+        }
+        caller
+            .send(Message::Text(fixture["liveFrames"][2].to_string().into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"ended","stop":"completed","code":null,"text":"","seconds":0,"charged":"0","allowance":fixture["allowances"]["one_owner"]})
+        );
+        let mut caller = live.open("a_caller_that_pings_after_it").await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_caller_that_pings_after_it","remainingSeconds":24705})
+        );
+        let first_frame = Instant::now();
+        caller
+            .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
+            .await
+            .unwrap();
         for ping in 0..8 {
-            tokio::time::sleep_until(started + every * ping).await;
+            tokio::time::sleep_until(first_frame + LIVE_QUIET / 8 * ping).await;
             caller
                 .send(Message::Ping(format!("ping {ping}").into_bytes().into()))
                 .await
@@ -837,15 +863,46 @@ async fn a_caller_that_sends_only_pings_is_cut_as_gone_after_live_quiet_and_ever
             text(next(&mut caller).await),
             json!({"type":"ended","stop":"cut","code":"went_away","text":"","seconds":0,"charged":"0","allowance":fixture["allowances"]["one_owner"]})
         );
+        let cut = first_frame.elapsed();
         assert!(
-            opened.elapsed() >= LIVE_QUIET,
-            "a caller sending only pings was cut {:?} after it opened",
-            opened.elapsed()
+            cut >= LIVE_QUIET,
+            "a caller sending only pings after its first frame was cut {cut:?} after it"
         );
         assert!(
-            started.elapsed() <= LIVE_QUIET + Duration::from_millis(100 + 1000),
-            "a caller sending only pings was cut {:?} after started",
-            started.elapsed()
+            cut <= LIVE_QUIET + Duration::from_millis(100 + 1000),
+            "a caller sending only pings after its first frame was cut {cut:?} after it"
+        );
+        live.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(30), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_caller_whose_first_frame_comes_after_live_quiet_is_not_cut_and_ends_completed() {
+    let scenario = async {
+        let live = Live::start(Arc::new(Notify::new()), false).await;
+        let fixture = fixtures();
+        let mut caller = live.open("a_caller_with_a_slow_microphone").await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_caller_with_a_slow_microphone","remainingSeconds":24705})
+        );
+        tokio::time::sleep(LIVE_QUIET + Duration::from_secs(2)).await;
+        caller
+            .send(Message::Binary(vec![0; 48000].into()))
+            .await
+            .unwrap();
+        caller
+            .send(Message::Text(fixture["liveFrames"][2].to_string().into()))
+            .await
+            .unwrap();
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][1]);
+        assert_eq!(text(next(&mut caller).await), fixture["liveEvents"][2]);
+        assert_eq!(
+            text(next(&mut caller).await),
+            fixture["liveTerminals"]["completed"]
         );
         live.finish().await;
     };

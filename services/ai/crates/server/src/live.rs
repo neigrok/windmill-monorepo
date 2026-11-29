@@ -639,7 +639,7 @@ async fn session(
     let mut transcript = Transcript::new();
     let mut tick = tokio::time::interval(Duration::from_millis(100));
     let mut went_away = telemetry::WentAway::Closed;
-    let mut quiet_since = Instant::now();
+    let mut quiet_since: Option<Instant> = None;
     let (code, failed) = loop {
         tokio::select! {
             _=service.drain.cancelled()=>break(Some(StaticCode::Restarting),false),
@@ -649,7 +649,7 @@ async fn session(
                 if last_audio.elapsed()>=LIVE_IDLE||transcript.bytes.saturating_sub(transcript.last_text_bytes)>=LIVE_SILENT*AUDIO_BYTES_PER_SECOND{break(Some(StaticCode::Idle),false);}
                 if transcript.timed_out(){transcript.failure_kind=Some(FailureKind::Timeout);break(Some(StaticCode::ProviderFailed),true);}
                 if ping.is_some_and(|at|at.elapsed()>=LIVE_PONG){went_away=telemetry::WentAway::Unanswered;break(Some(StaticCode::WentAway),false);}
-                if quiet_since.elapsed()>=LIVE_QUIET{went_away=telemetry::WentAway::Quiet;break(Some(StaticCode::WentAway),false);}
+                if quiet_since.is_some_and(|at|at.elapsed()>=LIVE_QUIET){went_away=telemetry::WentAway::Quiet;break(Some(StaticCode::WentAway),false);}
                 if last_sent.elapsed()>=HEARTBEAT&&ping.is_none(){if sender.try_send(Message::Ping(Vec::new().into())).is_err(){break(Some(StaticCode::WentAway),false);}ping=Some(Instant::now());last_sent=Instant::now();}
             },
             event=provider.next_event()=>{
@@ -683,7 +683,7 @@ async fn session(
                             if (transcript.turns.last().unwrap().bytes==60*AUDIO_BYTES_PER_SECOND||(transcript.pending_commit&&transcript.turns.last().unwrap().bytes>=AUDIO_BYTES_PER_SECOND)) && let Err(code)=write_while_active(&service,deadline,transcript.commit(&mut provider,false)).await{fault=Some((code,code==StaticCode::ProviderFailed));break;}
                         }
                         if let Some((code,failed))=fault{break(Some(code),failed);}
-                        quiet_since=Instant::now();
+                        quiet_since=Some(Instant::now());
                     },
                     Some(Ok(Message::Text(text)))=>{
                         let control=match serde_json::from_str::<Control>(&text){Ok(control)=>control,Err(_)=>break(Some(StaticCode::InvalidRequest),true)};
@@ -693,7 +693,7 @@ async fn session(
                             Control::Commit=>if let Err(code)=write_while_active(&service,deadline,transcript.commit(&mut provider,false)).await{break(Some(code),code==StaticCode::ProviderFailed);},
                             Control::End=>break(None,false),
                         }
-                        quiet_since=Instant::now();
+                        quiet_since=Some(Instant::now());
                     },Some(Ok(Message::Pong(_)))=>{ping=None;},Some(Ok(Message::Close(_)))|None=>break(Some(StaticCode::WentAway),false),
                     Some(Ok(Message::Ping(_)))=>{},Some(Err(error))=>{let (code,failed)=socket_error(error);break(Some(code),failed)},
                 }
