@@ -115,12 +115,26 @@ pub fn report(
     code: &'static str,
     sqlstate: Option<&str>,
 ) -> Option<String> {
+    report_with_extras(level, operation, code, sqlstate, &[])
+}
+
+// Same as `report`, attaching bounded extra metadata (such as counts or ages; never identifiers or payloads).
+pub fn report_with_extras(
+    level: sentry::Level,
+    operation: &'static str,
+    code: &'static str,
+    sqlstate: Option<&str>,
+    extras: &[(&'static str, sentry::protocol::Value)],
+) -> Option<String> {
     let event_id = sentry::with_scope(
         |scope| {
             scope.set_tag("operation", operation);
             scope.set_tag("code", code);
             if let Some(sqlstate) = sqlstate {
                 scope.set_tag("sqlstate", sqlstate);
+            }
+            for (key, value) in extras {
+                scope.set_extra(key, value.clone());
             }
             scope.set_fingerprint(Some(&[operation, code]));
         },
@@ -152,6 +166,20 @@ impl Throttle {
         code: &'static str,
         sqlstate: Option<&str>,
     ) -> Option<String> {
+        self.try_report_with_extras(level, operation, code, sqlstate, &[])
+            .flatten()
+    }
+
+    // Reports with bounded extra metadata when due, returning `Some(sentry_event_id)` on a due trigger
+    // (where the inner `Option` is `None` while Sentry is off) and `None` while throttled.
+    pub fn try_report_with_extras(
+        &self,
+        level: sentry::Level,
+        operation: &'static str,
+        code: &'static str,
+        sqlstate: Option<&str>,
+        extras: &[(&'static str, sentry::protocol::Value)],
+    ) -> Option<Option<String>> {
         let now = Instant::now();
         let due = {
             let mut last_reported = self
@@ -166,8 +194,7 @@ impl Throttle {
             }
             due
         };
-        due.then(|| report(level, operation, code, sqlstate))
-            .flatten()
+        due.then(|| report_with_extras(level, operation, code, sqlstate, extras))
     }
 }
 

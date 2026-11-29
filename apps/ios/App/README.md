@@ -53,6 +53,12 @@ The report pauses at `revoke-session` and `signed-out`; a local verifier perform
 writes that checkpoint name to `<report>.ready`. The signed-out checkpoint includes the credential
 for local replay verification; the final report contains no credential.
 
+Debug builds (device or simulator) support `-windmill-one-purchase-harness` (`Sources/PurchaseHarness.swift`), which
+opens a StoreKit 2 purchase harness sheet for `works.windmill.app.one.monthly`. It requires a signed-in account whose
+id parses as a UUID, buys with `appAccountToken` set to that UUID, prints a verified transaction's signed JWS
+(`VerificationResult.jwsRepresentation`) to stdout for Xcode console inspection, and leaves finishing the transaction
+explicit. The entire harness is compiled under `#if DEBUG` and absent from Release builds.
+
 `AppModel` coordinates one account, runtime and active replica for the rooms. The engine subscribes
 gym's and journal's scopes from its iOS registry, and roadmap's where the build carries the Roadmap room
 (`AppSettings.engineConfig`). Gym and Journal run their actions on the runtime's `runner`, which removes at once; roadmap's
@@ -1082,25 +1088,32 @@ it. Its pass is fetched with the session of the account signed in and no install
 reads a take refused as it opens; the driver calls both.
 
 `TalkDriver` (`Sources/Journal/Talk/TalkDriver.swift`) runs a take (§5) for the room's screen to draw. A press saves the
-room's typing and runs the check; a second press during it joins it, a press while a take runs or still ends does nothing,
-one the app left during opens nothing, and one whose session went once its check passed is signed out. A change of seat
-lets the press in flight go, so the next press runs its own check. Each input, the person's, the microphone's, the live
-door's, a result read's or its one timer's, goes to the journal domain's `Talk` with the page and the mark as the store
-holds them, and each step is carried out whole before the next: its saves through the runner, then its frames on the
-current session's connection, then its orders to open or close the microphone and to open, close or read a session. A
-press and an Undo whose read of the store fails do nothing; any other input of a running take is stepped over the page as
-last read. A take is timed on the store's clock read once at its press and run on by a monotonic clock, so a clock the
-system steps changes nothing of it. It holds a frame's bytes from capture until sent, a bridge's wait of them at most,
-keeps the screen awake while a take runs (R-11), holds background time while a take that left the foreground ends (R-5),
-and forgets the take at a change of seat; let go, it closes everything it holds and lets the screen sleep.
+room's typing and runs the check, and answers its task for whoever waits on it; a second press during it joins it, a
+press while a take runs or still ends does nothing, one whose session went once its check passed is signed out, and one
+whose read of the store fails is busy. The app leaving, a change of seat and a driver let go each let the press in flight
+go, so it opens nothing and the next press runs its own check; the check holds no driver, so a screen that taps and lets
+go keeps nothing alive. Each input, the person's, the microphone's, the live door's, a result read's or its one timer's,
+goes to the journal domain's `Talk` with the page and the mark as the store holds them, and each step is carried out whole
+before the next: its saves through the runner until one does not commit, then its frames on the current session's
+connection, then its orders to open or close the microphone and to open, close or read a session, and then, where a save
+did not commit, the store's word on it, `unsaved` over the page and the mark as the store now holds them, carried out
+the same way. A press, an Undo and the store's word whose read of the store fails are not stepped; any other input of a
+running take is stepped over the page as last read. A take is timed on the store's clock read at its press and run on by
+a monotonic clock, and each input is stepped at the later of that clock and the store's: a clock stepped back cannot
+stretch a take, and one stepped on ends it inside the store's day. It holds a frame's bytes from capture until sent, a
+bridge's wait of them at most, keeps the screen awake while a take runs (R-11), holds background time while a take that
+left the foreground ends (R-5), and forgets the take at a change of seat; let go, it closes everything it holds and lets
+the screen sleep.
 
-What it publishes, for the screen: `phase` and `page`, the acting part's; `level`, the last frame's energy while the take
-listens or bridges; `refusal`, why the last press opened no take or the door refused one; `ended`, how the last take
+What it publishes, for the screen: `phase` and `page`, the acting part's, the page with the words not yet saved as
+`unsettled` and the take's own words as `passage`, which the screen lights; `level`, the last frame's energy while the
+take listens or bridges; `refusal`, why the last press opened no take or the door refused one; `ended`, how the last take
 ended and whether it ever opened its microphone; `endedWhy`, the row of §4 its code reads as, with the date its allowance
-gives, none for a cut no row names; `stop`, the capture's stop where the microphone or the capture ended it; `offersUndo`
-and `undone`, the offer and what the last Undo did; `pressedAt` and `mustEndBy`; `checking`; and `now()`, the take's clock
-while one runs and the store's otherwise. A `refusal` is what the last press said and wins over an earlier take's
-`ended`. `TalkDriver.make(runtime:telemetry:saveTyping:transport:)` composes it from the runtime, its `transport` the
+gives, none for a code no row names, and for a take the door refused the refusal it published; `stop`, the capture's stop
+where the microphone or the capture ended it; `offersUndo` and `undone`, the offer and what the last Undo that was offered
+did; `pressedAt` and `mustEndBy`; `checking`; and `now()`, the take's clock while one runs and the store's otherwise. A
+`refusal` is what the last press said and wins over an earlier take's `ended`. `endedWhy` speaks for a take that ended
+`refused` or `service`; for a failed bridge the sentence comes from the end's cause. `TalkDriver.make(runtime:telemetry:saveTyping:transport:)` composes it from the runtime, its `transport` the
 place for `PlayedTalkService` (Debug, simulator), which plays the AI service's doors for tests. Nothing in the running app
 calls it yet.
 

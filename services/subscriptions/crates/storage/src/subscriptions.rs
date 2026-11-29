@@ -53,6 +53,8 @@ const SELECT_BY_ID: &str = concat!(
     subscription_columns!(),
     " from subscriptions where id = $1::uuid"
 );
+const SELECT_LINEAGE_BY_ID: &str =
+    "select store, environment, store_subscription_id from subscriptions where id = $1::uuid";
 // The one order a write that locks several lineages takes them in, so two such writes never wait on each other.
 macro_rules! in_lineage_order {
     () => {
@@ -357,6 +359,24 @@ pub(crate) async fn of_account(
         sqlx::query_as(SELECT_LINEAGES_OF_ACCOUNT).bind(account_id.as_str()),
     )
     .await
+}
+
+pub(crate) async fn lineage_of(
+    connection: &mut PgConnection,
+    subscription_id: Uuid,
+) -> Result<Option<Lineage>, StorageError> {
+    let row: Option<(String, String, String)> = sqlx::query_as(SELECT_LINEAGE_BY_ID)
+        .bind(subscription_id)
+        .fetch_optional(connection)
+        .await?;
+    row.map(|(store, environment, store_subscription_id)| {
+        Ok(Lineage {
+            store: named(Store::from_name, &store)?,
+            environment: named(Environment::from_name, &environment)?,
+            store_subscription_id: StoreSubscriptionId::new(store_subscription_id),
+        })
+    })
+    .transpose()
 }
 
 // The lineages a query answers as rows of store, environment and store subscription id.

@@ -7,7 +7,7 @@ use app_store::server_api::{ApiFailure, NotificationHistoryRequest};
 use domain::{Environment, Instant as EpochInstant, Store};
 use futures_util::FutureExt;
 use sentry::{Hub, SentryFutureExt};
-use storage::{Ledger, StorageError, SweepCandidate, SweepCursor};
+use storage::{InboxBacklog, Ledger, StorageError, SweepCandidate, SweepCursor};
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
@@ -50,6 +50,17 @@ const SANDBOX_HISTORY_WINDOW: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 // A failure that lasts reports once in this long, though every pass meets it.
 const REPORTED_EVERY: Duration = Duration::from_secs(10 * 60);
+
+// §10: alert when unsettled (non-failed) inbox rows pile up or sit older than this after a sweep pass.
+pub const INBOX_BACKLOG_MAX_ROWS: i64 = 100;
+pub const INBOX_BACKLOG_MAX_AGE: Duration = Duration::from_secs(15 * 60);
+
+pub fn history_max_window(environment: Environment) -> Duration {
+    match environment {
+        Environment::Production => PRODUCTION_HISTORY_WINDOW,
+        Environment::Sandbox => SANDBOX_HISTORY_WINDOW,
+    }
+}
 
 // The sweep (spec §7): on start and every `every` (a minute in the service), step 1 (the inbox) and beside it the
 // hints claims owe the stores; on start and every `hourly_every` (an hour in the service), steps 2, 3 and 4 in order.
@@ -180,6 +191,44 @@ impl InboxSweep {
             // Every row failed as the ledger answered: the next pass tries them again.
             if !moved {
                 break;
+            }
+        }
+        if pass.unread.is_none() && !stop.is_cancelled() {
+            match self.ledger.inbox_backlog().await {
+                Ok(backlog) => {
+                    let max_age_ms = INBOX_BACKLOG_MAX_AGE.as_millis() as i64;
+                    let stale = backlog.oldest_age_ms.is_some_and(|age| age >= max_age_ms);
+                    if backlog.unsettled >= INBOX_BACKLOG_MAX_ROWS || stale {
+                        pass.backlog = Some(backlog);
+                        let oldest_age_s = backlog.oldest_age_ms.map_or(0, |age| age / 1000);
+                        if let Some(sentry_event_id) = self.reports.try_report_with_extras(
+                            sentry::Level::Warning,
+                            INBOX_OPERATION,
+                            "backlog",
+                            None,
+                            &[
+                                (
+                                    "unsettled",
+                                    sentry::protocol::Value::from(backlog.unsettled),
+                                ),
+                                ("oldest_age_s", sentry::protocol::Value::from(oldest_age_s)),
+                            ],
+                        ) {
+                            tracing::warn!(
+                                operation = INBOX_OPERATION,
+                                outcome = "backlog",
+                                code = "backlog",
+                                unsettled = backlog.unsettled,
+                                oldest_age_s,
+                                sentry_event_id,
+                                "{INBOX_OPERATION} backlog"
+                            );
+                        }
+                    }
+                }
+                Err(failure) => {
+                    pass.unread = Some(failure);
+                }
             }
         }
         pass.log(started.elapsed(), &self.reports);
@@ -505,16 +554,13 @@ impl HourlySweep {
             Ok(synced_through) => synced_through,
             Err(failure) => {
                 pass.unread = Some(failure);
-                pass.log(started.elapsed(), &self.reports);
+                pass.log(started.elapsed(), &self.reports, false);
                 return (pass, false);
             }
         };
 
         let end_date = self.app_store.now().epoch_millis();
-        let max_window = match environment {
-            Environment::Production => PRODUCTION_HISTORY_WINDOW,
-            Environment::Sandbox => SANDBOX_HISTORY_WINDOW,
-        };
+        let max_window = history_max_window(environment);
         let earliest = end_date.saturating_sub(max_window.as_millis() as i64);
         let start_date = match synced_through {
             Some(through) => through
@@ -530,7 +576,7 @@ impl HourlySweep {
                     Ok(newest) => newest,
                     Err(failure) => {
                         pass.unread = Some(failure);
-                        pass.log(started.elapsed(), &self.reports);
+                        pass.log(started.elapsed(), &self.reports, false);
                         return (pass, false);
                     }
                 };
@@ -555,12 +601,29 @@ impl HourlySweep {
                     .await
                 {
                     pass.unread = Some(failure);
-                    pass.log(started.elapsed(), &self.reports);
+                    pass.log(started.elapsed(), &self.reports, false);
                     return (pass, false);
                 }
                 start_date
             }
         };
+        self.replay_history_window(environment, start_date, end_date, true, stop)
+            .await
+    }
+
+    // Pages Apple's notification history over `[start_date, end_date]` (epoch millis), feeding each payload through
+    // verification, inbox insert and apply. Advances `history_watermarks` only when `advance_watermark` is true and
+    // every page finished cleanly.
+    pub async fn replay_history_window(
+        &self,
+        environment: Environment,
+        start_date: i64,
+        end_date: i64,
+        advance_watermark: bool,
+        stop: &CancellationToken,
+    ) -> (EnvironmentHistoryPass, bool) {
+        let started = Instant::now();
+        let mut pass = EnvironmentHistoryPass::new(environment);
         let request = NotificationHistoryRequest {
             start_date,
             end_date,
@@ -639,7 +702,8 @@ impl HourlySweep {
             cursor = Some(next_token);
         }
 
-        if completed_pages
+        if advance_watermark
+            && completed_pages
             && !pass.truncated
             && !stop.is_cancelled()
             && pass.failed == 0
@@ -657,7 +721,7 @@ impl HourlySweep {
             record_report(&mut pass.reported, failure.code(), failure.sqlstate());
         }
 
-        pass.log(started.elapsed(), &self.reports);
+        pass.log(started.elapsed(), &self.reports, !advance_watermark);
         (pass, stop_all)
     }
 }
@@ -1002,7 +1066,7 @@ impl EnvironmentHistoryPass {
         }
     }
 
-    fn log(&mut self, elapsed: Duration, reports: &Throttle) {
+    fn log(&mut self, elapsed: Duration, reports: &Throttle, log_empty_as_info: bool) {
         let error_event_id = report_errors(
             HISTORY_OPERATION,
             self.unread.as_ref(),
@@ -1063,7 +1127,7 @@ impl EnvironmentHistoryPass {
         match () {
             _ if has_errors => history_line!(error),
             _ if self.truncated || self.awaiting > 0 => history_line!(warn),
-            _ if self.fetched == 0 => history_line!(debug),
+            _ if self.fetched == 0 && !log_empty_as_info => history_line!(debug),
             _ => history_line!(info),
         }
     }
@@ -1084,6 +1148,8 @@ pub struct Pass {
     // The first code of each kind the pass reports, in the order met.
     pub reported: Vec<(&'static str, Option<String>)>,
     pub unread: Option<StorageError>,
+    // Set when unsettled inbox rows exceed the row-count or age backlog threshold after this pass.
+    pub backlog: Option<InboxBacklog>,
 }
 
 impl Pass {

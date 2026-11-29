@@ -1,4 +1,6 @@
-use domain::{AccountEntitlement, AccountId, Change, Instant, Period, Subscription, erase};
+use domain::{
+    AccountEntitlement, AccountId, Change, Instant, Period, Subscription, erase, transfer,
+};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -20,6 +22,19 @@ const IS_ERASED: &str = "select exists (select from erased_accounts where accoun
 const RECORD_ERASURE: &str =
     "insert into erased_accounts (account_id) values ($1::uuid) on conflict do nothing";
 const ERASED_AT: &str = "select erased_at from erased_accounts where account_id = $1::uuid";
+const NOW_MILLIS: &str = "select now_millis()";
+
+// What an operator binding transfer came to (§4 INV-9).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Transfer {
+    Transferred {
+        previous_account_id: Option<AccountId>,
+        seqs: Vec<i64>,
+    },
+    AlreadyBound,
+    UnknownSubscription,
+    AccountErased,
+}
 
 // What an account's erasure recorded (§6.4): whether this call recorded it first, when the ledger first recorded it, each
 // lineage it changed, and how many hints owed to the stores for the account it dropped. An erasure repeated changes no
@@ -98,6 +113,50 @@ impl Ledger {
             erased_at,
             lineages,
             hints_dropped,
+        })
+    }
+
+    // §4 INV-9: atomically moves a subscription's binding to `target_account_id`, recording `unbound` (when bound)
+    // and `bound` on the feed, preserving period attribution (INV-13), dropping any stale store hint, and owing
+    // the new account hint to the store.
+    pub async fn transfer_binding(
+        &self,
+        subscription_id: Uuid,
+        target_account_id: Uuid,
+    ) -> Result<Transfer, StorageError> {
+        let mut transaction = self.begin_write().await?;
+        let Some(target) = live(&mut transaction, target_account_id).await? else {
+            commit(transaction).await?;
+            return Ok(Transfer::AccountErased);
+        };
+        let Some(lineage) = subscriptions::lineage_of(&mut transaction, subscription_id).await?
+        else {
+            commit(transaction).await?;
+            return Ok(Transfer::UnknownSubscription);
+        };
+        let ledger = subscriptions::lock(&mut transaction, &lineage).await?;
+        let Some(held) = ledger.subscription.clone() else {
+            commit(transaction).await?;
+            return Ok(Transfer::UnknownSubscription);
+        };
+        let previous_account_id = held.account_id().cloned();
+        let now: i64 = sqlx::query_scalar(NOW_MILLIS)
+            .fetch_one(&mut *transaction)
+            .await?;
+        let Some(change) = transfer(ledger, target, Instant::from_epoch_millis(now)) else {
+            commit(transaction).await?;
+            return Ok(Transfer::AlreadyBound);
+        };
+        subscriptions::save(&mut transaction, Some(&held), &change).await?;
+        store_hints::forget_other_accounts(&mut transaction, &change.subscription).await?;
+        if let Some(account_id) = &change.hint_for_store {
+            store_hints::owe(&mut transaction, &change.subscription, account_id).await?;
+        }
+        let seqs = events::append(&mut transaction, &change).await?;
+        commit(transaction).await?;
+        Ok(Transfer::Transferred {
+            previous_account_id,
+            seqs,
         })
     }
 
