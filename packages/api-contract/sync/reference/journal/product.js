@@ -145,13 +145,13 @@ export class JournalProduct {
     });
     clocks.server = { ms: stamp.ms, counter: stamp.counter };
     const written = cmd.args.body.trim() !== "";
-    const standing = current?.f.source[0] ?? "typed";
+    // The account's page lends its `spoken` to written input only while its body holds text.
+    const standing = (current?.x.body.text ?? "").trim() !== "" ? current.f.source[0] : "typed";
     const args = {
       ...cmd.args,
       body,
       mood: (written ? cmd.args.mood : null) ?? current?.f.mood[0] ?? null,
       energy: (written ? cmd.args.energy : null) ?? current?.f.energy[0] ?? null,
-      // A page that holds spoken words stays spoken: written input keeps the account's spoken page spoken.
       source: written && standing !== "spoken" ? cmd.args.source : standing,
       stamp,
     };

@@ -173,13 +173,14 @@ function simulate(seed) {
         body: claimBody(old?.body ?? "", args.body),
         mood: blankContribution ? old?.mood ?? null : args.mood ?? old?.mood ?? null,
         energy: blankContribution ? old?.energy ?? null : args.energy ?? old?.energy ?? null,
-        source: blankContribution ? old?.source ?? "typed" : args.source === "spoken" || old?.source === "spoken" ? "spoken" : "typed",
+        source: blankContribution ? old?.source ?? "typed"
+          : args.source === "spoken" || (old?.source === "spoken" && old.body.trim() !== "") ? "spoken" : "typed",
         stamp: row.f.documentStamp[0],
       };
       if (expected.body.trim() === "")
         Object.assign(expected, { body: "", mood: null, energy: null, source: "typed" });
       oracle.set(args.day, expected);
-      if (!blankContribution && args.source === "typed" && old?.source === "spoken") seen.typedClaimKeepsSpoken++;
+      if (!blankContribution && args.source === "typed" && old?.source === "spoken" && old.body.trim() !== "") seen.typedClaimKeepsSpoken++;
       if (blankContribution) {
         seen.blankClaim++;
         if (old?.body.trim()) seen.blankClaimPreservesWriting++;

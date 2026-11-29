@@ -18,14 +18,15 @@ class JournalServerRules : ServerRules {
             "journal.claimPage" -> {
                 val id = command.string("claimId"); context.ensure("journalClaims"); val digest = ScopeDigest.row(Json.Obj(args.toList())).hex
                 context.entry("journalClaims", id)?.let { if (it["digest"] != Json.of(digest)) throw Refusal("claim-conflict"); return CommandOutcome(product = context.product) }
-                val joined = claimBody(current?.texts?.get("body")?.text ?: "", body)
+                val account = current?.texts?.get("body")?.text ?: ""
+                val joined = claimBody(account, body)
                 if (joined.encodeToByteArray().size > 131_072) throw Refusal("too-large")
                 context.ensure("journalContentClocks")
                 val stamp = try { ContentClock.next(context.entry("journalContentClocks", "server"), current?.lattice?.fields?.get("documentStamp")?.value, context.serverNow, "srv") } catch (_: IllegalArgumentException) { throw Refusal("invalid") }
                 context.store("journalContentClocks", "server", ContentClock.pair(stamp))
                 document = args + mapOf("stamp" to stamp, "body" to Json.of(joined)) + listOf("mood", "energy").filter { TextWhitespace.isBlank(body) || args[it] === Json.Null }.associateWith { current?.lattice?.fields?.get(it)?.value ?: Json.Null }
-                // A page that holds spoken words stays spoken: written input keeps the account's spoken page spoken.
-                val standing = current?.lattice?.fields?.get("source")?.value ?: Json.of("typed")
+                // The account's page lends its `spoken` to written input only while its body holds text.
+                val standing = if (TextWhitespace.isBlank(account)) Json.of("typed") else current?.lattice?.fields?.get("source")?.value ?: Json.of("typed")
                 if (TextWhitespace.isBlank(body) || standing == Json.of("spoken")) document = document + ("source" to standing)
                 context.store("journalClaims", id, Json.objectOf("digest" to Json.of(digest), "day" to Json.of(day), "documentStamp" to stamp))
             }

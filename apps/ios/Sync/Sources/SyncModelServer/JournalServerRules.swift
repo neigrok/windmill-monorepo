@@ -50,7 +50,8 @@ public struct JournalServerRules: ServerRules {
         guard receipt["digest"] == .string(digest) else { throw Refusal("claim-conflict") }
         return CommandOutcome(product: product)
       }
-      let joined = Self.claimBody(current?.texts["body"]?.text ?? "", body)
+      let account = current?.texts["body"]?.text ?? ""
+      let joined = Self.claimBody(account, body)
       guard joined.utf8.count <= 131_072 else { throw Refusal(.tooLarge) }
       var clocks = book("journalContentClocks", in: context, product: &product)
       let stamp: JSON
@@ -61,8 +62,8 @@ public struct JournalServerRules: ServerRules {
       document["stamp"] = stamp
       document["body"] = .string(joined)
       for name in ["mood", "energy"] where TextWhitespace.isBlank(body) || args[name]!.isNull { document[name] = current?.lattice.fields[name]?.value ?? .null }
-      // A page that holds spoken words stays spoken: written input keeps the account's spoken page spoken.
-      let standing = current?.lattice.fields["source"]?.value ?? "typed"
+      // The account's page lends its `spoken` to written input only while its body holds text.
+      let standing: JSON = TextWhitespace.isBlank(account) ? "typed" : current?.lattice.fields["source"]?.value ?? "typed"
       if TextWhitespace.isBlank(body) || standing == "spoken" { document["source"] = standing }
       claims[id] = ["digest": .string(digest), "day": .string(day), "documentStamp": stamp]
       store(claims, name: "journalClaims", in: context, product: &product)

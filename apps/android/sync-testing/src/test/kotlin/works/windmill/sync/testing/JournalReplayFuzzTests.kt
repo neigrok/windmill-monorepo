@@ -284,12 +284,13 @@ class JournalReplayFuzzTests {
                         assertTrue(stamp.member("counter").long() in 0 until Stamp.COUNTER_LIMIT)
                         if (old != null) assertTrue(newer(stamp, old.stamp))
                         val blankContribution = here.trim().isEmpty()
-                        if (!blankContribution && args.member("source") == Json.of("typed") && old?.source == Json.of("spoken")) count("spoken kept")
+                        val lends = old != null && old.source == Json.of("spoken") && old.body.trim().isNotEmpty()
+                        if (!blankContribution && args.member("source") == Json.of("typed") && lends) count("spoken kept")
                         oracle[day] = Document(body,
                             if (blankContribution) old?.mood ?: Json.Null else args.member("mood").orNull() ?: old?.mood ?: Json.Null,
                             if (blankContribution) old?.energy ?: Json.Null else args.member("energy").orNull() ?: old?.energy ?: Json.Null,
                             if (blankContribution) old?.source ?: Json.of("typed")
-                            else if (args.member("source") == Json.of("spoken") || old?.source == Json.of("spoken")) Json.of("spoken") else Json.of("typed"),
+                            else if (args.member("source") == Json.of("spoken") || lends) Json.of("spoken") else Json.of("typed"),
                             stamp).normalized()
                     }
                 }

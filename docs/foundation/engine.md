@@ -3879,10 +3879,10 @@ with the command. Its replica lifecycle is §7.10; it is distinct from the insta
    This joins account prose first, then the device's, and avoids the contained-body duplicate.
 3. A blank incoming body retains the account's scales and source. For written input, an incoming
    null scale keeps the account's value, or null when absent; zero replaces it, and source is
-   `spoken` when the incoming source or the account's page is `spoken`, otherwise `typed`: a page
-   that holds spoken words stays spoken, and an emptied account page, `typed` by save step 3, lends
-   nothing. If the joined body exceeds the cap → `too-large`, with no receipt or
-   partial state write. Mint a content stamp strictly above the account's stamp by the content
+   `spoken` when the incoming source is `spoken` or the account's page is `spoken` and its body
+   holds text by step 2's whitespace test, otherwise `typed`, so a page with no text, emptied or
+   adopted blank (Appendix D), lends nothing. If the joined body exceeds the cap → `too-large`, with
+   no receipt or partial state write. Mint a content stamp strictly above the account's stamp by the content
    clock rule, with actor `srv`; exhaustion → `invalid`. Replace and archive as save step 3, and
    store the receipt atomically. A retry after another device's edit never appends the claim twice.
 

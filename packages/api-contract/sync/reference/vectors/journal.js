@@ -113,14 +113,18 @@ function admission(
 }
 export function admissionVectors() {
   const old = state([page()]);
-  const spoken = state([
-    page({
-      f: regs(
-        { mood: 6, energy: 3, source: "spoken", documentStamp: content(NOW - 200) },
-        `${NOW - 200}:0:srv`,
-      ),
-    }),
-  ]);
+  // An account page stored spoken; one whose body holds no text is only what Appendix D's adoption could leave.
+  const spokenPage = (text) =>
+    state([
+      page({
+        f: regs(
+          { mood: 6, energy: 3, source: "spoken", documentStamp: content(NOW - 200) },
+          `${NOW - 200}:0:srv`,
+        ),
+        x: { body: { text, rev: 1, merged: false } },
+      }),
+    ]);
+  const spoken = spokenPage("Account words.");
   const emptied = admission("emptied spoken page", save({ body: "" }), spoken);
   const out = [
     admission("new whole page", save()),
@@ -281,6 +285,12 @@ export function admissionVectors() {
     admission("claim typed words over a spoken account page stay spoken", claim(), spoken),
     admission("claim spoken words over a typed account page are spoken", claim({ source: "spoken" }), old),
     admission("claim typed words over an emptied spoken page are typed", claim(), emptied.expect.state),
+    admission("claim typed words over an adopted blank page stored spoken are typed", claim(), spokenPage("")),
+    admission(
+      "claim typed words over an adopted whitespace-only page stored spoken are typed",
+      claim(),
+      spokenPage(" \n\t\u00a0"),
+    ),
     admission(
       "claim typed words holding the spoken account page's words stay spoken",
       claim({ body: "Before\nAccount words.\nAfter" }),

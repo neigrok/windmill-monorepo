@@ -178,8 +178,8 @@ JournalOutcome runJournal(const std::string& name, const Json::Value& args, cons
   joined["stamp"] = nextDocumentStamp(books["contentClock"], value(current, "documentStamp"), now, "srv");
   const bool blankContribution = isBlank(args["body"].asString());
   for (const char* field : {"mood", "energy"}) if (blankContribution || args[field].isNull()) joined[field] = value(current, field);
-  // A page that holds spoken words stays spoken: written input keeps the account's spoken page spoken.
-  const Json::Value standing = current ? value(current, "source") : Json::Value("typed");
+  // The account's page lends its `spoken` to written input only while its body holds text.
+  const Json::Value standing = isBlank(account) ? Json::Value("typed") : value(current, "source");
   if (blankContribution || standing == "spoken") joined["source"] = standing;
   Json::Value receipt(Json::objectValue);
   receipt["digest"] = digest;

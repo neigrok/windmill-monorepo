@@ -357,8 +357,9 @@ stable `claimId` has a persistent receipt: identical replay writes nothing; chan
 local bytes; whitespace-only local yields account bytes; local containing the trimmed account text
 is retained; otherwise trailing account whitespace and leading local whitespace are removed and
 joined with two newlines. Null incoming scores preserve the account answers; nonnull incoming
-scores, including zero, replace them. The joined page is spoken when the incoming source or the
-account's page is spoken, and typed otherwise, so an emptied account page lends nothing. The raw and joined caps precede the
+scores, including zero, replace them. The joined page is spoken when the incoming source is spoken
+or the account's page is spoken and its body holds text, and typed otherwise, so an account page with
+no text, emptied or adopted blank, lends nothing. The raw and joined caps precede the
 receipt. Its server content clock observes the current document stamp, including future legacy
 values, and carries a full counter; only the bounded server envelope HLC is engine clock state.
 

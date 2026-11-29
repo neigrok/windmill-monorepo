@@ -214,7 +214,7 @@ test("a blank legacy claim cannot replace account writing or ratings", () => {
   assert.equal(row.x.body.text, "Account words.");
   assert.deepEqual([row.f.mood[0], row.f.energy[0], row.f.source[0]], [6, 3, "typed"]);
 });
-test("a joined page that holds spoken words stays spoken, and only emptying makes it typed", () => {
+test("a joined page that holds spoken words stays spoken, and an account page with no text lends nothing", () => {
   const vectors = load("admit.json");
   const stored = (name) => {
     const row = new ServerState(vectors.find((item) => item.name === name).expect.state).row(key, "page", "2026-10-01");
@@ -223,6 +223,8 @@ test("a joined page that holds spoken words stays spoken, and only emptying make
   assert.deepEqual(stored("claim typed words over a spoken account page stay spoken"), ["Account words.\n\nNew words.", "spoken"]);
   assert.deepEqual(stored("claim spoken words over a typed account page are spoken"), ["Account words.\n\nNew words.", "spoken"]);
   assert.deepEqual(stored("claim typed words over an emptied spoken page are typed"), ["New words.", "typed"]);
+  assert.deepEqual(stored("claim typed words over an adopted blank page stored spoken are typed"), ["New words.", "typed"]);
+  assert.deepEqual(stored("claim typed words over an adopted whitespace-only page stored spoken are typed"), ["New words.", "typed"]);
   assert.deepEqual(stored("claim typed words holding the spoken account page's words stay spoken"), ["Before\nAccount words.\nAfter", "spoken"]);
 });
 test("audit retention boundaries have independent expected prefixes", () => {
