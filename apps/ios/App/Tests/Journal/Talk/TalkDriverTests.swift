@@ -627,11 +627,11 @@ extension Contract {
     try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0 }
     #expect(rig.driver.phase == .ended && rig.driver.refusal == .busy && rig.driver.doors.isEmpty)
     #expect(Self.told(rig.driver.ended) == "refused code:none heard:false turns:0 commits:0 bridges:0")
-    let fed = rig.driver.fed
     let late = rig.service.open("AAAAAAAAAAAAAAAAAAAAAA")
     late.say(try Contract.started("AAAAAAAAAAAAAAAAAAAAAA"))
     for _ in 0..<50 { await Task.yield() }
-    #expect(rig.driver.fed == fed && rig.service.upgrades.given["AAAAAAAAAAAAAAAAAAAAAA"]?.count == 1 && late.reads == 0)
+    // The press and the wait's end, and nothing of the opening they cancelled.
+    #expect(rig.driver.fed == 2 && rig.service.upgrades.given["AAAAAAAAAAAAAAAAAAAAAA"]?.count == 1 && late.reads == 0)
     #expect(rig.telemetry.all == [Self.ended("refused", seconds: nil), Self.refused("busy")])
   }
 
@@ -1010,15 +1010,19 @@ extension Contract {
 
   // MARK: - The shared stories, replayed
 
-  // The stories a driver can be played from: every one but those that feed `recover`, which is the room's, and
+  // A story played through the driver: the person's acts on it, the door and the microphone played from the story's own
+  // inputs, the clock moved to each step's instant; after every step the store's page and mark are the story's `saved` and
+  // `mark`, and what the driver publishes, its wake and what reached the door are the step's. A failure names the story
+  // and the step, never a word. Every story is played but those that feed `recover`, which is the room's, and
   // `defect-started-twice`, whose second `started` the live connection gives as a wire defect: the take reads it as
   // unreadable, which ends it the same way, and its mark keeps the time the session was last read.
-  nonisolated static let replayed = [
+  @Test(arguments: [
     "open-and-end", "open-refused", "open-provider-unavailable", "open-unopened", "open-no-started", "open-lost", "open-near-day-end",
     "open-near-day-end-full-page", "open-page-full", "open-empty-page", "end-while-connecting", "press-with-mark-standing",
     "press-while-ending", "press-in-the-step-its-wait-ends", "delta-after-settled", "turn-unseen", "multibyte", "turn-combining",
     "turn-out-of-order", "turn-empty", "turn-whitespace-alone", "turn-forced", "ended-text-replaces-part", "page-trailing-whitespace",
-    "page-whitespace-alone", "page-crlf", "page-astral", "passage-empties", "page-full", "page-full-failed", "other-device-meanwhile", "end-at-take-max",
+    "page-whitespace-alone", "page-crlf", "page-astral", "passage-empties", "page-full", "page-full-failed", "other-device-meanwhile",
+    "end-at-take-max",
     "end-background", "end-microphone-taken", "end-capture-failed", "end-limit-inside-frames", "end-day-end-and-limit-together",
     "end-no-ended", "end-lost", "end-provider-failed", "end-undo", "end-undo-mark-standing", "end-undo-after-typing",
     "undo-after-refused-press", "undo-after-press-on-a-full-page", "undo-after-refused-take", "undo-after-end-while-connecting",
@@ -1030,13 +1034,7 @@ extension Contract {
     "bridge-background", "bridge-background-retry-pending", "bridge-ended-then-background", "bridge-no-started", "bridge-refused",
     "bridge-ended-then-wait", "bridge-result-replaces", "bridge-result-gone", "bridge-result-unknown", "bridge-max",
     "bridge-max-while-ending",
-  ]
-
-  // A story played through the driver: the person's acts on it, the door and the microphone played from the story's own
-  // inputs, the clock moved to each step's instant; after every step the store's page and mark are the story's `saved` and
-  // `mark`, and what the driver publishes, its wake and what reached the door are the step's. A failure names the story
-  // and the step, never a word.
-  @Test(arguments: Self.replayed)
+  ])
   func aStoryPlayedThroughTheDriverLeavesTheStoreAsItSays(_ name: String) async throws {
     let story = try Contract.json("journal/talk/takes/\(name).json")
     let given = try story.member("given"), steps = try story.member("steps").asArray()

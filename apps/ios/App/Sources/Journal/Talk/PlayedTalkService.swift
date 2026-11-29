@@ -108,7 +108,6 @@ import WindmillPlatform
 // not to, and what is said on it handed to the client's reads in order. A hang-up is the far end closing.
 @MainActor final class PlayedLiveSocket: AiSocket {
   private(set) var sent: [AiSocketFrame] = []
-  private(set) var pings = 0
   private(set) var closed = false
   var answersPings = true
   var arriving: [Result<AiSocketFrame?, AiTransportFailure>] = []
@@ -138,7 +137,6 @@ import WindmillPlatform
   }
 
   func ping(answered: @escaping @MainActor () -> Void) {
-    pings += 1
     if answersPings { answered() }
   }
 
