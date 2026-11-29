@@ -6,9 +6,12 @@ roadmap nodes can cite them.
 
 ## §0 Status and scope
 
-**Status:** Specified, and approved by the owner on 2026-11-17. The journal's registry holds the mark's row (D-5),
-and the iPhone app holds the microphone capture (§5.2) and the microphone's permission text, which nothing starts or
-asks for yet; nothing else is built. Talk exists on the web only, as a
+**Status:** Specified, and approved by the owner on 2026-11-17. The journal's registry holds the mark's row (D-5);
+the iPhone's `JournalDomain` holds the pause rule, the passage, the take's states and `SaveSpoken`, which run every
+story of §9; `WindmillPlatform` holds a pass for a use, the live connection and the result and allowance reads; and
+the iPhone app holds the microphone capture (§5.2), the microphone's permission text and the check of §4, with the
+probe app's pause recorder recording frame energies for the floor's revision (§12). Nothing in the app starts a take,
+asks for the microphone or calls the check yet; nothing else is built. Talk exists on the web only, as a
 finished recording sent to the backend's `POST /v1/journal/transcribe`
 ([journal architecture](../../backend/products/journal/ARCHITECTURE.md)). The iPhone has no Talk.
 The build order lives in the Journal Talk roadmap tree, which the dogfood tree
@@ -91,22 +94,35 @@ person is told. Then the retirement of the backend's transcription route.
 
 Talk is part of Windmill One. When the button is pressed the device reads the backend's
 `GET /v1/subscription` and the AI service's `GET /v1/allowance`, before the microphone opens, so a
-person is told why before they speak. It stops at the first row that holds:
+person is told why before they speak. Signed out or offline it reads neither; otherwise it starts
+both together and reads the rows once both have answered. It stops at the first row that holds:
 
 | State | Read from | Talk does |
 |---|---|---|
-| Signed out | the shell | The button is shown and opens the sign-in door. (R-4) |
-| Offline | no connection | Says Talk needs a connection, and typing goes on. |
+| Signed out | the shell, or a session the server has refused (the app's paused state) | The button is shown and opens the sign-in door. (R-4) |
+| Offline | no connection; the subscription read finding none, or not answered in time | Says Talk needs a connection, and typing goes on. |
 | This build is retired | the pass door's `client-update-required` | Asks for an update. |
+| Session refused | a 401 from the subscription route; the pass door's `unauthenticated` or `invalid_installation` | As signed out: opens the sign-in door. |
 | No Windmill One | the subscription's `windmillOne` false | Opens the store door [subscriptions](subscriptions.md) designs. |
-| Windmill One with no funded period | `windmillOne` true and the allowance's `capabilities.transcription` false; the live door's `funding_required` | Says Talk returns when the period is paid. |
-| Allowance used | `subject_exhausted` | Says when it returns. |
-| Microphone not allowed | the system, asked the first time here, once every row above has passed (R-10) | Refused or restricted, points to Settings. |
+| Windmill One with no funded period | `windmillOne` true and the allowance's `capabilities.transcription` false, read once more under a pass fetched for it; the live door's `funding_required` | Says Talk returns when the period is paid. |
+| Standing unknown | the subscription not read (its 429 or 5xx, or an answer that is not a subscription) and no allowance read with `capabilities.transcription` true | The row of what failed: the AI read's own row below when it failed; otherwise Busy for a 429 or 5xx, and A defect for anything else. |
+| Allowance used | `subject_exhausted`, returning at the allowance's `budgetResetsAt` | Says when it returns. |
 | Another request running | `concurrency_exhausted` | Says so; nothing is recorded. |
-| Busy | `busy`, `rate_limited`, `accounting_unavailable`, from either door | Says to try again in a moment. |
+| Busy | `busy`, `rate_limited`, `accounting_unavailable`, from either door; an AI read that found no connection, was not answered in time or could not be read, while the backend answered | Says to try again in a moment. |
 | Talk is off | the pass door's 404 or `unavailable`; the live door's `provider_unavailable` or `paused` | Says Talk is not available now. |
-| A defect | `invalid_request`, `conflict`, `too_large`, `untrusted-origin`, every `pass_` code but one `pass_expired`, an answer that cannot be read | Says Talk is not available now, and is reported. |
+| A defect | any other refusal of either door, among them `invalid_request`, `conflict`, `too_large`, `untrusted-origin` and every `pass_` code but one `pass_expired`; an allowance the AI client finds malformed; an allowance whose `code` no row names | Says Talk is not available now, and is reported. |
+| Microphone not allowed | the system: refused or restricted already, or refused when asked the first time here, once every row above has passed (R-10) | Points to Settings. |
 
+- A subscription read that failed in any way but Offline and Session refused, beside an allowance
+  read with `capabilities.transcription` true, turns no one away: the allowance proves a funded
+  period, the live door enforces it, and the check goes on from Allowance used.
+- An account or seat that changes while the reads are in flight, or while the system asks for the
+  microphone, makes the answers stale: the check starts over from the first row once, and a second
+  time it is Busy.
+- Presses made while a check runs share it: one set of reads, one question for the microphone, one
+  answer.
+- The live door's codes in this table arrive once a take has opened, after the microphone's
+  permission was given; they are the same rows, told during the take.
 - On the iPhone a refused upgrade yields its status and no reason: a 401 fetches a new pass and
   tries once more, a second 401 is a defect, and no other status is tried again. A browser cannot
   read even that, so it fetches a new pass and tries once more for any failed upgrade.
@@ -169,7 +185,8 @@ The room keeps the screen awake while a take runs, so Auto-Lock does not end it.
   whitespace, as the journal decides that a page holds text; text that holds text is never trimmed.
 - **The passage** is the sessions' parts that hold text, joined by one space. It follows the page's
   text, with its trailing whitespace removed, after a blank line, which is two line feeds; on an
-  empty page it stands alone. While the passage holds no text the page is not saved: its text and
+  empty page it stands alone, and a page that holds no text is read as empty. While the passage
+  holds no text the page is not saved: its text and
   its `source` stand, and only the mark is written. A passage that holds no text after a save
   returns the page to its text and `source` before the take, byte for byte.
 - **Showing.** The device shows the whole passage as it changes. Unsettled words are shown only:
@@ -199,7 +216,7 @@ for a call, an alarm or its assistant, or the microphone's device goes; and when
 3. With no `ended` in that time, or by the day's last millisecond when that comes first, or when
    the connection is lost after `end` was sent, it saves the unsettled words as they arrived, and
    the mark stays for §5.6. The wait's end comes before an `ended` of the same instant.
-4. An ended take offers Undo once, which removes its passage in one save: the page's text and
+4. An ended take that wrote to the page offers Undo once, which removes its passage in one save: the page's text and
    `source` are again what they were before the take, and a mark still standing is cleared. Undo
    writes only while the page's text is as the take or its recovery last saved it, and it ends a
    recovery under way. A press that begins another take ends the offer.
@@ -250,7 +267,7 @@ refused one.
 
 When the journal room opens or returns to the foreground with no take in memory, or a take ends
 with its mark standing, and a mark exists, the device recovers it, once it has pulled the journal's
-scope whole. A recovery never starts while a take is in memory and has not ended.
+scope whole. A recovery never starts while a take is in memory and has not ended, nor while one is under way.
 
 - A mark whose day is no longer today, or that names no session, is cleared and nothing is written,
   at the recovery's start and at any answer after the day has ended. A mark is a row of the replica
@@ -259,7 +276,8 @@ scope whole. A recovery never starts while a take is in memory and has not ended
   §5.5 step 5 reads one. A session that answers with its text has its part replaced by it; one
   whose result is gone or unknown keeps its part.
 - It writes only while the page's text has the mark's digest; the mark's lengths then say where
-  each part stands. Otherwise it changes nothing but the mark.
+  each part stands. Otherwise it changes nothing but the mark. A mark whose lengths do not fit that
+  page, past its end or inside a character, is no take's: it is cleared and nothing is written.
 - It clears the mark once every session has answered or `RECOVER_FOR` has passed for it.
 - It never opens a session and never records, and it writes nothing once a take has begun on the
   device.
@@ -330,17 +348,19 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 ## §10 Observability
 
 - Events, with no word of the person's:
-  - `journal_talk_refused`, with the code and whether it came before or during a take;
+  - `journal_talk_refused`, with the row of §4 that held, its code, and whether it came before or
+    during a take;
   - `journal_talk_started`;
   - `journal_talk_ended`, with how it ended, its code, its length in seconds as a bucket, and its
     turns, the commits it sent and its bridges as counts;
   - `journal_talk_undone` and `journal_talk_recovered`, the second with how many sessions answered.
 - The web's present `journal_talk_take` and `journal_talk_retry` retire with its held recording.
 - Sentry, under static names: `ai-pass`, `ai-call` and, for the live door, `ai-live`, as the AI
-  client reports them;
-  `journal-talk-capture` for a microphone or conversion failure; `journal-talk-recover` for a
-  recovery that could not read a result it should have. A refusal a person can act on is an event
-  and never an Issue.
+  client reports them; `subscription_read` for a subscription read that failed as no one expects;
+  `journal-talk-access` for a defect at the press that its read has not already reported, and for
+  an AI door the client could not read while the backend answered; `journal-talk-capture` for a
+  microphone or conversion failure; `journal-talk-recover` for a recovery that could not read a
+  result it should have. A refusal a person can act on is an event and never an Issue.
 - Each surface lists these in its observability document, and the iPhone's telemetry allowlist
   gains the AI service's routes.
 
@@ -364,7 +384,8 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 
 ## §12 Gaps this build closes, and what it asks of others
 
-- The iPhone app reads nothing about Windmill One or an allowance.
+- Nothing in the iPhone app asks about Windmill One or an allowance: the check of §4 is built,
+  and nothing calls it.
 - The web never marks a page `spoken`, though the journal's architecture says it does.
 - The web's copy says no audio is kept anywhere, which the provider's 30 days makes untrue.
 - The live door refuses every session in production until its audio billing is verified.
