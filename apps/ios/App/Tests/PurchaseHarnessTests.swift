@@ -1,45 +1,35 @@
 #if DEBUG
 import Foundation
+import SyncEngine
 import Testing
 @testable import Windmill
 
 @Suite @MainActor struct PurchaseHarnessTests {
-  final class FakeStore: PurchaseHarnessStore {
-    var loadResult: Result<HarnessProduct, any Error>
-    var purchaseResult: Result<HarnessPurchaseOutcome, any Error> = .success(.userCancelled)
-    var purchaseHandler: (@MainActor (String, UUID) async throws -> HarnessPurchaseOutcome)?
-    var loadedIDs: [String] = []
-    var purchases: [(productID: String, appAccountToken: UUID)] = []
+  static let openAllowlistedResponse = SubscriptionResponse(
+    windmillOne: false,
+    environment: "production",
+    allowlisted: true,
+    plan: nil,
+    accessUntil: nil,
+    governing: nil,
+    others: [],
+    manage: nil,
+    purchasable: ["app_store"],
+    offer: SubscriptionOffer(aiAllowance: SubscriptionMoney(amount: "7.00", currency: "USD"))
+  )
 
-    init(
-      loadResult: Result<HarnessProduct, any Error> = .success(
-        HarnessProduct(
-          id: PurchaseHarness.productID,
-          displayName: "Windmill One",
-          displayPrice: "$12.00",
-          periodDescription: "1 month"
-        )
-      )
-    ) {
-      self.loadResult = loadResult
-    }
-
-    func loadProduct(id: String) async throws -> HarnessProduct {
-      loadedIDs.append(id)
-      return try loadResult.get()
-    }
-
-    func purchase(productID: String, appAccountToken: UUID) async throws -> HarnessPurchaseOutcome {
-      purchases.append((productID, appAccountToken))
-      if let purchaseHandler { return try await purchaseHandler(productID, appAccountToken) }
-      return try purchaseResult.get()
-    }
-  }
-
-  nonisolated struct FakeError: LocalizedError {
-    let message: String
-    var errorDescription: String? { message }
-  }
+  static let activeResponse = SubscriptionResponse(
+    windmillOne: true,
+    environment: "sandbox",
+    allowlisted: true,
+    plan: "windmill_one",
+    accessUntil: 1_799_766_300_000,
+    governing: nil,
+    others: [],
+    manage: SubscriptionManage(store: "app_store", url: "https://apps.apple.com/account/subscriptions"),
+    purchasable: [],
+    offer: nil
+  )
 
   @Test func launchArgumentGatesTheHarness() {
     #expect(!PurchaseHarness.isEnabled(arguments: ["Windmill"]))
@@ -55,291 +45,113 @@ import Testing
     #expect(PurchaseHarness.parseAccountID(id.uuidString.lowercased()) == .success(id))
   }
 
-  @Test func loadsProductAndHandlesLoadFailure() async {
-    let store = FakeStore()
-    let model = PurchaseHarnessModel(store: store, accountID: { nil }, printJWS: { _ in })
-
-    await model.loadProduct()
-    #expect(store.loadedIDs == ["works.windmill.app.one.monthly"])
-    #expect(model.productState == .loaded(HarnessProduct(
-      id: "works.windmill.app.one.monthly",
-      displayName: "Windmill One",
-      displayPrice: "$12.00",
-      periodDescription: "1 month"
-    )))
-
-    store.loadResult = .failure(PurchaseHarnessError.productNotFound("works.windmill.app.one.monthly"))
-    await model.loadProduct()
-    #expect(model.productState == .failed("StoreKit returned no product for works.windmill.app.one.monthly."))
-  }
-
-  @Test func refusesPurchaseWithoutValidSignedInAccountUUID() async {
-    let store = FakeStore()
-    var account: String? = nil
-    let model = PurchaseHarnessModel(store: store, accountID: { account }, printJWS: { _ in })
-    await model.loadProduct()
-
-    #expect(!model.canPurchase)
-    await model.purchase()
-    #expect(store.purchases.isEmpty)
-    if case .refused(let reason) = model.purchaseState {
-      #expect(reason == PurchaseHarness.AccountProblem.signedOut.message)
-    } else {
-      Issue.record("Expected refused state when signed out")
-    }
-
-    account = "not-a-uuid"
-    #expect(!model.canPurchase)
-    await model.purchase()
-    #expect(store.purchases.isEmpty)
-    if case .refused(let reason) = model.purchaseState {
-      #expect(reason == PurchaseHarness.AccountProblem.invalidUUID("not-a-uuid").message)
-    } else {
-      Issue.record("Expected refused state for invalid UUID")
-    }
-  }
-
-  @Test func verifiedPurchasePrintsJWSAndFinishesExplicitly() async {
+  @Test func harnessDrivesFullBuyAndClaimLoopThroughSubscriptionModelAndPrintsJWS() async {
     let accountUUID = UUID()
     let jws = "eyJhbGciOiJFUzI1NiJ9.eyJ0cmFuc2FjdGlvbklkIjoiMSJ9.signature"
-    var finishedCount = 0
+    let finished = FinishCounter()
     var printed: [String] = []
-    let store = FakeStore()
-    store.purchaseResult = .success(.verified(VerifiedPurchase(
+
+    let store = FakeSubscriptionStore(sandboxBuild: true)
+    let tx = StoreVerifiedTransaction(
+      id: 2_000_000_123,
+      originalID: 2_000_000_123,
       productID: PurchaseHarness.productID,
       environment: "Sandbox",
-      transactionID: "2000000123",
-      originalID: "2000000123",
       appAccountToken: accountUUID,
-      jws: jws,
-      finish: { finishedCount += 1 }
-    )))
+      jwsRepresentation: jws,
+      finish: { finished.increment() }
+    )
+    store.state.withLock { $0.purchaseResult = .success(.verified(tx)) }
 
-    let model = PurchaseHarnessModel(store: store, accountID: { accountUUID.uuidString }, printJWS: { printed.append($0) })
-    await model.loadProduct()
-    #expect(model.canPurchase)
+    let transport = FakeSubscriptionTransport()
+    transport.state.withLock {
+      $0.fetchResults = [.success(Self.openAllowlistedResponse)]
+      $0.claimResults = [.success(.accepted(Self.activeResponse))]
+    }
 
-    await model.purchase()
-    #expect(store.purchases.count == 1)
-    #expect(store.purchases[0].productID == "works.windmill.app.one.monthly")
-    #expect(store.purchases[0].appAccountToken == accountUUID)
+    let subscription = SubscriptionModel(
+      store: store,
+      transport: transport,
+      session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("session-tok")) },
+      sleep: { _ in }
+    )
+    let harness = PurchaseHarnessModel(subscription: subscription, printJWS: { printed.append($0) })
+
+    await harness.refresh()
+    #expect(harness.canPurchase)
+    #expect(harness.buyBlockedReason == nil)
+    #expect(subscription.product?.id == PurchaseHarness.productID)
+
+    await harness.purchase()
     #expect(printed == [jws])
-    #expect(finishedCount == 0)
+    #expect(finished.value == 1)
+    #expect(subscription.activityState == .bought)
+    #expect(subscription.windmillOne == true)
+    #expect(harness.lastVerifiedTransaction?.jwsRepresentation == jws)
 
-    if case .verified(let verified, let finished, let finishing) = model.purchaseState {
-      #expect(verified.environment == "Sandbox")
-      #expect(verified.transactionID == "2000000123")
-      #expect(verified.appAccountToken == accountUUID)
-      #expect(verified.jws == jws)
-      #expect(!finished && !finishing)
-    } else {
-      Issue.record("Expected verified purchase state")
-    }
-
-    model.printCurrentJWS()
+    harness.printCurrentJWS()
     #expect(printed == [jws, jws])
-
-    await model.finishTransaction()
-    #expect(finishedCount == 1)
-    if case .verified(_, let finished, let finishing) = model.purchaseState {
-      #expect(finished && !finishing)
-    } else {
-      Issue.record("Expected verified finished state")
-    }
-
-    await model.finishTransaction()
-    #expect(finishedCount == 1)
   }
 
-  @Test func handlesUnverifiedCancelledPendingAndThrownError() async {
-    let accountUUID = UUID()
-    var printed: [String] = []
-    let store = FakeStore()
-    let model = PurchaseHarnessModel(store: store, accountID: { accountUUID.uuidString }, printJWS: { printed.append($0) })
-    await model.loadProduct()
+  @Test func harnessExplainsINV12BlockAndAccountChangeClearsVerifiedTransaction() async {
+    let firstAccount = UUID(), secondAccount = UUID()
+    let session = SyncBox<SubscriptionSession?>(nil)
 
-    store.purchaseResult = .success(.unverified("Signature check failed"))
-    await model.purchase()
-    #expect(printed.isEmpty)
-    if case .unverified(let reason) = model.purchaseState {
-      #expect(reason == "Signature check failed")
-    } else {
-      Issue.record("Expected unverified state")
-    }
+    let store = FakeSubscriptionStore(sandboxBuild: true)
+    let transport = FakeSubscriptionTransport()
+    let subscription = SubscriptionModel(
+      store: store,
+      transport: transport,
+      session: { session.withLock { $0 } },
+      sleep: { _ in }
+    )
+    let harness = PurchaseHarnessModel(subscription: subscription, printJWS: { _ in })
 
-    store.purchaseResult = .success(.userCancelled)
-    await model.purchase()
-    if case .cancelled = model.purchaseState {} else {
-      Issue.record("Expected cancelled state")
-    }
+    #expect(!harness.canPurchase)
+    #expect(harness.buyBlockedReason == PurchaseHarness.AccountProblem.signedOut.message)
 
-    store.purchaseResult = .success(.pending)
-    await model.purchase()
-    if case .pending = model.purchaseState {} else {
-      Issue.record("Expected pending state")
-    }
+    // Non-allowlisted sandbox account is blocked by INV-12.
+    session.withLock { $0 = SubscriptionSession(accountId: firstAccount.uuidString.lowercased(), token: SessionToken("tok-1")) }
+    harness.resetForAccountChange()
+    let notAllowlisted = SubscriptionResponse(
+      windmillOne: false, environment: "production", allowlisted: false, plan: nil,
+      accessUntil: nil, governing: nil, others: [], manage: nil, purchasable: ["app_store"],
+      offer: SubscriptionOffer(aiAllowance: SubscriptionMoney(amount: "7.00", currency: "USD"))
+    )
+    transport.state.withLock { $0.fetchResults = [.success(notAllowlisted)] }
+    await harness.refresh()
+    #expect(!harness.canPurchase)
+    #expect(harness.buyBlockedReason == "Sandbox build requires an allowlisted account (INV-12).")
 
-    store.purchaseResult = .failure(FakeError(message: "StoreKit unavailable"))
-    await model.purchase()
-    if case .failed(let message) = model.purchaseState {
-      #expect(message == "StoreKit unavailable")
-    } else {
-      Issue.record("Expected failed state")
+    // Allowlisted purchase captures JWS; switching account clears it and resets model.
+    transport.state.withLock {
+      $0.fetchResults = [.success(Self.openAllowlistedResponse)]
+      $0.claimResults = [.success(.accepted(Self.activeResponse))]
     }
+    let (tx, _) = SubscriptionModelTests.makeTransaction(appAccountToken: firstAccount, jws: "header.payload.sig")
+    store.state.withLock { $0.purchaseResult = .success(.verified(tx)) }
+    await harness.refresh()
+    await harness.purchase()
+    harness.copiedJWS = true
+    #expect(harness.lastVerifiedTransaction != nil)
+
+    session.withLock { $0 = SubscriptionSession(accountId: secondAccount.uuidString.lowercased(), token: SessionToken("tok-2")) }
+    harness.resetForAccountChange()
+    #expect(harness.lastVerifiedTransaction == nil)
+    #expect(!harness.copiedJWS)
+    #expect(subscription.readState == .idle)
+    #expect(subscription.activityState == .idle)
   }
 
-  @Test func previewsShortAndLongJWS() {
+  @Test func previewsShortAndLongJWSAndFormatsPeriod() {
     #expect(PurchaseHarnessView.previewJWS("short.jws.token") == "short.jws.token")
     let long = String(repeating: "a", count: 40) + String(repeating: "b", count: 40)
     let preview = PurchaseHarnessView.previewJWS(long)
     #expect(preview.hasPrefix(String(repeating: "a", count: 36) + "..."))
     #expect(preview.hasSuffix(String(repeating: "b", count: 24)))
-  }
-
-  @Test func accountChangeResetsVerifiedCopiedJWSAndRefusedState() async {
-    let firstAccount = UUID(), secondAccount = UUID()
-    var account: String? = nil
-    let store = FakeStore()
-    let model = PurchaseHarnessModel(store: store, accountID: { account }, printJWS: { _ in })
-    await model.loadProduct()
-
-    await model.purchase()
-    if case .refused = model.purchaseState {} else { Issue.record("Expected refused state when signed out") }
-
-    account = firstAccount.uuidString
-    model.resetForAccountChange()
-    if case .idle = model.purchaseState {} else { Issue.record("Expected idle state after signing in") }
-    #expect(!model.copiedJWS)
-
-    store.purchaseResult = .success(.verified(VerifiedPurchase(
-      productID: PurchaseHarness.productID,
-      environment: "Sandbox",
-      transactionID: "2000000456",
-      originalID: "2000000456",
-      appAccountToken: firstAccount,
-      jws: "header.payload.sig",
-      finish: {}
-    )))
-    await model.purchase()
-    model.copiedJWS = true
-    if case .verified = model.purchaseState {} else { Issue.record("Expected verified state") }
-
-    account = secondAccount.uuidString
-    model.resetForAccountChange()
-    if case .idle = model.purchaseState {} else { Issue.record("Expected idle state after switching accounts") }
-    #expect(!model.copiedJWS)
-
-    account = nil
-    model.resetForAccountChange()
-    if case .idle = model.purchaseState {} else { Issue.record("Expected idle state after signing out") }
-  }
-
-  @Test func accountChangeDuringInFlightPurchaseDropsStaleOutcome() async {
-    let firstAccount = UUID(), secondAccount = UUID()
-    var account: String? = firstAccount.uuidString
-    var printed: [String] = []
-    var purchaseContinuation: CheckedContinuation<HarnessPurchaseOutcome, any Error>?
-    let store = FakeStore()
-    store.purchaseHandler = { _, _ in
-      try await withCheckedThrowingContinuation { continuation in
-        purchaseContinuation = continuation
-      }
-    }
-
-    let model = PurchaseHarnessModel(store: store, accountID: { account }, printJWS: { printed.append($0) })
-    await model.loadProduct()
-
-    let task = Task { await model.purchase() }
-    while purchaseContinuation == nil { await Task.yield() }
-    #expect(model.isPurchasing)
-
-    account = secondAccount.uuidString
-    model.resetForAccountChange()
-
-    purchaseContinuation?.resume(returning: .verified(VerifiedPurchase(
-      productID: PurchaseHarness.productID,
-      environment: "Sandbox",
-      transactionID: "2000000789",
-      originalID: "2000000789",
-      appAccountToken: firstAccount,
-      jws: "stale.jws.token",
-      finish: {}
-    )))
-    await task.value
-
-    if case .idle = model.purchaseState {} else { Issue.record("Expected stale in-flight purchase to clear to idle") }
-    #expect(printed.isEmpty)
-    #expect(!model.copiedJWS)
-  }
-
-  @Test func concurrentPurchaseDoubleTapIsIgnored() async {
-    let accountUUID = UUID()
-    var purchaseContinuation: CheckedContinuation<HarnessPurchaseOutcome, any Error>?
-    let store = FakeStore()
-    store.purchaseHandler = { _, _ in
-      try await withCheckedThrowingContinuation { continuation in
-        purchaseContinuation = continuation
-      }
-    }
-
-    let model = PurchaseHarnessModel(store: store, accountID: { accountUUID.uuidString }, printJWS: { _ in })
-    await model.loadProduct()
-
-    let first = Task { await model.purchase() }
-    while purchaseContinuation == nil { await Task.yield() }
-    #expect(model.isPurchasing && !model.canPurchase)
-
-    await model.purchase()
-    #expect(store.purchases.count == 1)
-
-    purchaseContinuation?.resume(returning: .userCancelled)
-    await first.value
-
-    #expect(store.purchases.count == 1)
-    if case .cancelled = model.purchaseState {} else { Issue.record("Expected cancelled state") }
-  }
-
-  @Test func finishingBlocksPurchaseAndLateFinishDoesNotRestoreStateAfterAccountReset() async {
-    let accountUUID = UUID()
-    var account: String? = accountUUID.uuidString
-    var finishContinuation: CheckedContinuation<Void, Never>?
-    let store = FakeStore()
-    store.purchaseResult = .success(.verified(VerifiedPurchase(
-      productID: PurchaseHarness.productID,
-      environment: "Sandbox",
-      transactionID: "2000000999",
-      originalID: "2000000999",
-      appAccountToken: accountUUID,
-      jws: "verified.jws.token",
-      finish: {
-        await withCheckedContinuation { continuation in
-          finishContinuation = continuation
-        }
-      }
-    )))
-
-    let model = PurchaseHarnessModel(store: store, accountID: { account }, printJWS: { _ in })
-    await model.loadProduct()
-    await model.purchase()
-    #expect(store.purchases.count == 1)
-
-    let finishing = Task { await model.finishTransaction() }
-    while finishContinuation == nil { await Task.yield() }
-    #expect(model.isFinishing)
-    #expect(!model.canPurchase)
-
-    await model.purchase()
-    #expect(store.purchases.count == 1)
-
-    account = nil
-    model.resetForAccountChange()
-    if case .idle = model.purchaseState {} else { Issue.record("Expected idle state after account reset") }
-    #expect(!model.isFinishing)
-
-    finishContinuation?.resume()
-    await finishing.value
-
-    if case .idle = model.purchaseState {} else { Issue.record("Late finish must not restore stale verified state") }
+    #expect(PurchaseHarness.formatPeriod(nil) == "None")
+    #expect(PurchaseHarness.formatPeriod(StoreProduct.Period(unit: .month, value: 1)) == "1 month")
+    #expect(PurchaseHarness.formatPeriod(StoreProduct.Period(unit: .year, value: 2)) == "2 years")
   }
 }
 #endif
