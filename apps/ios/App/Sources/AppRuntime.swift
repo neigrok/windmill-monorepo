@@ -171,6 +171,8 @@ final class AppRuntime {
   let tokens: any TokenStore
   let revocations: any TokenStore
   let installation: AiInstallation
+  let subscriptionStore: any SubscriptionStore
+  let subscriptionTransport: any SubscriptionTransport
   let hadInstallHistory: Bool
   let connectivity: (any Connectivity)?
   var revoking = false
@@ -197,6 +199,13 @@ final class AppRuntime {
     }
     #endif
     self.installation = installation ?? AiInstallation(baseURL: settings.baseURL, credentials: KeychainInstallationCredentialStore(service: keychainService + ".ai-installation"), session: installationSession, telemetry: telemetry)
+    if !settings.automated, let baseURL = settings.baseURL {
+      subscriptionStore = StoreKitSubscriptionStore()
+      subscriptionTransport = HTTPSubscriptionTransport(baseURL: baseURL)
+    } else {
+      subscriptionStore = NoopSubscriptionStore()
+      subscriptionTransport = UnconfiguredSubscriptionTransport()
+    }
     // Engine launch can prune credentials; preserve the phone's history before it mutates anything.
     hadInstallHistory = FileManager.default.fileExists(atPath: storageDirectory.path) ||
       !tokens.accounts().isEmpty || !revocations.accounts().isEmpty
@@ -257,13 +266,15 @@ final class AppRuntime {
     updateTelemetryIdentity()
   }
 
-  init(settings: AppSettings, store: Store, engine: SyncEngine, auth: NativeAuth, runner: ActionRunner, tokens: any TokenStore, revocations: any TokenStore, telemetry: any Telemetry = NoopTelemetry(), gymBinding: GymBinding = GymBinding(), installation: AiInstallation? = nil) {
+  init(settings: AppSettings, store: Store, engine: SyncEngine, auth: NativeAuth, runner: ActionRunner, tokens: any TokenStore, revocations: any TokenStore, telemetry: any Telemetry = NoopTelemetry(), gymBinding: GymBinding = GymBinding(), installation: AiInstallation? = nil, subscriptionStore: any SubscriptionStore = NoopSubscriptionStore(), subscriptionTransport: any SubscriptionTransport = UnconfiguredSubscriptionTransport()) {
     self.telemetry = telemetry
     self.gymBinding = gymBinding
     connectivity = nil
     self.settings = settings; self.store = store; self.engine = engine; self.auth = auth; self.runner = runner
     self.tokens = tokens; self.revocations = revocations
     self.installation = installation ?? AiInstallation(baseURL: settings.baseURL, credentials: KeychainInstallationCredentialStore(service: "works.windmill.tests.ai-installation." + UUID().uuidString), telemetry: telemetry)
+    self.subscriptionStore = subscriptionStore
+    self.subscriptionTransport = subscriptionTransport
     hadInstallHistory = true
     lifecycle = AppLifecycle(engine: engine, signals: .application, time: ApplicationBackgroundTime())
     background = BackgroundActivity(time: ApplicationBackgroundTime())

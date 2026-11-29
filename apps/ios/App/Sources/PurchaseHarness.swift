@@ -1,13 +1,12 @@
 #if DEBUG
 import Foundation
 import Observation
-import StoreKit
 import SwiftUI
 import UIKit
 
 enum PurchaseHarness {
   static let launchArgument = "-windmill-one-purchase-harness"
-  static let productID = "works.windmill.app.one.monthly"
+  static let productID = SubscriptionModel.productID
 
   nonisolated enum AccountProblem: Error, Equatable {
     case signedOut
@@ -32,113 +31,15 @@ enum PurchaseHarness {
     guard let uuid = UUID(uuidString: raw) else { return .failure(.invalidUUID(raw)) }
     return .success(uuid)
   }
-}
 
-nonisolated enum PurchaseHarnessError: LocalizedError, Equatable {
-  case productNotFound(String)
-
-  var errorDescription: String? {
-    switch self {
-    case .productNotFound(let id):
-      "StoreKit returned no product for \(id)."
-    }
-  }
-}
-
-struct HarnessProduct: Equatable {
-  let id: String
-  let displayName: String
-  let displayPrice: String
-  let periodDescription: String
-}
-
-struct VerifiedPurchase {
-  let productID: String
-  let environment: String
-  let transactionID: String
-  let originalID: String
-  let appAccountToken: UUID?
-  let jws: String
-  let finish: @MainActor () async -> Void
-}
-
-enum HarnessPurchaseOutcome {
-  case verified(VerifiedPurchase)
-  case unverified(String)
-  case userCancelled
-  case pending
-  case failed(String)
-}
-
-protocol PurchaseHarnessStore {
-  func loadProduct(id: String) async throws -> HarnessProduct
-  func purchase(productID: String, appAccountToken: UUID) async throws -> HarnessPurchaseOutcome
-}
-
-final class StoreKitPurchaseHarnessStore: PurchaseHarnessStore {
-  var cachedProducts: [String: Product] = [:]
-
-  func fetchProduct(id: String) async throws -> Product {
-    let products = try await Product.products(for: [id])
-    guard let product = products.first(where: { $0.id == id }) else {
-      throw PurchaseHarnessError.productNotFound(id)
-    }
-    cachedProducts[id] = product
-    return product
-  }
-
-  func loadProduct(id: String) async throws -> HarnessProduct {
-    let product = try await fetchProduct(id: id)
-    return HarnessProduct(
-      id: product.id,
-      displayName: product.displayName,
-      displayPrice: product.displayPrice,
-      periodDescription: Self.formatPeriod(product.subscription?.subscriptionPeriod)
-    )
-  }
-
-  func purchase(productID: String, appAccountToken: UUID) async throws -> HarnessPurchaseOutcome {
-    let product: Product
-    if let cached = cachedProducts[productID] {
-      product = cached
-    } else {
-      product = try await fetchProduct(id: productID)
-    }
-    let result = try await product.purchase(options: [.appAccountToken(appAccountToken)])
-    switch result {
-    case .success(let verification):
-      switch verification {
-      case .verified(let transaction):
-        return .verified(VerifiedPurchase(
-          productID: transaction.productID,
-          environment: transaction.environment.rawValue,
-          transactionID: String(transaction.id),
-          originalID: String(transaction.originalID),
-          appAccountToken: transaction.appAccountToken,
-          jws: verification.jwsRepresentation,
-          finish: { await transaction.finish() }
-        ))
-      case .unverified(_, let error):
-        return .unverified(error.localizedDescription)
-      }
-    case .userCancelled:
-      return .userCancelled
-    case .pending:
-      return .pending
-    @unknown default:
-      return .failed("Unknown StoreKit purchase result.")
-    }
-  }
-
-  static func formatPeriod(_ period: Product.SubscriptionPeriod?) -> String {
+  static func formatPeriod(_ period: StoreProduct.Period?) -> String {
     guard let period else { return "None" }
-    let unit: String
-    switch period.unit {
-    case .day: unit = period.value == 1 ? "day" : "days"
-    case .week: unit = period.value == 1 ? "week" : "weeks"
-    case .month: unit = period.value == 1 ? "month" : "months"
-    case .year: unit = period.value == 1 ? "year" : "years"
-    @unknown default: unit = "period"
+    let unit: String = switch period.unit {
+    case .day: period.value == 1 ? "day" : "days"
+    case .week: period.value == 1 ? "week" : "weeks"
+    case .month: period.value == 1 ? "month" : "months"
+    case .year: period.value == 1 ? "year" : "years"
+    case .unknown: "period"
     }
     return "\(period.value) \(unit)"
   }
@@ -146,137 +47,89 @@ final class StoreKitPurchaseHarnessStore: PurchaseHarnessStore {
 
 @Observable @MainActor
 final class PurchaseHarnessModel {
-  enum ProductState: Equatable {
-    case idle
-    case loading
-    case loaded(HarnessProduct)
-    case failed(String)
-  }
-
-  enum PurchaseState {
-    case idle
-    case purchasing
-    case verified(VerifiedPurchase, finished: Bool, finishing: Bool)
-    case unverified(String)
-    case cancelled
-    case pending
-    case refused(String)
-    case failed(String)
-  }
-
-  let store: any PurchaseHarnessStore
-  let accountID: () -> String?
+  let subscription: SubscriptionModel
   let printJWS: (String) -> Void
-  var productState: ProductState = .idle
-  var purchaseState: PurchaseState = .idle
+  var lastVerifiedTransaction: StoreVerifiedTransaction?
   var copiedJWS = false
-  @ObservationIgnored var accountEpoch = 0
 
   init(
-    store: any PurchaseHarnessStore = StoreKitPurchaseHarnessStore(),
-    accountID: @escaping () -> String?,
+    subscription: SubscriptionModel,
     printJWS: @escaping (String) -> Void = { print("[PurchaseHarness] verified JWS:\n\($0)") }
   ) {
-    self.store = store
-    self.accountID = accountID
+    self.subscription = subscription
     self.printJWS = printJWS
+    subscription.onVerifiedTransaction = { [weak self] transaction in
+      guard let self else { return }
+      self.lastVerifiedTransaction = transaction
+      self.copiedJWS = false
+      self.printJWS(transaction.jwsRepresentation)
+    }
   }
 
   var accountState: Result<UUID, PurchaseHarness.AccountProblem> {
-    PurchaseHarness.parseAccountID(accountID())
+    PurchaseHarness.parseAccountID(subscription.sessionProvider()?.accountId)
   }
 
-  var isPurchasing: Bool {
-    if case .purchasing = purchaseState { return true }
-    return false
-  }
-
-  var isFinishing: Bool {
-    if case .verified(_, _, finishing: true) = purchaseState { return true }
-    return false
+  var hasSessionToken: Bool {
+    subscription.sessionProvider()?.token != nil
   }
 
   var canPurchase: Bool {
-    guard case .loaded = productState, case .success = accountState, !isPurchasing, !isFinishing else { return false }
+    subscription.canBuyAppStore && !subscription.isBusy
+  }
+
+  var canRestore: Bool {
+    guard case .success = accountState, hasSessionToken, !subscription.isBusy else { return false }
     return true
   }
 
-  func resetForAccountChange() {
-    accountEpoch += 1
-    copiedJWS = false
-    if !isPurchasing { purchaseState = .idle }
+  var buyBlockedReason: String? {
+    if case .failure(let problem) = accountState { return problem.message }
+    if !hasSessionToken { return "Session token unavailable. Sign in again." }
+    switch subscription.readState {
+    case .idle, .loading:
+      return "Refresh GET /v1/subscription first."
+    case .unavailable:
+      return "Subscription read is unavailable."
+    case .loaded(let response):
+      if subscription.activityState == .confirming {
+        return "Purchase is being finished on the server."
+      }
+      if !response.isAppStorePurchasable {
+        return "Backend purchasable does not include app_store."
+      }
+      if subscription.isSandboxBuild != false && !response.allowlisted {
+        return "Sandbox build requires an allowlisted account (INV-12)."
+      }
+      return nil
+    }
   }
 
-  func loadProduct() async {
-    guard productState != .loading else { return }
-    productState = .loading
-    do {
-      let product = try await store.loadProduct(id: PurchaseHarness.productID)
-      productState = .loaded(product)
-    } catch {
-      productState = .failed(error.localizedDescription)
-    }
+  func resetForAccountChange() {
+    lastVerifiedTransaction = nil
+    copiedJWS = false
+    subscription.accountChanged(to: subscription.sessionProvider()?.accountId)
+  }
+
+  func refresh() async {
+    await subscription.refresh()
   }
 
   func purchase() async {
-    guard !isPurchasing, !isFinishing else { return }
-    guard case .loaded(let product) = productState else {
-      purchaseState = .refused("Product is not loaded.")
-      return
-    }
-    let accountUUID: UUID
-    switch accountState {
-    case .success(let uuid):
-      accountUUID = uuid
-    case .failure(let problem):
-      purchaseState = .refused(problem.message)
-      return
-    }
-    let epoch = accountEpoch
-    copiedJWS = false
-    purchaseState = .purchasing
-    do {
-      let outcome = try await store.purchase(productID: product.id, appAccountToken: accountUUID)
-      guard accountEpoch == epoch, case .success(let currentUUID) = accountState, currentUUID == accountUUID else {
-        purchaseState = .idle
-        return
-      }
-      switch outcome {
-      case .verified(let purchase):
-        printJWS(purchase.jws)
-        purchaseState = .verified(purchase, finished: false, finishing: false)
-      case .unverified(let reason):
-        purchaseState = .unverified(reason)
-      case .userCancelled:
-        purchaseState = .cancelled
-      case .pending:
-        purchaseState = .pending
-      case .failed(let message):
-        purchaseState = .failed(message)
-      }
-    } catch {
-      guard accountEpoch == epoch, case .success(let currentUUID) = accountState, currentUUID == accountUUID else {
-        purchaseState = .idle
-        return
-      }
-      purchaseState = .failed(error.localizedDescription)
-    }
+    await subscription.buy()
   }
 
-  func finishTransaction() async {
-    guard case .verified(let purchase, finished: false, finishing: false) = purchaseState else { return }
-    let epoch = accountEpoch
-    purchaseState = .verified(purchase, finished: false, finishing: true)
-    await purchase.finish()
-    guard accountEpoch == epoch,
-          case .verified(let current, finished: false, finishing: true) = purchaseState,
-          current.transactionID == purchase.transactionID else { return }
-    purchaseState = .verified(purchase, finished: true, finishing: false)
+  func restore() async {
+    await subscription.restore()
+  }
+
+  func reclaimUnfinished() async {
+    await subscription.reclaimUnfinishedTransactions()
   }
 
   func printCurrentJWS() {
-    guard case .verified(let purchase, _, _) = purchaseState else { return }
-    printJWS(purchase.jws)
+    guard let transaction = lastVerifiedTransaction else { return }
+    printJWS(transaction.jwsRepresentation)
   }
 }
 
@@ -290,8 +143,9 @@ struct PurchaseHarnessView: View {
     NavigationStack {
       List {
         accountSection
+        subscriptionSection
         productSection
-        purchaseSection
+        actionsSection
         outcomeSection
       }
       .listStyle(.insetGrouped)
@@ -308,7 +162,7 @@ struct PurchaseHarnessView: View {
       }
     }
     .task {
-      if harness.productState == .idle { await harness.loadProduct() }
+      await harness.refresh()
     }
   }
 
@@ -322,6 +176,7 @@ struct PurchaseHarnessView: View {
             .foregroundStyle(ShellPalette.ink)
             .multilineTextAlignment(.trailing)
         }
+        LabeledContent("Session token", value: harness.hasSessionToken ? "Present" : "Missing")
       case .failure(let problem):
         Text(problem.message)
           .font(ShellType.subheadline)
@@ -335,6 +190,40 @@ struct PurchaseHarnessView: View {
     }.listRowBackground(ShellPalette.card)
   }
 
+  var subscriptionSection: some View {
+    Section("Subscription (GET /v1/subscription)") {
+      switch harness.subscription.readState {
+      case .idle:
+        LabeledContent("Read", value: "Idle")
+      case .loading:
+        HStack(spacing: 10) {
+          ProgressView()
+          Text("Reading subscription...")
+            .font(ShellType.subheadline)
+            .foregroundStyle(ShellPalette.inkDim)
+        }
+      case .unavailable:
+        LabeledContent("Read") {
+          Text("Unavailable")
+            .foregroundStyle(ShellPalette.danger)
+        }
+      case .loaded(let response):
+        LabeledContent("windmillOne", value: response.windmillOne ? "true" : "false")
+        LabeledContent("Environment", value: response.environment)
+        LabeledContent("Allowlisted", value: response.allowlisted ? "true" : "false")
+        LabeledContent("Purchasable", value: response.purchasable.isEmpty ? "None" : response.purchasable.joined(separator: ", "))
+        LabeledContent("Governing", value: response.governing?.state.rawValue ?? "None")
+        LabeledContent("Sandbox build", value: harness.subscription.isSandboxBuild.map { $0 ? "true" : "false" } ?? "Unknown")
+        LabeledContent("canBuyAppStore", value: harness.subscription.canBuyAppStore ? "true" : "false")
+      }
+      Button("Refresh subscription") {
+        Task { await harness.refresh() }
+      }
+      .disabled(harness.subscription.readState == .loading)
+      .foregroundStyle(ShellPalette.brand)
+    }.listRowBackground(ShellPalette.card)
+  }
+
   var productSection: some View {
     Section("Product") {
       LabeledContent("Product ID") {
@@ -342,8 +231,12 @@ struct PurchaseHarnessView: View {
           .font(ShellType.caption.monospaced())
           .foregroundStyle(ShellPalette.inkDim)
       }
-      switch harness.productState {
-      case .idle, .loading:
+      switch harness.subscription.productState {
+      case .idle:
+        Text(harness.subscription.canBuyAppStore ? "Not loaded yet." : "Gated off by INV-12 until purchasable.")
+          .font(ShellType.subheadline)
+          .foregroundStyle(ShellPalette.inkDim)
+      case .loading:
         HStack(spacing: 10) {
           ProgressView()
           Text("Loading from StoreKit...")
@@ -353,30 +246,25 @@ struct PurchaseHarnessView: View {
       case .loaded(let product):
         LabeledContent("Display name", value: product.displayName)
         LabeledContent("Price", value: product.displayPrice)
-        LabeledContent("Period", value: product.periodDescription)
-      case .failed(let message):
-        Text(message)
+        LabeledContent("Period", value: PurchaseHarness.formatPeriod(product.subscriptionPeriod))
+      case .failed:
+        Text("StoreKit could not load the product.")
           .font(ShellType.subheadline)
           .foregroundStyle(ShellPalette.danger)
       }
-      Button("Reload product") {
-        Task { await harness.loadProduct() }
-      }
-      .disabled(harness.productState == .loading)
-      .foregroundStyle(ShellPalette.brand)
     }.listRowBackground(ShellPalette.card)
   }
 
-  var purchaseSection: some View {
-    Section("Purchase") {
+  var actionsSection: some View {
+    Section("Actions") {
       Button {
         Task { await harness.purchase() }
       } label: {
         HStack {
           Spacer()
-          if harness.isPurchasing {
+          if harness.subscription.activityState == .purchasing || harness.subscription.activityState == .claiming {
             ProgressView().padding(.trailing, 6)
-            Text("Purchasing...")
+            Text(harness.subscription.activityState == .claiming ? "Claiming..." : "Purchasing...")
           } else {
             Text("Purchase Windmill One")
           }
@@ -390,102 +278,82 @@ struct PurchaseHarnessView: View {
       .buttonStyle(.plain)
       .disabled(!harness.canPurchase)
       .accessibilityIdentifier("purchase-harness-buy")
+
+      if let reason = harness.buyBlockedReason {
+        Text(reason)
+          .font(ShellType.caption)
+          .foregroundStyle(ShellPalette.inkDim)
+      }
+
+      Button("Restore purchases") {
+        Task { await harness.restore() }
+      }
+      .disabled(!harness.canRestore)
+      .foregroundStyle(ShellPalette.brand)
+      .accessibilityIdentifier("purchase-harness-restore")
+
+      Button("Re-claim unfinished transactions") {
+        Task { await harness.reclaimUnfinished() }
+      }
+      .disabled(!harness.canRestore)
+      .foregroundStyle(ShellPalette.brand)
+      .accessibilityIdentifier("purchase-harness-reclaim")
     }.listRowBackground(ShellPalette.card)
   }
 
   @ViewBuilder var outcomeSection: some View {
-    switch harness.purchaseState {
-    case .idle:
-      EmptyView()
-    case .purchasing:
+    if harness.subscription.activityState != .idle || harness.lastVerifiedTransaction != nil {
       Section("Outcome") {
-        HStack(spacing: 10) {
-          ProgressView()
-          Text("Waiting for StoreKit...")
-            .font(ShellType.subheadline)
-            .foregroundStyle(ShellPalette.inkDim)
-        }
-      }.listRowBackground(ShellPalette.card)
-    case .verified(let purchase, let finished, let finishing):
-      Section("Outcome") {
-        LabeledContent("Status") {
-          Text(finished ? "Verified (finished)" : "Verified (unfinished)")
-            .font(ShellType.secondaryAction)
-            .foregroundStyle(ShellPalette.brand)
-        }
-        LabeledContent("Environment", value: purchase.environment)
-        LabeledContent("Transaction ID", value: purchase.transactionID)
-        LabeledContent("Original ID", value: purchase.originalID)
-        LabeledContent("appAccountToken") {
-          Text(purchase.appAccountToken?.uuidString ?? "None")
-            .font(ShellType.caption.monospaced())
-            .foregroundStyle(ShellPalette.inkDim)
-            .multilineTextAlignment(.trailing)
-        }
-        VStack(alignment: .leading, spacing: 6) {
-          Text("Signed JWS (\(purchase.jws.utf8.count) bytes, printed to stdout)")
-            .font(ShellType.caption)
-            .foregroundStyle(ShellPalette.inkDim)
-          Text(Self.previewJWS(purchase.jws))
-            .font(ShellType.caption.monospaced())
-            .foregroundStyle(ShellPalette.ink)
-            .textSelection(.enabled)
-        }
-        Button(harness.copiedJWS ? "Copied JWS" : "Copy JWS") {
-          UIPasteboard.general.string = purchase.jws
-          harness.copiedJWS = true
-        }.foregroundStyle(ShellPalette.brand)
-        Button("Print JWS to console") {
-          harness.printCurrentJWS()
-        }.foregroundStyle(ShellPalette.brand)
-        if !finished {
-          Button {
-            Task { await harness.finishTransaction() }
-          } label: {
-            if finishing {
-              HStack(spacing: 8) {
-                ProgressView()
-                Text("Finishing transaction...")
-              }
-            } else {
-              Text("Finish transaction")
-            }
+        LabeledContent("Model state", value: Self.activityLabel(harness.subscription.activityState))
+        if let transaction = harness.lastVerifiedTransaction {
+          LabeledContent("Environment", value: transaction.environment)
+          LabeledContent("Transaction ID", value: String(transaction.id))
+          LabeledContent("Original ID", value: String(transaction.originalID))
+          LabeledContent("appAccountToken") {
+            Text(transaction.appAccountToken?.uuidString ?? "None")
+              .font(ShellType.caption.monospaced())
+              .foregroundStyle(ShellPalette.inkDim)
+              .multilineTextAlignment(.trailing)
           }
-          .disabled(finishing)
-          .font(ShellType.action)
-          .foregroundStyle(ShellPalette.brand)
-          .accessibilityIdentifier("purchase-harness-finish")
+          VStack(alignment: .leading, spacing: 6) {
+            Text("Signed JWS (\(transaction.jwsRepresentation.utf8.count) bytes, printed to stdout)")
+              .font(ShellType.caption)
+              .foregroundStyle(ShellPalette.inkDim)
+            Text(Self.previewJWS(transaction.jwsRepresentation))
+              .font(ShellType.caption.monospaced())
+              .foregroundStyle(ShellPalette.ink)
+              .textSelection(.enabled)
+          }
+          Button(harness.copiedJWS ? "Copied JWS" : "Copy JWS") {
+            UIPasteboard.general.string = transaction.jwsRepresentation
+            harness.copiedJWS = true
+          }.foregroundStyle(ShellPalette.brand)
+          Button("Print JWS to console") {
+            harness.printCurrentJWS()
+          }.foregroundStyle(ShellPalette.brand)
         }
       }.listRowBackground(ShellPalette.card)
-    case .unverified(let reason):
-      Section("Outcome") {
-        LabeledContent("Status", value: "Unverified")
-        Text(reason)
-          .font(ShellType.subheadline)
-          .foregroundStyle(ShellPalette.danger)
-      }.listRowBackground(ShellPalette.card)
-    case .cancelled:
-      Section("Outcome") {
-        LabeledContent("Status", value: "User cancelled")
-      }.listRowBackground(ShellPalette.card)
-    case .pending:
-      Section("Outcome") {
-        LabeledContent("Status", value: "Pending")
-      }.listRowBackground(ShellPalette.card)
-    case .refused(let reason):
-      Section("Outcome") {
-        LabeledContent("Status", value: "Refused")
-        Text(reason)
-          .font(ShellType.subheadline)
-          .foregroundStyle(ShellPalette.danger)
-      }.listRowBackground(ShellPalette.card)
-    case .failed(let message):
-      Section("Outcome") {
-        LabeledContent("Status", value: "Error")
-        Text(message)
-          .font(ShellType.subheadline)
-          .foregroundStyle(ShellPalette.danger)
-      }.listRowBackground(ShellPalette.card)
+    }
+  }
+
+  static func activityLabel(_ state: SubscriptionModel.ActivityState) -> String {
+    switch state {
+    case .idle: "Idle"
+    case .purchasing: "Purchasing"
+    case .claiming: "Claiming"
+    case .confirming: "Confirming (202 copy behind)"
+    case .confirmingDelayed: "Confirming delayed (refresh to re-check)"
+    case .restoring: "Restoring"
+    case .bought: "Bought"
+    case .restored: "Restored"
+    case .pending: "Pending approval"
+    case .cancelled: "User cancelled"
+    case .boundToAnotherAccount: "Bound to another account (409)"
+    case .restoreNothingFound: "Restore found nothing"
+    case .signedOut: "Signed out (401)"
+    case .claimFailed: "Claim failed (400 / unverified)"
+    case .claimUnavailable: "Claim unavailable (kept unfinished)"
+    case .storeUnavailable: "StoreKit unavailable"
     }
   }
 
@@ -507,11 +375,14 @@ struct PurchaseHarnessModifier: ViewModifier {
       content
         .onChange(of: model != nil, initial: true) { _, ready in
           if ready, harness == nil, let model {
-            harness = PurchaseHarnessModel(store: StoreKitPurchaseHarnessStore(), accountID: { model.account })
+            harness = PurchaseHarnessModel(subscription: model.subscription)
           }
         }
         .onChange(of: model?.account) { _, _ in
           harness?.resetForAccountChange()
+          if presented, let harness {
+            Task { await harness.refresh() }
+          }
         }
         .overlay(alignment: .bottomTrailing) {
           if harness != nil, !presented {

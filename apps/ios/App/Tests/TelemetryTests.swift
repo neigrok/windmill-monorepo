@@ -970,4 +970,62 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     #expect(entries.allSatisfy { !$0.properties.values.contains("private-marker") && $0.properties["mood"] == nil && $0.properties["energy"] == nil })
     model.journal.saveTask?.cancel()
   }
+
+  @Test func subscriptionEventsAndSentryOpsAllowOnlyBoundedLabelsAndScrubSecrets() throws {
+    let expectedEvents = [
+      "subscription_buy_shown", "subscription_purchase_started", "subscription_purchase_completed",
+      "subscription_purchase_cancelled", "subscription_purchase_failed", "subscription_claim_accepted",
+      "subscription_claim_refused", "subscription_restore_started", "subscription_restore_completed",
+      "subscription_manage_opened"
+    ]
+    #expect(expectedEvents.allSatisfy(TelemetryPrivacy.events.contains))
+
+    let filtered = TelemetryPrivacy.properties([
+      "store": "app_store",
+      "outcome": "copy_behind",
+      "code": "bound_to_another_account",
+      "reason": "unverified",
+      "operation": "subscription.claim",
+      "route": "/v1/subscription",
+      "method": "POST",
+      "failure_kind": "refusal",
+      "status": "400",
+      "signedTransaction": "eyJhbGciOiJFUzI1NiJ9.private-jws.sig",
+      "transactionId": "2000000123",
+      "subscriptionId": "a7d40c52-1e8b-4f3a-9c26-5b0e8c3a1f94",
+      "accountId": "3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61",
+      "email": "private@example.com"
+    ], durationMs: 45)
+    #expect(filtered == [
+      "store": .label("app_store"),
+      "outcome": .label("copy_behind"),
+      "code": .label("bound_to_another_account"),
+      "reason": .label("unverified"),
+      "operation": .label("subscription.claim"),
+      "route": .label("/v1/subscription"),
+      "method": .label("POST"),
+      "failure_kind": .label("refusal"),
+      "status": .label("400"),
+      "duration_ms": .number(45)
+    ])
+
+    for op in ["subscription.storekit", "subscription.read", "subscription.claim"] {
+      let event = Event(level: .error)
+      event.message = SentryMessage(formatted: "eyJhbGciOiJFUzI1NiJ9.private-jws.sig")
+      event.tags = [
+        "operation": op,
+        "route": "/v1/subscription",
+        "failure_kind": "storekit",
+        "store": "app_store",
+        "signedTransaction": "eyJhbGciOiJFUzI1NiJ9.private-jws.sig",
+        "transactionId": "2000000123",
+        "subscriptionId": "a7d40c52-1e8b-4f3a-9c26-5b0e8c3a1f94"
+      ]
+      let scrubbed = try #require(CrashReports.scrub(event))
+      #expect(scrubbed.tags == ["operation": op, "route": "/v1/subscription", "failure_kind": "storekit", "store": "app_store", "platform": "ios"])
+      let bytes = try JSONSerialization.data(withJSONObject: scrubbed.serialize())
+      let text = String(decoding: bytes, as: UTF8.self)
+      #expect(!text.contains("private-jws") && !text.contains("2000000123") && !text.contains("a7d40c52-1e8b-4f3a-9c26-5b0e8c3a1f94"))
+    }
+  }
 }
