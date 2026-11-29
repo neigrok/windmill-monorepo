@@ -21,15 +21,16 @@ std::string propsOf(const AiSpend& spend) {
   props["output_tokens"] = static_cast<Json::Int64>(spend.tokens.output);
   props["cache_read_tokens"] = static_cast<Json::Int64>(spend.tokens.cacheRead);
   props["cache_write_tokens"] = static_cast<Json::Int64>(spend.tokens.cacheWrite);
+  props["audio_seconds"] = static_cast<Json::Int64>(spend.audioSeconds);
   props["attributed"] = spend.user.has_value();
 
   // Dollars as a double, deliberately, and ONLY here. The ledger keeps integer nanos because money
   // that controls a ceiling must not round; the conversion happens at the edge that displays.
-  const std::optional<long long> cost = costNanos(spend.model, spend.tokens);
+  const std::optional<long long> cost = costNanos(spend);
   props["priced"] = cost.has_value();
   props["cost_usd"] = cost ? static_cast<double>(*cost) / 1'000'000'000.0 : 0.0;
   // What the ceilings were charged: an unpriced model gets a conservative floor, not zero.
-  props["cost_floor_usd"] = static_cast<double>(floorCostNanos(spend.model, spend.tokens)) / 1'000'000'000.0;
+  props["cost_floor_usd"] = static_cast<double>(floorCostNanos(spend)) / 1'000'000'000.0;
 
   Json::StreamWriterBuilder builder;
   builder["indentation"] = "";
