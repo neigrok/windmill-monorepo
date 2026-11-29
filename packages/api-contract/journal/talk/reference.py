@@ -7,6 +7,8 @@ import hashlib
 
 TAKE_MAX, OPEN_WAIT, BRIDGE_WAIT, BRIDGE_RETRY, END_WAIT, RESULT_POLL, RECOVER_FOR = 600000, 15000, 10000, 2000, 15000, 5000, 600000
 FRAME, SAMPLES, PAUSE, MIN_TURN, SPEECH_MIN, MAX_BRIDGES, PAGE_MAX, DAY = 100, 2400, 7, 10, 10737, 3, 131072, 86400000
+# How long before the phone's midnight a take's day ends, so that a save ordered at its last deadline commits inside the day.
+DAY_MARGIN = 5000
 # ECMAScript's WhiteSpace and LineTerminator, as the journal corpus trims: U+0085 is content.
 WHITESPACE = '\t\n\v\f\r                  　﻿'
 # Deadlines of one instant take effect in this order: those that end a take or a session's reading, then the others.
@@ -41,10 +43,6 @@ def expand(items):
 
 def local_day(at, offset):
     return (datetime.date(1970, 1, 1) + datetime.timedelta(days=(at + offset * 1000) // DAY)).isoformat()
-
-
-def day_end(at, offset):
-    return ((at + offset * 1000) // DAY + 1) * DAY - offset * 1000
 
 
 # D-5: a page read by a mark's lengths, as its head and each session's part; None when the mark does not fit the page. A
@@ -203,7 +201,7 @@ class Take:
         self.bridge_ends = self.retry_at = self.end_sent = self.refusal = self.offer = None
 
     def press(self, at):
-        self.pressed, self.day, self.day_ends = at, local_day(at, self.offset), day_end(at, self.offset)
+        self.pressed, self.day, self.day_number = at, local_day(at, self.offset), (at + self.offset * 1000) // DAY
         self.given, self.before, self.view = self.store.found(), self.store.text(), self.store.found()
         self.head, self.written = self.before.rstrip(WHITESPACE), self.before
         if at >= self.day_ends - END_WAIT:
@@ -213,6 +211,31 @@ class Take:
         self.open_session(at)
         self.store.save(None, None, self.mark())
         self.phase = 'connecting'
+
+    # Its day's end: the phone's midnight that ends the day of its press, by the offset of the step it is in, less DAY_MARGIN.
+    @property
+    def day_ends(self):
+        return (self.day_number + 1) * DAY - self.offset * 1000 - DAY_MARGIN
+
+    # A step outside its day writes no page: a take running or ending ends there, `dayEnd`; the microphone closes, `end` goes
+    # where the session has started, the door closes, nothing is waited for, it shows the page as stored, and its mark clears.
+    def leave_day(self):
+        if self.phase in (None, 'ended'):
+            return
+        self.because('dayEnd')
+        if self.microphone:
+            self.out.do.append({'microphone': 'closed'})
+        if self.phase == 'listening':
+            self.out.send.append({'type': 'end'})
+        if self.current.door:
+            self.out.do.append({'close': self.current.call})
+            self.current.door = False
+        for session in self.sessions:
+            session.arrived = True
+        self.phase, self.microphone, self.kept, self.end_owed, self.reading = 'ended', False, [], False, Reading()
+        self.bridge_ends = self.retry_at = self.end_sent = None
+        self.store.save(None, None, None)
+        self.view = self.store.found()
 
     def because(self, cause, code=None):
         self.cause = self.cause or cause
@@ -487,7 +510,7 @@ class Take:
         if self.retry_at is not None:
             waits.append((self.retry_at, 'retry', None))
         if self.end_sent is not None:
-            waits.append((min(self.end_sent + END_WAIT, self.day_ends - 1), 'endWait', None))
+            waits.append((min(self.end_sent + END_WAIT, self.day_ends), 'endWait', None))
         return waits
 
     def fire(self, at, kind, call):
@@ -651,11 +674,18 @@ class Driver:
         if name == 'changed':
             self.store.page = value
             return self.out(name)
+        # Every step reads the phone's offset: the given one until a `zone` input says it is another.
+        if name == 'zone':
+            self.offset = value
+        for part in (self.take, self.recovery):
+            if part is not None:
+                part.offset = self.offset
         self.store.leaves = []
         # The store's word on the saves of the step before is read before the deadlines of this one.
         if name == 'unsaved':
             self.store.page, self.store.mark = value['page'], value['mark']
             self.take_back(at)
+        self.keep_to_day(at)
         self.advance(at)
         frames = expand(value) if name == 'frames' else [None]
         for index, level in enumerate(frames):
@@ -714,6 +744,14 @@ class Driver:
         if recovery is not None and recovery.phase == 'recovering' and not recovery.names(self.store.mark):
             flying = {call for call in recovery.reading.calls if call not in recovery.reading.polls}
             self.recovery = self.acting = Recovery(self.store, self.offset, at, self.now, flying)
+
+    # A step outside the take's day writes no page: a take running or ending ends there, and its Undo is offered no more.
+    def keep_to_day(self, at):
+        today = local_day(at, self.offset)
+        if self.offer is not None and self.offer['day'] != today:
+            self.offer = None
+        if self.take is not None and self.take.day != today:
+            self.take.leave_day()
 
     # An ended take hands its Undo to the driver.
     def collect(self):

@@ -116,7 +116,7 @@ The band, with *Undo* when the take wrote words.
 |---|---|
 | The person pressed Stop | *Added to today* |
 | Ten minutes | *Talk stops at ten minutes. Tap Talk to go on.* |
-| 15 seconds before midnight | *Talk stops just before midnight.* |
+| 15 seconds before the take's day's end | *Talk stops just before midnight.* |
 | The app left the foreground, said on return | *Talk stopped when you left Windmill.* |
 | A call, an alarm or the assistant took the microphone | *Something else took the microphone, so Talk stopped.* |
 | The microphone's device went | *The microphone disconnected, so Talk stopped.* |
@@ -166,7 +166,7 @@ Two more are answered at the press, before the microphone:
 | State | Sentence | Control |
 |---|---|---|
 | The page is already full | *Today's page is full.* | dismiss |
-| The last 15 seconds of the day | *Talk starts again after midnight.* | dismiss |
+| Within 15 seconds of the take's day's end | *Talk starts again after midnight.* | dismiss |
 
 ### VoiceOver
 
