@@ -600,6 +600,12 @@ not open fetches a new pass and tries once more. An admitted call is marked
 | `{"type": "commit"}` | The person paused: finish this turn |
 | `{"type": "end"}` | The session is over |
 
+A caller sends one of these at least every `LIVE_QUIET` from `started` until its `end`. A session
+that has received none for `LIVE_QUIET` of time in which the service was ready to read is cut
+`went_away`. The service is not ready to read while a frame waits for its slice or for `LIVE_BURST`
+and while it writes to the provider; that time does not count, and after each such wait the caller
+has the whole of `LIVE_QUIET` again.
+
 Every message the service sends is a JSON text frame with a `type` and the fields beside it:
 
 | To the caller | Fields |
@@ -648,7 +654,7 @@ reason in `code`:
 | `paused` | the provider's fuse opened |
 | `session_limit` | it reached `MAX_SESSION` |
 | `idle` | no audio arrived for `LIVE_IDLE`, or `LIVE_SILENT` of audio produced no text |
-| `went_away` | the caller closed, its connection dropped, or it answered no ping within `LIVE_PONG` |
+| `went_away` | the caller closed, its connection dropped, it sent nothing for `LIVE_QUIET`, or it answered no ping within `LIVE_PONG` |
 | `restarting` | the service was told to stop |
 
 The service then commits what it forwarded, waits up to `LIVE_CLOSE_WAIT` for the last turns, closes
@@ -878,7 +884,7 @@ Configuration, with the values the service ships with:
 | `READS_PER_MINUTE` | 120 | `LIVE_SLICE` | 60 s of audio |
 | `MAX_SESSION`, `LIVE_IDLE` | 55 min, 60 s | `MAX_TURN`, `MIN_TURN` | 60 s, 1 s of audio |
 | `LIVE_OPEN`, `LIVE_EXTEND` | 10 s, 5 s | `LIVE_CLOSE_WAIT`, `TURN_WAIT` | 10 s, 30 s |
-| `LIVE_BURST`, `LIVE_SILENT` | 10 s, 180 s | `LIVE_PONG`, `LIVE_SESSIONS_MAX` | 20 s, 64 |
+| `LIVE_BURST`, `LIVE_SILENT` | 10 s, 180 s | `LIVE_QUIET`, `LIVE_PONG`, `LIVE_SESSIONS_MAX` | 3 s, 20 s, 64 |
 | `MAX_PICTURE`, `PICTURE_HOLD` | 2 MiB, 30 min | `PICTURES_PER_PRINCIPAL`, `PICTURES_TOTAL` | 8 MiB, 256 MiB |
 
 ## §10 Observability
@@ -894,7 +900,9 @@ Configuration, with the values the service ships with:
   `too_many_strict_tools`, `too_many_optional_parameters`, `too_many_union_parameters`,
   `schema_unsupported`, `prompt_too_long`, `max_tokens`, `invalid_request_other`,
   `request_too_large`, `unparsed`). The provider's error text is never kept. A `paused` refusal
-  adds `ceiling`: `fuse` or `background_hour`.
+  adds `ceiling`: `fuse` or `background_hour`. A live session cut `went_away` adds `went_away`:
+  `closed` when its connection closed or dropped, `unanswered` when it answered no ping within
+  `LIVE_PONG`, `quiet` when it sent nothing for `LIVE_QUIET`.
 - A request refused before or at the pass, and one refused as `rate_limited` or `busy`, is counted by
   code; a line with the counts is written at most once a second.
 - The internal doors log `grant.fund`, `grant.close`, `grant.reopen` and `call.correct` with their

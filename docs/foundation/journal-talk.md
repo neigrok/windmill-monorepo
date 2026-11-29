@@ -225,8 +225,9 @@ refused one.
 1. The microphone stays open. The device keeps what it captures in memory, at most `BRIDGE_WAIT` of
    it, and opens a new session under a new `callId`, added to the mark.
 2. A new session refused `concurrency_exhausted` is tried again every `BRIDGE_RETRY` within
-   `BRIDGE_WAIT`, under the same `callId`: the lost session can hold its place for some tens of
-   seconds.
+   `BRIDGE_WAIT`, under the same `callId`: the lost session holds its place until the service has
+   cut it, `LIVE_QUIET` after the last frame it received, and settled it: a few seconds in all, or
+   up to the service's `LIVE_CLOSE_WAIT` more while the provider is slow with its last words.
 3. When the new session answers `started`, the device sends what it kept, then the live audio. A
    take that ends meanwhile, by the person or any other cause, is answered the same way: the kept
    audio is sent, then `end`. Leaving the foreground is the exception (INV-3, R-8): the kept audio
@@ -362,7 +363,7 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | `RESULT_POLL` | 5 s | Talk's |
 | `RECOVER_FOR` | 10 min from when a session was last heard, the service's `RESULT_LINGER` | Talk's |
 
-## §12 Gaps this build closes, and what it asks of others
+## §12 Gaps this build closes
 
 - The iPhone app reads nothing about Windmill One or an allowance.
 - The web never marks a page `spoken`, though the journal's architecture says it does.
@@ -370,11 +371,6 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 - The live door refuses every session in production until its audio billing is verified.
 - The floor of §5.2 as written stops counting speech once no whole quiet second is in the last ten.
   It is revised from recordings (roadmap node `m2-revise-the-pause-floor`).
-
-Asked of the AI service, for its own tree:
-
-- A session whose connection has died holds one of the account's calls for some tens of seconds; a
-  shorter rule for a dead socket would let a bridge through sooner.
 
 The build makes false, and corrects in the same change, the sync engine's line that transcription
 stays a backend route and the journal architecture's account of Talk.

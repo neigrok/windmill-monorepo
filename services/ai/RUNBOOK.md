@@ -92,6 +92,8 @@ requests use passes; neither internal bearer works as a public pass.
    principal only within this protected response; logs intentionally contain neither identifier.
 2. Read `GET /internal/v1/calls/<id>` using the service's numeric ID. It reports the pinned tier,
    model, price version, reservation, usage, state and charge. Find the completion log by this ID.
+   A live session cut `went_away` says how there: `closed` when its connection closed or dropped,
+   `unanswered` when it answered no ping, `quiet` when it sent nothing for `LIVE_QUIET`.
 3. Read `GET /internal/v1/principals/<kind>/<id>` for that principal's budgets, grants, bindings and
    calls. Use `GET /internal/v1/budgets` for the free and background pools and provider fuses.
 

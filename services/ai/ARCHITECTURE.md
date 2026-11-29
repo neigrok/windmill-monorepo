@@ -145,11 +145,12 @@ core dumps are disabled.
 
 Shared-pool crossings are recorded transactionally with an outbox and reported with the pool's kind;
 a crossing that does not read is reported and the others still are. A `paused` refusal line names
-its `ceiling`: `fuse` or `background_hour`. A background call's terminal line and its refusal lines
-carry `client: server` and `tier: background`, except an `accounting_unavailable` refusal, whose
-line has no tier. Pre-authentication refusals, rate refusals and process-cap refusals, background
-work's included, are aggregated by code with no tier or client. The public listener never mounts an
-internal route, and funding and operating use distinct bearer secrets.
+its `ceiling`: `fuse` or `background_hour`. A live session's terminal line cut `went_away` names how
+in `went_away`: `closed`, `unanswered` or `quiet`. A background call's terminal line and its refusal
+lines carry `client: server` and `tier: background`, except an `accounting_unavailable` refusal,
+whose line has no tier. Pre-authentication refusals, rate refusals and process-cap refusals,
+background work's included, are aggregated by code with no tier or client. The public listener never
+mounts an internal route, and funding and operating use distinct bearer secrets.
 Database Issues are limited to one per static operation per minute. Either door reports an open
 fuse as `provider.fuse` once a minute for each provider. A live slice the ledger refuses for a
 fault reports `ledger.extend_live` with the call's numeric ID and the reason, once a minute for each
