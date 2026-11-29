@@ -330,8 +330,8 @@ final class ViewHub {
     return offers
   }
 
-  // The active replica's counts come from the outbox's state index, and only the entries of a scope whose last push
-  // failed are read, so the status costs the same whatever the outbox holds.
+  // The active replica's counts come from the outbox's state index, and an entry is read only where its scope's last push
+  // failed.
   nonisolated static func loadStatus(_ tx: StoreTransaction, core: EngineCore) throws -> SyncStatus.Snapshot {
     guard let device = try tx.deviceMeta(), let meta = try tx.meta(of: device.active) else { throw StoreError.noDevice }
     let failed = core.failedPushScopes.withLock { $0[Array(meta.replica.utf8)] ?? [:] }
