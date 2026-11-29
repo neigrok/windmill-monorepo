@@ -1395,6 +1395,24 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   sentence belongs wherever Talk is offered; the board is the subscriptions work's.
 - **Talk · the system's microphone dot.** The Design System's Theme has no `ios/system/orange`, so no board draws
   the dot iOS shows while the microphone is open; the NOTE names it.
+- **Talk · the band without Windmill One.** 03.26P's row 4 and the NOTE say a press without Windmill One opens the
+  store door (04.3P) and draw no band; the iPhone says *Talk is part of Windmill One.* in the band with the dismiss,
+  as [Talk — iOS Journal](ios/journal-talk.md) rules until the store door exists. Bring 03.26P and the NOTE to the
+  document.
+- **Talk · the timed Stop's element.** The NOTE names a `Label` with `.titleAndIcon`; the system's bottom bar draws a
+  Label's icon alone whatever its style, so the iPhone sets `stop.fill` and the time side by side in the Button.
+  Bring the NOTE to the build.
+- **Talk · the band at accessibility sizes.** 03.28P–03.31P are titled Largest text and set sizes no Dynamic Type size
+  has, with 14 pt above and below the band's words where `RoomTransient` keeps 4 pt at every size. Redraw the four
+  boards at a named size from a capture.
+- **iOS band · the dismiss mark.** The band component draws the xmark 7 pt wide on a 1.8 pt stroke; `RoomTransient`
+  draws the symbol at the band's type size in regular weight. Redraw from a capture, or set the symbol's size in the
+  component.
+- **iOS · one apostrophe.** The boards set the typographic apostrophe; the string catalogue holds it in 94 strings and
+  the typewriter one in 29. Rule one form in the [communication guide](communication.md) and bring the catalogue to it.
+- **iOS band · past its cap at the largest text.** A three-line band over its control passes `BoundedBand`'s 180 pt at
+  AX3 and stands 1 pt from the bar (03.30P); tracked on the dogfood node `ios-bounded-band-overflows-at-largest-text`
+  with the owner's question.
 - **iOS journal first run · R117.** AX3 keeps the longer privacy fact in a scrollable page.
 - **iOS journal without mood and energy (owner, 2026-11-08).** The iOS room draws no scale rows, no
   invitation and no ratings on earlier pages; the stored values and sync keep them, and the web still draws
@@ -1406,9 +1424,8 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   and no filled accent button in the room, so the count is the same lamp-soft capsule in both states, in a
   44 pt target a stock mini capsule cannot hold, and its VoiceOver value says Open. Redraw the open count,
   or rule the exception.
-- **iOS journal bar before Search and Talk.** 05.1A–05.6P draw Talk beside Write in the bottom bar and
-  Search beside the account button; neither is built, so Write stands alone and the account button keeps
-  its own capsule until they ship.
+- **iOS journal bar before Search.** 05.1A–05.6P draw Search beside the account button; it is not built, so
+  the account button keeps its own capsule until it ships.
 
 - **Mood and energy entry.** [Input alternatives](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=204-1159)
   compare quiet rails, a folded picker and a number ribbon. The folded picker is the recommendation,

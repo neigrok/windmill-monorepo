@@ -211,8 +211,9 @@ The room keeps the screen awake while a take runs, so Auto-Lock does not end it.
 ### §5.4 End
 
 A take ends when the person ends it; at `TAKE_MAX`, whose last minute is counted down; `END_WAIT`
-before its day's end; when the app leaves the foreground (R-5); when the system takes the microphone
-for a call, an alarm or its assistant, or the microphone's device goes; and when capture fails.
+before its day's end; when the app leaves the foreground (R-5); when the journal room is left or
+covered (R-15); when the system takes the microphone for a call, an alarm or its assistant, or the
+microphone's device goes; and when capture fails.
 
 1. The microphone closes at once. The device sends `end`.
 2. It waits `END_WAIT` for `ended`, places its `text` and saves. It clears the mark once every
@@ -452,4 +453,5 @@ stays a backend route and the journal architecture's account of Talk.
 | R-11 | The screen during a take | Kept awake while a take runs. (2026-11-28) |
 | R-12 | Where Talk says why it cannot start | In the room's band, in one sentence. No sheet, no alert. (2026-11-28) |
 | R-13 | A person without Windmill One, while the iPhone has no store door | The band says "Talk is part of Windmill One." with the dismiss: no offer, no price. (2026-11-29) |
-| R-14 | An Undo that could not write because the page changed elsewhere | The band says "Couldn't undo. The page changed." and the words stay, no longer lit. (2026-11-29) |
+| R-14 | An Undo that could not write because the page changed elsewhere | The band says "Couldn’t undo. The page changed." and the words stay, no longer lit. (2026-11-29) |
+| R-15 | The journal room is left, or a sheet covers it, during a take | The take ends as Stop ends it and its words stay; Talk listens only while its Stop is on screen. (2026-11-30) |
