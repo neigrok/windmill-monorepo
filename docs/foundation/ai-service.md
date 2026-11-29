@@ -916,9 +916,10 @@ Configuration, with the values the service ships with:
   adds `ceiling`: `fuse` or `background_hour`. A live session cut `went_away` adds `went_away`:
   `closed` when its connection closed or dropped, `unread` when a write of one message to it did not
   finish within 2 s, `unanswered` when it answered no ping within `LIVE_PONG`, `quiet` when it sent
-  nothing for `LIVE_QUIET` after its first audio frame. A `quiet` cut adds `late_frames`: the frames
-  the service read and discarded after the cut until the connection closed, 0 from a caller that
-  has gone and more from one that only stalled; its line is written once that count is known.
+  nothing for `LIVE_QUIET` after its first audio frame. A `quiet` cut adds `late_frames`: the audio
+  frames and messages the service read and discarded after the cut, until the caller closed or for
+  at most 3 s after the last message, 0 from a caller that has gone and more from one that only
+  stalled; its line is written once that count is known.
 - A request refused before or at the pass, and one refused as `rate_limited` or `busy`, is counted by
   code; a line with the counts is written at most once a second.
 - The internal doors log `grant.fund`, `grant.close`, `grant.reopen` and `call.correct` with their
