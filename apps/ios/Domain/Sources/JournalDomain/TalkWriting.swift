@@ -37,15 +37,20 @@ public struct TalkMark: Sendable, LengthsOnly {
     self.day = day; self.bytesBefore = bytesBefore; self.pageDigest = pageDigest; self.sessions = sessions
   }
 
-  public init(json: JSON) throws {
-    try json.asObject().expectKeys(required: ["day", "bytesBefore", "pageDigest", "sessions"])
-    day = try json.member("day").asString()
-    bytesBefore = Int(try json.member("bytesBefore").asInteger(atLeast: 0))
-    pageDigest = try json.member("pageDigest").asString()
-    sessions = try json.member("sessions").asArray().map { session in
-      try session.asObject().expectKeys(required: ["callId", "bytesSaved", "heardAt"])
-      return Session(callId: try session.member("callId").asString(), bytesSaved: Int(try session.member("bytesSaved").asInteger(atLeast: 0)),
-                     heardAt: try session.member("heardAt").asInteger(atLeast: 0))
+  // A row that is no mark throws an error that quotes nothing of it, since a mark holds callIds.
+  public init(json: JSON) throws(JSONError) {
+    do {
+      try json.asObject().expectKeys(required: ["day", "bytesBefore", "pageDigest", "sessions"])
+      day = try json.member("day").asString()
+      bytesBefore = Int(try json.member("bytesBefore").asInteger(atLeast: 0))
+      pageDigest = try json.member("pageDigest").asString()
+      sessions = try json.member("sessions").asArray().map { session throws(JSONError) in
+        try session.asObject().expectKeys(required: ["callId", "bytesSaved", "heardAt"])
+        return Session(callId: try session.member("callId").asString(), bytesSaved: Int(try session.member("bytesSaved").asInteger(atLeast: 0)),
+                       heardAt: try session.member("heardAt").asInteger(atLeast: 0))
+      }
+    } catch {
+      throw .shape("the device row \(Self.key) is not a mark")
     }
   }
 

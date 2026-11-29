@@ -50,11 +50,11 @@ struct TalkTests {
     var talk = Talk(zone: zone)
     var out: JSON = .null
     for (index, step) in steps.enumerated() {
-      try step.asObject().expectKeys(required: ["at", "in", "out"])
-      let at = try step.member("at").asInteger()
-      let input = try step.member("in")
-      let expected = try step.member("out")
-      try expected.asObject().expectKeys(required: Self.outputs)
+      let (at, input, expected) = try Self.reading("\(file) step \(index + 1)") {
+        try step.asObject().expectKeys(required: ["at", "in", "out"])
+        try step.member("out").asObject().expectKeys(required: Self.outputs)
+        return (try step.member("at").asInteger(), try step.member("in"), try step.member("out"))
+      }
       if let page = input["changed"] {
         store.page = page
         var unchanged = try out.asObject()
@@ -63,7 +63,7 @@ struct TalkTests {
         unchanged["saved"] = page
         out = .object(unchanged)
       } else {
-        let stepped = talk.step(try Self.input(input), at: at, stored: try store.stored) {
+        let stepped = talk.step(try Self.reading("\(file) step \(index + 1)") { try Self.input(input) }, at: at, stored: try store.stored) {
           guard let callId = minted.popFirst() else {
             overdrawn = true
             return String(repeating: "Z", count: 22)
@@ -88,6 +88,11 @@ struct TalkTests {
   }
 
   static let outputs = ["phase", "do", "send", "page", "saved", "mark", "wakeAt"]
+
+  // A story's JSON error quotes the value it found, which may be a story's words: the failure names the place alone, and the runner's own errors stand.
+  static func reading<T>(_ place: String, _ body: () throws -> T) throws -> T {
+    do { return try body() } catch let error as ContractError { throw error } catch { throw ContractError("\(place) does not read as a story's") }
+  }
 
   static func input(_ json: JSON) throws -> TakeInput {
     let object = try json.asObject()
