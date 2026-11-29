@@ -7,8 +7,8 @@ roadmap nodes can cite them.
 ## §0 Status and scope
 
 **Status:** Specified, and approved by the owner on 2026-11-17. The journal's registry holds the mark's row (D-5),
-and the iPhone app holds the microphone capture (§5.2) and the microphone's permission text, which nothing starts or
-asks for yet; nothing else is built. Talk exists on the web only, as a
+and the iPhone app holds the microphone capture (§5.2), the microphone's permission text and the check of §4, which
+nothing starts, asks for or calls yet; nothing else is built. Talk exists on the web only, as a
 finished recording sent to the backend's `POST /v1/journal/transcribe`
 ([journal architecture](../../backend/products/journal/ARCHITECTURE.md)). The iPhone has no Talk.
 The build order lives in the Journal Talk roadmap tree, which the dogfood tree
@@ -91,22 +91,27 @@ person is told. Then the retirement of the backend's transcription route.
 
 Talk is part of Windmill One. When the button is pressed the device reads the backend's
 `GET /v1/subscription` and the AI service's `GET /v1/allowance`, before the microphone opens, so a
-person is told why before they speak. It stops at the first row that holds:
+person is told why before they speak. Signed out or offline it reads neither; otherwise it starts
+both together and reads the rows once both have answered. It stops at the first row that holds:
 
 | State | Read from | Talk does |
 |---|---|---|
-| Signed out | the shell | The button is shown and opens the sign-in door. (R-4) |
-| Offline | no connection | Says Talk needs a connection, and typing goes on. |
+| Signed out | the shell, or a session the server has refused (the app's paused state); a 401 from the subscription route or the pass door | The button is shown and opens the sign-in door. (R-4) |
+| Offline | no connection; either read finding none, or not answered in time | Says Talk needs a connection, and typing goes on. |
 | This build is retired | the pass door's `client-update-required` | Asks for an update. |
 | No Windmill One | the subscription's `windmillOne` false | Opens the store door [subscriptions](subscriptions.md) designs. |
 | Windmill One with no funded period | `windmillOne` true and the allowance's `capabilities.transcription` false; the live door's `funding_required` | Says Talk returns when the period is paid. |
-| Allowance used | `subject_exhausted` | Says when it returns. |
+| Allowance used | `subject_exhausted`, returning at the allowance's `budgetResetsAt` | Says when it returns. |
 | Microphone not allowed | the system, asked the first time here, once every row above has passed (R-10) | Refused or restricted, points to Settings. |
 | Another request running | `concurrency_exhausted` | Says so; nothing is recorded. |
-| Busy | `busy`, `rate_limited`, `accounting_unavailable`, from either door | Says to try again in a moment. |
+| Busy | `busy`, `rate_limited`, `accounting_unavailable`, from either door; the subscription route's 429 or 5xx, unless the allowance was read with `capabilities.transcription` true | Says to try again in a moment. |
 | Talk is off | the pass door's 404 or `unavailable`; the live door's `provider_unavailable` or `paused` | Says Talk is not available now. |
-| A defect | `invalid_request`, `conflict`, `too_large`, `untrusted-origin`, every `pass_` code but one `pass_expired`, an answer that cannot be read | Says Talk is not available now, and is reported. |
+| A defect | `invalid_request`, `conflict`, `too_large`, `untrusted-origin`, every `pass_` code but one `pass_expired`, an answer that cannot be read, a code or status no row names | Says Talk is not available now, and is reported. |
 
+- A subscription route down while the allowance was read with `capabilities.transcription` true
+  turns no one away: the allowance proves a funded period, and the live door enforces it.
+- An account or seat that changes while the reads are in flight makes their answers stale: the
+  check starts over from the first row once, and a second time it is Busy.
 - On the iPhone a refused upgrade yields its status and no reason: a 401 fetches a new pass and
   tries once more, a second 401 is a defect, and no other status is tried again. A browser cannot
   read even that, so it fetches a new pass and tries once more for any failed upgrade.

@@ -5,16 +5,23 @@ import Synchronization
 import Testing
 @testable import Windmill
 
-// The system's microphone as a test plays it: it opens or refuses, keeps what the capture handed it, and counts closes.
+// The system's microphone as a test plays it: it opens or refuses, keeps what the capture handed it, and counts closes; asked
+// for, it takes the person's answer, and counts the asks.
 @MainActor final class PlayedMicrophone: Microphone {
   var permission = MicrophonePermission.granted
+  var answer = MicrophonePermission.granted
+  var asked = 0
   var refusal: CaptureStop?
   var hear: (@Sendable (AVAudioPCMBuffer) -> Void)?
   var lost: (@MainActor (CaptureStop) -> Void)?
   var opened = 0
   var closed = 0
 
-  func requestPermission() async -> MicrophonePermission { permission }
+  func requestPermission() async -> MicrophonePermission {
+    asked += 1
+    permission = answer
+    return answer
+  }
 
   func open(hear: @escaping @Sendable (AVAudioPCMBuffer) -> Void, lost: @escaping @MainActor (CaptureStop) -> Void) throws(CaptureStop) {
     if let refusal { throw refusal }
@@ -308,7 +315,7 @@ nonisolated final class CaptureReports: Telemetry {
     #expect(Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") as? String == purpose)
   }
 
-  // INV-1 and INV-4: Talk's capture writes nothing to storage and logs nothing; a frame is handed on and gone.
+  // INV-1 and INV-4: Talk's capture and its check write nothing to storage and log nothing; a frame is handed on and gone.
   @Test func talksCaptureWritesAndLogsNothing() throws {
     let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent().appending(path: "Sources/Journal/Talk")
@@ -320,7 +327,7 @@ nonisolated final class CaptureReports: Telemetry {
       let text = try String(contentsOf: file, encoding: .utf8)
       found += forbidden.filter(text.contains).map { "\(file.lastPathComponent): \($0)" }
     }
-    #expect(Set(files.map(\.lastPathComponent)) == ["AudioFrame.swift", "MicrophoneCapture.swift", "SystemMicrophone.swift"])
+    #expect(Set(files.map(\.lastPathComponent)) == ["AudioFrame.swift", "MicrophoneCapture.swift", "SystemMicrophone.swift", "TalkAccess.swift"])
     #expect(found == [])
   }
 }
