@@ -243,12 +243,33 @@ pub fn report_panics() {
     }));
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WentAway {
+    Closed,
+    Unread,
+    Unanswered,
+    Quiet,
+}
+
+impl WentAway {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Closed => "closed",
+            Self::Unread => "unread",
+            Self::Unanswered => "unanswered",
+            Self::Quiet => "quiet",
+        }
+    }
+}
+
 pub struct CallSignal {
     pub started: std::time::Instant,
     pub http_status: Option<u16>,
     pub failure_kind: Option<ai_providers::FailureKind>,
     pub refusal: Option<ai_providers::RefusalReason>,
     pub usage: Option<ai_domain::TokenUsage>,
+    pub went_away: Option<WentAway>,
+    pub late_frames: Option<tokio::sync::oneshot::Receiver<u64>>,
 }
 
 impl CallSignal {
@@ -259,10 +280,12 @@ impl CallSignal {
             failure_kind: None,
             refusal: None,
             usage: None,
+            went_away: None,
+            late_frames: None,
         }
     }
 
-    pub fn finish(
+    pub async fn finish(
         self,
         call: &ai_domain::Call,
         settlement: &ai_domain::Settlement,
@@ -278,6 +301,11 @@ impl CallSignal {
             Charge::Audio { seconds, turns, .. } => (Some(seconds), Some(turns)),
             _ => (None, None),
         };
+        let duration_ms = self.started.elapsed().as_millis() as u64;
+        let late_frames = match self.late_frames {
+            Some(count) => count.await.ok(),
+            None => None,
+        };
         tracing::info!(
             operation,
             product = "ai",
@@ -292,9 +320,11 @@ impl CallSignal {
             requested = call.requested.as_str(),
             served = call.route.served.as_str(),
             code = settlement.code.map(StaticCode::as_str),
+            went_away = self.went_away.map(WentAway::as_str),
+            late_frames,
             stop = settlement.stop.map(Stop::as_str),
             state = outcome.state.as_str(),
-            duration_ms = self.started.elapsed().as_millis() as u64,
+            duration_ms,
             reservation = call.reservation.nanos(),
             charged = outcome.charged.nanos(),
             http_status = self.http_status,

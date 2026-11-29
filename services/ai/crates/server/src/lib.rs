@@ -1056,6 +1056,8 @@ async fn text_task(
         failure_kind: outcome.failure.as_ref().map(|failure| failure.kind),
         refusal: outcome.failure.as_ref().and_then(|failure| failure.refusal),
         usage,
+        went_away: None,
+        late_frames: None,
     };
     let charged = settle(
         service.clone(),
@@ -1098,7 +1100,6 @@ pub async fn settle(
 ) -> Option<NanoUsd> {
     let (sender, receiver) = oneshot::channel();
     tokio::spawn(async move {
-        let _active = active;
         let mut sender = Some(sender);
         let start = Instant::now();
         let mut reported = false;
@@ -1112,16 +1113,19 @@ pub async fn settle(
             .await
             {
                 Ok(Ok(outcome)) => {
-                    signal.finish(&call, &settlement, &outcome, service.config.environment);
+                    drop(active);
+                    if let Some(sender) = sender.take() {
+                        let _ = sender.send(Some(outcome.charged));
+                    }
                     if outcome.excess > NanoUsd::ZERO {
                         telemetry::report_failure("ledger.settle", "reservation_excess", None);
                     }
                     if outcome.state == CallState::Assumed {
                         telemetry::report_failure("ledger.settle", "assumed", None);
                     }
-                    if let Some(sender) = sender.take() {
-                        let _ = sender.send(Some(outcome.charged));
-                    }
+                    signal
+                        .finish(&call, &settlement, &outcome, service.config.environment)
+                        .await;
                     break;
                 }
                 Ok(Err(StaticCode::InvalidRequest))

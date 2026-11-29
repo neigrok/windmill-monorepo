@@ -82,7 +82,10 @@ A service-owned task retains each admitted call after its HTTP reader disconnect
 adapter has no retry or redirect policy. A malformed or oversized provider stream is drained with
 content discarded, bounded by the call deadline. Only known unconsumed work releases a reservation.
 Live provider writes have a one-second deadline; cancellation drops the unfinished transport write.
-Attempted audio remains accounted even when that write times out.
+Attempted audio remains accounted even when that write times out. A live session hands each
+message to its connection's writer in order and waits for room rather than dropping one; a write of
+one message to the caller that does not finish within two seconds ends the session as gone, and a
+hand-over waiting on that writer fails at once.
 
 An admission and its in-memory owner registration share a lifecycle lock with orphan recovery.
 The sweep cannot mistake a newly committed call for an abandoned one. The same coordination closes
@@ -145,11 +148,13 @@ core dumps are disabled.
 
 Shared-pool crossings are recorded transactionally with an outbox and reported with the pool's kind;
 a crossing that does not read is reported and the others still are. A `paused` refusal line names
-its `ceiling`: `fuse` or `background_hour`. A background call's terminal line and its refusal lines
-carry `client: server` and `tier: background`, except an `accounting_unavailable` refusal, whose
-line has no tier. Pre-authentication refusals, rate refusals and process-cap refusals, background
-work's included, are aggregated by code with no tier or client. The public listener never mounts an
-internal route, and funding and operating use distinct bearer secrets.
+its `ceiling`: `fuse` or `background_hour`. A live session's terminal line cut `went_away` names how
+in `went_away`: `closed`, `unread`, `unanswered` or `quiet`, and a `quiet` one counts its
+`late_frames`. A background call's terminal line and its refusal
+lines carry `client: server` and `tier: background`, except an `accounting_unavailable` refusal,
+whose line has no tier. Pre-authentication refusals, rate refusals and process-cap refusals,
+background work's included, are aggregated by code with no tier or client. The public listener never
+mounts an internal route, and funding and operating use distinct bearer secrets.
 Database Issues are limited to one per static operation per minute. Either door reports an open
 fuse as `provider.fuse` once a minute for each provider. A live slice the ledger refuses for a
 fault reports `ledger.extend_live` with the call's numeric ID and the reason, once a minute for each

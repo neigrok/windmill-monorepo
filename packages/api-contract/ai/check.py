@@ -2,6 +2,7 @@
 import argparse
 import base64
 import copy
+from decimal import Decimal
 import json
 from pathlib import Path
 import re
@@ -438,6 +439,38 @@ def negative_probes(fixture):
     return len(probes)
 
 
+QUIET_LINE = r'^pub const LIVE_QUIET: Duration = Duration::from_secs\((\d+)\);$'
+LIVENESS_ROW = r'^\| `LIVENESS` \| (\d+(?:\.\d+)?) s\b'
+
+
+def live_quiet_outlasts_the_phone(config, talk):
+    quiet = re.search(QUIET_LINE, config, re.MULTILINE)
+    liveness = re.search(LIVENESS_ROW, talk, re.MULTILINE)
+    require(quiet is not None and liveness is not None, "LIVE_QUIET or Journal Talk's LIVENESS not found")
+    require(Decimal(quiet[1]) > 2 * Decimal(liveness[1]), "LIVE_QUIET must be more than twice Journal Talk's LIVENESS")
+
+
+def quiet_probes(config, talk):
+    quiet = re.search(QUIET_LINE, config, re.MULTILINE)
+    liveness = re.search(LIVENESS_ROW, talk, re.MULTILINE)
+    row = liveness[0]
+    half = Decimal(quiet[1]) / 2
+    probes = [
+        ('LIVE_QUIET at twice LIVENESS', config.replace(quiet[0], quiet[0].replace(f'({quiet[1]})', f'({int(2 * Decimal(liveness[1]))})')), talk, 'more than twice'),
+        ('LIVENESS at half LIVE_QUIET, with a decimal', config, talk.replace(row, row.replace(f'{liveness[1]} s', f'{half} s')), 'more than twice'),
+        ('LIVENESS above half LIVE_QUIET, with a decimal', config, talk.replace(row, row.replace(f'{liveness[1]} s', f'{half + Decimal("0.5")} s')), 'more than twice'),
+        ('LIVE_QUIET missing', config.replace(quiet[0], ''), talk, 'not found'),
+    ]
+    for name, changed_config, changed_talk, reason in probes:
+        try:
+            live_quiet_outlasts_the_phone(changed_config, changed_talk)
+        except ValueError as error:
+            require(reason in str(error), f'checker refused {name} for another reason: {error}')
+            continue
+        raise ValueError(f'checker accepted {name}')
+    return len(probes)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('path', nargs='?', type=Path, default=Path(__file__).resolve().parent / 'wire' / 'fixtures.json')
@@ -445,7 +478,11 @@ def main():
     args = parser.parse_args()
     fixture = json.loads(args.path.read_text())
     check(fixture)
-    count = negative_probes(fixture)
+    root = Path(__file__).resolve().parents[3]
+    config = (root / 'services/ai/crates/server/src/config.rs').read_text()
+    talk = (root / 'docs/foundation/journal-talk.md').read_text()
+    live_quiet_outlasts_the_phone(config, talk)
+    count = negative_probes(fixture) + quiet_probes(config, talk)
     print(f'AI wire contracts verified; {count} independent negative probes rejected')
 
 

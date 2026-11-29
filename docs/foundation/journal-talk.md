@@ -242,8 +242,12 @@ refused one.
 1. The microphone stays open. The device keeps what it captures in memory, at most `BRIDGE_WAIT` of
    it, and opens a new session under a new `callId`, added to the mark.
 2. A new session refused `concurrency_exhausted` is tried again every `BRIDGE_RETRY` within
-   `BRIDGE_WAIT`, under the same `callId`: the lost session can hold its place for some tens of
-   seconds.
+   `BRIDGE_WAIT`, under the same `callId`: the lost session holds its place until the service has
+   cut it and settled it. A session that received audio is cut about `LIVE_QUIET` after the last
+   frame it received; its tail then takes the forced commit, up to 1 s, the wait for the last words,
+   up to the service's `LIVE_CLOSE_WAIT`, and the provider's close, up to 2 s. One that received no
+   audio is cut only when its ping goes unanswered, the service's `HEARTBEAT` and `LIVE_PONG` after
+   `started`.
 3. When the new session answers `started`, the device sends what it kept, then the live audio. A
    take that ends meanwhile, by the person or any other cause, is answered the same way: the kept
    audio is sent, then `end`. Leaving the foreground is the exception (INV-3, R-8): the kept audio
@@ -373,7 +377,7 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | `PAUSE` | 7 frames | the pause rule's |
 | `MIN_TURN` | 10 speech frames, the service's 1 s | the pause rule's |
 | `SPEECH_MIN` | an energy of 10,737, which is −50 dBFS | the pause rule's |
-| `LIVENESS` | 2 s | Talk's |
+| `LIVENESS` | 2 s, under half the service's `LIVE_QUIET`: the phone gives a stalled session up, within twice `LIVENESS`, before the service cuts it | Talk's |
 | `OPEN_WAIT` | 15 s, over the service's `LIVE_OPEN` | Talk's |
 | `BRIDGE_WAIT` | 10 s, the service's `LIVE_BURST` | Talk's |
 | `MAX_BRIDGES` | 3 | Talk's |
@@ -382,7 +386,7 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | `RESULT_POLL` | 5 s | Talk's |
 | `RECOVER_FOR` | 10 min from when a session was last heard, the service's `RESULT_LINGER` | Talk's |
 
-## §12 Gaps this build closes, and what it asks of others
+## §12 Gaps this build closes
 
 - Nothing in the iPhone app asks about Windmill One or an allowance: the check of §4 is built,
   and nothing calls it.
@@ -391,11 +395,6 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 - The live door refuses every session in production until its audio billing is verified.
 - The floor of §5.2 as written stops counting speech once no whole quiet second is in the last ten.
   It is revised from recordings (roadmap node `m2-revise-the-pause-floor`).
-
-Asked of the AI service, for its own tree:
-
-- A session whose connection has died holds one of the account's calls for some tens of seconds; a
-  shorter rule for a dead socket would let a bridge through sooner.
 
 The build makes false, and corrects in the same change, the sync engine's line that transcription
 stays a backend route and the journal architecture's account of Talk.
