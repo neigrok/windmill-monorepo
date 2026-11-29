@@ -1669,3 +1669,51 @@ async fn a_caller_that_answers_no_ping_before_its_first_frame_is_cut_as_gone_una
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn after_its_first_audio_frame_a_caller_keeps_its_session_with_control_messages_alone() {
+    let scenario = async {
+        let live = Live::start(Arc::new(Notify::new()), false).await;
+        let fixture = fixtures();
+        let mut caller = live.open("a_caller_that_commits_alone").await;
+        assert_eq!(
+            text(next(&mut caller).await),
+            json!({"type":"started","callId":"a_caller_that_commits_alone","remainingSeconds":24705})
+        );
+        let first_frame = Instant::now();
+        caller
+            .send(Message::Binary(vec![0; 48000].into()))
+            .await
+            .unwrap();
+        let every = LIVE_QUIET - Duration::from_secs(1);
+        let mut heard = Vec::new();
+        for commit in 1..=3 {
+            tokio::time::sleep_until(first_frame + every * commit).await;
+            caller
+                .send(Message::Text(fixture["liveFrames"][1].to_string().into()))
+                .await
+                .unwrap();
+            if commit == 1 {
+                heard.push(text(next(&mut caller).await));
+                heard.push(text(next(&mut caller).await));
+            }
+        }
+        caller
+            .send(Message::Text(fixture["liveFrames"][2].to_string().into()))
+            .await
+            .unwrap();
+        heard.push(text(next(&mut caller).await));
+        assert_eq!(
+            heard,
+            vec![
+                fixture["liveEvents"][1].clone(),
+                fixture["liveEvents"][2].clone(),
+                fixture["liveTerminals"]["completed"].clone(),
+            ]
+        );
+        live.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(30), scenario)
+        .await
+        .unwrap();
+}
