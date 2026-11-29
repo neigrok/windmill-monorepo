@@ -1375,15 +1375,15 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 
 ## Journal
 
-- **Talk is live, and built from nothing yet.** The iPhone's live Talk is drawn in Journal · iOS 03.11P–03.33P
-  with 03.1Pb, 03.2Pb and 03.7Pb, ✅ Ready for dev since the owner approved them on 2026-11-28, and worded in
-  [Talk — iOS Journal](ios/journal-talk.md); the finished recording of 03.1P–03.8P is 🗄 archived. Nothing of
-  Talk's screens is built. The web is not drawn.
+- **Talk on the web is not drawn.** The iPhone's live Talk is drawn in Journal · iOS 03.11P–03.34P with 03.1Pb,
+  03.2Pb and 03.7Pb, worded in [Talk — iOS Journal](ios/journal-talk.md), and built; the finished recording of
+  03.1P–03.8P is 🗄 archived. The web's Talk is still the finished recording, and is not drawn live.
   Its *No audio is kept anywhere* (`journal.talk.promise`) is untrue of the service's 30 days, and
   `web/public/privacy.html` names OpenAI for Talk without them; both change with the build that ships live Talk.
-- **Talk · an Undo that changed nothing.** Undo writes only while the page is exactly as the take left it, so a
-  page another device changed in between is left alone. 03.34P proposes the band's line, *Couldn't undo. The page
-  changed.*, as Roadmap · iOS 02.10d says *Couldn't bring back* of its rooms. 🧪, for the owner.
+- **Talk · the lit passage's colour in the NOTE.** The NOTE of 03 · Talk is live names
+  `JournalPalette.uiHighlight`, the lamp at 24 %, for the passage lit while Undo stands; the design's words and the
+  drawn 03.18P, 03.20P, 03.24P and 03.30P use `journal/lamp-soft` in a block radius 8, which the iPhone builds. Bring
+  the NOTE to the boards.
 - **Talk · VoiceOver and the open microphone.** A take captures with echo cancellation off (§5.2), so VoiceOver's
   speech can be heard by the microphone and written on the page. The boards announce nothing while a take runs and
   carry its start, last minute and end by haptics. Not checked on a device.
