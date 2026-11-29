@@ -373,7 +373,7 @@ def open_stories():
     s.step(T + 43200000 - END_WAIT, {'press': True}, phase='ended')
     s.ends('dayEnd', heard=False); out.append(s)
 
-    # A press at an instant that once opened a take: it is within END_WAIT of the take's day's end, DAY_MARGIN before midnight.
+    # A press sixteen seconds before midnight is within END_WAIT of the take's day's end, DAY_MARGIN before midnight.
     s = Story('open-within-end-wait-of-the-takes-days-end', 'Up early.\n', calls=())
     s.step(T + 43200000 - END_WAIT - 1000, {'press': True}, phase='ended')
     s.ends('dayEnd', heard=False); out.append(s)
@@ -617,9 +617,9 @@ def end_stories():
     s.step(T + TAKE_MAX + 700, heard(A, last('completed', FIRST)), phase='ended', marked=False, wake=None)
     s.ends('limit', turns=1, commits=1); out.append(s)
 
-    # Once the instant the take's day's end and TAKE_MAX fell due together; the day's end is DAY_MARGIN earlier now.
+    # The take's day's end falls DAY_MARGIN before TAKE_MAX, and comes first.
     together = T + 43200000 - END_WAIT - TAKE_MAX
-    s = pressed('end-day-end-and-limit-together', at=together)
+    s = pressed('end-day-end-shortly-before-the-limit', at=together)
     s.step(together + 400, heard(A, started(A)), phase='listening', do=[MIC_OPEN], wake=T + 43200000 - DAY_MARGIN - END_WAIT)
     s.step(together + TAKE_MAX, {'clock': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=T + 43200000 - DAY_MARGIN)
     s.step(together + TAKE_MAX + 600, heard(A, last('completed', '')), phase='ended', marked=False, wake=None)

@@ -404,7 +404,8 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `passage-empties` | §5.3: a passage that holds no text after a save |
 | `page-full`, `open-page-full`, `page-full-failed` | §5.3: the page's size limit, and a `failed` after it |
 | `other-device-meanwhile` | INV-2: the later save stands |
-| `end-at-take-max`, `end-before-day-end`, `end-background`, `end-microphone-taken`, `end-capture-failed`, `end-day-end-and-limit-together` | §5.4: the causes of an end, and the take's day's end |
+| `end-at-take-max`, `end-before-day-end`, `end-background`, `end-microphone-taken`, `end-capture-failed` | §5.4: the causes of an end, and the take's day's end |
+| `end-day-end-shortly-before-the-limit` | §5.4: the take's day's end, `DAY_MARGIN` before `TAKE_MAX`, ends the take first |
 | `end-wait-a-millisecond-late-at-the-days-end`, `end-wait-four-seconds-late-at-the-days-end`, `end-wait-later-than-the-margin` | §5.4: its day, and `DAY_MARGIN` |
 | `zone-forward-brings-the-days-end-nearer`, `zone-leaves-the-takes-day-while-listening`, `zone-leaves-the-takes-day-while-ending` | §5.4: its day, read by the offset of each step |
 | `undo-not-offered-in-the-next-day`, `undo-ended-by-a-zone-into-the-next-day` | §5.4 step 4: Undo only while the phone's day is the take's |
