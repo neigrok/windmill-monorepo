@@ -379,8 +379,9 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
   `journal-talk-read` for a take's read of the page that failed, and `journal-talk-send` for audio a
   take could not send; `journal-talk-recover` for a result that could not be read as it should have
   been, among them a lost session that said `started` whose result the service does not know. A
-  refused upgrade of the live door is `api_request_failed` with its status on `/v1/calls`, and a
-  guarded save that found the page changed is a refused save. A refusal a person can act on is an
+  refused upgrade of the live door that the client does not read as a defect is `api_request_failed` with its status
+  on `/v1/calls`; a 400, a redirect or a second 401 is an `ai-live` report. A guarded save that found the page changed
+  is a refused save. A refusal a person can act on is an
   event and never an Issue.
 - Each surface lists these in its observability document, and the iPhone's telemetry allowlist
   gains the AI service's routes.
