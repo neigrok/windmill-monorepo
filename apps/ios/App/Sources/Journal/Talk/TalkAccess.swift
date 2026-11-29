@@ -229,9 +229,10 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
   }
 
   // A press of Talk: nil when a take may open, else the one reason it may not. A press made while another's check runs
-  // waits for that check's answer: one set of reads, one prompt, one event. Throws only when the press is cancelled; the
-  // check stops once no press waits on it.
+  // waits for that check's answer: one set of reads, one prompt, one event. Throws only when the press is cancelled, and
+  // then tells nothing; the check stops once no press waits on it.
   func check() async throws -> TalkRefusal? {
+    try Task.checkCancellation()
     let check: Int, task: Task<TalkRefusal?, any Error>
     if let running {
       (check, task) = (running.check, running.task)
@@ -250,46 +251,44 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
       try Task.checkCancellation()
       return answer
     } onCancel: {
-      Task { @MainActor in
-        guard running?.check == check else { return }
-        running?.presses -= 1
-        guard running?.presses == 0 else { return }
-        running = nil
-        task.cancel()
-      }
+      Task { @MainActor in leave(check, cancelling: task) }
     }
+  }
+
+  // A cancelled press stops waiting on its check, which the last press to leave cancels. A press leaving a check that has
+  // already ended changes nothing: the one running now is another's.
+  func leave(_ check: Int, cancelling task: Task<TalkRefusal?, any Error>) {
+    guard running?.check == check else { return }
+    running?.presses -= 1
+    guard running?.presses == 0 else { return }
+    running = nil
+    task.cancel()
   }
 
   // The check itself: answers that the account or the seat made stale start it over once; a second time it is busy.
   func decide() async throws -> TalkRefusal? {
     for _ in 0..<2 {
+      try Task.checkCancellation()
       let session = session()
       if session?.account != seen {
         seen = session?.account
         client.seatWillChange()
       }
+      // A pass kept from an earlier press states the plan the account held then, as before a purchase: each press reads
+      // its allowance under a new one.
+      client.forgetPass()
       guard let session, !session.paused else { return refuse(Held(.signedOut)) }
       guard client.connected else { return refuse(Held(.offline)) }
       let filed = telemetry.filed
       let seat = Agent.Seat(kind: .bound, key: session.account)
       async let subscription = readSubscription()
       async let allowance = readAllowance(seat)
-      var (subscriptionRead, allowanceRead) = await (subscription, allowance)
+      let (subscriptionRead, allowanceRead) = await (subscription, allowance)
       try Task.checkCancellation()
       if case .stale = subscriptionRead { continue }
       if case .stale = allowanceRead { continue }
       guard self.session() == session else { continue }
-      var held = held(subscriptionRead, allowanceRead)
-      // A pass kept from before a purchase states the plan before it: Not funded is read again under a new one.
-      if held?.refusal == .notFunded {
-        client.forgetPass()
-        allowanceRead = await readAllowance(seat)
-        try Task.checkCancellation()
-        if case .stale = allowanceRead { continue }
-        guard self.session() == session else { continue }
-        held = self.held(subscriptionRead, allowanceRead)
-      }
-      if let held {
+      if let held = held(subscriptionRead, allowanceRead) {
         if let report = held.report, report.filedUnder.allSatisfy({ telemetry.filed[$0] == filed[$0] }) {
           telemetry.failure("journal-talk-access", kind: report.kind, properties: report.properties)
         }
@@ -304,13 +303,12 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
     return refuse(Held(.busy))
   }
 
-  // §4's rows over what both reads answered, in order, with the microphone's permission as it stands: the first that
-  // holds, or nil when none does.
+  // §4's rows over what both reads answered, in order, with the connection and the microphone's permission as they stand:
+  // the first that holds, or nil when none does.
   func held(_ subscription: Read<Subscription, SubscriptionFailure>, _ allowance: Read<Allowance, AiFailure>) -> Held? {
     let windmillOne = subscription.answer?.windmillOne, read = allowance.answer, failure = allowance.failure
     let passCode = failure?.source == .pass ? failure?.code : nil
-    if subscription.failure == .offline || subscription.failure == .timedOut { return Held(.offline) }
-    if let failure, failure.source == .transport, failure.code == "offline" { return Held(.offline) }
+    if subscription.failure == .offline || subscription.failure == .timedOut || !client.connected { return Held(.offline) }
     if let failure, passCode == "client-update-required" { return Held(.updateRequired, code: failure.code) }
     if subscription.failure == .signedOut { return Held(.signedOut) }
     if let failure, ["unauthenticated", "invalid_installation"].contains(passCode) { return Held(.signedOut, code: failure.code) }
@@ -334,7 +332,7 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
     catch { return .stale }
   }
 
-  // The allowance under Talk's use, its pass fetched first when none is kept, given up once `wait` has passed.
+  // The allowance under Talk's use, its pass fetched first, given up once `wait` has passed.
   func readAllowance(_ seat: Agent.Seat) async -> Read<Allowance, AiFailure> {
     let read: @Sendable () async throws -> JSON = { @MainActor [client] in try await client.allowance(for: TalkAccess.use, seat: seat) }
     do {

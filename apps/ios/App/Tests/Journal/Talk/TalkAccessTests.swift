@@ -14,13 +14,14 @@ import WindmillPlatform
 @testable import Windmill
 
 // The pass door and the AI service as a test plays them: each request kept, and each route answered by the next of its
-// answers, the last kept for every request after it, from the contract's own bodies. A held answer waits until its request
-// is cancelled, at most a minute; a page is a proxy's error page in place of either door. Each seat change the client
-// tells its transport is counted.
+// answers, the last kept for every request after it, from the contract's own bodies, or by the pass it carries where the
+// test names one. A held answer waits until its request is cancelled, at most a minute; a page is a proxy's error page in
+// place of either door. Each seat change the client tells its transport is counted.
 @MainActor final class PlayedAiDoor: AiTransport {
   enum Answer { case json(JSON, status: Int), page(status: Int), offline, held }
   var passes = [Answer.json(["pass": "played-pass", "expiresIn": 600_000], status: 200)]
   var allowances: [Answer]
+  var allowanceByPass: [String: Answer] = [:]
   var requests: [AiRequest] = []
   var cancels = 0
   // Runs as each request arrives, before it is answered.
@@ -36,7 +37,7 @@ import WindmillPlatform
     requests.append(request)
     try await arrived?(request)
     let answer = request.path == "/v1/ai/passes" ? (passes.count > 1 ? passes.removeFirst() : passes[0])
-      : (allowances.count > 1 ? allowances.removeFirst() : allowances[0])
+      : allowanceByPass[request.headers["Authorization"] ?? ""] ?? (allowances.count > 1 ? allowances.removeFirst() : allowances[0])
     switch answer {
     case .json(let value, let status):
       return AiResponse(status: status, contentType: "application/json", bytes: AsyncThrowingStream { $0.yield(value.jcs); $0.finish() })
@@ -309,30 +310,34 @@ extension Contract {
     #expect(try await press(refusedMicrophone) == Outcome(answer: .noWindmillOne, telemetry: [refused("noWindmillOne")]))
   }
 
-  // R2: Not funded is read again under a new pass first, and stands only when that read shows no transcription either.
-  @Test func windmillOneWithNoFundedPeriodIsReadAgainUnderANewPassBeforeItIsSaid() async throws {
+  @Test func windmillOneWithNoFundedPeriodIsToldTalkReturnsWhenThePeriodIsPaid() async throws {
     let unfunded = try await rig(try active(), try Contract.allowance("one_without_grant"))
-    #expect(try await press(unfunded) == Outcome(answer: .notFunded, ai: Self.read + Self.read, telemetry: [refused("notFunded")]))
+    #expect(try await press(unfunded) == Outcome(answer: .notFunded, telemetry: [refused("notFunded")]))
     let spentFree = try await rig(try active(), try Contract.allowance("subject_exhausted"), permission: .refused)
-    #expect(try await press(spentFree) == Outcome(answer: .notFunded, ai: Self.read + Self.read, telemetry: [refused("notFunded")]))
+    #expect(try await press(spentFree) == Outcome(answer: .notFunded, telemetry: [refused("notFunded")]))
   }
 
+  // R2: each press reads its allowance under a pass fetched for it, so a pass from before a purchase answers nothing after it.
   @Test func aPersonWhoJustBoughtWindmillOneIsNotToldTheirPeriodIsUnpaid() async throws {
     let rig = try await rig(try none(), try Contract.allowance("free"))
     rig.door.passes = [PlayedAiDoor.pass("before-the-purchase"), PlayedAiDoor.pass("after-the-purchase")]
-    rig.door.allowances = [try Contract.allowance("free"), try Contract.allowance("free"), try Contract.allowance("one_subscription")]
+    rig.door.allowances = [try Contract.allowance("free"), try Contract.allowance("one_subscription")]
     #expect(try await press(rig) == Outcome(answer: .noWindmillOne, telemetry: [refused("noWindmillOne")]))
     PlayedSubscriptionRoute.play(try active(), on: rig.host)
-    #expect(try await press(rig) == Outcome(answer: nil, reads: 1, ai: Self.read + ["GET /v1/allowance"] + Self.read,
-                                            telemetry: [refused("noWindmillOne")]))
+    #expect(try await press(rig) == Outcome(answer: nil, reads: 1, ai: Self.read + Self.read, telemetry: [refused("noWindmillOne")]))
     let renewed = rig.door.requests.last?.headers["Authorization"] == "Bearer after-the-purchase"
     #expect(renewed)
   }
 
-  @Test func aNewPassWhoseReadFailsAnswersThatReadsRow() async throws {
-    let rig = try await rig(try active(), try Contract.allowance("one_without_grant"))
-    rig.door.allowances = [try Contract.allowance("one_without_grant"), try Contract.refused("busy")]
-    #expect(try await press(rig) == Outcome(answer: .busy, ai: Self.read + Self.read, telemetry: [refused("busy", code: "busy")]))
+  // The rows reviewer's form of the same: the AI service answers by the plan the pass states, as it does.
+  @Test func anAllowanceIsAnsweredByThePlanOfThePassFetchedAtThePress() async throws {
+    let rig = try await rig(try none(), try Contract.allowance("free"))
+    rig.door.passes = [PlayedAiDoor.pass("plan-none"), PlayedAiDoor.pass("plan-one")]
+    rig.door.allowanceByPass = ["Bearer plan-none": try Contract.allowance("free"), "Bearer plan-one": try Contract.allowance("one_subscription")]
+    #expect(try await rig.access.check() == .noWindmillOne)
+    PlayedSubscriptionRoute.play(try active(), on: rig.host)
+    #expect(try await rig.access.check() == nil)
+    #expect(rig.door.paths == Self.read + Self.read)
   }
 
   // Row 6: Windmill One unknown and no funded allowance read: no date is promised and no one is sent to Settings; the row is
@@ -548,7 +553,7 @@ extension Contract {
     async let one = rig.access.check()
     async let two = rig.access.check()
     #expect(try await [one, two] == [nil, nil])
-    #expect(try await press(rig) == Outcome(answer: nil, reads: 2, ai: Self.read + ["GET /v1/allowance"], asked: 1))
+    #expect(try await press(rig) == Outcome(answer: nil, reads: 2, ai: Self.read + Self.read, asked: 1))
   }
 
   @Test func twoPressesRefusedAtOnceTellOneEvent() async throws {
@@ -561,6 +566,20 @@ extension Contract {
     held.answer(200, try Contract.subscription("never_subscribed_line_closed"))
     #expect(try await [one.value, two.value] == [.noWindmillOne, .noWindmillOne])
     #expect(PlayedSubscriptionRoute.requests(on: rig.host).count == 1 && rig.telemetry.all == [refused("noWindmillOne")])
+  }
+
+  // A cancelled press leaving a check that has already ended changes nothing for the one running now, as when its
+  // cancellation lands after the check it waited on has given its answer.
+  @Test func aPressLeavingACheckThatHasEndedChangesNothingForTheNext() async throws {
+    let rig = try await rig(.held, try Contract.allowance("one_subscription"))
+    let pressed = Task { try await rig.access.check() }
+    let held = try await PlayedSubscriptionRoute.holding(on: rig.host)
+    let running = try #require(rig.access.running)
+    let ended = Task<TalkRefusal?, any Error> { nil }
+    rig.access.leave(running.check - 1, cancelling: ended)
+    #expect(rig.access.running?.check == running.check && rig.access.running?.presses == 1 && !ended.isCancelled)
+    held.answer(200, try Contract.subscription("active"))
+    #expect(try await pressed.value == nil)
   }
 
   @Test func aPressCancelledWhileAnotherWaitsLeavesTheCheckRunningForIt() async throws {
@@ -617,6 +636,18 @@ extension Contract {
                                             telemetry: [subscriptionFailed("http", status: 404)]))
   }
 
+  // Row 1's other half: the app's own connection flag gone off by the time both reads have answered.
+  @Test func theConnectionGoesDuringTheAiRead() async throws {
+    let rig = try await rig(try active(), .offline)
+    rig.door.arrived = { [network = rig.network, engine = rig.runtime.engine, host = rig.host] request in
+      guard request.path == "/v1/allowance" else { return }
+      for _ in 0..<400 where PlayedSubscriptionRoute.requests(on: host).isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+      network.set(online: false)
+      for _ in 0..<400 where engine.status.online { try await Task.sleep(for: .milliseconds(5)) }
+    }
+    #expect(try await press(rig) == Outcome(answer: .offline, telemetry: [refused("offline")]))
+  }
+
   @Test func aSeatChangedDuringBothChecksIsBusy() async throws {
     let rig = try await rig(try active(), try Contract.allowance("one_subscription"), permission: .undetermined)
     rig.door.arrived = { [client = rig.access.client] request in
@@ -635,6 +666,18 @@ extension Contract {
       held.answer(200, try Contract.subscription("active"))
     }
     #expect(try await press(rig) == Outcome(answer: .signedOut, telemetry: [refused("signedOut")]))
+  }
+
+  @Test(arguments: ["signedOut", "offline"])
+  func aPressCancelledBeforeItStartsTellsNothing(state: String) async throws {
+    let rig = try await rig(try active(), try Contract.allowance("one_subscription"), signedIn: state != "signedOut")
+    if state == "offline" { try await goOffline(rig) }
+    let pressed = Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      return try await rig.access.check()
+    }
+    await #expect(throws: CancellationError.self) { try await pressed.value }
+    #expect(rig.telemetry.all.isEmpty && rig.door.requests.isEmpty && rig.access.running == nil)
   }
 
   @Test func aCancelledPressThrowsAndTellsNothing() async throws {
