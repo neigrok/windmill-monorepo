@@ -363,11 +363,13 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
 
 extension TalkAccess {
   // Talk's check as the app composes it, for the journal room to call: the AI client on the server's origin, plain HTTP
-  // only where the AI transport accepts it, on this Mac's own loopback address; its pass fetched with the session of the
-  // account signed in and no installation credential; and Windmill One read from the backend.
-  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, microphone: any Microphone = SystemMicrophone()) throws -> TalkAccess {
+  // only where the AI transport accepts it, on this Mac's own loopback address, or on `transport` where a played service
+  // is given; its pass fetched with the session of the account signed in and no installation credential; and Windmill
+  // One read from the backend.
+  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, microphone: any Microphone = SystemMicrophone(),
+                   transport: (any AiTransport)? = nil) throws -> TalkAccess {
     let talk = TalkTelemetry(telemetry)
-    let transport = try AiURLSessionTransport(origin: runtime.settings.baseURL ?? URL(string: "https://windmill.works")!, allowLoopbackHTTP: true)
+    let transport = try transport ?? AiURLSessionTransport(origin: runtime.settings.baseURL ?? URL(string: "https://windmill.works")!, allowLoopbackHTTP: true)
     let engine = runtime.engine
     let client = ServiceAiClient(transport: transport, clock: AiSystemClock(), diagnostics: talk,
                                  credentials: { seat in AiCredentials(session: runtime.tokens.token(for: seat.key)?.value) },
