@@ -106,6 +106,9 @@ import WindmillPlatform
 
     func now(_ monotonic: Int64) -> Int64 { store + monotonic - self.monotonic }
 
+    // The monotonic instant at which this clock reads `instant`.
+    func monotonic(at instant: Int64) -> Int64 { monotonic + instant - store }
+
     mutating func reach(_ store: Int64, at monotonic: Int64) {
       guard store > now(monotonic) else { return }
       (self.store, self.monotonic) = (store, monotonic)
@@ -157,7 +160,8 @@ import WindmillPlatform
   @ObservationIgnored private(set) var reads = Sessions<Task<Void, Never>>()
   @ObservationIgnored private(set) var unsent = HeldFrames()
   @ObservationIgnored private(set) var listening: Task<Void, Never>?
-  @ObservationIgnored private(set) var timer: (at: Int64, task: Task<Void, Never>)?
+  // The one timer: the wake it stands for, the monotonic instant it waits for, and its wait.
+  @ObservationIgnored private(set) var timer: (at: Int64, deadline: Int64, task: Task<Void, Never>)?
   // The background time held while a take that left the foreground ends.
   @ObservationIgnored private(set) var lease: Task<Void, Never>?
   // The account a take runs under, read when its press passed the check.
@@ -279,26 +283,28 @@ import WindmillPlatform
 
   private var running: Bool { talk.take.map { $0.phase != .ended } ?? false }
 
-  // One input carried out whole. A press, an Undo and the store's word on a save read the page, so one whose read fails
-  // is not stepped; any other input of a running take is stepped over the page as last held. A press's step begins what
-  // is told of its take. The saves run in order until one does not commit, the rest being not taken, and then the
-  // store's word is fed: `unsaved`, over the page and the mark as the store now holds them. Answers the saves that
-  // committed, or nil where the input was not stepped.
+  // One input carried out whole. A press and an Undo read the page, so one whose read fails is not stepped; the store's
+  // word on a save, and any other input of a running take, are stepped over the page as last held, which a step's one
+  // save that did not commit leaves the store as. A press's step begins what is told of its take. The saves run in order
+  // until one does not commit, the rest being not taken, and then the store's word is fed: `unsaved`, over the page and
+  // the mark as the store now holds them. The timer is armed again whenever the wake, or the monotonic instant the take's
+  // clock reads it at, moved. Answers the saves that committed, or nil where the input was not stepped.
   @discardableResult
   private func feed(_ input: TakeInput, frame: AudioFrame? = nil, bridgedBy cause: String? = nil) -> [SaveSpoken]? {
-    let readsThePage: Bool = switch input {
-    case .press, .undo, .unsaved: true
-    default: false
-    }
     let timed = running
+    let overLastHeld: Bool = switch input {
+    case .press, .undo: false
+    case .unsaved: true
+    default: timed
+    }
     let read = stored()
     let at: Int64, held: HeldPage
     switch read {
     case let read? where timed: (at, held) = (takeNow(), read.held)
     case let read?: (at, held) = (read.at, read.held)
-    case nil where timed && !readsThePage:
+    case nil where overLastHeld:
       guard let last = self.held else { return nil }
-      (at, held) = (takeNow(), last)
+      (at, held) = (now(), last)
     case nil: return nil
     }
     if case .press = input {
@@ -341,11 +347,17 @@ import WindmillPlatform
     }
     publish(step)
     if case .frames(let energies) = input, phase == .listening || phase == .bridging { level = energies.last }
-    if timer?.at != step.wakeAt {
+    // The monotonic instant the wake falls at: where the take's clock reads it while the take runs, else as far from now
+    // as it is from this step's instant.
+    let deadline = step.wakeAt.map { wakeAt in
+      guard running, let timing else { return clock.nowMs + wakeAt - at }
+      return timing.monotonic(at: wakeAt)
+    }
+    if timer?.at != step.wakeAt || timer?.deadline != deadline {
       timer?.task.cancel()
-      timer = step.wakeAt.map { wakeAt in
-        let deadline = clock.nowMs + wakeAt - at
-        return (wakeAt, Task { [weak self, clock] in
+      timer = nil
+      if let wakeAt = step.wakeAt, let deadline {
+        timer = (wakeAt, deadline, Task { [weak self, clock] in
           do { try await clock.waitUntil(deadline) } catch { return }
           guard !Task.isCancelled, let self else { return }
           self.timer = nil

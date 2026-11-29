@@ -1097,8 +1097,9 @@ goes to the journal domain's `Talk` with the page and the mark as the store hold
 before the next: its saves through the runner until one does not commit, then its frames on the current session's
 connection, then its orders to open or close the microphone and to open, close or read a session, and then, where a save
 did not commit, the store's word on it, `unsaved` over the page and the mark as the store now holds them, carried out
-the same way. A press, an Undo and the store's word whose read of the store fails are not stepped; any other input of a
-running take is stepped over the page as last read. A take is timed on the store's clock read at its press and run on by
+the same way. A press and an Undo whose read of the store fails are not stepped; the store's word, and any other input
+of a running take, are stepped over the page as last read, which a step's one save that did not commit leaves the store
+as. A take is timed on the store's clock read at its press and run on by
 a monotonic clock, and each input is stepped at the later of that clock and the store's: a clock stepped back cannot
 stretch a take, and one stepped on ends it inside the store's day. Each step is given the offset of the store's own zone
 at its instant, the runtime's `DeviceZone` (`TimeZone.autoupdatingCurrent`), so a take keeps to the day the journal dates

@@ -240,7 +240,7 @@ extension Contract {
 
     // The clock moved on to `instant`, and the driver's timer carried out where it was due by then.
     func move(to instant: Int64) async throws {
-      let due = driver.timer.map { $0.at <= instant } ?? false
+      let due = driver.timer.map { $0.deadline <= instant } ?? false
       try await fed(due ? 1 : 0) { time.move(to: instant) }
     }
 
@@ -948,6 +948,75 @@ extension Contract {
     Self.leavesWhole(rig)
   }
 
+  // A save and the read of the store's word after it both failing, on a running take: the store's word is stepped over
+  // the page as the step's own read found it, so the turn is shown unsettled until the next save writes the whole passage.
+  @Test func aRunningTakesSaveAndTheReadAfterItBothFailing() async throws {
+    let rig = try rig()
+    let socket = try await rig.listening()
+    rig.engine.failNextCommit()
+    let replica = rig.replica
+    rig.replica.hand.withLock { $0 = { replica.failing.withLock { $0 = 1 } } }
+    try await rig.fed(2) { socket.say(try Contract.turn(1, "Walked to the river.")) }
+    #expect(try rig.stored().text == "Up early.\n")
+    Self.same(Self.shown(rig.driver.page), "Up early.\n\nWalked to the river.|[\"11-31\"]", "the turn shown unsettled")
+    try await rig.say(socket, try Contract.turn(2, "Cold water."))
+    #expect(try rig.stored().text == "Up early.\n\nWalked to the river. Cold water.")
+  }
+
+  // The same on an ending take's last save: the ended take shows the page as stored, and its Undo, offered of that page,
+  // writes.
+  @Test func anEndingTakesLastSaveAndTheReadAfterItBothFailing() async throws {
+    let rig = try rig()
+    let socket = try await rig.listening()
+    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
+    try await rig.fed { rig.driver.end() }
+    rig.engine.failNextCommit()
+    let replica = rig.replica
+    rig.replica.hand.withLock { $0 = { replica.failing.withLock { $0 = 1 } } }
+    try await rig.fed(2) { socket.say(try Contract.last("completed", "Walked to the river. Cold water.")) }
+    #expect(try rig.stored().text == "Up early.\n\nWalked to the river." && rig.driver.phase == .ended && rig.driver.offersUndo)
+    Self.same(Self.shown(rig.driver.page), "Up early.\n\nWalked to the river.|[]", "the page as stored")
+    try await rig.fed { rig.driver.undo() }
+    #expect(try rig.stored().text == "Up early.\n" && rig.driver.undone == true)
+  }
+
+  // The same on an Undo: the ended take shows the page the store kept, and the Undo is offered again.
+  @Test func anUndoAndTheReadAfterItBothFailing() async throws {
+    let rig = try rig()
+    let socket = try await rig.listening()
+    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
+    try await rig.fed { rig.driver.end() }
+    try await rig.say(socket, try Contract.last("completed", "Walked to the river."))
+    rig.engine.failNextCommit()
+    let replica = rig.replica
+    rig.replica.hand.withLock { $0 = { replica.failing.withLock { $0 = 1 } } }
+    try await rig.fed(2) { rig.driver.undo() }
+    #expect(try rig.stored().text == "Up early.\n\nWalked to the river." && rig.driver.offersUndo && rig.driver.undone == false)
+    Self.same(Self.shown(rig.driver.page), "Up early.\n\nWalked to the river.|[]", "the page the store kept")
+  }
+
+  // The same on a press's mark and a bridge's mark: nothing a person sees differs, and the next save writes the mark.
+  @Test func aMarkSaveAndTheReadAfterItBothFailingShowNothingAmiss() async throws {
+    let rig = try rig()
+    rig.engine.failNextCommit()
+    let replica = rig.replica
+    rig.replica.hand.withLock { $0 = { replica.failing.withLock { $0 = 1 } } }
+    await rig.driver.press()?.value
+    #expect(try rig.stored().mark == nil && rig.driver.phase == .connecting)
+    Self.same(Self.shown(rig.driver.page), "Up early.\n|[]", "the page while connecting")
+    let socket = try await rig.started("AAAAAAAAAAAAAAAAAAAAAA")
+    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
+    rig.engine.failNextCommit()
+    rig.replica.hand.withLock { $0 = { replica.failing.withLock { $0 = 1 } } }
+    try await rig.fed(2) { socket.hangUp() }
+    #expect(rig.driver.phase == .bridging)
+    Self.same(Self.shown(rig.driver.page), "Up early.\n\nWalked to the river.|[]", "the page while bridging")
+    let bridge = try await rig.started("BBBBBBBBBBBBBBBBBBBBBB")
+    try await rig.say(bridge, try Contract.turn(1, "Tea first."))
+    #expect(try rig.stored().text == "Up early.\n\nWalked to the river. Tea first.")
+    #expect(try rig.stored().mark?.sessions.map(\.callId) == ["AAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBBB"])
+  }
+
   // MARK: - Leaving the foreground
 
   @Test func noAudioReachesTheDoorOnceTheAppLeavesAndTheLeaseHoldsUntilTheLastWords() async throws {
@@ -1415,6 +1484,48 @@ extension Contract {
     try await rig.say(socket, try Contract.last("completed", ""))
     #expect(Self.told(rig.driver.ended?.end) == "limit code:none heard:true turns:0 commits:1 bridges:0")
     #expect(rig.driver.now() == pressed + 300_000)
+  }
+
+  // The store's clock stepped on, then back, mid-take: the take's clock moves on with it at the next read, shortening the
+  // take by the step, and never back; the timer is armed again for the instant the take's clock now reads its limit at,
+  // though the limit itself did not move.
+  @Test func aWallClockSteppedEitherWayLeavesTheTakeOnItsOwnClock() async throws {
+    let rig = try rig()
+    let pressed = rig.now
+    let socket = try await rig.listening()
+    #expect(rig.driver.pressedAt == pressed && rig.driver.mustEndBy == pressed + 600_000 && rig.driver.now() == pressed)
+    rig.engine.clock.jump(ms: 300_000)
+    try await rig.moveOn(100_000)
+    #expect(rig.driver.now() - pressed == 100_000)
+    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
+    #expect(rig.driver.now() - pressed == 400_000 && rig.driver.timer?.at == pressed + 600_000 && rig.driver.timer?.deadline == pressed + 300_000)
+    rig.engine.clock.jump(ms: -600_000)
+    try await rig.moveOn(100_000)
+    #expect(rig.driver.now() - pressed == 500_000 && rig.driver.phase == .listening && rig.driver.mustEndBy == pressed + 600_000)
+    #expect(try rig.stored().text == "Up early.\n\nWalked to the river." && rig.stored().mark?.sessions.first?.heardAt == pressed + 400_000)
+    try await rig.move(to: pressed + 299_999)
+    #expect(rig.driver.phase == .listening && rig.driver.now() == pressed + 599_999)
+    try await rig.move(to: pressed + 300_000)
+    #expect(rig.driver.phase == .ending && Self.told(rig.driver.ended?.end) == nil)
+  }
+
+  // The store's clock stepping past midnight during the end wait: the last message, read after it, is a step outside the
+  // take's day, which writes no page, so its last words are lost and nothing is refused; the mark is cleared, the end is
+  // told once, and the take shows the page the device holds for the new day.
+  @Test func aStoreClockSteppingPastMidnightDuringTheEndWaitEndsTheTakeWithNoWrite() async throws {
+    let midnight: Int64 = 1_790_899_200_000
+    let rig = try rig(at: midnight - 60_000)
+    let socket = try await rig.listening()
+    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
+    try await rig.fed { rig.driver.end() }
+    rig.engine.clock.jump(ms: 60_000)
+    try await rig.moveOn(5_000)
+    try await rig.say(socket, try Contract.last("completed", "Walked to the river. Cold water."))
+    #expect(try rig.stored().mark == nil && rig.driver.phase == .ended && rig.driver.ended?.end.cause == .person && !rig.driver.offersUndo)
+    Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river.", "the take's day as last saved")
+    Self.same(Self.shown(rig.driver.page), "|[]", "the new day's page, as stored")
+    #expect(rig.telemetry.all.filter { if case .event("journal_talk_ended", _) = $0 { true } else { false } }.count == 1)
+    #expect(!rig.telemetry.all.contains { if case .failure = $0 { true } else { false } })
   }
 
   // A store's clock stepped on near midnight, as by a server offset learned at a pull: the next input, a frame as a
