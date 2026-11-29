@@ -34,7 +34,8 @@ final class AppModel {
     didSet { if sheet != nil, !welcome, selectedRoom == .journal { journal.liftInk() } }
   }
   var account: String?
-  var keptWork = false
+  // A replica a sign-out with Keep left still holds work, as the engine's status reads it off the main actor.
+  var keptWork: Bool { runtime?.engine.status.keptWork ?? false }
   var accountName = ""
   var keepDismissed: Bool
   var keepSheetPresented = false
@@ -84,7 +85,7 @@ final class AppModel {
         return
       }
       let acts = try? runtime?.store.read { (store: StoreTransaction) throws -> Int in
-        Set(try store.device().activeReplica.outbox.filter { $0.state == .ready || $0.state == .sent }.map(\.gestureId)).count
+        try store.outboxTally(of: store.activeReplica()).unsentGestures
       }
       signOutChanges = (acts ?? signOutSession.ready + signOutSession.sent) + signOutSession.pending
     }
@@ -207,7 +208,7 @@ final class AppModel {
       accountName = preferences.string(forKey: "accountName:\(account)") ?? ""
     }
     if account != nil || journal.room?.stance == .holding || gym.hasData { welcome = false }
-    if let runtime, let pending = try runtime.store.read({ try $0.device().meta.pendingSignIn }), let token = runtime.tokens.token(for: pending) {
+    if let runtime, let pending = try runtime.store.read({ try $0.deviceMeta()?.meta.pendingSignIn }), let token = runtime.tokens.token(for: pending) {
       let identity = AuthIdentity(account: pending, token: token, name: preferences.string(forKey: "accountName:\(pending)") ?? "",
                                 email: preferences.string(forKey: "accountEmail:\(pending)") ?? "")
       pendingSignIn = PendingSignIn(identity: identity, method: preferences.string(forKey: "pendingAuthMethod") ?? "email", linked: preferences.bool(forKey: "pendingAuthLinked"), needsAppleAttachment: false, receiptPending: false)
@@ -378,11 +379,10 @@ final class AppModel {
       telemetry.event("api_request_failed", properties: ["operation": "sync_hello", "route": "/v1/sync", "method": "GET", "failure_kind": "offline"])
     }
     do {
-      // Set only when they changed, so a poll that changes nothing redraws nothing (GymModel.publish).
+      // Set only when it changed, so a poll that changes nothing redraws nothing (GymModel.publish).
       if let runtime {
-        let polled = try runtime.account(), kept = try runtime.hasKeptWork()
+        let polled = try runtime.account()
         if account != polled { account = polled }
-        if keptWork != kept { keptWork = kept }
       }
     } catch {
       polledThrough = nil
