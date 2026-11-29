@@ -100,11 +100,11 @@ both together and reads the rows once both have answered. It stops at the first 
 | State | Read from | Talk does |
 |---|---|---|
 | Signed out | the shell, or a session the server has refused (the app's paused state) | The button is shown and opens the sign-in door. (R-4) |
-| Offline | no connection; the subscription read finding none, or not answered in time | Says Talk needs a connection, and typing goes on. |
+| Offline | no connection, at the press or once both reads have answered; the subscription read finding none, or not answered in time | Says Talk needs a connection, and typing goes on. |
 | This build is retired | the pass door's `client-update-required` | Asks for an update. |
 | Session refused | a 401 from the subscription route; the pass door's `unauthenticated` or `invalid_installation` | As signed out: opens the sign-in door. |
 | No Windmill One | the subscription's `windmillOne` false | Opens the store door [subscriptions](subscriptions.md) designs. |
-| Windmill One with no funded period | `windmillOne` true and the allowance's `capabilities.transcription` false, read once more under a pass fetched for it; the live door's `funding_required` | Says Talk returns when the period is paid. |
+| Windmill One with no funded period | `windmillOne` true and the allowance's `capabilities.transcription` false, read under a pass fetched at the press; the live door's `funding_required` | Says Talk returns when the period is paid. |
 | Standing unknown | the subscription not read (its 429 or 5xx, or an answer that is not a subscription) and no allowance read with `capabilities.transcription` true | The row of what failed: the AI read's own row below when it failed; otherwise Busy for a 429 or 5xx, and A defect for anything else. |
 | Allowance used | `subject_exhausted`, returning at the allowance's `budgetResetsAt` | Says when it returns. |
 | Another request running | `concurrency_exhausted` | Says so; nothing is recorded. |

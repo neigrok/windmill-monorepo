@@ -268,9 +268,12 @@ arrives:
   its code, bounded as the event's), a defect of the subscription read (kind http, `route` `/v1/subscription` and the
   status), or an AI door the client could not read while the backend answered, which is Busy (kind transport, `route`
   `/v1/ai`).
-- Nothing at all for a press that may open, a cancelled press, or answers made stale that start the check over; a second
-  stale answer is `journal_talk_refused` busy. Signed out, a paused session and no connection at the press are the event
-  alone.
+- A connection lost during the AI read: once the app's own connection flag is off by the time both reads have answered,
+  it is Offline, the event alone. While the flag stays on, the client's lost connection cannot be told from a door it
+  could not read, and it is Busy with the kind transport report above, at each press.
+- Nothing at all for a press that may open, a press cancelled before or while its check runs, or answers made stale
+  that start the check over; a second stale answer is `journal_talk_refused` busy. Signed out, a paused session and no
+  connection at the press are the event alone.
 
 No `callId`, pass, session, account, allowance amount, reset time or body enters a report or an event.
 

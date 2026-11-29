@@ -1071,8 +1071,9 @@ The app declares no audio background mode, and a unit test holds that.
 `GET /v1/subscription` through `SubscriptionREST` (`Sources/Subscription.swift`, which names no product and refuses
 redirects) and the allowance under Talk's use `journal.talk` from the AI service, both at once; the subscription's read
 ends by its 10-second deadline and the allowance's, its pass included, is given up after 10 seconds. It answers nil, a
-take may open, or the first `TalkRefusal` that holds, told as `journal_talk_refused`. Not funded is read once more under a
-new pass (`ServiceAiClient.forgetPass()`), since a kept pass states the plan from before a purchase. A refused microphone
+take may open, or the first `TalkRefusal` that holds, told as `journal_talk_refused`. Each press first drops the pass the
+client keeps (`ServiceAiClient.forgetPass()`), so its allowance is read under the plan the account holds now, as after a
+purchase. With both answers in and the connection gone, it is offline. A cancelled press tells nothing. A refused microphone
 is the last row, and the microphone is asked for only once no row has held. Answers read while the account or seat
 changed, or the session changed during the system's prompt, start it over once, and a second time it is busy; a check
 under another account than the last one's first tells the client its seat changed. Presses made while a check runs share
