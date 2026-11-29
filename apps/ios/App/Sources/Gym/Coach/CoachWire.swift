@@ -3,15 +3,6 @@ import DomainKit
 import GymDomain
 import SyncCore
 
-// The lifter's photo as the composer and the transcript draw it, and as a signed-out onboarding record kept it.
-nonisolated struct CoachAttachment: Codable, Equatable, Identifiable, Sendable {
-  let id: String
-  let mediaType: String
-  let width: Int
-  let height: Int
-  let bytes: Int
-}
-
 // A routine a signed-out onboarding answer created once its drafts were applied, as the archived record keeps it.
 nonisolated struct CoachResult: Codable, Equatable, Identifiable, Sendable {
   let kind: String

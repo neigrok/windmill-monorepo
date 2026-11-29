@@ -1,14 +1,19 @@
 #if DEBUG && targetEnvironment(simulator)
 import Foundation
+import SwiftUI
+import UIKit
 import SyncCore
 import WindmillPlatform
 
 // The AI service a Debug launch plays inside the app (`-coach-play`), so Coach's flows and captures run a turn with no
 // service and no provider (roadmap-coach.md: no test in CI calls either). It answers in the shapes of
 // packages/api-contract/ai/wire/fixtures.json: a pass, the allowance the launch names (`-coach-allowance spent`, `capacity`
-// or none), and each round's events, by the story the question names: "add a subtask: <words>" adds them to the step the
-// conversation is about, or the roadmap's first, and says nothing; "I finished <step>" marks it done; "take your time"
-// begins its words six seconds late and answers slowly enough to Stop; anything else answers in words that name the
+// or none), a picture's upload, and each round's events, by the story the question names: "add a subtask: <words>" adds them
+// to the step the conversation is about, or the roadmap's first, and says nothing; "I finished <step>" marks it done; "take
+// your time" begins its words six seconds late and answers slowly enough to Stop; "plan a supervised sail" proposes the
+// boards' three changes to Learn to sail (11.9), "add a night sail too" a fourth with them (11.9b), "remove rig the boat"
+// that step's removal (11.11b), and a question with a photo four new steps after Leave the dock (11.16c), each then answering
+// in words, and to the roadmap "in t_<id>" names where the question names one; anything else answers in words that name the
 // roadmap's first steps.
 @MainActor final class PlayedAiService: AiTransport {
   enum Allowance: String {
@@ -33,6 +38,7 @@ import WindmillPlatform
     switch (request.method, request.path) {
     case ("POST", "/v1/ai/passes"): return Self.json(200, ["pass": "played", "expiresIn": 600_000])
     case ("GET", "/v1/allowance"): return Self.json(200, allowanceJSON)
+    case ("PUT", let path) where path.hasPrefix("/v1/pictures/"): return Self.json(204, .null)
     case ("PUT", let path) where path.hasPrefix("/v1/calls/"):
       let callId = String(path.dropFirst("/v1/calls/".count).prefix(22))
       if allowance != .ok { return Self.json(429, ["code": .string(refusal), "allowance": allowanceJSON]) }
@@ -83,6 +89,13 @@ import WindmillPlatform
       return (try? steps.first?.member("id").asString()) ?? ""
     }
     let lowered = question.lowercased()
+    let photo = parts.contains { $0["image"] != nil }
+    if let proposal = proposal(lowered, photo: photo, steps: steps, kinds: (try? context?.member("tree").member("kinds").asArray()) ?? [], step: step) {
+      let named = lowered.range(of: " in t_").map { "t_" + lowered[$0.upperBound...].prefix(16) } ?? treeId
+      guard answered else { return events(callId: callId, deltas: [], ending: .tool(name: "propose_roadmap_change", input: ["treeId": .string(named), "changes": .array(proposal.changes)]), after: 0) }
+      let pieces = proposal.words.split(separator: " ").map(String.init)
+      return events(callId: callId, deltas: pieces.enumerated().map { $0.offset == pieces.count - 1 ? $0.element : $0.element + " " }, ending: .completed, after: 0)
+    }
     if !answered, let range = lowered.range(of: "add a subtask:") {
       let words = question[range.upperBound...].trimmingCharacters(in: .whitespaces)
       let subtask = words.prefix(1).uppercased() + words.dropFirst()
@@ -102,6 +115,38 @@ import WindmillPlatform
     let deltas = slow ? Array(repeating: "Still reading your roadmap. ", count: 60)
       : pieces.enumerated().map { $0.offset == pieces.count - 1 ? $0.element : $0.element + " " }
     return events(callId: callId, deltas: deltas, ending: .completed, after: slow ? 250 : 0, lead: slow ? 6_000 : 0)
+  }
+
+  // The proposal a story makes of Learn to sail, by its steps' and kinds' names as the context gives them, and the words that
+  // follow it; none for a question that tells no such story.
+  func proposal(_ question: String, photo: Bool, steps: [JSON], kinds: [JSON], step: (String?) -> String) -> (changes: [JSON], words: String)? {
+    let kind = { (label: String) -> String in
+      (kinds.first { (try? $0.member("label").asString()) == label }).flatMap { try? $0.member("id").asString() } ?? ""
+    }
+    let instructor: JSON = ["op": "add_step", "ref": "new:instructor", "label": "Sail with an instructor", "kind": .string(kind("Build")),
+                            "prerequisites": [.string(step("Sail a triangle"))]]
+    let rig: JSON = ["op": "describe", "nodeId": .string(step("Rig the boat")), "description": "Step the mast, bend on the sails, then check every line before launch."]
+    if photo {
+      let after = step("Leave the dock")
+      let lessons = ["Sail with an instructor", "Capsize drill", "Man overboard", "Heave to"].enumerated().map { (at, label) -> JSON in
+        ["op": "add_step", "ref": .string("new:lesson-\(at)"), "label": .string(label), "prerequisites": [.string(after)]]
+      }
+      return (lessons, "Six lessons. Two match steps you have; four are new. They would follow Leave the dock.")
+    }
+    if question.contains("night sail") {
+      let night: JSON = ["op": "add_step", "ref": "new:night", "label": "Night sail", "prerequisites": ["new:instructor"]]
+      return ([instructor, night, ["op": "connect", "nodeId": .string(step("Sail solo")), "prerequisiteId": "new:instructor"],
+               ["op": "connect", "nodeId": .string(step("Sail solo")), "prerequisiteId": "new:night"],
+               ["op": "disconnect", "nodeId": .string(step("Sail solo")), "prerequisiteId": .string(step("Sail a triangle"))], rig],
+              "A night sail fits after the supervised one. Here is one suggestion with both.")
+    }
+    if question.contains("remove rig the boat") {
+      return ([["op": "remove_step", "nodeId": .string(step("Rig the boat"))]], "Rig the boat is folded into Leave the dock already. Here is its removal.")
+    }
+    guard question.contains("supervised sail") else { return nil }
+    return ([instructor, ["op": "connect", "nodeId": .string(step("Sail solo")), "prerequisiteId": "new:instructor"],
+             ["op": "disconnect", "nodeId": .string(step("Sail solo")), "prerequisiteId": .string(step("Sail a triangle"))], rig],
+            "Sail solo comes soon after your first triangle, which is a big jump. Add a supervised sail first, and rewrite Rig the boat’s description.")
   }
 
   // A round's events, each `pauseMs` after the one before, and the first words `leadMs` after the round began.
@@ -135,6 +180,33 @@ import WindmillPlatform
       continuation.onTermination = { _ in task.cancel() }
     }
     return AiResponse(status: 200, contentType: "text/event-stream", bytes: bytes)
+  }
+
+  // The photo a Debug launch hands Choose File in place of the system's importer (`-coach-photo`): a page of lines, as a
+  // photographed syllabus reads (11.16b, 11.16c).
+  static func photo(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> Data? {
+    guard arguments.contains("-coach-photo") else { return nil }
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    return UIGraphicsImageRenderer(size: CGSize(width: 300, height: 400), format: format).image { context in
+      UIColor(RoadmapPalette.raised).setFill()
+      context.fill(CGRect(x: 0, y: 0, width: 300, height: 400))
+      UIColor(RoadmapPalette.inkDim).setFill()
+      for line in 0..<9 { context.fill(CGRect(x: 30, y: 40 + line * 38, width: line.isMultiple(of: 3) ? 240 : 180, height: 10)) }
+    }.jpegData(compressionQuality: 0.8)
+  }
+
+  // Why a Debug launch has every Apply in a review refused (`-coach-refuse arriving`, `heldDelete` or `gone`), for the boards
+  // of a refused Apply (11.14b to 11.14d), which the model server cannot bring about: a roadmap still arriving, a cap held by
+  // deletes, a roadmap deleted elsewhere.
+  static func refused(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> ProposalWords.Refused? {
+    let named = arguments.firstIndex(of: "-coach-refuse").flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
+    return switch named {
+    case "arriving": .arriving
+    case "heldDelete": .heldDelete
+    case "gone": .gone
+    default: nil
+    }
   }
 
   static func json(_ status: Int, _ value: JSON) -> AiResponse {

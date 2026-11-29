@@ -12,6 +12,7 @@ struct AbilitiesCorpusTests {
   static var claimed: [String] { RoadmapAbilities.names.map { "roadmap/abilities/\($0).json" } }
   static let proposals = "roadmap/abilities/\(RoadmapProposals.name).json"
   static let contextFile = "roadmap/abilities/context.json"
+  static let seenFile = "roadmap/abilities/seen.json"
 
   @Test func everyAbilityOfTheCatalogRunsOrProposesOnTheCopyEveryReadAnswersWithinItsCapAndEveryFileIsClaimed() throws {
     let runs = Catalog.roadmap.abilities.filter { $0.agent == .runs }
@@ -21,7 +22,7 @@ struct AbilitiesCorpusTests {
     #expect(reads.map { $0.result["maxBytes"] } == reads.map { _ in 16384 })
     let files = try Contract.files(under: "roadmap/abilities")
     #expect(files.filter { Self.claimed.contains($0) } == Self.claimed.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) })
-    #expect(files.filter { !Self.claimed.contains($0) && $0 != Self.proposals && $0 != Self.contextFile } == [], "every file is claimed")
+    #expect(files.filter { !Self.claimed.contains($0) && ![Self.proposals, Self.contextFile, Self.seenFile].contains($0) } == [], "every file is claimed")
     let bounds = try Contract.json("roadmap/limits.json").member("context")
     let pinned = try ["bytes", "steps", "recent", "frontier", "prerequisites"].map { Int(try bounds.member($0).member("max").asInteger()) }
     #expect([RoadmapContext.Bounds.bytes, RoadmapContext.Bounds.steps, RoadmapContext.Bounds.recent, RoadmapContext.Bounds.frontier,
@@ -59,6 +60,24 @@ struct AbilitiesCorpusTests {
     #expect(answer == expect, "\(title)\n  got    \(answer.jcsText.prefix(2000))\n  expect \(expect.jcsText.prefix(2000))")
   }
 
+  // §5 What a read saw, as the tool host notes it for a proposal's base: each case's read, or its context, over the case's
+  // roadmaps, and the stamps it notes.
+  @Test(arguments: try AbilityCase.all(in: seenFile))
+  func seen(_ each: AbilityCase) throws {
+    let context = each.name == "context"
+    let answer: JSON? = if context {
+      try? RoadmapContext.read(each.standing, about: each.about, step: each.input["step"].flatMap { $0.isNull ? nil : try $0.asString() }).get()
+    } else if case .result(let read) = RoadmapAbilities.answer(each.name, each.input, over: each.standing, about: each.about, ids: { "" }) {
+      read
+    } else {
+      nil
+    }
+    let treeId = context ? each.about : try each.input["treeId"].map { try $0.asString() }
+    let noted = answer.map { RecordStamps.seen(by: $0, of: treeId, over: each.standing) } ?? []
+    let form: JSON = ["seen": .array(noted.map { (stamps: RecordStamps) in stamps.json })]
+    #expect(form == each.expect, "\(each)\n  got    \(form.jcsText)\n  expect \(each.expect.jcsText)")
+  }
+
   @Test(arguments: try claimed.flatMap { try AbilityCase.all(in: $0) })
   func ability(_ each: AbilityCase) throws {
     var minted = each.ids
@@ -84,7 +103,7 @@ struct AbilitiesCorpusTests {
   func proposal(_ each: AbilityCase) throws {
     var minted = each.ids
     var drawn = 0
-    let answer = RoadmapProposals.answer(each.input, over: each.standing, about: each.about, seen: each.seen) { _ in
+    let answer = RoadmapProposals.answer(each.input, over: each.standing, about: each.about, seen: each.seen, proposed: each.proposed) { _ in
       drawn += 1
       return minted.isEmpty ? "" : minted.removeFirst()
     }
@@ -111,6 +130,8 @@ struct AbilityCase: Sendable, CustomTestStringConvertible {
   let about: String?
   let standing: StandingRoadmaps
   let seen: [RecordStamps]
+  // The roadmaps the turn has proposed about already.
+  let proposed: [String]
   let ids: [String]
   let input: JSON
   let expect: JSON
@@ -137,6 +158,7 @@ struct AbilityCase: Sendable, CustomTestStringConvertible {
       let call = try each.member("call")
       return AbilityCase(file: file, name: try call.member("name").asString(), about: try each.optionalString("about"),
                          standing: StandingRoadmaps(trees: trees, held: held, subtasks: subtasks, stamps: try stamps("stamps")), seen: try stamps("seen"),
+                         proposed: try (given["proposed"]?.asArray() ?? []).map { try $0.asString() },
                          ids: try (given["ids"]?.asArray() ?? []).map { try $0.asString() }, input: try call.member("input"),
                          expect: try each.member("expect"), title: try each.member("case").asString())
     }

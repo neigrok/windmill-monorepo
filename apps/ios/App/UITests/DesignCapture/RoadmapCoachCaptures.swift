@@ -1,7 +1,7 @@
 import XCTest
 
-// Roadmap Coach in the room (Roadmap · iOS section 11, the boards of part 1), on *Learn to sail* with Coach switched on and a
-// turn played by the service a Debug launch plays.
+// Roadmap Coach in the room (Roadmap · iOS section 11), on *Learn to sail* with Coach switched on and a turn played by the
+// service a Debug launch plays: the boards of part 1, then part 2's proposals, their review and a photo.
 final class RoadmapCoachCaptures: DesignCapture {
   func coach(_ look: Look, board: String = "roadmap-learn-to-sail", arguments: [String] = []) -> XCUIApplication {
     let app = launch(board, look, arguments: ["-roadmap-coach", "on", "-coach-play", "-band-stands", "600"] + arguments)
@@ -17,8 +17,10 @@ final class RoadmapCoachCaptures: DesignCapture {
     field(app).typeText(question + "\n")
   }
 
+  // The answer has come and its turn has ended: the line of what Coach read stands under it once the turn's end is written.
   func answered(_ app: XCUIApplication) {
     XCTAssertTrue(app.staticTexts.matching(identifier: "roadmap-coach-answer").firstMatch.waitForExistence(timeout: 30))
+    XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-read"].firstMatch.waitForExistence(timeout: 30))
   }
 
   // 11.1: the composer focused, its suggestions above it and New step gone.
@@ -192,6 +194,221 @@ final class RoadmapCoachCaptures: DesignCapture {
       XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "· Offline")).firstMatch.waitForExistence(timeout: 60))
       ask("Should I add a night sail?", app)
       XCTAssertTrue(app.staticTexts["Asking needs a connection."].waitForExistence(timeout: 30))
+      return app
+    }
+  }
+
+  // MARK: - Part 2: proposals, their review, and a photo
+
+  func card(_ app: XCUIApplication) {
+    XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-proposal"].firstMatch.waitForExistence(timeout: 30))
+  }
+
+  // The review of the pending card, opened from it once a scroll of the thread has put the keyboard away.
+  func review(_ app: XCUIApplication) {
+    app.descendants(matching: .any)["roadmap-coach-proposal"].firstMatch.swipeUp()
+    XCTAssertTrue(app.buttons["roadmap-coach-review"].firstMatch.waitForHittable(timeout: 30))
+    app.buttons["roadmap-coach-review"].firstMatch.tap()
+    XCTAssertTrue(app.descendants(matching: .any)["roadmap-review-graph"].waitForExistence(timeout: 30))
+  }
+
+  // A conversation History lists, opened in the sheet a question raised.
+  func history(_ question: String, _ app: XCUIApplication) {
+    ask("What’s next?", app)
+    answered(app)
+    XCTAssertTrue(app.buttons["roadmap-coach-history"].waitForHittable(timeout: 30))
+    app.buttons["roadmap-coach-history"].tap()
+    let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row", question)).firstMatch
+    XCTAssertTrue(row.waitForHittable(timeout: 30))
+    row.tap()
+  }
+
+  func proposed(_ look: Look, arguments: [String] = []) -> XCUIApplication {
+    let app = coach(look, arguments: arguments)
+    ask("Plan a supervised sail", app)
+    card(app)
+    return app
+  }
+
+  // 11.9: the card in the sheet; 11.9b: a newer proposal replaces it.
+  func testProposalCard() {
+    captureBoard("11.9-roadmap-coach-proposal") { look in proposed(look) }
+    captureBoard("11.9b-roadmap-coach-proposal-replaced") { look in
+      let app = proposed(look)
+      ask("Add a night sail too", app)
+      XCTAssertTrue(app.staticTexts["A newer suggestion replaced this one. Nothing was applied."].waitForExistence(timeout: 30))
+      large(app)
+      return app
+    }
+  }
+
+  // 11.10: the review on the Graph; 11.11: its Changes; 11.11b: a removal's cost.
+  func testReview() {
+    captureBoard("11.10-roadmap-coach-review-graph") { look in
+      let app = proposed(look)
+      review(app)
+      return app
+    }
+    captureBoard("11.11-roadmap-coach-review-changes") { look in
+      let app = proposed(look)
+      review(app)
+      app.buttons["Changes"].tap()
+      XCTAssertTrue(app.staticTexts["Requires changed"].waitForExistence(timeout: 10))
+      return app
+    }
+    captureBoard("11.11b-roadmap-coach-removal-cost") { look in
+      let app = coach(look)
+      ask("Remove Rig the boat", app)
+      card(app)
+      review(app)
+      app.buttons["Changes"].tap()
+      XCTAssertTrue(app.staticTexts["Remove step"].waitForExistence(timeout: 10))
+      return app
+    }
+  }
+
+  // 11.11c: the review over a step the other device deleted since the proposal.
+  func testReviewOverAStepDeletedSince() {
+    captureBoard("11.11c-roadmap-coach-review-step-deleted") { look in
+      let app = coach(look, board: "roadmap-coach-proposal-deleted")
+      XCTAssertTrue(app.staticTexts["2 of 7 done"].waitForExistence(timeout: 60))
+      history("Plan a supervised sail", app)
+      review(app)
+      XCTAssertTrue(app.staticTexts["Rig the boat was deleted after this suggestion. Ask Coach for a new one."].waitForExistence(timeout: 10))
+      return app
+    }
+  }
+
+  // 11.12: applied, the band offering Undo; 11.24: applied, then undone; 11.13: rejected.
+  func testDecisions() {
+    captureBoard("11.12-roadmap-coach-applied") { look in
+      let app = proposed(look)
+      review(app)
+      app.buttons["roadmap-review-apply"].tap()
+      XCTAssertTrue(app.staticTexts["Applied · 3 changes"].waitForExistence(timeout: 30))
+      return app
+    }
+    captureBoard("11.24-roadmap-coach-applied-then-undone") { look in
+      let app = proposed(look)
+      review(app)
+      app.buttons["roadmap-review-apply"].tap()
+      XCTAssertTrue(app.buttons["roadmap-undo"].waitForHittable(timeout: 30))
+      app.buttons["roadmap-undo"].tap()
+      let undone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Undone"),
+                                             object: app.descendants(matching: .any)["roadmap-coach-proposal-outcome"].firstMatch)
+      XCTAssertEqual(XCTWaiter().wait(for: [undone], timeout: 30), .completed)
+      return app
+    }
+    captureBoard("11.13-roadmap-coach-rejected") { look in
+      let app = proposed(look)
+      XCTAssertTrue(app.buttons["roadmap-coach-reject"].firstMatch.waitForHittable(timeout: 10))
+      app.buttons["roadmap-coach-reject"].firstMatch.tap()
+      XCTAssertTrue(app.staticTexts["Rejected"].waitForExistence(timeout: 30))
+      return app
+    }
+  }
+
+  // 11.14: out of date, Rig the boat's description rewritten on the other device since; 11.14b to 11.14d: an Apply refused.
+  func testOutOfDateAndRefused() {
+    captureBoard("11.14-roadmap-coach-out-of-date") { look in
+      let app = coach(look, board: "roadmap-coach-proposal-changed")
+      history("Plan a supervised sail", app)
+      review(app)
+      app.buttons["roadmap-review-apply"].tap()
+      XCTAssertTrue(app.staticTexts["The roadmap changed since. Nothing was applied."].waitForExistence(timeout: 30))
+      return app
+    }
+    let refusals: [(String, String, String)] = [
+      ("11.14b-roadmap-coach-apply-arriving", "arriving", "Your roadmap is still arriving on this phone. Apply again in a moment."),
+      ("11.14c-roadmap-coach-apply-held-delete", "heldDelete", "There’s room for these changes once your delete is final. Apply again in a moment."),
+      ("11.14d-roadmap-coach-apply-roadmap-gone", "gone", "The roadmap was deleted elsewhere. Nothing was applied."),
+    ]
+    for (screen, refused, words) in refusals {
+      captureBoard(screen) { look in
+        let app = proposed(look, arguments: ["-coach-refuse", refused])
+        review(app)
+        app.buttons["roadmap-review-apply"].tap()
+        XCTAssertTrue(app.staticTexts[words].waitForExistence(timeout: 10))
+        return app
+      }
+    }
+  }
+
+  // 11.15: a proposal applied with no connection, the bar saying Offline.
+  func testAppliedOffline() {
+    captureBoard("11.15-roadmap-coach-applied-offline") { look in
+      let app = coach(look, board: "roadmap-coach-proposal-offline")
+      ask("What’s next?", app)
+      answered(app)
+      XCTAssertTrue(app.staticTexts["3 of 8 done · Offline"].waitForExistence(timeout: 30))
+      XCTAssertTrue(app.buttons["roadmap-coach-history"].waitForHittable(timeout: 30))
+      app.buttons["roadmap-coach-history"].tap()
+      let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row", "Plan a supervised sail")).firstMatch
+      XCTAssertTrue(row.waitForHittable(timeout: 30))
+      row.tap()
+      review(app)
+      app.buttons["roadmap-review-apply"].tap()
+      XCTAssertTrue(app.staticTexts["Applied · 3 changes"].waitForExistence(timeout: 30))
+      return app
+    }
+  }
+
+  // 11.16a: the attach menu; 11.16b: the photo in the draft; 11.16c: the proposal it becomes.
+  func testPhoto() {
+    func attached(_ look: Look) -> XCUIApplication {
+      let app = coach(look, arguments: ["-coach-photo"])
+      XCTAssertTrue(field(app).waitForHittable(timeout: 10))
+      field(app).tap()
+      XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-attach"].firstMatch.waitForHittable(timeout: 10))
+      app.descendants(matching: .any)["roadmap-coach-attach"].firstMatch.tap()
+      XCTAssertTrue(app.buttons["Choose File"].waitForHittable(timeout: 10))
+      return app
+    }
+    captureBoard("11.16a-roadmap-coach-attach-menu") { look in attached(look) }
+    captureBoard("11.16b-roadmap-coach-photo-draft") { look in
+      let app = attached(look)
+      app.buttons["Choose File"].tap()
+      XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-photo"].waitForExistence(timeout: 10))
+      field(app).typeText("Turn this into steps")
+      return app
+    }
+    captureBoard("11.16c-roadmap-coach-photo-proposal") { look in
+      let app = attached(look)
+      app.buttons["Choose File"].tap()
+      XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-photo"].waitForExistence(timeout: 10))
+      field(app).typeText("Turn this into steps\n")
+      card(app)
+      large(app)
+      return app
+    }
+  }
+
+  // 11.7b: History's swipe holds a conversation's delete, the band naming what went.
+  func testHistoryDelete() {
+    captureBoard("11.7b-roadmap-coach-history-deleted") { look in
+      let app = coach(look, board: "roadmap-coach-history")
+      ask("What’s next?", app)
+      answered(app)
+      large(app)
+      app.buttons["roadmap-coach-history"].tap()
+      let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row", "What’s next?")).firstMatch
+      XCTAssertTrue(row.waitForHittable(timeout: 10))
+      row.swipeLeft()
+      XCTAssertTrue(app.buttons["Delete"].waitForHittable(timeout: 10))
+      app.buttons["Delete"].tap()
+      XCTAssertTrue(app.staticTexts["Conversation deleted"].waitForExistence(timeout: 10))
+      return app
+    }
+  }
+
+  // 11.22b: before Coach opens, an Up next step's page: Complete alone at its foot.
+  func testStepPageBeforeCoachOpens() {
+    captureBoard("11.22b-roadmap-coach-off-step-page") { look in
+      let app = launch("roadmap-workspace", look, arguments: ["-roadmap-coach", "off"])
+      XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 60))
+      app.roadmapStep("Read the wind").tap()
+      XCTAssertTrue(app.roadmapStepPage("Read the wind"))
+      XCTAssertTrue(app.buttons["roadmap-complete"].waitForHittable(timeout: 10))
       return app
     }
   }

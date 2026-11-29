@@ -16,7 +16,9 @@ import { utf8 } from '../../../platform/sync/core/encoding.js';
 import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { ProposalFold, baseMoved } from './abilities/proposals.js';
 import { StandingRoadmaps, readReached } from './abilities/standing.js';
-import { CoachProposal, pendingProposal } from './conversation.js';
+import { ApplyingRow, CoachProposal, pendingProposal } from './conversation.js';
+
+export { ApplyingRow };
 import { KindRestore, RoadmapKind, RoadmapKindValue, recolouring } from './kinds.js';
 import { StepMark, StepMarkValue } from './progress.js';
 import { HeldRecord, Restore, RoadmapRefusals, RoadmapScopes, gone, restoring, writeIn } from './roadmapRules.js';
@@ -33,14 +35,6 @@ import { RoadmapLink, RoadmapLinkValue, RoadmapStep, RoadmapStepValue, importChu
 /** @typedef {'undone' | 'skipped' | 'unavailable'} UndoOutcome */
 /** @typedef {{ kind: string, changed?: boolean, localChanged?: boolean, appliedCount?: number, skippedCount?: number, reason?: string }} UndoResult an Undo's result, its ids aside */
 
-// §7 The device's own row naming a proposal it is applying, `applying:<proposal>`. Its `stamp` is null: the row is written
-// in its act's own transaction, so its being there says the act landed.
-export const ApplyingRow = Object.freeze({
-  prefix: 'applying:',
-  /** @param {Id<CoachProposalValue>} proposal */
-  key: (proposal) => `applying:${proposal.record}`,
-  value: Object.freeze({ stamp: null }),
-});
 
 // What a decision on a proposal reads of it: the record as the device draws it, whether the device holds the row of its
 // Apply, the roadmap's pending proposal, and the moment.
@@ -286,6 +280,42 @@ export class ApplyProposal {
     }
     const act = new AppliedAct(this.proposal, treeId, folded.fold, /** @type {LandingNote} */ (note), found.moment);
     return ActDecision.write(act.plan, /** @type {ProposalState} */ ('applied'));
+  }
+}
+
+// §7, board 11.11c: the review opened over a proposal. Its changes are folded over the copy as Apply folds them, and a pending
+// proposal whose changes no longer fold is marked `stale` at once, as Apply would mark it, so the card says out of date; one
+// they still fold stands pending, its base checked again only by Apply. Apply's guards hold: a roadmap still arriving, or
+// changes that pass a cap only by deletes still held, refuse and write nothing, and a proposal that is not pending stands.
+export class ReviewProposal {
+  /** @param {Id<CoachProposalValue>} proposal */
+  constructor(proposal) {
+    this.proposal = proposal;
+    this.refusals = RoadmapRefusals;
+    Object.freeze(this);
+  }
+
+  /** @param {ActReader} read */
+  load(read) {
+    const found = read.inScope(RoadmapScopes.account, (account) => readProposal(account, this.proposal));
+    const treeId = found.proposal?.treeId ?? null;
+    return { found, standing: treeId === null ? null : readReached(read, treeId) };
+  }
+
+  /** @param {ReturnType<ReviewProposal['load']>} loaded */
+  decide({ found, standing }) {
+    const still = unmoved(found, this.proposal);
+    if (still !== null) return still;
+    const proposal = /** @type {CoachProposalValue} */ (found.proposal);
+    const treeId = /** @type {string} */ (proposal.treeId);
+    const copy = /** @type {Required<Standing>} */ (standing);
+    const opened = StandingRoadmaps.of(copy).open(treeId, null);
+    if (!('roadmap' in opened)) return 'refused' in opened && opened.refused.code === 'roadmap-unavailable' ? waiting(treeId, 'roadmap-unavailable') : gone('tree', treeId);
+    const changes = /** @type {any[]} */ ([...proposal.changes]);
+    const folded = ProposalFold.over(copy, treeId, changes);
+    if ('fold' in folded) return ActDecision.unchanged(/** @type {ProposalState} */ ('pending'));
+    const passesOnceHeld = 'refused' in folded && folded.refused.code === 'over-limit' && 'fold' in ProposalFold.over({ ...copy, held: [] }, treeId, changes);
+    return passesOnceHeld ? waiting(treeId, 'roadmap-not-ready') : marked(proposal, 'stale', found.moment);
   }
 }
 

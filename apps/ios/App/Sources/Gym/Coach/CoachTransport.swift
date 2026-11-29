@@ -1,6 +1,5 @@
 import Foundation
 import UIKit
-import ImageIO
 import SyncEngine
 
 extension GymRESTClient {
@@ -56,59 +55,5 @@ extension GymRESTClient {
     var properties = ["operation": "gym_rest", "route": "/v1/gym", "method": method, "failure_kind": kind]
     if let status { properties["status"] = String(status) }
     return (properties, !offline && !ExpectedStatuses.contains(status))
-  }
-}
-
-nonisolated enum CoachPhotoPreparation {
-  static let maxBytes = 5 * 1024 * 1024
-  static let maxEdge = 4096
-  static func prepare(_ data: Data, maxBytes: Int = maxBytes) throws -> (CoachAttachment, Data) {
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { throw AppFailure(message: String(localized: "Choose a supported photo.")) }
-    let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-      kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: maxEdge,
-      kCGImageSourceShouldCacheImmediately: true]
-    guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-      throw AppFailure(message: String(localized: "Choose a supported photo."))
-    }
-    let png = (CGImageSourceGetType(source) as String?) == "public.png"
-    var current = UIImage(cgImage: image)
-    while true {
-      guard let encoded = png ? current.pngData() : current.jpegData(compressionQuality: 0.88) else {
-        throw AppFailure(message: String(localized: "Choose a supported photo."))
-      }
-      if encoded.count <= maxBytes {
-        let attachment = CoachAttachment(id: UUID().uuidString, mediaType: png ? "image/png" : "image/jpeg",
-          width: Int(current.size.width), height: Int(current.size.height), bytes: encoded.count)
-        return (attachment, encoded)
-      }
-      current = scaled(current, by: 0.8, png: png)
-    }
-  }
-
-  // Coach §9.3: the model copy of a prepared photo, a JPEG within the model's edge and byte bounds, kept beside the original.
-  static func modelCopy(of original: Data, attachment: CoachAttachment, maxEdge: Int = CoachTurnBounds.modelPictureEdge,
-                        maxBytes: Int = CoachTurnBounds.modelPictureBytes) throws -> CoachPictureRow {
-    guard var current = UIImage(data: original) else { throw AppFailure(message: String(localized: "That photo is unavailable. Remove it and choose it again.")) }
-    let longest = max(current.size.width, current.size.height)
-    if longest > CGFloat(maxEdge) { current = scaled(current, by: CGFloat(maxEdge) / longest, png: false) }
-    var quality: CGFloat = 0.85
-    while true {
-      guard let encoded = current.jpegData(compressionQuality: quality) else { throw AppFailure(message: String(localized: "That photo is unavailable. Remove it and choose it again.")) }
-      if encoded.count <= maxBytes {
-        return CoachPictureRow(id: attachment.id, mediaType: attachment.mediaType, width: attachment.width, height: attachment.height,
-                               original: original, model: encoded)
-      }
-      if quality > 0.5 { quality -= 0.15 } else { current = scaled(current, by: 0.8, png: false) }
-    }
-  }
-
-  // A JPEG has no alpha, so a photo is flattened onto white before encoding; a PNG keeps its transparency.
-  static func scaled(_ image: UIImage, by factor: CGFloat, png: Bool) -> UIImage {
-    let size = CGSize(width: max(1, floor(image.size.width * factor)), height: max(1, floor(image.size.height * factor)))
-    let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = !png
-    return UIGraphicsImageRenderer(size: size, format: format).image { context in
-      if !png { UIColor.white.setFill(); context.fill(CGRect(origin: .zero, size: size)) }
-      image.draw(in: CGRect(origin: .zero, size: size))
-    }
   }
 }
