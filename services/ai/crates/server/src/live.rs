@@ -605,6 +605,7 @@ async fn session(
                 break;
             }
         }
+        drop(receiver);
         let _ = tokio::time::timeout(Duration::from_secs(2), sink.close()).await;
     });
     let remaining = crate::database(
@@ -631,11 +632,13 @@ async fn session(
             })
     })
     .unwrap_or(LIVE_SLICE);
-    let _ = sender.try_send(Message::Text(
-        json!({"type":"started","callId":call.caller_id.as_str(),"remainingSeconds":remaining})
-            .to_string()
-            .into(),
-    ));
+    let _ = sender
+        .send(Message::Text(
+            json!({"type":"started","callId":call.caller_id.as_str(),"remainingSeconds":remaining})
+                .to_string()
+                .into(),
+        ))
+        .await;
     let mut transcript = Transcript::new();
     let mut tick = tokio::time::interval(Duration::from_millis(100));
     let mut went_away = telemetry::WentAway::Closed;
@@ -650,11 +653,11 @@ async fn session(
                 if transcript.timed_out(){transcript.failure_kind=Some(FailureKind::Timeout);break(Some(StaticCode::ProviderFailed),true);}
                 if ping.is_some_and(|at|at.elapsed()>=LIVE_PONG){went_away=telemetry::WentAway::Unanswered;break(Some(StaticCode::WentAway),false);}
                 if quiet_since.is_some_and(|at|at.elapsed()>=LIVE_QUIET){went_away=telemetry::WentAway::Quiet;break(Some(StaticCode::WentAway),false);}
-                if last_sent.elapsed()>=HEARTBEAT&&ping.is_none(){if sender.try_send(Message::Ping(Vec::new().into())).is_err(){break(Some(StaticCode::WentAway),false);}ping=Some(Instant::now());last_sent=Instant::now();}
+                if last_sent.elapsed()>=HEARTBEAT&&ping.is_none(){let handing=Instant::now();if sender.send(Message::Ping(Vec::new().into())).await.is_err(){break(Some(StaticCode::WentAway),false);}quiet_since=quiet_since.map(|at|at+handing.elapsed());ping=Some(Instant::now());last_sent=Instant::now();}
             },
             event=provider.next_event()=>{
                 match event.map_err(|failure|transcript.provider_error(failure)).and_then(|event|transcript.event(event)){
-                    Ok(Some(message))=>{if sender.try_send(Message::Text(message.to_string().into())).is_err(){break(Some(StaticCode::WentAway),false);}last_sent=Instant::now();},Ok(None)=>{},Err(code)=>break(Some(code),true),
+                    Ok(Some(message))=>{let handing=Instant::now();if sender.send(Message::Text(message.to_string().into())).await.is_err(){break(Some(StaticCode::WentAway),false);}quiet_since=quiet_since.map(|at|at+handing.elapsed());last_sent=Instant::now();},Ok(None)=>{},Err(code)=>break(Some(code),true),
                 }
             },
             frame=source.next()=>{
@@ -725,7 +728,7 @@ async fn session(
                 {
                     Ok(Ok(event)) => match transcript.event(event) {
                         Ok(Some(message)) => {
-                            let _ = sender.try_send(Message::Text(message.to_string().into()));
+                            let _ = sender.send(Message::Text(message.to_string().into())).await;
                         }
                         Ok(None) => {}
                         Err(_) => {
@@ -794,7 +797,7 @@ async fn session(
                 message.clone(),
                 true,
             );
-            let _ = sender.try_send(Message::Text(message.to_string().into()));
+            let _ = sender.send(Message::Text(message.to_string().into())).await;
         });
         loop {
             tokio::select! {
