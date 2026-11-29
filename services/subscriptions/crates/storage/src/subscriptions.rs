@@ -1,8 +1,8 @@
 use domain::{
     AccountId, BillingInterval, Binding, BoundBy, Change, EndReason, Ending, Environment, Instant,
     LeftWith, Lineage, Money, NextCharge, Offer, OfferKind, Period, PeriodChange, PeriodId, Plan,
-    ProductId, Renewal, Span, State, Status, Store, StoreSubscriptionId, StoreTransactionId,
-    Storefront, Subscription, SubscriptionId,
+    ProductId, RENEWAL_SLACK, Renewal, Span, State, Status, Store, StoreSubscriptionId,
+    StoreTransactionId, Storefront, Subscription, SubscriptionId,
 };
 use sqlx::postgres::{PgArguments, PgConnection};
 use sqlx::query::QueryAs;
@@ -93,6 +93,76 @@ const UPDATE_SUBSCRIPTION: &str = concat!(
 const STAMP_VERIFIED: &str =
     "update subscriptions set verified_at = greatest(verified_at, $2) where id = $1::uuid";
 
+// Keyset filter matching `(verified_at asc nulls first, id asc)` so a multi-page sweep neither loops on a row whose
+// pull failed nor skips one with a higher id at the same verified_at.
+macro_rules! after_sweep_cursor {
+    ($id:literal, $verified_at:literal) => {
+        concat!(
+            " and (",
+            $id,
+            "::uuid is null or (",
+            $verified_at,
+            "::bigint is null and ((verified_at is null and id > ",
+            $id,
+            "::uuid) or verified_at is not null)) or (",
+            $verified_at,
+            "::bigint is not null and (verified_at > ",
+            $verified_at,
+            " or (verified_at = ",
+            $verified_at,
+            " and id > ",
+            $id,
+            "::uuid))))"
+        )
+    };
+}
+
+// §7 step 2: every subscription whose accessUntil (INV-2) falls within the horizon or has passed while its state still
+// grants access, or is on_hold, excluding rows already verified since this pass began.
+const SELECT_DUE_SUBSCRIPTIONS: &str = concat!(
+    "select id, store, environment, store_subscription_id, verified_at from subscriptions \
+     where ((state = 'active' and current_period_ends_at + \
+             (case when environment = 'production' and auto_renew then $1 else 0 end) <= $2) \
+         or (state = 'grace' and grace_ends_at <= $2) \
+         or state = 'on_hold') \
+     and (verified_at is null or verified_at < $3)",
+    after_sweep_cursor!("$4", "$5"),
+    " order by verified_at asc nulls first, id asc limit $6"
+);
+
+// §7 step 3: every subscription not expired or revoked whose verifiedAt is older than the threshold (or never pulled).
+const SELECT_STALE_SUBSCRIPTIONS: &str = concat!(
+    "select id, store, environment, store_subscription_id, verified_at from subscriptions \
+     where state not in ('expired', 'revoked') \
+     and (verified_at is null or verified_at < $1)",
+    after_sweep_cursor!("$2", "$3"),
+    " order by verified_at asc nulls first, id asc limit $4"
+);
+
+// One subscription the hourly sweep will pull from its store (§7 steps 2 and 3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SweepCandidate {
+    pub id: Uuid,
+    pub lineage: Lineage,
+    pub verified_at: Option<Instant>,
+}
+
+// Position in `(verified_at asc nulls first, id asc)` order for bounded sweep pagination.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SweepCursor {
+    pub verified_at: Option<Instant>,
+    pub id: Uuid,
+}
+
+impl SweepCandidate {
+    pub fn cursor(&self) -> SweepCursor {
+        SweepCursor {
+            verified_at: self.verified_at,
+            id: self.id,
+        }
+    }
+}
+
 const SELECT_PERIODS: &str = "select id, store_transaction_id, starts_at, ends_at, price_amount, \
      price_currency, offer_kind, refunded_at, observed_at, left_with, left_with_no_one from periods \
      where subscription_id = $1::uuid order by starts_at, store_transaction_id collate \"C\"";
@@ -121,6 +191,45 @@ impl Ledger {
             .fetch_optional(&self.pool)
             .await?;
         row.map(Subscription::try_from).transpose()
+    }
+
+    // §7 step 2: at most `limit` subscriptions whose accessUntil falls within `horizon` or has passed while its state
+    // still grants access, or is `on_hold`, ordered oldest verified first.
+    pub async fn due_subscriptions(
+        &self,
+        horizon: Instant,
+        verified_before: Instant,
+        after: Option<&SweepCursor>,
+        limit: i64,
+    ) -> Result<Vec<SweepCandidate>, StorageError> {
+        let rows: Vec<SweepCandidateRow> = sqlx::query_as(SELECT_DUE_SUBSCRIPTIONS)
+            .bind(RENEWAL_SLACK.as_millis() as i64)
+            .bind(horizon.epoch_millis())
+            .bind(verified_before.epoch_millis())
+            .bind(after.map(|cursor| cursor.id))
+            .bind(after.and_then(|cursor| cursor.verified_at.map(Instant::epoch_millis)))
+            .bind(limit.max(0))
+            .fetch_all(&self.pool)
+            .await?;
+        rows.into_iter().map(SweepCandidate::try_from).collect()
+    }
+
+    // §7 step 3: at most `limit` subscriptions not expired or revoked whose verifiedAt is absent or older than
+    // `verified_before`, ordered oldest verified first.
+    pub async fn stale_subscriptions(
+        &self,
+        verified_before: Instant,
+        after: Option<&SweepCursor>,
+        limit: i64,
+    ) -> Result<Vec<SweepCandidate>, StorageError> {
+        let rows: Vec<SweepCandidateRow> = sqlx::query_as(SELECT_STALE_SUBSCRIPTIONS)
+            .bind(verified_before.epoch_millis())
+            .bind(after.map(|cursor| cursor.id))
+            .bind(after.and_then(|cursor| cursor.verified_at.map(Instant::epoch_millis)))
+            .bind(limit.max(0))
+            .fetch_all(&self.pool)
+            .await?;
+        rows.into_iter().map(SweepCandidate::try_from).collect()
     }
 }
 
@@ -561,6 +670,31 @@ impl TryFrom<PeriodRow> for Period {
                 (None, true) => Some(LeftWith::NoOne),
                 (Some(_), true) => return Err(StorageError::Unreadable),
             },
+        })
+    }
+}
+
+#[derive(FromRow)]
+struct SweepCandidateRow {
+    id: Uuid,
+    store: String,
+    environment: String,
+    store_subscription_id: String,
+    verified_at: Option<i64>,
+}
+
+impl TryFrom<SweepCandidateRow> for SweepCandidate {
+    type Error = StorageError;
+
+    fn try_from(row: SweepCandidateRow) -> Result<SweepCandidate, StorageError> {
+        Ok(SweepCandidate {
+            id: row.id,
+            lineage: Lineage {
+                store: named(Store::from_name, &row.store)?,
+                environment: named(Environment::from_name, &row.environment)?,
+                store_subscription_id: StoreSubscriptionId::new(row.store_subscription_id),
+            },
+            verified_at: row.verified_at.map(Instant::from_epoch_millis),
         })
     }
 }

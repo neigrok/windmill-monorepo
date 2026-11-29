@@ -90,6 +90,86 @@ async fn a_notification_received_twice_is_kept_once() {
     .await;
 }
 
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
+async fn newest_inbox_received_at_is_scoped_by_store_and_environment() {
+    with_empty_database(async |url| {
+        let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();
+        assert_eq!(
+            ledger
+                .newest_inbox_received_at(Store::AppStore, Environment::Production)
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            ledger
+                .newest_inbox_received_at(Store::AppStore, Environment::Sandbox)
+                .await
+                .unwrap(),
+            None
+        );
+
+        let mut sandbox = notification(Store::AppStore, "sb-1", "payload");
+        sandbox.environment = Environment::Sandbox;
+        ledger.receive(sandbox).await.unwrap();
+        ledger
+            .receive(notification(Store::AppStore, "prod-1", "payload"))
+            .await
+            .unwrap();
+        ledger
+            .receive(notification(Store::AppStore, "prod-2", "payload"))
+            .await
+            .unwrap();
+        ledger
+            .receive(notification(Store::Paddle, "pad-1", "payload"))
+            .await
+            .unwrap();
+
+        let mut conn = PgConnection::connect(&url).await.unwrap();
+        sqlx::query("update inbox set received_at = 1_000 where notification_id = 'prod-1'")
+            .execute(&mut conn)
+            .await
+            .unwrap();
+        sqlx::query("update inbox set received_at = 3_000 where notification_id = 'prod-2'")
+            .execute(&mut conn)
+            .await
+            .unwrap();
+        sqlx::query("update inbox set received_at = 2_000 where notification_id = 'sb-1'")
+            .execute(&mut conn)
+            .await
+            .unwrap();
+        sqlx::query("update inbox set received_at = 9_000 where notification_id = 'pad-1'")
+            .execute(&mut conn)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            ledger
+                .newest_inbox_received_at(Store::AppStore, Environment::Production)
+                .await
+                .unwrap(),
+            Some(Instant::from_epoch_millis(3_000))
+        );
+        assert_eq!(
+            ledger
+                .newest_inbox_received_at(Store::AppStore, Environment::Sandbox)
+                .await
+                .unwrap(),
+            Some(Instant::from_epoch_millis(2_000))
+        );
+        assert_eq!(
+            ledger
+                .newest_inbox_received_at(Store::Paddle, Environment::Production)
+                .await
+                .unwrap(),
+            Some(Instant::from_epoch_millis(9_000))
+        );
+        ledger.close().await;
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
 async fn a_notification_whose_process_died_before_it_applied_is_applied_once_by_the_retries() {

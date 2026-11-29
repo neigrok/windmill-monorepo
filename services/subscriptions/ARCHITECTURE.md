@@ -14,8 +14,9 @@ the service's own database: it migrates it, keeps what the stores sent, applies 
 transaction each and reads the feed and each account ([Storage](#storage)); `subscriptions`, the server
 binary, opens the ledger before it listens, answers health on both of its listeners, keeps and applies the
 App Store's notifications on its public one, serves the backend the feed, the account read, the claim, the
-refresh and an account's erasure behind a bearer secret on its internal one, applies every minute what the inbox holds unsettled and
-writes the hints claims owe the App Store, logs every request and reports to Sentry ([Server](#server)).
+refresh and an account's erasure behind a bearer secret on its internal one, runs the sweep (every minute for
+unsettled inbox rows and owed store hints, and hourly for due subscriptions, stale-record drift detection and
+notification history replay, watched by a Sentry Cron Monitor), logs every request and reports to Sentry ([Server](#server)).
 In production the public listener answers `GET /health` and the App Store notification door, and 404s
 every other path; no App Store Connect setting sends notifications to the door yet, and no deployment holds
 the in-app purchase key the claim and the refresh need, so both answer 503 there. Backend CI publishes
@@ -576,6 +577,7 @@ therefore does not start.
 | `0006_store_hints.sql` | `store_hints` |
 | `0007_store_hint_attempts.sql` | `store_hints.attempts`, `next_attempt_at` and `abandoned_at` |
 | `0008_left_with_no_one.sql` | `periods.left_with_no_one`, `events.period_left_with_no_one`, and the index of `periods` by `left_with` |
+| `0009_sweep_indexes.sql` | `subscriptions_unended_verified` (partial index on non-terminal rows ordered oldest `verified_at` first) and `inbox_by_environment_received` |
 
 ### Records
 
@@ -717,6 +719,9 @@ commits, and such a write changes nothing an entitlement carries (INV-14), so th
 | `subscription(id)` | The subscription the ledger keeps under its own id, if any, as a refresh names it |
 | `entitlement(account)` | The account's entitlement as the ledger holds it now |
 | `account(account)` | An `AccountRecord`, read in one repeatable-read snapshot: each subscription bound to the account, ordered by id, with its periods by start and every event of it in seq order as a `RecordedEvent` (`seq`, `recorded_at`, the domain's `Event`), whichever account the event was told under; and the entitlement folded over those subscriptions |
+| `due_subscriptions(horizon, verified_before, after, limit)` | Up to `limit` `SweepCandidate`s whose `accessUntil` (INV-2) falls within `horizon` or has passed while their state still grants access, or whose state is `on_hold`, excluding rows verified at or after `verified_before`, ordered `(verified_at asc nulls first, id asc)` with keyset pagination `after` (§7 step 2) |
+| `stale_subscriptions(verified_before, after, limit)` | Up to `limit` non-terminal (`state not in ('expired', 'revoked')`) `SweepCandidate`s whose `verified_at` is absent or before `verified_before`, ordered `(verified_at asc nulls first, id asc)` with keyset pagination `after` (§7 step 3) |
+| `newest_inbox_received_at(store, environment)` | The newest `inbox.received_at` kept for `(store, environment)`, if any (§7 step 4) |
 
 ### Failures
 
@@ -999,17 +1004,19 @@ transaction, subscription or payload.
 `crates/server/tests/store_doors_server_api.rs` drives both doors through the internal router against an
 Apple served on a local port.
 
-Known limit: a claim records the periods its pull states, the latest transaction's; a claimed transaction
-older than it adds no period of its own until the notification history read (spec §7 step 4) exists.
+Known limit: a claim records the periods its pull states, the latest transaction's; older periods are recovered
+only when their notifications fall inside the hourly notification history window (§7 step 4).
 
 ### The sweep
 
-`sweep::Sweep` is the worker of spec §7: two steps, each passing once at start, so what the last run kept and
-left unsettled is applied first, then a minute after each pass (`sweep::EVERY`, which `main.rs` hands it).
-`InboxSweep`, step 1, and `StoreHintSweep`, the hints claims owe the stores, run on clocks of their own, the
-hint step as a task of its own: the inbox's step reads only the ledger, and never waits on a store's API, however
-slowly it answers or however many hints it refuses. At SIGTERM each step stops between two rows, and the sweep returns
-once both have. Steps 2 to 4 are not built.
+`sweep::Sweep` is the worker of spec §7: three tasks, each passing once at start and on its own clock thereafter:
+
+- `InboxSweep` (step 1) and `StoreHintSweep` (owed store hints), every minute (`sweep::EVERY`).
+- `HourlySweep` (steps 2, 3 and 4 in strict order), every hour (`sweep::HOURLY`).
+
+`StoreHintSweep` and `HourlySweep` each run as tasks of their own, inheriting the active Sentry Hub: the inbox's
+step reads only the ledger and never waits on a store's API, however slowly it answers or however many rows or hints
+the store fails. At SIGTERM each task stops between rows or pages, and `Sweep::run` returns once all three have.
 
 `InboxSweep` reads `Ledger::unsettled` 100
 rows at a time and applies each through the door's own step 4 (`AppStoreDoor::apply_kept`), from the
@@ -1065,6 +1072,42 @@ Each hint written writes one `store.hint` line: `operation`, `store`, `environme
 | `unrecorded` | the `StorageError`'s: the ledger did not record what Apple answered | `error` | yes, the same |
 | `unread` | the `StorageError`'s: the owed hints could not be dropped or read | `error` | yes, the same |
 
+`HourlySweep` runs steps 2, 3 and 4 in strict order on each hourly pass. Without an App Store API key it skips
+cleanly without calling Apple, logging errors or emitting a cron check-in. When the API key is configured, each pass
+is watched by a Sentry Cron Monitor (`subscriptions-hourly-sweep`, 60-minute interval schedule via
+`telemetry::start_monitor_check_in`), emitting `InProgress` on start and `Ok` or `Error` on finish (or `Error` if a
+pass unwinds). Every successful pull through `Ledger::apply` stamps `verified_at = greatest(verified_at, pulled_at)`
+even when no domain field changed, so unchanged subscriptions are not re-pulled until they become due or stale again.
+An API-wide failure (`ApiFailure::of_the_api`) or a ledger outage ends the current step's pass immediately rather
+than hammering Apple or Postgres.
+
+- **Step 2 (`sweep.due`).** Reads `Ledger::due_subscriptions` 100 rows at a time (up to 100 pages) with keyset
+  pagination on `(verified_at asc nulls first, id asc)` for subscriptions whose `accessUntil` (INV-2, including the
+  24-hour production renewal slack for renewing active subscriptions) falls within the next hour or has passed while
+  their state still grants access, or whose state is `on_hold`, excluding rows already verified at or after the pass's
+  start. Pulls each through `AppStoreDoor::pull_for_sweep` and writes one `sweep.due` line (`store`, `checked`,
+  `updated`, `unchanged`, `failed`, `code`, `sqlstate`, `duration_ms`, `sentry_event_id`).
+- **Step 3 (`sweep.drift`).** Reads `Ledger::stale_subscriptions` 100 rows at a time (up to 100 pages) with keyset
+  pagination for non-terminal (`state not in ('expired', 'revoked')`) subscriptions whose `verified_at` is absent or
+  older than seven days. Pulls each through `AppStoreDoor::pull_for_sweep`. When a pull records one or more events,
+  a notification was missed or the ledger drifted: it logs a `warn` line (`operation = "sweep.drift"`, `store`,
+  `environment`, `outcome = "drift"`, `events`, no identifiers) and reports `drift` to Sentry as a **Warning** under
+  static operation `sweep.drift` (throttled per 10 minutes). Writes one summary `sweep.drift` line (`store`,
+  `checked`, `drifted`, `unchanged`, `failed`, `code`, `sqlstate`, `duration_ms`, `sentry_event_id`); a pass that
+  corrects drift without technical failures still finishes the cron check-in as `Ok`.
+- **Step 4 (`sweep.history`).** For `Production` then `Sandbox`, reads `Ledger::newest_inbox_received_at` and queries
+  Apple's `POST /inApps/v1/notifications/history` over `[start_date, now]`: when the inbox has rows for that
+  environment, `start_date = (newest_received_at - 5m).clamp(now - max_window, now)` (180 days in production, 30 days
+  in sandbox); when the inbox is empty for that environment, `start_date = now - 24h` so missed deliveries are still
+  recovered without replaying 180 days on a dark database. Paginates with a strict page cap (100 pages) and a
+  seen-cursor guard (`pagination_loop` if a token repeats). Every returned `signed_payload` goes through
+  `AppStoreDoor::ingest_history_notification`: full signature and chain verification against the pinned root and
+  requested environment (without the public door's 8-day age cap, since payloads come directly from Apple's
+  authenticated history endpoint), followed by §5.1 steps 3 and 4 (`Ledger::receive` + apply/settle). Already-settled
+  deliveries are duplicate no-ops. Writes one `sweep.history` line per environment (`store`, `environment`, `pages`,
+  `fetched`, `applied`, `settled`, `duplicates`, `awaiting`, `refused`, `failed`, `truncated`, `code`, `sqlstate`,
+  `duration_ms`, `sentry_event_id`).
+
 ### Internal doors
 
 `internal` holds the backend's reads and an account's erasure (spec §5.2), each over the ledger as
@@ -1111,8 +1154,8 @@ A health check the ledger does not answer also writes `ledger did not answer` at
 `operation` `ledger.check`, the failure's `code` and `sqlstate`, inside the request's span.
 The App Store door writes one `store.notification` line per delivery
 ([above](#the-app-store-notification-door)), one `store.claim` line per claim and one `store.refresh` line
-per refresh ([above](#the-claim-and-refresh-doors)), and the sweep one `store.hint` line per hint it writes
-([The sweep](#the-sweep)). Each read an internal door has the ledger answer writes `feed.read` or
+per refresh ([above](#the-claim-and-refresh-doors)), and the sweep writes `sweep.inbox`, `store.hint`,
+`sweep.due`, `sweep.drift` and `sweep.history` lines ([The sweep](#the-sweep)). Each read an internal door has the ledger answer writes `feed.read` or
 `account.read`, inside the request's span, with `operation`, `outcome` `ok` and its `entries` or
 `subscriptions`; a feed page without entries writes it at `debug`, any other at `info`. A refused read
 writes its request line alone. Each erasure writes one `account.unbind` line inside the request's span, with
@@ -1134,6 +1177,8 @@ reports, each logged with the event's `sentry_event_id` (absent while Sentry is 
   `telemetry::report_failure` reports and writes `<operation> failed` at `error`, for `ledger.open`,
   `feed.read` and `account.read`; an erasure the ledger did not answer is reported under `account.unbind` and
   its code, its own line carrying the event's id.
+- `telemetry::start_monitor_check_in` emits Sentry Cron Monitor check-in envelopes (`InProgress` on start, `Ok` or
+  `Error` on finish or unwind) for the hourly sweep (`subscriptions-hourly-sweep`).
 - A panic after start is reported with its location and stack and without its message, and logged as
   `panic`. The stack ends at
 the panicking frame, and the service's crates are its in-app frames. A panic inside a request also
@@ -1182,7 +1227,7 @@ cargo test --locked
 `check-dependencies.sh` needs `jq` and runs from any directory.
 
 The tests that need Postgres, in `crates/storage/tests/` and `crates/server/tests/` (`contract.rs`,
-`internal.rs`, `store_doors.rs` and `store_doors_server_api.rs`), run only where
+`internal.rs`, `store_doors.rs`, `store_doors_server_api.rs` and `sweep.rs`), run only where
 `SUBSCRIPTIONS_TEST_DATABASE_URL` names a database whose role may create databases; each test creates
 an empty one beside it and drops it after. Without the variable they are compiled as ignored, so the
 summary counts them as not run. Against the local Homebrew Postgres:

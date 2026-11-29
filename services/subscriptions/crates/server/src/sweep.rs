@@ -1,54 +1,97 @@
+use std::collections::HashSet;
 use std::panic::AssertUnwindSafe;
 use std::time::{Duration, Instant};
 
-use domain::Store;
+use app_store::decoding::Awaiting;
+use app_store::server_api::NotificationHistoryRequest;
+use domain::{Environment, Instant as EpochInstant, Store};
 use futures_util::FutureExt;
-use storage::{Ledger, StorageError};
+use sentry::{Hub, SentryFutureExt};
+use storage::{Ledger, StorageError, SweepCandidate, SweepCursor};
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
-use crate::store_doors::{AppStoreDoor, HintWritten, KeptOutcome, POSTPONED_FOR};
-use crate::telemetry::Throttle;
+use crate::store_doors::{
+    AppStoreDoor, HintWritten, HistoryEntryOutcome, KeptOutcome, POSTPONED_FOR, SweepPull,
+};
+use crate::telemetry::{self, Throttle};
 
-const OPERATION: &str = "sweep.inbox";
+const INBOX_OPERATION: &str = "sweep.inbox";
+const DUE_OPERATION: &str = "sweep.due";
+const DRIFT_OPERATION: &str = "sweep.drift";
+const HISTORY_OPERATION: &str = "sweep.history";
 
-// How often each step passes in the service (spec §7).
+// How often step 1 passes in the service (spec §7).
 pub const EVERY: Duration = Duration::from_secs(60);
 
-// Rows read at once. A pass reads page after page while each settles or postpones some of its rows.
+// How often steps 2 to 4 pass in the service (spec §7).
+pub const HOURLY: Duration = Duration::from_secs(60 * 60);
+
+// Sentry Cron Monitor slug and interval for the hourly sweep (steps 2 to 4).
+pub const HOURLY_MONITOR_SLUG: &str = "subscriptions-hourly-sweep";
+const HOURLY_MONITOR_INTERVAL_MINUTES: u64 = 60;
+
+// Rows read at once. A pass reads page after page until exhausted or capped.
 const PAGE: i64 = 100;
+const MAX_PAGES: usize = 100;
+
+// §7 step 2: pull subscriptions whose accessUntil falls within this horizon (or has passed).
+const DUE_WITHIN: Duration = Duration::from_secs(60 * 60);
+
+// §7 step 3: pull non-terminal subscriptions whose verifiedAt is older than seven days (or absent).
+const STALE_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+// §7 step 4: lookback overlap before the newest inbox row, and bounded windows when replaying history.
+const HISTORY_OVERLAP: Duration = Duration::from_secs(5 * 60);
+const EMPTY_INBOX_HISTORY_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
+const PRODUCTION_HISTORY_WINDOW: Duration = Duration::from_secs(180 * 24 * 60 * 60);
+const SANDBOX_HISTORY_WINDOW: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 // A failure that lasts reports once in this long, though every pass meets it.
 const REPORTED_EVERY: Duration = Duration::from_secs(10 * 60);
 
-// The sweep (spec §7): on start and every `every`, a minute in the service, step 1, the inbox, and beside it the hints
-// claims owe the stores, each on a clock of its own. The hint step runs as a task of its own, so the inbox's step never
-// waits on a store's API, however slowly it answers and however many hints it refuses. Steps 2 to 4 are not built.
+// The sweep (spec §7): on start and every `every` (a minute in the service), step 1 (the inbox) and beside it the
+// hints claims owe the stores; on start and every `hourly_every` (an hour in the service), steps 2, 3 and 4 in order.
+// The hint and hourly steps each run as tasks of their own, so the inbox's step never waits on a store's API.
 pub struct Sweep {
     inbox: InboxSweep,
     store_hints: StoreHintSweep,
+    hourly: HourlySweep,
     every: Duration,
+    hourly_every: Duration,
 }
 
 impl Sweep {
-    pub fn new(ledger: Ledger, app_store: AppStoreDoor, every: Duration) -> Sweep {
+    pub fn new(
+        ledger: Ledger,
+        app_store: AppStoreDoor,
+        every: Duration,
+        hourly_every: Duration,
+    ) -> Sweep {
         Sweep {
-            inbox: InboxSweep::new(ledger, app_store.clone()),
-            store_hints: StoreHintSweep::new(app_store),
+            inbox: InboxSweep::new(ledger.clone(), app_store.clone()),
+            store_hints: StoreHintSweep::new(app_store.clone()),
+            hourly: HourlySweep::new(ledger, app_store),
             every,
+            hourly_every,
         }
     }
 
-    // Both steps pass until `stop`, and the sweep returns once both have.
+    // All three tasks pass until `stop`, and the sweep returns once every one has.
     pub async fn run(self, stop: CancellationToken) {
         let Sweep {
             inbox,
             store_hints,
+            hourly,
             every,
+            hourly_every,
         } = self;
-        let hints = tokio::spawn(store_hints.run(stop.clone(), every));
+        let hub = Hub::current();
+        let hints = tokio::spawn(store_hints.run(stop.clone(), every).bind_hub(hub.clone()));
+        let hourly = tokio::spawn(hourly.run(stop.clone(), hourly_every).bind_hub(hub));
         inbox.run(stop, every).await;
         let _ = hints.await;
+        let _ = hourly.await;
     }
 }
 
@@ -163,7 +206,7 @@ impl StoreHintSweep {
     // One pass; each hint written logs its own `store.hint` line.
     pub async fn pass(&self, stop: &CancellationToken) -> HintPass {
         let mut pass = HintPass::default();
-        if !self.app_store.writes_store_hints() {
+        if !self.app_store.has_store_api() {
             return pass;
         }
         let hints = match self.app_store.store_hints_due(PAGE).await {
@@ -199,6 +242,403 @@ impl StoreHintSweep {
     }
 }
 
+// Steps 2, 3 and 4 (§7): due subscriptions, stale-record drift detection, and notification history replay, run in
+// strict order each hour and watched by a Sentry Cron Monitor. Without an App Store API key each pass skips cleanly.
+pub struct HourlySweep {
+    ledger: Ledger,
+    app_store: AppStoreDoor,
+    reports: Throttle,
+    max_pages: usize,
+}
+
+impl HourlySweep {
+    pub fn new(ledger: Ledger, app_store: AppStoreDoor) -> HourlySweep {
+        HourlySweep {
+            ledger,
+            app_store,
+            reports: Throttle::every(REPORTED_EVERY),
+            max_pages: MAX_PAGES,
+        }
+    }
+
+    pub fn with_max_pages(mut self, max_pages: usize) -> HourlySweep {
+        self.max_pages = max_pages.max(1);
+        self
+    }
+
+    pub async fn run(self, stop: CancellationToken, every: Duration) {
+        let (sweep, stop) = (&self, &stop);
+        passing(every, stop, move || sweep.pass(stop)).await;
+    }
+
+    // Runs steps 2, 3 and 4 in strict order, watched by the Sentry Cron Monitor.
+    pub async fn pass(&self, stop: &CancellationToken) -> HourlyPass {
+        if !self.app_store.has_store_api() || stop.is_cancelled() {
+            return HourlyPass {
+                skipped: true,
+                ..Default::default()
+            };
+        }
+        let check_in =
+            telemetry::start_monitor_check_in(HOURLY_MONITOR_SLUG, HOURLY_MONITOR_INTERVAL_MINUTES);
+        let due = self.pass_due(stop).await;
+        let drift = if stop.is_cancelled() {
+            DriftPass::default()
+        } else {
+            self.pass_drift(stop).await
+        };
+        let history = if stop.is_cancelled() {
+            HistoryPass::default()
+        } else {
+            self.pass_history(stop).await
+        };
+        let pass = HourlyPass {
+            skipped: false,
+            due,
+            drift,
+            history,
+        };
+        check_in.finish(pass.ok());
+        pass
+    }
+
+    // Step 2 (§7): pull store state for every subscription whose accessUntil falls within the next hour or has passed
+    // while its state still grants access, or is on_hold.
+    pub async fn pass_due(&self, stop: &CancellationToken) -> DuePass {
+        let started = Instant::now();
+        let mut pass = DuePass::default();
+        if !self.app_store.has_store_api() {
+            return pass;
+        }
+        let pass_started_at = self.app_store.now();
+        let horizon = pass_started_at + DUE_WITHIN;
+        let mut cursor: Option<SweepCursor> = None;
+
+        'pages: for _ in 0..self.max_pages {
+            if stop.is_cancelled() {
+                break;
+            }
+            let page = match self
+                .ledger
+                .due_subscriptions(horizon, pass_started_at, cursor.as_ref(), PAGE)
+                .await
+            {
+                Ok(page) => page,
+                Err(failure) => {
+                    pass.unread = Some(failure);
+                    break;
+                }
+            };
+            if page.is_empty() {
+                break;
+            }
+            let exhausted = (page.len() as i64) < PAGE;
+            cursor = page.last().map(SweepCandidate::cursor);
+            for candidate in page {
+                if stop.is_cancelled() {
+                    break 'pages;
+                }
+                if candidate.lineage.store != Store::AppStore {
+                    continue;
+                }
+                match self.app_store.pull_for_sweep(&candidate.lineage).await {
+                    SweepPull::Applied { events } => {
+                        pass.checked += 1;
+                        if events > 0 {
+                            pass.updated += 1;
+                        } else {
+                            pass.unchanged += 1;
+                        }
+                    }
+                    other => {
+                        if record_pull_failure(&mut pass.failed, &mut pass.reported, other) {
+                            break 'pages;
+                        }
+                    }
+                }
+            }
+            if exhausted {
+                break;
+            }
+        }
+        pass.log(started.elapsed(), &self.reports);
+        pass
+    }
+
+    // Step 3 (§7): pull every non-expired, non-revoked subscription whose verifiedAt is absent or older than 7 days.
+    // A pull that records any event means a notification was missed (or ledger state drifted): log and report Warning.
+    pub async fn pass_drift(&self, stop: &CancellationToken) -> DriftPass {
+        let started = Instant::now();
+        let mut pass = DriftPass::default();
+        if !self.app_store.has_store_api() {
+            return pass;
+        }
+        let pass_started_at = self.app_store.now();
+        let stale_before = EpochInstant::from_epoch_millis(
+            pass_started_at
+                .epoch_millis()
+                .saturating_sub(STALE_AFTER.as_millis() as i64),
+        );
+        let mut cursor: Option<SweepCursor> = None;
+        let mut drift_event_id: Option<String> = None;
+
+        'pages: for _ in 0..self.max_pages {
+            if stop.is_cancelled() {
+                break;
+            }
+            let page = match self
+                .ledger
+                .stale_subscriptions(stale_before, cursor.as_ref(), PAGE)
+                .await
+            {
+                Ok(page) => page,
+                Err(failure) => {
+                    pass.unread = Some(failure);
+                    break;
+                }
+            };
+            if page.is_empty() {
+                break;
+            }
+            let exhausted = (page.len() as i64) < PAGE;
+            cursor = page.last().map(SweepCandidate::cursor);
+            for candidate in page {
+                if stop.is_cancelled() {
+                    break 'pages;
+                }
+                if candidate.lineage.store != Store::AppStore {
+                    continue;
+                }
+                match self.app_store.pull_for_sweep(&candidate.lineage).await {
+                    SweepPull::Applied { events } => {
+                        pass.checked += 1;
+                        if events > 0 {
+                            pass.drifted += 1;
+                            let event_id = self.reports.report(
+                                sentry::Level::Warning,
+                                DRIFT_OPERATION,
+                                "drift",
+                                None,
+                            );
+                            drift_event_id = drift_event_id.or(event_id.clone());
+                            tracing::warn!(
+                                operation = DRIFT_OPERATION,
+                                store = candidate.lineage.store.name(),
+                                environment = candidate.lineage.environment.name(),
+                                outcome = "drift",
+                                events,
+                                sentry_event_id = event_id,
+                                "{DRIFT_OPERATION}"
+                            );
+                        } else {
+                            pass.unchanged += 1;
+                        }
+                    }
+                    other => {
+                        if record_pull_failure(&mut pass.failed, &mut pass.reported, other) {
+                            break 'pages;
+                        }
+                    }
+                }
+            }
+            if exhausted {
+                break;
+            }
+        }
+        pass.log(started.elapsed(), &self.reports, drift_event_id);
+        pass
+    }
+
+    // Step 4 (§7): read Apple's notification history since the newest inbox row (with overlap, bounded to Apple's
+    // retention window) and feed every returned payload through §5.1 verification, inbox insert and apply.
+    pub async fn pass_history(&self, stop: &CancellationToken) -> HistoryPass {
+        let mut pass = HistoryPass::default();
+        if !self.app_store.has_store_api() {
+            return pass;
+        }
+        for environment in [Environment::Production, Environment::Sandbox] {
+            if stop.is_cancelled() {
+                break;
+            }
+            let (env_pass, ended_by_api) = self.pass_history_environment(environment, stop).await;
+            pass.environments.push(env_pass);
+            if ended_by_api {
+                break;
+            }
+        }
+        pass
+    }
+
+    async fn pass_history_environment(
+        &self,
+        environment: Environment,
+        stop: &CancellationToken,
+    ) -> (EnvironmentHistoryPass, bool) {
+        let started = Instant::now();
+        let mut pass = EnvironmentHistoryPass::new(environment);
+        let newest = match self
+            .ledger
+            .newest_inbox_received_at(Store::AppStore, environment)
+            .await
+        {
+            Ok(newest) => newest,
+            Err(failure) => {
+                pass.unread = Some(failure);
+                pass.log(started.elapsed(), &self.reports);
+                return (pass, false);
+            }
+        };
+
+        let end_date = self.app_store.now().epoch_millis();
+        let max_window = match environment {
+            Environment::Production => PRODUCTION_HISTORY_WINDOW,
+            Environment::Sandbox => SANDBOX_HISTORY_WINDOW,
+        };
+        let earliest = end_date.saturating_sub(max_window.as_millis() as i64);
+        let start_date = match newest {
+            Some(newest) => newest
+                .epoch_millis()
+                .saturating_sub(HISTORY_OVERLAP.as_millis() as i64)
+                .clamp(earliest, end_date),
+            None => end_date
+                .saturating_sub(EMPTY_INBOX_HISTORY_WINDOW.as_millis() as i64)
+                .max(earliest),
+        };
+        let request = NotificationHistoryRequest {
+            start_date,
+            end_date,
+            notification_type: None,
+            notification_subtype: None,
+            only_failures: None,
+            transaction_id: None,
+        };
+
+        let mut cursor: Option<String> = None;
+        let mut seen_cursors: HashSet<String> = HashSet::new();
+        let mut ended_by_api = false;
+
+        for page_index in 0..self.max_pages {
+            if stop.is_cancelled() {
+                break;
+            }
+            let Some(result) = self
+                .app_store
+                .notification_history(environment, &request, cursor.as_deref())
+                .await
+            else {
+                break;
+            };
+            let page = match result {
+                Ok(page) => page,
+                Err(failure) => {
+                    pass.failed += 1;
+                    record_report(&mut pass.reported, failure.code(), None);
+                    ended_by_api = failure.of_the_api();
+                    break;
+                }
+            };
+            pass.pages += 1;
+            pass.fetched += page.entries.len();
+            for entry in page.entries {
+                if stop.is_cancelled() {
+                    break;
+                }
+                let outcome = self
+                    .app_store
+                    .ingest_history_notification(environment, entry.signed_payload)
+                    .await;
+                pass.count(outcome);
+            }
+            if stop.is_cancelled() || !page.has_more {
+                break;
+            }
+            let Some(next_token) = page.pagination_token.filter(|token| !token.is_empty()) else {
+                pass.failed += 1;
+                record_report(&mut pass.reported, "api_malformed", None);
+                break;
+            };
+            if !seen_cursors.insert(next_token.clone()) {
+                pass.failed += 1;
+                record_report(&mut pass.reported, "pagination_loop", None);
+                break;
+            }
+            if page_index + 1 == self.max_pages {
+                pass.truncated = true;
+                break;
+            }
+            cursor = Some(next_token);
+        }
+
+        pass.log(started.elapsed(), &self.reports);
+        (pass, ended_by_api)
+    }
+}
+
+// Records a non-applied pull outcome and answers whether the pass should stop immediately.
+fn record_pull_failure(
+    failed: &mut usize,
+    reported: &mut Vec<(&'static str, Option<String>)>,
+    outcome: SweepPull,
+) -> bool {
+    match outcome {
+        SweepPull::Applied { .. } => false,
+        SweepPull::StoreApiUnavailable => true,
+        SweepPull::PullFailed {
+            code,
+            ends_the_pass,
+        } => {
+            *failed += 1;
+            record_report(reported, code, None);
+            ends_the_pass
+        }
+        SweepPull::LedgerFailed(failure) => {
+            let ends_the_pass = matches!(
+                failure,
+                StorageError::Unreachable | StorageError::Busy | StorageError::Refused { .. }
+            );
+            *failed += 1;
+            record_report(reported, failure.code(), failure.sqlstate());
+            ends_the_pass
+        }
+        SweepPull::Refused(code) => {
+            *failed += 1;
+            record_report(reported, code, None);
+            false
+        }
+    }
+}
+
+fn record_report(
+    reported: &mut Vec<(&'static str, Option<String>)>,
+    code: &'static str,
+    sqlstate: Option<&str>,
+) {
+    if !reported.iter().any(|(met, _)| *met == code) {
+        reported.push((code, sqlstate.map(str::to_owned)));
+    }
+}
+
+fn report_errors(
+    operation: &'static str,
+    unread: Option<&StorageError>,
+    reported: &mut Vec<(&'static str, Option<String>)>,
+    reports: &Throttle,
+) -> Option<String> {
+    if let Some(unread) = unread {
+        reported.insert(0, (unread.code(), unread.sqlstate().map(str::to_owned)));
+    }
+    let mut sentry_event_id = None;
+    for (code, sqlstate) in reported.iter() {
+        let event_id = reports.report(sentry::Level::Error, operation, code, sqlstate.as_deref());
+        sentry_event_id = sentry_event_id.or(event_id);
+    }
+    sentry_event_id
+}
+
+fn elapsed_ms(elapsed: Duration) -> f64 {
+    (elapsed.as_secs_f64() * 100_000.0).round() / 100.0
+}
+
 // What one hint pass came to: how many hints were written, refused and left to wait, refused a fifth time and
 // abandoned, or met a failure that ended the pass.
 #[derive(Debug, Default, PartialEq)]
@@ -208,6 +648,283 @@ pub struct HintPass {
     pub abandoned: usize,
     pub failed: usize,
     pub unread: Option<StorageError>,
+}
+
+// What one hourly pass (steps 2, 3 and 4) came to.
+#[derive(Debug, Default, PartialEq)]
+pub struct HourlyPass {
+    pub skipped: bool,
+    pub due: DuePass,
+    pub drift: DriftPass,
+    pub history: HistoryPass,
+}
+
+impl HourlyPass {
+    pub fn ok(&self) -> bool {
+        self.due.ok() && self.drift.ok() && self.history.ok()
+    }
+}
+
+// What one `sweep.due` pass came to.
+#[derive(Debug, Default, PartialEq)]
+pub struct DuePass {
+    pub checked: usize,
+    pub updated: usize,
+    pub unchanged: usize,
+    pub failed: usize,
+    pub reported: Vec<(&'static str, Option<String>)>,
+    pub unread: Option<StorageError>,
+}
+
+impl DuePass {
+    pub fn ok(&self) -> bool {
+        self.unread.is_none() && self.failed == 0
+    }
+
+    fn log(&mut self, elapsed: Duration, reports: &Throttle) {
+        let sentry_event_id = report_errors(
+            DUE_OPERATION,
+            self.unread.as_ref(),
+            &mut self.reported,
+            reports,
+        );
+        let nonzero = |count: usize| (count > 0).then_some(count);
+        let (updated, unchanged, failed) = (
+            nonzero(self.updated),
+            nonzero(self.unchanged),
+            nonzero(self.failed),
+        );
+        let code = self.reported.first().map(|(code, _)| *code);
+        let sqlstate = self
+            .reported
+            .first()
+            .and_then(|(_, sqlstate)| sqlstate.as_deref());
+        let duration_ms = elapsed_ms(elapsed);
+        let store = Store::AppStore.name();
+        macro_rules! due_line {
+            ($level:ident) => {
+                tracing::$level!(
+                    operation = DUE_OPERATION,
+                    store,
+                    checked = self.checked,
+                    updated,
+                    unchanged,
+                    failed,
+                    code,
+                    sqlstate,
+                    duration_ms,
+                    sentry_event_id,
+                    "{DUE_OPERATION}"
+                )
+            };
+        }
+        match () {
+            _ if code.is_some() => due_line!(error),
+            _ if self.checked == 0 && self.failed == 0 => due_line!(debug),
+            _ => due_line!(info),
+        }
+    }
+}
+
+// What one `sweep.drift` pass came to.
+#[derive(Debug, Default, PartialEq)]
+pub struct DriftPass {
+    pub checked: usize,
+    pub drifted: usize,
+    pub unchanged: usize,
+    pub failed: usize,
+    pub reported: Vec<(&'static str, Option<String>)>,
+    pub unread: Option<StorageError>,
+}
+
+impl DriftPass {
+    pub fn ok(&self) -> bool {
+        self.unread.is_none() && self.failed == 0
+    }
+
+    fn log(&mut self, elapsed: Duration, reports: &Throttle, drift_event_id: Option<String>) {
+        let sentry_event_id = report_errors(
+            DRIFT_OPERATION,
+            self.unread.as_ref(),
+            &mut self.reported,
+            reports,
+        )
+        .or(drift_event_id);
+        let nonzero = |count: usize| (count > 0).then_some(count);
+        let (drifted, unchanged, failed) = (
+            nonzero(self.drifted),
+            nonzero(self.unchanged),
+            nonzero(self.failed),
+        );
+        let code = self.reported.first().map(|(code, _)| *code);
+        let sqlstate = self
+            .reported
+            .first()
+            .and_then(|(_, sqlstate)| sqlstate.as_deref());
+        let duration_ms = elapsed_ms(elapsed);
+        let store = Store::AppStore.name();
+        macro_rules! drift_line {
+            ($level:ident) => {
+                tracing::$level!(
+                    operation = DRIFT_OPERATION,
+                    store,
+                    checked = self.checked,
+                    drifted,
+                    unchanged,
+                    failed,
+                    code,
+                    sqlstate,
+                    duration_ms,
+                    sentry_event_id,
+                    "{DRIFT_OPERATION}"
+                )
+            };
+        }
+        match () {
+            _ if code.is_some() => drift_line!(error),
+            _ if self.drifted > 0 => drift_line!(warn),
+            _ if self.checked == 0 && self.failed == 0 => drift_line!(debug),
+            _ => drift_line!(info),
+        }
+    }
+}
+
+// What one `sweep.history` pass came to across the environments it checked.
+#[derive(Debug, Default, PartialEq)]
+pub struct HistoryPass {
+    pub environments: Vec<EnvironmentHistoryPass>,
+}
+
+impl HistoryPass {
+    pub fn ok(&self) -> bool {
+        self.environments.iter().all(EnvironmentHistoryPass::ok)
+    }
+
+    pub fn environment(&self, environment: Environment) -> Option<&EnvironmentHistoryPass> {
+        self.environments
+            .iter()
+            .find(|entry| entry.environment == environment)
+    }
+}
+
+// What `sweep.history` came to for one environment.
+#[derive(Debug, PartialEq)]
+pub struct EnvironmentHistoryPass {
+    pub environment: Environment,
+    pub pages: usize,
+    pub fetched: usize,
+    pub applied: usize,
+    pub settled: usize,
+    pub duplicates: usize,
+    pub awaiting: usize,
+    pub refused: usize,
+    pub failed: usize,
+    pub truncated: bool,
+    pub reported: Vec<(&'static str, Option<String>)>,
+    pub unread: Option<StorageError>,
+}
+
+impl EnvironmentHistoryPass {
+    fn new(environment: Environment) -> EnvironmentHistoryPass {
+        EnvironmentHistoryPass {
+            environment,
+            pages: 0,
+            fetched: 0,
+            applied: 0,
+            settled: 0,
+            duplicates: 0,
+            awaiting: 0,
+            refused: 0,
+            failed: 0,
+            truncated: false,
+            reported: Vec::new(),
+            unread: None,
+        }
+    }
+
+    pub fn ok(&self) -> bool {
+        self.unread.is_none() && self.failed == 0 && self.refused == 0
+    }
+
+    fn count(&mut self, outcome: HistoryEntryOutcome) {
+        match outcome {
+            HistoryEntryOutcome::Applied { .. } => self.applied += 1,
+            HistoryEntryOutcome::Settled(_) => self.settled += 1,
+            HistoryEntryOutcome::Duplicate => self.duplicates += 1,
+            HistoryEntryOutcome::AwaitsStatus(awaiting) => {
+                self.awaiting += 1;
+                if matches!(awaiting, Awaiting::LatestUnconfirmed) {
+                    record_report(&mut self.reported, awaiting.code(), None);
+                }
+            }
+            HistoryEntryOutcome::Refused(code)
+            | HistoryEntryOutcome::Unsupported(code)
+            | HistoryEntryOutcome::Unverifiable(code) => {
+                self.refused += 1;
+                record_report(&mut self.reported, code, None);
+            }
+            HistoryEntryOutcome::Failed(failure) => {
+                self.failed += 1;
+                record_report(&mut self.reported, failure.code(), failure.sqlstate());
+            }
+        }
+    }
+
+    fn log(&mut self, elapsed: Duration, reports: &Throttle) {
+        let sentry_event_id = report_errors(
+            HISTORY_OPERATION,
+            self.unread.as_ref(),
+            &mut self.reported,
+            reports,
+        );
+        let nonzero = |count: usize| (count > 0).then_some(count);
+        let (applied, settled, duplicates, awaiting, refused, failed) = (
+            nonzero(self.applied),
+            nonzero(self.settled),
+            nonzero(self.duplicates),
+            nonzero(self.awaiting),
+            nonzero(self.refused),
+            nonzero(self.failed),
+        );
+        let truncated = self.truncated.then_some(true);
+        let code = self.reported.first().map(|(code, _)| *code);
+        let sqlstate = self
+            .reported
+            .first()
+            .and_then(|(_, sqlstate)| sqlstate.as_deref());
+        let duration_ms = elapsed_ms(elapsed);
+        let store = Store::AppStore.name();
+        let environment = self.environment.name();
+        macro_rules! history_line {
+            ($level:ident) => {
+                tracing::$level!(
+                    operation = HISTORY_OPERATION,
+                    store,
+                    environment,
+                    pages = self.pages,
+                    fetched = self.fetched,
+                    applied,
+                    settled,
+                    duplicates,
+                    awaiting,
+                    refused,
+                    failed,
+                    truncated,
+                    code,
+                    sqlstate,
+                    duration_ms,
+                    sentry_event_id,
+                    "{HISTORY_OPERATION}"
+                )
+            };
+        }
+        match () {
+            _ if code.is_some() => history_line!(error),
+            _ if self.truncated || self.awaiting > 0 => history_line!(warn),
+            _ if self.fetched == 0 => history_line!(debug),
+            _ => history_line!(info),
+        }
+    }
 }
 
 // What one pass came to: how many rows it met with each outcome, and the reportable ones by code.
@@ -230,11 +947,8 @@ pub struct Pass {
 impl Pass {
     fn count(&mut self, outcome: KeptOutcome) {
         let reported = outcome.reported();
-        if let (true, Some(code)) = (reported, outcome.code())
-            && !self.reported.iter().any(|(met, _)| *met == code)
-        {
-            self.reported
-                .push((code, outcome.sqlstate().map(str::to_owned)));
+        if let (true, Some(code)) = (reported, outcome.code()) {
+            record_report(&mut self.reported, code, outcome.sqlstate());
         }
         match outcome {
             KeptOutcome::Applied { .. } => self.applied += 1,
@@ -257,16 +971,12 @@ impl Pass {
     }
 
     fn log(&mut self, elapsed: Duration, reports: &Throttle) {
-        if let Some(unread) = &self.unread {
-            self.reported
-                .insert(0, (unread.code(), unread.sqlstate().map(str::to_owned)));
-        }
-        let mut sentry_event_id = None;
-        for (code, sqlstate) in &mut self.reported {
-            let event_id =
-                reports.report(sentry::Level::Error, OPERATION, code, sqlstate.as_deref());
-            sentry_event_id = sentry_event_id.or(event_id);
-        }
+        let sentry_event_id = report_errors(
+            INBOX_OPERATION,
+            self.unread.as_ref(),
+            &mut self.reported,
+            reports,
+        );
         let rows = self.rows();
         let nonzero = |count: usize| (count > 0).then_some(count);
         let (applied, settled, awaiting, duplicate, failed, refused, without_door) = (
@@ -283,12 +993,12 @@ impl Pass {
             .reported
             .first()
             .and_then(|(_, sqlstate)| sqlstate.as_deref());
-        let duration_ms = (elapsed.as_secs_f64() * 100_000.0).round() / 100.0;
+        let duration_ms = elapsed_ms(elapsed);
         // tracing fixes a line's level at the call, so the line is written once, placed below.
         macro_rules! pass_line {
             ($level:ident) => {
                 tracing::$level!(
-                    operation = OPERATION,
+                    operation = INBOX_OPERATION,
                     rows,
                     applied,
                     settled,
@@ -301,7 +1011,7 @@ impl Pass {
                     sqlstate,
                     duration_ms,
                     sentry_event_id,
-                    "{OPERATION}"
+                    "{INBOX_OPERATION}"
                 )
             };
         }

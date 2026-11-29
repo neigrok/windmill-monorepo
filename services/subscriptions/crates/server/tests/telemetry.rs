@@ -3,8 +3,11 @@ use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use sentry::protocol::{
+    EnvelopeItem, MonitorCheckIn, MonitorCheckInStatus, MonitorIntervalUnit, MonitorSchedule,
+};
 use serde_json::{Value, json};
-use server::telemetry::{SERVICE_CRATES, json_lines, report_failure};
+use server::telemetry::{SERVICE_CRATES, json_lines, report_failure, start_monitor_check_in};
 use tracing_subscriber::prelude::*;
 
 #[derive(Clone)]
@@ -100,5 +103,117 @@ fn a_failure_reaches_sentry_as_its_operation_and_code_and_writes_one_line() {
             "sqlstate": "28000",
             "sentry_event_id": event.event_id.simple().to_string(),
         })
+    );
+}
+
+#[test]
+fn a_monitor_check_in_sends_in_progress_then_ok_or_error() {
+    let collect = |envelopes: Vec<sentry::Envelope>| -> Vec<MonitorCheckIn> {
+        envelopes
+            .into_iter()
+            .flat_map(|envelope| envelope.items().cloned().collect::<Vec<_>>())
+            .filter_map(|item| match item {
+                EnvelopeItem::MonitorCheckIn(check_in) => Some(check_in),
+                _ => None,
+            })
+            .collect()
+    };
+
+    let mut options = sentry::ClientOptions::new();
+    options.environment = Some("production".into());
+    let envelopes = sentry::test::with_captured_envelopes_options(
+        || {
+            let ok = start_monitor_check_in("subscriptions-hourly-sweep", 60);
+            ok.finish(true);
+            let failed = start_monitor_check_in("subscriptions-hourly-sweep", 60);
+            failed.finish(false);
+            let dropped = start_monitor_check_in("subscriptions-hourly-sweep", 60);
+            drop(dropped);
+        },
+        options,
+    );
+
+    let check_ins = collect(envelopes);
+    assert_eq!(check_ins.len(), 6);
+    assert_eq!(check_ins[0].check_in_id, check_ins[1].check_in_id);
+    assert_eq!(check_ins[2].check_in_id, check_ins[3].check_in_id);
+    assert_eq!(check_ins[4].check_in_id, check_ins[5].check_in_id);
+    assert_ne!(check_ins[0].check_in_id, check_ins[2].check_in_id);
+    assert_eq!(
+        check_ins
+            .iter()
+            .map(|check_in| (
+                check_in.monitor_slug.as_str(),
+                check_in.environment.as_deref(),
+                check_in.status,
+                check_in.duration.is_some(),
+                check_in
+                    .monitor_config
+                    .as_ref()
+                    .map(|config| config.schedule.clone()),
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                "subscriptions-hourly-sweep",
+                Some("production"),
+                MonitorCheckInStatus::InProgress,
+                false,
+                Some(MonitorSchedule::Interval {
+                    value: 60,
+                    unit: MonitorIntervalUnit::Minute,
+                }),
+            ),
+            (
+                "subscriptions-hourly-sweep",
+                Some("production"),
+                MonitorCheckInStatus::Ok,
+                true,
+                Some(MonitorSchedule::Interval {
+                    value: 60,
+                    unit: MonitorIntervalUnit::Minute,
+                }),
+            ),
+            (
+                "subscriptions-hourly-sweep",
+                Some("production"),
+                MonitorCheckInStatus::InProgress,
+                false,
+                Some(MonitorSchedule::Interval {
+                    value: 60,
+                    unit: MonitorIntervalUnit::Minute,
+                }),
+            ),
+            (
+                "subscriptions-hourly-sweep",
+                Some("production"),
+                MonitorCheckInStatus::Error,
+                true,
+                Some(MonitorSchedule::Interval {
+                    value: 60,
+                    unit: MonitorIntervalUnit::Minute,
+                }),
+            ),
+            (
+                "subscriptions-hourly-sweep",
+                Some("production"),
+                MonitorCheckInStatus::InProgress,
+                false,
+                Some(MonitorSchedule::Interval {
+                    value: 60,
+                    unit: MonitorIntervalUnit::Minute,
+                }),
+            ),
+            (
+                "subscriptions-hourly-sweep",
+                Some("production"),
+                MonitorCheckInStatus::Error,
+                true,
+                Some(MonitorSchedule::Interval {
+                    value: 60,
+                    unit: MonitorIntervalUnit::Minute,
+                }),
+            ),
+        ]
     );
 }

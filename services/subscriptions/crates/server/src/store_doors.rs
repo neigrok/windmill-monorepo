@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod server_api;
 
-pub use server_api::{HintWritten, TestNotificationOutcome, run_test_notification};
+pub use server_api::{HintWritten, SweepPull, TestNotificationOutcome, run_test_notification};
 
 use app_store::decoding::{self, Awaiting, Decoded};
 use app_store::server_api::AppStoreApi;
@@ -139,7 +139,7 @@ impl AppStoreDoor {
         }
     }
 
-    fn now(&self) -> domain::Instant {
+    pub fn now(&self) -> domain::Instant {
         let millis = (self.clock)()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_millis() as i64);
@@ -298,6 +298,62 @@ impl AppStoreDoor {
         }
     }
 
+    // §7 step 4: verifies a notification returned by Apple's notification history API against the pinned root and the
+    // environment asked for, then feeds it through §5.1 steps 3 and 4 (inbox insert + apply). The public door's 8-day
+    // age cap is omitted because the payload came directly from Apple's authenticated history endpoint (up to 180 days
+    // in production, 30 in sandbox).
+    pub async fn ingest_history_notification(
+        &self,
+        expected_environment: Environment,
+        signed_payload: String,
+    ) -> HistoryEntryOutcome {
+        let verifying = signed_payload.clone();
+        let notification = match self
+            .verified(move |verifier| verifier.verify_notification(&verifying))
+            .await
+        {
+            Ok(notification) => notification,
+            Err(refusal) => return HistoryEntryOutcome::Refused(refusal.code()),
+        };
+        let environment = Environment::from(notification.environment);
+        if environment != expected_environment {
+            return HistoryEntryOutcome::Refused("environment");
+        }
+        if notification.notification_uuid.contains('\0') {
+            return HistoryEntryOutcome::Refused("notification_uuid");
+        }
+        let received = self
+            .ledger
+            .receive(storage::Notification {
+                store: Store::AppStore,
+                id: notification.notification_uuid.clone(),
+                environment,
+                signed_payload: signed_payload.clone(),
+            })
+            .await;
+        let kept_outcome = match received {
+            Ok(Receipt::Duplicate(None)) => return HistoryEntryOutcome::Duplicate,
+            Ok(Receipt::Kept(kept)) => self.apply(&notification, &kept).await,
+            Ok(Receipt::Duplicate(Some(kept))) => {
+                if kept.notification().signed_payload == signed_payload {
+                    self.apply(&notification, &kept).await
+                } else {
+                    self.apply_kept(&kept).await
+                }
+            }
+            Err(failure) => return HistoryEntryOutcome::Failed(failure),
+        };
+        match kept_outcome {
+            KeptOutcome::Applied { events } => HistoryEntryOutcome::Applied { events },
+            KeptOutcome::Settled(code) => HistoryEntryOutcome::Settled(code),
+            KeptOutcome::AlreadySettled => HistoryEntryOutcome::Duplicate,
+            KeptOutcome::AwaitsStatus(awaiting) => HistoryEntryOutcome::AwaitsStatus(awaiting),
+            KeptOutcome::Unsupported(code) => HistoryEntryOutcome::Unsupported(code),
+            KeptOutcome::Unverifiable(code) => HistoryEntryOutcome::Unverifiable(code),
+            KeptOutcome::Failed(failure) => HistoryEntryOutcome::Failed(failure),
+        }
+    }
+
     // Step 4 for a notification the inbox holds, read from the inbox's own copy: a redelivery whose bytes differ, or a
     // row the sweep found unsettled. The door's own rules held when it was kept and are not asked again.
     pub async fn apply_kept(&self, kept: &KeptNotification) -> KeptOutcome {
@@ -376,6 +432,18 @@ impl AppStoreDoor {
             Err(failure) => KeptOutcome::Failed(failure),
         }
     }
+}
+
+// What §7 step 4 came to for one notification entry returned by Apple's notification history.
+pub enum HistoryEntryOutcome {
+    Applied { events: usize },
+    Settled(&'static str),
+    Duplicate,
+    AwaitsStatus(Awaiting),
+    Refused(&'static str),
+    Unsupported(&'static str),
+    Unverifiable(&'static str),
+    Failed(StorageError),
 }
 
 // What step 4 came to for a notification the inbox holds, by the door or by the sweep.

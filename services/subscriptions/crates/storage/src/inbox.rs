@@ -1,6 +1,6 @@
 use std::fmt;
 
-use domain::{Environment, Store};
+use domain::{Environment, Instant, Store};
 use sqlx::{FromRow, PgConnection};
 
 use crate::ledger::{self, Ledger, PgQuery, StorageError, commit};
@@ -13,6 +13,8 @@ const SELECT_KEPT_UNSETTLED: &str = "select store, notification_id, environment,
 const SELECT_UNSETTLED: &str = "select store, notification_id, environment, signed_payload from inbox \
      where settled_at is null and (next_attempt_at is null or next_attempt_at <= now_millis()) \
      order by received_at, notification_id limit $1";
+const SELECT_NEWEST_RECEIVED_AT: &str = "select max(received_at) from inbox \
+     where store = $1 and environment = $2";
 // A kept notification's lock. Every write that changes its inbox row holds it first, so the door, a redelivery and the
 // sweep apply it once, and a settle, a postponement or a failed attempt counted beside an apply waits for the apply to
 // end. `receive` only inserts the row.
@@ -111,6 +113,20 @@ impl Ledger {
             .fetch_all(&self.pool)
             .await?;
         rows.into_iter().map(KeptNotification::try_from).collect()
+    }
+
+    // §7 step 4: when the ledger last kept a notification for this store and environment, if ever.
+    pub async fn newest_inbox_received_at(
+        &self,
+        store: Store,
+        environment: Environment,
+    ) -> Result<Option<Instant>, StorageError> {
+        let received_at: Option<i64> = sqlx::query_scalar(SELECT_NEWEST_RECEIVED_AT)
+            .bind(store.name())
+            .bind(environment.name())
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(received_at.map(Instant::from_epoch_millis))
     }
 
     // Settles a notification there is nothing to apply for, such as Apple's test, with the code of what it was.

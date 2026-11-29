@@ -4,11 +4,12 @@ use std::panic::{AssertUnwindSafe, resume_unwind};
 use domain::{
     BillingInterval, EndReason, Ending, Environment, Instant, Lineage, Money, NextCharge,
     Observation, ObservedPeriod, Offer, OfferKind, Ownership, PeriodChange, Plan, ProductId,
-    Renewal, Span, State, Status, Store, StoreSubscriptionId, StoreTransactionId, Storefront,
+    RENEWAL_SLACK, Renewal, Span, State, Status, Store, StoreSubscriptionId, StoreTransactionId,
+    Storefront,
 };
 use futures_util::FutureExt;
 use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection};
-use storage::{AccountClaim, Applied, Ledger, Observed};
+use storage::{AccountClaim, Applied, Ledger, Observed, SweepCandidate, SweepCursor};
 use url::Url;
 use uuid::Uuid;
 
@@ -182,6 +183,248 @@ async fn every_state_and_name_the_domain_has_reads_back_as_written_by_lineage_an
                 .collect::<Vec<_>>()
         );
         assert_eq!(ledger.subscription(Uuid::new_v4()).await.unwrap(), None);
+        ledger.close().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
+async fn due_and_stale_subscriptions_filter_order_and_paginate_deterministically() {
+    with_empty_database(async |url| {
+        let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();
+        let hour = 3_600_000_i64;
+        let day = 24 * hour;
+        let now = Instant::from_epoch_millis(1_801_353_600_000);
+        let horizon = Instant::from_epoch_millis(now.epoch_millis() + hour);
+        let stale_before = Instant::from_epoch_millis(now.epoch_millis() - 7 * day);
+        let slack = RENEWAL_SLACK.as_millis() as i64;
+
+        let make = |id: &str,
+                    env: Environment,
+                    state: State,
+                    end_ms: i64,
+                    auto_renew: bool,
+                    pulled_at: Option<i64>| {
+            let mut obs = statement(id, state);
+            obs.lineage.environment = env;
+            obs.status.current_period.end = Instant::from_epoch_millis(end_ms);
+            obs.status.renewal.auto_renew = auto_renew;
+            if !auto_renew {
+                obs.status.renewal.next_charge = None;
+            }
+            Observed {
+                observation: obs,
+                hint: None,
+                claim: None,
+                pulled_at: pulled_at.map(Instant::from_epoch_millis),
+            }
+        };
+
+        // Due cases:
+        // 1. Sandbox active renewing within 1h (no renewal slack in sandbox), never verified (NULLS FIRST).
+        ledger
+            .apply(make(
+                "due-sandbox-soon",
+                Environment::Sandbox,
+                State::Active {
+                    pause_scheduled_for: None,
+                },
+                now.epoch_millis() + hour / 2,
+                true,
+                None,
+            ))
+            .await
+            .unwrap();
+        // 2. Production active renewing whose period ended > 23h ago (period_end + 24h slack <= horizon).
+        ledger
+            .apply(make(
+                "due-prod-slack-soon",
+                Environment::Production,
+                State::Active {
+                    pause_scheduled_for: None,
+                },
+                now.epoch_millis() - slack + hour / 2,
+                true,
+                Some(now.epoch_millis() - 10 * day),
+            ))
+            .await
+            .unwrap();
+        // 3. Production active non-renewing within 1h (no slack when auto_renew = false).
+        ledger
+            .apply(make(
+                "due-prod-cancelled-soon",
+                Environment::Production,
+                State::Active {
+                    pause_scheduled_for: None,
+                },
+                now.epoch_millis() + hour / 2,
+                false,
+                Some(now.epoch_millis() - 8 * day),
+            ))
+            .await
+            .unwrap();
+        // 4. Grace whose grace_ends_at has passed.
+        ledger
+            .apply(make(
+                "due-grace-past",
+                Environment::Production,
+                State::Grace {
+                    payment_failed_at: Instant::from_epoch_millis(now.epoch_millis() - 2 * day),
+                    grace_ends_at: Instant::from_epoch_millis(now.epoch_millis() - hour),
+                },
+                now.epoch_millis() - 2 * day,
+                true,
+                Some(now.epoch_millis() - day),
+            ))
+            .await
+            .unwrap();
+        // 5. OnHold is always due even though accessUntil is null.
+        ledger
+            .apply(make(
+                "due-on-hold",
+                Environment::Sandbox,
+                State::OnHold {
+                    payment_failed_at: Instant::from_epoch_millis(now.epoch_millis() - day),
+                },
+                now.epoch_millis() - day,
+                true,
+                Some(now.epoch_millis() - 2 * hour),
+            ))
+            .await
+            .unwrap();
+
+        // Not-due cases:
+        // Production active renewing whose period just ended (still has 24h slack -> accessUntil > horizon).
+        ledger
+            .apply(make(
+                "not-due-prod-in-slack",
+                Environment::Production,
+                State::Active {
+                    pause_scheduled_for: None,
+                },
+                now.epoch_millis() - hour,
+                true,
+                Some(now.epoch_millis() - 9 * day),
+            ))
+            .await
+            .unwrap();
+        // Already verified at `now` (excluded from current pass).
+        ledger
+            .apply(make(
+                "not-due-already-verified",
+                Environment::Sandbox,
+                State::OnHold {
+                    payment_failed_at: Instant::from_epoch_millis(now.epoch_millis() - day),
+                },
+                now.epoch_millis() - day,
+                true,
+                Some(now.epoch_millis()),
+            ))
+            .await
+            .unwrap();
+        // Paused (stale, not due).
+        ledger
+            .apply(make(
+                "paused-stale",
+                Environment::Production,
+                State::Paused {
+                    paused_at: Instant::from_epoch_millis(now.epoch_millis() - 10 * day),
+                    resumes_at: Some(Instant::from_epoch_millis(now.epoch_millis() + 10 * day)),
+                },
+                now.epoch_millis() - 10 * day,
+                false,
+                Some(now.epoch_millis() - 10 * day),
+            ))
+            .await
+            .unwrap();
+        // Expired and revoked (never due, never stale even with null verified_at).
+        ledger
+            .apply(make(
+                "expired-null-verified",
+                Environment::Sandbox,
+                State::Expired(Ending {
+                    at: Instant::from_epoch_millis(now.epoch_millis() - day),
+                    reason: EndReason::Cancelled,
+                }),
+                now.epoch_millis() - day,
+                false,
+                None,
+            ))
+            .await
+            .unwrap();
+        ledger
+            .apply(make(
+                "revoked-old-verified",
+                Environment::Production,
+                State::Revoked(Ending {
+                    at: Instant::from_epoch_millis(now.epoch_millis() - day),
+                    reason: EndReason::Refunded,
+                }),
+                now.epoch_millis() - day,
+                false,
+                Some(now.epoch_millis() - 20 * day),
+            ))
+            .await
+            .unwrap();
+
+        // Paginate due_subscriptions 2 rows at a time without modifying rows (simulating failed pulls):
+        // keyset cursor must visit every row once in `(verified_at asc nulls first, id asc)` order.
+        let mut due_all: Vec<SweepCandidate> = Vec::new();
+        let mut cursor: Option<SweepCursor> = None;
+        loop {
+            let page = ledger
+                .due_subscriptions(horizon, now, cursor.as_ref(), 2)
+                .await
+                .unwrap();
+            if page.is_empty() {
+                break;
+            }
+            cursor = page.last().map(SweepCandidate::cursor);
+            due_all.extend(page);
+        }
+        let due_ids: Vec<&str> = due_all
+            .iter()
+            .map(|c| c.lineage.store_subscription_id.as_str())
+            .collect();
+        assert_eq!(
+            due_ids,
+            [
+                "due-sandbox-soon",
+                "due-prod-slack-soon",
+                "due-prod-cancelled-soon",
+                "due-grace-past",
+                "due-on-hold",
+            ]
+        );
+
+        // Paginate stale_subscriptions 2 rows at a time: includes NULL and < stale_before, excludes terminal & fresh.
+        let mut stale_all: Vec<SweepCandidate> = Vec::new();
+        let mut cursor: Option<SweepCursor> = None;
+        loop {
+            let page = ledger
+                .stale_subscriptions(stale_before, cursor.as_ref(), 2)
+                .await
+                .unwrap();
+            if page.is_empty() {
+                break;
+            }
+            cursor = page.last().map(SweepCandidate::cursor);
+            stale_all.extend(page);
+        }
+        let stale_ids: Vec<&str> = stale_all
+            .iter()
+            .map(|c| c.lineage.store_subscription_id.as_str())
+            .collect();
+        assert_eq!(stale_ids[0], "due-sandbox-soon");
+        // Both paused-stale and due-prod-slack-soon share verified_at = now - 10d (ordered by id).
+        let mut tied_10d = vec![stale_ids[1], stale_ids[2]];
+        tied_10d.sort();
+        assert_eq!(tied_10d, ["due-prod-slack-soon", "paused-stale"]);
+        assert_eq!(stale_ids[3], "not-due-prod-in-slack");
+        assert_eq!(stale_ids[4], "due-prod-cancelled-soon");
+        assert_eq!(stale_ids.len(), 5);
+
         ledger.close().await;
     })
     .await;

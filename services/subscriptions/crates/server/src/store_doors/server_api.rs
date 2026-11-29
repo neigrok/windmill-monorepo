@@ -4,7 +4,9 @@
 use std::time::{Duration, Instant};
 
 use app_store::decoding::{self, Decoded};
-use app_store::server_api::{ApiFailure, AppStoreApi, SendAttemptResult};
+use app_store::server_api::{
+    ApiFailure, AppStoreApi, NotificationHistoryPage, NotificationHistoryRequest, SendAttemptResult,
+};
 use app_store::verification::{self, AccountToken};
 use axum::Json;
 use axum::body::Bytes;
@@ -257,9 +259,42 @@ impl AppStoreDoor {
         }
     }
 
-    // Whether the sweep has the API to write the hints a claim owes the App Store.
-    pub fn writes_store_hints(&self) -> bool {
+    // Whether the deployment holds an in-app purchase key for the App Store Server API.
+    pub fn has_store_api(&self) -> bool {
         self.api.is_some()
+    }
+
+    // §7 steps 2 and 3: pulls a subscription's current state from Apple and applies it without a claim, advancing
+    // `verifiedAt` even when nothing changed.
+    pub async fn pull_for_sweep(&self, lineage: &Lineage) -> SweepPull {
+        match self.pull_and_apply(lineage, None).await {
+            Ok((events, _)) => SweepPull::Applied { events },
+            Err(Outcome::StoreApiUnavailable) => SweepPull::StoreApiUnavailable,
+            Err(Outcome::PullFailed(failure)) => SweepPull::PullFailed {
+                code: failure.code(),
+                ends_the_pass: failure.of_the_api(),
+            },
+            Err(Outcome::LedgerFailed { failure, .. }) => SweepPull::LedgerFailed(failure),
+            Err(Outcome::Refused { code, .. }) => SweepPull::Refused(code),
+            Err(Outcome::Applied { .. }) => {
+                unreachable!("pull_and_apply answers Ok when applied")
+            }
+        }
+    }
+
+    // §7 step 4: reads one page of Apple's notification history for `environment`, returning `None` while no API key
+    // is configured.
+    pub async fn notification_history(
+        &self,
+        environment: Environment,
+        request: &NotificationHistoryRequest,
+        pagination_token: Option<&str>,
+    ) -> Option<Result<NotificationHistoryPage, ApiFailure>> {
+        let api = self.api.as_ref()?;
+        Some(
+            api.notification_history(environment, request, pagination_token)
+                .await,
+        )
     }
 
     // §4: the account a claim bound, written to the App Store as the lineage's app account token, then cleared from
@@ -356,6 +391,25 @@ impl PullFailure {
             PullFailure::Unreadable(code) => code,
         }
     }
+
+    fn of_the_api(&self) -> bool {
+        matches!(self, PullFailure::Api(failure) if failure.of_the_api())
+    }
+}
+
+// What one status pull during the hourly sweep (§7 steps 2 and 3) came to.
+#[derive(Debug, PartialEq)]
+pub enum SweepPull {
+    Applied {
+        events: usize,
+    },
+    StoreApiUnavailable,
+    PullFailed {
+        code: &'static str,
+        ends_the_pass: bool,
+    },
+    LedgerFailed(StorageError),
+    Refused(&'static str),
 }
 
 // What one claim or refresh came to: the one line that logs it, and its answer. The line names no account,
