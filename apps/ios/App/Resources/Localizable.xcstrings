@@ -2206,6 +2206,9 @@
     "Couldn't sign out. Try again." : {
 
     },
+    "Couldn't undo. The page changed." : {
+
+    },
     "Couldn’t bring back %@" : {
       "comment" : "The band after an Undo of a delete brought nothing back: the name of the step, the roadmap or the kind, or a subtask's words or a link's title"
     },

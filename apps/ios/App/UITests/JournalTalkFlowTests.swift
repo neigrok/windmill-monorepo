@@ -28,7 +28,7 @@ import XCTest
     XCTAssertTrue(app.buttons["talk-stop"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.descendants(matching: .any)["talk-line"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.settled, timeout: 15),
-                  "VoiceOver reads the settled words alone while the last turn is still arriving")
+                  "Settled: \(app.textViews["journal-editor"].value as? String ?? "none")")
   }
 
   func testAPressWritesTheWordsOnTodaysPageAndStopKeepsThemForTypingAfter() {
@@ -45,6 +45,7 @@ import XCTest
     app.buttons["talk-stop"].tap()
     XCTAssertTrue(line.waitForLabel(line.label.replacingOccurrences(of: "Listening", with: "Finishing…"), timeout: 5))
     XCTAssertTrue(app.buttons["write-today"].exists && !app.buttons["write-today"].isEnabled, "Talk and Write wait, disabled, while the take ends")
+    XCTAssertEqual(editor.value as? String, Self.settled, "VoiceOver reads the settled words alone while the last turn settles")
     XCTAssertTrue(band(app).waitForExistence(timeout: 20))
     XCTAssertTrue(band(app).staticTexts["Added to today"].exists)
     XCTAssertEqual(app.buttons["talk-band-action"].label, "Undo")

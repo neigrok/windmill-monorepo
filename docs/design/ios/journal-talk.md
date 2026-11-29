@@ -1,14 +1,12 @@
 # Talk — iOS Journal
 
-Status: ✅ Ready for dev, approved by the owner on 2026-11-28; 03.34P is a 🧪 proposal. Built on the iPhone: the
-bar, the Talk line, the band and the sign-in door from Talk. Without Windmill One the band says *Talk is part of Windmill
-One.* until the store door exists. Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
+Status: ✅ Ready for dev, approved by the owner on 2026-11-28, and 03.34P on 2026-11-29. Built on the iPhone: the
+bar, the Talk line, the band and the sign-in door from Talk. Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
 file holds what a person sees on the iPhone and every word Talk says there.
 
 The boards are in [03 · Windmill One — Talk and Echoes](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=259-1850)
-on the Journal file's iOS page, each Dark and Light: 03.11P–03.33P, and 03.1Pb, 03.2Pb and 03.7Pb,
-which replace the archived 03.1P, 03.2P and 03.7P. 03.34P, an Undo that changed nothing, is a
-proposal beside them. Their [NOTE](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=340-4901)
+on the Journal file's iOS page, each Dark and Light: 03.11P–03.34P, and 03.1Pb, 03.2Pb and 03.7Pb,
+which replace the archived 03.1P, 03.2P and 03.7P. Their [NOTE](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=340-4901)
 names the SwiftUI element of every part. The parts are three components on the file's Components
 page: the bottom bar during a take (`336:103`), the Talk line (`336:150`) and the band (`336:168`).
 
@@ -33,13 +31,14 @@ Talk draws three things and no sheet of its own.
 - **The band.** The room's `RoomTransient`, above the bottom bar as 02.2P draws it. Talk says here
   what it says when no take runs: why it cannot start, why a take ended, and Undo. One sentence in
   ink and at most one control. It leaves by its control, a swipe down, the next press of Talk or
-  Write, or when the room is left, and runs no timer.
+  Write, or when the room is left, and runs no timer. When the day changes the band goes, but for a take
+  the day's end itself ended, whose sentence stays on the new day's page.
 
 Doors are sheets and are not Talk's. Signed out, a press opens the Shell's sign-in door, which says
 first that Talk is part of Windmill One (03.12P), and Talk goes on to the checks after sign-in.
-Without Windmill One it opens the store door the [subscriptions](../../foundation/subscriptions.md)
-work designs. Talk has no Live Activity and nothing in the Dynamic Island, since a take ends when the
-app leaves the foreground.
+Without Windmill One the band says so until the store door the
+[subscriptions](../../foundation/subscriptions.md) work designs exists. Talk has no Live Activity and
+nothing in the Dynamic Island, since a take ends when the app leaves the foreground.
 
 ## The take
 
@@ -133,9 +132,9 @@ The band, with *Undo* when the take wrote words.
 
 A take the person ends before it wrote a word shows no band.
 
-🧪 Proposal, 03.34P: an Undo that changed nothing. Undo writes only while the page is exactly as the
-take left it. If the page changed on another device in between, Undo removes nothing, the words stay
-unlit, and the band says *Couldn't undo. The page changed.* with the dismiss xmark.
+An Undo that changed nothing (03.34P): Undo writes only while the page is exactly as the take left it. If
+the page changed on another device in between, Undo removes nothing, the words stay unlit, and the band
+says *Couldn't undo. The page changed.* with the dismiss xmark.
 
 ### When Talk cannot start
 
@@ -148,7 +147,7 @@ that holds; the microphone comes after every check on the account.
 | 1 | Signed out | none: the sign-in door opens | |
 | 2 | Offline | *Talk needs a connection. Typing works offline.* | dismiss |
 | 3 | This build is retired | *Update Windmill to use Talk.* | *Update* |
-| 4 | No Windmill One | none: the store door opens | |
+| 4 | No Windmill One | *Talk is part of Windmill One.*, until the store door exists | dismiss |
 | 5 | Windmill One with no funded period | *Talk returns when your Windmill One period is paid.* | dismiss |
 | 6 | Allowance used | *Your AI allowance is used. Talk returns on 1 October.* The day is the allowance's `budgetResetsAt`; with no day, the first sentence alone. | dismiss |
 | 7 | The microphone | asked by the system the first time; refused, *The microphone is off for Windmill.* | *Open Settings* |

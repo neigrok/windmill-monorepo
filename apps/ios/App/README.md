@@ -1125,8 +1125,9 @@ left in the last minute; while it ends, Talk and Write, disabled. The Talk line 
 while a take runs: the spinner or the waveform symbol's own variable value, held whole under Reduce Motion and ink-dim
 during a bridge, over the disclosure. The band (`TalkBand`, `Sources/Journal/Talk/TalkWords.swift`, which holds every
 sentence of the design's tables) says why the last press could not start, which wins over an earlier take's end, why a
-take ended, and Undo while it is offered, with the passage lit in lamp-soft behind its lines; it leaves by its control, a
-swipe, Talk, Write, leaving the room or a new day, and runs no timer. Signed out, a press opens the Shell's sign-in door
+take ended, and Undo while it is offered, with the passage lit in lamp-soft behind its lines, and after an Undo a change
+made elsewhere refused, that the page changed; it leaves by its control, a swipe, Talk, Write, leaving the room or a new
+day, which keeps only the band of a take the day's end itself ended, and runs no timer. Signed out, a press opens the Shell's sign-in door
 with Talk's reason (`AppModel.RoomSignIn.talk`), and a sign-in from it presses again. Without Windmill One the band says
 *Talk is part of Windmill One.* with the dismiss until the store door exists (`TalkBand.refused`). Magic Tap starts and
 ends a take, the band's sentence is announced once it stands, and the take's haptics play as the design names them. The
@@ -1137,7 +1138,8 @@ The `journal-talk-<script>` boards (`TalkFixture`, Debug simulator) sign in on t
 write the design's Thursday, Friday and Saturday pages; and give the room's driver the played AI service, subscription and
 microphone, so a press of Talk plays the script by its name: `listening`, `words`, `connecting`, `last-minute`, `limit`,
 `midnight`, `microphone-taken`, `microphone-gone`, `capture-failed`, `idle`, `allowance-cut`, `funding-cut`,
-`paused-cut`, `unnamed-cut`, `busy-failed`, `bridge`, `bridge-failed` and `page-full` play a take; `offline`, `update`,
+`paused-cut`, `unnamed-cut`, `busy-failed`, `bridge`, `bridge-failed` and `page-full` play a take, and
+`undo-page-changed` plays a take and then changes the page as another device would before its Undo; `offline`, `update`,
 `no-windmill-one`, `unfunded`, `allowance-used`, `microphone-off`, `page-full-press` and `day-end-press` answer the press;
 `another-request`, `busy`, `off` and `defect` are the door's first failure; `microphone-ask` asks the system for the
 microphone; `signed-out` opens the sign-in door and, signed in, plays `words`. `-DWC` and `-RM` at a board's end draw

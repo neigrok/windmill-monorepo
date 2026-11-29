@@ -160,6 +160,51 @@ import SyncIOS
     #expect(model.talkBand == nil)
   }
 
+  @Test func anUndoAChangeMadeElsewhereRefusedLeavesTheWordsAndSaysSo() async throws {
+    let (rig, model, driver) = try room()
+    try await take(rig, driver)
+    try await TalkDriverTests.waitUntil { !model.talkHolds }
+    _ = try rig.inspect.run(SaveWords(day: rig.today, body: "Up early. Rang home after.\n\nWalked to the river.", retiring: []))
+    model.undoTalk()
+    #expect(driver.undone == false && !driver.offersUndo)
+    #expect(try rig.stored().text == "Up early. Rang home after.\n\nWalked to the river.")
+    #expect(model.document.body == "Up early. Rang home after.\n\nWalked to the river.")
+    #expect(model.talkBand == TalkBand("Couldn't undo. The page changed.", .dismiss))
+    model.dismissTalkBand()
+    #expect(model.talkBand == nil)
+  }
+
+  @Test func theTakeTheDaysEndEndedSaysSoOnTheNewDaysPage() async throws {
+    let (rig, model, driver) = try room(at: 1_790_899_140_000)
+    await driver.press()?.value
+    try await TalkDriverTests.waitUntil { rig.service.upgrades.waiters(for: Self.first) == 1 }
+    let socket = rig.service.open(Self.first)
+    socket.say(try Contract.started(Self.first))
+    try await TalkDriverTests.waitUntil { driver.phase == .listening }
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    try await TalkDriverTests.waitUntil { (try? rig.stored().text) == "Up early.\n\nWalked to the river." }
+    let mustEndBy = try #require(driver.mustEndBy)
+    rig.time.move(to: mustEndBy)
+    try await TalkDriverTests.waitUntil { driver.phase == .ending }
+    socket.say(try Contract.last("completed", "Walked to the river."))
+    try await TalkDriverTests.waitUntil { driver.phase == .ended && !model.talkHolds }
+    #expect(model.talkBand == TalkBand("Talk stops just before midnight.", .undo))
+    rig.time.move(to: mustEndBy + 60_000)
+    model.refresh()
+    #expect(model.editorDay == model.today && model.document.body.isEmpty)
+    #expect(model.talkBand == TalkBand("Talk stops just before midnight.", driver.offersUndo ? .undo : .dismiss))
+  }
+
+  @Test func theBandOfATakeThatEndedBeforeTheDayChangedGoesWithTheDay() async throws {
+    let (rig, model, driver) = try room()
+    try await take(rig, driver)
+    try await TalkDriverTests.waitUntil { !model.talkHolds }
+    #expect(model.talkBand == TalkBand("Added to today", .undo))
+    try await rig.moveOn(86_400_000)
+    model.refresh()
+    #expect(model.talkBand == nil)
+  }
+
   @Test func aChangeOfSeatSavesTheTakeAndGivesTheRoomItsPage() async throws {
     let (rig, model, driver) = try room()
     await driver.press()?.value

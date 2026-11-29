@@ -15,12 +15,13 @@ import SyncCore
     let endedWhy: TalkRefusal?
     let stop: CaptureStop?
     let offersUndo: Bool
+    let undone: Bool?
     let band: (sentence: String, control: TalkBand.Control)?
 
     init(_ name: String, refusal: TalkRefusal? = nil, ending: TalkBand.Ending? = nil, endedWhy: TalkRefusal? = nil, stop: CaptureStop? = nil,
-         offersUndo: Bool = false, _ band: (String, TalkBand.Control)?) {
+         offersUndo: Bool = false, undone: Bool? = nil, _ band: (String, TalkBand.Control)?) {
       self.name = name; self.refusal = refusal; self.ending = ending; self.endedWhy = endedWhy; self.stop = stop
-      self.offersUndo = offersUndo; self.band = band
+      self.offersUndo = offersUndo; self.undone = undone; self.band = band
     }
 
     var testDescription: String { name }
@@ -81,6 +82,12 @@ import SyncCore
         ending: TalkBand.Ending(.refused, code: "busy", opened: false), endedWhy: .busy, ("Talk is busy. Try again in a moment.", .dismiss)),
     Row("a refusal at the press over an earlier take that still offers Undo", refusal: .offline, ending: TalkBand.Ending(.person),
         offersUndo: true, ("Talk needs a connection. Typing works offline.", .dismiss)),
+    Row("03.34P an Undo a change made elsewhere refused", ending: TalkBand.Ending(.person), undone: false,
+        ("Couldn't undo. The page changed.", .dismiss)),
+    Row("an Undo the store did not take, offered again", ending: TalkBand.Ending(.limit), offersUndo: true, undone: false,
+        ("Talk stops at ten minutes. Tap Talk to go on.", .undo)),
+    Row("a take after an Undo that wrote, which is no longer offered", ending: TalkBand.Ending(.limit), undone: true,
+        ("Talk stops at ten minutes. Tap Talk to go on.", .dismiss)),
   ]
 
   @Test(arguments: cannotStart) func whenTalkCannotStart(_ row: Row) { expect(row) }
@@ -92,7 +99,7 @@ import SyncCore
   }
 
   func expect(_ row: Row) {
-    let band = TalkBand(refusal: row.refusal, ending: row.ending, endedWhy: row.endedWhy, stop: row.stop, offersUndo: row.offersUndo)
+    let band = TalkBand(refusal: row.refusal, ending: row.ending, endedWhy: row.endedWhy, stop: row.stop, offersUndo: row.offersUndo, undone: row.undone)
     #expect(band == row.band.map { TalkBand($0.sentence, $0.control) })
   }
 }

@@ -37,7 +37,8 @@ final class JournalModel {
   private(set) var talkHolds = false
   // Today's page as Talk last showed it, kept only when it changed.
   private(set) var talkPage: TalkPage?
-  // The band was sent away, by its control, a swipe, Write, leaving the room or a new day; a press brings its own answer.
+  // The band was sent away, by its control, a swipe, Write, leaving the room or a new day, which keeps only the band of the
+  // take the day's end itself ended; a press brings its own answer.
   private(set) var bandLeft = false
   // A press opened the sign-in door; a sign-in from it presses again (R-4).
   @ObservationIgnored var signingInForTalk = false
@@ -176,7 +177,7 @@ final class JournalModel {
   func transitionDay() throws -> Bool {
     let current = try runner.moment().today
     guard editorDay != current else { return false }
-    bandLeft = true
+    if !talkEndedByTheDay { bandLeft = true }
     let destination = try runner.read(Journal.scope, JournalRoom.init).days.first(where: { $0.day == current })?.document ?? PageDocument()
     if dirty || (editing && document.isWritten) {
       document.body = JournalWriting.claimBody(destination.body, document.body)
@@ -241,10 +242,12 @@ final class JournalModel {
 
   func stopTalk() { talk?.end() }
 
-  // Undo of the take the band offers it for: the page is read again, and the band goes whatever the Undo wrote.
+  // Undo of the take the band offers it for, and the page read again. One that wrote goes with its band; one a change made
+  // elsewhere refused leaves the band saying so (03.34P), and one the store did not take leaves Undo offered.
   func undoTalk() {
-    talk?.undo()
-    bandLeft = true
+    guard let talk else { return }
+    talk.undo()
+    bandLeft = talk.undone == true
     refresh()
   }
 
@@ -280,7 +283,13 @@ final class JournalModel {
   var talkBand: TalkBand? {
     guard let talk, !bandLeft, !talkHolds else { return nil }
     return TalkBand(refusal: talk.refusal, ending: talk.ended.map(TalkBand.Ending.init), endedWhy: talk.endedWhy, stop: talk.stop,
-                    offersUndo: talk.offersUndo)
+                    offersUndo: talk.offersUndo, undone: talk.undone)
+  }
+
+  // Whether the band tells of the take the day's end itself ended: its sentence stays true on the new day's page.
+  var talkEndedByTheDay: Bool {
+    guard let talk, talk.refusal == nil, let ended = talk.ended else { return false }
+    return ended.end.cause == .dayEnd && ended.opened
   }
 
   // Each step Talk publishes, followed. Where the page it shows moved, or no press or take holds the page any longer, the

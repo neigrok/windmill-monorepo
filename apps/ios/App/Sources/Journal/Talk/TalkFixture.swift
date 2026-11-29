@@ -56,7 +56,7 @@ enum TalkFixture {
   struct Script {
     enum Service {
       case none, holdsTheDoor, listens, speaks, lastMinute, limit, dayEnd, cut(String), failsAfterStarted(String)
-      case firstFailure(String), bridges, bridgeFails, takesTheMicrophone(CaptureStop), fillsThePage
+      case firstFailure(String), bridges, bridgeFails, takesTheMicrophone(CaptureStop), fillsThePage, meetsAChangeElsewhere
     }
 
     let name: String
@@ -105,6 +105,7 @@ enum TalkFixture {
       case "bridge": service = .bridges
       case "bridge-failed": service = .bridgeFails
       case "page-full": page = PlayedTake.filled(leaving: 120); service = .fillsThePage
+      case "undo-page-changed": service = .meetsAChangeElsewhere
       default: break
       }
     }
@@ -121,10 +122,14 @@ enum TalkFixture {
   let service: PlayedTalkService
   let microphone: BoardMicrophone
   let clock: SkippingClock
+  // The room's own hand on the store, which writes as another device's change lands (03.34P).
+  let elsewhere: (String) throws -> Void
 
   init(_ script: Script, model: AppModel, runtime: AppRuntime) throws {
     let service = PlayedTalkService(allowance: script.allowance), microphone = BoardMicrophone(script.microphone), clock = SkippingClock()
     (self.script, self.service, self.microphone, self.clock) = (script, service, microphone, clock)
+    let day = model.journal.today
+    elsewhere = { body in _ = try runtime.runner.run(SaveWords(day: day, body: body, retiring: [])) }
     let telemetry = TalkTelemetry(model.telemetry)
     let transport: any AiTransport = script.passRefusal.map { PassDoorRefusing(service, code: $0) } ?? service
     let online = script.online
@@ -202,6 +207,14 @@ enum TalkFixture {
       guard let socket = await opened(1) else { return }
       await speak(Self.turns[0..<4], then: nil, on: socket)
       await finish(Self.turns[0..<4], on: socket)
+    case .meetsAChangeElsewhere:
+      guard let socket = await opened(1) else { return }
+      await speak(Self.turns[0..<3], then: nil, on: socket)
+      await finish(Self.turns[0..<3], on: socket)
+      while driver.phase != .ended {
+        do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+      }
+      try? elsewhere(Self.today + " Rang home after.\n\n" + Self.turns[0..<3].joined(separator: " "))
     }
   }
 

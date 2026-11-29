@@ -5,9 +5,9 @@ import SyncCore
 
 // What the room's band says for Talk (docs/design/ios/journal-talk.md, When a take ends and When Talk cannot start): one
 // sentence and at most one control, read from what the driver published. A refusal is what the last press met and wins
-// over an earlier take's end; signed out, the press opens the sign-in door and the band says nothing. A take the person
-// ended before it wrote a word says nothing either; any other take that wrote nothing says why with the dismiss, and one
-// that wrote offers Undo.
+// over an earlier take's end; signed out, the press opens the sign-in door and the band says nothing. An Undo that wrote
+// nothing and is no longer offered met a page changed elsewhere, and says so. A take the person ended before it wrote a
+// word says nothing; any other take that wrote nothing says why with the dismiss, and one that wrote offers Undo.
 nonisolated struct TalkBand: Equatable, Sendable {
   enum Control: Equatable {
     case undo, dismiss, update, openSettings
@@ -38,10 +38,14 @@ nonisolated struct TalkBand: Equatable, Sendable {
 
   init(_ sentence: String, _ control: Control) { self.sentence = sentence; self.control = control }
 
-  init?(refusal: TalkRefusal?, ending: Ending?, endedWhy: TalkRefusal?, stop: CaptureStop?, offersUndo: Bool) {
+  init?(refusal: TalkRefusal?, ending: Ending?, endedWhy: TalkRefusal?, stop: CaptureStop?, offersUndo: Bool, undone: Bool? = nil) {
     if let refusal {
       guard let band = Self.refused(refusal) else { return nil }
       self = band
+      return
+    }
+    if undone == false && !offersUndo {
+      self.init(String(localized: "Couldn't undo. The page changed."), .dismiss)
       return
     }
     guard let ending else { return nil }

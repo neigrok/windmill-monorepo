@@ -98,8 +98,12 @@ struct JournalBodyText: UIViewRepresentable {
     view.accessibilityLabel = day.map { String(localized: "\(JournalEchoStamp.long($0)), read only", comment: "An earlier journal page, spoken: August 4, 2026, read only") }
       ?? (editable || talkHolds ? String(localized: "Today's page") : nil)
     view.accessibilityIdentifier = day.map { "journal-body-\($0)" } ?? (editable || talkHolds ? "journal-editor" : nil)
+    // Each unsettled run goes with the space that joins it to the words before it, so the settled words read as saved.
     let settled = NSMutableString(string: text)
-    for run in unsettled.reversed() where NSMaxRange(run) <= settled.length { settled.deleteCharacters(in: run) }
+    for run in unsettled.reversed() where NSMaxRange(run) <= settled.length {
+      let joined = run.location > 0 && settled.character(at: run.location - 1) == 0x20
+      settled.deleteCharacters(in: joined ? NSRange(location: run.location - 1, length: run.length + 1) : run)
+    }
     view.settledText = unsettled.isEmpty ? nil : settled as String
     context.coordinator.updateText(view, text: text, styling: Coordinator.Styling(fontSize: fontSize, unsettled: unsettled, underlined: underlinesUnsettled),
                                    fades: settlesWithFade)

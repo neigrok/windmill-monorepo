@@ -97,6 +97,23 @@ final class JournalTalkCaptures: DesignCapture {
     }
   }
 
+  // 03.34P an Undo a change made elsewhere refused: the words unlit, and the band says the page changed.
+  func testAnUndoThatChangedNothing() {
+    captureBoard("journal-03.34P-undo-changed-nothing", settle: 1.0) { look in
+      let app = board("undo-page-changed", look)
+      app.buttons["talk"].tap()
+      XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.settled + " and for once I didn't reach for my phone.", timeout: 20))
+      app.buttons["talk-stop"].tap()
+      XCTAssertTrue(app.buttons["talk-band-action"].waitForExistence(timeout: 20))
+      let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "Rang home after."),
+                                              object: app.textViews["journal-editor"])
+      XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 20), .completed)
+      app.buttons["talk-band-action"].tap()
+      XCTAssertTrue(band(app).staticTexts["Couldn't undo. The page changed."].waitForExistence(timeout: 5))
+      return app
+    }
+  }
+
   // 03.21P the app left during a take, said on return.
   func testLeftDuringATake() {
     captureBoard("journal-03.21P-left-windmill", settle: 1.0) { look in
