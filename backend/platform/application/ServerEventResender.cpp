@@ -16,7 +16,7 @@
 namespace wm {
 
 namespace {
-constexpr std::array<WriteMetadataField, 3> kResendMetadata{{
+const std::array<WriteMetadataField, 3> kResendMetadata{{
     {"sent", {}, 12, true},
     {"failed", {}, 12, true},
     {"rejected", {}, 12, true},
