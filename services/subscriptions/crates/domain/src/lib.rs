@@ -8,7 +8,7 @@ pub use entitlement::{AccountEntitlement, Entitlement};
 pub use erasure::erase;
 pub use observe::{
     AccountHint, Accounts, Change, Claim, Claimant, Event, EventKind, Ledger, MintedObservation,
-    Observation, ObservedPeriod, Ownership, PeriodChange, Refusal, observe,
+    Observation, ObservedPeriod, Ownership, PeriodChange, Refusal, observe, transfer,
 };
 pub use subscription::{
     Binding, BoundBy, EndReason, Ending, LeftWith, Lineage, NextCharge, Offer, OfferKind, Period,

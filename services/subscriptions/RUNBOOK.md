@@ -1,0 +1,313 @@
+# Operating the subscription service
+
+The [architecture](ARCHITECTURE.md) describes the crates, storage model and sweep workers. The
+[specification](../../docs/foundation/subscriptions.md) defines every invariant (`INV-1`…`INV-14`)
+and wire contract. Host provisioning, image pins, Caddy routing and backups live in the
+[deployment runbook](../../backend/deploy/README.md#the-subscription-service).
+
+All host commands below run from `~/windmill` on the VPS over SSH. Never paste emails, signed
+payloads, store transaction IDs, original transaction IDs, account tokens or bearer secrets into
+tickets, chat or logs.
+
+## Topology & access
+
+- **Public port `8082`**: Caddy forwards `/v1/stores/*` here (`POST /v1/stores/app-store/notifications`
+  is restricted at Caddy to Apple's `17.0.0.0/8`).
+- **Internal port `8083`**: bound to `subscriptions-internal:8083` on the `internal: true` Docker
+  network `internal-doors`, shared only with `server`. Never publish `:8083` to the host or route it
+  through Caddy. Every `/internal/v1/*` route requires `Authorization: Bearer $SUBSCRIPTIONS_INTERNAL_TOKEN`.
+- **Database `windmill_subscriptions`**: owned by role `windmill_subscriptions`. `pg_hba.conf` rejects
+  the backend's `windmill` role; connect as `windmill_subscriptions` with `SUBSCRIPTIONS_DB_PASSWORD`
+  from `~/windmill/.env`.
+
+Check service health and live logs:
+
+```sh
+docker compose ps subscriptions
+docker compose exec -T subscriptions curl -fsS http://subscriptions-internal:8083/health
+docker compose logs --tail 100 subscriptions
+```
+
+---
+
+## 1. Look up an account's subscription
+
+Query `GET /internal/v1/accounts/{accountId}` through the running container's own environment so
+`SUBSCRIPTIONS_INTERNAL_TOKEN` never appears in host shell history or `ps`:
+
+```sh
+ACCOUNT_ID="<canonical-lowercase-uuid>"
+docker compose exec -T subscriptions sh -ec \
+  'curl -fsS -H "Authorization: Bearer $SUBSCRIPTIONS_INTERNAL_TOKEN" \
+    "http://subscriptions-internal:8083/internal/v1/accounts/$1"' _ "$ACCOUNT_ID"
+```
+
+To verify the backend's exact network path over `internal-doors`, run the same read from `server`:
+
+```sh
+docker compose exec -T server sh -ec \
+  'curl -fsS -H "Authorization: Bearer $SUBSCRIPTIONS_INTERNAL_TOKEN" \
+    "$SUBSCRIPTIONS_INTERNAL_URL/internal/v1/accounts/$1"' _ "$ACCOUNT_ID"
+```
+
+The response returns `{entitlement, subscriptions}`: the account's folded `production` and `sandbox`
+entitlement blocks, plus each bound subscription with its `subscriptionId`, `environment`, `state`,
+`boundAt`, `boundBy`, `periods` and `events`. A non-canonical UUID answers `400 {"code":"invalid_account_id"}`.
+An account with no bound subscriptions answers empty entitlement blocks and `"subscriptions": []`.
+
+Check what the backend's entitlement copy and feed cursor hold (read-only, no PII):
+
+```sh
+docker compose exec -T db psql -U windmill -d windmill -X -v ON_ERROR_STOP=1 \
+  -c "SELECT epoch, seq FROM subscription_feed_cursor;"
+docker compose exec -T db psql -U windmill -d windmill -X -v ON_ERROR_STOP=1 \
+  -v acct="$ACCOUNT_ID" \
+  -c "SELECT seq, production_access_until, sandbox_access_until FROM account_entitlements WHERE account_id = :'acct';"
+```
+
+Read-only diagnostics against `windmill_subscriptions` (aggregate counts and state only; never select
+`signed_payload`, `store_subscription_id` or `store_transaction_id` into shared transcripts):
+
+```sh
+PGPASSWORD=$(sed -n 's/^SUBSCRIPTIONS_DB_PASSWORD=//p' .env) \
+  docker compose exec -T -e PGPASSWORD db psql -U windmill_subscriptions -d windmill_subscriptions -X -v ON_ERROR_STOP=1 \
+  -c "SELECT epoch, latest_seq FROM ledger;" \
+  -c "SELECT store, environment, state, count(*) FROM subscriptions GROUP BY 1, 2, 3 ORDER BY 1, 2, 3;" \
+  -c "SELECT count(*) AS unsettled, count(*) FILTER (WHERE attempts > 0) AS retrying, \
+             CASE WHEN count(*) > 0 THEN greatest((now_millis() - min(received_at)) / 1000, 0) END AS oldest_age_s \
+      FROM inbox WHERE settled_at IS NULL;" \
+  -c "SELECT store, environment, synced_through FROM history_watermarks ORDER BY 1, 2;"
+```
+
+---
+
+## 2. Refresh a subscription from the store
+
+Force an immediate status pull from the App Store Server API and apply it to the ledger using the
+service's `subscriptionId` (UUID from `GET /internal/v1/accounts/{accountId}`):
+
+```sh
+SUBSCRIPTION_ID="<canonical-lowercase-uuid>"
+docker compose exec -T subscriptions sh -ec \
+  'curl -sS -w "\nHTTP %{http_code}\n" -X POST \
+    -H "Authorization: Bearer $SUBSCRIPTIONS_INTERNAL_TOKEN" \
+    "http://subscriptions-internal:8083/internal/v1/subscriptions/$1/refresh"' _ "$SUBSCRIPTION_ID"
+```
+
+Interpret the response:
+
+| HTTP | Body | Meaning & next step |
+|---|---|---|
+| `200` | `{"seq": N}` | State pulled, verified, applied and `verified_at` stamped. `seq` is the subscription's newest event (unchanged if store state matched the ledger). Confirm `subscription_feed_cursor.seq >= N` in the backend DB within ~5 s. |
+| `400` | `{"code":"invalid_subscription_id"}` | `SUBSCRIPTION_ID` is not a canonical lowercase hyphenated UUID. |
+| `404` | `{"code":"unknown_subscription"}` | No subscription with that UUID exists in `windmill_subscriptions`. |
+| `503` | `{"code":"store_api_unavailable"}` | `SUBSCRIPTIONS_APP_STORE_API_*` is unset in `.env`, or the subscription's store has no API client. |
+| `503` | `{"code":"store_unavailable"}` | Apple API failed, returned an unverifiable payload or returned a mismatched lineage. Check the `store.refresh` log line's `code` (`api_unauthorized`, `api_rate_limited`, `api_unreachable`, `api_not_found`, etc.). |
+| `503` | `{"code":"unavailable"}` | Ledger read or write failed. Check the `store.refresh` log line's `code` and `sqlstate`. |
+
+---
+
+## 3. Replay notification history
+
+Use the built-in CLI subcommand inside the `subscriptions` container (which already holds
+`SUBSCRIPTIONS_DATABASE_URL` and `SUBSCRIPTIONS_APP_STORE_API_*`). Every returned payload is
+verified against Apple's pinned root, deduplicated in `inbox` by `notification_id` and applied
+through the normal pipeline. Manual replays leave `history_watermarks` untouched so backfilling an
+older window can never create a gap ahead of the hourly sweep.
+
+Replay the last `N` hours (clamped to Apple's retention: 180 days in production, 30 days in sandbox):
+
+```sh
+docker compose exec -T subscriptions subscriptions replay-history production --since-hours 24
+```
+
+Replay an explicit epoch-millisecond window (use this to backfill after a restore or to split a
+window that hit the 100-page cap):
+
+```sh
+docker compose exec -T subscriptions subscriptions replay-history production \
+  --from-ms 1764000000000 --to-ms 1764086400000
+```
+
+Replace `production` with `sandbox` to replay sandbox notifications.
+
+The command emits one structured `sweep.history` JSON line with `pages`, `fetched`, `applied`,
+`settled`, `duplicates`, `awaiting`, `refused`, `failed`, `truncated` and `duration_ms` (never
+signed payloads or IDs), and exits `0` when all pages complete without failure or truncation. If
+`truncated` is `true`, split the `[from-ms, to-ms]` range into smaller slices and re-run.
+
+Verify `history_watermarks` and `inbox` afterwards:
+
+```sh
+PGPASSWORD=$(sed -n 's/^SUBSCRIPTIONS_DB_PASSWORD=//p' .env) \
+  docker compose exec -T -e PGPASSWORD db psql -U windmill_subscriptions -d windmill_subscriptions -X -v ON_ERROR_STOP=1 \
+  -c "SELECT store, environment, synced_through FROM history_watermarks ORDER BY 1, 2;" \
+  -c "SELECT environment, outcome, count(*) FROM inbox GROUP BY 1, 2 ORDER BY 1, 2;"
+```
+
+---
+
+## 4. Transfer a binding
+
+**Never run raw `UPDATE subscriptions SET account_id = ...`.** Direct SQL skips `events`,
+`entitlement_subscriptions`, `ledger.latest_seq`, period attribution (`left_with`) and `store_hints`,
+leaving the backend's `account_entitlements` permanently out of sync and violating `INV-9` and
+`INV-13`.
+
+Use the atomic `transfer-binding` subcommand:
+
+```sh
+SUBSCRIPTION_ID="<subscription-uuid>"
+TARGET_ACCOUNT_ID="<target-account-uuid>"
+docker compose exec -T subscriptions subscriptions transfer-binding "$SUBSCRIPTION_ID" "$TARGET_ACCOUNT_ID"
+```
+
+What it does in one transaction:
+
+1. Locks `target_account_id` shared and refuses if the account is in `erased_accounts` (`account_erased`).
+2. Locks the subscription's lineage and verifies it exists (`unknown_subscription`). Returns exit `0`
+   (`already_bound`) without writing if the subscription is already bound to `target_account_id`.
+3. Updates `subscriptions` with `account_id = target_account_id`, `bound_at = now_millis()`,
+   `bound_by = 'claim'`.
+4. Preserves period attribution (`INV-13`, §6.3):
+   - Moving from an existing account restates its earlier periods with `left_with = old_account` and
+     emits `unbound` (under the old account) followed by `bound` (under the target account). Earlier
+     periods are **not** re-emitted as `period_recorded` under the target account, so already-funded
+     grants are not double-funded and any later refund closes the old account's grant. Future renewals
+     belong to the target account.
+   - Binding an unbound subscription emits `bound` followed by `period_recorded` for each period
+     that still follows the binding (`left_with IS NULL AND NOT left_with_no_one`).
+5. Drops any pending `store_hints` owed for the old account and enqueues `target_account_id` in
+   `store_hints` so `StoreHintSweep` updates Apple's `appAccountToken` within a minute.
+6. Appends the events under the `seqs` lock with updated entitlement snapshots for both accounts so
+   the backend `FeedFollower` moves `account_entitlements` automatically.
+
+The command logs one `operator.transfer_binding` JSON line (`outcome`, `had_previous_account`,
+`events`, `newest_seq`, `duration_ms`) with zero IDs. Verify after running:
+
+1. `GET /internal/v1/accounts/<old-account-uuid>` no longer lists the subscription.
+2. `GET /internal/v1/accounts/<target-account-uuid>` lists the subscription with `"boundBy":"claim"`.
+3. `SELECT seq FROM subscription_feed_cursor` in `windmill` is `>= newest_seq`.
+
+---
+
+## 5. Rotate the App Store In-App Purchase key
+
+Zero-downtime rotation (old key remains valid until the new key is proven live):
+
+1. **Mint a new key** in App Store Connect → Users and Access → Integrations → In-App Purchase.
+   Download the `.p8` file once and record the new **Key ID** (the **Issuer ID** stays unchanged).
+   Do **not** revoke the old key yet.
+2. **Update GitHub configuration** (Settings → Secrets and variables → Actions):
+   - Variable `SUBSCRIPTIONS_APP_STORE_API_KEY_ID` → new Key ID.
+   - Secret `SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY` → contents of the new `.p8` PEM (`deploy.yml`
+     strips line breaks when rendering `~/windmill/.env`).
+3. **Deploy** by dispatching **Deploy to VPS** from `main` (Compose detects the changed env and
+   recreates `subscriptions` on its pinned image). Confirm `subscriptions` is `(healthy)` and logs
+   `"app_store_api":true` on startup.
+4. **Prove the new key** before revoking the old one:
+
+   ```sh
+   docker compose exec -T subscriptions subscriptions test-notification sandbox
+   ```
+
+   Confirm exit `0` and `{"operation":"store.test_notification","outcome":"delivered","send_attempt_result":"SUCCESS",...}`,
+   plus a matching `store.notification` line (`outcome="settled"`, `code="test"`) in
+   `docker compose logs --tail 20 subscriptions`. Once production notifications are configured in
+   App Store Connect, verify `production` the same way.
+5. **Revoke the old key** in App Store Connect and delete the downloaded `.p8` file from your local
+   machine.
+
+If step 4 fails with `api_unauthorized`, verify Key ID, Issuer ID and PEM match App Store Connect,
+fix GitHub secrets/variables and re-deploy before revoking the old key.
+
+---
+
+## 6. Restore `windmill_subscriptions` from backup
+
+Replacing production ledger data requires the owner's approval. Pause deployments first.
+
+1. **Verify the backup dump** on the VPS (`~/windmill`):
+
+   ```sh
+   RESTORE_DUMP="$PWD/backups/subscriptions-<stamp>.dump"
+   sha256sum -c "${RESTORE_DUMP}.sha256"
+   pg_restore --list "$RESTORE_DUMP" | head -n 20
+   ```
+
+   Confirm the header names `windmill_subscriptions`.
+
+2. **Stop the service, restore, replace `ledger.epoch`, and restart**:
+
+   Replacing `ledger.epoch` is **mandatory** (spec §5.2, §6.1 `INV-11`): it signals the backend's
+   `FeedFollower` that the ledger was restored so it rebuilds `account_entitlements` from `seq = 0`
+   in one transaction instead of staying stranded past `latest_seq` or missing rewritten events.
+
+   ```sh
+   set -eu
+   RESTORE_DUMP="$PWD/backups/subscriptions-<stamp>.dump"
+   export PGPASSWORD=$(sed -n 's/^SUBSCRIPTIONS_DB_PASSWORD=//p' .env)
+   docker compose stop subscriptions
+   docker compose exec -T db dropdb -U windmill windmill_subscriptions
+   docker compose run --rm -T subscriptions-db
+   docker compose exec -T -e PGPASSWORD db pg_restore -U windmill_subscriptions -d windmill_subscriptions \
+     --single-transaction --exit-on-error --no-owner --no-acl < "$RESTORE_DUMP"
+   NEW_EPOCH=$(docker compose exec -T -e PGPASSWORD db psql -U windmill_subscriptions -d windmill_subscriptions \
+     -XAtq -v ON_ERROR_STOP=1 -c 'update ledger set epoch = gen_random_uuid() returning epoch')
+   echo "restored epoch: $NEW_EPOCH"
+   docker compose start subscriptions
+   docker compose exec -T subscriptions curl -fsS http://subscriptions-internal:8083/health
+   ```
+
+3. **Verify the backend follower rebuilt `account_entitlements`**:
+   - `docker compose logs --tail 30 subscriptions` shows `"message":"ledger open"` with `"epoch":"$NEW_EPOCH"`.
+   - `docker compose logs --tail 50 server` shows `subscription follow: the ledger was restored (cause=epoch)`
+     (and a `subscription.follow.restored` Sentry Issue), followed by a `subscription.follow` completion
+     with outcome `rebuilt`.
+   - Confirm the backend cursor moved onto the new epoch:
+
+     ```sh
+     docker compose exec -T db psql -U windmill -d windmill -X -v ON_ERROR_STOP=1 \
+       -c "SELECT epoch, seq FROM subscription_feed_cursor;"
+     ```
+
+4. **Recover notifications missed after the backup timestamp**:
+
+   Compute the backup timestamp in epoch milliseconds (`BACKUP_MS`) minus a 5-minute overlap, and
+   replay Apple's notification history up to now:
+
+   ```sh
+   NOW_MS=$(($(date +%s) * 1000))
+   docker compose exec -T subscriptions subscriptions replay-history production \
+     --from-ms "$BACKUP_MS" --to-ms "$NOW_MS"
+   ```
+
+   Repeat for `sandbox` if sandbox testers were active. Confirm `inbox` settles cleanly (section 3).
+
+---
+
+## 7. Alerts reference & verification
+
+All subscription service alerts route to the shared Sentry project (`SENTRY_DSN`,
+`SENTRY_ENVIRONMENT=production`). Configure Sentry alert rules for all six signals below. No alert
+or log line carries signed payloads, transaction IDs, account hints, emails or IPs.
+
+| # | Alert | Source & Sentry signal | Exact operation / slug & code | Trigger threshold & throttle | Safe verification |
+|---|---|---|---|---|---|
+| 1 | **Door failures** | `subscriptions` · Sentry **Issue** (`level:error`) | `operation:store.notification`, `operation:store.claim`, or `operation:store.refresh` (tagged `code`, optional `sqlstate`, fingerprinted `[operation, code]`). Also `account.unbind`, `feed.read`, `account.read`, `ledger.open`, `store.hint`. | Immediate on ledger error, unsupported/unverifiable notification, `latest_unconfirmed`, or abandoned delivery; pull failures (`api_*`) throttled once per 10 min per `(operation, code)`. | Local/CI: `cargo test --test alerts door_failures_fire_sentry_errors` (with `SUBSCRIPTIONS_TEST_DATABASE_URL`). Production: inspect Sentry after any 503/unsupported probe; do **not** break prod DB to test. |
+| 2 | **Refused delivery rate** | `subscriptions` · Sentry **Warning** (`level:warning`) | `operation:store.notification`, `code:refused_rate` (extras: `refusals`, `window_s`). Individual pre-signature refusals stay log-only (`INFO`) so one stray probe never pages. | `>= 20` refused deliveries within a rolling **5-minute** (`300 s`) window; throttled once per **10 minutes**. Accompanied by `WARN` log `store.notification refused rate`. | Local/CI: `cargo test --test alerts refused_delivery_burst_fires_warning_while_single_refusal_does_not`. Production: send 20 malformed requests to `http://127.0.0.1:8082/v1/stores/app-store/notifications` **from inside the `subscriptions` container** (bypasses Caddy's `17.0.0.0/8` check; stores nothing in DB; confirm Sentry Warning arrives). |
+| 3 | **Inbox backlog** | `subscriptions` · Sentry **Warning** (`level:warning`) | `operation:sweep.inbox`, `code:backlog` (extras: `unsettled`, `oldest_age_s`). | Checked at the end of each 1-minute `InboxSweep` pass: `unsettled >= 100` rows **or** oldest unsettled (non-failed) row age `>= 15 minutes` (`900 s`); throttled once per **10 minutes**. Accompanied by `WARN` log `sweep.inbox backlog`. | Local/CI: `cargo test --test alerts inbox_backlog_fires_warning_for_stale_and_deep_queues`. Production: verified by the automated test; do not insert synthetic rows into production `inbox`. |
+| 4 | **Missed sweep** | `subscriptions` · Sentry **Cron Monitor** | Monitor slug: **`subscriptions-hourly-sweep`**. Schedule: `Interval(60 minutes)`, `checkin_margin: 10 minutes`, `max_runtime: 30 minutes`. Emits `InProgress` → `Ok` (or `Error` on failure/truncation/panic). **Active only while `SUBSCRIPTIONS_APP_STORE_API_*` is set.** | Sentry Cron Monitor alerts on missed check-in (> 70 min since last), `Error` check-in, or runtime > 30 min. | Local/CI: `cargo test --test alerts hourly_sweep_emits_cron_monitor_ok_and_error_check_ins`. Production: once the IAP key is configured, verify `subscriptions-hourly-sweep` shows green hourly `Ok` check-ins in Sentry Crons and configure its alert rule to notify on missed/error check-ins. |
+| 5 | **Follower lag** | `server` (backend) · Sentry **Issue** | Issue operation: **`subscription.follow.stalled`** (log operation: `subscription.follow`, WARN line `subscription follow: the cursor has stalled (cause=…)` with `cause=behind behind=N`, `cause=failed behind=N`, or `cause=unavailable answer=…`). Related backend Issues: `subscription.follow.restored` (rebuild after restore), `subscription.follow.unknown_word`, `subscription.unbind` (`owed` > 5 min), `subscription.grant.deliver` (`owed` > 5 min / `conflict` Warning), `subscription.fund` / `subscription.refund` (`conflict` Warning). | Fires when `FeedFollower` makes no progress for **60 s** (`FollowerTiming::stallAfter`) while the ledger has newer events or the feed is unavailable; throttled once per **5 minutes**. | Backend unit/integration suite (`ctest` `FeedFollower` tests). Production: verified by checking `subscription_feed_cursor` lags < 5 s behind `windmill_subscriptions`'s `ledger.latest_seq` and confirming Sentry rule matches `operation:subscription.follow.stalled` (plus `subscription.follow.restored`). |
+| 6 | **Drift** | `subscriptions` · Sentry **Warning** (`level:warning`) | `operation:sweep.drift`, `code:drift`. Accompanied by `WARN` log `sweep.drift` (`outcome="drift"`, `store`, `environment`, `events`). | Any non-terminal subscription whose `verified_at` is absent or `> 7 days` old and whose hourly status pull records `>= 1` event (indicating a missed notification); throttled once per **10 minutes**. Pass still finishes cron monitor `Ok` if no technical errors occurred. | Local/CI: `cargo test --test alerts drift_detection_fires_sentry_warning`. Production: configure Sentry alert rule matching `tags[operation]:sweep.drift tags[code]:drift level:warning`. |
+
+### Sentry alert rules checklist
+
+Create these six alert rules in Sentry (scoped to `environment:production`):
+
+1. **Subscriptions · Door failures**: Issue Alert — `level:error` AND `tags[operation]` in `store.notification`, `store.claim`, `store.refresh`, `account.unbind`, `feed.read`, `account.read`, `ledger.open`, `store.hint`, `sweep.inbox`, `sweep.due`, `sweep.drift`, `sweep.history`.
+2. **Subscriptions · Refused delivery rate**: Issue Alert — `level:warning` AND `tags[operation]:store.notification` AND `tags[code]:refused_rate`.
+3. **Subscriptions · Inbox backlog**: Issue Alert — `level:warning` AND `tags[operation]:sweep.inbox` AND `tags[code]:backlog`.
+4. **Subscriptions · Missed hourly sweep**: Cron Monitor Alert on slug `subscriptions-hourly-sweep` (alert on Missed, Failed/Error, or Timed Out check-in; enable once `SUBSCRIPTIONS_APP_STORE_API_*` is live).
+5. **Subscriptions · Follower stalled / restored**: Issue Alert — `tags[operation]` in `subscription.follow.stalled`, `subscription.follow.restored`, `subscription.follow.unknown_word`, `subscription.follow`, `subscription.unbind`, `subscription.grant.deliver`.
+6. **Subscriptions · State drift**: Issue Alert — `level:warning` AND `tags[operation]:sweep.drift` AND `tags[code]:drift`.

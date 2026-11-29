@@ -1,4 +1,5 @@
 use std::panic::AssertUnwindSafe;
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -8,13 +9,15 @@ use app_store::server_api::{AppStoreApi, Hosts, ServerApi};
 use app_store::verification::SignedDataVerifier;
 use domain::Environment;
 use futures_util::FutureExt;
-use server::config::{AppStoreApiConfig, AppStoreApiKey, Config};
+use server::config::{
+    AppStoreApiConfig, AppStoreApiKey, Config, DatabaseConfig, ReplayHistoryConfig,
+};
 use server::internal;
 use server::listeners::Listener;
 use server::store_doors::{self, AppStoreDoor};
-use server::sweep::{self, Sweep};
+use server::sweep::{self, HourlySweep, Sweep};
 use server::telemetry;
-use storage::{Ledger, StorageError};
+use storage::{DatabaseUrl, Ledger, StorageError, Transfer};
 use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
 use tokio::signal::unix::{SignalKind, signal};
@@ -32,6 +35,21 @@ const DRAIN_BOUND: Duration = Duration::from_secs(6);
 const TEST_NOTIFICATION_POLLS: usize = 10;
 const TEST_NOTIFICATION_POLL_EVERY: Duration = Duration::from_secs(1);
 
+const TRANSFER_OPERATION: &str = "operator.transfer_binding";
+
+enum ReplayWindow {
+    SinceHours(u64),
+    Range { from_ms: i64, to_ms: i64 },
+}
+
+fn parse_environment(value: &str) -> Option<Environment> {
+    match value {
+        "sandbox" => Some(Environment::Sandbox),
+        "production" => Some(Environment::Production),
+        _ => None,
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     match args
@@ -41,13 +59,40 @@ fn main() -> ExitCode {
         .as_slice()
     {
         [] => run_server(),
-        ["test-notification", environment] => {
-            let environment = match *environment {
-                "sandbox" => Environment::Sandbox,
-                "production" => Environment::Production,
-                _ => return usage_error(),
+        ["test-notification", environment] => match parse_environment(environment) {
+            Some(environment) => run_test_notification(environment),
+            None => usage_error(),
+        },
+        ["replay-history", environment, "--since-hours", hours] => {
+            let Some(environment) = parse_environment(environment) else {
+                return usage_error();
             };
-            run_test_notification(environment)
+            let Some(hours) = hours.parse::<u64>().ok().filter(|&hours| hours > 0) else {
+                return usage_error();
+            };
+            run_replay_history(environment, ReplayWindow::SinceHours(hours))
+        }
+        [
+            "replay-history",
+            environment,
+            "--from-ms",
+            from,
+            "--to-ms",
+            to,
+        ] => {
+            let Some(environment) = parse_environment(environment) else {
+                return usage_error();
+            };
+            let (Ok(from_ms), Ok(to_ms)) = (from.parse::<i64>(), to.parse::<i64>()) else {
+                return usage_error();
+            };
+            if from_ms < 0 || to_ms < from_ms {
+                return usage_error();
+            }
+            run_replay_history(environment, ReplayWindow::Range { from_ms, to_ms })
+        }
+        ["transfer-binding", subscription_id, target_account_id] => {
+            run_transfer_binding(subscription_id, target_account_id)
         }
         _ => usage_error(),
     }
@@ -57,13 +102,18 @@ fn init_cli_logging() {
     let own_lines = Targets::new()
         .with_targets(telemetry::SERVICE_CRATES.map(|name| (name, LevelFilter::INFO)));
     tracing_subscriber::registry()
-        .with(telemetry::json_lines(io::stdout).with_filter(own_lines))
+        .with(own_lines)
+        .with(telemetry::json_lines(io::stdout))
         .init();
 }
 
 fn usage_error() -> ExitCode {
     init_cli_logging();
-    tracing::error!("usage: subscriptions [test-notification <sandbox|production>]");
+    tracing::error!(
+        "usage: subscriptions [test-notification <sandbox|production> | \
+         replay-history <sandbox|production> (--since-hours <n> | --from-ms <ms> --to-ms <ms>) | \
+         transfer-binding <subscription-uuid> <target-account-uuid>]"
+    );
     ExitCode::FAILURE
 }
 
@@ -74,6 +124,54 @@ fn hosts_for(test_url: Option<&reqwest::Url>) -> Hosts {
             production: url.clone(),
             sandbox: url.clone(),
         },
+    }
+}
+
+fn load_verifier(test_root: Option<&Path>) -> Option<SignedDataVerifier> {
+    match test_root {
+        None => Some(SignedDataVerifier::windmill(SystemTime::now)),
+        Some(path) => match fs::read(path)
+            .map(|root| SignedDataVerifier::windmill_also_trusting(&root, SystemTime::now))
+        {
+            Ok(Ok(verifier)) => Some(verifier),
+            _ => {
+                let variable = "SUBSCRIPTIONS_APP_STORE_TEST_ROOT";
+                tracing::error!(variable, "{variable} names no certificate to trust");
+                None
+            }
+        },
+    }
+}
+
+fn build_cli_runtime() -> Option<Runtime> {
+    match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => Some(runtime),
+        Err(error) => {
+            tracing::error!(error = ?error.kind(), "runtime refused");
+            None
+        }
+    }
+}
+
+fn elapsed_ms(elapsed: Duration) -> f64 {
+    (elapsed.as_secs_f64() * 100_000.0).round() / 100.0
+}
+
+async fn open_cli_ledger(url: &DatabaseUrl) -> Option<Ledger> {
+    match Ledger::open(url).await {
+        Ok(ledger) => Some(ledger),
+        Err(failure) => {
+            tracing::error!(
+                operation = "ledger.open",
+                code = failure.code(),
+                sqlstate = failure.sqlstate(),
+                "ledger.open failed"
+            );
+            None
+        }
     }
 }
 
@@ -91,15 +189,8 @@ fn run_test_notification(environment: Environment) -> ExitCode {
         hosts_for(config.test_url.as_ref()),
         SystemTime::now,
     );
-    let runtime = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(runtime) => runtime,
-        Err(error) => {
-            tracing::error!(error = ?error.kind(), "runtime refused");
-            return ExitCode::FAILURE;
-        }
+    let Some(runtime) = build_cli_runtime() else {
+        return ExitCode::FAILURE;
     };
     let started = Instant::now();
     let outcome = runtime.block_on(store_doors::run_test_notification(
@@ -114,6 +205,139 @@ fn run_test_notification(environment: Environment) -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+fn run_replay_history(environment: Environment, window: ReplayWindow) -> ExitCode {
+    init_cli_logging();
+    let config = match ReplayHistoryConfig::from_environment(|variable| env::var(variable).ok()) {
+        Ok(config) => config,
+        Err(refusal) => {
+            tracing::error!(variable = refusal.variable, "{refusal}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let Some(verifier) = load_verifier(config.app_store_test_root.as_deref()) else {
+        return ExitCode::FAILURE;
+    };
+    let Some(runtime) = build_cli_runtime() else {
+        return ExitCode::FAILURE;
+    };
+    let api: Arc<dyn AppStoreApi> = Arc::new(ServerApi::new(
+        config.api.key,
+        hosts_for(config.api.test_url.as_ref()),
+        SystemTime::now,
+    ));
+    runtime.block_on(async move {
+        let Some(ledger) = open_cli_ledger(&config.database_url).await else {
+            return ExitCode::FAILURE;
+        };
+        let app_store = AppStoreDoor::new(ledger.clone(), verifier, Some(api), SystemTime::now);
+        let (start_date, end_date) = match window {
+            ReplayWindow::SinceHours(hours) => {
+                let end_date = app_store.now().epoch_millis();
+                let max_window_ms = sweep::history_max_window(environment).as_millis() as u64;
+                let requested_ms = hours.saturating_mul(3_600_000).min(max_window_ms) as i64;
+                (end_date.saturating_sub(requested_ms), end_date)
+            }
+            ReplayWindow::Range { from_ms, to_ms } => (from_ms, to_ms),
+        };
+        let sweep = HourlySweep::new(ledger.clone(), app_store);
+        let (pass, _) = sweep
+            .replay_history_window(
+                environment,
+                start_date,
+                end_date,
+                false,
+                &CancellationToken::new(),
+            )
+            .await;
+        ledger.close().await;
+        if pass.ok() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        }
+    })
+}
+
+fn run_transfer_binding(subscription_id: &str, target_account_id: &str) -> ExitCode {
+    init_cli_logging();
+    let started = Instant::now();
+    let refused = |code: &'static str| {
+        tracing::warn!(
+            operation = TRANSFER_OPERATION,
+            outcome = "refused",
+            code,
+            duration_ms = elapsed_ms(started.elapsed()),
+            "{TRANSFER_OPERATION}"
+        );
+        ExitCode::FAILURE
+    };
+    let Some(subscription_id) = internal::canonical_id(subscription_id) else {
+        return refused("invalid_subscription_id");
+    };
+    let Some(target_account_id) = internal::canonical_id(target_account_id) else {
+        return refused("invalid_account_id");
+    };
+    let config = match DatabaseConfig::from_environment(|variable| env::var(variable).ok()) {
+        Ok(config) => config,
+        Err(refusal) => {
+            tracing::error!(variable = refusal.variable, "{refusal}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let Some(runtime) = build_cli_runtime() else {
+        return ExitCode::FAILURE;
+    };
+    runtime.block_on(async move {
+        let Some(ledger) = open_cli_ledger(&config.database_url).await else {
+            return ExitCode::FAILURE;
+        };
+        let outcome = ledger
+            .transfer_binding(subscription_id, target_account_id)
+            .await;
+        ledger.close().await;
+        let duration_ms = elapsed_ms(started.elapsed());
+        match outcome {
+            Ok(Transfer::Transferred {
+                previous_account_id,
+                seqs,
+            }) => {
+                tracing::info!(
+                    operation = TRANSFER_OPERATION,
+                    outcome = "transferred",
+                    had_previous_account = previous_account_id.is_some(),
+                    events = seqs.len(),
+                    newest_seq = seqs.last().copied(),
+                    duration_ms,
+                    "{TRANSFER_OPERATION}"
+                );
+                ExitCode::SUCCESS
+            }
+            Ok(Transfer::AlreadyBound) => {
+                tracing::info!(
+                    operation = TRANSFER_OPERATION,
+                    outcome = "already_bound",
+                    duration_ms,
+                    "{TRANSFER_OPERATION}"
+                );
+                ExitCode::SUCCESS
+            }
+            Ok(Transfer::UnknownSubscription) => refused("unknown_subscription"),
+            Ok(Transfer::AccountErased) => refused("account_erased"),
+            Err(failure) => {
+                tracing::error!(
+                    operation = TRANSFER_OPERATION,
+                    outcome = "failed",
+                    code = failure.code(),
+                    sqlstate = failure.sqlstate(),
+                    duration_ms,
+                    "{TRANSFER_OPERATION}"
+                );
+                ExitCode::FAILURE
+            }
+        }
+    })
 }
 
 fn run_server() -> ExitCode {
@@ -148,18 +372,8 @@ fn run_server() -> ExitCode {
     }
 
     // Apple's pinned root, and in a test deployment also the root the test signer signs under.
-    let verifier = match &config.app_store_test_root {
-        None => SignedDataVerifier::windmill(SystemTime::now),
-        Some(path) => match fs::read(path)
-            .map(|root| SignedDataVerifier::windmill_also_trusting(&root, SystemTime::now))
-        {
-            Ok(Ok(verifier)) => verifier,
-            _ => {
-                let variable = "SUBSCRIPTIONS_APP_STORE_TEST_ROOT";
-                tracing::error!(variable, "{variable} names no certificate to trust");
-                return ExitCode::FAILURE;
-            }
-        },
+    let Some(verifier) = load_verifier(config.app_store_test_root.as_deref()) else {
+        return ExitCode::FAILURE;
     };
 
     match Runtime::new() {
