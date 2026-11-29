@@ -106,9 +106,7 @@ import SyncCore
                                    diagnostics: diagnostics, credentials: { _ in AiCredentials() })
       let opening = try await client.openLive(callId: "abcdefghijklmnopqrstuv", use: AiUse(name: "journal.talk", version: 1, label: "talk"),
                                               seat: Seat(kind: .anon, key: "seat"), livenessMs: 2_000)
-      guard case .refused(let failure) = opening else { Issue.record("\(name): \(opening)"); continue }
-      #expect(failure.source == .wire)
-      #expect(failure.code == "invalid-answer")
+      guard case .dropped(.wire) = opening else { Issue.record("\(name): \(opening)"); continue }
       #expect(socket.closed)
       #expect(diagnostics.reports == ["ai-live/wire"], "\(name)")
     }
@@ -308,7 +306,32 @@ import SyncCore
                                  diagnostics: PolicyDiagnostics(), credentials: { _ in AiCredentials() })
     let opening = try await client.openLive(callId: "abcdefghijklmnopqrstuv", use: AiUse(name: "journal.talk", version: 1, label: "talk"),
                                             seat: Seat(kind: .anon, key: "seat"), livenessMs: 2_000)
-    guard case .lost(.closed) = opening else { Issue.record("\(opening)"); return }
+    guard case .dropped(.closed) = opening else { Issue.record("\(opening)"); return }
+  }
+
+  // A door that opened and was lost before its first message is told apart from one that never opened: the network or the
+  // transport failing after the upgrade is `dropped`, the same failure at the upgrade `lost`.
+  @Test func aDoorThatOpensAndIsLostBeforeItsFirstMessageIsDroppedAndOneThatNeverOpenedIsLost() async throws {
+    for (failure, reports) in [(AiTransportFailure.offline, [String]()), (.transport, ["ai-live/transport"])] {
+      let socket = PlayedSocket([.failure(failure)])
+      let diagnostics = PolicyDiagnostics()
+      let client = ServiceAiClient(transport: PlayedLiveDoor([.success(Self.pass("pass"))], upgrades: [.open(socket)]), clock: LiveClock(),
+                                   diagnostics: diagnostics, credentials: { _ in AiCredentials() })
+      let opening = try await client.openLive(callId: "abcdefghijklmnopqrstuv", use: AiUse(name: "journal.talk", version: 1, label: "talk"),
+                                              seat: Seat(kind: .anon, key: "seat"), livenessMs: 2_000)
+      guard case .dropped(let loss) = opening else { Issue.record("\(opening)"); continue }
+      #expect(loss == (failure == .offline ? .offline : .transport))
+      #expect(socket.closed && diagnostics.reports == reports)
+    }
+    for (failure, loss) in [(AiTransportFailure.offline, AiLiveLoss.offline), (.transport, .transport)] {
+      let diagnostics = PolicyDiagnostics()
+      let client = ServiceAiClient(transport: PlayedLiveDoor([.success(Self.pass("pass"))], upgrades: [], upgradeFailure: failure), clock: LiveClock(),
+                                   diagnostics: diagnostics, credentials: { _ in AiCredentials() })
+      let opening = try await client.openLive(callId: "abcdefghijklmnopqrstuv", use: AiUse(name: "journal.talk", version: 1, label: "talk"),
+                                              seat: Seat(kind: .anon, key: "seat"), livenessMs: 2_000)
+      guard case .lost(let found) = opening else { Issue.record("\(opening)"); continue }
+      #expect(found == loss)
+    }
   }
 
   @Test func audioWaitingToBeSentForLivenessLosesTheConnection() async throws {
@@ -731,7 +754,8 @@ import SyncCore
     let end = AiLiveEnd(stop: .cut, code: "idle", text: "MARKER-WORD", seconds: 1, charged: "0.123456789", allowance: ["remaining": "MARKER-AMOUNT"])
     let failure = AiFailure(source: .text, code: "subject_exhausted", allowance: ["remaining": "MARKER-AMOUNT"])
     let values: [Any] = [AiLiveMessage.text(turn: 1, delta: "MARKER-WORD"), AiLiveMessage.turn(turn: 1, text: "MARKER-WORD"), AiLiveMessage.end(end),
-                         end, AiLiveOpening.failed(end, callIdFree: true), AiLiveOpening.refused(failure), AiLiveResult.answered(end), failure,
+                         end, AiLiveOpening.failed(end, callIdFree: true), AiLiveOpening.refused(failure), AiLiveOpening.dropped(.wire),
+                         AiLiveResult.answered(end), failure,
                          AiSocketFrame.text("MARKER-WORD"), AiSocketFrame.binary([0xAB, 0xAB])]
     for value in values {
       var dumped = ""
@@ -775,7 +799,11 @@ import SyncCore
   var requests: [AiRequest] = []
   var upgraded: [AiRequest] = []
   var subprotocols: [String] = []
-  init(_ replies: [Result<AiResponse, AiTransportFailure>], upgrades: [AiUpgrade] = []) { self.replies = replies; self.upgrades = upgrades }
+  // What an upgrade throws once no upgrade is left to answer it.
+  let upgradeFailure: AiTransportFailure
+  init(_ replies: [Result<AiResponse, AiTransportFailure>], upgrades: [AiUpgrade] = [], upgradeFailure: AiTransportFailure = .invalidResponse) {
+    self.replies = replies; self.upgrades = upgrades; self.upgradeFailure = upgradeFailure
+  }
   func send(_ request: AiRequest) async throws -> AiResponse {
     requests.append(request)
     guard !replies.isEmpty else { throw AiTransportFailure.invalidResponse }
@@ -784,7 +812,7 @@ import SyncCore
   func upgrade(_ request: AiRequest, subprotocol: String) async throws -> AiUpgrade {
     upgraded.append(request)
     subprotocols.append(subprotocol)
-    guard !upgrades.isEmpty else { throw AiTransportFailure.invalidResponse }
+    guard !upgrades.isEmpty else { throw upgradeFailure }
     return upgrades.removeFirst()
   }
 }

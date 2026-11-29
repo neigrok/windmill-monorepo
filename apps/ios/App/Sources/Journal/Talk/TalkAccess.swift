@@ -26,21 +26,33 @@ nonisolated enum TalkRefusal: Equatable, Sendable {
     "provider_unavailable", "provider_failed", "invalid_request", "conflict", "too_large", "idle", "went_away", "session_limit",
     "restarting", "pass_missing", "pass_signature", "pass_audience", "pass_malformed", "pass_expired", "client-update-required",
     "unauthenticated", "invalid_installation", "device_bound", "unavailable", "anonymous_ai_unavailable", "not-found",
-    "invalid-answer",
+    "invalid-answer", "offline",
   ]
 
   // A code as telemetry names it: one of `codes`, or `other` for a code the client does not know, never itself.
   static func label(_ code: String) -> String { codes.contains(code) ? code : "other" }
 
-  // A take refused after it opened: the live door's first message `failed` (§5.1), its code as §4's table reads it.
+  // A take refused after it opened: the live door's first message `failed` (§5.1), or its code ending a session (§5.4), as
+  // §4's table reads it.
   init(firstFailure code: String?, allowance: JSON?) {
     switch code {
     case "funding_required": self = .notFunded
     case "subject_exhausted": self = .allowanceUsed(returnsAt: allowance.map(TalkAccess.Allowance.init)?.returnsAt)
     case "concurrency_exhausted": self = .anotherRequest
     case "busy", "rate_limited", "accounting_unavailable": self = .busy
-    case "provider_unavailable", "paused": self = .off
+    case "provider_unavailable", "paused", "restarting": self = .off
     default: self = .defect
+    }
+  }
+
+  // A refusal of the pass door as §4's rows read it: this build retired, a session refused, or no AI for Talk; none for a
+  // code its rows read another way. The check and a take the door refused read it alike.
+  init?(passDoor code: String) {
+    switch code {
+    case "client-update-required": self = .updateRequired
+    case "unauthenticated", "invalid_installation": self = .signedOut
+    case "not-found", "unavailable": self = .off
+    default: return nil
     }
   }
 
@@ -173,7 +185,7 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
       case nil:
         self.init(.busy)
         report = Report(kind: "transport", properties: ["route": "/v1/ai"], filedUnder: Self.ai)
-      case "not-found" where failure.source == .pass, "unavailable" where failure.source == .pass: self.init(.off, code: failure.code)
+      case let code? where failure.source == .pass && TalkRefusal(passDoor: code) == .off: self.init(.off, code: code)
       case let code?:
         self.init(.defect, code: code)
         report = Report(kind: "refusal", properties: ["route": route, "code": TalkRefusal.label(code)], filedUnder: Self.ai)
@@ -229,9 +241,10 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
   }
 
   // A press of Talk: nil when a take may open, else the one reason it may not. A press made while another's check runs
-  // waits for that check's answer: one set of reads, one prompt, one event. Throws only when the press is cancelled; the
-  // check stops once no press waits on it.
+  // waits for that check's answer: one set of reads, one prompt, one event. Throws only when the press is cancelled, and
+  // then tells nothing; the check stops once no press waits on it.
   func check() async throws -> TalkRefusal? {
+    try Task.checkCancellation()
     let check: Int, task: Task<TalkRefusal?, any Error>
     if let running {
       (check, task) = (running.check, running.task)
@@ -250,46 +263,44 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
       try Task.checkCancellation()
       return answer
     } onCancel: {
-      Task { @MainActor in
-        guard running?.check == check else { return }
-        running?.presses -= 1
-        guard running?.presses == 0 else { return }
-        running = nil
-        task.cancel()
-      }
+      Task { @MainActor in leave(check, cancelling: task) }
     }
+  }
+
+  // A cancelled press stops waiting on its check, which the last press to leave cancels. A press leaving a check that has
+  // already ended changes nothing: the one running now is another's.
+  func leave(_ check: Int, cancelling task: Task<TalkRefusal?, any Error>) {
+    guard running?.check == check else { return }
+    running?.presses -= 1
+    guard running?.presses == 0 else { return }
+    running = nil
+    task.cancel()
   }
 
   // The check itself: answers that the account or the seat made stale start it over once; a second time it is busy.
   func decide() async throws -> TalkRefusal? {
     for _ in 0..<2 {
+      try Task.checkCancellation()
       let session = session()
       if session?.account != seen {
         seen = session?.account
         client.seatWillChange()
       }
+      // A pass kept from an earlier press states the plan the account held then, as before a purchase: each press reads
+      // its allowance under a new one.
+      client.forgetPass()
       guard let session, !session.paused else { return refuse(Held(.signedOut)) }
       guard client.connected else { return refuse(Held(.offline)) }
       let filed = telemetry.filed
       let seat = Agent.Seat(kind: .bound, key: session.account)
       async let subscription = readSubscription()
       async let allowance = readAllowance(seat)
-      var (subscriptionRead, allowanceRead) = await (subscription, allowance)
+      let (subscriptionRead, allowanceRead) = await (subscription, allowance)
       try Task.checkCancellation()
       if case .stale = subscriptionRead { continue }
       if case .stale = allowanceRead { continue }
       guard self.session() == session else { continue }
-      var held = held(subscriptionRead, allowanceRead)
-      // A pass kept from before a purchase states the plan before it: Not funded is read again under a new one.
-      if held?.refusal == .notFunded {
-        client.forgetPass()
-        allowanceRead = await readAllowance(seat)
-        try Task.checkCancellation()
-        if case .stale = allowanceRead { continue }
-        guard self.session() == session else { continue }
-        held = self.held(subscriptionRead, allowanceRead)
-      }
-      if let held {
+      if let held = held(subscriptionRead, allowanceRead) {
         if let report = held.report, report.filedUnder.allSatisfy({ telemetry.filed[$0] == filed[$0] }) {
           telemetry.failure("journal-talk-access", kind: report.kind, properties: report.properties)
         }
@@ -304,16 +315,15 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
     return refuse(Held(.busy))
   }
 
-  // §4's rows over what both reads answered, in order, with the microphone's permission as it stands: the first that
-  // holds, or nil when none does.
+  // §4's rows over what both reads answered, in order, with the connection and the microphone's permission as they stand:
+  // the first that holds, or nil when none does.
   func held(_ subscription: Read<Subscription, SubscriptionFailure>, _ allowance: Read<Allowance, AiFailure>) -> Held? {
     let windmillOne = subscription.answer?.windmillOne, read = allowance.answer, failure = allowance.failure
-    let passCode = failure?.source == .pass ? failure?.code : nil
-    if subscription.failure == .offline || subscription.failure == .timedOut { return Held(.offline) }
-    if let failure, failure.source == .transport, failure.code == "offline" { return Held(.offline) }
-    if let failure, passCode == "client-update-required" { return Held(.updateRequired, code: failure.code) }
+    let passRow = failure?.source == .pass ? failure?.code.flatMap(TalkRefusal.init(passDoor:)) : nil
+    if subscription.failure == .offline || subscription.failure == .timedOut || !client.connected { return Held(.offline) }
+    if let failure, passRow == .updateRequired { return Held(.updateRequired, code: failure.code) }
     if subscription.failure == .signedOut { return Held(.signedOut) }
-    if let failure, ["unauthenticated", "invalid_installation"].contains(passCode) { return Held(.signedOut, code: failure.code) }
+    if let failure, passRow == .signedOut { return Held(.signedOut, code: failure.code) }
     if windmillOne == false { return Held(.noWindmillOne) }
     if windmillOne == true, read?.transcription == false { return Held(.notFunded) }
     // Windmill One unknown and no funded allowance read: no row below may promise a date or point to Settings.
@@ -334,7 +344,7 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
     catch { return .stale }
   }
 
-  // The allowance under Talk's use, its pass fetched first when none is kept, given up once `wait` has passed.
+  // The allowance under Talk's use, its pass fetched first, given up once `wait` has passed.
   func readAllowance(_ seat: Agent.Seat) async -> Read<Allowance, AiFailure> {
     let read: @Sendable () async throws -> JSON = { @MainActor [client] in try await client.allowance(for: TalkAccess.use, seat: seat) }
     do {
@@ -363,11 +373,13 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
 
 extension TalkAccess {
   // Talk's check as the app composes it, for the journal room to call: the AI client on the server's origin, plain HTTP
-  // only where the AI transport accepts it, on this Mac's own loopback address; its pass fetched with the session of the
-  // account signed in and no installation credential; and Windmill One read from the backend.
-  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, microphone: any Microphone = SystemMicrophone()) throws -> TalkAccess {
+  // only where the AI transport accepts it, on this Mac's own loopback address, or on `transport` where a played service
+  // is given; its pass fetched with the session of the account signed in and no installation credential; and Windmill
+  // One read from the backend.
+  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, microphone: any Microphone = SystemMicrophone(),
+                   transport: (any AiTransport)? = nil) throws -> TalkAccess {
     let talk = TalkTelemetry(telemetry)
-    let transport = try AiURLSessionTransport(origin: runtime.settings.baseURL ?? URL(string: "https://windmill.works")!, allowLoopbackHTTP: true)
+    let transport = try transport ?? AiURLSessionTransport(origin: runtime.settings.baseURL ?? URL(string: "https://windmill.works")!, allowLoopbackHTTP: true)
     let engine = runtime.engine
     let client = ServiceAiClient(transport: transport, clock: AiSystemClock(), diagnostics: talk,
                                  credentials: { seat in AiCredentials(session: runtime.tokens.token(for: seat.key)?.value) },
