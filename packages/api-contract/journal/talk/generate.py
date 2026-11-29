@@ -260,9 +260,16 @@ class Story:
             self.mark = mark_of(self.before, self.parts, self.heard, self.calls, text_of(self.stored)) if self.marked else None
         if wake is not KEEP: self.wake = wake
         self.steps.append({'at': at, 'in': given, 'out': {
-            'phase': self.phase, 'do': list(do), 'send': list(send), 'page': self.steps[-1]['out']['page'] if 'changed' in given else self.page(),
+            'phase': self.phase, 'do': list(do), 'send': list(send), 'page': self.steps[-1]['out']['page'] if given and 'changed' in given else self.page(),
             'saved': None if self.stored is None else {'body': self.stored, 'source': self.source},
             'mark': copy.deepcopy(self.mark), 'wakeAt': self.wake}})
+
+    # The store's word that a save of the step before did not commit: the page and the mark it holds, which the step's
+    # outputs state, are the input's.
+    def unsaved(self, at, **outputs):
+        self.step(at, None, **outputs)
+        out = self.steps[-1]['out']
+        self.steps[-1]['in'] = {'unsaved': {'page': copy.deepcopy(out['saved']), 'mark': copy.deepcopy(out['mark'])}}
 
     # What is shown: the stored page once a recovery reads it, and before that the page with every word of the take.
     def page(self):
@@ -703,6 +710,55 @@ def end_stories():
     s.begins((B,))
     s.step(T + OPEN_WAIT, {'press': True}, phase='connecting', do=[shut(A), door(B)], heard=[T + OPEN_WAIT], wake=T + 2 * OPEN_WAIT)
     out.append(s)
+
+    s = opening('end-wait-past-a-late-wake'); first_turn(s)
+    s.step(T + TAKE_MAX + END_WAIT + 500, {'clock': True}, phase='ended', do=[MIC_CLOSED, shut(A)], send=[END], heard=[T + 3900], wake=None)
+    s.ends('limit', heard=False, turns=1, commits=1); out.append(s)
+
+    # A save that did not commit: the store's word, and the page and the mark it holds.
+    s = opening('unsaved-turn-then-next-turn'); first_turn(s)
+    s.step(T + 5900, heard(A, turn(2, 'Cold water.')), shown=[[FIRST, 'Cold water.']], saved=[FIRST + ' Cold water.'], heard=[T + 5900])
+    s.unsaved(T + 6000, shown=[[FIRST, U('Cold water.')]], saved=[FIRST], heard=[T + 3900])
+    s.step(T + 7900, heard(A, turn(3, 'Tea first.')), shown=[[FIRST, 'Cold water.', 'Tea first.']], saved=[FIRST + ' Cold water. Tea first.'], heard=[T + 7900])
+    out.append(s)
+
+    s = ending_take('unsaved-last-save-of-an-ended-take')
+    s.step(T + 6800, heard(A, last('completed', FIRST + ' Cold water.')), phase='ended', shown=[[FIRST + ' Cold water.']], saved=[FIRST + ' Cold water.'],
+           marked=False, wake=None)
+    s.ends('person', turns=2, commits=2)
+    s.unsaved(T + 6900, shown=[[FIRST]], saved=[FIRST], heard=[T + 3900], marked=True)
+    s.step(T + 9000, {'undo': True}, shown=[[]], saved=[], source='typed', marked=False)
+    out.append(s)
+
+    typed = placed('Up early.\n', [FIRST]) + ' And home.'
+    s = ended_take('undo-refused-by-another-hand')
+    s.step(T + 9000, {'undo': True}, shown=[[]], saved=[], source='typed')
+    s.unsaved(T + 9100, shown=[[FIRST + ' And home.']], stored=typed, source='spoken')
+    s.step(T + 9500, {'undo': True})
+    out.append(s)
+
+    s = ended_take('undo-not-saved-then-again')
+    s.step(T + 9000, {'undo': True}, shown=[[]], saved=[], source='typed')
+    s.unsaved(T + 9100, shown=[[FIRST]], saved=[FIRST], source='spoken')
+    s.step(T + 9500, {'undo': True}, shown=[[]], saved=[], source='typed')
+    out.append(s)
+
+    # A passage that emptied leaves the page as the take found it: Undo is not offered, and the mark a lost session holds
+    # stands until its recovery writes; then Undo is offered.
+    s = opening('undo-after-the-passage-emptied', calls=(A, B))
+    s.step(T + 1000, lost(A), phase='bridging', do=[door(B), read(A)], heard=[T + 400, T + 1000], wake=T + 1000 + BRIDGE_WAIT)
+    s.step(T + 1500, heard(B, started(B)), phase='listening', wake=T + TAKE_MAX)
+    s.step(T + 3900, heard(B, turn(1, FIRST)), shown=[[], [FIRST]], saved=['', FIRST], source='spoken', heard=[T + 400, T + 3900])
+    s.step(T + 4000, {'end': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=T + 4000 + END_WAIT)
+    s.step(T + 4700, heard(B, last('completed', '  ')), phase='ended', shown=[[], []], saved=[], source='typed', heard=[T + 400, T + 4700], wake=None)
+    s.ends('person', turns=1, bridges=1)
+    s.step(T + 9000, {'undo': True})
+    s.step(T + 10000, {'recover': True}, phase='recovering', do=[read(A), read(B)], wake=T + 400 + RECOVER_FOR)
+    s.step(T + 10200, result(A, message=last('went_away', 'Then out.')), saved=['Then out.', ''], source='spoken', wake=T + 4700 + RECOVER_FOR)
+    s.step(T + 10300, result(B, message=last('completed', '  ')), phase='recovered', marked=False, wake=None)
+    s.recovers(answered=2)
+    s.step(T + 11000, {'undo': True}, saved=[], source='typed')
+    out.append(s)
     return out
 
 
@@ -1078,6 +1134,20 @@ def recovery_stories():
     s.step(T + 43200000 - 9000, {'undo': True})
     s.step(T + 43200000 - 5000, result(A, message=last('went_away', water)), phase='recovered', saved=[water], marked=False, wake=None)
     s.recovers(answered=1); out.append(s)
+
+    s = Story.found('unsaved-recovery-write', before, [FIRST, 'Tea first'], [T + 4450, T + 8200], calls=(A, B))
+    s.step(R, {'recover': True}, phase='recovering', do=[read(A), read(B)], wake=T + 4450 + RECOVER_FOR)
+    s.step(R + 200, result(B, message=last('went_away', then)), saved=[FIRST, then])
+    s.unsaved(R + 300, saved=[FIRST, 'Tea first'])
+    s.step(R + 400, result(A, message=last('went_away', water)), phase='recovered', saved=[water, 'Tea first'], marked=False, wake=None)
+    s.recovers(answered=2); out.append(s)
+
+    # A mark whose lengths stop short of the page: its last part is whitespace, and text follows it.
+    s = Story.found('recover-mark-that-stops-short', before, ['Walked.', ' '], [T + 5800, T + 5800], calls=(A, B), stored='Up early.\n\nWalked.  Tea')
+    s.mark['pageDigest'] = digest(s.stored)
+    s.given['mark'] = copy.deepcopy(s.mark)
+    s.step(R, {'recover': True}, phase='recovered', marked=False)
+    s.recovers('dropped'); out.append(s)
 
     # Marks no take writes: a part one byte short of its last character, and a part longer than the page holds.
     for name, parts, cut in [('recover-mark-cuts-a-character', ['Caf\u00e9', 'Tea'], -1), ('recover-mark-past-the-page', [FIRST], 5)]:

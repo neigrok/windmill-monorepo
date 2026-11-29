@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # A reference of Journal Talk's pure parts, from docs/foundation/journal-talk.md §5 and this folder's README.
 # check.py requires it to give every output a story states by hand. It reads no expectation and writes no file.
+import copy
 import datetime
 import hashlib
 
@@ -46,8 +47,9 @@ def day_end(at, offset):
     return ((at + offset * 1000) // DAY + 1) * DAY - offset * 1000
 
 
-# D-5: a page read by a mark's lengths, as its head and each session's part; None when the mark does not fit the page,
-# a length past its end or a boundary inside a character.
+# D-5: a page read by a mark's lengths, as its head and each session's part; None when the mark does not fit the page. A
+# mark fits only the page its head, the blank line and its parts one space apart give back byte for byte, or, while no
+# part has bytes, its head and whitespace alone.
 def located(text, mark):
     page, before = text.encode(), mark['bytesBefore']
     lengths = [session['bytesSaved'] for session in mark['sessions']]
@@ -59,9 +61,13 @@ def located(text, mark):
     if before > len(page) or cursor > len(page):
         return None
     try:
-        return page[:before].decode(), [piece.decode() for piece in pieces]
+        head, parts, tail = page[:before].decode(), [piece.decode() for piece in pieces], page[before:].decode()
     except UnicodeDecodeError:
         return None
+    if any(lengths):
+        rebuilt = page[:before] + (b'\n\n' if before else b'') + b' '.join(piece for piece in pieces if piece)
+        return (head, parts) if rebuilt == page else None
+    return (head, parts) if not holds_text(tail) else None
 
 
 def energy(samples):
@@ -162,11 +168,20 @@ class Session:
     def __init__(self, call, at):
         self.call, self.heard, self.door, self.started, self.last, self.lost = call, at, True, False, None, False
         self.turns, self.rule, self.commits, self.saved, self.answered, self.arrived = {}, PauseRule(), 0, '', False, False
+        # The turns, and the last text, whose words the store holds.
+        self.stored, self.last_stored = set(), False
 
     def words(self):
         if self.last is not None:
             return [(self.last, False)] if holds_text(self.last) else []
         return [(turn['text'], not turn['settled'] and not self.arrived) for _, turn in sorted(self.turns.items()) if holds_text(turn['text'])]
+
+    # Words are shown settled only while the store holds them.
+    def shown(self):
+        if self.last is not None:
+            return [(self.last, not self.last_stored)] if holds_text(self.last) else []
+        return [(turn['text'], not self.arrived and not (turn['settled'] and number in self.stored))
+                for number, turn in sorted(self.turns.items()) if holds_text(turn['text'])]
 
     def part(self):
         return joined(text for text, unsettled in self.words() if not unsettled)
@@ -177,8 +192,8 @@ class Take:
         self.store, self.offset, self.calls, self.out = store, offset, calls, out
         self.phase, self.sessions, self.reading = None, [], Reading()
         self.frames, self.kept, self.microphone, self.end_owed = 0, [], False, False
-        self.cause, self.code, self.bridges, self.full, self.wrote, self.paged = None, None, 0, False, False, False
-        self.bridge_ends = self.retry_at = self.end_sent = self.refusal = self.offer = None
+        self.cause, self.code, self.bridges, self.full, self.wrote = None, None, 0, False, False
+        self.bridge_ends = self.retry_at = self.end_sent = self.refusal = self.offer = self.stash = None
 
     def press(self, at):
         self.pressed, self.day, self.day_ends = at, local_day(at, self.offset), day_end(at, self.offset)
@@ -226,20 +241,37 @@ class Take:
         body, source = self.page()
         if body is not None and utf8(body) > PAGE_MAX:
             return False
+        # What this save replaces, which the store's word that it did not commit gives back.
+        if self.stash is None:
+            self.stash = (self.written, self.wrote, [(session.saved, set(session.stored), session.last_stored) for session in self.sessions])
         for session, part in zip(self.sessions, self.parts()):
             session.saved = part
+            session.stored = {number for number, turn in session.turns.items() if turn['settled']}
+            session.last_stored = session.last is not None
         if body is not None:
-            self.written, self.wrote, self.paged = body, bool(joined(self.parts())), True
+            self.written, self.wrote = body, bool(joined(self.parts()))
         self.store.save(body, source, None if clear else self.mark())
         if body is not None:
             self.view = self.store.page
         return True
 
+    # The store says a save of the step before did not commit: the take believes again what its save before that left,
+    # shows the page as stored once that is what it shows, and an ended take offers its Undo of that page.
+    def unsaved(self):
+        if self.stash is not None:
+            self.written, self.wrote, states = self.stash
+            for session, (saved, stored, last_stored) in zip(self.sessions, states):
+                session.saved, session.stored, session.last_stored = saved, stored, last_stored
+            if self.phase == 'ended':
+                self.offer = {'day': self.day, 'page': self.given, 'guard': self.written}
+        self.stash = None
+        self.view = self.store.found()
+
     def place(self, session, text):
-        session.last, session.answered = text, True
+        session.last, session.answered, session.last_stored = text, True, False
         body, _ = self.page()
         if body is not None and utf8(body) > PAGE_MAX:
-            session.last = session.saved
+            session.last, session.last_stored = session.saved, True
 
     def finish(self):
         if self.microphone:
@@ -251,8 +283,7 @@ class Take:
         unanswered = any(not session.answered for session in self.sessions)
         if not self.save(clear=not unanswered):
             self.store.save(None, None, self.mark() if unanswered else None)
-        if self.paged:
-            self.offer = {'day': self.day, 'page': self.given, 'guard': self.written}
+        self.offer = {'day': self.day, 'page': self.given, 'guard': self.written}
 
     def end(self, at, cause):
         if cause == 'background' and self.bridge_ends is not None:
@@ -471,7 +502,7 @@ class Take:
     def shows(self):
         if self.phase == 'ended' or self.full:
             return {'text': self.view['body'] if self.view else '', 'unsettled': []}
-        words = [word for session in self.sessions for word in session.words()]
+        words = [word for session in self.sessions for word in session.shown()]
         if not words:
             return {'text': self.before, 'unsettled': []}
         text, ranges = self.head + '\n\n' if self.head else '', []
@@ -572,12 +603,14 @@ class Recovery:
         return {'text': self.store.text(), 'unsettled': []}
 
 
-# The device around the pure parts: it holds the store and the Undo of the take that wrote to the page, hands each input
+# The device around the pure parts: it holds the store and the Undo an ended take offers, hands each input
 # to the take or the recovery, and lets the deadlines due at an input's instant take effect before the input.
 class Driver:
     def __init__(self, given):
         self.store, self.offset, self.calls = Store(given['page'], given['mark']), given['offsetSeconds'], list(given['callIds'])
         self.take = self.recovery = self.acting = self.shown = self.offer = None
+        # What the step before did to Undo that a save not committed takes back: the offer as it began, and the one it spent.
+        self.offer_before = self.spent = None
         self.now = Out()
 
     def step(self, at, given):
@@ -589,6 +622,12 @@ class Driver:
         if name == 'changed':
             self.store.page = value
             return self.out(name)
+        # The store's word on the saves of the step before is read before the deadlines of this one.
+        if name == 'unsaved':
+            self.store.page, self.store.mark = value['page'], value['mark']
+            self.take_back()
+        else:
+            self.confirm()
         self.advance(at)
         frames = expand(value) if name == 'frames' else [None]
         for index, level in enumerate(frames):
@@ -614,7 +653,25 @@ class Driver:
             part.fire(instant, kind, call)
         self.collect()
 
-    # A take that wrote to the page hands its Undo to the driver once it has ended.
+    # The saves of the step before committed.
+    def confirm(self):
+        if self.take is not None:
+            self.take.stash = None
+        self.offer_before, self.spent = copy.deepcopy(self.offer), None
+
+    # A save of the step before did not commit: each part believes the store again. An Undo it spent returns while the page
+    # is still the one it guards on; an offer a recovery's write moved goes back.
+    def take_back(self):
+        if self.take is not None:
+            self.take.unsaved()
+        if self.spent is not None:
+            self.offer = self.spent if digest(self.store.text()) == digest(self.spent['guard']) else None
+        else:
+            self.offer = copy.deepcopy(self.offer_before)
+        self.collect()
+        self.offer_before, self.spent = copy.deepcopy(self.offer), None
+
+    # An ended take hands its Undo to the driver.
     def collect(self):
         if self.take is not None and self.take.offer is not None:
             self.offer, self.take.offer = self.take.offer, None
@@ -664,15 +721,17 @@ class Driver:
         elif name == 'unreadable':
             take.unreadable(value['callId'])
 
-    # §5.4 step 4: once, while the page's text is as the take or the recovery after it last saved it, the page the take found
-    # is saved again, the mark is cleared and a recovery under way ends.
+    # §5.4 step 4: offered while the page differs from the page the take found, and taken once; it writes only while the
+    # page's text is as the take or the recovery after it last saved it, clears the mark and ends a recovery under way.
     def undo(self):
-        offer, self.offer = self.offer, None
-        if offer is None:
+        offer = self.offer
+        page = (offer or {}).get('page') or {'body': '', 'source': 'typed'}
+        if offer is None or offer['guard'] == page['body']:
             return
-        page = offer['page'] or {'body': '', 'source': 'typed'}
+        self.offer = None
         if not self.store.save(page['body'], page['source'], None, while_page=digest(offer['guard'])):
             return
+        self.spent = offer
         self.take.view = self.store.page
         if self.recovery is not None and self.recovery.phase == 'recovering':
             self.recovery.end('undo')

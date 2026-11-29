@@ -9,7 +9,7 @@ Talk runs every file here, and its runner fails on a file it does not run.
 it writes. `reference.py` is a second derivation: the pause rule, a take and a recovery, written from the
 specification and this file, reading nothing `generate.py` states. `check.py` requires the reference to give every
 answer the files state by hand, and holds the scripts to the AI wire and the marks to the registry;
-`check.py --self-test` also proves it refuses 96 wrong sets of files. The reference checks and writes nothing.
+`check.py --self-test` also proves it refuses 104 wrong sets of files. The reference checks and writes nothing.
 
 ```sh
 python3 packages/api-contract/journal/talk/generate.py --check
@@ -22,7 +22,7 @@ python3 packages/api-contract/journal/talk/check.py --self-test
 |---|---|---|
 | `pauses.json` | 6 frames and their energies, 22 sequences and their commits | `PauseRule` |
 | `saves.json` | 14 scenes | `SaveSpoken` |
-| `takes/<name>.json` | 116 stories, 786 steps | `Talk`, `Take`, `TakeRecovery` |
+| `takes/<name>.json` | 124 stories, 848 steps | `Talk`, `Take`, `TakeRecovery` |
 
 `pauses.json` and `saves.json` are the kit's arrays of `{name, input, expect}`, compared by JCS
 ([kit forms](../../domain-kit/README.md)). A file of `takes/` is one story in the form `journal-take/v1`, a
@@ -39,7 +39,7 @@ Words in every file are made up. A `callId` is one letter 22 times.
 | `TalkMark` | The value of the device row `talkTake` (D-5). |
 | `Take` | A take's phases and what each input does to it (§5.1, §5.3 to §5.5). |
 | `TakeRecovery` | What each input does to a recovery of a mark with no take in memory, and the one home of the rules for reading a session's result (§5.5 step 5, §5.6). |
-| `Talk` | The room's one step: an input and its time in, outputs out. It holds the take a press began, the recovery of a mark and the Undo of the take that wrote to the page, and says which part acts. |
+| `Talk` | The room's one step: an input and its time in, outputs out. It holds the take a press began, the recovery of a mark and the Undo an ended take offers, and says which part acts. |
 | `HeldPage` | Today's page and the mark as the device holds them, which every step is given. A page that holds no text is no page. |
 | `SaveSpoken` | The kit action that writes the page and the mark in one local write (§5.3). |
 
@@ -117,7 +117,8 @@ The device row `talkTake` (D-5), null when there is none:
 
 A page that has the mark's digest is read by the mark's lengths: its first `bytesBefore` bytes; then, when no
 part has bytes, nothing but whitespace; otherwise two line feeds when `bytesBefore` is above zero, and each part
-that has bytes, of its length, one space between two.
+that has bytes, of its length, one space between two. A mark fits its page only when these give the page back byte for
+byte, or, while no part has bytes, the head and whitespace alone; a mark that does not fit is no take's.
 
 ## `saves.json`
 
@@ -181,6 +182,7 @@ has one take at most and one recovery at most, in either order.
 | `{result: {callId, unread: true}}` | a result read | The read failed any other way. |
 | `{recover: true}` | the room | The journal room opened or came back to the foreground, or the take ended with its mark standing, and the journal's scope is pulled whole. While a take is in memory and has not ended it starts nothing. |
 | `{clock: true}` | the clock | A wake with nothing else. |
+| `{unsaved: {page, mark}}` | the store | A save the step before ordered did not commit, refused or failed: the page and the mark as the store now holds them. It is read before that step's deadlines and orders nothing; the one deadline it can move is a recovery's expiry, which the mark the store holds sets. |
 | `{changed: page}` | the store | The day's page became `{body, source}`, or null, by another hand: another device, or the person typing after a take. No part reads it at that step and no deadline takes effect at it: of the outputs only `saved` changes, and `page` stays as it was. |
 
 ### Outputs
@@ -196,7 +198,13 @@ has one take at most and one recovery at most, in either order.
 | `wakeAt` | The earliest deadline standing for that part, or null. |
 
 Each write of a step, other than a `changed` step's, is one `SaveSpoken`, and a step's writes run in order: a
-deadline's and an input's of one instant are two.
+deadline's and an input's of one instant are two. A step's frames are sent before its orders are carried out, so an
+`end` reaches its connection before an order closes it.
+
+Beside `page`, an implementation gives the passage's range in its text, in UTF-16 offsets as `unsettled` is: from the
+end of the head and its blank line to the end of the text, the take's words settled and not, or nothing where the
+part shows no passage; a runner checks it at every step against the head of the take's mark's `bytesBefore` bytes in
+the shown text.
 
 `end` is `{cause, code, heard, turns, commits, bridges}`:
 
@@ -285,13 +293,19 @@ empty, for the take, its recovery, Undo and `SaveSpoken`'s guard, while `saved` 
 - **The mark at the end.** It is cleared when every session has given its last message or its result. Otherwise
   it is written with the take's last save and stays, every word shown is saved as it arrived, and the take orders
   no more reads: the driver sends `recover`.
-- **Undo.** A take that wrote to the page offers Undo once it has ended; one that wrote nothing, refused or ended
-  while connecting, offers none. `Talk` holds the offer, and only a press that opens another take withdraws it. It
+- **Undo.** An ended take offers Undo while the page, as the take or the recovery after it last saved it, differs
+  from the page the take found: one that wrote nothing, refused or ended while connecting, or whose passage emptied
+  offers none until a recovery writes. `Talk` holds the offer, and only a press that opens another take withdraws it. It
   is taken once, and writes only while the page's text is as the take or the recovery after it last saved it: the
   page is again the page the take found, text and source, a mark still standing is cleared, and a recovery under way
   ends. A second Undo, and an Undo after the page changed, write nothing, and an Undo that writes nothing leaves a
   recovery reading.
 - **After the end** a take shows the page as it last wrote it, with nothing unsettled.
+- **A save the store did not take.** At `unsaved` each part believes again what its save in the step before
+  replaced. A running take shows the words the store lacks as unsettled, and its next save writes the whole passage
+  again; an ended take shows the page as stored and offers Undo of it; an Undo the step before spent is offered again
+  while the page is still the one it guards on, and stays spent when another hand changed it, the take showing the
+  page as stored either way.
 
 ### A bridge
 
@@ -334,7 +348,7 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
   writes nothing.
 - A mark whose day is no longer the phone's today, a day that is no date among them, and a mark that names no
   session are cleared and nothing is written: `dropped`. So is a mark that does not fit the page that has its
-  digest, a length past the page's end or a boundary inside a character: no take writes one. Every step of a
+  digest, as [the mark](#the-mark) reads it: no take writes one. Every step of a
   recovery checks the day first, before its deadlines, so an answer after midnight finds the mark cleared.
 - Otherwise each session of the mark heard from within `RECOVER_FOR` is read, whether or not it answered during
   the take. A session at or past `RECOVER_FOR` is not, and one that reaches it unanswered is given up.
@@ -348,6 +362,8 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
   known to a recovery byte for byte.
 - The mark is cleared when every session read has answered or been given up, and the recovery is `recovered`.
 - A recovery orders reads and nothing else. A press and an Undo end it.
+- At `unsaved` a recovery's write that did not commit leaves the page alone, and the recovery reads on from the mark as
+  the store holds it; the mark's clearing is a write of its own.
 
 ### The stories
 
@@ -375,7 +391,10 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `end-no-ended`, `end-lost`, `end-ended-at-deadline` | §5.4 step 3, and an `ended` at the instant its wait ends |
 | `end-undo`, `end-undo-mark-standing`, `end-undo-after-typing`, `undo-after-recovery`, `undo-during-recovery`, `undo-after-press-over-recovery`, `undo-refused-during-recovery` | §5.4 step 4 |
 | `undo-after-refused-press`, `undo-after-press-on-a-full-page`, `undo-after-refused-press-with-mark-standing` | §5.4 step 4: Undo after a press that opens no take |
-| `undo-after-refused-take`, `undo-after-end-while-connecting`, `undo-after-a-take-that-wrote-nothing` | §5.4 step 4: only a take that wrote to the page offers Undo |
+| `undo-after-refused-take`, `undo-after-end-while-connecting`, `undo-after-a-take-that-wrote-nothing`, `undo-after-the-passage-emptied` | §5.4 step 4: Undo only while the page differs from the page the take found |
+| `unsaved-turn-then-next-turn`, `unsaved-last-save-of-an-ended-take`, `unsaved-recovery-write` | §5.3: a save the store did not take |
+| `undo-refused-by-another-hand`, `undo-not-saved-then-again` | §5.4 step 4: an Undo the store did not take |
+| `end-wait-past-a-late-wake` | the orders of a step: `end` sent and the door closed in one step |
 | `late-message-after-refused-press` | §5.1 step 5: a press that opens no take shows the page it found and hears nothing |
 | `undo-at-the-end-wait`, `frames-empty-at-the-limit` | the clock: two writes at one instant, and a run of no frames |
 | `bridge-retry-and-background-one-step`, `press-in-the-step-its-wait-ends` | the orders of a step: an open and a close cancel, and a replaced take's stand |
@@ -399,7 +418,7 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `recover-page-changed`, `recover-same-length-edit`, `recover-changed-meanwhile` | §5.6: writes only while the page has the digest |
 | `recover-still-open`, `recover-expired` | §5.6: reads repeat, and `RECOVER_FOR` |
 | `recover-during-recovery`, `recover-at-a-due-poll`, `undo-after-recovery-and-room-returned` | §5.6: a `recover` while a recovery reads, and after one |
-| `recover-mark-cuts-a-character`, `recover-mark-past-the-page` | §5.6: a mark that does not fit its page |
+| `recover-mark-cuts-a-character`, `recover-mark-past-the-page`, `recover-mark-that-stops-short` | §5.6: a mark that does not fit its page |
 
 Every frame sequence of a story begins its session with a quiet second and sets speech at 1,000,000 against a
 quiet of 0, so a revised floor does not move a commit here.
@@ -420,7 +439,9 @@ Where the specification leaves a choice, this is the one the stories take, and t
 | `heardAt` moves only with a `heard` input the take reads; an unreadable message does not move it. | `defect-unreadable`, `bridge-lost` |
 | A failed bridge's `end.code` is the refusal that answered the last opening of its door, null on the wait or a loss. | `bridge-retry-past-wait`, `bridge-retry-unanswered`, `bridge-no-started`, `bridge-max` |
 | A press that opens no take keeps the Undo an earlier take offers, and is the take `end` reads. | `undo-after-refused-press`, `undo-after-press-on-a-full-page` |
-| Only a take that wrote to the page offers Undo. | `undo-after-refused-take`, `undo-after-end-while-connecting`, `undo-after-a-take-that-wrote-nothing` |
+| Undo is offered only while the page differs from the page the take found. | `undo-after-refused-take`, `undo-after-a-take-that-wrote-nothing`, `undo-after-the-passage-emptied` |
+| A save the store did not take is taken back: the words it lacks are unsettled, and an Undo returns only while the page still guards. | `unsaved-turn-then-next-turn`, `undo-not-saved-then-again`, `undo-refused-by-another-hand` |
+| A mark fits only the page it rebuilds byte for byte. | `recover-mark-that-stops-short` |
 | A `recover` while a recovery reads, and one with no mark once a part acts, change nothing. | `recover-during-recovery`, `undo-after-recovery-and-room-returned` |
 | An open and a close of one `callId` in one step cancel; an order is listed once. | `bridge-retry-and-background-one-step`, `recover-at-a-due-poll` |
 | A page that holds no text is read as no page. | `page-whitespace-alone`, `undo-after-refused-take` |
@@ -480,7 +501,7 @@ Where the specification leaves a choice, this is the one the stories take, and t
 |---|---|
 | `pauses.json` | reads the kit's vectors, switches on `op`, and compares by JCS. |
 | `saves.json` | builds `SaveSpoken` from `input.input` and decides it over the scene, as the journal corpus's action runner does. |
-| `takes/*.json` | lists the folder; for each story keeps a page and a mark, starting from `given`; plays each step with the page and the mark as the device reads them, applying a `changed` input and each write, in order, to them; compares the seven outputs with `out` by JCS, naming the file and the step at the first that differs; then compares `end` and `recovered`. `reference.py`'s `Driver` is such a runner over the reference's own parts. |
+| `takes/*.json` | lists the folder; for each story keeps a page and a mark, starting from `given`; plays each step with the page and the mark as the device reads them, applying a `changed` input and each write, in order, to them and setting them to an `unsaved` input's; compares the seven outputs with `out` by JCS, naming the file and the step at the first that differs; then compares `end` and `recovered`. `reference.py`'s `Driver` is such a runner over the reference's own parts. |
 
 A runner fails on a file under this folder that it does not run, on a `format` that is not `journal-take/v1`, on
 an input it does not know and on an `op` or an action its switch does not name. A failure names the file and the
