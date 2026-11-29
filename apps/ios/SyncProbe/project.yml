@@ -12,9 +12,14 @@ targets:
     platform: iOS
     sources:
       - path: Sources
-      # Talk's microphone capture, compiled from the journal room where it lives, for the Pauses screen.
+      # Talk's microphone capture, compiled from the journal room where it lives, for the Pauses screen: these files by
+      # name, since the rest of that folder is the room's and needs what this app does not link.
       - path: ../App/Sources/Journal/Talk
         group: Talk
+        includes:
+          - AudioFrame.swift
+          - MicrophoneCapture.swift
+          - SystemMicrophone.swift
       - path: ../../../packages/api-contract/sync/probe.registry.json
         buildPhase: resources
     dependencies:
