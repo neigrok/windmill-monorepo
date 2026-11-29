@@ -124,7 +124,7 @@ object JournalCorpus {
             }
             at(relative)
             val stamp = ContentClock.next(deviceRows()["contentClock"], row.member("f").member("documentStamp").arr()[0], engine.physNow(), engine.actor)
-            // A page that holds spoken words stays spoken, and a reconciliation that empties it saves the emptied page.
+            // A confirmed spoken page stays spoken, and a reconciliation that empties the page saves the emptied page.
             val emptied = TextWhitespace.isBlank(body); val spoken = row.member("f").member("source").arr()[0] == Json.of("spoken")
             val args = Json.Obj(listOf("day" to Json.of(day), "body" to Json.of(if (emptied) "" else body), "stamp" to stamp) +
                 listOf("mood", "energy", "source").map { it to when {

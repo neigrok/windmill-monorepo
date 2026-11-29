@@ -1391,6 +1391,11 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   sentence belongs wherever Talk is offered; the board is the subscriptions work's.
 - **Talk · the system's microphone dot.** The Design System's Theme has no `ios/system/orange`, so no board draws
   the dot iOS shows while the microphone is open; the NOTE names it.
+- **Echoes · the voice-note label is the page's.** An echoed passage reads *from your voice note* by its page's
+  `source` (`journal.echoes.spoken` on the web, `JournalEchoMatch.provenance` on iOS), and a page that holds spoken
+  words stays `spoken` under typing and when a signed-out page is joined into it (Journal Talk §5.3), so typed
+  words on such a page carry the label. `backend/products/journal/ECHOES.md` says spoken passages are labelled
+  separately. For the owner, on the dogfood node `echoes-voice-note-label-is-per-page`.
 - **iOS journal first run · R117.** AX3 keeps the longer privacy fact in a scrollable page.
 - **iOS journal without mood and energy (owner, 2026-11-08).** The iOS room draws no scale rows, no
   invitation and no ratings on earlier pages; the stored values and sync keep them, and the web still draws

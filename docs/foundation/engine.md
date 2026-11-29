@@ -3932,9 +3932,12 @@ behind flag or digest failure. Either arrival order is legal. In one local read-
   confirmed body with the latest body by step 2, retaining both rather than guessing a deletion.
 - Untouched scales use the confirmed values; touched scales use the latest values, including an
   explicit null that clears a scale. The source is `spoken` when the confirmed page is `spoken` or
-  the latest source is touched and `spoken`, otherwise `typed`. A reconciled body that holds no text
-  saves the emptied page of save step 3: body `""`, null scales and source `typed`. Retained first-run
-  retirements accompany the save.
+  the latest source is touched and `spoken`, otherwise `typed`. A device cannot tell a confirmed
+  `spoken` that its own claim lent from one the account lent, so a claim whose own page was spoken
+  reconciles `spoken` also after its words are taken back; nothing writes `spoken` signed out
+  ([Journal Talk](journal-talk.md) R-4), so no claim's own page is spoken. A reconciled body that holds
+  no text saves the emptied page of save step 3: body `""`, null scales and source `typed`. Retained
+  first-run retirements accompany the save.
 - Observe the confirmed `documentStamp` and durable content clock and mint a content stamp
   **strictly greater** than both using the commit's `now`. Enqueue the reconciled full `savePage`,
   persist the new clock, and remove the pending record in that same transaction. Its durable outbox

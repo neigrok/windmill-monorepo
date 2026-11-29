@@ -195,7 +195,8 @@ The room keeps the screen awake while a take runs, so Auto-Lock does not end it.
   settled turn in place, and writes the mark's lengths and digest in the same local write. It
   replaces the page's text whole, as typing does, and never carries a page into another day.
 - A page Talk has written into has `source` `spoken`. Typing keeps it, and so does joining a page written
-  signed out into it at sign-in (engine A.3 `claimPage`); only emptying the page makes it `typed` again.
+  signed out into it at sign-in (engine A.3 `claimPage`); only emptying the page, or Undo removing a take's
+  passage (§5.4), makes it `typed` again.
 - While a take runs, the page takes no typing on that device, and in a browser no other tab types
   on it.
 - A take stops at the last whole turn that fits the page's size limit, and says the page is full: a
