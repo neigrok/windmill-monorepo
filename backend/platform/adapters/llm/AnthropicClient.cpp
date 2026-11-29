@@ -188,7 +188,7 @@ std::string newRunId(const std::string& prefix) {
 void meterSpend(AiSpend spend, const std::shared_ptr<AiFuse>& fuse,
                 const std::shared_ptr<UsageSink>& usage) {
   // The fuse first and unconditionally: floorCostNanos charges an unpriced model rather than zero.
-  if (fuse) fuse->spent(floorCostNanos(spend.model, spend.tokens), nowMs());
+  if (fuse) fuse->spent(floorCostNanos(spend), nowMs());
   if (usage) usage->record(spend);
 }
 

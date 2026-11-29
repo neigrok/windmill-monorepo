@@ -24,10 +24,10 @@ PgAiUsageRepository::PgAiUsageRepository(std::shared_ptr<PgPool> pool) : pool_(s
 void PgAiUsageRepository::record(const AiSpend& spend) noexcept {
   try {
     observeWrite("ai.usage.record", "platform", "background", [&] {
-      const std::optional<long long> cost = costNanos(spend.model, spend.tokens);
+      const std::optional<long long> cost = costNanos(spend);
       // Two costs. `cost_nanos` is what we KNOW and is null when we do not. `cost_floor_nanos` is what
       // the CEILINGS read and is never null: an unknown model is charged the dearest rate we know.
-      const long long floorCost = floorCostNanos(spend.model, spend.tokens);
+      const long long floorCost = floorCostNanos(spend);
 
       pqxx::params params;
       if (spend.user) params.append(spend.user->str());
@@ -42,6 +42,7 @@ void PgAiUsageRepository::record(const AiSpend& spend) noexcept {
       params.append(spend.tokens.output);
       params.append(spend.tokens.cacheRead);
       params.append(spend.tokens.cacheWrite);
+      params.append(spend.audioSeconds);
       if (cost) params.append(*cost);
       else params.append();
       params.append(floorCost);
@@ -50,9 +51,9 @@ void PgAiUsageRepository::record(const AiSpend& spend) noexcept {
       pqxx::work txn{*conn};
       txn.exec("INSERT INTO ai_usage "
                "(user_id, product, operation, run_id, iteration, model, outcome, "
-               "input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_nanos, "
-               "cost_floor_nanos) "
-               "VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+               "input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, audio_seconds, "
+               "cost_nanos, cost_floor_nanos) "
+               "VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
                params);
       txn.commit();
       markCurrentWrite();

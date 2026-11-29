@@ -296,8 +296,7 @@ invalid dates with 400 `bad date`, and keeps the diagnostic 200 response describ
 
 ## Voice
 
-Transcription is bought from an ASR vendor (`OpenAiTranscriber`, OpenAI `gpt-4o-transcribe`, which
-OpenAI lists as deprecated and shuts down on 2027-02-26), behind `ports/Transcriber.h`: `configured()` plus one asynchronous `transcribe(user, audio, mimeType, done)`.
+Transcription is bought from an ASR vendor (`OpenAiTranscriber`, OpenAI `gpt-transcribe`), behind `ports/Transcriber.h`: `configured()` plus one asynchronous `transcribe(user, audio, mimeType, done)`.
 `done` fires exactly once, on any thread, with a `Transcription`: the text, where an empty text is a
 take with no words and never a failure; or no text and the AI allowance code that kept the audio on
 the server; or neither, a failure to transcribe.
@@ -314,7 +313,7 @@ allowance and refuses one that is not a Windmill One grant, as the free allowanc
 grant in force draws on, as `funding_required` whatever that allowance holds, then one that is not `ok`
 with its own code. The
 transcriber's admission then holds the take's ceiling on a Windmill One grant before any audio leaves,
-refusing any call without one in force as `funding_required`, and settles it at the tokens the vendor billed; a refused admission answers under
+refusing any call without one in force as `funding_required`, and settles it at the audio duration the vendor billed; a refused admission answers under
 the code that refused it and gives the take's bytes back to `kVoiceBytesPerDay`. Both answer as Coach's allowance refusals do:
 `code`, `reason` (`allowance_exhausted`, `request_exceeds_remaining` or `unavailable`), `error` and
 the `allowance` object, 429 for `subject_exhausted` and 503 for every other ledger code. With them
