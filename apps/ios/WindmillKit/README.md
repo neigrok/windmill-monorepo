@@ -15,7 +15,9 @@ A pass is fetched for an `AiUse`: a name, a version and the label its calls carr
 `Profile` gives one as `profile.use`; a product without a profile names its own, as Journal Talk's
 spec names `journal.talk`. `allowance(for:seat:)` reads the allowance under a use's pass, and
 `liveResult(callId:use:seat:)` reads a live session's last message, answering it or that the session
-is still open, gone or unknown.
+is still open, gone or unknown. `forgetPass()` drops the kept pass alone, so the next request fetches
+one stating the plan the account holds now, as after a purchase; open live sessions, requests in
+flight and the allowance last seen are kept.
 
 `openLive(callId:use:seat:livenessMs:)` upgrades `/v1/calls/{callId}/transcription` to `wm-live.v1`
 on the pinned origin, with the pass as `Authorization`. URLSession gives a refused upgrade's status

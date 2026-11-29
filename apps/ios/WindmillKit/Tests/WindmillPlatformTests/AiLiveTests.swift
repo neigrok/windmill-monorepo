@@ -430,6 +430,34 @@ import SyncCore
     #expect(diagnostics.reports == [])
   }
 
+  // A pass forgotten, as after a purchase, is fetched anew by the next read; the session open on the old one goes on, and
+  // the allowance last seen stays.
+  @Test func aForgottenPassIsFetchedAgainAndAnOpenSessionGoesOn() async throws {
+    let started = try Self.wire().field("liveEvents").array[0]
+    let socket = PlayedSocket([.success(.text(started.jcsText))])
+    let allowance = try AiPolicyTests.allowance()
+    let door = PlayedLiveDoor([.success(Self.pass("before")), .success(ValidationTransport.json(allowance)), .success(Self.pass("after")),
+                               .success(ValidationTransport.json(allowance))], upgrades: [.open(socket)])
+    let diagnostics = PolicyDiagnostics()
+    let client = ServiceAiClient(transport: door, clock: LiveClock(), diagnostics: diagnostics, credentials: { _ in AiCredentials(session: "session") })
+    let talk = AiUse(name: "journal.talk", version: 1, label: "talk"), seat = Seat(kind: .bound, key: "seat")
+    guard case .started(let connection) = try await client.openLive(callId: "abcdefghijklmnopqrstuv", use: talk, seat: seat, livenessMs: 2_000) else {
+      Issue.record("The session did not start"); return
+    }
+    #expect(try await client.allowance(for: talk, seat: seat) == allowance)
+    client.forgetPass()
+    #expect(client.pass == nil && client.lastAllowance == allowance)
+    #expect(try await client.allowance(for: talk, seat: seat) == allowance)
+    let reading = Task { try await connection.next() }
+    await Self.yields { socket.waiter != nil }
+    socket.play(.text(#"{"type":"text","turn":1,"delta":"made-up"}"#))
+    #expect(try await reading.value == .text(turn: 1, delta: "made-up"))
+    #expect(!socket.closed && client.connections.allObjects.count == 1)
+    #expect(door.requests.map(\.path) == ["/v1/ai/passes", "/v1/allowance", "/v1/ai/passes", "/v1/allowance"])
+    #expect(door.requests.map { $0.headers["Authorization"] } == ["Bearer session", "Bearer before", "Bearer session", "Bearer after"])
+    #expect(diagnostics.reports == [])
+  }
+
   @Test func aConnectionDroppedWithoutCloseClosesItsSocketAndStopsPinging() async throws {
     let started = try Self.wire().field("liveEvents").array[0]
     let socket = PlayedSocket([.success(.text(started.jcsText))])
