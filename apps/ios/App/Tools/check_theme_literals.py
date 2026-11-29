@@ -37,7 +37,7 @@ ALLOWED = [
      "Apple's own Continue with Apple control keeps its black and white"),
     ("Sources/OnboardingGlimpses.swift", 'Color("onboarding/',
      "the glimpse's specimen roles stay private to it, as asset colours"),
-    ("Sources/Gym/Coach/CoachTransport.swift", "if !png { UIColor.white.setFill()",
+    ("Sources/Coach/CoachPhoto.swift", "if !png { UIColor.white.setFill()",
      "a JPEG has no alpha, so a photo is flattened onto white before encoding"),
     ("Sources/Gym/Coach/CoachFixtures.swift", "UIColor.white.setFill(); UIRectFill(",
      "the simulator fixture's program screenshot draws another app's page, black on white, in either appearance"),

@@ -137,6 +137,7 @@ targets:
         WMServerBaseURL: $(WM_SERVER_BASE_URL)
         WMRoadmapRoomEnabled: $(WM_ROADMAP_ROOM_ENABLED)
         WMRoadmapCoachEnabled: $(WM_ROADMAP_COACH_ENABLED)
+        NSCameraUsageDescription: Take a photo for Coach to read.
         UILaunchScreen:
           UIColorName: shell/canvas
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

@@ -6,12 +6,25 @@ import RoadmapDomain
 // groups, Up next first, each folding under its header, as the Board's reading keeps them. A row opens its step's page,
 // slides right for Complete, or for Open into the roadmap its step opens, and left for Delete, and a long press lists Complete, Edit, Open in Graph, Select and Delete Step. A narrowed
 // Board says what it shows in its first rows, with Clear, and one left with nothing says why. Find's field stands at the
-// foot while Find is up. With no step yet, or with every step done, the Board says so. A step the form made, which the
-// reading shows, is scrolled to once the list holds it. While several steps are selected the list is in the system's
+// foot while Find is up. With no step yet, or with every step done, the Board says so. A step the form made, or the first a
+// Coach proposal's Apply added, which the reading shows, is scrolled to once the list holds it, and again as it moves to
+// another section: an Apply's step can be read before the links that lock it (11.12). A proposal's goes to the top, over
+// the conversation sheet standing at the Board's foot; while Coach's sheet stands the list keeps room under its last row
+// for the half the sheet covers, so a row behind it can be brought above it. While several steps are selected the list is in the system's
 // edit mode. On a reader's cover the same list offers no act: nothing slides, presses or selects, and nothing adds a step.
 struct RoadmapBoard: View {
+  // A step just added that the list brings into view: the section it stands in, which the scroll follows, and where in the
+  // list it stands once there.
+  struct Made: Equatable {
+    let step: String
+    let section: BoardRead.Column.Name?
+    let anchor: UnitPoint
+  }
+
   let roadmap: RoadmapModel
   let open: RoadmapModel.OpenRoadmap
+  // The height the Board stands in, half of which Coach's sheet covers at medium.
+  @State private var height: CGFloat = 0
 
   var body: some View {
     if open.board.overall.total == 0 && !roadmap.owns {
@@ -37,9 +50,16 @@ struct RoadmapBoard: View {
   }
 
   func list(_ shown: BoardReading.Shown) -> some View {
-    let made = roadmap.band.flatMap { (band: RoadmapModel.Band) -> String? in
-      guard case .created = band.says else { return nil }
-      return band.arrived.first { open.step($0) != nil }
+    let made = roadmap.band.flatMap { (band: RoadmapModel.Band) -> Made? in
+      let anchor: UnitPoint
+      switch band.says {
+      case .created: anchor = .center
+      case .applied: anchor = .top
+      default: return nil
+      }
+      guard let step = band.arrived.first(where: { open.step($0) != nil }) else { return nil }
+      let section = shown.groups.first { $0.rows.contains { $0.id == step } }?.id
+      return Made(step: step, section: section, anchor: anchor)
     }
     let selection = roadmap.selection
     let chosen = selection.map { (selection: BoardSelection) -> Binding<Set<String>> in
@@ -66,6 +86,8 @@ struct RoadmapBoard: View {
           }.headerProminence(.increased)
         }
       }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
+        .contentMargins(.bottom, roadmap.root.coach.map { $0.sheet || $0.reviewing != nil } == true ? height / 2 : 0, for: .scrollContent)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         // A first row that says what narrows the Board stands right under the switch row, as 02.8 and 02.9 draw it.
         .contentMargins(.top, shown.branch == nil && shown.kinds.isEmpty ? nil : RoomSpace.inset, for: .scrollContent)
         .environment(\.editMode, .constant(selection == nil ? .inactive : .active))
@@ -73,9 +95,9 @@ struct RoadmapBoard: View {
         .onChange(of: kept) { _, shown in selection?.keep(shown) }
         .onAppear { roadmap.boardFrames.appeared(steps: open.board.overall.total) }
         .onScrollPhaseChange { _, phase in roadmap.boardFrames.scroll(moving: phase.isScrolling, steps: open.board.overall.total) }
-        .onChange(of: made, initial: true) { _, step in
-          guard let step else { return }
-          withAnimation { list.scrollTo(step, anchor: .center) }
+        .onChange(of: made, initial: true) { _, made in
+          guard let made else { return }
+          withAnimation { list.scrollTo(made.step, anchor: made.anchor) }
         }
     }
   }

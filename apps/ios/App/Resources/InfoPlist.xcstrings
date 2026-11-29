@@ -13,6 +13,18 @@
         }
       }
     },
+    "NSCameraUsageDescription" : {
+      "comment" : "Why the app asks for the camera: Take Photo in Roadmap Coach's attach menu",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take a photo for Coach to read."
+          }
+        }
+      }
+    },
     "NSMicrophoneUsageDescription" : {
       "comment" : "Why the app asks for the microphone, shown in the system's request and in Settings: Talk in the journal",
       "extractionState" : "manual",

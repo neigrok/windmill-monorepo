@@ -201,6 +201,10 @@ impl Apple {
                 "/inApps/v1/transactions/{id}/appAccountToken",
                 put(put_token),
             )
+            .route(
+                "/inApps/v1/notifications/history",
+                axum::routing::post(empty_notification_history),
+            )
             .with_state(apple.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
@@ -275,6 +279,13 @@ async fn put_token(
         return *status;
     }
     *apple.token_answer.lock().unwrap()
+}
+
+async fn empty_notification_history() -> (StatusCode, &'static str) {
+    (
+        StatusCode::OK,
+        r#"{"notificationHistory":[],"hasMore":false}"#,
+    )
 }
 
 // The door with an in-app purchase key of the test's own, calling the test's Apple for both environments, or with none.
@@ -1747,7 +1758,12 @@ fn the_inbox_step_applies_what_it_holds_while_apple_stalls_every_hint() {
 
             // Both steps pass every 200 ms; the hint step's first pass takes 12.5 s, one refusal after another.
             let stop = CancellationToken::new();
-            let sweep = Sweep::new(ledger.clone(), door.clone(), Duration::from_millis(200));
+            let sweep = Sweep::new(
+                ledger.clone(),
+                door.clone(),
+                Duration::from_millis(200),
+                server::sweep::HOURLY,
+            );
             let sweep = tokio::spawn(sweep.run(stop.clone()));
             let deadline = Instant::now() + Duration::from_secs(5);
             while apple.tokens.lock().unwrap().is_empty() {

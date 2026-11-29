@@ -251,6 +251,18 @@ class Stack:
         if seeded.returncode != 0:
             raise SystemExit("the browser could not seed the account; see " + str(self.scratch / "seed.log"))
 
+    # Once the suite has run, a second browser of the account reads by sync the proposal the phone applied; a read that runs
+    # past its time read nothing.
+    def read_back(self):
+        with (self.scratch / "seed.log").open("a") as log:
+            try:
+                read = subprocess.run(["node", str(ROOT / "tools/coach-e2e/room_seed.mjs"), "read-back"], env={**os.environ, "PORT": str(self.backend_port),
+                                      "WM_COACH_E2E_SESSION": str(self.session_file)}, stdout=log, stderr=subprocess.STDOUT, timeout=150)
+            except subprocess.TimeoutExpired:
+                log.write(b"the read-back ran past its time\n")
+                return False
+        return read.returncode == 0
+
     def run_suite(self):
         command = json.loads(self.args.command_file.read_text())
         env = {**os.environ, "WM_COACH_E2E_SERVER": "http://127.0.0.1:" + str(self.origin_port), "WM_COACH_E2E_SESSION": str(self.session_file),
@@ -282,7 +294,7 @@ class Stack:
     def evidence(self):
         backend = (self.scratch / "backend.log").read_text(errors="replace")
         ai = (self.scratch / "ai.log").read_text(errors="replace")
-        coach = sorted(name for name in set(self.events) if name.startswith("roadmap_coach_"))
+        coach = sorted(name for name in set(self.events) if name.startswith(("roadmap_coach_", "roadmap_proposal_")))
         return {"leaks": self.leaks, "sessionLogged": self.session in backend or self.session in ai,
                 "passesSigned": backend.count("ai.pass.sign"), "calls": sum(1 for request in self.requests if request.startswith("PUT /v1/calls/")),
                 "requests": len(self.requests), "coachEvents": {name: self.events.count(name) for name in coach}}
@@ -301,15 +313,18 @@ def main():
     parser.add_argument("--suite-seconds", type=int, default=1500)
     args = parser.parse_args()
     stack = Stack(args)
+    read_back = False
     try:
         stack.start()
         code = stack.run_suite()
+        read_back = stack.read_back()
     finally:
         stack.close()
-    evidence = stack.evidence()
+    evidence = {**stack.evidence(), "browserReadsApplied": read_back}
     (stack.scratch / "evidence.json").write_text(json.dumps(evidence, indent=1))
     print("suite exit", code, json.dumps(evidence))
-    if evidence["leaks"] or evidence["sessionLogged"] or not evidence["passesSigned"]:
+    proposed = all(evidence["coachEvents"].get(name, 0) > 0 for name in ("roadmap_proposal_review_opened", "roadmap_proposal_decided"))
+    if evidence["leaks"] or evidence["sessionLogged"] or not evidence["passesSigned"] or not evidence["browserReadsApplied"] or not proposed:
         raise SystemExit("the stack's evidence fails: " + json.dumps(evidence))
     raise SystemExit(code)
 
