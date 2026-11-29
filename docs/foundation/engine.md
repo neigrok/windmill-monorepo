@@ -3930,8 +3930,11 @@ behind flag or digest failure. Either arrival order is legal. In one local read-
   account prefix and join the latest body using `claimPage` step 2. An emptied contribution keeps
   the account prefix. If a concurrent rewrite prevents identifying that suffix, join the complete
   confirmed body with the latest body by step 2, retaining both rather than guessing a deletion.
-- Untouched scales/source use the confirmed values; touched fields use the latest values, including
-  an explicit null that clears a scale. Retained first-run retirements accompany the save.
+- Untouched scales use the confirmed values; touched scales use the latest values, including an
+  explicit null that clears a scale. The source is `spoken` when the confirmed page is `spoken` or
+  the latest source is touched and `spoken`, otherwise `typed`. A reconciled body that holds no text
+  saves the emptied page of save step 3: body `""`, null scales and source `typed`. Retained first-run
+  retirements accompany the save.
 - Observe the confirmed `documentStamp` and durable content clock and mint a content stamp
   **strictly greater** than both using the commit's `now`. Enqueue the reconciled full `savePage`,
   persist the new clock, and remove the pending record in that same transaction. Its durable outbox

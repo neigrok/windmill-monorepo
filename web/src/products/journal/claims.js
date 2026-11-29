@@ -103,7 +103,7 @@ export function reconcilePendingClaim(replica, ctx, claimId) {
   }] : [];
   if (!pending.touched.length)
     return commit(replica, ctx, SCOPE, changes, { local: { [key]: null } });
-  const doc = {
+  const reconciled = {
     body: pending.touched.includes("body")
       ? reconcileClaimBody(row.x.body.text, pending.base.body, pending.latest.body)
       : row.x.body.text,
@@ -111,6 +111,8 @@ export function reconcilePendingClaim(replica, ctx, claimId) {
       name, pending.touched.includes(name) ? pending.latest[name] : row.f[name][0],
     ])),
   };
+  const doc = reconciled.body.trim() === "" ? { body: "", mood: null, energy: null, source: "typed" }
+    : row.f.source[0] === "spoken" ? { ...reconciled, source: "spoken" } : reconciled;
   const stamp = nextDocumentStamp({
     pair: replica.deviceRows("journal").contentClock,
     observed: row.f.documentStamp[0], now: ctx.deviceNow + replica.meta.serverOffsetMs, actor: ctx.actor,

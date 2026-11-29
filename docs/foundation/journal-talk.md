@@ -194,7 +194,8 @@ The room keeps the screen awake while a take runs, so Auto-Lock does not end it.
 - **Saving.** At each `turn`, and at each session's end, `SaveSpoken` saves the page with every
   settled turn in place, and writes the mark's lengths and digest in the same local write. It
   replaces the page's text whole, as typing does, and never carries a page into another day.
-- A page Talk has written into has `source` `spoken`, and typing keeps it.
+- A page Talk has written into has `source` `spoken`. Typing keeps it, and so does joining a page written
+  signed out into it at sign-in (engine A.3 `claimPage`); only emptying the page makes it `typed` again.
 - While a take runs, the page takes no typing on that device, and in a browser no other tab types
   on it.
 - A take stops at the last whole turn that fits the page's size limit, and says the page is full: a

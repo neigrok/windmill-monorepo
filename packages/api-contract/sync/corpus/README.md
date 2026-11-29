@@ -406,8 +406,10 @@ values, and carries a full counter; only the bounded server envelope HLC is engi
   Both commands answer ok but its empty write map loses post-sign-in words after pull. Consumers
   replay that control to demonstrate why binding alone cannot enable the ordinary save path.
   Positive cases cover occupied/empty accounts, restart, both response orders, failed local
-  reconciliation, state-only dismissal, epoch recovery, replacement/null/zero edits and future
-  content stamps independent of envelopes.
+  reconciliation, state-only dismissal, epoch recovery, replacement/null/zero edits, future
+  content stamps independent of envelopes, a spoken account page that a typed claim and a touched
+  typed source keep spoken, and a contribution emptied before reconciliation, saved as the emptied
+  page.
 
 ## The roadmap product
 
