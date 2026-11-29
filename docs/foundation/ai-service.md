@@ -312,9 +312,13 @@ sweep. Every write that ends a call is conditional on the state it leaves.
 Three operations, each idempotent, reached through the internal door (§6.5):
 
 - **Fund** `{reference, accountId, plan, period}` creates one grant of that plan's amount, source
-  `subscription`. It answers `ok`; `replay` when that reference already funded that account for that
-  period; and `conflict` when the reference funded another account or another period, or the period
-  overlaps another `subscription` grant of the account. A conflict funds nothing.
+  `subscription`, for the period. A period that starts inside a `subscription` grant the account
+  holds, as a renewal the store dated before the period it renews ended, is funded from that grant's
+  `closedAt`, or its end, to its own end. It answers `ok`; `replay` when that reference already
+  funded that account a period with the same end that starts no earlier than the request's, so the
+  period a renewal states replays the rest it funded; and `conflict` when the reference funded
+  another account or another period, or when the period funded would be empty or would overlap
+  another `subscription` grant of the account. A conflict funds nothing.
 - **Close** `{reference, closedAt}` ends the grant at `min(end, closedAt)`. A grant already closed
   keeps the earlier instant. A closed grant funds nothing after that instant and counts toward the
   overlap rule only until it. What was spent stays spent. Closing a reference that funded nothing
@@ -963,7 +967,8 @@ designed when the service is built, one integration at a time.
   queue of that work stays in the backend, and a refusal or an unreachable service leaves the work
   due. Such a call is background work (§3): Windmill's own budget for the account pays for it, and
   it takes the account's background slot, never one of the person's calls in flight. (R-18, R-19)
-- **I-7 Funding.** When a paid period is recorded, one grant is funded for exactly that period. When
+- **I-7 Funding.** When a paid period is recorded, one grant is funded for that period, or for its
+  rest where it starts inside a grant the account holds (§5.5), as the backend's ledger funds it. When
   it is refunded the grant is closed, and when the refund is reversed it is reopened
   ([subscriptions §6.3](subscriptions.md#63-funding-the-ai-allowance)). While the backend's ledger
   still has a caller, a paid period funds a grant in both ledgers, so nothing a subscriber has stops
@@ -973,10 +978,9 @@ designed when the service is built, one integration at a time.
   the grants door (§6.5) until this service takes it: soon after that page, every minute while it is
   owed, and once a day again for each grant of a running period, so a ledger of this service restored
   from a backup is brought back to what the backend holds. No call waits on it (INV-15). Where this
-  service answers `conflict`, as for a renewal the store dated inside the period it renews (§5.5),
-  that period funds no grant here for now: the backend reports a warning, asks again each day and
-  whenever this service takes a Close of the account's, and an erasure closes the account's grants
-  here. The amount a period funds has one
+  service answers `conflict` (§5.5), that period funds no grant here: the backend reports a warning,
+  asks again each day and whenever this service takes a Close of the account's, and an erasure
+  closes the account's grants here. The amount a period funds has one
   home, this service's tier table: while both ledgers fund a period, a check fails the build when the
   backend's `AI_ONE_PERIOD_USD` default differs from the `one` row's amount
   (`backend/test/deploy/ai_infrastructure_test.py`), and the buy sheet reads the backend's value until

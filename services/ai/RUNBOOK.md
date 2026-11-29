@@ -127,8 +127,11 @@ Funding credentials cannot use this route. Do not repair sums with direct SQL.
 The funding bearer can use only the grant routes. Fund with
 `PUT /internal/v1/grants/<reference>` and
 `{"accountId":"<opaque id>","plan":"one","period":{"start":<ms>,"end":<ms>}}`.
-Keep the funding reference stable on retries. `replay` confirms the same account and period;
-`conflict` funds nothing and needs investigation at the funding source.
+Keep the funding reference stable on retries. A period that starts inside a subscription grant
+the account holds is stored from that grant's close or end; read the stored period with
+`GET /internal/v1/principals/account/<id>` under the operator secret. `replay` confirms the same
+account and end for a start no later than the stored one; `conflict` funds nothing and needs
+investigation at the funding source.
 
 Close with `POST .../<reference>/close` and `{"closedAt":<ms>}`. Reopen with
 `POST .../<reference>/reopen`. An unknown reference returns `not_found`. A reopen that overlaps

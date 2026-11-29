@@ -1044,12 +1044,14 @@ that name; the page still applies.
 The same pages record the grant each paid production period owes the AI service into `period_grants`
 ([ai-service.md](../../docs/foundation/ai-service.md) I-7), and the grant sweep brings the service's grants door to
 each one until the service takes it: soon after the page, then every minute while it is owed, with a wait that
-doubles from one minute to an hour for a grant the service did not answer. The service decides by its own rules, so
-a renewal the store dated inside the period it renews, or a reopen that would overlap another grant, answers
-`conflict` there: the line `subscription.grant.deliver` `conflict` and a Sentry warning of that name say a paid
-period is left unfunded in the AI service for now; the sweep asks again each day and whenever the service takes a
-Close of that account's. A grant still owed five minutes on is an Issue under `subscription.grant.deliver`, outcome
-`owed`, tagged with the step and the door's answer (`401` is a funding secret the two containers do not share). With
+doubles from one minute to an hour for a grant the service did not answer. The service decides by its own rules and,
+as the backend does, funds a renewal the store dated inside the period it renews for the rest of it. A period funded
+there under another account, one with nothing left beside the account's grants or still overlapping one, or a reopen
+that would overlap another grant answers `conflict`: the line `subscription.grant.deliver` `conflict` and a Sentry
+warning of that name say a paid period is left unfunded in the AI service; the sweep asks again each day and
+whenever the service takes a Close of that account's. A grant still owed five minutes on is an Issue under
+`subscription.grant.deliver`, outcome `owed`, tagged with the step and the door's answer (`401` is a funding secret
+the two containers do not share). With
 `AI_INTERNAL_URL` and `AI_FUNDING_SECRET` unset the server says at start that the grants door is off; that, or the
 sweep's lock held by another session, files an Issue `unattempted` with the count of grants owed past five minutes,
 then hourly. An erasure keeps the account's rows without it until the service has taken each one's Close.

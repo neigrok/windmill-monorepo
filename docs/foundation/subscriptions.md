@@ -504,10 +504,10 @@ so the follower never waits on that service (its INV-15):
   settled grant of a running period, whatever it answered, so a restored AI ledger is brought back, a
   refusal is asked again, and a Fund that reached the service after its Close found nothing there is
   closed. A Close the service takes also owes that account's `conflict`s again at once.
-- The AI service decides each grant by its own rules (AI service §5.5), which differ from the
-  backend's: a period whose start falls inside a grant the account holds is a `conflict` there and
-  funds nothing until the service funds such a period's rest; a restated refund keeps the earliest close;
-  it knows no erasure. A `conflict` is reported as a warning once, and a repeat of it is a line.
+- The AI service decides each grant by its own rules (AI service §5.5). Like the backend, it funds a
+  period whose start falls inside a grant the account holds for the rest of it, and the period as the
+  store states it replays that rest; unlike it, a restated refund keeps the earliest close, and it
+  knows no erasure. A `conflict` is reported as a warning once, and a repeat of it is a line.
 - A subscription ledger restored from a backup older than a refund leaves the grant closed in both
   ledgers: the period's last statement there is its recording, which reopens nothing.
 
