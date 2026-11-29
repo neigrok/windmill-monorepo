@@ -39,9 +39,8 @@ struct FakeOwed : OwedUnbinds {
 
   std::vector<OwedUnbind> due(std::int64_t nowMs, int limit) override {
     std::vector<OwedUnbind> found;
-    for (const auto& [account, owed] : rows)
-      if ((!owed.nextAttemptMs || *owed.nextAttemptMs <= nowMs) && static_cast<int>(found.size()) < limit)
-        found.push_back(owed);
+    for (const auto& [account, unbind] : rows)
+      if (unbind.owed.dueAt(nowMs) && static_cast<int>(found.size()) < limit) found.push_back(unbind);
     return found;
   }
   void keep(const OwedUnbind& owed) override {
@@ -131,8 +130,8 @@ const std::string kBo = "9387ec65-ab17-4b8c-b145-fd0d622966db";
 }
 
 TEST(unbind_an_owed_unbind_waits_a_doubled_time_up_to_an_hour_and_is_reported_once_owed_five_minutes_then_hourly) {
-  const UnbindPace pace;
-  OwedUnbind owed{UserId{kAda}, 0};
+  const OwedPace pace;
+  Owed owed{0};
   std::vector<std::int64_t> waits;
   std::vector<bool> reported;
   std::int64_t now = 0;
@@ -146,9 +145,7 @@ TEST(unbind_an_owed_unbind_waits_a_doubled_time_up_to_an_hour_and_is_reported_on
   // Attempts at 0, 1, 3, 7, 15, 31, 63, 123 and 183 minutes owed: the first report at 7, then 123 and 183.
   CHECK_EQ(waits, (std::vector<std::int64_t>{1, 2, 4, 8, 16, 32, 60, 60, 60}));
   CHECK_EQ(reported, (std::vector<bool>{false, false, false, true, false, false, false, true, true}));
-  CHECK_EQ(owed.attempts, 9);
-  CHECK_EQ(owed.owedSinceMs, std::int64_t{0});
-  CHECK_EQ(owed.reportedAtMs, std::optional<std::int64_t>{183 * kMinute});
+  CHECK_EQ(owed, (Owed{0, 9, 183 * kMinute + 60 * kMinute, 183 * kMinute}));
 }
 
 TEST(unbind_the_sweep_settles_what_the_service_took_and_a_short_outage_is_lines_alone_until_five_minutes_owed) {
@@ -156,8 +153,8 @@ TEST(unbind_the_sweep_settles_what_the_service_took_and_a_short_outage_is_lines_
   FakeClock clock;
   FakeOwed owed;
   FakeService service;
-  owed.rows.emplace(kAda, OwedUnbind{UserId{kAda}, clock.at()});
-  owed.rows.emplace(kBo, OwedUnbind{UserId{kBo}, clock.at()});
+  owed.rows.emplace(kAda, OwedUnbind{UserId{kAda}, Owed{clock.at()}});
+  owed.rows.emplace(kBo, OwedUnbind{UserId{kBo}, Owed{clock.at()}});
   service.answers = {{true, "204"}, {false, "503"}, {false, "unreachable"}};
   UnbindSweep sweep{owed, service, clock};
 
@@ -168,11 +165,7 @@ TEST(unbind_the_sweep_settles_what_the_service_took_and_a_short_outage_is_lines_
 
   CHECK_EQ(service.asked, (std::vector<std::string>{kAda, kBo, kBo}));
   REQUIRE_EQ(owed.rows.size(), std::size_t{1});
-  const OwedUnbind& left = owed.rows.at(kBo);
-  CHECK_EQ(left.attempts, 2);
-  CHECK_EQ(left.owedSinceMs, firstAttempt);
-  CHECK_EQ(left.nextAttemptMs, std::optional<std::int64_t>{clock.at() + 2 * kMinute});
-  CHECK_EQ(left.reportedAtMs, std::optional<std::int64_t>{clock.at()});
+  CHECK_EQ(owed.rows.at(kBo).owed, (Owed{firstAttempt, 2, clock.at() + 2 * kMinute, clock.at()}));
   CHECK_EQ(lines.taken(),
            (std::vector<std::string>{"ok/info", "owed/warn code=503", "owed/warn code=unreachable"}));
   CHECK_EQ(lines.reports().issues,
@@ -185,16 +178,16 @@ TEST(unbind_a_404_is_a_request_that_missed_the_door_and_stays_owed_like_any_answ
   FakeClock clock;
   FakeOwed owed;
   FakeService service;
-  owed.rows.emplace(kAda, OwedUnbind{UserId{kAda}, clock.at() - 10 * kMinute});
-  owed.rows.emplace(kBo, OwedUnbind{UserId{kBo}, clock.at() - 10 * kMinute});
+  owed.rows.emplace(kAda, OwedUnbind{UserId{kAda}, Owed{clock.at() - 10 * kMinute}});
+  owed.rows.emplace(kBo, OwedUnbind{UserId{kBo}, Owed{clock.at() - 10 * kMinute}});
   service.answers = {{false, "404"}, {false, "405"}};
   UnbindSweep sweep{owed, service, clock};
 
   sweep.pass();
 
   CHECK_EQ(owed.rows.size(), std::size_t{2});
-  CHECK_EQ(owed.rows.at(kAda).attempts, 1);
-  CHECK_EQ(owed.rows.at(kBo).attempts, 1);
+  CHECK_EQ(owed.rows.at(kAda).owed.attempts, 1);
+  CHECK_EQ(owed.rows.at(kBo).owed.attempts, 1);
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"owed/warn code=404", "owed/warn code=405"}));
   CHECK_EQ(lines.reports().issues, (std::vector<std::string>{"subscription.unbind owed attempt=1 code=404",
                                                              "subscription.unbind owed attempt=1 code=405"}));
@@ -205,8 +198,8 @@ TEST(unbind_a_store_that_cannot_keep_an_attempt_fails_its_line_and_ends_the_pass
   FakeClock clock;
   FakeOwed owed;
   FakeService service;
-  owed.rows.emplace(kAda, OwedUnbind{UserId{kAda}, clock.at()});
-  owed.rows.emplace(kBo, OwedUnbind{UserId{kBo}, clock.at()});
+  owed.rows.emplace(kAda, OwedUnbind{UserId{kAda}, Owed{clock.at()}});
+  owed.rows.emplace(kBo, OwedUnbind{UserId{kBo}, Owed{clock.at()}});
   owed.keepFails = true;
   service.answers = {{false, "timeout"}, {false, "timeout"}};
   UnbindSweep sweep{owed, service, clock};
@@ -214,7 +207,7 @@ TEST(unbind_a_store_that_cannot_keep_an_attempt_fails_its_line_and_ends_the_pass
   sweep.pass();
 
   CHECK_EQ(service.asked, (std::vector<std::string>{kAda}));
-  CHECK_EQ(owed.rows.at(kAda).attempts, 0);
+  CHECK_EQ(owed.rows.at(kAda).owed.attempts, 0);
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"failed/error"}));
   CHECK_EQ(lines.reports().issues, (std::vector<std::string>{"subscription.unbind failed"}));
 }
@@ -262,7 +255,7 @@ TEST(pg_unbind_any_delete_of_a_users_row_owes_its_unbind_once_and_the_store_keep
       std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
 
   const std::vector<OwedUnbind> due = store.due(0, 10);
-  store.keep(due.at(0).afterAttempt(1'000, UnbindPace{}));
+  store.keep(OwedUnbind{due.at(0).account, due.at(0).owed.afterAttempt(1'000, OwedPace{})});
   store.settle(UserId{kBo});
 
   CHECK(erasure.statements.empty());
@@ -270,8 +263,8 @@ TEST(pg_unbind_any_delete_of_a_users_row_owes_its_unbind_once_and_the_store_keep
   REQUIRE_EQ(due.size(), std::size_t{2});
   CHECK_EQ(due[0].account.str(), kAda);
   CHECK_EQ(due[1].account.str(), kBo);
-  CHECK(due[0].owedSinceMs > before - 60'000 && due[0].owedSinceMs <= before);
-  CHECK_EQ(due[0].attempts, 0);
+  CHECK(due[0].owed.sinceMs > before - 60'000 && due[0].owed.sinceMs <= before);
+  CHECK_EQ(due[0].owed.attempts, 0);
   CHECK_EQ(owedAsText(), (std::vector<std::string>{kAda + " attempts=1 next=61000 reported=-"}));
   CHECK(store.due(60'999, 10).empty());
   CHECK_EQ(store.due(61'000, 10).size(), std::size_t{1});

@@ -1136,6 +1136,44 @@ end $$;
 create or replace trigger users_owe_subscription_unbind after delete on users
   for each row execute function owe_subscription_unbind();
 
+-- The grant each paid production period owes the AI service (ai-service.md I-7; subscriptions.md §6.3, §6.4).
+create table if not exists period_grants (
+  period_id             uuid primary key,
+  account_id            uuid references users(id) on delete set null,  -- null once erased, owed a close
+  period_start_ms       bigint not null,
+  period_end_ms         bigint not null check (period_end_ms > period_start_ms),
+  recorded_seq          bigint not null check (recorded_seq > 0),     -- the statement that recorded the row
+  refunded_at_ms        bigint,
+  erased_at_ms          bigint,
+  statement_epoch       text not null,
+  statement_seq         bigint not null check (statement_seq > 0),
+  owed_since_ms         bigint,                                         -- not null: a delivery still due
+  attempts              integer not null default 0 check (attempts >= 0),
+  next_attempt_ms       bigint,
+  reported_at_ms        bigint,
+  answer                text check (answer in ('funded', 'closed', 'unchanged', 'conflict')),  -- the service's, null: unknown
+  answered_at_ms        bigint,
+  answered_closed_at_ms bigint,
+  check ((answer is null) = (answered_at_ms is null)),
+  check ((answer = 'closed') = (answered_closed_at_ms is not null)),
+  check ((account_id is null) = (erased_at_ms is not null))
+);
+create index if not exists period_grants_owed on period_grants (period_start_ms) where owed_since_ms is not null;
+create index if not exists period_grants_account on period_grants (account_id);
+create index if not exists period_grants_settled on period_grants (period_end_ms)
+  where owed_since_ms is null and answer is not null;
+create or replace function close_period_grants() returns trigger language plpgsql as $$
+declare
+  erased bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
+begin
+  update period_grants set account_id = null, erased_at_ms = erased, owed_since_ms = erased, attempts = 0,
+    next_attempt_ms = null, reported_at_ms = null
+  where account_id = old.id;
+  return old;
+end $$;
+create or replace trigger users_close_period_grants before delete on users
+  for each row execute function close_period_grants();
+
 -- ── Roadmap (products/roadmap), continued ────────────────────────────────────────────────────
 
 -- ── Tending runs (server-side agent edits) ──────────────────────────────────────────────────

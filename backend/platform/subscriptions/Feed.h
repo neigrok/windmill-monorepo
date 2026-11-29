@@ -48,6 +48,9 @@ struct Period {
   // An offer the contract does not name reads as none, and joins `unknownWords`.
   Period(const Json::Value& period, std::vector<UnknownWord>& unknownWords);
 
+  // Paid for and kept, a price above zero in any currency and no refund: what funds both AI ledgers (ai-service.md R-16).
+  bool paid() const;
+
   std::string id;
   std::int64_t start = 0;
   std::int64_t end = 0;
@@ -61,6 +64,9 @@ struct Period {
 // contract does not name yet is carried, applied to the copy and listed in `unknownWords`.
 struct FeedEntry {
   explicit FeedEntry(const Json::Value& entry);
+
+  // An event the contract names stating a production period as it stands; a sandbox period funds nothing (§6.2).
+  bool statesAProductionPeriod() const { return knownType && period && environment == "production"; }
 
   Seq seq = 0;
   std::string type;
