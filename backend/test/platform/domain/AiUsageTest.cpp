@@ -5,6 +5,7 @@
 
 #include <json/json.h>
 
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -114,10 +115,109 @@ TEST(ai_usage_a_dated_snapshot_resolves_to_the_alias_it_pins) {
   CHECK_EQ(costNanos("claude-haiku-4-5-20251001", tokens), std::optional<long long>(6'000'000));
 }
 
-// Talk's model, at the vendor's token rates: $2.50 per 1M input tokens and $10.00 per 1M output tokens.
-TEST(ai_usage_the_transcription_model_is_priced_by_the_tokens_it_bills) {
-  CHECK_EQ(costNanos("gpt-4o-transcribe", TokenUse{1000, 100, 0, 0}), std::optional<long long>(3'500'000));
-  CHECK_EQ(floorCostNanos("gpt-4o-transcribe", TokenUse{1000, 100, 0, 0}), 3'500'000);
+// Talk's model, at the vendor's duration rate: $0.0045/min = 75,000 nanos/second.
+TEST(ai_usage_the_transcription_model_is_priced_by_the_audio_duration_it_bills) {
+  CHECK_EQ(durationCostNanos("gpt-transcribe", 12), std::optional<long long>(900'000));
+  CHECK_EQ(durationCostNanos("gpt-transcribe", 0), std::optional<long long>(0));
+  CHECK_EQ(durationCostNanos("gpt-transcribe-20261201", 10), std::optional<long long>(750'000));
+  CHECK_FALSE(durationCostNanos("gpt-transcribe-mini", 10).has_value());
+  CHECK_FALSE(durationCostNanos("gpt-transcribe", -1).has_value());
+  CHECK_FALSE(durationCostNanos("gpt-transcribe", std::numeric_limits<long long>::max()).has_value());
+  CHECK_FALSE(durationCostNanos("whisper-1", 10).has_value());
+  CHECK_FALSE(durationCostNanos("gpt-4o-transcribe", 10).has_value());
+  CHECK_FALSE(costNanos("gpt-4o-transcribe", TokenUse{1000, 100, 0, 0}).has_value());
+  CHECK_FALSE(costNanos("gpt-transcribe", TokenUse{1000, 100, 0, 0}).has_value());
+
+  CHECK_EQ(floorDurationCostNanos("gpt-transcribe", 12), 900'000);
+  CHECK_EQ(floorDurationCostNanos("gpt-transcribe", 0), 0);
+  CHECK_EQ(floorDurationCostNanos("gpt-transcribe", -5), 0);
+  CHECK_EQ(floorDurationCostNanos("unknown-asr-model", 10), 750'000);
+  CHECK_EQ(floorDurationCostNanos("unknown-asr-model", std::numeric_limits<long long>::max()),
+           std::numeric_limits<long long>::max());
+}
+
+TEST(ai_usage_duration_seconds_rounds_up_fractions_and_rejects_unreadable_values) {
+  CHECK_EQ(durationSecondsFrom(parse(R"({"type":"duration","seconds":0})")), std::optional<long long>(0));
+  CHECK_EQ(durationSecondsFrom(parse(R"({"type":"duration","seconds":0.0})")), std::optional<long long>(0));
+  CHECK_EQ(durationSecondsFrom(parse(R"({"type":"duration","seconds":12})")), std::optional<long long>(12));
+  CHECK_EQ(durationSecondsFrom(parse(R"({"type":"duration","seconds":12.0})")), std::optional<long long>(12));
+  CHECK_EQ(durationSecondsFrom(parse(R"({"type":"duration","seconds":12.5})")), std::optional<long long>(13));
+  CHECK_EQ(durationSecondsFrom(parse(R"({"type":"duration","seconds":0.001})")), std::optional<long long>(1));
+  CHECK_EQ(durationSecondsFrom(parse(R"({"type":"duration","seconds":86400})")), std::optional<long long>(86'400));
+  CHECK_EQ(durationSecondsFrom(parse(R"({"type":"duration","seconds":86399.9})")), std::optional<long long>(86'400));
+
+  for (const std::string bad : {
+           R"(null)",
+           R"("12")",
+           R"({})",
+           R"({"type":"tokens","input_tokens":100,"output_tokens":10})",
+           R"({"type":"duration"})",
+           R"({"type":"duration","seconds":null})",
+           R"({"type":"duration","seconds":"12.5"})",
+           R"({"type":"duration","seconds":true})",
+           R"({"type":"duration","seconds":false})",
+           R"({"type":"duration","seconds":-1})",
+           R"({"type":"duration","seconds":-0.1})",
+           R"({"type":"duration","seconds":86401})",
+           R"({"type":"duration","seconds":86400.1})",
+           R"({"type":"duration","seconds":18446744073709551615})"})
+    CHECK_FALSE(durationSecondsFrom(parse(bad)).has_value());
+
+  Json::Value nanUsage(Json::objectValue);
+  nanUsage["type"] = "duration";
+  nanUsage["seconds"] = std::numeric_limits<double>::quiet_NaN();
+  CHECK_FALSE(durationSecondsFrom(nanUsage).has_value());
+
+  Json::Value infUsage(Json::objectValue);
+  infUsage["type"] = "duration";
+  infUsage["seconds"] = std::numeric_limits<double>::infinity();
+  CHECK_FALSE(durationSecondsFrom(infUsage).has_value());
+}
+
+TEST(ai_usage_unified_spend_prices_duration_and_token_models_and_floors_unknown_models) {
+  AiSpend talk;
+  talk.model = "gpt-transcribe";
+  talk.audioSeconds = 13;
+  CHECK_EQ(costNanos(talk), std::optional<long long>(975'000));
+  CHECK_EQ(floorCostNanos(talk), 975'000);
+
+  // A failed call on gpt-transcribe has zero audio seconds and is still priced (Some(0)), not unpriced.
+  AiSpend failedTalk;
+  failedTalk.model = "gpt-transcribe";
+  failedTalk.audioSeconds = 0;
+  CHECK_EQ(costNanos(failedTalk), std::optional<long long>(0));
+  CHECK_EQ(floorCostNanos(failedTalk), 0);
+
+  AiSpend snapshotTalk;
+  snapshotTalk.model = "gpt-transcribe-20261201";
+  snapshotTalk.audioSeconds = 10;
+  CHECK_EQ(costNanos(snapshotTalk), std::optional<long long>(750'000));
+  CHECK_EQ(floorCostNanos(snapshotTalk), 750'000);
+
+  AiSpend negativeTalk;
+  negativeTalk.model = "gpt-transcribe";
+  negativeTalk.audioSeconds = -1;
+  CHECK_FALSE(costNanos(negativeTalk).has_value());
+  CHECK_EQ(floorCostNanos(negativeTalk), 0);
+
+  AiSpend claude;
+  claude.model = "claude-sonnet-5";
+  claude.tokens = TokenUse{1000, 1000, 0, 0};
+  CHECK_EQ(costNanos(claude), std::optional<long long>(12'000'000));
+  CHECK_EQ(floorCostNanos(claude), 12'000'000);
+
+  AiSpend unknownDuration;
+  unknownDuration.model = "unknown-model";
+  unknownDuration.audioSeconds = 10;
+  CHECK_FALSE(costNanos(unknownDuration).has_value());
+  CHECK_EQ(floorCostNanos(unknownDuration), 750'000);
+
+  AiSpend unknownBoth;
+  unknownBoth.model = "unknown-model";
+  unknownBoth.tokens = TokenUse{1000, 0, 0, 0};
+  unknownBoth.audioSeconds = 10;
+  CHECK_FALSE(costNanos(unknownBoth).has_value());
+  CHECK_EQ(floorCostNanos(unknownBoth), 10'000'000 + 750'000);
 }
 
 // Unpriced returns nothing at all, so the row stores null and every total it lands in is marked a floor.

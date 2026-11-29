@@ -530,9 +530,11 @@ create table if not exists ai_usage (
   output_tokens      bigint not null default 0,
   cache_read_tokens  bigint not null default 0,
   cache_write_tokens bigint not null default 0,
+  audio_seconds      bigint not null default 0,
   cost_nanos         bigint,
   cost_floor_nanos   bigint not null default 0
 );
+alter table ai_usage add column if not exists audio_seconds bigint not null default 0;
 alter table ai_usage add column if not exists cost_floor_nanos bigint not null default 0;
 update ai_usage set cost_floor_nanos = cost_nanos where cost_floor_nanos = 0 and cost_nanos is not null;
 create index if not exists ai_usage_user_ts on ai_usage (user_id, ts);

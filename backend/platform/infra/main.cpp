@@ -1401,7 +1401,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   const char* openaiBaseUrlEnv = std::getenv("OPENAI_BASE_URL");
   std::shared_ptr<Transcriber> journalTranscriber;
   if (openaiKeyEnv && *openaiKeyEnv) {
-    auto transport = std::make_shared<OpenAiTranscriber>(openaiKeyEnv, "gpt-4o-transcribe", aiFuse, aiSpendSink,
+    auto transport = std::make_shared<OpenAiTranscriber>(openaiKeyEnv, "gpt-transcribe", aiFuse, aiSpendSink,
         aiCallBudget, openaiBaseUrlEnv && *openaiBaseUrlEnv ? openaiBaseUrlEnv : kOpenAiBaseUrl);
     lifetime.watch(transport);
     journalTranscriber = transport;
