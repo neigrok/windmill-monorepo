@@ -9,10 +9,10 @@ roadmap nodes can cite them.
 **Status:** Specified, and approved by the owner on 2026-11-17. The journal's registry holds the mark's row (D-5);
 the iPhone's `JournalDomain` holds the pause rule, the passage, the take's states and `SaveSpoken`, which run every
 story of §9; `WindmillPlatform` holds a pass for a use, the live connection and the result and allowance reads; and
-the iPhone app holds the microphone capture (§5.2), the microphone's permission text and the check of §4, with the
-probe app's pause recorder recording frame energies for the floor's revision (§12). Nothing in the app starts a take,
-asks for the microphone or calls the check yet; nothing else is built. Talk exists on the web only, as a
-finished recording sent to the backend's `POST /v1/journal/transcribe`
+the iPhone app holds the microphone capture (§5.2), the microphone's permission text, the check of §4 and the driver
+that runs a take over them (§5), with the probe app's pause recorder recording frame energies for the floor's revision
+(§12). Nothing in the running app calls the driver yet, and no screen shows Talk; nothing else is built. Talk exists on
+the web only, as a finished recording sent to the backend's `POST /v1/journal/transcribe`
 ([journal architecture](../../backend/products/journal/ARCHITECTURE.md)). The iPhone has no Talk.
 The build order lives in the Journal Talk roadmap tree, which the dogfood tree
 (`t_9362d9bc883e0a1e`) opens from the node `journal-talk`.
@@ -384,8 +384,8 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 
 ## §12 Gaps this build closes, and what it asks of others
 
-- Nothing in the iPhone app asks about Windmill One or an allowance: the check of §4 is built,
-  and nothing calls it.
+- Nothing in the iPhone app asks about Windmill One or an allowance: the check of §4 is built and the driver of a take
+  calls it, and nothing in the running app calls the driver.
 - The web never marks a page `spoken`, though the journal's architecture says it does.
 - The web's copy says no audio is kept anywhere, which the provider's 30 days makes untrue.
 - The live door refuses every session in production until its audio billing is verified.

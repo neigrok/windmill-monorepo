@@ -1063,7 +1063,7 @@ cancellation; Bluetooth earbuds worn are heard through their own microphone, and
 stops other apps' audio, and ending it tells them they may resume. `FrameConverter` mixes the input's channels to one and
 converts any rate. A frame is held only until its reader takes it, and the samples short of a frame are dropped when the
 capture ends. The microphone is asked for through `AVAudioApplication`, with the purpose the owner approved for Talk,
-kept in `project.yml` and `Resources/InfoPlist.xcstrings` like the app's name. Nothing in the app starts a capture yet.
+kept in `project.yml` and `Resources/InfoPlist.xcstrings` like the app's name. Only the driver below starts a capture.
 The app declares no audio background mode, and a unit test holds that.
 
 `TalkAccess` (`Sources/Journal/Talk/TalkAccess.swift`) is the check a press of Talk runs before the microphone opens
@@ -1077,8 +1077,21 @@ is the last row, and the microphone is asked for only once no row has held. Answ
 changed, or the session changed during the system's prompt, start it over once, and a second time it is busy; a check
 under another account than the last one's first tells the client its seat changed. Presses made while a check runs share
 it. Its pass is fetched with the session of the account signed in and no installation credential.
-`TalkAccess.make(runtime:telemetry:microphone:)` composes it from the runtime, and `TalkRefusal(firstFailure:allowance:)`
-reads a take refused as it opens; nothing in the app calls either yet.
+`TalkAccess.make(runtime:telemetry:microphone:transport:)` composes it from the runtime, and `TalkRefusal(firstFailure:allowance:)`
+reads a take refused as it opens; the driver calls both.
+
+`TalkDriver` (`Sources/Journal/Talk/TalkDriver.swift`) runs a take (§5) for the room's screen to draw. A press saves the
+room's typing and runs the check; a second press during it joins it, and a press while a take runs or still ends does
+nothing. Each input, the person's, the microphone's, the live door's, a result read's or its one timer's, goes to the
+journal domain's `Talk` with the page and the mark as the store holds them at the runner's moment, and each step is
+carried out whole before the next: its saves through the runner, then its frames on the current session's connection,
+then its orders to open or close the microphone and to open, close or read a session. It holds a frame's bytes from
+capture until sent, a bridge's wait of them at most, keeps the screen awake while a take runs (R-11), holds background
+time while a take that left the foreground ends (R-5), and forgets the take at a change of seat. It publishes the phase,
+the page shown, a refusal, how the last take ended, the Undo offer, when the take was pressed and must end by, and a
+check in flight. `TalkDriver.make(runtime:telemetry:saveTyping:transport:)` composes it from the runtime, its `transport`
+the place for `PlayedTalkService` (Debug, simulator), which plays the AI service's doors for tests. Nothing in the running
+app calls it yet.
 
 Fonts are bundled from official OFL sources, with licences alongside each family:
 
