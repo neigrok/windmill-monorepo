@@ -121,8 +121,8 @@ macro_rules! after_sweep_cursor {
 // grants access, or is on_hold, excluding rows already verified since this pass began.
 const SELECT_DUE_SUBSCRIPTIONS: &str = concat!(
     "select id, store, environment, store_subscription_id, verified_at from subscriptions \
-     where ((state = 'active' and current_period_ends_at + \
-             (case when environment = 'production' and auto_renew then $1 else 0 end) <= $2) \
+     where ((state = 'active' and current_period_ends_at <= $2 - \
+             (case when environment = 'production' and auto_renew then $1 else 0 end)) \
          or (state = 'grace' and grace_ends_at <= $2) \
          or state = 'on_hold') \
      and (verified_at is null or verified_at < $3)",

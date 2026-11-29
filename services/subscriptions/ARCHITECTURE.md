@@ -577,7 +577,7 @@ therefore does not start.
 | `0006_store_hints.sql` | `store_hints` |
 | `0007_store_hint_attempts.sql` | `store_hints.attempts`, `next_attempt_at` and `abandoned_at` |
 | `0008_left_with_no_one.sql` | `periods.left_with_no_one`, `events.period_left_with_no_one`, and the index of `periods` by `left_with` |
-| `0009_sweep_indexes.sql` | `subscriptions_unended_verified` (partial index on non-terminal rows ordered oldest `verified_at` first) and `inbox_by_environment_received` |
+| `0009_sweep.sql` | `subscriptions_unended_verified` (partial index on non-terminal rows ordered oldest `verified_at` first), `inbox_by_environment_received`, and `history_watermarks` (per-store, per-environment `synced_through` watermark) |
 
 ### Records
 
@@ -598,6 +598,7 @@ redacted (spec §10).
 | `entitlement_subscriptions` | For each event that names an account, the subscriptions that account's entitlement carries as the transaction left them, each environment's governing one and every other in force: what the event's entitlement folds over. An event keeps at most one ended subscription for each environment, however many its account held, and every one in force, as the feed serves them with it. A copy holding more of the account's subscriptions folds into the same entitlement |
 | `erased_accounts` | The accounts the backend erased (§6.4), each with `erased_at`, when the ledger first recorded it |
 | `store_hints` | The account hints the ledger owes the stores, each with its lineage: written in the transaction that binds a subscription by claim, cleared once the store has taken it, dropped once the subscription is bound to another account, and dropped in the transaction that erases its account (§4, §6.4). `attempts` counts the store's refusals of it, `next_attempt_at` is when it may be written again, and `abandoned_at` is set at the fifth, after which it is never written |
+| `history_watermarks` | One row per `(store, environment)` keeping `synced_through`, the newest instant through which notification history has been cleanly synced across all pages (§7 step 4) |
 
 ### Writing
 
@@ -721,7 +722,9 @@ commits, and such a write changes nothing an entitlement carries (INV-14), so th
 | `account(account)` | An `AccountRecord`, read in one repeatable-read snapshot: each subscription bound to the account, ordered by id, with its periods by start and every event of it in seq order as a `RecordedEvent` (`seq`, `recorded_at`, the domain's `Event`), whichever account the event was told under; and the entitlement folded over those subscriptions |
 | `due_subscriptions(horizon, verified_before, after, limit)` | Up to `limit` `SweepCandidate`s whose `accessUntil` (INV-2) falls within `horizon` or has passed while their state still grants access, or whose state is `on_hold`, excluding rows verified at or after `verified_before`, ordered `(verified_at asc nulls first, id asc)` with keyset pagination `after` (§7 step 2) |
 | `stale_subscriptions(verified_before, after, limit)` | Up to `limit` non-terminal (`state not in ('expired', 'revoked')`) `SweepCandidate`s whose `verified_at` is absent or before `verified_before`, ordered `(verified_at asc nulls first, id asc)` with keyset pagination `after` (§7 step 3) |
-| `newest_inbox_received_at(store, environment)` | The newest `inbox.received_at` kept for `(store, environment)`, if any (§7 step 4) |
+| `newest_inbox_received_at(store, environment)` | The newest `inbox.received_at` kept for `(store, environment)`, if any (§7 step 4 fallback) |
+| `history_synced_through(store, environment)` | The persisted `history_watermarks.synced_through` for `(store, environment)`, if any (§7 step 4) |
+| `seed_history_watermark(store, environment, through)` / `advance_history_watermark(store, environment, through)` | Seeds an initial watermark when none exists (`on conflict do nothing`), or advances it monotonically via `greatest` once a history pass completes cleanly |
 
 ### Failures
 
@@ -1078,8 +1081,9 @@ is watched by a Sentry Cron Monitor (`subscriptions-hourly-sweep`, 60-minute int
 `telemetry::start_monitor_check_in`), emitting `InProgress` on start and `Ok` or `Error` on finish (or `Error` if a
 pass unwinds). Every successful pull through `Ledger::apply` stamps `verified_at = greatest(verified_at, pulled_at)`
 even when no domain field changed, so unchanged subscriptions are not re-pulled until they become due or stale again.
-An API-wide failure (`ApiFailure::of_the_api`) or a ledger outage ends the current step's pass immediately rather
-than hammering Apple or Postgres.
+API-wide failures (`ApiFailure::of_the_api`) are isolated per environment (`api.storekit.apple.com` vs
+`api.storekit-sandbox.apple.com`), so a flaky Sandbox host never aborts Production pulls or history replay; only
+`ApiFailure::Unauthorized` (invalid shared IAP key), `StoreApiUnavailable`, or a ledger outage ends the whole pass.
 
 - **Step 2 (`sweep.due`).** Reads `Ledger::due_subscriptions` 100 rows at a time (up to 100 pages) with keyset
   pagination on `(verified_at asc nulls first, id asc)` for subscriptions whose `accessUntil` (INV-2, including the
@@ -1095,16 +1099,20 @@ than hammering Apple or Postgres.
   static operation `sweep.drift` (throttled per 10 minutes). Writes one summary `sweep.drift` line (`store`,
   `checked`, `drifted`, `unchanged`, `failed`, `code`, `sqlstate`, `duration_ms`, `sentry_event_id`); a pass that
   corrects drift without technical failures still finishes the cron check-in as `Ok`.
-- **Step 4 (`sweep.history`).** For `Production` then `Sandbox`, reads `Ledger::newest_inbox_received_at` and queries
-  Apple's `POST /inApps/v1/notifications/history` over `[start_date, now]`: when the inbox has rows for that
-  environment, `start_date = (newest_received_at - 5m).clamp(now - max_window, now)` (180 days in production, 30 days
-  in sandbox); when the inbox is empty for that environment, `start_date = now - 24h` so missed deliveries are still
-  recovered without replaying 180 days on a dark database. Paginates with a strict page cap (100 pages) and a
+- **Step 4 (`sweep.history`).** For `Production` then `Sandbox` independently, reads `Ledger::history_synced_through`
+  (falling back on first run to `Ledger::newest_inbox_received_at`, or `now - 24h` when empty, seeding
+  `history_watermarks` before paging so a partial first pass cannot advance past missed pages) and queries Apple's
+  `POST /inApps/v1/notifications/history` over `[start_date, now]` with a 5-minute overlap bounded to Apple's
+  retention window (180 days in production, 30 days in sandbox). Paginates with a strict page cap (100 pages) and a
   seen-cursor guard (`pagination_loop` if a token repeats). Every returned `signed_payload` goes through
   `AppStoreDoor::ingest_history_notification`: full signature and chain verification against the pinned root and
   requested environment (without the public door's 8-day age cap, since payloads come directly from Apple's
   authenticated history endpoint), followed by §5.1 steps 3 and 4 (`Ledger::receive` + apply/settle). Already-settled
-  deliveries are duplicate no-ops. Writes one `sweep.history` line per environment (`store`, `environment`, `pages`,
+  deliveries are duplicate no-ops. Advances `history_watermarks` to `now` only when all pages complete cleanly
+  (`!truncated && !cancelled && failed == 0 && unread.is_none()`), so live deliveries on startup, partial-page
+  failures, cancellations or truncation never advance past missed notifications. Hitting the page cap logs a warning,
+  reports a throttled Sentry `Warning` under `sweep.history` / `truncated`, and marks the pass not-ok so the Cron
+  Monitor finishes with `Error`. Writes one `sweep.history` line per environment (`store`, `environment`, `pages`,
   `fetched`, `applied`, `settled`, `duplicates`, `awaiting`, `refused`, `failed`, `truncated`, `code`, `sqlstate`,
   `duration_ms`, `sentry_event_id`).
 

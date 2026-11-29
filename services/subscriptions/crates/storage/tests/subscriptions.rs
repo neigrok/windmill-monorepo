@@ -430,6 +430,84 @@ async fn due_and_stale_subscriptions_filter_order_and_paginate_deterministically
     .await;
 }
 
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
+async fn sweep_keyset_pagination_handles_multiple_null_verified_at_rows_across_page_boundary() {
+    with_empty_database(async |url| {
+        let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();
+        let hour = 3_600_000_i64;
+        let now = Instant::from_epoch_millis(1_801_353_600_000);
+        let horizon = Instant::from_epoch_millis(now.epoch_millis() + hour);
+
+        for name in ["null-a", "null-b", "null-c"] {
+            let mut obs = statement(
+                name,
+                State::OnHold {
+                    payment_failed_at: Instant::from_epoch_millis(now.epoch_millis() - hour),
+                },
+            );
+            obs.lineage.environment = Environment::Sandbox;
+            ledger.apply(unclaimed(obs, None)).await.unwrap();
+        }
+        // Also one row with a non-null verified_at to verify NULL -> Some transition too.
+        let mut verified = statement(
+            "verified-d",
+            State::OnHold {
+                payment_failed_at: Instant::from_epoch_millis(now.epoch_millis() - hour),
+            },
+        );
+        verified.lineage.environment = Environment::Sandbox;
+        ledger
+            .apply(Observed {
+                observation: verified,
+                hint: None,
+                claim: None,
+                pulled_at: Some(Instant::from_epoch_millis(now.epoch_millis() - 10 * hour)),
+            })
+            .await
+            .unwrap();
+
+        // Paginate 2 rows at a time: page 1 has 2 NULL rows (cursor.verified_at == None),
+        // page 2 crosses NULL -> NULL and NULL -> Some cleanly with no duplicates or skips.
+        let page1 = ledger
+            .due_subscriptions(horizon, now, None, 2)
+            .await
+            .unwrap();
+        assert_eq!(page1.len(), 2);
+        assert!(page1.iter().all(|c| c.verified_at.is_none()));
+        assert!(page1[0].id < page1[1].id);
+
+        let page2 = ledger
+            .due_subscriptions(horizon, now, Some(&page1[1].cursor()), 2)
+            .await
+            .unwrap();
+        assert_eq!(page2.len(), 2);
+        assert!(page2[0].verified_at.is_none());
+        assert!(page1[1].id < page2[0].id);
+        assert_eq!(
+            page2[1].lineage.store_subscription_id.as_str(),
+            "verified-d"
+        );
+
+        let page3 = ledger
+            .due_subscriptions(horizon, now, Some(&page2[1].cursor()), 2)
+            .await
+            .unwrap();
+        assert!(page3.is_empty());
+
+        let mut seen: Vec<&str> = page1
+            .iter()
+            .chain(page2.iter())
+            .map(|c| c.lineage.store_subscription_id.as_str())
+            .collect();
+        seen.sort();
+        assert_eq!(seen, ["null-a", "null-b", "null-c", "verified-d"]);
+
+        ledger.close().await;
+    })
+    .await;
+}
+
 fn unclaimed(observation: Observation, hint: Option<Uuid>) -> Observed {
     Observed {
         observation,

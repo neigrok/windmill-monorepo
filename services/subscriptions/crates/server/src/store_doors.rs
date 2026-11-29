@@ -6,7 +6,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod server_api;
 
-pub use server_api::{HintWritten, SweepPull, TestNotificationOutcome, run_test_notification};
+pub use server_api::{
+    HintWritten, PullScope, SweepPull, TestNotificationOutcome, run_test_notification,
+};
 
 use app_store::decoding::{self, Awaiting, Decoded};
 use app_store::server_api::AppStoreApi;

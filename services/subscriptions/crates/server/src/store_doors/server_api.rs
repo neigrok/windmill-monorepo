@@ -272,7 +272,7 @@ impl AppStoreDoor {
             Err(Outcome::StoreApiUnavailable) => SweepPull::StoreApiUnavailable,
             Err(Outcome::PullFailed(failure)) => SweepPull::PullFailed {
                 code: failure.code(),
-                ends_the_pass: failure.of_the_api(),
+                scope: failure.scope(),
             },
             Err(Outcome::LedgerFailed { failure, .. }) => SweepPull::LedgerFailed(failure),
             Err(Outcome::Refused { code, .. }) => SweepPull::Refused(code),
@@ -392,9 +392,24 @@ impl PullFailure {
         }
     }
 
-    fn of_the_api(&self) -> bool {
-        matches!(self, PullFailure::Api(failure) if failure.of_the_api())
+    fn scope(&self) -> PullScope {
+        match self {
+            PullFailure::Api(ApiFailure::Unauthorized) => PullScope::AllEnvironments,
+            PullFailure::Api(failure) if failure.of_the_api() => PullScope::Environment,
+            _ => PullScope::Subscription,
+        }
     }
+}
+
+// How wide an impact a pull failure has on the rest of a sweep pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PullScope {
+    // Only this subscription failed: keep pulling other subscriptions.
+    Subscription,
+    // This environment's Apple host failed: skip remaining rows in this environment, keep checking the other.
+    Environment,
+    // The shared in-app purchase key failed (401): stop pulling in both environments.
+    AllEnvironments,
 }
 
 // What one status pull during the hourly sweep (§7 steps 2 and 3) came to.
@@ -406,7 +421,7 @@ pub enum SweepPull {
     StoreApiUnavailable,
     PullFailed {
         code: &'static str,
-        ends_the_pass: bool,
+        scope: PullScope,
     },
     LedgerFailed(StorageError),
     Refused(&'static str),

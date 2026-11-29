@@ -26,7 +26,7 @@ use server::store_doors::AppStoreDoor;
 use server::sweep::{HOURLY_MONITOR_SLUG, HourlySweep};
 use server::telemetry::{SERVICE_CRATES, json_lines};
 use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection};
-use storage::Ledger;
+use storage::{Ledger, Notification};
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::prelude::*;
@@ -576,17 +576,9 @@ fn sweep_history_recovers_missed_sandbox_renewal_and_is_idempotent() {
             let sweep = HourlySweep::new(ledger.clone(), app_store);
             let stop = CancellationToken::new();
             let first = sweep.pass_history(&stop).await;
-
-            // Set inbox.received_at back to t_renewal + 2h to simulate real clock alignment, then run again.
-            let mut conn = PgConnection::connect(&url).await.unwrap();
-            sqlx::query("update inbox set received_at = $1")
-                .bind(t_renewal + 2 * HOUR_MS)
-                .execute(&mut conn)
-                .await
-                .unwrap();
-
             let second = sweep.pass_history(&stop).await;
 
+            let mut conn = PgConnection::connect(&url).await.unwrap();
             let feed = ledger.feed(0, 500).await.unwrap();
             let event_types: Vec<&str> = feed
                 .entries
@@ -653,16 +645,13 @@ fn sweep_history_recovers_missed_sandbox_renewal_and_is_idempotent() {
             ),
         ]
     );
-    // Second run's Sandbox start_date uses newest inbox received_at - 5 minutes overlap.
+    // Second run's Sandbox start_date uses persisted history watermark (`t_sweep`) minus 5 minutes overlap.
     let second_sb_req = history_requests
         .iter()
         .filter(|(env, _, cursor)| *env == Environment::Sandbox && cursor.is_none())
         .nth(1)
         .unwrap();
-    assert_eq!(
-        second_sb_req.1.start_date,
-        t_renewal + 2 * HOUR_MS - 5 * 60_000
-    );
+    assert_eq!(second_sb_req.1.start_date, t_sweep - 5 * 60_000);
     assert_eq!(second_sb_req.1.end_date, t_sweep);
     assert_eq!(events.len(), 0, "{events:#?}");
     assert!(!logs.raw().contains("9000000000000001"));
@@ -1297,4 +1286,492 @@ fn sweep_guards_pagination_loop_page_cap_api_outage_and_cancellation() {
         e.message.as_deref() == Some("sweep.due")
             && e.tags.get("code").map(String::as_str) == Some("api_rate_limited")
     }));
+    assert!(events.iter().any(|e| {
+        e.level == sentry::Level::Warning
+            && e.message.as_deref() == Some("sweep.history")
+            && e.tags.get("code").map(String::as_str) == Some("truncated")
+    }));
+}
+
+#[test]
+#[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
+fn sweep_history_watermark_survives_partial_page_failure_and_live_startup_notifications() {
+    let t0 = 1_793_491_200_000_i64;
+    let t_before_downtime = t0 + DAY_MS;
+    let t_missed_1 = t_before_downtime + 2 * HOUR_MS;
+    let t_missed_2 = t_before_downtime + 4 * HOUR_MS;
+    let t_after_downtime = t_before_downtime + 12 * HOUR_MS;
+
+    let (
+        (
+            partial_pass,
+            watermark_after_partial,
+            recovered_pass,
+            watermark_after_recovery,
+            requests,
+            inbox_ids,
+        ),
+        events,
+        _,
+    ) = captured_sentry(with_empty_database(async |url| {
+        let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();
+        let clock = Clock::at(t_after_downtime);
+        let api = FakeApi::new();
+        let app_store = door(&ledger, &clock, Some(Arc::new(api.clone())));
+
+        // Persisted watermark from before downtime.
+        ledger
+            .advance_history_watermark(
+                Store::AppStore,
+                Environment::Sandbox,
+                domain::Instant::from_epoch_millis(t_before_downtime),
+            )
+            .await
+            .unwrap();
+
+        // A live notification arrives on startup BEFORE `pass_history` runs (high `inbox.received_at`).
+        let live_payload = signed_test_notification(
+            Environment::Sandbox,
+            "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            t_after_downtime,
+        );
+        ledger
+            .receive(Notification {
+                store: Store::AppStore,
+                id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".to_owned(),
+                environment: Environment::Sandbox,
+                signed_payload: live_payload,
+            })
+            .await
+            .unwrap();
+        let mut conn = PgConnection::connect(&url).await.unwrap();
+        sqlx::query("update inbox set received_at = $1")
+            .bind(t_after_downtime)
+            .execute(&mut conn)
+            .await
+            .unwrap();
+
+        let page1_payload = signed_test_notification(
+            Environment::Sandbox,
+            "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            t_missed_1,
+        );
+        let page2_payload = signed_test_notification(
+            Environment::Sandbox,
+            "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            t_missed_2,
+        );
+
+        // Pass 1: page 1 inserts into `inbox`, then page 2 fails with 500 ServerError.
+        let p1 = page1_payload.clone();
+        api.on_history(move |env, _, cursor| {
+            if env == Environment::Production {
+                return Ok(NotificationHistoryPage {
+                    entries: Vec::new(),
+                    pagination_token: None,
+                    has_more: false,
+                });
+            }
+            match cursor {
+                None => Ok(NotificationHistoryPage {
+                    entries: vec![NotificationHistoryEntry {
+                        signed_payload: p1.clone(),
+                        send_attempts: Vec::new(),
+                    }],
+                    pagination_token: Some("page-2".to_owned()),
+                    has_more: true,
+                }),
+                Some("page-2") => Err(ApiFailure::ServerError),
+                _ => unreachable!(),
+            }
+        });
+        let sweep = HourlySweep::new(ledger.clone(), app_store);
+        let stop = CancellationToken::new();
+        let partial = sweep.pass_history(&stop).await;
+        let wm_after_partial = ledger
+            .history_synced_through(Store::AppStore, Environment::Sandbox)
+            .await
+            .unwrap();
+
+        // Pass 2: page 2 now succeeds; watermark must NOT have advanced after pass 1, so pass 2 re-scans
+        // from `t_before_downtime - 5m` and recovers page 2's notification, then advances watermark.
+        let p1 = page1_payload.clone();
+        let p2 = page2_payload.clone();
+        api.on_history(move |env, _, cursor| {
+            if env == Environment::Production {
+                return Ok(NotificationHistoryPage {
+                    entries: Vec::new(),
+                    pagination_token: None,
+                    has_more: false,
+                });
+            }
+            match cursor {
+                None => Ok(NotificationHistoryPage {
+                    entries: vec![NotificationHistoryEntry {
+                        signed_payload: p1.clone(),
+                        send_attempts: Vec::new(),
+                    }],
+                    pagination_token: Some("page-2".to_owned()),
+                    has_more: true,
+                }),
+                Some("page-2") => Ok(NotificationHistoryPage {
+                    entries: vec![NotificationHistoryEntry {
+                        signed_payload: p2.clone(),
+                        send_attempts: Vec::new(),
+                    }],
+                    pagination_token: None,
+                    has_more: false,
+                }),
+                _ => unreachable!(),
+            }
+        });
+        let recovered = sweep.pass_history(&stop).await;
+        let wm_after_recovery = ledger
+            .history_synced_through(Store::AppStore, Environment::Sandbox)
+            .await
+            .unwrap();
+        let requests = api.take_history_requests();
+        let inbox_ids: Vec<String> =
+            sqlx::query_scalar("select notification_id from inbox order by notification_id")
+                .fetch_all(&mut conn)
+                .await
+                .unwrap();
+        ledger.close().await;
+        (
+            partial,
+            wm_after_partial,
+            recovered,
+            wm_after_recovery,
+            requests,
+            inbox_ids,
+        )
+    }));
+
+    assert!(!partial_pass.ok());
+    assert_eq!(
+        watermark_after_partial,
+        Some(domain::Instant::from_epoch_millis(t_before_downtime))
+    );
+    assert!(recovered_pass.ok());
+    assert_eq!(
+        watermark_after_recovery,
+        Some(domain::Instant::from_epoch_millis(t_after_downtime))
+    );
+    // Both passes scanned from `t_before_downtime - 5m`, ignoring the startup live notification's `received_at`.
+    let sb_first_pages: Vec<i64> = requests
+        .iter()
+        .filter(|(env, _, cursor)| *env == Environment::Sandbox && cursor.is_none())
+        .map(|(_, req, _)| req.start_date)
+        .collect();
+    assert_eq!(
+        sb_first_pages,
+        [
+            t_before_downtime - 5 * 60_000,
+            t_before_downtime - 5 * 60_000,
+        ]
+    );
+    assert_eq!(
+        inbox_ids,
+        [
+            "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        ]
+    );
+    assert_eq!(events.len(), 1);
+}
+
+#[test]
+#[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
+fn sweep_isolates_api_outages_per_environment_except_unauthorized() {
+    let t0 = 1_793_491_200_000_i64;
+    let t_now = t0 + 30 * DAY_MS;
+
+    let ((due_pass, due_calls, prod_state, history_pass, unauth_pass, unauth_calls), _, _) =
+        captured_sentry(with_empty_database(async |url| {
+            let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();
+            let clock = Clock::at(t0);
+            let api = FakeApi::new();
+            let app_store = door(&ledger, &clock, Some(Arc::new(api.clone())));
+
+            // Seed 2 Sandbox due subscriptions and 1 Production due subscription.
+            for id in ["sb-due-1", "sb-due-2"] {
+                api.set_status(
+                    Environment::Sandbox,
+                    id,
+                    Ok(signed_status(
+                        Environment::Sandbox,
+                        id,
+                        &format!("tx-{id}"),
+                        1,
+                        0,
+                        t0,
+                        t_now - HOUR_MS,
+                        t0,
+                    )),
+                );
+                app_store
+                    .pull_for_sweep(&lineage(Environment::Sandbox, id))
+                    .await;
+            }
+            api.set_status(
+                Environment::Production,
+                "prod-due-1",
+                Ok(signed_status(
+                    Environment::Production,
+                    "prod-due-1",
+                    "tx-prod-due-1",
+                    1,
+                    0,
+                    t0,
+                    t_now - HOUR_MS,
+                    t0,
+                )),
+            );
+            app_store
+                .pull_for_sweep(&lineage(Environment::Production, "prod-due-1"))
+                .await;
+
+            // Clear verified_at on both Sandbox rows so they sort BEFORE `prod-due-1` (NULLS FIRST!).
+            let mut conn = PgConnection::connect(&url).await.unwrap();
+            sqlx::query(
+                "update subscriptions set verified_at = null where environment = 'sandbox'",
+            )
+            .execute(&mut conn)
+            .await
+            .unwrap();
+
+            clock.set(t_now);
+            // Sandbox returns 500 ServerError; Production returns expired status 2.
+            api.set_status(
+                Environment::Sandbox,
+                "sb-due-1",
+                Err(ApiFailure::ServerError),
+            );
+            api.set_status(
+                Environment::Sandbox,
+                "sb-due-2",
+                Err(ApiFailure::ServerError),
+            );
+            api.set_status(
+                Environment::Production,
+                "prod-due-1",
+                Ok(signed_status(
+                    Environment::Production,
+                    "prod-due-1",
+                    "tx-prod-due-1",
+                    2,
+                    0,
+                    t0,
+                    t_now - HOUR_MS,
+                    t_now,
+                )),
+            );
+            api.take_calls();
+
+            let sweep = HourlySweep::new(ledger.clone(), app_store.clone());
+            let stop = CancellationToken::new();
+            let due_pass = sweep.pass_due(&stop).await;
+            let due_calls = api.take_calls();
+            let prod_state = ledger
+                .lineage(&lineage(Environment::Production, "prod-due-1"))
+                .await
+                .unwrap()
+                .subscription
+                .unwrap()
+                .status
+                .state;
+
+            // In pass_history: Production returns 500 ServerError, Sandbox still runs and succeeds!
+            api.on_history(|env, _, _| match env {
+                Environment::Production => Err(ApiFailure::ServerError),
+                Environment::Sandbox => Ok(NotificationHistoryPage {
+                    entries: Vec::new(),
+                    pagination_token: None,
+                    has_more: false,
+                }),
+            });
+            let history_pass = sweep.pass_history(&stop).await;
+
+            // Conversely, 401 Unauthorized on Production stops BOTH environments immediately.
+            api.on_history(|_, _, _| Err(ApiFailure::Unauthorized));
+            api.take_calls();
+            let unauth_pass = sweep.pass_history(&stop).await;
+            let unauth_calls = api.take_calls();
+
+            ledger.close().await;
+            (
+                due_pass,
+                due_calls,
+                prod_state,
+                history_pass,
+                unauth_pass,
+                unauth_calls,
+            )
+        }));
+
+    // Sandbox failed once (and skipped sb-due-2), while Production still ran and settled prod-due-1!
+    assert_eq!(due_pass.failed, 1);
+    assert_eq!(due_pass.checked, 1);
+    assert_eq!(due_pass.updated, 1);
+    assert_eq!(due_calls.len(), 2);
+    assert!(
+        due_calls
+            .iter()
+            .any(|c| c == "status:production:prod-due-1")
+    );
+    assert!(matches!(prod_state, State::Expired(_)));
+
+    // History ran Sandbox even though Production returned 500 ServerError.
+    assert_eq!(history_pass.environments.len(), 2);
+    assert!(
+        !history_pass
+            .environment(Environment::Production)
+            .unwrap()
+            .ok()
+    );
+    assert!(history_pass.environment(Environment::Sandbox).unwrap().ok());
+
+    // 401 Unauthorized stopped after Production without calling Sandbox.
+    assert_eq!(unauth_pass.environments.len(), 1);
+    assert_eq!(unauth_calls, ["history:production"]);
+}
+
+#[test]
+#[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
+fn sweep_history_truncation_alerts_sentry_fails_cron_monitor_and_holds_watermark() {
+    let t0 = 1_793_491_200_000_i64;
+    let t_run = t0 + DAY_MS;
+
+    let ((hourly_pass, watermark), events, check_ins) =
+        captured_sentry(with_empty_database(async |url| {
+            let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();
+            let clock = Clock::at(t_run);
+            let api = FakeApi::new();
+            let counter = Arc::new(AtomicI64::new(0));
+            api.on_history(move |env, _, _| {
+                if env == Environment::Production {
+                    return Ok(NotificationHistoryPage {
+                        entries: Vec::new(),
+                        pagination_token: None,
+                        has_more: false,
+                    });
+                }
+                let n = counter.fetch_add(1, Ordering::SeqCst);
+                Ok(NotificationHistoryPage {
+                    entries: Vec::new(),
+                    pagination_token: Some(format!("tok-{n}")),
+                    has_more: true,
+                })
+            });
+            let app_store = door(&ledger, &clock, Some(Arc::new(api)));
+            let stop = CancellationToken::new();
+            let hourly = HourlySweep::new(ledger.clone(), app_store)
+                .with_max_pages(2)
+                .pass(&stop)
+                .await;
+            let watermark = ledger
+                .history_synced_through(Store::AppStore, Environment::Sandbox)
+                .await
+                .unwrap();
+            ledger.close().await;
+            (hourly, watermark)
+        }));
+
+    let sb = hourly_pass
+        .history
+        .environment(Environment::Sandbox)
+        .unwrap();
+    assert!(sb.truncated);
+    assert!(!sb.ok());
+    assert!(!hourly_pass.ok());
+    // Seeded at `t_run - 24h`, never advanced to `t_run` because pass was truncated!
+    assert_eq!(
+        watermark,
+        Some(domain::Instant::from_epoch_millis(t_run - DAY_MS))
+    );
+    assert_eq!(events.len(), 1, "{events:#?}");
+    assert_eq!(events[0].level, sentry::Level::Warning);
+    assert_eq!(events[0].message.as_deref(), Some("sweep.history"));
+    assert_eq!(
+        events[0].tags.get("code").map(String::as_str),
+        Some("truncated")
+    );
+    assert_eq!(check_ins.len(), 2);
+    assert_eq!(check_ins[0].status, MonitorCheckInStatus::InProgress);
+    assert_eq!(check_ins[1].status, MonitorCheckInStatus::Error);
+}
+
+#[test]
+#[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
+fn sweep_history_refuses_wrong_environment_payload_without_storing() {
+    let t0 = 1_793_491_200_000_i64;
+
+    let ((history_pass, inbox_count, sub_count), events, _) =
+        captured_sentry(with_empty_database(async |url| {
+            let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();
+            let clock = Clock::at(t0);
+            let api = FakeApi::new();
+            let sandbox_payload = signed_notification(
+                Environment::Sandbox,
+                "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+                "SUBSCRIBED",
+                Some("INITIAL_BUY"),
+                "9100000000000001",
+                "9100000000000001",
+                1,
+                1,
+                t0,
+                t0 + 30 * DAY_MS,
+                t0,
+            );
+            // Serve a Sandbox-signed notification inside Production's notification_history response.
+            api.on_history(move |env, _, _| {
+                if env == Environment::Production {
+                    Ok(NotificationHistoryPage {
+                        entries: vec![NotificationHistoryEntry {
+                            signed_payload: sandbox_payload.clone(),
+                            send_attempts: Vec::new(),
+                        }],
+                        pagination_token: None,
+                        has_more: false,
+                    })
+                } else {
+                    Ok(NotificationHistoryPage {
+                        entries: Vec::new(),
+                        pagination_token: None,
+                        has_more: false,
+                    })
+                }
+            });
+            let app_store = door(&ledger, &clock, Some(Arc::new(api)));
+            let stop = CancellationToken::new();
+            let pass = HourlySweep::new(ledger.clone(), app_store)
+                .pass_history(&stop)
+                .await;
+
+            let mut conn = PgConnection::connect(&url).await.unwrap();
+            let inbox_count: i64 = sqlx::query_scalar("select count(*) from inbox")
+                .fetch_one(&mut conn)
+                .await
+                .unwrap();
+            let sub_count: i64 = sqlx::query_scalar("select count(*) from subscriptions")
+                .fetch_one(&mut conn)
+                .await
+                .unwrap();
+            ledger.close().await;
+            (pass, inbox_count, sub_count)
+        }));
+
+    let prod = history_pass.environment(Environment::Production).unwrap();
+    assert_eq!(prod.refused, 1);
+    assert_eq!(prod.applied, 0);
+    assert_eq!(prod.reported, vec![("environment", None)]);
+    assert_eq!(inbox_count, 0);
+    assert_eq!(sub_count, 0);
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        events[0].tags.get("code").map(String::as_str),
+        Some("environment")
+    );
 }

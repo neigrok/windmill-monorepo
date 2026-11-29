@@ -170,6 +170,97 @@ async fn newest_inbox_received_at_is_scoped_by_store_and_environment() {
     .await;
 }
 
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
+async fn history_watermarks_seed_once_and_advance_monotonically_per_store_and_environment() {
+    with_empty_database(async |url| {
+        let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();
+        assert_eq!(
+            ledger
+                .history_synced_through(Store::AppStore, Environment::Production)
+                .await
+                .unwrap(),
+            None
+        );
+
+        // Seed sets initial watermark only when absent; a second seed is a no-op.
+        ledger
+            .seed_history_watermark(
+                Store::AppStore,
+                Environment::Sandbox,
+                Instant::from_epoch_millis(1_000),
+            )
+            .await
+            .unwrap();
+        ledger
+            .seed_history_watermark(
+                Store::AppStore,
+                Environment::Sandbox,
+                Instant::from_epoch_millis(5_000),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            ledger
+                .history_synced_through(Store::AppStore, Environment::Sandbox)
+                .await
+                .unwrap(),
+            Some(Instant::from_epoch_millis(1_000))
+        );
+        assert_eq!(
+            ledger
+                .history_synced_through(Store::AppStore, Environment::Production)
+                .await
+                .unwrap(),
+            None
+        );
+
+        // Advance updates monotonically via GREATEST and never moves backward.
+        ledger
+            .advance_history_watermark(
+                Store::AppStore,
+                Environment::Sandbox,
+                Instant::from_epoch_millis(4_000),
+            )
+            .await
+            .unwrap();
+        ledger
+            .advance_history_watermark(
+                Store::AppStore,
+                Environment::Sandbox,
+                Instant::from_epoch_millis(2_500),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            ledger
+                .history_synced_through(Store::AppStore, Environment::Sandbox)
+                .await
+                .unwrap(),
+            Some(Instant::from_epoch_millis(4_000))
+        );
+
+        // Advance also inserts when no row existed yet.
+        ledger
+            .advance_history_watermark(
+                Store::AppStore,
+                Environment::Production,
+                Instant::from_epoch_millis(9_000),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            ledger
+                .history_synced_through(Store::AppStore, Environment::Production)
+                .await
+                .unwrap(),
+            Some(Instant::from_epoch_millis(9_000))
+        );
+        ledger.close().await;
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
 async fn a_notification_whose_process_died_before_it_applied_is_applied_once_by_the_retries() {

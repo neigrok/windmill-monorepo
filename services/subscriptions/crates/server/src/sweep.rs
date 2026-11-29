@@ -3,7 +3,7 @@ use std::panic::AssertUnwindSafe;
 use std::time::{Duration, Instant};
 
 use app_store::decoding::Awaiting;
-use app_store::server_api::NotificationHistoryRequest;
+use app_store::server_api::{ApiFailure, NotificationHistoryRequest};
 use domain::{Environment, Instant as EpochInstant, Store};
 use futures_util::FutureExt;
 use sentry::{Hub, SentryFutureExt};
@@ -12,7 +12,8 @@ use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
 use crate::store_doors::{
-    AppStoreDoor, HintWritten, HistoryEntryOutcome, KeptOutcome, POSTPONED_FOR, SweepPull,
+    AppStoreDoor, HintWritten, HistoryEntryOutcome, KeptOutcome, POSTPONED_FOR, PullScope,
+    SweepPull,
 };
 use crate::telemetry::{self, Throttle};
 
@@ -313,9 +314,10 @@ impl HourlySweep {
         let pass_started_at = self.app_store.now();
         let horizon = pass_started_at + DUE_WITHIN;
         let mut cursor: Option<SweepCursor> = None;
+        let mut down = DownEnvironments::default();
 
         'pages: for _ in 0..self.max_pages {
-            if stop.is_cancelled() {
+            if stop.is_cancelled() || down.all_down() {
                 break;
             }
             let page = match self
@@ -338,7 +340,9 @@ impl HourlySweep {
                 if stop.is_cancelled() {
                     break 'pages;
                 }
-                if candidate.lineage.store != Store::AppStore {
+                if candidate.lineage.store != Store::AppStore
+                    || down.is_down(candidate.lineage.environment)
+                {
                     continue;
                 }
                 match self.app_store.pull_for_sweep(&candidate.lineage).await {
@@ -351,7 +355,13 @@ impl HourlySweep {
                         }
                     }
                     other => {
-                        if record_pull_failure(&mut pass.failed, &mut pass.reported, other) {
+                        if record_pull_failure(
+                            candidate.lineage.environment,
+                            &mut down,
+                            &mut pass.failed,
+                            &mut pass.reported,
+                            other,
+                        ) {
                             break 'pages;
                         }
                     }
@@ -380,10 +390,11 @@ impl HourlySweep {
                 .saturating_sub(STALE_AFTER.as_millis() as i64),
         );
         let mut cursor: Option<SweepCursor> = None;
+        let mut down = DownEnvironments::default();
         let mut drift_event_id: Option<String> = None;
 
         'pages: for _ in 0..self.max_pages {
-            if stop.is_cancelled() {
+            if stop.is_cancelled() || down.all_down() {
                 break;
             }
             let page = match self
@@ -406,7 +417,9 @@ impl HourlySweep {
                 if stop.is_cancelled() {
                     break 'pages;
                 }
-                if candidate.lineage.store != Store::AppStore {
+                if candidate.lineage.store != Store::AppStore
+                    || down.is_down(candidate.lineage.environment)
+                {
                     continue;
                 }
                 match self.app_store.pull_for_sweep(&candidate.lineage).await {
@@ -435,7 +448,13 @@ impl HourlySweep {
                         }
                     }
                     other => {
-                        if record_pull_failure(&mut pass.failed, &mut pass.reported, other) {
+                        if record_pull_failure(
+                            candidate.lineage.environment,
+                            &mut down,
+                            &mut pass.failed,
+                            &mut pass.reported,
+                            other,
+                        ) {
                             break 'pages;
                         }
                     }
@@ -449,8 +468,10 @@ impl HourlySweep {
         pass
     }
 
-    // Step 4 (§7): read Apple's notification history since the newest inbox row (with overlap, bounded to Apple's
-    // retention window) and feed every returned payload through §5.1 verification, inbox insert and apply.
+    // Step 4 (§7): read Apple's notification history since the persisted per-environment watermark (falling back to
+    // the newest inbox row, then 24h when empty, with overlap and bounded to Apple's retention window) and feed every
+    // returned payload through §5.1 verification, inbox insert and apply. Production and Sandbox run independently;
+    // only an invalid shared API key (401) stops the second environment.
     pub async fn pass_history(&self, stop: &CancellationToken) -> HistoryPass {
         let mut pass = HistoryPass::default();
         if !self.app_store.has_store_api() {
@@ -460,9 +481,9 @@ impl HourlySweep {
             if stop.is_cancelled() {
                 break;
             }
-            let (env_pass, ended_by_api) = self.pass_history_environment(environment, stop).await;
+            let (env_pass, stop_all) = self.pass_history_environment(environment, stop).await;
             pass.environments.push(env_pass);
-            if ended_by_api {
+            if stop_all {
                 break;
             }
         }
@@ -476,12 +497,12 @@ impl HourlySweep {
     ) -> (EnvironmentHistoryPass, bool) {
         let started = Instant::now();
         let mut pass = EnvironmentHistoryPass::new(environment);
-        let newest = match self
+        let synced_through = match self
             .ledger
-            .newest_inbox_received_at(Store::AppStore, environment)
+            .history_synced_through(Store::AppStore, environment)
             .await
         {
-            Ok(newest) => newest,
+            Ok(synced_through) => synced_through,
             Err(failure) => {
                 pass.unread = Some(failure);
                 pass.log(started.elapsed(), &self.reports);
@@ -495,14 +516,50 @@ impl HourlySweep {
             Environment::Sandbox => SANDBOX_HISTORY_WINDOW,
         };
         let earliest = end_date.saturating_sub(max_window.as_millis() as i64);
-        let start_date = match newest {
-            Some(newest) => newest
+        let start_date = match synced_through {
+            Some(through) => through
                 .epoch_millis()
                 .saturating_sub(HISTORY_OVERLAP.as_millis() as i64)
                 .clamp(earliest, end_date),
-            None => end_date
-                .saturating_sub(EMPTY_INBOX_HISTORY_WINDOW.as_millis() as i64)
-                .max(earliest),
+            None => {
+                let fallback = match self
+                    .ledger
+                    .newest_inbox_received_at(Store::AppStore, environment)
+                    .await
+                {
+                    Ok(newest) => newest,
+                    Err(failure) => {
+                        pass.unread = Some(failure);
+                        pass.log(started.elapsed(), &self.reports);
+                        return (pass, false);
+                    }
+                };
+                let (seed, start_date) = match fallback {
+                    Some(newest) => (
+                        newest,
+                        newest
+                            .epoch_millis()
+                            .saturating_sub(HISTORY_OVERLAP.as_millis() as i64)
+                            .clamp(earliest, end_date),
+                    ),
+                    None => {
+                        let start = end_date
+                            .saturating_sub(EMPTY_INBOX_HISTORY_WINDOW.as_millis() as i64)
+                            .max(earliest);
+                        (EpochInstant::from_epoch_millis(start), start)
+                    }
+                };
+                if let Err(failure) = self
+                    .ledger
+                    .seed_history_watermark(Store::AppStore, environment, seed)
+                    .await
+                {
+                    pass.unread = Some(failure);
+                    pass.log(started.elapsed(), &self.reports);
+                    return (pass, false);
+                }
+                start_date
+            }
         };
         let request = NotificationHistoryRequest {
             start_date,
@@ -515,10 +572,12 @@ impl HourlySweep {
 
         let mut cursor: Option<String> = None;
         let mut seen_cursors: HashSet<String> = HashSet::new();
-        let mut ended_by_api = false;
+        let mut stop_all = false;
+        let mut completed_pages = true;
 
         for page_index in 0..self.max_pages {
             if stop.is_cancelled() {
+                completed_pages = false;
                 break;
             }
             let Some(result) = self
@@ -526,6 +585,8 @@ impl HourlySweep {
                 .notification_history(environment, &request, cursor.as_deref())
                 .await
             else {
+                completed_pages = false;
+                stop_all = true;
                 break;
             };
             let page = match result {
@@ -533,7 +594,8 @@ impl HourlySweep {
                 Err(failure) => {
                     pass.failed += 1;
                     record_report(&mut pass.reported, failure.code(), None);
-                    ended_by_api = failure.of_the_api();
+                    stop_all = matches!(failure, ApiFailure::Unauthorized);
+                    completed_pages = false;
                     break;
                 }
             };
@@ -541,6 +603,7 @@ impl HourlySweep {
             pass.fetched += page.entries.len();
             for entry in page.entries {
                 if stop.is_cancelled() {
+                    completed_pages = false;
                     break;
                 }
                 let outcome = self
@@ -549,47 +612,116 @@ impl HourlySweep {
                     .await;
                 pass.count(outcome);
             }
-            if stop.is_cancelled() || !page.has_more {
+            if stop.is_cancelled() {
+                completed_pages = false;
+                break;
+            }
+            if !page.has_more {
                 break;
             }
             let Some(next_token) = page.pagination_token.filter(|token| !token.is_empty()) else {
                 pass.failed += 1;
                 record_report(&mut pass.reported, "api_malformed", None);
+                completed_pages = false;
                 break;
             };
             if !seen_cursors.insert(next_token.clone()) {
                 pass.failed += 1;
                 record_report(&mut pass.reported, "pagination_loop", None);
+                completed_pages = false;
                 break;
             }
             if page_index + 1 == self.max_pages {
                 pass.truncated = true;
+                completed_pages = false;
                 break;
             }
             cursor = Some(next_token);
         }
 
+        if completed_pages
+            && !pass.truncated
+            && !stop.is_cancelled()
+            && pass.failed == 0
+            && pass.unread.is_none()
+            && let Err(failure) = self
+                .ledger
+                .advance_history_watermark(
+                    Store::AppStore,
+                    environment,
+                    EpochInstant::from_epoch_millis(end_date),
+                )
+                .await
+        {
+            pass.failed += 1;
+            record_report(&mut pass.reported, failure.code(), failure.sqlstate());
+        }
+
         pass.log(started.elapsed(), &self.reports);
-        (pass, ended_by_api)
+        (pass, stop_all)
     }
 }
 
-// Records a non-applied pull outcome and answers whether the pass should stop immediately.
+#[derive(Default)]
+struct DownEnvironments {
+    production: bool,
+    sandbox: bool,
+}
+
+impl DownEnvironments {
+    fn is_down(&self, environment: Environment) -> bool {
+        match environment {
+            Environment::Production => self.production,
+            Environment::Sandbox => self.sandbox,
+        }
+    }
+
+    fn mark_down(&mut self, environment: Environment) {
+        match environment {
+            Environment::Production => self.production = true,
+            Environment::Sandbox => self.sandbox = true,
+        }
+    }
+
+    fn mark_all_down(&mut self) {
+        self.production = true;
+        self.sandbox = true;
+    }
+
+    fn all_down(&self) -> bool {
+        self.production && self.sandbox
+    }
+}
+
+// Records a non-applied pull outcome, updates per-environment API health, and answers whether the whole pass should
+// stop immediately (both environments down, API key unavailable/unauthorized, or ledger unreachable/busy).
 fn record_pull_failure(
+    environment: Environment,
+    down: &mut DownEnvironments,
     failed: &mut usize,
     reported: &mut Vec<(&'static str, Option<String>)>,
     outcome: SweepPull,
 ) -> bool {
     match outcome {
         SweepPull::Applied { .. } => false,
-        SweepPull::StoreApiUnavailable => true,
-        SweepPull::PullFailed {
-            code,
-            ends_the_pass,
-        } => {
+        SweepPull::StoreApiUnavailable => {
+            down.mark_all_down();
+            true
+        }
+        SweepPull::PullFailed { code, scope } => {
             *failed += 1;
             record_report(reported, code, None);
-            ends_the_pass
+            match scope {
+                PullScope::Subscription => false,
+                PullScope::Environment => {
+                    down.mark_down(environment);
+                    down.all_down()
+                }
+                PullScope::AllEnvironments => {
+                    down.mark_all_down();
+                    true
+                }
+            }
         }
         SweepPull::LedgerFailed(failure) => {
             let ends_the_pass = matches!(
@@ -843,7 +975,7 @@ impl EnvironmentHistoryPass {
     }
 
     pub fn ok(&self) -> bool {
-        self.unread.is_none() && self.failed == 0 && self.refused == 0
+        self.unread.is_none() && self.failed == 0 && self.refused == 0 && !self.truncated
     }
 
     fn count(&mut self, outcome: HistoryEntryOutcome) {
@@ -871,12 +1003,18 @@ impl EnvironmentHistoryPass {
     }
 
     fn log(&mut self, elapsed: Duration, reports: &Throttle) {
-        let sentry_event_id = report_errors(
+        let error_event_id = report_errors(
             HISTORY_OPERATION,
             self.unread.as_ref(),
             &mut self.reported,
             reports,
         );
+        let has_errors = !self.reported.is_empty();
+        let truncated_event_id = self
+            .truncated
+            .then(|| reports.report(sentry::Level::Warning, HISTORY_OPERATION, "truncated", None))
+            .flatten();
+        let sentry_event_id = error_event_id.or(truncated_event_id);
         let nonzero = |count: usize| (count > 0).then_some(count);
         let (applied, settled, duplicates, awaiting, refused, failed) = (
             nonzero(self.applied),
@@ -887,7 +1025,11 @@ impl EnvironmentHistoryPass {
             nonzero(self.failed),
         );
         let truncated = self.truncated.then_some(true);
-        let code = self.reported.first().map(|(code, _)| *code);
+        let code = self
+            .reported
+            .first()
+            .map(|(code, _)| *code)
+            .or(self.truncated.then_some("truncated"));
         let sqlstate = self
             .reported
             .first()
@@ -919,7 +1061,7 @@ impl EnvironmentHistoryPass {
             };
         }
         match () {
-            _ if code.is_some() => history_line!(error),
+            _ if has_errors => history_line!(error),
             _ if self.truncated || self.awaiting > 0 => history_line!(warn),
             _ if self.fetched == 0 => history_line!(debug),
             _ => history_line!(info),
