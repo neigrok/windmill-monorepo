@@ -31714,5 +31714,3597 @@
       },
       "pending": null
     }
+  },
+  {
+    "name": "a contribution emptied before reconciliation over a spoken account page saves the emptied page typed",
+    "input": {
+      "now": 1760000000000,
+      "day": "2026-10-01",
+      "claim": {
+        "day": "2026-10-01",
+        "body": "First words. Account words.",
+        "mood": null,
+        "energy": null,
+        "source": "typed",
+        "claimId": "claim_delayed_01"
+      },
+      "edit": {
+        "body": ""
+      },
+      "replica": "rp_00000000000000000000000000000001",
+      "editAt": 4000,
+      "claimAt": 100000,
+      "saveAt": 100003,
+      "occupied": true,
+      "server": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/journal": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "9de5d6131a45601c607e1bbe52abee90f5ee811f20dc17b2aaecf81bba6ff3ce"
+          }
+        },
+        "rows": {
+          "acct:A/journal": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "documentStamp": [
+                  {
+                    "ms": 1759999999800,
+                    "counter": 0,
+                    "actor": "old:writer"
+                  },
+                  "1759999999800:0:srv"
+                ],
+                "energy": [
+                  3,
+                  "1759999999800:0:srv"
+                ],
+                "mood": [
+                  6,
+                  "1759999999800:0:srv"
+                ],
+                "source": [
+                  "spoken",
+                  "1759999999800:0:srv"
+                ]
+              },
+              "x": {
+                "body": {
+                  "text": "Account words.",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 1,
+              "rc": 1759999999800,
+              "ru": 1759999999800
+            }
+          ]
+        }
+      }
+    },
+    "expect": {
+      "trace": [
+        {
+          "op": "claimCommit",
+          "value": {
+            "localIds": [
+              "g1/0"
+            ],
+            "retired": [],
+            "stamp": "1760000000000:0:r_aaaaaaaaaaaa"
+          },
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "anon",
+                  "nextN": 1,
+                  "hlc": {
+                    "ms": 1760000000000,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000000000:0:r_aaaaaaaaaaaa",
+                  "admittedHigh": "0:0:",
+                  "serverOffsetMs": 0,
+                  "offsetSamples": [],
+                  "serverEpoch": null,
+                  "ackThrough": 0,
+                  "authPaused": false
+                },
+                "outbox": [
+                  {
+                    "localId": "g1/0",
+                    "gestureId": "g1",
+                    "lineage": "anon",
+                    "scope": "self/journal",
+                    "state": "ready",
+                    "commitOrder": 1,
+                    "releaseAt": 0,
+                    "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
+                    "intent": {
+                      "scope": "self/journal",
+                      "cmd": {
+                        "name": "journal.claimPage",
+                        "args": {
+                          "day": "2026-10-01",
+                          "body": "First words. Account words.",
+                          "mood": null,
+                          "energy": null,
+                          "source": "typed",
+                          "claimId": "claim_delayed_01"
+                        }
+                      },
+                      "gestureId": "g1"
+                    },
+                    "predict": [
+                      {
+                        "t": "page",
+                        "id": "2026-10-01",
+                        "f": {
+                          "energy": [
+                            null,
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ],
+                          "mood": [
+                            null,
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ],
+                          "source": [
+                            "typed",
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ]
+                        },
+                        "x": {
+                          "body": {
+                            "text": "First words. Account words.",
+                            "base": {
+                              "text": ""
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "device": {
+                  "journal": {
+                    "pendingClaim:claim_delayed_01": {
+                      "day": "2026-10-01",
+                      "claimId": "claim_delayed_01",
+                      "base": {
+                        "body": "First words. Account words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "latest": {
+                        "body": "First words. Account words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "touched": [],
+                      "retirements": {},
+                      "claimResult": null,
+                      "refusal": null
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "claimSent",
+          "value": {
+            "replica": "rp_00000000000000000000000000000001",
+            "account": "A",
+            "ackThrough": 0,
+            "intents": [
+              {
+                "scope": "self/journal",
+                "cmd": {
+                  "name": "journal.claimPage",
+                  "args": {
+                    "day": "2026-10-01",
+                    "body": "First words. Account words.",
+                    "mood": null,
+                    "energy": null,
+                    "source": "typed",
+                    "claimId": "claim_delayed_01"
+                  }
+                },
+                "gestureId": "g1",
+                "n": 1
+              }
+            ]
+          },
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 2,
+                  "hlc": {
+                    "ms": 1760000000000,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000000000:0:r_aaaaaaaaaaaa",
+                  "admittedHigh": "0:0:",
+                  "serverOffsetMs": 0,
+                  "offsetSamples": [],
+                  "serverEpoch": null,
+                  "ackThrough": 0,
+                  "authPaused": false,
+                  "account": "A"
+                },
+                "outbox": [
+                  {
+                    "localId": "g1/0",
+                    "gestureId": "g1",
+                    "lineage": "A",
+                    "scope": "self/journal",
+                    "state": "sent",
+                    "commitOrder": 1,
+                    "releaseAt": 0,
+                    "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
+                    "intent": {
+                      "scope": "self/journal",
+                      "cmd": {
+                        "name": "journal.claimPage",
+                        "args": {
+                          "day": "2026-10-01",
+                          "body": "First words. Account words.",
+                          "mood": null,
+                          "energy": null,
+                          "source": "typed",
+                          "claimId": "claim_delayed_01"
+                        }
+                      },
+                      "gestureId": "g1",
+                      "n": 1
+                    },
+                    "predict": [
+                      {
+                        "t": "page",
+                        "id": "2026-10-01",
+                        "f": {
+                          "energy": [
+                            null,
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ],
+                          "mood": [
+                            null,
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ],
+                          "source": [
+                            "typed",
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ]
+                        },
+                        "x": {
+                          "body": {
+                            "text": "First words. Account words.",
+                            "base": {
+                              "text": ""
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "n": 1,
+                    "digest": "387ff9f2d7c6597daf0670b82ae93d726eb2a132f42208d274812c052e154422"
+                  }
+                ],
+                "device": {
+                  "journal": {
+                    "pendingClaim:claim_delayed_01": {
+                      "day": "2026-10-01",
+                      "claimId": "claim_delayed_01",
+                      "base": {
+                        "body": "First words. Account words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "latest": {
+                        "body": "First words. Account words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "touched": [],
+                      "retirements": {},
+                      "claimResult": null,
+                      "refusal": null
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "editCommit",
+          "value": {
+            "localIds": [],
+            "retired": [],
+            "stamp": "1760000004000:0:r_aaaaaaaaaaaa"
+          },
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 2,
+                  "hlc": {
+                    "ms": 1760000004000,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000004000:0:r_aaaaaaaaaaaa",
+                  "admittedHigh": "0:0:",
+                  "serverOffsetMs": 0,
+                  "offsetSamples": [],
+                  "serverEpoch": null,
+                  "ackThrough": 0,
+                  "authPaused": false,
+                  "account": "A"
+                },
+                "outbox": [
+                  {
+                    "localId": "g1/0",
+                    "gestureId": "g1",
+                    "lineage": "A",
+                    "scope": "self/journal",
+                    "state": "sent",
+                    "commitOrder": 1,
+                    "releaseAt": 0,
+                    "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
+                    "intent": {
+                      "scope": "self/journal",
+                      "cmd": {
+                        "name": "journal.claimPage",
+                        "args": {
+                          "day": "2026-10-01",
+                          "body": "First words. Account words.",
+                          "mood": null,
+                          "energy": null,
+                          "source": "typed",
+                          "claimId": "claim_delayed_01"
+                        }
+                      },
+                      "gestureId": "g1",
+                      "n": 1
+                    },
+                    "predict": [
+                      {
+                        "t": "page",
+                        "id": "2026-10-01",
+                        "f": {
+                          "energy": [
+                            null,
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ],
+                          "mood": [
+                            null,
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ],
+                          "source": [
+                            "typed",
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ]
+                        },
+                        "x": {
+                          "body": {
+                            "text": "First words. Account words.",
+                            "base": {
+                              "text": ""
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "n": 1,
+                    "digest": "387ff9f2d7c6597daf0670b82ae93d726eb2a132f42208d274812c052e154422"
+                  }
+                ],
+                "device": {
+                  "journal": {
+                    "pendingClaim:claim_delayed_01": {
+                      "day": "2026-10-01",
+                      "claimId": "claim_delayed_01",
+                      "base": {
+                        "body": "First words. Account words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "latest": {
+                        "body": "",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "touched": [
+                        "body"
+                      ],
+                      "retirements": {},
+                      "claimResult": null,
+                      "refusal": null
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "beforeConfirmation",
+          "value": null,
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 2,
+                  "hlc": {
+                    "ms": 1760000004000,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000004000:0:r_aaaaaaaaaaaa",
+                  "admittedHigh": "0:0:",
+                  "serverOffsetMs": 0,
+                  "offsetSamples": [],
+                  "serverEpoch": null,
+                  "ackThrough": 0,
+                  "authPaused": false,
+                  "account": "A"
+                },
+                "outbox": [
+                  {
+                    "localId": "g1/0",
+                    "gestureId": "g1",
+                    "lineage": "A",
+                    "scope": "self/journal",
+                    "state": "sent",
+                    "commitOrder": 1,
+                    "releaseAt": 0,
+                    "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
+                    "intent": {
+                      "scope": "self/journal",
+                      "cmd": {
+                        "name": "journal.claimPage",
+                        "args": {
+                          "day": "2026-10-01",
+                          "body": "First words. Account words.",
+                          "mood": null,
+                          "energy": null,
+                          "source": "typed",
+                          "claimId": "claim_delayed_01"
+                        }
+                      },
+                      "gestureId": "g1",
+                      "n": 1
+                    },
+                    "predict": [
+                      {
+                        "t": "page",
+                        "id": "2026-10-01",
+                        "f": {
+                          "energy": [
+                            null,
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ],
+                          "mood": [
+                            null,
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ],
+                          "source": [
+                            "typed",
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ]
+                        },
+                        "x": {
+                          "body": {
+                            "text": "First words. Account words.",
+                            "base": {
+                              "text": ""
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "n": 1,
+                    "digest": "387ff9f2d7c6597daf0670b82ae93d726eb2a132f42208d274812c052e154422"
+                  }
+                ],
+                "device": {
+                  "journal": {
+                    "pendingClaim:claim_delayed_01": {
+                      "day": "2026-10-01",
+                      "claimId": "claim_delayed_01",
+                      "base": {
+                        "body": "First words. Account words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "latest": {
+                        "body": "",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "touched": [
+                        "body"
+                      ],
+                      "retirements": {},
+                      "claimResult": null,
+                      "refusal": null
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "claimResult",
+          "value": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000100000,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 1,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "ok",
+                  "seq": 2,
+                  "write": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "mood": "1760000100000:0:srv",
+                        "energy": "1760000100000:0:srv",
+                        "source": "1760000100000:0:srv",
+                        "documentStamp": "1760000100000:0:srv"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 2,
+                  "hlc": {
+                    "ms": 1760000100000,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000100000:0:srv",
+                  "admittedHigh": "1760000100000:0:srv",
+                  "serverOffsetMs": -2,
+                  "offsetSamples": [
+                    {
+                      "offset": -2,
+                      "rtt": 0
+                    }
+                  ],
+                  "serverEpoch": "ep-1",
+                  "ackThrough": 1,
+                  "authPaused": false,
+                  "account": "A",
+                  "clockReading": {
+                    "wall": 1760000100002,
+                    "mono": 1760000100002,
+                    "boot": "boot-1"
+                  }
+                },
+                "outbox": [
+                  {
+                    "localId": "g1/0",
+                    "gestureId": "g1",
+                    "lineage": "A",
+                    "scope": "self/journal",
+                    "state": "acked",
+                    "commitOrder": 1,
+                    "releaseAt": 0,
+                    "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
+                    "intent": {
+                      "scope": "self/journal",
+                      "cmd": {
+                        "name": "journal.claimPage",
+                        "args": {
+                          "day": "2026-10-01",
+                          "body": "First words. Account words.",
+                          "mood": null,
+                          "energy": null,
+                          "source": "typed",
+                          "claimId": "claim_delayed_01"
+                        }
+                      },
+                      "gestureId": "g1",
+                      "n": 1
+                    },
+                    "predict": [
+                      {
+                        "t": "page",
+                        "id": "2026-10-01",
+                        "f": {
+                          "energy": [
+                            null,
+                            "1760000100000:0:srv"
+                          ],
+                          "mood": [
+                            null,
+                            "1760000100000:0:srv"
+                          ],
+                          "source": [
+                            "typed",
+                            "1760000100000:0:srv"
+                          ]
+                        },
+                        "x": {
+                          "body": {
+                            "text": "First words. Account words.",
+                            "base": {
+                              "text": ""
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "n": 1,
+                    "digest": "387ff9f2d7c6597daf0670b82ae93d726eb2a132f42208d274812c052e154422",
+                    "resultSeq": 2,
+                    "resultEpoch": "ep-1",
+                    "writeTargets": [
+                      {
+                        "t": "page",
+                        "from": "2026-10-01",
+                        "id": "2026-10-01"
+                      }
+                    ]
+                  }
+                ],
+                "device": {
+                  "journal": {
+                    "pendingClaim:claim_delayed_01": {
+                      "day": "2026-10-01",
+                      "claimId": "claim_delayed_01",
+                      "base": {
+                        "body": "First words. Account words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "latest": {
+                        "body": "",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "touched": [
+                        "body"
+                      ],
+                      "retirements": {},
+                      "claimResult": {
+                        "seq": 2,
+                        "epoch": "ep-1"
+                      },
+                      "refusal": null
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "resultBeforePull",
+          "value": null,
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 2,
+                  "hlc": {
+                    "ms": 1760000100000,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000100000:0:srv",
+                  "admittedHigh": "1760000100000:0:srv",
+                  "serverOffsetMs": -2,
+                  "offsetSamples": [
+                    {
+                      "offset": -2,
+                      "rtt": 0
+                    }
+                  ],
+                  "serverEpoch": "ep-1",
+                  "ackThrough": 1,
+                  "authPaused": false,
+                  "account": "A",
+                  "clockReading": {
+                    "wall": 1760000100002,
+                    "mono": 1760000100002,
+                    "boot": "boot-1"
+                  }
+                },
+                "outbox": [
+                  {
+                    "localId": "g1/0",
+                    "gestureId": "g1",
+                    "lineage": "A",
+                    "scope": "self/journal",
+                    "state": "acked",
+                    "commitOrder": 1,
+                    "releaseAt": 0,
+                    "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
+                    "intent": {
+                      "scope": "self/journal",
+                      "cmd": {
+                        "name": "journal.claimPage",
+                        "args": {
+                          "day": "2026-10-01",
+                          "body": "First words. Account words.",
+                          "mood": null,
+                          "energy": null,
+                          "source": "typed",
+                          "claimId": "claim_delayed_01"
+                        }
+                      },
+                      "gestureId": "g1",
+                      "n": 1
+                    },
+                    "predict": [
+                      {
+                        "t": "page",
+                        "id": "2026-10-01",
+                        "f": {
+                          "energy": [
+                            null,
+                            "1760000100000:0:srv"
+                          ],
+                          "mood": [
+                            null,
+                            "1760000100000:0:srv"
+                          ],
+                          "source": [
+                            "typed",
+                            "1760000100000:0:srv"
+                          ]
+                        },
+                        "x": {
+                          "body": {
+                            "text": "First words. Account words.",
+                            "base": {
+                              "text": ""
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "n": 1,
+                    "digest": "387ff9f2d7c6597daf0670b82ae93d726eb2a132f42208d274812c052e154422",
+                    "resultSeq": 2,
+                    "resultEpoch": "ep-1",
+                    "writeTargets": [
+                      {
+                        "t": "page",
+                        "from": "2026-10-01",
+                        "id": "2026-10-01"
+                      }
+                    ]
+                  }
+                ],
+                "device": {
+                  "journal": {
+                    "pendingClaim:claim_delayed_01": {
+                      "day": "2026-10-01",
+                      "claimId": "claim_delayed_01",
+                      "base": {
+                        "body": "First words. Account words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "latest": {
+                        "body": "",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "touched": [
+                        "body"
+                      ],
+                      "retirements": {},
+                      "claimResult": {
+                        "seq": 2,
+                        "epoch": "ep-1"
+                      },
+                      "refusal": null
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "pull",
+          "value": [
+            {
+              "scope": "self/journal",
+              "outcome": "applied"
+            }
+          ],
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 2,
+                  "hlc": {
+                    "ms": 1760000100000,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000100000:0:srv",
+                  "admittedHigh": "1760000100000:0:srv",
+                  "serverOffsetMs": 0,
+                  "offsetSamples": [
+                    {
+                      "offset": -2,
+                      "rtt": 0
+                    },
+                    {
+                      "offset": 0,
+                      "rtt": 0
+                    }
+                  ],
+                  "serverEpoch": "ep-1",
+                  "ackThrough": 1,
+                  "authPaused": false,
+                  "account": "A",
+                  "clockReading": {
+                    "wall": 1760000100002,
+                    "mono": 1760000100002,
+                    "boot": "boot-1"
+                  }
+                },
+                "confirmed": {
+                  "self/journal": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
+                          },
+                          "1760000100000:0:srv"
+                        ],
+                        "energy": [
+                          3,
+                          "1760000100000:0:srv"
+                        ],
+                        "mood": [
+                          6,
+                          "1760000100000:0:srv"
+                        ],
+                        "source": [
+                          "spoken",
+                          "1760000100000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "First words. Account words.",
+                          "rev": 2,
+                          "merged": false
+                        }
+                      },
+                      "seq": 2,
+                      "rc": 1759999999800,
+                      "ru": 1760000100000
+                    }
+                  ]
+                },
+                "cursors": {
+                  "self/journal": {
+                    "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
+                    "digest": "cccd5e108db3ee132a0ff23b08a459011cecade280fe018e090b60fbb292211a",
+                    "booted": true
+                  }
+                },
+                "device": {
+                  "journal": {
+                    "pendingClaim:claim_delayed_01": {
+                      "day": "2026-10-01",
+                      "claimId": "claim_delayed_01",
+                      "base": {
+                        "body": "First words. Account words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "latest": {
+                        "body": "",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "touched": [
+                        "body"
+                      ],
+                      "retirements": {},
+                      "claimResult": {
+                        "seq": 2,
+                        "epoch": "ep-1"
+                      },
+                      "refusal": null
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "reconcile",
+          "value": {
+            "localIds": [
+              "g3/0"
+            ],
+            "retired": [],
+            "stamp": "1760000100003:0:r_aaaaaaaaaaaa"
+          },
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 2,
+                  "hlc": {
+                    "ms": 1760000100003,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000100003:0:r_aaaaaaaaaaaa",
+                  "admittedHigh": "1760000100000:0:srv",
+                  "serverOffsetMs": 0,
+                  "offsetSamples": [
+                    {
+                      "offset": -2,
+                      "rtt": 0
+                    },
+                    {
+                      "offset": 0,
+                      "rtt": 0
+                    }
+                  ],
+                  "serverEpoch": "ep-1",
+                  "ackThrough": 1,
+                  "authPaused": false,
+                  "account": "A",
+                  "clockReading": {
+                    "wall": 1760000100002,
+                    "mono": 1760000100002,
+                    "boot": "boot-1"
+                  }
+                },
+                "confirmed": {
+                  "self/journal": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
+                          },
+                          "1760000100000:0:srv"
+                        ],
+                        "energy": [
+                          3,
+                          "1760000100000:0:srv"
+                        ],
+                        "mood": [
+                          6,
+                          "1760000100000:0:srv"
+                        ],
+                        "source": [
+                          "spoken",
+                          "1760000100000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "First words. Account words.",
+                          "rev": 2,
+                          "merged": false
+                        }
+                      },
+                      "seq": 2,
+                      "rc": 1759999999800,
+                      "ru": 1760000100000
+                    }
+                  ]
+                },
+                "cursors": {
+                  "self/journal": {
+                    "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
+                    "digest": "cccd5e108db3ee132a0ff23b08a459011cecade280fe018e090b60fbb292211a",
+                    "booted": true
+                  }
+                },
+                "outbox": [
+                  {
+                    "localId": "g3/0",
+                    "gestureId": "g3",
+                    "lineage": "A",
+                    "scope": "self/journal",
+                    "state": "ready",
+                    "commitOrder": 1,
+                    "releaseAt": 0,
+                    "stamp": "1760000100003:0:r_aaaaaaaaaaaa",
+                    "intent": {
+                      "scope": "self/journal",
+                      "cmd": {
+                        "name": "journal.savePage",
+                        "args": {
+                          "day": "2026-10-01",
+                          "body": "",
+                          "mood": null,
+                          "energy": null,
+                          "source": "typed",
+                          "stamp": {
+                            "ms": 1760000100003,
+                            "counter": 0,
+                            "actor": "r_aaaaaaaaaaaa"
+                          }
+                        }
+                      },
+                      "gestureId": "g3"
+                    },
+                    "predict": [
+                      {
+                        "t": "page",
+                        "id": "2026-10-01",
+                        "f": {
+                          "energy": [
+                            null,
+                            "1760000100003:0:r_aaaaaaaaaaaa"
+                          ],
+                          "mood": [
+                            null,
+                            "1760000100003:0:r_aaaaaaaaaaaa"
+                          ],
+                          "source": [
+                            "typed",
+                            "1760000100003:0:r_aaaaaaaaaaaa"
+                          ]
+                        },
+                        "x": {
+                          "body": {
+                            "text": "",
+                            "base": {
+                              "rev": 2
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "device": {
+                  "journal": {
+                    "contentClock": {
+                      "ms": 1760000100003,
+                      "counter": 0
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "saveResult",
+          "value": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000100003,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 2,
+              "results": [
+                {
+                  "n": 2,
+                  "s": "ok",
+                  "seq": 3,
+                  "write": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "mood": "1760000100003:0:srv",
+                        "energy": "1760000100003:0:srv",
+                        "source": "1760000100003:0:srv",
+                        "documentStamp": "1760000100003:0:srv"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 3,
+                  "hlc": {
+                    "ms": 1760000100003,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000100003:0:srv",
+                  "admittedHigh": "1760000100003:0:srv",
+                  "serverOffsetMs": 0,
+                  "offsetSamples": [
+                    {
+                      "offset": -2,
+                      "rtt": 0
+                    },
+                    {
+                      "offset": 0,
+                      "rtt": 0
+                    },
+                    {
+                      "offset": 0,
+                      "rtt": 0
+                    }
+                  ],
+                  "serverEpoch": "ep-1",
+                  "ackThrough": 2,
+                  "authPaused": false,
+                  "account": "A",
+                  "clockReading": {
+                    "wall": 1760000100003,
+                    "mono": 1760000100003,
+                    "boot": "boot-1"
+                  }
+                },
+                "confirmed": {
+                  "self/journal": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
+                          },
+                          "1760000100000:0:srv"
+                        ],
+                        "energy": [
+                          3,
+                          "1760000100000:0:srv"
+                        ],
+                        "mood": [
+                          6,
+                          "1760000100000:0:srv"
+                        ],
+                        "source": [
+                          "spoken",
+                          "1760000100000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "First words. Account words.",
+                          "rev": 2,
+                          "merged": false
+                        }
+                      },
+                      "seq": 2,
+                      "rc": 1759999999800,
+                      "ru": 1760000100000
+                    }
+                  ]
+                },
+                "cursors": {
+                  "self/journal": {
+                    "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
+                    "digest": "cccd5e108db3ee132a0ff23b08a459011cecade280fe018e090b60fbb292211a",
+                    "booted": true
+                  }
+                },
+                "outbox": [
+                  {
+                    "localId": "g3/0",
+                    "gestureId": "g3",
+                    "lineage": "A",
+                    "scope": "self/journal",
+                    "state": "acked",
+                    "commitOrder": 1,
+                    "releaseAt": 0,
+                    "stamp": "1760000100003:0:r_aaaaaaaaaaaa",
+                    "intent": {
+                      "scope": "self/journal",
+                      "cmd": {
+                        "name": "journal.savePage",
+                        "args": {
+                          "day": "2026-10-01",
+                          "body": "",
+                          "mood": null,
+                          "energy": null,
+                          "source": "typed",
+                          "stamp": {
+                            "ms": 1760000100003,
+                            "counter": 0,
+                            "actor": "r_aaaaaaaaaaaa"
+                          }
+                        }
+                      },
+                      "gestureId": "g3",
+                      "n": 2
+                    },
+                    "predict": [
+                      {
+                        "t": "page",
+                        "id": "2026-10-01",
+                        "f": {
+                          "energy": [
+                            null,
+                            "1760000100003:0:srv"
+                          ],
+                          "mood": [
+                            null,
+                            "1760000100003:0:srv"
+                          ],
+                          "source": [
+                            "typed",
+                            "1760000100003:0:srv"
+                          ]
+                        },
+                        "x": {
+                          "body": {
+                            "text": "",
+                            "base": {
+                              "rev": 2
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "n": 2,
+                    "digest": "5d0db1efa35d953a2f852f62f4df44ef48f6dc17ad0af470d6fa4f4c43ea4d04",
+                    "resultSeq": 3,
+                    "resultEpoch": "ep-1",
+                    "writeTargets": [
+                      {
+                        "t": "page",
+                        "from": "2026-10-01",
+                        "id": "2026-10-01"
+                      }
+                    ]
+                  }
+                ],
+                "device": {
+                  "journal": {
+                    "contentClock": {
+                      "ms": 1760000100003,
+                      "counter": 0
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "pull",
+          "value": [
+            {
+              "scope": "self/journal",
+              "outcome": "applied"
+            }
+          ],
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 3,
+                  "hlc": {
+                    "ms": 1760000100003,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000100003:0:srv",
+                  "admittedHigh": "1760000100003:0:srv",
+                  "serverOffsetMs": 0,
+                  "offsetSamples": [
+                    {
+                      "offset": -2,
+                      "rtt": 0
+                    },
+                    {
+                      "offset": 0,
+                      "rtt": 0
+                    },
+                    {
+                      "offset": 0,
+                      "rtt": 0
+                    },
+                    {
+                      "offset": 0,
+                      "rtt": 0
+                    }
+                  ],
+                  "serverEpoch": "ep-1",
+                  "ackThrough": 2,
+                  "authPaused": false,
+                  "account": "A",
+                  "clockReading": {
+                    "wall": 1760000100004,
+                    "mono": 1760000100004,
+                    "boot": "boot-1"
+                  }
+                },
+                "confirmed": {
+                  "self/journal": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000100003,
+                            "counter": 0,
+                            "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "1760000100003:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000100003:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000100003:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000100003:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "",
+                          "rev": 3,
+                          "merged": false
+                        }
+                      },
+                      "seq": 3,
+                      "rc": 1759999999800,
+                      "ru": 1760000100003
+                    }
+                  ]
+                },
+                "cursors": {
+                  "self/journal": {
+                    "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
+                    "digest": "97723778f0762adaaa054f320c2c9ecdda2bb84f48550b33645f0aed6d5cefb7",
+                    "booted": true
+                  }
+                },
+                "device": {
+                  "journal": {
+                    "contentClock": {
+                      "ms": 1760000100003,
+                      "counter": 0
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 3,
+              "hlc": {
+                "ms": 1760000100003,
+                "counter": 0
+              },
+              "hlcHigh": "1760000100003:0:srv",
+              "admittedHigh": "1760000100003:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": -2,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 2,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000100004,
+                "mono": 1760000100004,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "documentStamp": [
+                      {
+                        "ms": 1760000100003,
+                        "counter": 0,
+                        "actor": "r_aaaaaaaaaaaa"
+                      },
+                      "1760000100003:0:srv"
+                    ],
+                    "energy": [
+                      null,
+                      "1760000100003:0:srv"
+                    ],
+                    "mood": [
+                      null,
+                      "1760000100003:0:srv"
+                    ],
+                    "source": [
+                      "typed",
+                      "1760000100003:0:srv"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "",
+                      "rev": 3,
+                      "merged": false
+                    }
+                  },
+                  "seq": 3,
+                  "rc": 1759999999800,
+                  "ru": 1760000100003
+                }
+              ]
+            },
+            "cursors": {
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
+                "digest": "97723778f0762adaaa054f320c2c9ecdda2bb84f48550b33645f0aed6d5cefb7",
+                "booted": true
+              }
+            },
+            "device": {
+              "journal": {
+                "contentClock": {
+                  "ms": 1760000100003,
+                  "counter": 0
+                }
+              }
+            }
+          }
+        ]
+      },
+      "server": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 1760000100003,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/journal": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "97723778f0762adaaa054f320c2c9ecdda2bb84f48550b33645f0aed6d5cefb7"
+          }
+        },
+        "rows": {
+          "acct:A/journal": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "documentStamp": [
+                  {
+                    "ms": 1760000100003,
+                    "counter": 0,
+                    "actor": "r_aaaaaaaaaaaa"
+                  },
+                  "1760000100003:0:srv"
+                ],
+                "energy": [
+                  null,
+                  "1760000100003:0:srv"
+                ],
+                "mood": [
+                  null,
+                  "1760000100003:0:srv"
+                ],
+                "source": [
+                  "typed",
+                  "1760000100003:0:srv"
+                ]
+              },
+              "x": {
+                "body": {
+                  "text": "",
+                  "rev": 3,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 1759999999800,
+              "ru": 1760000100003
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/journal": [
+            {
+              "archivedAt": 1760000100000,
+              "documentStamp": {
+                "ms": 1759999999800,
+                "counter": 0,
+                "actor": "old:writer"
+              },
+              "t": "page",
+              "id": "2026-10-01",
+              "field": "body",
+              "rev": 1,
+              "text": "Account words."
+            },
+            {
+              "archivedAt": 1760000100003,
+              "documentStamp": {
+                "ms": 1760000100000,
+                "counter": 0,
+                "actor": "srv"
+              },
+              "t": "page",
+              "id": "2026-10-01",
+              "field": "body",
+              "rev": 2,
+              "text": "First words. Account words."
+            }
+          ]
+        },
+        "replicas": {
+          "rp_00000000000000000000000000000001": {
+            "account": "A",
+            "lastN": 2
+          }
+        },
+        "results": {
+          "rp_00000000000000000000000000000001": [
+            {
+              "n": 2,
+              "digest": "5d0db1efa35d953a2f852f62f4df44ef48f6dc17ad0af470d6fa4f4c43ea4d04",
+              "result": {
+                "s": "ok",
+                "seq": 3,
+                "write": [
+                  {
+                    "t": "page",
+                    "id": "2026-10-01",
+                    "f": {
+                      "mood": "1760000100003:0:srv",
+                      "energy": "1760000100003:0:srv",
+                      "source": "1760000100003:0:srv",
+                      "documentStamp": "1760000100003:0:srv"
+                    }
+                  }
+                ]
+              },
+              "faults": 0
+            }
+          ]
+        },
+        "product": {
+          "journalClaims": {
+            "acct:A/journal": {
+              "claim_delayed_01": {
+                "digest": "116762f59598cf8fc3abbdab6f5cd99ce52fc2862bf79e1685992f468776c101",
+                "day": "2026-10-01",
+                "documentStamp": {
+                  "ms": 1760000100000,
+                  "counter": 0,
+                  "actor": "srv"
+                }
+              }
+            }
+          },
+          "journalContentClocks": {
+            "acct:A/journal": {
+              "server": {
+                "ms": 1760000100000,
+                "counter": 0
+              }
+            }
+          },
+          "journalPages": {
+            "acct:A/journal": {
+              "2026-10-01": {
+                "updatedAt": 1760000100003
+              }
+            }
+          }
+        }
+      },
+      "claimResponse": {
+        "status": 200,
+        "body": {
+          "serverTime": 1760000100000,
+          "epoch": "ep-1",
+          "as": "A",
+          "lastN": 1,
+          "results": [
+            {
+              "n": 1,
+              "s": "ok",
+              "seq": 2,
+              "write": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "mood": "1760000100000:0:srv",
+                    "energy": "1760000100000:0:srv",
+                    "source": "1760000100000:0:srv",
+                    "documentStamp": "1760000100000:0:srv"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "saveRequest": {
+        "replica": "rp_00000000000000000000000000000001",
+        "account": "A",
+        "ackThrough": 1,
+        "intents": [
+          {
+            "scope": "self/journal",
+            "cmd": {
+              "name": "journal.savePage",
+              "args": {
+                "day": "2026-10-01",
+                "body": "",
+                "mood": null,
+                "energy": null,
+                "source": "typed",
+                "stamp": {
+                  "ms": 1760000100003,
+                  "counter": 0,
+                  "actor": "r_aaaaaaaaaaaa"
+                }
+              }
+            },
+            "gestureId": "g3",
+            "n": 2
+          }
+        ]
+      },
+      "saveResponse": {
+        "status": 200,
+        "body": {
+          "serverTime": 1760000100003,
+          "epoch": "ep-1",
+          "as": "A",
+          "lastN": 2,
+          "results": [
+            {
+              "n": 2,
+              "s": "ok",
+              "seq": 3,
+              "write": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "mood": "1760000100003:0:srv",
+                    "energy": "1760000100003:0:srv",
+                    "source": "1760000100003:0:srv",
+                    "documentStamp": "1760000100003:0:srv"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "pending": null
+    }
+  },
+  {
+    "name": "a spoken edit named before a scale marks a typed account page spoken, its touched fields in document order",
+    "input": {
+      "now": 1760000000000,
+      "day": "2026-10-01",
+      "claim": {
+        "day": "2026-10-01",
+        "body": "First words.",
+        "mood": null,
+        "energy": null,
+        "source": "typed",
+        "claimId": "claim_delayed_01"
+      },
+      "edit": {
+        "body": "First words. New signed-in words.",
+        "source": "spoken",
+        "mood": 0
+      },
+      "replica": "rp_00000000000000000000000000000001",
+      "editAt": 4000,
+      "claimAt": 100000,
+      "saveAt": 100003,
+      "occupied": true,
+      "server": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/journal": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "f9bf06a8e39d9cf438d3e844b2985d9e2a9acae3216c6010d630e4f7ac0c2295"
+          }
+        },
+        "rows": {
+          "acct:A/journal": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "documentStamp": [
+                  {
+                    "ms": 1759999999800,
+                    "counter": 0,
+                    "actor": "old:writer"
+                  },
+                  "1759999999800:0:srv"
+                ],
+                "energy": [
+                  3,
+                  "1759999999800:0:srv"
+                ],
+                "mood": [
+                  6,
+                  "1759999999800:0:srv"
+                ],
+                "source": [
+                  "typed",
+                  "1759999999800:0:srv"
+                ]
+              },
+              "x": {
+                "body": {
+                  "text": "Account words.",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 1,
+              "rc": 1759999999800,
+              "ru": 1759999999800
+            }
+          ]
+        }
+      }
+    },
+    "expect": {
+      "trace": [
+        {
+          "op": "claimCommit",
+          "value": {
+            "localIds": [
+              "g1/0"
+            ],
+            "retired": [],
+            "stamp": "1760000000000:0:r_aaaaaaaaaaaa"
+          },
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "anon",
+                  "nextN": 1,
+                  "hlc": {
+                    "ms": 1760000000000,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000000000:0:r_aaaaaaaaaaaa",
+                  "admittedHigh": "0:0:",
+                  "serverOffsetMs": 0,
+                  "offsetSamples": [],
+                  "serverEpoch": null,
+                  "ackThrough": 0,
+                  "authPaused": false
+                },
+                "outbox": [
+                  {
+                    "localId": "g1/0",
+                    "gestureId": "g1",
+                    "lineage": "anon",
+                    "scope": "self/journal",
+                    "state": "ready",
+                    "commitOrder": 1,
+                    "releaseAt": 0,
+                    "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
+                    "intent": {
+                      "scope": "self/journal",
+                      "cmd": {
+                        "name": "journal.claimPage",
+                        "args": {
+                          "day": "2026-10-01",
+                          "body": "First words.",
+                          "mood": null,
+                          "energy": null,
+                          "source": "typed",
+                          "claimId": "claim_delayed_01"
+                        }
+                      },
+                      "gestureId": "g1"
+                    },
+                    "predict": [
+                      {
+                        "t": "page",
+                        "id": "2026-10-01",
+                        "f": {
+                          "energy": [
+                            null,
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ],
+                          "mood": [
+                            null,
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ],
+                          "source": [
+                            "typed",
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ]
+                        },
+                        "x": {
+                          "body": {
+                            "text": "First words.",
+                            "base": {
+                              "text": ""
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "device": {
+                  "journal": {
+                    "pendingClaim:claim_delayed_01": {
+                      "day": "2026-10-01",
+                      "claimId": "claim_delayed_01",
+                      "base": {
+                        "body": "First words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "latest": {
+                        "body": "First words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "touched": [],
+                      "retirements": {},
+                      "claimResult": null,
+                      "refusal": null
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "claimSent",
+          "value": {
+            "replica": "rp_00000000000000000000000000000001",
+            "account": "A",
+            "ackThrough": 0,
+            "intents": [
+              {
+                "scope": "self/journal",
+                "cmd": {
+                  "name": "journal.claimPage",
+                  "args": {
+                    "day": "2026-10-01",
+                    "body": "First words.",
+                    "mood": null,
+                    "energy": null,
+                    "source": "typed",
+                    "claimId": "claim_delayed_01"
+                  }
+                },
+                "gestureId": "g1",
+                "n": 1
+              }
+            ]
+          },
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 2,
+                  "hlc": {
+                    "ms": 1760000000000,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000000000:0:r_aaaaaaaaaaaa",
+                  "admittedHigh": "0:0:",
+                  "serverOffsetMs": 0,
+                  "offsetSamples": [],
+                  "serverEpoch": null,
+                  "ackThrough": 0,
+                  "authPaused": false,
+                  "account": "A"
+                },
+                "outbox": [
+                  {
+                    "localId": "g1/0",
+                    "gestureId": "g1",
+                    "lineage": "A",
+                    "scope": "self/journal",
+                    "state": "sent",
+                    "commitOrder": 1,
+                    "releaseAt": 0,
+                    "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
+                    "intent": {
+                      "scope": "self/journal",
+                      "cmd": {
+                        "name": "journal.claimPage",
+                        "args": {
+                          "day": "2026-10-01",
+                          "body": "First words.",
+                          "mood": null,
+                          "energy": null,
+                          "source": "typed",
+                          "claimId": "claim_delayed_01"
+                        }
+                      },
+                      "gestureId": "g1",
+                      "n": 1
+                    },
+                    "predict": [
+                      {
+                        "t": "page",
+                        "id": "2026-10-01",
+                        "f": {
+                          "energy": [
+                            null,
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ],
+                          "mood": [
+                            null,
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ],
+                          "source": [
+                            "typed",
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ]
+                        },
+                        "x": {
+                          "body": {
+                            "text": "First words.",
+                            "base": {
+                              "text": ""
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "n": 1,
+                    "digest": "8fe984bce121bc836e70a58f0eb9004a33ce4883a13de1710572c8b452098885"
+                  }
+                ],
+                "device": {
+                  "journal": {
+                    "pendingClaim:claim_delayed_01": {
+                      "day": "2026-10-01",
+                      "claimId": "claim_delayed_01",
+                      "base": {
+                        "body": "First words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "latest": {
+                        "body": "First words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "touched": [],
+                      "retirements": {},
+                      "claimResult": null,
+                      "refusal": null
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "editCommit",
+          "value": {
+            "localIds": [],
+            "retired": [],
+            "stamp": "1760000004000:0:r_aaaaaaaaaaaa"
+          },
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 2,
+                  "hlc": {
+                    "ms": 1760000004000,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000004000:0:r_aaaaaaaaaaaa",
+                  "admittedHigh": "0:0:",
+                  "serverOffsetMs": 0,
+                  "offsetSamples": [],
+                  "serverEpoch": null,
+                  "ackThrough": 0,
+                  "authPaused": false,
+                  "account": "A"
+                },
+                "outbox": [
+                  {
+                    "localId": "g1/0",
+                    "gestureId": "g1",
+                    "lineage": "A",
+                    "scope": "self/journal",
+                    "state": "sent",
+                    "commitOrder": 1,
+                    "releaseAt": 0,
+                    "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
+                    "intent": {
+                      "scope": "self/journal",
+                      "cmd": {
+                        "name": "journal.claimPage",
+                        "args": {
+                          "day": "2026-10-01",
+                          "body": "First words.",
+                          "mood": null,
+                          "energy": null,
+                          "source": "typed",
+                          "claimId": "claim_delayed_01"
+                        }
+                      },
+                      "gestureId": "g1",
+                      "n": 1
+                    },
+                    "predict": [
+                      {
+                        "t": "page",
+                        "id": "2026-10-01",
+                        "f": {
+                          "energy": [
+                            null,
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ],
+                          "mood": [
+                            null,
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ],
+                          "source": [
+                            "typed",
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ]
+                        },
+                        "x": {
+                          "body": {
+                            "text": "First words.",
+                            "base": {
+                              "text": ""
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "n": 1,
+                    "digest": "8fe984bce121bc836e70a58f0eb9004a33ce4883a13de1710572c8b452098885"
+                  }
+                ],
+                "device": {
+                  "journal": {
+                    "pendingClaim:claim_delayed_01": {
+                      "day": "2026-10-01",
+                      "claimId": "claim_delayed_01",
+                      "base": {
+                        "body": "First words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "latest": {
+                        "body": "First words. New signed-in words.",
+                        "mood": 0,
+                        "energy": null,
+                        "source": "spoken"
+                      },
+                      "touched": [
+                        "body",
+                        "mood",
+                        "source"
+                      ],
+                      "retirements": {},
+                      "claimResult": null,
+                      "refusal": null
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "beforeConfirmation",
+          "value": null,
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 2,
+                  "hlc": {
+                    "ms": 1760000004000,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000004000:0:r_aaaaaaaaaaaa",
+                  "admittedHigh": "0:0:",
+                  "serverOffsetMs": 0,
+                  "offsetSamples": [],
+                  "serverEpoch": null,
+                  "ackThrough": 0,
+                  "authPaused": false,
+                  "account": "A"
+                },
+                "outbox": [
+                  {
+                    "localId": "g1/0",
+                    "gestureId": "g1",
+                    "lineage": "A",
+                    "scope": "self/journal",
+                    "state": "sent",
+                    "commitOrder": 1,
+                    "releaseAt": 0,
+                    "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
+                    "intent": {
+                      "scope": "self/journal",
+                      "cmd": {
+                        "name": "journal.claimPage",
+                        "args": {
+                          "day": "2026-10-01",
+                          "body": "First words.",
+                          "mood": null,
+                          "energy": null,
+                          "source": "typed",
+                          "claimId": "claim_delayed_01"
+                        }
+                      },
+                      "gestureId": "g1",
+                      "n": 1
+                    },
+                    "predict": [
+                      {
+                        "t": "page",
+                        "id": "2026-10-01",
+                        "f": {
+                          "energy": [
+                            null,
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ],
+                          "mood": [
+                            null,
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ],
+                          "source": [
+                            "typed",
+                            "1760000000000:0:r_aaaaaaaaaaaa"
+                          ]
+                        },
+                        "x": {
+                          "body": {
+                            "text": "First words.",
+                            "base": {
+                              "text": ""
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "n": 1,
+                    "digest": "8fe984bce121bc836e70a58f0eb9004a33ce4883a13de1710572c8b452098885"
+                  }
+                ],
+                "device": {
+                  "journal": {
+                    "pendingClaim:claim_delayed_01": {
+                      "day": "2026-10-01",
+                      "claimId": "claim_delayed_01",
+                      "base": {
+                        "body": "First words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "latest": {
+                        "body": "First words. New signed-in words.",
+                        "mood": 0,
+                        "energy": null,
+                        "source": "spoken"
+                      },
+                      "touched": [
+                        "body",
+                        "mood",
+                        "source"
+                      ],
+                      "retirements": {},
+                      "claimResult": null,
+                      "refusal": null
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "claimResult",
+          "value": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000100000,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 1,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "ok",
+                  "seq": 2,
+                  "write": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "mood": "1760000100000:0:srv",
+                        "energy": "1760000100000:0:srv",
+                        "source": "1760000100000:0:srv",
+                        "documentStamp": "1760000100000:0:srv"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 2,
+                  "hlc": {
+                    "ms": 1760000100000,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000100000:0:srv",
+                  "admittedHigh": "1760000100000:0:srv",
+                  "serverOffsetMs": -2,
+                  "offsetSamples": [
+                    {
+                      "offset": -2,
+                      "rtt": 0
+                    }
+                  ],
+                  "serverEpoch": "ep-1",
+                  "ackThrough": 1,
+                  "authPaused": false,
+                  "account": "A",
+                  "clockReading": {
+                    "wall": 1760000100002,
+                    "mono": 1760000100002,
+                    "boot": "boot-1"
+                  }
+                },
+                "outbox": [
+                  {
+                    "localId": "g1/0",
+                    "gestureId": "g1",
+                    "lineage": "A",
+                    "scope": "self/journal",
+                    "state": "acked",
+                    "commitOrder": 1,
+                    "releaseAt": 0,
+                    "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
+                    "intent": {
+                      "scope": "self/journal",
+                      "cmd": {
+                        "name": "journal.claimPage",
+                        "args": {
+                          "day": "2026-10-01",
+                          "body": "First words.",
+                          "mood": null,
+                          "energy": null,
+                          "source": "typed",
+                          "claimId": "claim_delayed_01"
+                        }
+                      },
+                      "gestureId": "g1",
+                      "n": 1
+                    },
+                    "predict": [
+                      {
+                        "t": "page",
+                        "id": "2026-10-01",
+                        "f": {
+                          "energy": [
+                            null,
+                            "1760000100000:0:srv"
+                          ],
+                          "mood": [
+                            null,
+                            "1760000100000:0:srv"
+                          ],
+                          "source": [
+                            "typed",
+                            "1760000100000:0:srv"
+                          ]
+                        },
+                        "x": {
+                          "body": {
+                            "text": "First words.",
+                            "base": {
+                              "text": ""
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "n": 1,
+                    "digest": "8fe984bce121bc836e70a58f0eb9004a33ce4883a13de1710572c8b452098885",
+                    "resultSeq": 2,
+                    "resultEpoch": "ep-1",
+                    "writeTargets": [
+                      {
+                        "t": "page",
+                        "from": "2026-10-01",
+                        "id": "2026-10-01"
+                      }
+                    ]
+                  }
+                ],
+                "device": {
+                  "journal": {
+                    "pendingClaim:claim_delayed_01": {
+                      "day": "2026-10-01",
+                      "claimId": "claim_delayed_01",
+                      "base": {
+                        "body": "First words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "latest": {
+                        "body": "First words. New signed-in words.",
+                        "mood": 0,
+                        "energy": null,
+                        "source": "spoken"
+                      },
+                      "touched": [
+                        "body",
+                        "mood",
+                        "source"
+                      ],
+                      "retirements": {},
+                      "claimResult": {
+                        "seq": 2,
+                        "epoch": "ep-1"
+                      },
+                      "refusal": null
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "resultBeforePull",
+          "value": null,
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 2,
+                  "hlc": {
+                    "ms": 1760000100000,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000100000:0:srv",
+                  "admittedHigh": "1760000100000:0:srv",
+                  "serverOffsetMs": -2,
+                  "offsetSamples": [
+                    {
+                      "offset": -2,
+                      "rtt": 0
+                    }
+                  ],
+                  "serverEpoch": "ep-1",
+                  "ackThrough": 1,
+                  "authPaused": false,
+                  "account": "A",
+                  "clockReading": {
+                    "wall": 1760000100002,
+                    "mono": 1760000100002,
+                    "boot": "boot-1"
+                  }
+                },
+                "outbox": [
+                  {
+                    "localId": "g1/0",
+                    "gestureId": "g1",
+                    "lineage": "A",
+                    "scope": "self/journal",
+                    "state": "acked",
+                    "commitOrder": 1,
+                    "releaseAt": 0,
+                    "stamp": "1760000000000:0:r_aaaaaaaaaaaa",
+                    "intent": {
+                      "scope": "self/journal",
+                      "cmd": {
+                        "name": "journal.claimPage",
+                        "args": {
+                          "day": "2026-10-01",
+                          "body": "First words.",
+                          "mood": null,
+                          "energy": null,
+                          "source": "typed",
+                          "claimId": "claim_delayed_01"
+                        }
+                      },
+                      "gestureId": "g1",
+                      "n": 1
+                    },
+                    "predict": [
+                      {
+                        "t": "page",
+                        "id": "2026-10-01",
+                        "f": {
+                          "energy": [
+                            null,
+                            "1760000100000:0:srv"
+                          ],
+                          "mood": [
+                            null,
+                            "1760000100000:0:srv"
+                          ],
+                          "source": [
+                            "typed",
+                            "1760000100000:0:srv"
+                          ]
+                        },
+                        "x": {
+                          "body": {
+                            "text": "First words.",
+                            "base": {
+                              "text": ""
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "n": 1,
+                    "digest": "8fe984bce121bc836e70a58f0eb9004a33ce4883a13de1710572c8b452098885",
+                    "resultSeq": 2,
+                    "resultEpoch": "ep-1",
+                    "writeTargets": [
+                      {
+                        "t": "page",
+                        "from": "2026-10-01",
+                        "id": "2026-10-01"
+                      }
+                    ]
+                  }
+                ],
+                "device": {
+                  "journal": {
+                    "pendingClaim:claim_delayed_01": {
+                      "day": "2026-10-01",
+                      "claimId": "claim_delayed_01",
+                      "base": {
+                        "body": "First words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "latest": {
+                        "body": "First words. New signed-in words.",
+                        "mood": 0,
+                        "energy": null,
+                        "source": "spoken"
+                      },
+                      "touched": [
+                        "body",
+                        "mood",
+                        "source"
+                      ],
+                      "retirements": {},
+                      "claimResult": {
+                        "seq": 2,
+                        "epoch": "ep-1"
+                      },
+                      "refusal": null
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "pull",
+          "value": [
+            {
+              "scope": "self/journal",
+              "outcome": "applied"
+            }
+          ],
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 2,
+                  "hlc": {
+                    "ms": 1760000100000,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000100000:0:srv",
+                  "admittedHigh": "1760000100000:0:srv",
+                  "serverOffsetMs": 0,
+                  "offsetSamples": [
+                    {
+                      "offset": -2,
+                      "rtt": 0
+                    },
+                    {
+                      "offset": 0,
+                      "rtt": 0
+                    }
+                  ],
+                  "serverEpoch": "ep-1",
+                  "ackThrough": 1,
+                  "authPaused": false,
+                  "account": "A",
+                  "clockReading": {
+                    "wall": 1760000100002,
+                    "mono": 1760000100002,
+                    "boot": "boot-1"
+                  }
+                },
+                "confirmed": {
+                  "self/journal": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
+                          },
+                          "1760000100000:0:srv"
+                        ],
+                        "energy": [
+                          3,
+                          "1760000100000:0:srv"
+                        ],
+                        "mood": [
+                          6,
+                          "1760000100000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000100000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Account words.\n\nFirst words.",
+                          "rev": 2,
+                          "merged": false
+                        }
+                      },
+                      "seq": 2,
+                      "rc": 1759999999800,
+                      "ru": 1760000100000
+                    }
+                  ]
+                },
+                "cursors": {
+                  "self/journal": {
+                    "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
+                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "booted": true
+                  }
+                },
+                "device": {
+                  "journal": {
+                    "pendingClaim:claim_delayed_01": {
+                      "day": "2026-10-01",
+                      "claimId": "claim_delayed_01",
+                      "base": {
+                        "body": "First words.",
+                        "mood": null,
+                        "energy": null,
+                        "source": "typed"
+                      },
+                      "latest": {
+                        "body": "First words. New signed-in words.",
+                        "mood": 0,
+                        "energy": null,
+                        "source": "spoken"
+                      },
+                      "touched": [
+                        "body",
+                        "mood",
+                        "source"
+                      ],
+                      "retirements": {},
+                      "claimResult": {
+                        "seq": 2,
+                        "epoch": "ep-1"
+                      },
+                      "refusal": null
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "reconcile",
+          "value": {
+            "localIds": [
+              "g3/0"
+            ],
+            "retired": [],
+            "stamp": "1760000100003:0:r_aaaaaaaaaaaa"
+          },
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 2,
+                  "hlc": {
+                    "ms": 1760000100003,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000100003:0:r_aaaaaaaaaaaa",
+                  "admittedHigh": "1760000100000:0:srv",
+                  "serverOffsetMs": 0,
+                  "offsetSamples": [
+                    {
+                      "offset": -2,
+                      "rtt": 0
+                    },
+                    {
+                      "offset": 0,
+                      "rtt": 0
+                    }
+                  ],
+                  "serverEpoch": "ep-1",
+                  "ackThrough": 1,
+                  "authPaused": false,
+                  "account": "A",
+                  "clockReading": {
+                    "wall": 1760000100002,
+                    "mono": 1760000100002,
+                    "boot": "boot-1"
+                  }
+                },
+                "confirmed": {
+                  "self/journal": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
+                          },
+                          "1760000100000:0:srv"
+                        ],
+                        "energy": [
+                          3,
+                          "1760000100000:0:srv"
+                        ],
+                        "mood": [
+                          6,
+                          "1760000100000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000100000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Account words.\n\nFirst words.",
+                          "rev": 2,
+                          "merged": false
+                        }
+                      },
+                      "seq": 2,
+                      "rc": 1759999999800,
+                      "ru": 1760000100000
+                    }
+                  ]
+                },
+                "cursors": {
+                  "self/journal": {
+                    "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
+                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "booted": true
+                  }
+                },
+                "outbox": [
+                  {
+                    "localId": "g3/0",
+                    "gestureId": "g3",
+                    "lineage": "A",
+                    "scope": "self/journal",
+                    "state": "ready",
+                    "commitOrder": 1,
+                    "releaseAt": 0,
+                    "stamp": "1760000100003:0:r_aaaaaaaaaaaa",
+                    "intent": {
+                      "scope": "self/journal",
+                      "cmd": {
+                        "name": "journal.savePage",
+                        "args": {
+                          "day": "2026-10-01",
+                          "body": "Account words.\n\nFirst words. New signed-in words.",
+                          "mood": 0,
+                          "energy": 3,
+                          "source": "spoken",
+                          "stamp": {
+                            "ms": 1760000100003,
+                            "counter": 0,
+                            "actor": "r_aaaaaaaaaaaa"
+                          }
+                        }
+                      },
+                      "gestureId": "g3"
+                    },
+                    "predict": [
+                      {
+                        "t": "page",
+                        "id": "2026-10-01",
+                        "f": {
+                          "mood": [
+                            0,
+                            "1760000100003:0:r_aaaaaaaaaaaa"
+                          ],
+                          "source": [
+                            "spoken",
+                            "1760000100003:0:r_aaaaaaaaaaaa"
+                          ]
+                        },
+                        "x": {
+                          "body": {
+                            "text": "Account words.\n\nFirst words. New signed-in words.",
+                            "base": {
+                              "rev": 2
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "device": {
+                  "journal": {
+                    "contentClock": {
+                      "ms": 1760000100003,
+                      "counter": 0
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "saveResult",
+          "value": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000100003,
+              "epoch": "ep-1",
+              "as": "A",
+              "lastN": 2,
+              "results": [
+                {
+                  "n": 2,
+                  "s": "ok",
+                  "seq": 3,
+                  "write": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "mood": "1760000100003:0:srv",
+                        "energy": "1760000100003:0:srv",
+                        "source": "1760000100003:0:srv",
+                        "documentStamp": "1760000100003:0:srv"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 3,
+                  "hlc": {
+                    "ms": 1760000100003,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000100003:0:srv",
+                  "admittedHigh": "1760000100003:0:srv",
+                  "serverOffsetMs": 0,
+                  "offsetSamples": [
+                    {
+                      "offset": -2,
+                      "rtt": 0
+                    },
+                    {
+                      "offset": 0,
+                      "rtt": 0
+                    },
+                    {
+                      "offset": 0,
+                      "rtt": 0
+                    }
+                  ],
+                  "serverEpoch": "ep-1",
+                  "ackThrough": 2,
+                  "authPaused": false,
+                  "account": "A",
+                  "clockReading": {
+                    "wall": 1760000100003,
+                    "mono": 1760000100003,
+                    "boot": "boot-1"
+                  }
+                },
+                "confirmed": {
+                  "self/journal": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
+                          },
+                          "1760000100000:0:srv"
+                        ],
+                        "energy": [
+                          3,
+                          "1760000100000:0:srv"
+                        ],
+                        "mood": [
+                          6,
+                          "1760000100000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000100000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Account words.\n\nFirst words.",
+                          "rev": 2,
+                          "merged": false
+                        }
+                      },
+                      "seq": 2,
+                      "rc": 1759999999800,
+                      "ru": 1760000100000
+                    }
+                  ]
+                },
+                "cursors": {
+                  "self/journal": {
+                    "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
+                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "booted": true
+                  }
+                },
+                "outbox": [
+                  {
+                    "localId": "g3/0",
+                    "gestureId": "g3",
+                    "lineage": "A",
+                    "scope": "self/journal",
+                    "state": "acked",
+                    "commitOrder": 1,
+                    "releaseAt": 0,
+                    "stamp": "1760000100003:0:r_aaaaaaaaaaaa",
+                    "intent": {
+                      "scope": "self/journal",
+                      "cmd": {
+                        "name": "journal.savePage",
+                        "args": {
+                          "day": "2026-10-01",
+                          "body": "Account words.\n\nFirst words. New signed-in words.",
+                          "mood": 0,
+                          "energy": 3,
+                          "source": "spoken",
+                          "stamp": {
+                            "ms": 1760000100003,
+                            "counter": 0,
+                            "actor": "r_aaaaaaaaaaaa"
+                          }
+                        }
+                      },
+                      "gestureId": "g3",
+                      "n": 2
+                    },
+                    "predict": [
+                      {
+                        "t": "page",
+                        "id": "2026-10-01",
+                        "f": {
+                          "mood": [
+                            0,
+                            "1760000100003:0:srv"
+                          ],
+                          "source": [
+                            "spoken",
+                            "1760000100003:0:srv"
+                          ]
+                        },
+                        "x": {
+                          "body": {
+                            "text": "Account words.\n\nFirst words. New signed-in words.",
+                            "base": {
+                              "rev": 2
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "n": 2,
+                    "digest": "e3cd61b6aaf5fcd578f88a498be4cef4647a93079f080add82d185ec36caf3e9",
+                    "resultSeq": 3,
+                    "resultEpoch": "ep-1",
+                    "writeTargets": [
+                      {
+                        "t": "page",
+                        "from": "2026-10-01",
+                        "id": "2026-10-01"
+                      }
+                    ]
+                  }
+                ],
+                "device": {
+                  "journal": {
+                    "contentClock": {
+                      "ms": 1760000100003,
+                      "counter": 0
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "op": "pull",
+          "value": [
+            {
+              "scope": "self/journal",
+              "outcome": "applied"
+            }
+          ],
+          "device": {
+            "active": "rp_00000000000000000000000000000001",
+            "replicas": [
+              {
+                "meta": {
+                  "replica": "rp_00000000000000000000000000000001",
+                  "state": "bound",
+                  "nextN": 3,
+                  "hlc": {
+                    "ms": 1760000100003,
+                    "counter": 0
+                  },
+                  "hlcHigh": "1760000100003:0:srv",
+                  "admittedHigh": "1760000100003:0:srv",
+                  "serverOffsetMs": 0,
+                  "offsetSamples": [
+                    {
+                      "offset": -2,
+                      "rtt": 0
+                    },
+                    {
+                      "offset": 0,
+                      "rtt": 0
+                    },
+                    {
+                      "offset": 0,
+                      "rtt": 0
+                    },
+                    {
+                      "offset": 0,
+                      "rtt": 0
+                    }
+                  ],
+                  "serverEpoch": "ep-1",
+                  "ackThrough": 2,
+                  "authPaused": false,
+                  "account": "A",
+                  "clockReading": {
+                    "wall": 1760000100004,
+                    "mono": 1760000100004,
+                    "boot": "boot-1"
+                  }
+                },
+                "confirmed": {
+                  "self/journal": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000100003,
+                            "counter": 0,
+                            "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "1760000100003:0:srv"
+                        ],
+                        "energy": [
+                          3,
+                          "1760000100003:0:srv"
+                        ],
+                        "mood": [
+                          0,
+                          "1760000100003:0:srv"
+                        ],
+                        "source": [
+                          "spoken",
+                          "1760000100003:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Account words.\n\nFirst words. New signed-in words.",
+                          "rev": 3,
+                          "merged": false
+                        }
+                      },
+                      "seq": 3,
+                      "rc": 1759999999800,
+                      "ru": 1760000100003
+                    }
+                  ]
+                },
+                "cursors": {
+                  "self/journal": {
+                    "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
+                    "digest": "7d0542aa39e26aa4d90e2c9611c6b18d6315d03ca81a8b6c9438fb426e3578d6",
+                    "booted": true
+                  }
+                },
+                "device": {
+                  "journal": {
+                    "contentClock": {
+                      "ms": 1760000100003,
+                      "counter": 0
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 3,
+              "hlc": {
+                "ms": 1760000100003,
+                "counter": 0
+              },
+              "hlcHigh": "1760000100003:0:srv",
+              "admittedHigh": "1760000100003:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": -2,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 2,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000100004,
+                "mono": 1760000100004,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "documentStamp": [
+                      {
+                        "ms": 1760000100003,
+                        "counter": 0,
+                        "actor": "r_aaaaaaaaaaaa"
+                      },
+                      "1760000100003:0:srv"
+                    ],
+                    "energy": [
+                      3,
+                      "1760000100003:0:srv"
+                    ],
+                    "mood": [
+                      0,
+                      "1760000100003:0:srv"
+                    ],
+                    "source": [
+                      "spoken",
+                      "1760000100003:0:srv"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Account words.\n\nFirst words. New signed-in words.",
+                      "rev": 3,
+                      "merged": false
+                    }
+                  },
+                  "seq": 3,
+                  "rc": 1759999999800,
+                  "ru": 1760000100003
+                }
+              ]
+            },
+            "cursors": {
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
+                "digest": "7d0542aa39e26aa4d90e2c9611c6b18d6315d03ca81a8b6c9438fb426e3578d6",
+                "booted": true
+              }
+            },
+            "device": {
+              "journal": {
+                "contentClock": {
+                  "ms": 1760000100003,
+                  "counter": 0
+                }
+              }
+            }
+          }
+        ]
+      },
+      "server": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 1760000100003,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/journal": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "7d0542aa39e26aa4d90e2c9611c6b18d6315d03ca81a8b6c9438fb426e3578d6"
+          }
+        },
+        "rows": {
+          "acct:A/journal": [
+            {
+              "t": "page",
+              "id": "2026-10-01",
+              "f": {
+                "documentStamp": [
+                  {
+                    "ms": 1760000100003,
+                    "counter": 0,
+                    "actor": "r_aaaaaaaaaaaa"
+                  },
+                  "1760000100003:0:srv"
+                ],
+                "energy": [
+                  3,
+                  "1760000100003:0:srv"
+                ],
+                "mood": [
+                  0,
+                  "1760000100003:0:srv"
+                ],
+                "source": [
+                  "spoken",
+                  "1760000100003:0:srv"
+                ]
+              },
+              "x": {
+                "body": {
+                  "text": "Account words.\n\nFirst words. New signed-in words.",
+                  "rev": 3,
+                  "merged": false
+                }
+              },
+              "seq": 3,
+              "rc": 1759999999800,
+              "ru": 1760000100003
+            }
+          ]
+        },
+        "revisions": {
+          "acct:A/journal": [
+            {
+              "archivedAt": 1760000100000,
+              "documentStamp": {
+                "ms": 1759999999800,
+                "counter": 0,
+                "actor": "old:writer"
+              },
+              "t": "page",
+              "id": "2026-10-01",
+              "field": "body",
+              "rev": 1,
+              "text": "Account words."
+            },
+            {
+              "archivedAt": 1760000100003,
+              "documentStamp": {
+                "ms": 1760000100000,
+                "counter": 0,
+                "actor": "srv"
+              },
+              "t": "page",
+              "id": "2026-10-01",
+              "field": "body",
+              "rev": 2,
+              "text": "Account words.\n\nFirst words."
+            }
+          ]
+        },
+        "replicas": {
+          "rp_00000000000000000000000000000001": {
+            "account": "A",
+            "lastN": 2
+          }
+        },
+        "results": {
+          "rp_00000000000000000000000000000001": [
+            {
+              "n": 2,
+              "digest": "e3cd61b6aaf5fcd578f88a498be4cef4647a93079f080add82d185ec36caf3e9",
+              "result": {
+                "s": "ok",
+                "seq": 3,
+                "write": [
+                  {
+                    "t": "page",
+                    "id": "2026-10-01",
+                    "f": {
+                      "mood": "1760000100003:0:srv",
+                      "energy": "1760000100003:0:srv",
+                      "source": "1760000100003:0:srv",
+                      "documentStamp": "1760000100003:0:srv"
+                    }
+                  }
+                ]
+              },
+              "faults": 0
+            }
+          ]
+        },
+        "product": {
+          "journalClaims": {
+            "acct:A/journal": {
+              "claim_delayed_01": {
+                "digest": "70d96685b725b7f8076ccb3eb7f49447f091242714f4ba2692c2ebb03e087d2a",
+                "day": "2026-10-01",
+                "documentStamp": {
+                  "ms": 1760000100000,
+                  "counter": 0,
+                  "actor": "srv"
+                }
+              }
+            }
+          },
+          "journalContentClocks": {
+            "acct:A/journal": {
+              "server": {
+                "ms": 1760000100000,
+                "counter": 0
+              }
+            }
+          },
+          "journalPages": {
+            "acct:A/journal": {
+              "2026-10-01": {
+                "updatedAt": 1760000100003
+              }
+            }
+          }
+        }
+      },
+      "claimResponse": {
+        "status": 200,
+        "body": {
+          "serverTime": 1760000100000,
+          "epoch": "ep-1",
+          "as": "A",
+          "lastN": 1,
+          "results": [
+            {
+              "n": 1,
+              "s": "ok",
+              "seq": 2,
+              "write": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "mood": "1760000100000:0:srv",
+                    "energy": "1760000100000:0:srv",
+                    "source": "1760000100000:0:srv",
+                    "documentStamp": "1760000100000:0:srv"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "saveRequest": {
+        "replica": "rp_00000000000000000000000000000001",
+        "account": "A",
+        "ackThrough": 1,
+        "intents": [
+          {
+            "scope": "self/journal",
+            "cmd": {
+              "name": "journal.savePage",
+              "args": {
+                "day": "2026-10-01",
+                "body": "Account words.\n\nFirst words. New signed-in words.",
+                "mood": 0,
+                "energy": 3,
+                "source": "spoken",
+                "stamp": {
+                  "ms": 1760000100003,
+                  "counter": 0,
+                  "actor": "r_aaaaaaaaaaaa"
+                }
+              }
+            },
+            "gestureId": "g3",
+            "n": 2
+          }
+        ]
+      },
+      "saveResponse": {
+        "status": 200,
+        "body": {
+          "serverTime": 1760000100003,
+          "epoch": "ep-1",
+          "as": "A",
+          "lastN": 2,
+          "results": [
+            {
+              "n": 2,
+              "s": "ok",
+              "seq": 3,
+              "write": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "mood": "1760000100003:0:srv",
+                    "energy": "1760000100003:0:srv",
+                    "source": "1760000100003:0:srv",
+                    "documentStamp": "1760000100003:0:srv"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "pending": null
+    }
   }
 ]

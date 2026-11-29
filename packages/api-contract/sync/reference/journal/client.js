@@ -44,8 +44,8 @@ export function editPendingClaim(replica, ctx, claimId, edits, retirements = {})
   for (const name of Object.keys(edits)) {
     if (!fields.includes(name)) throw new CommitError(`unknown document field ${name}`);
     pending.latest[name] = edits[name];
-    if (!pending.touched.includes(name)) pending.touched.push(name);
   }
+  pending.touched = fields.filter((name) => pending.touched.includes(name) || Object.hasOwn(edits, name));
   pending.retirements = { ...pending.retirements, ...retirements };
   return commit(replica, ctx, SCOPE, [], { local: { [key]: pending } });
 }

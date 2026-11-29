@@ -409,8 +409,10 @@ values, and carries a full counter; only the bounded server envelope HLC is engi
   Positive cases cover occupied/empty accounts, restart, both response orders, failed local
   reconciliation, state-only dismissal, epoch recovery, replacement/null/zero edits, future
   content stamps independent of envelopes, a spoken account page that a typed claim and a touched
-  typed source keep spoken, and a contribution emptied before reconciliation, saved as the emptied
-  page.
+  typed source keep spoken, a typed account page that a touched spoken source marks spoken, and a
+  contribution emptied before reconciliation, saved as the emptied page over an empty and over a
+  spoken account page. Touched fields are kept in document order (body, mood, energy, source),
+  whatever order an edit names them in.
 
 ## The roadmap product
 
