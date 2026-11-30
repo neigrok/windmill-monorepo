@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import re
 import secrets
-import signal
 import subprocess
 import sys
 
@@ -88,11 +87,10 @@ class Provider(http.server.BaseHTTPRequestHandler):
 
 class RoomStack(LocalStack):
     def __init__(self, args):
-        super().__init__(args.scratch, args.database_prefix, args.backend_binary, args.ai_binary)
+        super().__init__(args.scratch, args.database_prefix, args.backend_binary, args.ai_binary, args.ports)
         self.args = args
         self.backend_port, self.ai_port, self.provider_port, self.internal_port, self.origin_port = args.ports
         self.account = Account("room-" + secrets.token_hex(4) + "@example.com")
-        self.session_file = self.scratch / "session.json"
 
     def start(self):
         self.serve(Provider, self.provider_port)
@@ -121,19 +119,6 @@ class RoomStack(LocalStack):
                 return False
         return read.returncode == 0
 
-    def run_suite(self):
-        command = json.loads(self.args.command_file.read_text())
-        origin = "http://127.0.0.1:" + str(self.origin_port)
-        values = {"WM_COACH_E2E_SERVER": origin, "WM_COACH_E2E_SESSION": str(self.session_file), "WM_COACH_E2E_EMAIL": self.account.email}
-        env = {**os.environ, **values, **{"TEST_RUNNER_" + name: value for name, value in values.items()}}
-        with (self.scratch / "suite.log").open("ab") as log:
-            suite = subprocess.Popen(command, cwd=self.args.client_cwd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-            try:
-                return suite.wait(timeout=self.args.suite_seconds)
-            except subprocess.TimeoutExpired:
-                os.killpg(suite.pid, signal.SIGKILL)
-                raise SystemExit("the suite ran past its time; see " + str(self.scratch / "suite.log"))
-
     def evidence(self):
         backend = (self.scratch / "backend.log").read_text(errors="replace")
         ai = (self.scratch / "ai.log").read_text(errors="replace")
@@ -156,11 +141,14 @@ def main():
                         help="backend, AI service, provider, AI service internal, the phone's origin")
     parser.add_argument("--suite-seconds", type=int, default=1500)
     args = parser.parse_args()
+    LocalStack.stop_on_signals()
     stack = RoomStack(args)
-    read_back = False
+    read_back, code = False, 1
     try:
         stack.start()
-        code = stack.run_suite()
+        code = stack.run_suite(args.command_file, args.client_cwd, {
+            "WM_COACH_E2E_SERVER": "http://127.0.0.1:" + str(stack.origin_port), "WM_COACH_E2E_SESSION": str(stack.session_file),
+            "WM_COACH_E2E_EMAIL": stack.account.email}, args.suite_seconds)
         read_back = stack.read_back()
     finally:
         stack.close()

@@ -1,66 +1,113 @@
 # Talk through the real door
 
 `talk_stack.py` runs the iPhone's `JournalTalkIntegrationFlowTests` against Journal Talk's whole path on a local stack
-([Journal Talk](../../docs/foundation/journal-talk.md) §9): the C++ backend signing passes for `journal.talk`, the Rust AI
-service's live door, a realtime transcription provider the stack plays on loopback (`AI_OPENAI_URL`), and one origin in
-front of the backend and the AI service through which every byte of the app passes. The app runs its own driver, sync
+([Journal Talk](../../docs/foundation/journal-talk.md) §9): the C++ backend signing passes for `journal.talk`, the Rust
+AI service's live door, a realtime transcription provider the stack plays on loopback (`AI_OPENAI_URL`), and one origin
+in front of the backend and the AI service through which every byte of the app passes. The app runs its own driver, sync
 engine and AI client over the origin, with the played microphone `-talk-microphone played` gives it. The databases, the
-listeners and the processes come from [`tools/local-stack`](../local-stack/local_stack.py), which the Coach room's stack
-shares; they are removed when the run ends, whatever happened. The stack never reads a provider credential and never
-calls a provider.
+listeners, the processes and the session file come from [`tools/local-stack`](../local-stack/local_stack.py), which the
+Coach room's stack shares. The stack never reads a provider credential and never calls a provider.
 
-Build the backend and the AI service first, and the app for testing. The command file holds the suite's command as a JSON
-argv array, run from `--client-cwd`; `--simulator` names its simulator, whose unified log the scan reads. The scratch
-folder must be empty.
+Build the backend and the AI service first, and the app for testing. The command file holds the suite's command as a
+JSON argv array, run from `--client-cwd`; `--simulator` names its simulator, whose unified log the scan reads; `--cases`
+names every case the run must hold. The scratch folder must be empty.
 
 ```sh
 python3 tools/talk-e2e/talk_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/debug/windmill-ai \
   --scratch <empty folder> --command-file <argv.json> --client-cwd apps/ios/App --simulator <udid> \
+  --cases testATakeEndsWithItsWordsOnThePage testATakeTheAllowanceCutsKeepsItsWords \
+    testACutConnectionsTakeGoesOnInANewSession testAConnectionThatDiesSilentlyIsBridged \
+    testATakeTheAppWasEndedDuringIsRecoveredFromTheService \
   --ports 8412 8413 8414 8415 8416 8417
 ```
 
-The ports are the backend's, the AI service's public and internal, the provider's, the origin's and the control
-listener's. Its databases are named by `--database-prefix` (`wm_talk_e2e_`) on the Postgres socket in `/tmp`.
+The ports are, in this order, the backend's, the AI service's public and internal, the provider's, the origin's and the
+control listener's. A port already taken stops the run before it starts anything, naming the port. Its databases are
+named by `--database-prefix` (`wm_talk_e2e_`) on the Postgres socket in `/tmp`.
+
+## Stopping
+
+The run removes the session file first, then releases the origin's holds and connections, stops every process it started
+by its own process group (the backend, the AI service and the suite), its listeners and its databases. It does so at its
+own end and on TERM, INT or HUP, as the house `timeout.sh` sends. A run killed with SIGKILL leaves them: stop the
+processes still listening on its ports, drop the databases named by its prefix and delete `session.json` from its
+scratch folder.
 
 ## The provider
 
 The played provider speaks OpenAI's realtime transcription session as the service's adapter speaks it. Each turn whose
-audio holds speech is a sentence of three made-up tokens, numbered by the turn's place in the run, so every turn of every
-session says its own words: two arrive as deltas while the speech does, the last after the commit, then the turn's final
-transcript with its audio's duration as usage. A turn of silence is an empty transcript, and a commit of nothing is the
-provider's `input_audio_buffer_commit_empty` error.
+audio holds speech is a sentence of three made-up tokens, numbered by the turn's place in the run, so every turn of
+every session says its own words: two arrive as deltas while the speech does, the last after the commit, then the turn's
+final transcript with its audio's duration as usage. A turn of silence is an empty transcript, and a commit of nothing
+is the provider's `input_audio_buffer_commit_empty` error. It joins a fragmented message, refuses an upgrade with no
+`Sec-WebSocket-Key` with 400, and ends a session whose frame passes 1 MiB.
 
 ## The suite's environment and the control listener
 
 The suite reads `WM_TALK_E2E_SERVER` (the origin), `WM_TALK_E2E_SESSION` (a file of the account, its session and its
-email, as the journal suite's `-code-file` reads it) and `WM_TALK_E2E_CONTROL` (the control listener), each also as the
-`TEST_RUNNER_` copy Xcode forwards; without them it skips. The control listener answers JSON to the test process only:
+email, as the journal suite's `-code-file` reads it), `WM_TALK_E2E_CONTROL` (the control listener) and
+`WM_TALK_E2E_SENTRY` (a Sentry DSN on the origin, which the suite passes as `-sentry-dsn`), each also as the
+`TEST_RUNNER_` copy Xcode forwards; without them it skips. The control listener answers JSON on a port the stack tells
+the suite alone:
 
-| Call | Does |
-|---|---|
-| `POST /case/<name>/begin` | Begins the case again where a test is retried, the earlier attempt kept in the evidence as retried. Signs a new account in and writes it to the session file, holding Windmill One as an owner; a pass the backend signs for it and a read of its allowance open its owner grant. Body `allowance`: `funded` leaves the grant whole, `short` leaves it one `LIVE_SLICE`, a minute of audio, the least a session is admitted under. `ends`: the cause the case's `journal_talk_ended` must give, or null where the app was ended during the take and no such event may arrive; `recovered`: the pages `journal_talk_recovered` must say it wrote. Clears the faults, starts the provider's sessions afresh and notes the ledger. |
-| `GET /case/<name>/state` | What the provider said in each of the case's sessions, settled and still arriving, and whether the service has closed it; the live connections held unconnected at the origin, and those passing. |
-| `POST /fault/cut` | Closes the app's live connections at the origin now, both ways. |
-| `POST /fault/silence` | Stops carrying bytes on the app's live connections both ways without closing them, and holds a live connection opened meanwhile unconnected. A silenced connection stays dead. |
-| `POST /fault/hold` | Holds every read of a call's result at the origin, unanswered. |
-| `POST /fault/clear` | Held connections and reads go on, and new ones pass. |
-| `POST /case/<name>/end` | Waits up to 60 s for every session the case opened to end, then answers `{sessions, settled, open, charges, boundSeconds}` and records the case. A charge is a settled session whose one spend event is its charge. |
+- `POST /case/<name>/begin` with `{"allowance", "events", "reports"}` signs a new account in, writes it to the session
+  file and gives it Windmill One as an owner: a pass the backend signs for it and a read of its allowance open its owner
+  grant. `allowance` `funded` leaves the grant whole; `short` leaves it one `LIVE_SLICE`, a minute of audio, the least a
+  session is admitted under. `events` names every `journal_talk_` event the case's account must post, in the order the
+  phone stamps them, each with the properties that must equal the event's; a property not named is not compared.
+  `reports` names the Sentry reports the case must cause, each `{"operation", "kind"}`; none by default. It clears the
+  faults, starts the provider's sessions afresh and notes the ledger. A case begun again, as a retried test is, keeps
+  its earlier attempt in the evidence, marked retried.
+- `GET /case/<name>/state` answers what the provider said in each of the case's sessions, settled and still arriving,
+  and whether the service has closed it; the results of the case's sessions the phone has read; and the live door's
+  connections the origin holds unconnected (`held`) and carries (`live`).
+- `POST /fault/cut` closes the live door's connections at the origin now, both ways.
+- `POST /fault/silence` stops carrying bytes on the live door's connections both ways without closing them, and holds
+  one opened meanwhile unconnected. A silenced connection stays dead.
+- `POST /fault/hold` holds every read of a call's result at the origin, unanswered.
+- `POST /fault/clear` lets held connections and reads go on, and new ones pass.
+- `POST /case/<name>/end` waits up to 60 s for every session the case opened to end, then answers `{sessions, settled,
+  open, charges, boundSeconds}`. A charge is a settled session whose one spend event is its charge.
+
+The faults reach the AI service's live door (`/v1/calls/…` WebSockets) alone; the sync engine's live connection and
+every other request pass untouched.
+
+## What the run checks
+
+After the suite the stack reads every case's ledger again, each retried attempt's too: every session settled with one
+charge, the grant's spending moved by exactly the charges and holding nothing, the charges within the allowance, as many
+sessions as the provider opened, and each session's seconds of audio within 1 s of what the provider heard. A read that
+differs from what the case's `end` answered fails. It awaits the events for up to 90 s and requires each case's, a
+retried attempt's excepted, to be exactly those its begin named. It lists every Sentry report by its static operation
+and kind, and fails on a `journal-talk-` report no case names and on one a case names that did not arrive. It fails when
+the cases begun are not the cases `--cases` names, or the suite failed, and its message names each failure.
+
+The scan searches the backend's log, the AI service's, the origin's (`origin.log`), the provider's (`provider.log`), its
+own (`stack.log`), the bodies the app posted to `/v1/events` (`events.log`) and to Sentry (`sentry.log`), the app's own
+lines of its unified log over the suite's window (`app-unified.log`, read from the simulator booted again), the
+simulator's `system.log` and `evidence.json` for the exact values: every token the provider said, every case's session,
+every pass the backend issued, whole and its payload and signature apart, and every `callId` the service admitted. A hit
+names the file and the kind of secret and fails the run. An app log with no line in the window fails it too. A line
+whose own subsystem field is a `com.apple.` one is the system's, in `app-frameworks.log`: a hit there keeps its
+subsystem and category in the evidence and is the platform's only under `com.apple.network` and `com.apple.CFNetwork`
+for a `callId` (the network stack names each request's URL, the `callId` in its path) and `com.apple.dt.xctest` for a
+word (XCTest's agent describes the screen); any other fails the run. The suite's `xcodebuild` output (`suite.log`) is
+scanned and reported apart, as the test's. A log file of the app's, its unified log's or its posted bodies', holding a
+hit is removed once scanned. The scan does not read the app's standard output, which no device keeps, nor the logs of
+other processes.
+
+## What the cases do not prove
+
+The provider says fresh words for any audio, so no case shows that the audio a take keeps while it reconnects reaches
+the new session, or that none is sent twice: a bridge that drops or repeats it passes. The cut and silent cases show
+that the take goes on in a new session and that every sentence settled in either session is on the page once, in order;
+the kept audio is pinned by the driver's stories. The charge's size against the price is the service's own rule and is
+not repeated here.
 
 ## Evidence
 
-`evidence.json` holds, for each case, its sessions with their state, stop, code, seconds of audio and charge in
-nano-USD, whether the grant's spending moved by exactly the charges and held nothing, whether the charges stayed within
-the allowance, the faults injected, the `journal_talk_` events its session posted with their properties and seconds since
-its begin, whether they say what the case expects, how long it took, and whether the test was retried after it; a retried attempt's checks do not fail the run. The events are awaited for up to 90 s after the
-suite. No word, pass, session, `callId` or account id is written into it.
-
-After the suite the stack scans the backend's log, the AI service's, the origin's (`origin.log`), the provider's
-(`provider.log`), its own (`stack.log`), the app's own lines of its unified log over the suite's window
-(`app-unified.log`, read from the simulator booted again) and the simulator's `system.log` for every token the provider
-said, every case's session, every pass the backend issued and every `callId` the service admitted. A hit names the file
-and the kind of secret and fails the run. The lines the system's frameworks write in the app's process, those of a
-`com.apple.` subsystem (`app-frameworks.log`: the network stack's, which name each request's URL, and XCTest's agent's,
-which describe the screen), and the suite's `xcodebuild` output (`suite.log`) are scanned too and reported apart, as the
-platform's and the test's. A log file of the app's holding a hit is removed once scanned. The run fails when the suite fails, a case's sessions are not each settled
-with one charge, the grant's spending does not balance, an expected event did not arrive, the app's unified log could not
-be read, the scan has a hit, or a backend credential reached the AI service.
+`evidence.json` holds, for each case and attempt, its sessions with their state, stop, code, seconds of audio and charge
+in nano-USD, the provider's seconds and turns, whether its money holds and reads as its `end` answered, the faults
+injected, the results read, the `journal_talk_` events its session posted with their properties and seconds since its
+begin, and whether they hold; for the run, the cases named, the Sentry reports, the app log's line counts and the scans'
+files and hits. No word, pass, session, `callId` or account id is written into it, which its own scan checks.

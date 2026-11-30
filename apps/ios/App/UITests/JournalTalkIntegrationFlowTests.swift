@@ -2,12 +2,13 @@ import XCTest
 
 // Talk through the real door (journal-talk.md §9) against tools/talk-e2e/talk_stack.py: the backend signing passes, the AI
 // service and a realtime provider the stack plays, one origin in front, and the app's own driver, sync engine and AI client
-// over it with a played microphone (`-talk-microphone played`). Each case begins at the stack's control listener, which
-// gives it an account of its own holding Windmill One, and ends there once the ledger has settled every session it opened.
-// The page is held to the sentences the provider said; a failure names lengths and counts, never a word.
+// over it with a played microphone (`-talk-microphone played`) and its Sentry reports sent to the stack. Each case begins
+// at the stack's control listener, which gives it an account of its own holding Windmill One and is told every Talk event
+// the case must post, and ends there once the ledger has settled every session it opened. The page is held to the
+// sentences the provider said; a failure names lengths and counts, never a word.
 @MainActor final class JournalTalkIntegrationFlowTests: XCTestCase {
-  // The stack's control listener, which the app never sees: a case's begin and end, the faults it injects, and what the
-  // provider has said in each of the case's sessions, settled or still arriving.
+  // The stack's control listener, which the app is not told of: a case's begin and end, the faults it injects, what the
+  // provider has said in each of the case's sessions, settled or still arriving, and the results of them the phone read.
   struct Control {
     struct Spoken: Decodable {
       let settled: [String]
@@ -17,6 +18,7 @@ import XCTest
 
     struct State: Decodable {
       let sessions: [Spoken]
+      let results: Int
       let held: Int
       let live: Int
 
@@ -46,8 +48,10 @@ import XCTest
     let url: URL
     let name: String
 
-    func begin(allowance: String, ends: String?, recovered: Int? = nil) throws {
-      _ = try call("POST", "case/\(name)/begin", ["allowance": allowance, "ends": ends ?? NSNull(), "recovered": recovered ?? NSNull()])
+    // The case begun with its allowance and every `journal_talk_` event it must post, in order, each with the properties
+    // that must hold.
+    func begin(allowance: String, events: [[String: Any]]) throws {
+      _ = try call("POST", "case/\(name)/begin", ["allowance": allowance, "events": events])
     }
 
     func state() throws -> State { try JSONDecoder().decode(State.self, from: call("GET", "case/\(name)/state")) }
@@ -79,27 +83,28 @@ import XCTest
 
   var server = ""
   var session = ""
+  var sentry = ""
 
   override func setUp() { continueAfterFailure = false }
 
   // The case begun at the stack, and the app signed in to its account, in the Journal room with Talk on the bar.
-  func begin(allowance: String = "funded", ends: String?, recovered: Int? = nil) throws -> (Control, XCUIApplication) {
+  func begin(allowance: String = "funded", events: [[String: Any]]) throws -> (Control, XCUIApplication) {
     let environment = ProcessInfo.processInfo.environment
     guard let server = environment["WM_TALK_E2E_SERVER"], let session = environment["WM_TALK_E2E_SESSION"],
-          let url = environment["WM_TALK_E2E_CONTROL"].flatMap(URL.init(string:)) else {
+          let url = environment["WM_TALK_E2E_CONTROL"].flatMap(URL.init(string:)), let sentry = environment["WM_TALK_E2E_SENTRY"] else {
       throw XCTSkip("requires tools/talk-e2e/talk_stack.py")
     }
-    (self.server, self.session) = (server, session)
+    (self.server, self.session, self.sentry) = (server, session, sentry)
     let control = Control(url: url, name: String(name.split(separator: " ")[1].dropLast()))
-    try control.begin(allowance: allowance, ends: ends, recovered: recovered)
+    try control.begin(allowance: allowance, events: events)
     return (control, launch(restoring: false))
   }
 
   // A launch on the stack's origin, the store kept from the last where `restoring`.
   func launch(restoring: Bool) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["-scenario", "gym-e2e", "-server", server, "-telemetry", "-code-file", session, "-talk-microphone", "played"]
-      + (restoring ? ["-restore-board"] : [])
+    app.launchArguments = ["-scenario", "gym-e2e", "-server", server, "-telemetry", "-sentry-dsn", sentry, "-code-file", session,
+                           "-talk-microphone", "played"] + (restoring ? ["-restore-board"] : [])
     app.launch()
     let menu = app.buttons["room-menu"]
     XCTAssertTrue(menu.waitForHittable(timeout: 30))
@@ -136,8 +141,13 @@ import XCTest
 
   func band(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["talk-band"] }
 
+  // A take's events as the app names them (docs/IOS_OBSERVABILITY.md): it started, then ended by `cause` with its bridges.
+  func take(ended cause: String, _ properties: [String: Any] = [:]) -> [[String: Any]] {
+    [["name": "journal_talk_started"], ["name": "journal_talk_ended", "cause": cause, "bridges": 0].merging(properties) { $1 }]
+  }
+
   func testATakeEndsWithItsWordsOnThePage() throws {
-    let (control, app) = try begin(ends: "person")
+    let (control, app) = try begin(events: take(ended: "person"))
     talk(app)
     wait("Three turns settle", on: control) { $0.sessions.first.map { $0.settled.count >= 3 } ?? false }
     app.buttons["talk-stop"].tap()
@@ -155,7 +165,8 @@ import XCTest
   // The service cuts the take once a LIVE_SLICE of audio, a minute, has been heard under an allowance of one slice, so that
   // minute is waited for at the stack, which reads no screen, and the band then within the take's end.
   func testATakeTheAllowanceCutsKeepsItsWords() throws {
-    let (control, app) = try begin(allowance: "short", ends: "service")
+    let refused: [String: Any] = ["name": "journal_talk_refused", "reason": "allowanceUsed", "code": "subject_exhausted", "phase": "before"]
+    let (control, app) = try begin(allowance: "short", events: take(ended: "service", ["code": "subject_exhausted"]) + [refused])
     talk(app)
     wait("The service ends the session", on: control, timeout: 120) { $0.sessions.count == 1 && $0.sessions[0].closed }
     XCTAssertTrue(band(app).waitForExistence(timeout: 20), "The take ends")
@@ -176,12 +187,18 @@ import XCTest
     XCTAssertEqual(try control.state().sessions.count, 1, "The refused press opened no session")
   }
 
-  func testATakeBridgedKeepsEveryWord() throws {
-    let (control, app) = try begin(ends: "person")
+  // What a cut connection's take shows: it goes on in a new session, and every sentence settled in either session is on
+  // the page once, in order. The audio kept while it reconnects is the driver's stories' to prove: the played provider says
+  // fresh words for any audio. Stop waits for the phone to have read the cut session's result, so the take ends with every
+  // session answered and no recovery follows it.
+  func testACutConnectionsTakeGoesOnInANewSession() throws {
+    let (control, app) = try begin(events: take(ended: "person", ["bridges": 1, "bridge_1": "offline"]))
     talk(app)
     wait("A turn settles", on: control) { $0.sessions.first.map { !$0.settled.isEmpty } ?? false }
     try control.fault("cut")
-    wait("The take goes on in a new session and two more turns settle", on: control) { $0.sessions.count == 2 && $0.sessions[1].settled.count >= 2 }
+    wait("The take goes on in a new session, two more turns settle and the cut one's result is read", on: control) {
+      $0.sessions.count == 2 && $0.sessions[1].settled.count >= 2 && $0.results >= 1
+    }
     app.buttons["talk-stop"].tap()
     XCTAssertTrue(band(app).waitForExistence(timeout: 30))
     XCTAssertEqual(try control.end(), Control.Settled(sessions: 2))
@@ -189,13 +206,15 @@ import XCTest
   }
 
   func testAConnectionThatDiesSilentlyIsBridged() throws {
-    let (control, app) = try begin(ends: "person")
+    let (control, app) = try begin(events: take(ended: "person", ["bridges": 1, "bridge_1": "ping"]))
     talk(app)
     wait("A turn settles", on: control) { $0.sessions.first.map { !$0.settled.isEmpty } ?? false }
     try control.fault("silence")
     wait("The app gives the silent connection up by its own check and opens another", on: control) { $0.held >= 1 }
     try control.fault("clear")
-    wait("A turn settles in the new session", on: control) { $0.sessions.count == 2 && !$0.sessions[1].settled.isEmpty }
+    wait("A turn settles in the new session and the silent one's result is read", on: control) {
+      $0.sessions.count == 2 && !$0.sessions[1].settled.isEmpty && $0.results >= 1
+    }
     app.buttons["talk-stop"].tap()
     XCTAssertTrue(band(app).waitForExistence(timeout: 30))
     XCTAssertEqual(try control.end(), Control.Settled(sessions: 2))
@@ -203,9 +222,11 @@ import XCTest
   }
 
   // The app ended while a turn's words arrive: launched again, the page holds what the take had saved, the turns settled
-  // before it was ended, for as long as the service's answer is held at the origin; then that answer replaces the part once.
+  // before it was ended, for as long as the service's answer is held at the origin; then that answer replaces the part once,
+  // and a fresh launch pulls that page from the server. The ended take tells no end of its own.
   func testATakeTheAppWasEndedDuringIsRecoveredFromTheService() throws {
-    let (control, app) = try begin(ends: nil, recovered: 1)
+    let recovered: [String: Any] = ["name": "journal_talk_recovered", "cause": "recovered", "sessions": 1, "answered": 1, "gone": 0, "written": 1]
+    let (control, app) = try begin(events: [["name": "journal_talk_started"], recovered])
     talk(app)
     wait("A turn settles and words of the next arrive", on: control) { state in
       state.sessions.first.map { !$0.settled.isEmpty && !$0.arriving.isEmpty } ?? false
@@ -226,5 +247,7 @@ import XCTest
     assertPage(again, holds: state)
     XCTAssertFalse(again.buttons["talk-stop"].exists || again.descendants(matching: .any)["talk-line"].exists, "No microphone opened")
     XCTAssertEqual(try control.end(), Control.Settled(sessions: 1))
+    again.terminate()
+    assertPage(launch(restoring: false), holds: state)
   }
 }

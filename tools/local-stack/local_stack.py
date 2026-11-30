@@ -2,10 +2,12 @@
 # The local stack a phone's suite runs against (tools/coach-e2e/room_stack.py, tools/talk-e2e/talk_stack.py): throwaway
 # databases on the local Postgres socket, the C++ backend signing passes with the published development key, the Rust AI
 # service with its provider on loopback, and one origin in front of both through which every byte of the phone passes. A
-# stack removes every process, listener and database it started when it closes, whatever happened; it never reads a
-# provider credential and never calls a provider.
+# stack starts only on ports no one holds, touches only the processes and databases it started, and removes them, its
+# session file and its holds when it closes, on its own end or on TERM, INT or HUP; it never reads a provider credential
+# and never calls a provider.
 import base64
 import getpass
+import gzip
 import hashlib
 import http.client
 import http.server
@@ -22,22 +24,11 @@ import threading
 import time
 import urllib.parse
 import uuid
+import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 CALL = re.compile(r"^/v1/calls/[^/]+")
-
-
-def wait_for(check, seconds, what):
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        try:
-            value = check()
-            if value:
-                return value
-        except (OSError, http.client.HTTPException):
-            pass
-        time.sleep(0.2)
-    raise SystemExit(what + " did not come within " + str(seconds) + " s")
+ENVELOPE = re.compile(r"^/api/\d+/envelope/?$")
 
 
 def status(port, path):
@@ -67,10 +58,11 @@ class Account:
         os.chmod(path, 0o600)
 
 
-# The network between the phone and the stack, as a suite breaks it on the phone's live connections (the AI service's
-# WebSocket routes): a cut closes those open now, both ways; silence stops carrying their bytes either way without closing
-# them, and holds a live connection opened meanwhile unconnected; a hold keeps every read of a call's result unanswered;
-# clear lets held connections and reads go on and new ones pass. A silenced connection stays dead.
+# The network between the phone and the AI service's live door (`/v1/calls/…` WebSockets), as a suite breaks it: a cut
+# closes the door's connections open now, both ways; silence stops carrying their bytes either way without closing them,
+# and holds a door's connection opened meanwhile unconnected; a hold keeps every read of a call's result unanswered; clear
+# lets held connections and reads go on and new ones pass. A silenced connection stays dead. Every other WebSocket, the
+# sync engine's among them, is carried untouched.
 class Network:
     def __init__(self):
         self.changed = threading.Condition()
@@ -78,9 +70,12 @@ class Network:
         self.silent = False
         self.holding = False
 
+    def door(self):
+        return [line for line in self.lines if line.door]
+
     def cut(self):
         with self.changed:
-            for line in self.lines:
+            for line in self.door():
                 if line.state in ("passing", "dead"):
                     line.close()
             self.changed.notify_all()
@@ -88,7 +83,7 @@ class Network:
     def silence(self):
         with self.changed:
             self.silent = True
-            for line in self.lines:
+            for line in self.door():
                 if line.state == "passing":
                     line.state = "dead"
             self.changed.notify_all()
@@ -114,20 +109,28 @@ class Network:
                     line.close()
             self.lines = [line for line in self.lines if line.state != "closed"]
 
-    def held(self):
+    def count(self, state):
         with self.changed:
-            return sum(1 for line in self.lines if line.state == "held")
+            return sum(1 for line in self.door() if line.state == state)
 
     def wait_while_holding(self, seconds):
         with self.changed:
             self.changed.wait_for(lambda: not self.holding, seconds)
 
+    def close(self):
+        self.clear()
+        with self.changed:
+            for line in self.lines:
+                line.close()
 
-# One live connection through the origin: the phone's socket, the AI service's once connected, and whether bytes pass.
+
+# One WebSocket through the origin: the phone's socket, the upstream's once connected, whether it is the AI service's live
+# door, and whether bytes pass.
 class Line:
-    def __init__(self, phone):
+    def __init__(self, phone, door):
         self.phone = phone
         self.service = None
+        self.door = door
         self.state = "passing"
 
     def close(self):
@@ -142,8 +145,9 @@ class Line:
             end.close()
 
 
-# The one origin the phone talks to: the AI service's public routes to it, every other route to the backend; a WebSocket
-# upgrade is carried byte for byte under the stack's network. The stack hears each answered exchange.
+# The one origin the phone talks to: the AI service's public routes to it, the app's Sentry envelopes to the stack, every
+# other route to the backend; a WebSocket upgrade is carried byte for byte, the live door's under the stack's network. The
+# stack hears each answered exchange.
 class Origin(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -156,6 +160,8 @@ class Origin(http.server.BaseHTTPRequestHandler):
         self.forward()
 
     def do_POST(self):
+        if ENVELOPE.match(urllib.parse.urlsplit(self.path).path):
+            return self.report()
         self.forward()
 
     def do_PUT(self):
@@ -170,6 +176,23 @@ class Origin(http.server.BaseHTTPRequestHandler):
         if ai and any(key.lower() in ("cookie", "x-windmill-installation") for key in self.headers.keys()):
             stack.leaks.append(route(path))
         return stack.ai_port if ai else stack.backend_port
+
+    # A Sentry envelope the app sent, as its SDK compresses it, taken by the stack and answered as Sentry answers.
+    def report(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        encoding = self.headers.get("Content-Encoding", "")
+        if encoding == "gzip":
+            body = gzip.decompress(body)
+        elif encoding == "deflate":
+            body = zlib.decompress(body)
+        self.server.stack.reported(body)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", "2")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(b"{}")
+        self.close_connection = True
 
     def forward(self):
         stack = self.server.stack
@@ -200,7 +223,7 @@ class Origin(http.server.BaseHTTPRequestHandler):
                     self.wfile.write(line)
                     self.wfile.flush()
             stack.heard(self.command, path, self.headers, body, response.status, answered)
-        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+        except OSError:
             stack.log("origin", self.command, route(path), "broken")
         finally:
             upstream.close()
@@ -212,9 +235,9 @@ class Origin(http.server.BaseHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         port = self.upstream(path)
         network = stack.network
-        line = Line(self.connection)
+        line = Line(self.connection, path.startswith("/v1/calls/"))
         with network.changed:
-            if network.silent:
+            if network.silent and line.door:
                 line.state = "held"
             network.lines.append(line)
             network.changed.wait_for(lambda: line.state != "held", 120)
@@ -224,10 +247,16 @@ class Origin(http.server.BaseHTTPRequestHandler):
                 return
         stack.heard("GET", path, self.headers, b"", 101, None)
         head = self.requestline + "\r\n" + "".join(key + ": " + value + "\r\n" for key, value in self.headers.items()) + "\r\n"
-        line.service = socket.create_connection(("127.0.0.1", port), timeout=10)
-        line.service.sendall(head.encode("latin-1"))
+        service = socket.create_connection(("127.0.0.1", port), timeout=10)
+        with network.changed:
+            if line.state != "passing":
+                service.close()
+                self.close_connection = True
+                return
+            line.service = service
+        service.sendall(head.encode("latin-1"))
         stack.log("origin", "GET", route(path), "live")
-        ends = {self.connection: line.service, line.service: self.connection}
+        ends = {self.connection: service, service: self.connection}
         while line.state != "closed":
             if line.state == "dead":
                 time.sleep(0.1)
@@ -249,16 +278,30 @@ class Origin(http.server.BaseHTTPRequestHandler):
 
 
 class LocalStack:
-    def __init__(self, scratch, database_prefix, backend_binary, ai_binary):
+    def __init__(self, scratch, database_prefix, backend_binary, ai_binary, ports):
         self.scratch = scratch.resolve()
         self.scratch.mkdir(parents=True, exist_ok=True)
         self.database_prefix = database_prefix
         self.backend_binary, self.ai_binary = backend_binary.resolve(), ai_binary.resolve()
-        self.processes, self.servers, self.databases, self.ports = [], [], [], []
-        self.requests, self.leaks, self.events = [], [], []
+        self.processes, self.servers, self.databases = [], [], []
+        self.requests, self.leaks, self.events, self.reports = [], [], [], []
         self.network = Network()
         self.vectors = json.loads((ROOT / "packages/api-contract/ai/passes/vectors.json").read_text())
+        self.session_file = self.scratch / "session.json"
         self.writing = threading.Lock()
+        self.closed = False
+        for port in ports:
+            with socket.socket() as probe:
+                if probe.connect_ex(("127.0.0.1", port)) == 0:
+                    raise SystemExit("port " + str(port) + " is already taken; this run starts nothing on it")
+
+    # TERM, INT and HUP end the run as its own end does, through the caller's `finally`.
+    @staticmethod
+    def stop_on_signals():
+        def stop(number, frame):
+            raise SystemExit("stopped by signal " + str(number))
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(number, stop)
 
     # A line of the stack's own part's log (`origin`, `provider`, `stack`), which names no id, word or credential.
     def log(self, part, *words):
@@ -279,12 +322,26 @@ class LocalStack:
         self.databases.append(name)
         return name
 
-    def start_process(self, command, env, name, cwd, port):
+    # A child in a process group of its own, which `close` stops by its handle; a log of its own in the scratch folder.
+    def start_process(self, command, env, name, cwd):
         log = (self.scratch / (name + ".log")).open("ab")
         process = subprocess.Popen(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         self.processes.append(process)
-        self.ports.append(port)
         return process
+
+    # A started child's port answering within `seconds`; a child that exits first fails the run at once.
+    def wait_for(self, process, check, seconds, what):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                raise SystemExit(what + " exited before it answered; see its log in " + str(self.scratch))
+            try:
+                if check():
+                    return
+            except (OSError, http.client.HTTPException):
+                pass
+            time.sleep(0.2)
+        raise SystemExit(what + " did not answer within " + str(seconds) + " s")
 
     def serve(self, handler, port):
         server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
@@ -301,7 +358,7 @@ class LocalStack:
             self.sql(name, (ROOT / "backend/db/schema.sql").read_text())
         self.rest = rest
         socket_url = lambda name: "postgresql:///" + name + "?host=/tmp"
-        self.start_process([str(self.backend_binary)], {
+        backend = self.start_process([str(self.backend_binary)], {
             "PATH": os.environ["PATH"], "TZ": "UTC", "DATABASE_URL": socket_url(rest), "WM_SYNC_DATABASE_URL": socket_url(sync),
             "PORT": str(port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_APP_URL": origin, "WINDMILL_ALLOWED_ORIGINS": origin,
             "WINDMILL_OWNER_EMAILS": ",".join(owners), "AI_ALLOWANCES_ENABLED": "true", "AI_ALLOWANCE_ALERT_EMAIL": owners[0],
@@ -309,21 +366,20 @@ class LocalStack:
             "AI_INSTALLATION_PROXY_MODE": "direct", "AI_INSTALLATION_IP_HMAC_KEY": "k" * 40,
             "AI_PASS_PRIVATE_SEED": self.vectors["privateSeed"], "AI_PASS_KID": self.vectors["kid"], "AI_PASS_ENVIRONMENT": "development",
             "AI_PASS_MIN_VERSIONS": json.dumps({use: 1 for use in uses}), "REMINDERS_ENABLED": "false", "TENDING_ENABLED": "false",
-            **(environment or {})}, "backend", ROOT / "backend", port)
-        wait_for(lambda: status(port, "/v1/me") == 401, 90, "the backend")
+            **(environment or {})}, "backend", ROOT / "backend")
+        self.wait_for(backend, lambda: status(port, "/v1/me") == 401, 90, "the backend")
 
     # The AI service over its own throwaway database, pinning the development key, its providers as `providers` names them.
     def start_ai(self, public, internal, providers):
         self.ai_database = self.database("ai")
-        self.start_process([str(self.ai_binary)], {
+        ai = self.start_process([str(self.ai_binary)], {
             "PATH": os.environ["PATH"], "TZ": "UTC", "AI_ENVIRONMENT": "development",
             "AI_DATABASE_URL": "postgres://" + getpass.getuser() + "@localhost/" + self.ai_database + "?host=/tmp",
             "AI_PUBLIC_ADDRESS": "127.0.0.1:" + str(public), "AI_INTERNAL_ADDRESS": "127.0.0.1:" + str(internal),
             "AI_PASS_KEYS": json.dumps({self.vectors["kid"]: self.vectors["publicKey"]}),
             "AI_CARRY_KEY": base64.urlsafe_b64encode(bytes(32)).decode().rstrip("="),
-            "AI_FUNDING_SECRET": "f" * 32, "AI_OPERATOR_SECRET": "o" * 32, **providers}, "ai", ROOT / "services/ai", public)
-        self.ports.append(internal)
-        wait_for(lambda: status(public, "/health") == 200, 90, "the AI service")
+            "AI_FUNDING_SECRET": "f" * 32, "AI_OPERATOR_SECRET": "o" * 32, **providers}, "ai", ROOT / "services/ai")
+        self.wait_for(ai, lambda: status(public, "/health") == 200, 90, "the AI service")
 
     def sign_in(self, account):
         expires = int(time.time() * 1000) + 6 * 3_600_000
@@ -331,41 +387,76 @@ class LocalStack:
                  "INSERT INTO sessions(token_hash,user_id,expires_ms) VALUES ('" + hashlib.sha256(account.token.encode()).hexdigest()
                  + "','" + account.id + "'," + str(expires) + ")")
 
+    # The suite the command file names, in a process group of its own that `close` stops too, with `values` in its
+    # environment and in the `TEST_RUNNER_` copies Xcode forwards; its exit code, or 124 where it ran past `seconds`.
+    def run_suite(self, command_file, cwd, values, seconds):
+        env = {**os.environ, **values, **{"TEST_RUNNER_" + name: value for name, value in values.items()}}
+        suite = self.start_process(json.loads(command_file.read_text()), env, "suite", cwd)
+        try:
+            return suite.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            os.killpg(suite.pid, signal.SIGKILL)
+            suite.wait(timeout=30)
+            self.log("stack", "the suite ran past its time")
+            return 124
+
     # An exchange the origin answered: the request and, unless it streamed, the answer's body. Events the phone posted are
-    # kept by the session that sent them, with their names, bounded properties and the phone's own instant.
+    # kept by the session that sent them, with their names, bounded properties and the phone's own instant, and each body
+    # as it came in `events.log`, which the scan reads.
     def heard(self, method, path, headers, body, status, answer):
         self.requests.append(method + " " + route(path))
         self.log("origin", method, route(path), status)
         if path != "/v1/events" or status != 202:
             return
+        with self.writing, (self.scratch / "events.log").open("ab") as log:
+            log.write(body + b"\n")
         bearer = headers.get("Authorization", "").removeprefix("Bearer ")
         for event in json.loads(body or b"{}").get("events", []):
             self.events.append({"session": bearer, "name": event.get("name", ""), "props": event.get("props", {}),
                                 "clientMs": event.get("clientMs", 0)})
 
-    # Every process by its group, then anything still listening on a port the stack started a process on that runs one of
-    # its binaries; every listener; every database.
+    # A Sentry envelope, kept whole in `sentry.log` for the scan, and each event in it by its static operation and kind.
+    def reported(self, body):
+        with self.writing, (self.scratch / "sentry.log").open("ab") as log:
+            log.write(body + b"\n")
+        for item in body.split(b"\n")[1:]:
+            try:
+                event = json.loads(item)
+            except ValueError:
+                continue
+            tags = event.get("tags") if isinstance(event, dict) else None
+            if isinstance(tags, dict) and "failure_kind" in tags:
+                self.reports.append({"operation": tags.get("operation", ""), "kind": tags["failure_kind"]})
+
+    # The session file first, then the holds and every connection, every process the run started by its own group, every
+    # listener and every database it created. Each part is tried whatever the one before did; the first failure is raised.
     def close(self):
-        for process in reversed(self.processes):
-            if process.poll() is None:
-                os.killpg(process.pid, signal.SIGTERM)
-                try:
-                    process.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    os.killpg(process.pid, signal.SIGKILL)
-                    process.wait(timeout=10)
-        binaries = (self.backend_binary.name, self.ai_binary.name)
-        for port in self.ports:
-            listening = subprocess.run(["lsof", "-ti", "tcp:" + str(port), "-sTCP:LISTEN"], capture_output=True, text=True).stdout.split()
-            for pid in listening:
-                command = subprocess.run(["ps", "-o", "comm=", "-p", pid], capture_output=True, text=True).stdout.strip()
-                if command.endswith(binaries):
-                    os.kill(int(pid), signal.SIGKILL)
-        for line in self.network.lines:
-            line.close()
-        for server in self.servers:
-            server.shutdown()
-            server.server_close()
-        for name in reversed(self.databases):
-            self.sql("postgres", "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='" + name + "'")
-            self.sql("postgres", "DROP DATABASE IF EXISTS " + name)
+        if self.closed:
+            return
+        self.closed = True
+        failures = []
+        steps = [lambda: self.session_file.unlink(missing_ok=True), self.network.close]
+        steps += [lambda process=process: self.stop(process) for process in reversed(self.processes)]
+        steps += [lambda server=server: (server.shutdown(), server.server_close()) for server in self.servers]
+        steps += [lambda name=name: self.drop(name) for name in reversed(self.databases)]
+        for step in steps:
+            try:
+                step()
+            except (OSError, SystemExit, subprocess.SubprocessError) as error:
+                failures.append(error)
+        if failures:
+            raise SystemExit("the stack could not close: " + str(failures[0]))
+
+    def stop(self, process):
+        if process.poll() is not None:
+            return
+        os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait(timeout=10)
+
+    def drop(self, name):
+        self.sql("postgres", "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='" + name + "'")
+        self.sql("postgres", "DROP DATABASE IF EXISTS " + name)
