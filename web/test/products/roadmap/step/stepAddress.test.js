@@ -74,6 +74,21 @@ test('useStepAddress — a URL event that leaves the open step open keeps its do
   linked.unmount();
 });
 
+test('useStepAddress — under a page that stands on the room\'s address with a segment of its own the room reads no step, opens one on its own address, and reads the step again once Back returns to it', async (t) => {
+  const { roomHashOf } = await import('../../../../src/products/roadmap/coach/coachAddress.js');
+  const { nativeHash } = navigationBrowser(t, { href: '/#/app/t_year/coach?step=sail' });
+  const hook = renderHook(t, () => useStepAddress('link', roomHashOf));
+  const underThePage = hook.tree.id;
+  await hook.tree.open('wind', 'link');
+  const opened = { id: hook.tree.id, trail: hook.tree.trail, hash: window.location.hash, step: window.history.state.boardStep };
+  nativeHash('#/app/t_year/coach');
+  const underItAgain = hook.tree.id;
+  nativeHash('#/app/t_year?step=sail');
+  assert.deepEqual({ underThePage, opened, underItAgain, back: hook.tree.id }, {
+    underThePage: null, opened: { id: 'wind', trail: ['wind'], hash: '#/app/t_year?step=wind', step: { trail: ['wind'], pushed: 1 } }, underItAgain: null, back: 'sail' });
+  hook.unmount();
+});
+
 test('step Back accepts its button event, walks indexed entries and retains the remaining trail', async (t) => {
   navigationBrowser(t, { href: '/#/app/t_year' });
   const hook = renderHook(t, () => useStepAddress());

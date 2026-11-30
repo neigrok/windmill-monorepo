@@ -38,9 +38,11 @@ export function stepIsStale({ loading, tree, treeId, stepId }) {
   return !loading && tree !== null && tree.treeId === treeId && stepId !== null && !tree.nodesById.has(stepId);
 }
 
-// `arrivedBy` is how the room reached a step its URL already holds: by a link, or by going back to its entry.
-export function useStepAddress(arrivedBy = 'link') {
-  const [route] = useState(routeOf);
+// `arrivedBy` is how the room reached a step its URL already holds: by a link, or by going back to its entry. `roomHashOf`
+// answers the room's own hash under a page that stands on the room's address with a segment of its own, as Coach's does:
+// the room reads no step from that page's address, and opens one on its own.
+export function useStepAddress(arrivedBy = 'link', roomHashOf = (hash) => hash) {
+  const [route] = useState(() => routeOf({ ...readNavigation(), hash: roomHashOf(readNavigation().hash) }));
   const [address, setAddress] = useState(() => readAddress(arrivedBy, route));
   const dropStep = (transaction) => {
     const location = transaction?.read() ?? readNavigation();
@@ -66,7 +68,7 @@ export function useStepAddress(arrivedBy = 'link') {
         ? { trail: [id], pushed: 1 }
         : { trail: [...current.trail, id], pushed: current.pushed + 1 };
       const location = tx.read();
-      const hash = hashWithStep(location.hash, id);
+      const hash = hashWithStep(roomHashOf(location.hash), id);
       tx.pushEntry(`${location.pathname}${location.search}${hash}`, { ...location.state, boardStep });
       setAddress({ id, ...boardStep, door });
     };
