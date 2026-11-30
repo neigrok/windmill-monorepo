@@ -283,15 +283,26 @@ as above. A set's correction and a finished workout's discard keep their `gym_ac
 the tab's title, favicon or pop-out window shows is reported.
 
 The log (WL, `Log.jsx` and `logbook/`) tells its steps through `logStep` in `gymRuntime.js`, each property one of a closed
-set of labels, an unknown one sending nothing: `gym_log_filter` (`filter`: `date`, `movement`, `routine` or `bodyweight`;
-`action`: `apply` or `clear`, Clear all telling one per filter it clears), `gym_log_cell` (`action: cancel` as a cell or the
-phone's Fix set closes unsaved; `action: commit` with `outcome` `ok`, `unchanged`, `refused` with `code` (`not-writable` or
-`domain`), or `failed`), `gym_log_set` (`action` `add` or `remove`; `outcome` `ok`, `refused` with `code`, or `failed`; a
-remove is told as it is held, and its release, refusal and Undo keep the room's `gym_action` `delete` and `undo`) and the shell
-bar's Weigh in under the iPhone's `gym_action` (`screen: log`, `action: open`, `item: weigh_in`). Never a movement's or a
-routine's name, an id, a load, reps or a note. The writes underneath keep their own `gym_action` (`set-correct`,
-`session-correct`, `bodyweight-save`), and a failure they meet reports at the runtime's boundary as above (`gym-set-correct`,
-`gym-session-correct`, `gym-bodyweight-save`). The shared log tells nothing and offers no verb.
+set of labels, an unknown one sending nothing. Never a movement's or a routine's name, an id, a load, reps or a note.
+
+- `gym_log_filter`: `filter` (`date`, `movement`, `routine` or `bodyweight`) and `action` (`apply` or `clear`). Clear all, a
+  chip's ×, the notice's Clear filters and the empty log's Clear filters each tell one `clear` per filter they clear. Choosing
+  Bodyweight drops a movement and a routine, and choosing either drops Bodyweight: each filter dropped is told `clear`.
+- `gym_log_cell`: `action: cancel` as a cell or the phone's Fix set closes unsaved, a new set let go included; `action: commit`
+  with `outcome` `ok`, `unchanged` (nothing changed), `failed`, or `refused` with `code`: `domain` for a load, reps or note the
+  cell refuses before writing, and `not-writable` or `domain` for a fix the log refuses.
+- `gym_log_set`: `action` `add` or `remove`, `outcome` `ok`, `refused` with `code` (`not-writable` or `domain`), or `failed`. A
+  remove is told once its hold lands, or as the hold is refused or fails; a set already held is told nothing.
+- `gym_action` under the iPhone's labels: `screen: log`, `item: weigh_in`, with `action: open` for the shell bar's Weigh in
+  and `action: fix` for a weigh-in opened from the table, its menu or its chart.
+
+The writes underneath keep the room's `gym_action`: `set-correct` for a cell or Fix set, `session-correct` for an added set
+(the runtime's `addSet`), `bodyweight-save` (refused with `code: domain` when the sheet refuses the number), and for a
+removal `delete` with `held` as the hold lands. The engine's release at the deadline tells no `gym_action`; an Undo that
+takes the hold back is `delete` with `undone`, one that finds nothing left `delete` with `closed`. An unexpected failure
+reports `gym-set-correct`, `gym-session-correct`, `gym-bodyweight-save`, `gym-delete` or `gym-undo` with the error's stack
+frames; a refusal and a store failure report none. The shared log tells no event and offers no verb; a shared-log read that
+answers 5xx or does not answer reports `gym-shared-log`, and an unknown, revoked or expired link (4xx) reports nothing.
 
 Proposal decisions run through the gym domain. Removal snapshots persist in the account replica
 until their outcome is visible; acknowledging one emits `gym_action` with `proposal-apply` and

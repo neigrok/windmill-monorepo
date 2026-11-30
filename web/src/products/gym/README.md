@@ -233,7 +233,9 @@ in the catalog.
 
 ## Observability
 
-`gymRuntime.js` owns the gym telemetry boundary. A workout's steps tell the iPhone's events through `workoutStep`, its
+`gymRuntime.js` owns the gym telemetry boundary. The log's steps (`gym_log_filter`, `gym_log_cell`, `gym_log_set` and its
+weigh-in `gym_action`s) go through `logStep`, and what each one carries, with the failures the log's writes report, is
+written in `web/OBSERVABILITY.md`'s gym section. A workout's steps tell the iPhone's events through `workoutStep`, its
 properties each one of a closed set of labels and never a name or an id of a workout, a routine or a movement:
 `gym_session_started` (`door`: `routine` or `empty`), `gym_set_logged`, `gym_session_finished`, `gym_workout_plan_changed`
 (one per kind of edit, `action`, `door: workout`), `gym_workout_adjusted` (`field`: `weight` or `reps`),

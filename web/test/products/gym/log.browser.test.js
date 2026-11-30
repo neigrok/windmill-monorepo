@@ -304,6 +304,17 @@ test('Chromium 1440: the arrows step over a set its delete holds, and a removal 
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-set')), 'set_ses_upper_1');
     await page.keyboard.press('ArrowRight');
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-set')), 'set_ses_upper_3');
+
+    // A hold this device cannot store is told failed, and the set stays as it was.
+    await page.evaluate(async () => {
+      const { syncSession } = await import('/src/platform/sync/session.js');
+      syncSession.engine.commit = async () => { throw new DOMException('storage refused', 'QuotaExceededError'); };
+    });
+    const third = benchCell(page, 3);
+    await third.hover();
+    await third.getByRole('button', { name: 'Remove set 4 of Bench Press', exact: true }).click();
+    await page.waitForFunction(() => (window.events ?? []).filter((event) => event.name === 'gym_log_set').length === 2);
+    assert.deepEqual(await steps(page, 'gym_log_set'), [{ action: 'remove', outcome: 'ok' }, { action: 'remove', outcome: 'failed' }]);
   });
 });
 
