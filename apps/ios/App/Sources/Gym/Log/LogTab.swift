@@ -63,7 +63,7 @@ struct LogTab: View {
         }
       }
       if !older, let total, !days.isEmpty {
-        Text(total).font(.footnote).monospacedDigit().foregroundStyle(GymPalette.inkDim)
+        Text(total).font(.footnote).foregroundStyle(GymPalette.inkDim)
           .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("gym-log-end")
           .listRowInsets(EdgeInsets(top: RoomSpace.inset, leading: RoomSpace.inset * 2, bottom: RoomSpace.inset, trailing: RoomSpace.inset))
           .listRowSeparator(.hidden).listRowBackground(GymPalette.canvas)
@@ -232,7 +232,7 @@ struct LogEntryLabel: View {
       Image(systemName: symbol).resizable().scaledToFit().frame(width: 20, height: 20).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 2) {
         HStack(spacing: RoomSpace.related) {
-          Text(title).font(workout ? .body.weight(.semibold) : .body).monospacedDigit()
+          Text(title).font(workout ? .body.weight(.semibold) : .body)
           if record { Circle().fill(GymPalette.record).frame(width: 8, height: 8).accessibilityLabel("New best") }
         }
         if let meta { Text(meta).font(.footnote).foregroundStyle(GymPalette.inkDim) }
@@ -246,7 +246,7 @@ struct LogEntryLabel: View {
   var clock: some View {
     HStack(spacing: RoomSpace.small) {
       if unsent { Image(systemName: "iphone").accessibilityLabel("On this phone") }
-      if let time { Text(time).monospacedDigit() }
+      if let time { Text(time) }
     }.font(.subheadline).foregroundStyle(GymPalette.inkDim)
   }
 }
