@@ -15,14 +15,13 @@ struct StepWorkspaceSections: View {
   let addingSubtask: FocusState<Bool>.Binding
   @Binding var addingLink: Bool
   @State private var subtask = ""
-  @ScaledMetric(relativeTo: .body) private var symbolColumn = 24.0
 
   var body: some View {
     Section {
       ForEach(workspace.subtasks, id: \.id) { subtask in
         Toggle(isOn: Binding(get: { subtask.done }, set: { _ in roadmap.toggle(subtask) })) {
           Text(subtask.label).foregroundStyle(subtask.done ? RoadmapPalette.inkDim : RoadmapPalette.ink)
-        }.toggleStyle(SubtaskCheck(column: symbolColumn))
+        }.toggleStyle(SubtaskCheck())
           .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button("Delete", systemImage: "trash", role: .destructive) { roadmap.remove(subtask) }.tint(nil)
           }.accessibilityIdentifier("roadmap-subtask")
@@ -93,13 +92,11 @@ struct StepSectionHeader: View {
 
 // A subtask's check (the kit's Row / Subtask): a ring a tap fills, in the room's accent. VoiceOver hears the switch it is.
 struct SubtaskCheck: ToggleStyle {
-  let column: Double
-
   func makeBody(configuration: Configuration) -> some View {
     Button { configuration.isOn.toggle() } label: {
       HStack(spacing: 12) {
         Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle").imageScale(.large)
-          .foregroundStyle(configuration.isOn ? RoadmapPalette.accent : RoadmapPalette.inkFaint).frame(width: column)
+          .foregroundStyle(configuration.isOn ? RoadmapPalette.accent : RoadmapPalette.inkFaint).modifier(SymbolColumn())
         configuration.label.frame(maxWidth: .infinity, alignment: .leading)
       }.contentShape(Rectangle())
     }.buttonStyle(.plain)
@@ -113,11 +110,10 @@ struct StepLinkRow: View {
   let title: String
   let host: String?
   var opens: URL?
-  @ScaledMetric(relativeTo: .body) private var symbolColumn = 24.0
 
   var body: some View {
     let row = HStack(spacing: 12) {
-      Image(systemName: "link").frame(width: symbolColumn).accessibilityHidden(true)
+      Image(systemName: "link").modifier(SymbolColumn()).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 2) {
         Text(title)
         if let host { Text(host).font(.footnote).foregroundStyle(RoadmapPalette.inkDim) }

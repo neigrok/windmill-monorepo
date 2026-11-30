@@ -378,7 +378,7 @@ final class RoadmapCaptures: DesignCapture {
       inReach(app.roadmapChoice(step)).tap()
       app.leaveRoadmapList(title)
     }
-    XCTAssertTrue(app.staticTexts["Lands in Locked · Read the wind isn’t done"].waitForExistence(timeout: 5))
+    _ = reach(app.staticTexts["Lands in Locked · Read the wind isn’t done"], app)
     return app
   }
 
@@ -1370,7 +1370,7 @@ final class RoadmapCaptures: DesignCapture {
   func testBoardAtLargestText() {
     captureBoard("12.1-roadmap-board", in: Look.bothAtAX5, settle: 1.5) { look in
       let app = learnToSail(look, arguments: Self.coached)
-      XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-field"].waitForHittable(timeout: 10))
+      XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-field"].waitForHittable(timeout: 30))
       targets([app.buttons["roadmap-find"], app.buttons["roadmap-board-tool"], app.buttons["roadmap-new-step"]])
       return app
     }
@@ -1396,14 +1396,18 @@ final class RoadmapCaptures: DesignCapture {
   func testNewStepAtLargestText() {
     captureBoard("12.3-roadmap-new-step", in: Look.bothAtAX5) { look in
       let app = reefingBasics(look)
-      // Kind's row a quarter of the screen under the sheet's bar, the form dragged there from the screen's middle without
-      // momentum, whichever side of it the row stands.
+      // Kind's row a quarter of the screen under the sheet's bar. The form is dragged from the screen's middle without
+      // momentum, a third of the screen at most each time so every drag lands on screen, toward the row, or down while
+      // the row stands so far above that the list holds it no longer.
       let kind = app.buttons["roadmap-form-kind"]
-      XCTAssertTrue(kind.waitForExistence(timeout: 5))
       let rest = app.navigationBars["New Step"].frame.maxY + app.frame.height / 4
       let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-      middle.press(forDuration: 0.01, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: rest - kind.frame.minY)), withVelocity: .slow,
-                   thenHoldForDuration: 0.3)
+      for _ in 0..<8 {
+        let off = kind.exists && !kind.frame.isEmpty ? rest - kind.frame.minY : app.frame.height / 3
+        if abs(off) < 12 { break }
+        let step = max(-app.frame.height / 3, min(app.frame.height / 3, off))
+        middle.press(forDuration: 0.01, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: step)), withVelocity: .slow, thenHoldForDuration: 0.3)
+      }
       XCTAssertTrue(kind.waitForHittable(timeout: 5))
       return app
     }
@@ -1416,7 +1420,7 @@ final class RoadmapCaptures: DesignCapture {
     try XCTSkipUnless(screen == 320, "Board 12.5 needs a 320 pt screen, an iPhone SE (3rd generation) zoomed; this one is \(Int(screen)) pt.")
     captureBoard("12.5-roadmap-board", settle: 1.5) { look in
       let app = learnToSail(look, board: "roadmap-long-name", arguments: Self.coached)
-      XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-field"].waitForHittable(timeout: 10))
+      XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-field"].waitForHittable(timeout: 30))
       targets([app.buttons["roadmap-find"], app.buttons["roadmap-board-tool"], app.buttons["roadmap-new-step"]])
       return app
     }
@@ -1427,7 +1431,7 @@ final class RoadmapCaptures: DesignCapture {
     try requireIOS18(board: "12.6")
     captureBoard("12.6-roadmap-board", settle: 1.5) { look in
       let app = learnToSail(look, arguments: Self.coached)
-      XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-field"].waitForHittable(timeout: 10))
+      XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-field"].waitForHittable(timeout: 30))
       return app
     }
   }

@@ -21,7 +21,7 @@ final class RecoveryCaptures: DesignCapture {
       if id == "fixture-overlap" {
         app.buttons["recovery-primary"].tap()
         XCTAssertTrue(app.navigationBars["Fix workout"].waitForExistence(timeout: 5))
-        // A set row reached at the largest text sits under the band at the sheet's foot until it scrolls clear of it.
+        // A set row reached at AX3 sits under the band at the sheet's foot until it scrolls clear of it.
         let set = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "recovery-fix-set-")).firstMatch
         let held = app.descendants(matching: .any)["recovery-fix-held"]
         for _ in 0..<8 where !(set.isHittable && (!held.exists || set.frame.maxY < held.frame.minY)) { app.swipeUp(velocity: .slow) }
@@ -95,5 +95,5 @@ final class RecoveryCaptures: DesignCapture {
       return app
     }
   }
-  func testRecoveryLargestText() { for look in Look.bothAtAX3 { recovery(look) } }
+  func testRecoveryAtAX3() { for look in Look.bothAtAX3 { recovery(look) } }
 }

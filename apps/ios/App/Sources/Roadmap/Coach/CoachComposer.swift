@@ -86,7 +86,7 @@ struct CoachComposer: View {
       Image(systemName: "paperclip").accessibilityLabel(Text("Attach"))
     }
     .menuOrder(.fixed)
-    .modifier(GlassCircle()).accessibilityIdentifier("roadmap-coach-attach")
+    .modifier(GlassCircle(largeContent: Label("Attach", systemImage: "paperclip"))).accessibilityIdentifier("roadmap-coach-attach")
   }
 
   // Where the attach menu takes a photo from: the library, the camera where the phone has one, and a file.

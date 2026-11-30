@@ -234,8 +234,9 @@ whose Find is the Board's and whose one tool is the Board's *Sort and filter* or
 band over New step, which raises the step form. New step leaves the foot while Find is up and while several steps are
 selected. While Fit stands the bar, the switch row and the foot are away and the status bar stays. The room capsule, the
 account, the switch row's circles and the foot's circles keep the size the system's bar items keep at every text size, and
-a long press at the accessibility sizes shows each in the Large Content Viewer (`heldAtBarSize`, 12.1), but the foot's +,
-whose long press stays its menu with *Paste Steps*. It announces
+a long press at the accessibility sizes shows each in the Large Content Viewer by its own title and symbol
+(`heldAtBarSize`, 12.1). The foot's + shows none, by the owner's ruling: the viewer takes the long press, so *Paste Steps*
+could not be reached, and the + keeps its menu instead. It announces
 and plays the band's haptic once, whichever screen stands over it. The foot's + is a button whose tap is New step and whose
 context menu, on a long press, offers *New Step* and *Paste Steps* (02.16). Before the phone's copy is first read the room is its
 bar alone, the room capsule and the account, and a large spinner shows once the read has run half a second
@@ -1370,8 +1371,10 @@ name in a result fail the export.
 
 Section 12 of the Roadmap · iOS page takes the room at the largest text, on a 320 pt screen and on iOS 18, in the tests
 of `RoadmapCaptures` and `RoadmapCoachCaptures` whose captures start `12.`. They launch with Coach in the room where the
-board draws it, and 12.1 also takes the Board as the room ships, with New step alone at its foot. 12.5 runs on an iPhone
-SE (3rd generation) zoomed to 320 × 568 pt and skips on any other screen. simctl sets no Display Zoom, so it is set in
+board draws it, and 12.1 also takes the Board as the room ships, with New step alone at its foot; 12.4 also takes the
+review's Graph, which no board draws at that size. The boards draw the iPhone 17's 402 × 874 pt, so the captures are
+taken on an iPhone 17; 12.3 also passes on an iPhone SE's 375 × 667 pt, which its tests scroll to reach. 12.5 runs on an
+iPhone SE (3rd generation) zoomed to 320 × 568 pt and skips on any other screen. simctl sets no Display Zoom, so it is set in
 the simulator's Settings after each boot: Developer › Display Zoom › View, *Larger Text*, *Set*, then *Use Zoomed*, after
 which SpringBoard restarts zoomed until the simulator shuts down. 12.6 to 12.10 draw iOS 18 and skip on iOS 26 and later.
 12.3 and 12.8 differ from their boards by Coach's composer at the step form's foot, which the form does not have.

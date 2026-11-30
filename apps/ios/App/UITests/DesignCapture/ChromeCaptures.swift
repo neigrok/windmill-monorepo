@@ -161,5 +161,5 @@ final class ChromeCaptures: DesignCapture {
     capture("gym-layout-coach-composing", look, coach)
   }
   func testFloatingLayer() { for look in Look.both { floatingLayer(look) } }
-  func testFloatingLayerLargestText() { for look in Look.bothAtAX3 { floatingLayer(look) } }
+  func testFloatingLayerAtAX3() { for look in Look.bothAtAX3 { floatingLayer(look) } }
 }

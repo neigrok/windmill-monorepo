@@ -216,8 +216,8 @@ final class RoutinesCaptures: DesignCapture {
     }
   }
 
-  // 02L.8: the movement form at the largest text, the stepper rows stacked and the Load field under its label.
-  func testMovementFormAtLargestText() {
+  // 02L.8: the movement form at AX3, the stepper rows stacked and the Load field under its label.
+  func testMovementFormAtAX3() {
     for look in Look.bothAtAX3 {
       let app = launch("shell-last-room", look)
       openGymFromJournal(app, opensOn: .coach); open(.routines, app)

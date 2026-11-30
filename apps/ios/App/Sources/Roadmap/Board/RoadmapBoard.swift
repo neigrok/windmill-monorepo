@@ -249,6 +249,7 @@ struct BoardTool: View {
 
   var body: some View {
     let reading = roadmap.reading
+    let symbol = reading.narrows ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
     Menu {
       // An inline picker in a menu drops its label on iOS 26.5, so the order is a section of three toggles under Sort.
       Section(String(localized: "Sort", comment: "The Board's Sort and filter menu: the order of Up next and Locked")) {
@@ -270,8 +271,8 @@ struct BoardTool: View {
         Button("Select Steps", systemImage: "checkmark.circle") { roadmap.startSelecting(nil, from: .tool) }
       }
     } label: {
-      Label("Sort and filter", systemImage: reading.narrows ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-    }.menuOrder(.fixed).modifier(GlassCircle()).accessibilityIdentifier("roadmap-board-tool")
+      Label("Sort and filter", systemImage: symbol)
+    }.menuOrder(.fixed).modifier(GlassCircle(largeContent: Label("Sort and filter", systemImage: symbol))).accessibilityIdentifier("roadmap-board-tool")
   }
 
   // One order, checked while it stands.

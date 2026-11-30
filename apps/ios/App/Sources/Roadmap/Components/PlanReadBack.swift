@@ -25,12 +25,11 @@ struct PlanCounts: View {
 // A step as it will land: its state's symbol in its kind's colour, and its name, dimmed while it is Locked.
 struct PlannedStepRow: View {
   let landing: RoadmapPlan.Landing
-  @ScaledMetric(relativeTo: .body) var symbolColumn = 24.0
 
   var body: some View {
     let column = BoardRead.Column.Name(landing.state)
     HStack(alignment: .firstTextBaseline, spacing: 12) {
-      Image(systemName: column.symbol).imageScale(.large).foregroundStyle(RoadmapPalette.kind(landing.color)).frame(width: symbolColumn)
+      Image(systemName: column.symbol).imageScale(.large).foregroundStyle(RoadmapPalette.kind(landing.color)).modifier(SymbolColumn())
         .accessibilityLabel(column.title)
       Text(RoadmapModel.Row.name(of: landing.label)).foregroundStyle(column == .locked ? RoadmapPalette.inkDim : RoadmapPalette.ink)
     }.listRowBackground(RoadmapPalette.card).accessibilityElement(children: .combine).accessibilityIdentifier("roadmap-planned-step")

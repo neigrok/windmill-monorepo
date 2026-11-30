@@ -34,7 +34,6 @@ struct RoadmapStepPage: View {
   @State private var nameScrolledAway = false
   @State private var addingLink = false
   @FocusState private var addingSubtask: Bool
-  @ScaledMetric(relativeTo: .body) private var symbolColumn = 24.0
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
@@ -83,7 +82,7 @@ struct RoadmapStepPage: View {
       Section {
         NavigationLink(value: roadmap.stacked(.history(of: row.id))) {
           HStack(spacing: 12) {
-            Image(systemName: "clock.arrow.circlepath").foregroundStyle(RoadmapPalette.accent).frame(width: symbolColumn).accessibilityHidden(true)
+            Image(systemName: "clock.arrow.circlepath").foregroundStyle(RoadmapPalette.accent).modifier(SymbolColumn()).accessibilityHidden(true)
             Text("History").foregroundStyle(RoadmapPalette.ink)
           }
         }.accessibilityIdentifier("roadmap-step-history")
@@ -152,7 +151,8 @@ struct RoadmapStepPage: View {
               .buttonStyle(RoomPrimaryStyle(room: .roadmap)).accessibilityIdentifier("roadmap-complete")
             if let coach, !coach.sheet {
               Button("Ask Coach", systemImage: "bubble.left.and.bubble.right") { coach.open(in: roadmap, about: (row.id, row.step.label), from: .step) }
-                .modifier(GlassCircle()).accessibilityIdentifier("roadmap-coach-circle")
+                .modifier(GlassCircle(largeContent: Label("Ask Coach", systemImage: "bubble.left.and.bubble.right")))
+                .accessibilityIdentifier("roadmap-coach-circle")
             }
           }.padding(.horizontal, RoomSpace.inset).padding(.vertical, 6)
         } else if roadmap.owns, row.card.column == .upNext, let opening = row.opening {
@@ -179,7 +179,7 @@ struct RoadmapStepPage: View {
     let row = page.row
     let detail = Self.detail(of: page, in: open)
     let symbol = Image(systemName: row.card.column.symbol).imageScale(.large).foregroundStyle(RoadmapPalette.kind(row.step.color))
-      .frame(width: symbolColumn).accessibilityHidden(true)
+      .modifier(SymbolColumn()).accessibilityHidden(true)
     let state = Text(row.card.column.title).fontWeight(.semibold).foregroundStyle(RoadmapPalette.ink)
     let why = detail.isEmpty ? nil : Text(detail).font(.footnote).foregroundStyle(RoadmapPalette.inkDim)
     return HStack(spacing: 12) {
