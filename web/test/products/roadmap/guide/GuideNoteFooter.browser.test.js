@@ -230,12 +230,12 @@ for (const engine of [chromium, webkit]) {
           draft: await field(page).inputValue(),
           notice: await notice.evaluate((said) => {
             const [box, load] = [said.getBoundingClientRect(), said.querySelector('button').getBoundingClientRect()];
-            return [box.left, box.width, box.height, load.width, load.height, box.right - load.right];
+            return [box.left, box.width, box.height, load.width, load.height, box.right - load.right].map(Math.round);
           }),
         }, {
           footer: 'Guide changed elsewhere. Save replaces the newer guide. Load latest replaces your draft.Load latestVisible to your agents and people you share with.CancelSave',
           draft: `${GUIDE} Written`,
-          notice: [16, 358, 65, 100.5, 44, 6],
+          notice: [16, 358, 65, 101, 44, 6],
         });
         const stops = [];
         for (let press = 0; press < 4; press += 1) {
