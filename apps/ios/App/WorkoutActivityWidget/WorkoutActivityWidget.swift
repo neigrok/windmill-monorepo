@@ -47,7 +47,7 @@ struct WorkoutActivityWidget: Widget {
             } else {
               Text(context.state.movement).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
               if let place = context.state.place {
-                Text(place.uppercased()).font(.caption2).fontDesign(.monospaced).tracking(0.7).foregroundStyle(.secondary).lineLimit(1)
+                Text(place.uppercased()).font(.caption2).monospacedDigit().tracking(0.7).foregroundStyle(.secondary).lineLimit(1)
                   .minimumScaleFactor(0.7)
               }
             }
@@ -105,7 +105,7 @@ struct WorkoutLockScreenCard: View {
           Text("Pick a movement in the app.").font(.subheadline).foregroundStyle(GymPalette.inkDim).lineLimit(2)
         } else {
           Text(state.movement).font(.subheadline).foregroundStyle(GymPalette.inkDim).lineLimit(1)
-          if let place = state.place { Text(place).font(.footnote).fontDesign(.monospaced).foregroundStyle(GymPalette.inkDim).lineLimit(1) }
+          if let place = state.place { Text(place).font(.footnote).monospacedDigit().foregroundStyle(GymPalette.inkDim).lineLimit(1) }
           Spacer(minLength: 4)
           if !state.load.isEmpty, state.reps > 0 {
             Text("\(state.load) × \(state.reps)").font(.title2.weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
@@ -139,7 +139,7 @@ struct WorkoutRestClock: View {
     VStack(alignment: .trailing, spacing: 0) {
       WorkoutActivityClock.rest(state).font(numeral)
       if state.lastSetAt != nil, let rest = state.restReading {
-        Text("/ \(rest)").font(target).fontDesign(.monospaced).foregroundStyle(.secondary)
+        Text("/ \(rest)").font(target).monospacedDigit().foregroundStyle(.secondary)
           .accessibilityLabel("Rest target").accessibilityValue(rest)
       }
     }

@@ -69,7 +69,7 @@ struct MovementRow: View {
           HStack(spacing: RoomSpace.small) {
             ForEach(Array(line.sequence.enumerated()), id: \.offset) { index, set in
               if index > 0 { Image(systemName: "chevron.right").font(.system(size: 7)).foregroundStyle(GymPalette.inkFaint) }
-              Text(set).monospacedDigit()
+              Text(set)
             }
           }
         }
@@ -84,7 +84,7 @@ struct MovementRow: View {
   func fact(_ text: String, symbol: String) -> some View {
     HStack(spacing: 4) {
       Image(systemName: symbol)
-      Text(text).monospacedDigit()
+      Text(text)
     }
   }
 }

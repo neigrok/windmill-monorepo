@@ -91,7 +91,7 @@ struct LogDatedChart: View {
           ForEach(ticks, id: \.self) { value in
             Text(Readout.weight(value)).fixedSize().frame(height: 14).offset(y: y(value, height: height) - 7)
           }
-        }.font(.caption2.monospaced()).foregroundStyle(GymPalette.inkDim).frame(minWidth: 24, maxHeight: height, alignment: .topLeading)
+        }.font(.caption2).foregroundStyle(GymPalette.inkDim).frame(minWidth: 24, maxHeight: height, alignment: .topLeading)
           .frame(height: height, alignment: .top).accessibilityHidden(true)
         GeometryReader { geometry in
           let width = max(geometry.size.width, CGFloat(Set(points.map(\.date)).count) * 12), marked = marked
@@ -128,7 +128,7 @@ struct LogDatedChart: View {
                 ForEach(months, id: \.self) { month in
                   Text(dates.monthTick(month)).fixedSize().offset(x: x(LogPresentation.date(month), width: width))
                 }
-              }.font(.caption2.monospaced()).foregroundStyle(GymPalette.inkDim).frame(width: width, height: 14, alignment: .topLeading)
+              }.font(.caption2).foregroundStyle(GymPalette.inkDim).frame(width: width, height: 14, alignment: .topLeading)
                 .accessibilityHidden(true)
             }
           }.frame(width: geometry.size.width, height: height + 18).contentShape(Rectangle()).clipped()
@@ -157,13 +157,13 @@ struct LogDatedChart: View {
       }
       ForEach(Array(gaps.enumerated()), id: \.offset) { _, gap in
         Text(series.gap(day(gap.0.date), day(gap.1.date)))
-          .font(.caption.monospacedDigit()).foregroundStyle(GymPalette.inkDim)
+          .font(.caption).foregroundStyle(GymPalette.inkDim)
       }
       if let point = ordered.first(where: { $0.id == inspected }) {
-        Text(point.label).font(.footnote.monospaced()).foregroundStyle(point.id == bestID ? GymPalette.record : GymPalette.ink)
+        Text(point.label).font(.footnote).foregroundStyle(point.id == bestID ? GymPalette.record : GymPalette.ink)
           .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("gym-chart-reading")
       } else {
-        Text(caption).font(.footnote.monospaced()).foregroundStyle(GymPalette.inkDim)
+        Text(caption).font(.footnote).foregroundStyle(GymPalette.inkDim)
           .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("gym-chart-caption")
       }
     }.contentShape(Rectangle()).clipped().accessibilityElement(children: .contain)

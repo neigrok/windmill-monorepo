@@ -1,17 +1,3 @@
-<!--
-  Resend template `reminder`; plain-text twin reminder.txt.
-  Every variable is triple-braced and substitutes raw, with no escaping tier: URLs keep their
-  & = ?, and a hex colour lands inside a style attribute unmangled. The values that can carry user
-  text ({{{tree_name}}}, the step labels) are sanitised server-side; {{{step_1_color}}} and its
-  siblings are the six-hue enum rendered to hex by the server and are never user text.
-  {{{ready_phrase}}}, {{{more_on_tree}}} and {{{more_ready}}} arrive as finished sentences — the
-  template counts nothing and pluralises nothing — and the last two are empty strings when there is
-  nothing to say. {{{more_on_tree}}} is what the three step slots did not fit in THIS tree;
-  {{{more_ready}}} counts OTHER trees.
-  {{{settings_url}}} must carry the hash — https://windmill.works/#/settings — because the app is
-  hash-routed and a bare /settings path falls through to the SPA root.
-  Reminders always carry the pause link and the once-a-week promise line in the footer.
--->
 <!DOCTYPE html>
 <html lang="en" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
@@ -20,126 +6,113 @@
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="color-scheme" content="light">
 <meta name="supported-color-schemes" content="light">
-<title>Your frontier is waiting</title>
+<title>Ready when you are</title>
 <!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><![endif]-->
 <style>
-  /* Light-only: Apple Mail / iOS Mail must not auto-darken this transactional mail. */
   :root, body { color-scheme: only light; }
   html, body { margin: 0 !important; padding: 0 !important; }
   body { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
-  table { border-collapse: collapse !important; }
-  img { border: 0; line-height: 100%; }
   @media (max-width: 560px) {
-    .wm-card-pad { padding: 30px 24px !important; }
-    .wm-sunken-pad { padding: 18px 18px !important; }
+    .wm-gutter { padding: 16px 12px 32px !important; }
+    .wm-column { width: 100% !important; }
+    .wm-sheet { padding: 0 24px 28px !important; }
+    .wm-head { padding: 18px 0 16px !important; }
+    .wm-h1 { padding-top: 28px !important; font-size: 28px !important; line-height: 33px !important; }
+    .wm-lede { padding-top: 12px !important; }
+    .wm-gap-28 { padding-top: 24px !important; }
+    .wm-gap-24 { padding-top: 20px !important; }
+    .wm-gap-22 { padding-top: 18px !important; }
+    .wm-button { width: 100% !important; }
+    .wm-button a { display: block !important; text-align: center !important; }
+    .wm-footer { padding: 20px 12px 0 !important; }
   }
 </style>
 </head>
-<body class="wm-canvas" bgcolor="#F9F5EB" style="margin:0; padding:0; background:#F9F5EB; color-scheme:only light;">
+<body bgcolor="#F9F5EB" style="margin:0; padding:0; background:#F9F5EB; color-scheme:only light;">
 <div style="display:none; font-size:1px; line-height:1px; max-height:0; max-width:0; opacity:0; overflow:hidden; mso-hide:all;">
-  Your frontier is waiting &mdash; finish one and the next branch unlocks.&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;
+  {{{tree_name}}} has {{{ready_phrase}}} ready, whenever you are.&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;
 </div>
-<center role="article" aria-roledescription="email" lang="en" class="wm-canvas" style="width:100%; background:#F9F5EB;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="wm-canvas" bgcolor="#F9F5EB" style="background:#F9F5EB; width:100%; min-width:100%;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F9F5EB" style="background:#F9F5EB; width:100%;">
   <tr>
-    <td align="center" style="padding:36px 16px 48px;">
+    <td align="center" class="wm-gutter" style="padding:40px 40px 48px;">
       <!--[if mso]><table role="presentation" align="center" width="520" cellpadding="0" cellspacing="0" border="0"><tr><td width="520"><![endif]-->
-      <table role="presentation" width="520" align="center" cellpadding="0" cellspacing="0" border="0" style="width:520px; max-width:100%; margin:0 auto;">
-
+      <table role="presentation" class="wm-column" width="520" align="center" cellpadding="0" cellspacing="0" border="0" style="width:520px; max-width:100%; margin:0 auto;">
         <tr>
-          <td align="center" class="wm-wordmark" style="padding:6px 0 22px; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:23px; font-weight:700; color:#BC6C42; letter-spacing:-0.2px;">
-            Windmill
-          </td>
-        </tr>
-
-        <tr>
-          <td class="wm-card wm-card-pad" bgcolor="#FFFFFF" style="background:#FFFFFF; border:1px solid #E5D9C0; border-radius:24px; padding:38px 44px 34px;">
+          <td class="wm-sheet" bgcolor="#FDFBF6" style="background:#FDFBF6; border:1px solid #E5D9C0; border-radius:12px; padding:0 44px 40px;">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
               <tr>
-                <td align="center" class="wm-h" style="font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:27px; font-weight:700; line-height:1.2; color:#211B13; padding-bottom:12px;">
-                  Your frontier is waiting
-                </td>
+                <td class="wm-head" valign="middle" style="padding:22px 0 20px; border-bottom:1px solid #F1EADA; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:17px; line-height:24px; font-weight:600; letter-spacing:-0.25px; color:#BC6C42;">Windmill</td>
+                <td class="wm-head" align="right" valign="middle" style="padding:22px 0 20px; border-bottom:1px solid #F1EADA; font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace; font-size:11px; line-height:16px; letter-spacing:0.66px; text-transform:uppercase; color:#6F5F45; white-space:nowrap;">Roadmap &middot; weekly</td>
+              </tr>
+            </table>
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td class="wm-h1" style="padding-top:36px; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:34px; line-height:38px; font-weight:500; letter-spacing:-0.75px; color:#211B13;">Ready when you are</td>
               </tr>
               <tr>
-                <td align="center" class="wm-p" style="font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:16px; line-height:1.55; color:#6F5F45; padding-bottom:24px;">
-                  <strong style="color:inherit;">{{{tree_name}}}</strong> has {{{ready_phrase}}} ready whenever you are.
-                </td>
+                <td class="wm-lede" style="padding-top:14px; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:16px; line-height:26px; color:#514431;"><strong style="font-weight:600; color:#211B13;">{{{tree_name}}}</strong> has {{{ready_phrase}}} ready, whenever you have a minute.</td>
               </tr>
-
               <tr>
-                <td>
-                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="wm-sunken" bgcolor="#F9F5EB" style="background:#F9F5EB; border:1px solid #F1EADA; border-radius:16px;">
+                <td class="wm-gap-28" style="padding-top:28px; padding-bottom:6px;">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                     <tr>
-                      <td class="wm-sunken-pad" style="padding:20px 22px;">
-                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                      <td bgcolor="#FFFFFF" style="background:#FFFFFF; border:1px solid #E5D9C0; border-radius:10px; padding:0 18px 12px;">
+                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;">
                           <tr>
-                            <td class="wm-step" style="font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:16px; font-weight:700; color:#2C2416;">
-                              {{{tree_name}}}
-                            </td>
-                            <td align="right" class="wm-counter" style="font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-variant-numeric:tabular-nums; font-size:13px; color:#6F5F45; white-space:nowrap;">
-                              {{{done}}}/{{{total}}} done
-                            </td>
+                            <td style="padding:14px 0 12px; border-bottom:1px solid #F1EADA; font-size:15px; line-height:22px; font-weight:600; letter-spacing:-0.15px; color:#211B13;">{{{tree_name}}}</td>
+                            <td align="right" style="padding:14px 0 12px 12px; border-bottom:1px solid #F1EADA; font-size:13px; line-height:20px; font-weight:500; font-variant-numeric:tabular-nums; color:#6F5F45; white-space:nowrap;">{{{done}}}/{{{total}}} done</td>
+                          </tr>
+                          <tr>
+                            <td colspan="2" style="padding:14px 0 4px; font-size:11px; line-height:16px; font-weight:600; letter-spacing:0.88px; text-transform:uppercase; color:#6F5F45;">Ready now</td>
                           </tr>
                         </table>
-
-                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px;">
-                          <tr>
-                            <td class="wm-ready" style="padding:12px 0 4px; border-top:1px solid #F1EADA; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:#92805F;">
-                              Ready now
-                            </td>
-                          </tr>
-                        </table>
-
-                        <!-- three fixed slots, never a provider-side repeat; an empty slot draws a transparent dot and no text -->
-                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                          <tr>
-                            <td width="20" valign="middle" style="width:20px;">
-                              <div style="width:8px; height:8px; font-size:0; line-height:0; border-radius:999px; background:{{{step_1_color}}};">&nbsp;</div>
-                            </td>
-                            <td class="wm-step" style="font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:15px; line-height:30px; font-weight:600; color:#2C2416;">
-                              {{{step_1_label}}}
-                            </td>
-                          </tr>
-                          <tr>
-                            <td width="20" valign="middle" style="width:20px;">
-                              <div style="width:8px; height:8px; font-size:0; line-height:0; border-radius:999px; background:{{{step_2_color}}};">&nbsp;</div>
-                            </td>
-                            <td class="wm-step" style="font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:15px; line-height:30px; font-weight:600; color:#2C2416;">
-                              {{{step_2_label}}}
-                            </td>
-                          </tr>
-                          <tr>
-                            <td width="20" valign="middle" style="width:20px;">
-                              <div style="width:8px; height:8px; font-size:0; line-height:0; border-radius:999px; background:{{{step_3_color}}};">&nbsp;</div>
-                            </td>
-                            <td class="wm-step" style="font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:15px; line-height:30px; font-weight:600; color:#2C2416;">
-                              {{{step_3_label}}}
-                            </td>
-                          </tr>
-                          <tr>
-                            <td width="20" style="width:20px; font-size:0; line-height:0;"></td>
-                            <td class="wm-more" style="font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:13px; line-height:26px; color:#92805F;">{{{more_on_tree}}}</td>
-                          </tr>
+                        <!-- a step's dot takes no height of its own (negative margins), so an empty slot collapses to nothing -->
+                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;">
+                    <tr>
+                      <td width="20" valign="middle" style="width:20px; font-size:0; line-height:0;"><div style="width:8px; height:8px; margin:-4px 0; border-radius:999px; background:{{{step_1_color}}};">&nbsp;</div></td>
+                      <td style="font-size:15px; line-height:32px; font-weight:500; color:#211B13;">{{{step_1_label}}}</td>
+                    </tr>
+                    <tr>
+                      <td width="20" valign="middle" style="width:20px; font-size:0; line-height:0;"><div style="width:8px; height:8px; margin:-4px 0; border-radius:999px; background:{{{step_2_color}}};">&nbsp;</div></td>
+                      <td style="font-size:15px; line-height:32px; font-weight:500; color:#211B13;">{{{step_2_label}}}</td>
+                    </tr>
+                    <tr>
+                      <td width="20" valign="middle" style="width:20px; font-size:0; line-height:0;"><div style="width:8px; height:8px; margin:-4px 0; border-radius:999px; background:{{{step_3_color}}};">&nbsp;</div></td>
+                      <td style="font-size:15px; line-height:32px; font-weight:500; color:#211B13;">{{{step_3_label}}}</td>
+                    </tr>
+                    <tr>
+                      <td width="20" style="width:20px;"></td>
+                      <td style="font-size:13px; line-height:24px; color:#6F5F45;">{{{more_on_tree}}}</td>
+                    </tr>
                         </table>
                       </td>
                     </tr>
                   </table>
                 </td>
               </tr>
-
               <tr>
-                <td align="center" style="font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:13px; line-height:1.5; color:#92805F; padding-top:14px;">{{{more_ready}}}</td>
+                <td style="font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:13px; line-height:32px; color:#6F5F45;">{{{more_ready}}}</td>
               </tr>
-
               <tr>
-                <td align="center" style="padding:28px 0 6px;">
-                  <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center">
+                <td class="wm-gap-22" style="padding-top:22px;">
+                  <table role="presentation" class="wm-button" cellpadding="0" cellspacing="0" border="0">
                     <tr>
-                      <td align="center" bgcolor="#BC6C42" style="background:#BC6C42; border-radius:999px; mso-padding-alt:15px 38px;">
-                        <a href="{{{tree_url}}}" style="display:inline-block; padding:15px 38px; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:16px; font-weight:800; line-height:1; color:#FFFFFF; text-decoration:none; border-radius:999px;">
-                          Open your tree
-                        </a>
+                      <td bgcolor="#9D5330" style="background:#9D5330; border-radius:999px; mso-padding-alt:14px 26px;">
+                        <a href="{{{tree_url}}}" style="display:inline-block; padding:14px 26px; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:15px; line-height:20px; font-weight:600; color:#FFFFFF; text-decoration:none; border-radius:999px;">Open your tree</a>
                       </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding-top:16px; padding-bottom:8px; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:12px; line-height:16px; font-weight:500; color:#6F5F45;">Or open</td>
+              </tr>
+              <tr>
+                <td bgcolor="#F9F5EB" style="background:#F9F5EB; border:1px solid #E5D9C0; border-radius:8px; padding:12px 14px;">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace; line-height:20px; color:#9D5330;">
+                    <tr>
+                      <td width="13" valign="top" style="width:13px; padding-right:10px; font-size:13px;">&rarr;</td>
+                      <td style="font-size:12.5px; word-break:break-all;"><a href="{{{tree_url}}}" style="color:#9D5330; text-decoration:none; word-break:break-all;">{{{tree_url}}}</a></td>
                     </tr>
                   </table>
                 </td>
@@ -147,21 +120,17 @@
             </table>
           </td>
         </tr>
-
-        <!-- reminders always carry the promise line and the pause link -->
         <tr>
-          <td align="center" class="wm-mut" style="padding:22px 12px 0; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:12.5px; line-height:1.6; color:#92805F;">
-            You get this once a week, only while a tree has steps ready.<br>
-            <a href="{{{pause_url}}}" class="wm-link" style="color:#9D5330; text-decoration:underline;">Pause reminders</a> &middot; <a href="{{{settings_url}}}" class="wm-link" style="color:#9D5330; text-decoration:underline;">Manage in settings</a><br>
-            Windmill &middot; <a href="https://windmill.works" class="wm-link" style="color:#9D5330; text-decoration:none;">windmill.works</a>
+          <td class="wm-footer" style="padding:24px 4px 0; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:12px; line-height:18px; color:#6F5F45;">
+            You get this once a week, only while a tree has steps ready.
+            <div style="padding-top:4px;"><a href="{{{pause_url}}}" style="color:#9D5330; font-weight:500; text-decoration:none;">Pause reminders &rarr;</a>&nbsp;&nbsp;&nbsp;<a href="{{{settings_url}}}" style="color:#9D5330; font-weight:500; text-decoration:none;">Manage in settings &rarr;</a></div>
+            <div style="padding-top:4px;">Windmill &middot; <a href="https://windmill.works" style="color:#9D5330; font-weight:500; text-decoration:none;">windmill.works</a></div>
           </td>
         </tr>
-
       </table>
       <!--[if mso]></td></tr></table><![endif]-->
     </td>
   </tr>
 </table>
-</center>
 </body>
 </html>
