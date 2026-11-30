@@ -7,7 +7,7 @@
 // and only where its Undo applied.
 
 import { Clock } from '../core/clock.js';
-import { conformDelta } from '../core/conform.js';
+import { declaredDelta } from '../core/conform.js';
 import { jcs, sameJson } from '../core/jcs.js';
 import { moveEntry } from '../core/machines.js';
 import { compareSlots, creatableFault, inverseOutcomes, recipeFault, recordValues, restorableSlotFault, REVIVAL_VALUES_SCHEMA, revivalValues, revivesKeyed, sameRecord, sameSlot, valueIn, versionIn } from '../core/restore.js';
@@ -41,7 +41,7 @@ function declaredRecipe(registry, recipe) {
   if (recipe.kind !== 'restore') return recipe;
   return { ...recipe, operations: recipe.operations.filter((op) => op.kind !== 'field' || declared(op.target)).map((op) => {
     if (op.kind !== 'createRecord') return op;
-    const { f, x } = conformDelta({ t: op.record.t, ...op.values }, registry);
+    const { f, x } = declaredDelta({ t: op.record.t, ...op.values }, registry);
     return { ...op, values: { ...(f && { f }), ...(x && { x }) } };
   }) };
 }

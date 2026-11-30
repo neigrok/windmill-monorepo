@@ -777,7 +777,7 @@ export function createGymApi(engine, { event = gymStep, recovered = gymRecovery,
       const outcome = await runner.run(savingWorkout(ImportSession({ id, startedAt: new Instant(input.startedAt), finishedAt: new Instant(input.finishedAt),
         routineId: input.routineId == null ? null : new Id(input.routineId, Routine),
         sets: input.sets.map((set) => new ImportedSet({ ...set, id: new Id(set.id, TrainingSet), exerciseId: new Id(set.exerciseId, Exercise),
-          completedAt: new Instant(set.completedAt), rpeNamed: Object.hasOwn(set, 'rpe') })) }), input, null, draft));
+          completedAt: new Instant(set.completedAt) })) }), input, null, draft));
       if (outcome.kind === 'refused') throw gymRefusalError(outcome.refusal);
       event('session-import', outcome.kind === 'committed' ? 'saved-local' : 'unchanged');
       return read((reader) => new TrainingHistory(reader).session(input.id));
@@ -786,7 +786,7 @@ export function createGymApi(engine, { event = gymStep, recovered = gymRecovery,
       const outcome = await runner.run(savingWorkout(CorrectSession({ ...input, id: new Id(record, Session),
         startedAt: new Instant(input.startedAt), finishedAt: new Instant(input.finishedAt),
         sets: input.sets.map((set) => new CorrectedSet({ ...set, id: new Id(set.id, TrainingSet), exerciseId: new Id(set.exerciseId, Exercise),
-          completedAt: new Instant(set.completedAt), rpeNamed: Object.hasOwn(set, 'rpe') })) }), input, record, draft));
+          completedAt: new Instant(set.completedAt) })) }), input, record, draft));
       if (outcome.kind === 'refused') throw gymRefusalError(outcome.refusal);
       event('session-correct', outcome.kind === 'committed' ? 'saved-local' : 'unchanged');
       return read((reader) => new TrainingHistory(reader).session(record));

@@ -2,7 +2,7 @@
 // A signed-out person's Roadmap Coach records at sign-in (roadmap-coach.md §11, engine.md §7.10), against windmill_server
 // serving roadmap's scopes on :$PORT and a THROWAWAY Postgres. This script wipes every sync_* row of $WM_E2E_DB, and
 // roadmap's engine rows with them.
-// - Every request carries the registry's schema, 15, and hello answers it.
+// - Every request carries the registry's schema, 16, and hello answers it.
 // - The account's own browser makes a roadmap, so a sign-in with signed-out work is asked about it.
 // - A browser with no account makes a roadmap, a conversation about it whose turn ended, and a pending proposal about it;
 //   the server holds none of it while it is signed out.
@@ -203,7 +203,7 @@ try {
   check(!discarding.roadmaps().includes(dropped.tree) && after.conversations.every((each) => each.about !== dropped.tree) && after.proposals.every((each) => each.about !== dropped.tree),
     'and the browser that discarded it draws none of it', 'it still draws some');
 
-  check(sent.length > 0 && sent.every((schema) => schema === '15'), 'every request the browsers sent carried Sync-Schema 15', `${new Set(sent).size} carriers`);
+  check(sent.length > 0 && sent.every((schema) => schema === '16'), 'every request the browsers sent carried Sync-Schema 16', `${new Set(sent).size} carriers`);
   check(failures.length === 0, 'the engines report no failure', `failures ${[...new Set(failures)].sort().join(',')}`);
 } catch (error) {
   check(false, 'the run completes', error instanceof Error ? error.constructor.name : 'a thrown value');

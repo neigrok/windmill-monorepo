@@ -123,14 +123,13 @@ export class WorkoutRecovery {
 export class SetFix {
   /**
    * @param {{ id: import('../../../platform/domain-kit/entities.js').Id<TrainingSetValue>, exerciseId: import('../../../platform/domain-kit/entities.js').Id<ExerciseValue>,
-   *   weightKg: number, reps: number, rpe: number | null, note: string, completedAt: Instant }} input
+   *   weightKg: number, reps: number, note: string, completedAt: Instant }} input
    */
-  constructor({ id, exerciseId, weightKg, reps, rpe, note, completedAt }) {
+  constructor({ id, exerciseId, weightKg, reps, note, completedAt }) {
     this.id = id;
     this.exerciseId = exerciseId;
     this.weightKg = weightKg;
     this.reps = reps;
-    this.rpe = rpe;
     this.note = note;
     this.completedAt = completedAt;
     Object.freeze(this);
@@ -138,12 +137,12 @@ export class SetFix {
 
   /** @param {TrainingSetValue} set */
   static of(set) {
-    return new SetFix({ id: set.id, exerciseId: set.exerciseId, weightKg: set.weightKg, reps: set.reps, rpe: set.rpe, note: set.note, completedAt: set.completedAt });
+    return new SetFix({ id: set.id, exerciseId: set.exerciseId, weightKg: set.weightKg, reps: set.reps, note: set.note, completedAt: set.completedAt });
   }
 
   /** @param {SessionId} session */
   set(session) {
-    return new TrainingSetValue(this.id, session, this.exerciseId, this.weightKg, this.reps, this.completedAt, this.rpe, this.note);
+    return new TrainingSetValue(this.id, session, this.exerciseId, this.weightKg, this.reps, this.completedAt, this.note);
   }
 }
 
@@ -314,7 +313,7 @@ export function RecoverStrandedSets(id, placement, revised = null) {
       if (first === undefined || last === undefined) return Decision.unchanged(null);
       const separate = new SessionValue(ids.mint(Session), first.completedAt, last.completedAt, 'finish');
       const copy = new SignedOutWorkout(separate, outside.map((set) => new TrainingSetValue(set.id, separate.id, set.exerciseId,
-        set.weightKg, set.reps, set.completedAt, set.rpe, set.note)));
+        set.weightKg, set.reps, set.completedAt, set.note)));
       const refused = copy.importRefusal(state.moment, state.stored, state.catalogue);
       if (refused !== null) return Decision.refuse(refused);
       const imported = decision(copy.importAction.recorded, { state, routine: null }, ids);
@@ -357,7 +356,7 @@ function placed(id, sets, session, state, ids) {
     if (next === null || next > SetRules.maxNumber) throw new Violation('set.setNumber', new Path('setNumber'), { kind: 'above', max: SetRules.maxNumber });
     numbers.set(movement, next + 1);
     return new CorrectedSet({ id: set.id, exerciseId: set.exerciseId, setNumber: next, weightKg: set.weightKg, reps: set.reps,
-      completedAt: set.completedAt, rpe: set.rpe, note: set.note, rpeNamed: true });
+      completedAt: set.completedAt, note: set.note });
   });
   const correction = CorrectSession({ id, requestId: ids.opaqueID(), startedAt: session.startedAt, finishedAt,
     routineName: session.displayName, sets: corrected, preserveOtherSets: true });

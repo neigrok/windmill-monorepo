@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Button } from '../../design-system/index.js';
 import { t } from './i18n/index.js';
-import { fixOf, fixSubtitle, NO_RPE_LABEL, RPE_RUNGS, SET_NOTE_CAPTION, SET_NOTE_LABEL, setNoteRefusal, showsSetNoteCount, setNoteCountLabel, isSetNoteOverCap } from './fix.js';
+import { fixOf, fixSubtitle, SET_NOTE_CAPTION, SET_NOTE_LABEL, setNoteRefusal, showsSetNoteCount, setNoteCountLabel, isSetNoteOverCap } from './fix.js';
 import { alsoReadsLabel, dayLabel, loadBasisLabel, setLoadLabel } from './log.js';
 import { KG } from './units.js';
 import { correctionScheme, readSetFields, setFields } from './correction/correction.js';
@@ -15,7 +15,6 @@ export function FixSheet({ set, sets = [set], movement, exercise, session, onSav
   const noteRefusal = parsed.field === 'note' ? parsed.reason : setNoteRefusal(draft.note);
   const group = sets.filter((row) => row.exerciseId === set.exerciseId);
   const basis = loadBasisLabel(exercise, 0, KG);
-  const ratings = [null, ...(set.rpe != null && !RPE_RUNGS.includes(set.rpe) ? [set.rpe] : []), ...RPE_RUNGS];
   const save = async (event) => {
     event.preventDefault();
     if (busy) return;
@@ -53,7 +52,6 @@ export function FixSheet({ set, sets = [set], movement, exercise, session, onSav
           {failure && failure.field !== 'note' && <p id="gym-fix-refusal" className="gym-fix-refusal" role="alert">{failure.reason}</p>}
           <div className="gym-fix-extra">
             {alsoReadsLabel(parsed.value?.weightKg) && <p className="gym-quiet">{alsoReadsLabel(parsed.value.weightKg)}</p>}
-            <div className="gym-fix-effort"><span id="gym-fix-rpe-label">{t('gym.fix.rpe')}</span><div className="gym-fix-ratings" role="group" aria-labelledby="gym-fix-rpe-label">{ratings.map((rating) => <button key={rating ?? 'none'} type="button" aria-pressed={draft.rpe === (rating == null ? '' : String(rating))} onClick={() => update('rpe', rating == null ? '' : String(rating))}>{rating ?? NO_RPE_LABEL}</button>)}</div></div>
             <label className="gym-fix-note" htmlFor="gym-set-note"><span>{SET_NOTE_LABEL}{showsSetNoteCount(draft.note) && <span className={isSetNoteOverCap(draft.note) ? 'gym-name-count is-over' : 'gym-name-count'}>{setNoteCountLabel(draft.note)}</span>}</span><textarea rows="1" name="note" id="gym-set-note" aria-label={SET_NOTE_LABEL} aria-describedby={noteRefusal ? 'gym-set-note-caption gym-set-note-refusal' : 'gym-set-note-caption'} aria-invalid={Boolean(noteRefusal)} placeholder={t('gym.fix.notePlaceholder')} value={draft.note} onChange={(event) => update('note', event.target.value)} /></label>
             <p id="gym-set-note-caption" className="gym-fix-note-caption">{SET_NOTE_CAPTION}</p>
             {noteRefusal && <p id="gym-set-note-refusal" className="gym-fix-refusal" role="alert">{noteRefusal}</p>}
