@@ -321,18 +321,11 @@ final class AppRuntime {
     }
   }
 
+  // The account the store's active replica is bound to, read from the device row and the replica's: no entry is read.
   func account() throws -> String? {
     try storageRead { tx in
-      let replica = try tx.device().activeReplica
-      return replica.meta.state == .bound ? replica.meta.account : nil
-    }
-  }
-
-  func hasKeptWork() throws -> Bool {
-    try storageRead { tx in
-      try tx.device().replicas.contains { replica in
-        replica.meta.state == .dormant && (!replica.outbox.isEmpty || !store.pendingWork(in: replica).isEmpty)
-      }
+      let meta = try tx.meta(of: tx.activeReplica())
+      return meta?.state == .bound ? meta?.account : nil
     }
   }
 }

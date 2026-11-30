@@ -20,4 +20,50 @@ struct RepositoriesTests {
     let index = try store.read { try $0.refIndex() }
     #expect(index.stored != index.expected)
   }
+
+  // A replica's tally is its outbox counted by the state index: each state's entries and the gestures its unsent ones
+  // belong to, read without a row of an entry and without a scan, beside an empty replica's.
+  @Test func theTallyCountsTheOutboxByItsStateIndexAlone() throws {
+    let scope = ScopeRef.product("probe")
+    let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
+    let life = Lattice(life: Life(.alive, stamp), born: stamp)
+    let entry = { (localId: String, state: EntryState, order: Int64) -> OutboxEntry in
+      let n: Int64? = state == .sent || state == .acked ? order : nil
+      var entry = OutboxEntry(
+        localId: localId, gestureId: String(localId.prefix(1)), lineage: "A", scope: scope, state: state, commitOrder: order, releaseAt: 0,
+        stamp: stamp, intent: Intent(n: n, scope: scope, deltas: [Delta(key: RecordKey("lap", RecordID("lap\(1_000 + order)")), lattice: life)]))
+      entry.digest = n.map { _ in entry.intent.digest }
+      entry.resultSeq = state == .acked ? order : nil
+      entry.resultEpoch = state == .acked ? "ep-1" : nil
+      return entry
+    }
+    var bound = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
+    bound.serverEpoch = "ep-1"
+    let outbox = [entry("h/0", .held, 1), entry("g/0", .ready, 2), entry("g/1", .ready, 3), entry("s/0", .sent, 4), entry("a/0", .acked, 5)]
+    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+      LoadedReplica(meta: bound, outbox: outbox, wholeScopes: true), LoadedReplica(meta: ReplicaMeta(replica: "rp_2", state: .anon), wholeScopes: true),
+    ]), registry: try Corpus.probeRegistry())
+    let taken = try TransactionsTests.readsRecorded(by: store)
+    let tallies = try store.read { tx in try ["rp_1", "rp_2"].map(tx.outboxTally) }
+    #expect(tallies == [OutboxTally(held: 1, ready: 2, sent: 1, acked: 1, unsentGestures: 2), OutboxTally()])
+    let reads = taken()
+    let counted = { (handle: Int) -> [String] in
+      ["SELECT state, COUNT(*) AS entries FROM outbox WHERE replica = \(handle) GROUP BY state",
+       "SELECT COUNT(DISTINCT gesture_id) FROM outbox WHERE replica = \(handle) AND state IN ('ready', 'sent')"]
+    }
+    #expect(reads == ["SELECT handle FROM replica WHERE id = 'rp_1'"] + counted(1) + ["SELECT handle FROM replica WHERE id = 'rp_2'"] + counted(2))
+    let plans = try store.read { tx in try reads.flatMap(tx.queryPlan) }
+    #expect(plans.filter { $0.hasPrefix("SCAN") && $0 != "SCAN CONSTANT ROW" } == [])
+  }
+
+  // A replica holds rows while a view of it, confirmed or staged, holds one.
+  @Test func aReplicaHoldsRowsWhileAViewOfItHoldsOne() throws {
+    let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
+    let lap = Row(key: RecordKey("lap", "lap00001"), lattice: Lattice(life: Life(.alive, stamp), born: stamp), seq: 1)
+    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+      LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .bound, account: "A"), confirmed: [.product("probe"): Rows([lap])], wholeScopes: true),
+      LoadedReplica(meta: ReplicaMeta(replica: "rp_2", state: .anon), wholeScopes: true),
+    ]), registry: try Corpus.probeRegistry())
+    #expect(try store.read { tx in try ["rp_1", "rp_2"].map(tx.holdsRows) } == [true, false])
+  }
 }
