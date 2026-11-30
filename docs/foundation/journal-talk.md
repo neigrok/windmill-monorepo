@@ -12,7 +12,8 @@ story of §9; `WindmillPlatform` holds a pass for a use, the live connection and
 the iPhone app holds the microphone capture (§5.2), the microphone's permission text, the check of §4 and the driver
 that runs a take over them (§5), with the probe app's pause recorder recording frame energies for the floor's revision
 (§12). The journal room runs the driver and draws Talk from its design: the bar's Talk and Stop, the Talk line and the
-band (§6). Nothing triggers the recovery of a mark (§5.6) yet; nothing else is built. On the web Talk is a finished
+band (§6), and recovers a mark a take left standing (§5.6) when the room opens or comes back, when the journal's scope
+is pulled whole and when a take ends with its mark standing; nothing else is built. On the web Talk is a finished
 recording sent to the backend's `POST /v1/journal/transcribe`
 ([journal architecture](../../backend/products/journal/ARCHITECTURE.md)).
 The build order lives in the Journal Talk roadmap tree, which the dogfood tree
@@ -427,8 +428,6 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 
 ## §12 Gaps this build closes
 
-- Nothing triggers the recovery of a mark (§5.6) on the iPhone: the driver steps it, and the journal room does not yet
-  feed it when the room opens or returns.
 - The web never marks a page `spoken`, though the journal's architecture says it does.
 - The web's copy says no audio is kept anywhere, which the provider's 30 days makes untrue.
 - The live door refuses every session in production until its audio billing is verified.

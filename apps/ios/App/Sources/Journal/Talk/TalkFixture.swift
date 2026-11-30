@@ -44,6 +44,27 @@ enum TalkFixture {
     return false
     #endif
   }
+
+  // Talk's AI service where the app runs on the model server: always played, so no board talks to the service (§9). A
+  // board whose take speaks, launched again over its store (`-restore-board`) after the app was ended during that take,
+  // answers the take's first session with its settled words a moment after launch, so the recovery of its mark is seen
+  // (§5.6).
+  static func transport(for runtime: AppRuntime) -> (any AiTransport)? {
+    #if DEBUG && targetEnvironment(simulator)
+    guard runtime.settings.modelServer else { return nil }
+    let service = PlayedTalkService(allowance: PlayedTake.allowance())
+    guard let board = runtime.settings.board, board.hasPrefix("journal-talk-"), runtime.settings.restoreBoard,
+          case .speaks = PlayedTake.Script(board: board).service else { return service }
+    Task {
+      try? await Task.sleep(for: .seconds(4))
+      let settled = PlayedTake.ended(PlayedTake.turns[0..<3], stop: "completed", code: nil, allowance: PlayedTake.allowance())
+      service.results.give(.json(settled, status: 200), to: PlayedTake.call(1))
+    }
+    return service
+    #else
+    return nil
+    #endif
+  }
 }
 
 #if DEBUG && targetEnvironment(simulator)

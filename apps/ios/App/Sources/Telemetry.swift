@@ -60,7 +60,7 @@ nonisolated enum TelemetryPrivacy {
     "roadmap_coach_opened", "roadmap_coach_ask_refused", "roadmap_coach_turn", "roadmap_coach_ability", "roadmap_coach_stopped", "roadmap_coach_write_undone",
     "roadmap_coach_picture_added", "roadmap_coach_picture_failed", "roadmap_coach_picture_removed", "roadmap_proposal_review_opened",
     "roadmap_proposal_decided", "roadmap_proposal_undone",
-    "journal_talk_refused", "journal_talk_started", "journal_talk_ended", "journal_talk_undone", "journal_talk_band",
+    "journal_talk_refused", "journal_talk_started", "journal_talk_ended", "journal_talk_undone", "journal_talk_band", "journal_talk_recovered",
     "subscription_buy_shown", "subscription_purchase_started", "subscription_purchase_completed", "subscription_purchase_cancelled",
     "subscription_purchase_failed", "subscription_claim_accepted", "subscription_claim_refused", "subscription_restore_started",
     "subscription_restore_completed", "subscription_manage_opened"
@@ -86,9 +86,9 @@ nonisolated enum TelemetryPrivacy {
     "store": ["app_store", "play_store", "paddle"],
     // Whether Talk was refused at the press or once a take had opened.
     "phase": Set(TalkRefusal.Phase.allCases.map(\.rawValue)),
-    // How a take of Talk ended, the logic's causes and a change of seat, the driver's; its length in seconds as a bucket; and
-    // what began each of its bridges.
-    "cause": Set(TakeEnd.Cause.allCases.map(\.rawValue) + ["seat"]),
+    // How a take of Talk ended, or a recovery of its mark: the logic's causes and a change of seat, the driver's; its length
+    // in seconds as a bucket; and what began each of its bridges.
+    "cause": Set(TakeEnd.Cause.allCases.map(\.rawValue) + [RecoveryEnd.Cause.recovered, .dropped, .press, .undo].map(\.rawValue) + ["seat"]),
     // Which way the microphone went from a take it ended: taken by something else, or its device gone.
     "microphone": ["taken", "gone"],
     "seconds": Set(TalkDriver.lengths.map(\.label)),
@@ -214,10 +214,10 @@ nonisolated enum TelemetryPrivacy {
   ]
 
   // The counts a Coach turn carries (Coach §10.2), an Undo of an act's operations, requests, wait and the targets a
-  // sign-in's Add gave up (`sync_inverse`), and a take of Talk's turns, commits, bridges and failed reads of the store:
-  // bounded numbers, never a word.
+  // sign-in's Add gave up (`sync_inverse`), a take of Talk's turns, commits, bridges and failed reads of the store, and the
+  // sessions a recovery's reads answered: bounded numbers, never a word.
   static let counts: Set<String> = ["ability_calls", "refusals", "answer_bytes", "applied", "skipped", "waiting", "age_ms", "given_up",
-                                    "turns", "commits", "bridges", "reads_failed"]
+                                    "turns", "commits", "bridges", "reads_failed", "answered"]
 
   static func properties(_ input: [String: String], durationMs: Int64? = nil) -> [String: EventValue] {
     var result: [String: EventValue] = [:]

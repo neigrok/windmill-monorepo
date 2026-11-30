@@ -396,6 +396,7 @@ final class AppModel {
   func poll() {
     polledThrough = runtime?.engine.lastChange
     journal.refresh()
+    journal.recoverTalk()
     if runtime?.connectivity?.isOnline == false {
       telemetry.event("api_request_failed", properties: ["operation": "sync_hello", "route": "/v1/sync", "method": "GET", "failure_kind": "offline"])
     }

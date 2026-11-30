@@ -34,8 +34,9 @@ import SyncSchema
 
   // The room as the app builds it over the rig's store, inside an app showing the journal room where `inApp`, and a driver
   // over the rig's parts whose hand-over is the room's and whose hold on the screen's sleep is the app's one.
-  func room(at start: Int64 = 1_790_856_000_000, inApp: Bool = false, page: PageDocument? = PageDocument(body: "Up early.\n")) throws -> Room {
-    let rig = try TalkDriverTests().rig(at: start, page: page)
+  func room(at start: Int64 = 1_790_856_000_000, inApp: Bool = false, page: PageDocument? = PageDocument(body: "Up early.\n"),
+            mark: TalkMark? = nil) throws -> Room {
+    let rig = try TalkDriverTests().rig(at: start, page: page, mark: mark)
     let reads = InterleavedReplica(rig.engine.replica)
     let runner = ActionRunner(replica: reads, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
@@ -667,4 +668,79 @@ import SyncSchema
     }
     #expect(room.applied.values == expected && room.awake.holders.isEmpty)
   }
+
+  // MARK: - A recovery
+
+  // The room as a process that ended during a take leaves it: today's page with the session's words as they arrived and
+  // the take's mark standing; the journal's scope pulled whole where `whole`.
+  func marked(inApp: Bool = false, whole: Bool = true) throws -> Room {
+    let page = "Up early.\n\nWalked to"
+    let mark = TalkMark(day: "2026-10-01", bytesBefore: 9, pageDigest: TalkMark.digest(of: page),
+                        sessions: [TalkMark.Session(callId: "AAAAAAAAAAAAAAAAAAAAAA", bytesSaved: 9, heardAt: 1_790_856_000_000)])
+    let room = try room(inApp: inApp, page: PageDocument(body: page, source: "spoken"), mark: mark)
+    if whole { room.rig.engine.sync() }
+    return room
+  }
+
+  static func answer(_ room: Room, _ words: String) async throws {
+    try await TalkDriverTests.waitUntil { room.rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
+    room.rig.service.results.give(.json(try Contract.last("completed", words), status: 200), to: "AAAAAAAAAAAAAAAAAAAAAA")
+    try await TalkDriverTests.waitUntil { room.driver.rewrites == 1 }
+  }
+
+  // The room opened with a mark standing and its scope whole recovers it: the editor stays the person's, no hold is taken
+  // and no band speaks, and the room reads the page the recovery wrote.
+  @Test func aRoomOpenedWithAMarkStandingRecoversIt() async throws {
+    let room = try marked()
+    room.model.openJournal()
+    #expect(room.driver.phase == .recovering && !room.model.talkHolds && room.model.editorEditable && room.model.talkLine == nil)
+    try await Self.answer(room, "Walked to the river.")
+    try await TalkDriverTests.waitUntil { room.model.document.body == "Up early.\n\nWalked to the river." }
+    #expect(try room.rig.stored().mark == nil && room.model.talkBand?.control == nil && !room.model.talkHolds)
+    #expect(room.applied.values == [], "the screen was never kept awake")
+  }
+
+  // With the scope not yet whole the room's word starts nothing; the engine's word that it was pulled starts the
+  // recovery. Signed out, it never starts.
+  @Test func aRoomWaitsForItsScopeWholeAndRecoversNothingSignedOut() async throws {
+    let room = try marked(inApp: true, whole: false)
+    room.model.openJournal()
+    #expect(room.driver.phase == nil)
+    room.rig.engine.sync()
+    room.app?.poll()
+    #expect(room.driver.phase == .recovering)
+    let signedOut = try marked()
+    signedOut.rig.room.signedInFor = 0
+    signedOut.model.openJournal()
+    #expect(signedOut.driver.phase == nil && signedOut.rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0)
+  }
+
+  // The room's word is not given while a take runs: a press during a recovery ends it, and the room's next word while the
+  // take connects starts nothing.
+  @Test func theRoomGivesNoWordWhileATakeRuns() async throws {
+    let room = try marked()
+    room.model.openJournal()
+    try await TalkDriverTests.waitUntil { room.rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
+    await room.driver.press()?.value
+    #expect(room.driver.phase == .connecting && room.model.talkRuns)
+    room.model.recoverTalk()
+    #expect(room.driver.phase == .connecting && room.rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0)
+  }
+
+  // What a recovery's write does under an editor focused and not dirty: the room's rule does not read the page while the
+  // editor is editing, so the editor keeps the page from before the write, and the next keystroke's save writes the
+  // editor's page over the part the recovery replaced.
+  @Test func aRecoverysWriteUnderAFocusedEditorMeetsTheNextKeystroke() async throws {
+    let room = try marked()
+    room.model.editing = true
+    room.model.openJournal()
+    try await Self.answer(room, "Walked to the river.")
+    await Self.yields()
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page the recovery wrote")
+    Self.same(room.model.document.body, "Up early.\n\nWalked to", "the editor's page after the write")
+    room.model.type(room.model.document.body + " fast")
+    #expect(room.model.save())
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to fast", "the page after the next keystroke's save")
+  }
+
 }

@@ -31,7 +31,7 @@ final class JournalModel {
   @ObservationIgnored var saveTask: Task<Void, Never>?
   var editorDay: LocalDay
   // Talk in this room (journal-talk.md): the driver of its takes, none where the build has no server.
-  var talk: TalkDriver? { didSet { followTalk() } }
+  var talk: TalkDriver? { didSet { followTalk(); followRecovery() } }
   // Who keeps today's page from the editor (§5.3), none while it is the editor's.
   private(set) var pageHold: PageHold?
   // The band was sent away, by its control, a swipe, Write, leaving the room or a new day, which keeps only the band of the
@@ -74,6 +74,7 @@ final class JournalModel {
     if app == nil { choose("open_journal", screen: "welcome") }
     preferences.set(true, forKey: "journalOpened")
     refresh(); automaticallyShowInk()
+    recoverTalk()
   }
 
   func automaticallyShowInk() {
@@ -245,6 +246,14 @@ final class JournalModel {
 
   func stopTalk() { talk?.end() }
 
+  // The room opened, came back to the foreground or found its scope pulled: a take's mark standing on today's page is
+  // recovered (§5.6), never while a press is being checked or a take runs or still ends. The driver begins it only once the
+  // scope is whole and a mark stands; a recovery takes no hold of the page, and says nothing.
+  func recoverTalk() {
+    guard let talk, !talkRuns else { return }
+    talk.recover()
+  }
+
   // Undo of the take the band offers it for, and the page read again. One that wrote takes its band with it; one a change
   // made elsewhere refused leaves the band saying so (03.34P), and one the store did not take leaves Undo offered.
   func undoTalk() {
@@ -352,6 +361,21 @@ final class JournalModel {
         followTalk()
         keepTakeOnScreen()
         if talkHolds && !talkRuns { refresh() }
+      }
+    }
+  }
+
+  // Each of a recovery's writes of the page that committed, followed: it meets the room as a change made elsewhere, and
+  // the room reads the page again by its own rule.
+  func followRecovery() {
+    guard let talk else { return }
+    withObservationTracking {
+      _ = talk.rewrites
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in
+        guard let self, self.talk === talk else { return }
+        followRecovery()
+        refresh()
       }
     }
   }

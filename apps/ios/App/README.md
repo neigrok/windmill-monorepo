@@ -1159,8 +1159,25 @@ its Update and Open Settings are told as `journal_talk_band`. Signed out, a pres
 with Talk's reason (`AppModel.RoomSignIn.talk`), and a sign-in from it presses again. Without Windmill One the band says
 *Talk is part of Windmill One.* with the dismiss until the store door exists (`TalkBand.refused`). Magic Tap starts and
 ends a take, the band's sentence is announced once it stands, and the take's haptics play as the design names them. The
-screen is kept awake through `ScreenAwake.app`, the app's one hold on it, which the workout screen holds too. Nothing
-recovers a mark a take left standing yet.
+screen is kept awake through `ScreenAwake.app`, the app's one hold on it, which the workout screen holds too.
+
+A mark a take left standing, by an app ended during it or a take that ended with a lost session's result still to come,
+is recovered (§5.6) through the driver's `recover()`. The room gives that word (`JournalModel.recoverTalk`) when it
+opens and at every poll of the app's (`AppModel.poll`), which runs at launch, at each return to the foreground and at
+each change the sync engine reports, a pull landing among them; never while a press is being checked or a take runs or
+still ends. The driver gives it itself after a step that ended a take with its mark standing (`recoversEndedTakes`,
+which the shared stories' replay turns off, as they feed `recover` themselves). It begins a recovery only signed in
+with a session the server takes, with no press, take or recovery under way, over the journal's scope pulled whole in
+this replica, its checkpoint clean (`Reader.checkpoint().cleanSeq`, as a claim's reconciliation waits for), and a mark
+standing, so a launch with no mark tells nothing; it reads under the signed-in account's seat. A recovery's steps are
+carried out as a take's are: its result reads, its saves with the store's word after one that did not commit, its timer
+for `RESULT_POLL` and `RECOVER_FOR`, the store zone's offset, and `timeChanged()`. It opens no door and no microphone,
+keeps the screen awake for nothing and asks for no background time; the app leaving changes nothing of it, a read in
+flight answering or failing on the return. A press or an Undo that ends it lets its reads go, and so does its own end. It
+takes no hold of the page: each of its writes of the page that committed (`rewrites`) meets the room as a change made
+elsewhere, and the room reads the page again by its own rule, which does not while the editor is dirty or editing, so a
+write under a focused editor is not drawn there and the next keystroke's save writes the editor's page over it. Nothing
+is said of a recovery: no band, no line, no haptic.
 
 The `journal-talk-<script>` boards (`TalkFixture`, Debug simulator) sign in on the model server, all but `signed-out`;
 write the design's Thursday, Friday and Saturday pages; and give the room's driver the played AI service, subscription and
@@ -1173,8 +1190,11 @@ microphone, so a press of Talk plays the script by its name: `listening`, `words
 microphone; `signed-out` opens the sign-in door and, signed in, plays `words`. `-DWC` and `-RM` at a board's end draw
 unsettled words as Differentiate Without Colour and Reduce Motion do. The take's clock skips ahead for `last-minute`,
 `limit` and `midnight`, and `midnight` and `day-end-press` read the store's moment as 90 and 10 seconds before the day's
-end. `JournalTalkFlowTests` walks a take to words on the page and Stop, Undo, a refusal, the sign-in door from Talk, the
-app leaving during a take and the largest text; `JournalTalkCaptures` takes every board's state.
+end. Wherever the app runs on the model server, the driver it composes talks to a played AI service
+(`TalkFixture.transport`), and a board whose take speaks, launched again with `-restore-board` after the app was ended
+during that take, answers the take's first session with its settled words a moment after launch, so its mark is seen
+recovered. `JournalTalkFlowTests` walks a take to words on the page and Stop, Undo, a refusal, the sign-in door from Talk, the
+app leaving during a take, a take the app was ended during recovered once it is launched again, and the largest text; `JournalTalkCaptures` takes every board's state.
 
 Fonts are bundled from official OFL sources, with licences alongside each family:
 
