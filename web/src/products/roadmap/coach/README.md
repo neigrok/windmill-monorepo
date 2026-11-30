@@ -81,6 +81,7 @@ over meanwhile, and goes once that session has closed.
 | `release(write)` | The band of a write left with its Undo unasked |
 | `deleteConversation(thread)` | History's delete, held nine seconds: `{ kind: 'deleted', undo }` with `undo()` answering whether it brought the conversation back, `{ kind: 'answering' }` where a turn of this browser still writes it, on this page or in another tab, `{ kind: 'gone' }`. A delete the store fails reports `roadmap-coach-turn` and throws |
 | `records()` | The person's records under the seat the page draws: `read(scope, body)`, `act(action)`, `undo(handle)`, `cancelHeld(gestureId)`. Every act lands only while that seat stands and throws `HostUnavailable` once it has changed |
+| `drawn(body)` | `body` read over the person's account records as the device draws them now; `null` while the seat changes under the page, where `records().read` throws |
 | `seatWillChange()` | Ends the turn running here `interrupted`; the shell's hooks call it |
 | `prepareCoachPicture(file)` (module export) | A chosen file as `send`'s `picture`, `{ original, model }` within gym's bounds; throws `PictureRefused` for a file that is no picture the browser reads |
 
@@ -136,10 +137,9 @@ Coach's records are the person's, in `self/roadmap`. A screen reads them from th
 the scope changes (`useSyncRecords(RoadmapScopes.account)`):
 
 ```js
-const records = coach.records();
-const conversation = records.read(RoadmapScopes.account, (read) => Conversation.read(read, thread));
-const history = records.read(RoadmapScopes.account, (read) => CoachHistory.read(read, treeId));
-const answering = records.read(RoadmapScopes.account, turnsStillWritten);
+const conversation = coach.drawn((read) => Conversation.read(read, thread));
+const history = coach.drawn((read) => CoachHistory.read(read, treeId));
+const answering = coach.drawn(turnsStillWritten);
 ```
 
 - `Conversation.read` (`domain/conversation.js`) answers `null` for a conversation the device does not draw, else

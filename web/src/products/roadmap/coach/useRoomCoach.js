@@ -3,13 +3,11 @@
 // band. `RoomCoach.jsx` draws what this holds.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { HostUnavailable } from '../../../platform/agent/turn.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { useSyncReplica } from '../../../platform/sync/react.js';
 import { readNavigation, requestNavigation, subscribeNavigation } from '../../../shell/navigation.js';
 import { track } from '../../../telemetry/beacon.js';
 import { CoachThread, Conversation } from '../domain/conversation.js';
-import { RoadmapScopes } from '../domain/roadmapRules.js';
 import { t } from '../i18n/index.js';
 import { hashWithStep, stepOf } from '../step/stepAddress.js';
 import { coachHashOf, onCoachPage, roomHashOf } from './coachAddress.js';
@@ -178,13 +176,8 @@ export function useRoomCoach(room) {
   const continues = useCallback((shown) => {
     if (shown.thread === null || !turns) return false;
     if (turns.getSnapshot().turn?.thread.record === shown.thread) return true;
-    try {
-      const conversation = turns.records().read(RoadmapScopes.account, (read) => Conversation.read(read, new Id(shown.thread, CoachThread)));
-      return conversation?.proposals.some((proposal) => proposal.state === 'pending') ?? false;
-    } catch (error) {
-      if (error instanceof HostUnavailable) return false;
-      throw error;
-    }
+    const conversation = turns.drawn((read) => Conversation.read(read, new Id(shown.thread, CoachThread)));
+    return conversation?.proposals.some((proposal) => proposal.state === 'pending') ?? false;
   }, [turns]);
 
   // A door of the room opens Coach: the row, ⌘K, the tablet's More, the phone's sheet (`entry`), or a step's menu with

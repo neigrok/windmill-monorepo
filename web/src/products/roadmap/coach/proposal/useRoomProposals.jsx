@@ -74,17 +74,10 @@ export function useRoomProposals(coach, { scene, engine, leaveStep }) {
 
   // A proposal as the device shows it now, `{ proposal, state }`: null where it draws none, or while the seat changes
   // under the page.
-  const shownOf = useCallback((id) => {
-    try {
-      return turns.records().read(RoadmapScopes.account, (read) => {
-        const proposal = read.repository(CoachProposal).find(new Id(id, CoachProposal), 'drawn');
-        return proposal === null ? null : shownProposal(read, proposal);
-      });
-    } catch (error) {
-      if (error instanceof HostUnavailable) return null;
-      throw error;
-    }
-  }, [turns]);
+  const shownOf = useCallback((id) => turns.drawn((read) => {
+    const proposal = read.repository(CoachProposal).find(new Id(id, CoachProposal), 'drawn');
+    return proposal === null ? null : shownProposal(read, proposal);
+  }), [turns]);
   // The proposal under review, and how its review reads it: with the person's held deletes gone where they alone keep
   // it from folding, as it folds once they end.
   const shown = useMemo(() => (reviewing === null || turns === null ? null : shownOf(reviewing.id)), [shownOf, reviewing?.id, records]);

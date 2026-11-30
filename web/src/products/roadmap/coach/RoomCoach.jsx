@@ -9,7 +9,6 @@ import { createPortal } from 'react-dom';
 import { ChevronLeft, Clock, X } from 'lucide-react';
 import { ErrorBoundary } from '../../../design-system';
 import { wrapTab } from '../../../design-system/feedback/dialogFocus.js';
-import { HostUnavailable } from '../../../platform/agent/turn.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { useSyncRecords } from '../../../platform/sync/react.js';
 import { track } from '../../../telemetry/beacon.js';
@@ -68,15 +67,7 @@ function CoachFrame({ coach, proposals }) {
     return () => { showing = false; };
   }, [coach.listTrees, snapshot.seat]);
 
-  // The person's records as the device draws them now; none while the seat changes under the page.
-  const read = (body) => {
-    try { return turns.records().read(RoadmapScopes.account, body); }
-    catch (error) {
-      if (error instanceof HostUnavailable) return null;
-      throw error;
-    }
-  };
-  const shown = useMemo(() => (chat.thread === null ? null : read((reader) => {
+  const shown = useMemo(() => (chat.thread === null ? null : turns.drawn((reader) => {
     const conversation = ConversationRecords.read(reader, new Id(chat.thread, CoachThread));
     if (conversation === null) return null;
     return {
@@ -86,7 +77,7 @@ function CoachFrame({ coach, proposals }) {
         [picture.id, CoachPictureRow.decode(picture.id, reader.device(CoachPicture.rowKey(picture.id)))])))),
     };
   })), [turns, chat.thread, records, snapshot.seat, snapshot.turn]);
-  const history = useMemo(() => (view.name === 'history' ? read((reader) => CoachHistory.read(reader, coach.treeId)) : null),
+  const history = useMemo(() => (view.name === 'history' ? turns.drawn((reader) => CoachHistory.read(reader, coach.treeId)) : null),
     [turns, view.name, coach.treeId, records, snapshot.seat]);
 
   // A conversation the device draws no more, its own turn taken back among the ways, leaves the frame to a fresh chat.

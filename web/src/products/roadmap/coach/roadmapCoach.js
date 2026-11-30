@@ -102,6 +102,15 @@ export class RoadmapCoach {
   // what a proposal's Apply, Reject, review and Undo run their acts on.
   records() { return this.host.records(this.binding); }
 
+  // A read of the person's records as the device draws them now; null while the seat changes under the page.
+  drawn(body) {
+    try { return this.records().read(RoadmapScopes.account, body); }
+    catch (error) {
+      if (error instanceof HostUnavailable) return null;
+      throw error;
+    }
+  }
+
   listen = (listener) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
   getSnapshot = () => this.snapshot;
 
