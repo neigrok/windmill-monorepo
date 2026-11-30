@@ -1264,9 +1264,11 @@ review is `ReviewSheet`. A proposal that does not fold draws nothing on the room
 pressed Reviewing end a preview, and so does Coach closing.
 
 Apply runs `ApplyProposal`: the act lands whole, the room's band says how many changes and offers Undo for six
-seconds, and `SettleApplying` then settles the device's row; a row a closed tab left is settled as Coach starts. A
-second tab's Apply finds the proposal decided and writes nothing. Undo is the kit's Undo of the act and then
-`ProposalUndone`, so the card reads Undone on every device. Reject runs `RejectProposal`, from the card or the review. A
+seconds, and `SettleApplying` then settles the device's row; a row a closed tab left is settled as the room mounts on
+a seat. A second tab's Apply finds the proposal decided and writes nothing. Undo, once an Apply, is the kit's Undo of the
+act and then, where it took the roadmap back, `SettleApplying` and `ProposalUndone`, so an Undo pressed before the
+Apply's settle still leaves the card reading Undone on every device; the band says *Couldn’t undo* where nothing was
+taken back. A proposal whose picture cannot be built shows its recorded changes, as one that no longer folds. Reject runs `RejectProposal`, from the card or the review. A
 refusal a moment may lift stays in the review with Apply on, and a roadmap gone turns Apply off. On a roadmap the
 person only reads, a card stands with no button.
 

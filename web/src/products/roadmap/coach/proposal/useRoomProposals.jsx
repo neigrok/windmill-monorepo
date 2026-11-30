@@ -53,21 +53,33 @@ export function useRoomProposals(coach, { scene, engine, leaveStep }) {
   }, [coach?.reading, coach?.tree, coach?.progress, coach?.held, coach?.owner]);
 
   // A proposal as its card and its review read it over that roadmap: the review where its changes fold, with its
-  // picture, else the record's own rows, the steps deleted since and the roadmap unmarked. `released` reads it with the
-  // person's held deletes gone, which is how it folds once they end.
+  // picture, else the record's own rows, the steps deleted since and the roadmap unmarked. A picture that cannot be built
+  // reads as a proposal that no longer folds, with nothing drawn, and reports once. `released` reads it with the person's
+  // held deletes gone, which is how it folds once they end.
   const reads = useMemo(() => new Map(), [standing, engine]);
+  const unpictured = useRef(new Set());
   const readOf = (proposal, released = false) => {
     const key = `${proposal.id.record}:${released}`;
     if (reads.has(key)) return reads.get(key);
     const here = coach?.reading && engine && proposal.treeId === coach.treeId;
     const copy = released ? { ...standing(), held: [] } : standing();
-    const over = here ? ProposalReview.over(copy, proposal.treeId, [...proposal.changes]) : null;
-    const review = over !== null && 'review' in over ? over.review : null;
+    const changes = [...proposal.changes];
+    const over = here ? ProposalReview.over(copy, proposal.treeId, changes) : null;
+    let review = over !== null && 'review' in over ? over.review : null;
+    let preview = null;
+    if (here) {
+      try { preview = new ProposalPreview({ review, tree: coach.tree, completed: coach.progress.completed, engine }); }
+      catch (error) {
+        if (!unpictured.current.has(proposal.id.record)) reportRoadmapFailure('roadmap-coach-apply', error);
+        unpictured.current.add(proposal.id.record);
+        review = null;
+      }
+    }
     const read = {
-      rows: review?.rows ?? ProposalReview.recorded(copy, proposal.treeId, [...proposal.changes]).rows,
+      rows: review?.rows ?? ProposalReview.recorded(copy, proposal.treeId, changes).rows,
       after: review?.after ?? null,
-      deleted: review || !here ? [] : ProposalReview.deleted(copy, proposal.treeId, [...proposal.changes]).deleted,
-      preview: here ? new ProposalPreview({ review, tree: coach.tree, completed: coach.progress.completed, engine }) : null,
+      deleted: review || !here ? [] : ProposalReview.deleted(copy, proposal.treeId, changes).deleted,
+      preview,
     };
     reads.set(key, read);
     return read;
@@ -136,19 +148,42 @@ export function useRoomProposals(coach, { scene, engine, leaveStep }) {
   const open = coach?.open === true;
   useEffect(() => { if (reviewing !== null && (!open || shown === null)) setReviewing(null); }, [open, shown]);
 
-  // The band's Undo of an Apply: the kit's Undo of the act, then the record says Undone where it took something back.
+  // The band's Undo of an Apply: the kit's Undo of the act takes the roadmap back, and the band says whether it did. Where
+  // it did, the record says Undone: settled `applied` first where this device still holds its `applying` row, as an Undo
+  // pressed before the Apply's own settle finds it, then marked; a mark that failed is tried once more, then reported.
+  // `roadmap_proposal_undone` tells `undone` only where the record now says so.
   const undo = async (proposal, receipt) => {
+    const band = (undone) => latest.current.coach.showToast(undoneLine(undone ? 1 : 0, 1), { act: 'coach', waits: true });
     let result;
     try { result = await turns.records().undo(receipt.undo); }
     catch (error) {
-      if (!(error instanceof HostUnavailable)) reportRoadmapFailure('roadmap-coach-apply', error);
+      if (error instanceof HostUnavailable) return;
+      reportRoadmapFailure('roadmap-coach-apply-undo', error);
+      band(false);
       return;
     }
-    const marked = await act(new ProposalUndone(proposal, result));
-    if (marked === null) return;
-    const outcome = marked.kind === 'refused' ? undoOutcome(result) : marked.result;
-    track('roadmap_proposal_undone', { outcome });
-    latest.current.coach.showToast(undoneLine(outcome === 'undone' ? 1 : 0, 1), { act: 'coach', waits: true });
+    const outcome = undoOutcome(result);
+    band(outcome === 'undone');
+    if (outcome !== 'undone') {
+      track('roadmap_proposal_undone', { outcome });
+      return;
+    }
+    const mark = async () => {
+      const records = turns.records();
+      await records.act(new SettleApplying());
+      await records.act(new ProposalUndone(proposal, result));
+    };
+    try { await mark(); }
+    catch (first) {
+      if (first instanceof HostUnavailable) return;
+      try { await mark(); }
+      catch (error) {
+        if (!(error instanceof HostUnavailable)) reportRoadmapFailure('roadmap-coach-apply-undo', error);
+        return;
+      }
+    }
+    const shown = shownOf(proposal.record);
+    if (shown !== null && outcomeOf(shown) === 'undone') track('roadmap_proposal_undone', { outcome });
   };
 
   // Apply, in the review alone. The act lands whole and the band offers its Undo; out of date, replaced or decided
@@ -171,7 +206,14 @@ export function useRoomProposals(coach, { scene, engine, leaveStep }) {
     }
     decided(outcome.result, 'review');
     if (outcome.result !== 'applied') return;
-    latest.current.coach.showToast(appliedChanges(count), { act: 'coach', waits: true, action: { label: t('roadmap.common.undo'), run: () => undo(proposal, outcome.receipt) } });
+    // One Undo an Apply: a second press of the band's Undo asks nothing.
+    let asked = false;
+    const undoOnce = () => {
+      if (asked) return;
+      asked = true;
+      undo(proposal, outcome.receipt);
+    };
+    latest.current.coach.showToast(appliedChanges(count), { act: 'coach', waits: true, action: { label: t('roadmap.common.undo'), run: undoOnce } });
     await act(new SettleApplying());
   };
 

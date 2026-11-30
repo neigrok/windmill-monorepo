@@ -398,3 +398,208 @@ test('while a turn runs, the field\'s step line names what Coach is doing by the
   assert.deepEqual({ searching, after: await page.locator('.st-coach-input').getAttribute('placeholder'), calling: await page.evaluate(() => window.pageCoach().getSnapshot().calling), failures: page.failures },
     { searching: 'Searching your roadmap…', after: 'Ask about your roadmap', calling: null, failures: [] });
 });
+
+// The device's rows naming an Apply that landed and is not settled yet.
+const applyingRows = (page) => page.evaluate(() => Object.keys(window.engine.readDeviceRows('roadmap')).filter((key) => key.startsWith('applying:')).length);
+const sent = (page) => page.waitForFunction(() => !window.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'), null, { timeout: 20000 });
+const proposalsOnServer = () => room.serverRows('').filter((row) => row.t === 'coachProposal').map((row) => `${row.f?.state?.[0]}${row.f?.undone?.[0] ? ' undone' : ''}`);
+// The Apply's own settle held until `window.settleApply()`, as a tab that closes before it settles leaves it.
+const holdTheSettle = (page) => page.evaluate(() => {
+  const coach = window.pageCoach();
+  const records = coach.records.bind(coach);
+  let held = false;
+  coach.records = () => {
+    const seat = records();
+    return Object.assign(Object.create(seat), { act: async (action) => {
+      if (action.constructor.name === 'SettleApplying' && !held) {
+        held = true;
+        await new Promise((settle) => { window.settleApply = settle; });
+      }
+      return seat.act(action);
+    } });
+  };
+});
+
+test('an Undo pressed before the Apply\'s settle has landed reads Undone on this device and on the server, and the settle that lands after it changes nothing', async (t) => {
+  const page = await room.ownersRoom(t);
+  await proposed(page);
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  await bar(page).waitFor();
+  await holdTheSettle(page);
+  await bar(page).getByRole('button', { name: 'Apply', exact: true }).click();
+  const band = page.locator('.st-board-toast');
+  await band.filter({ hasText: 'Applied · 3 changes' }).waitFor();
+  await page.waitForFunction(() => typeof window.settleApply === 'function');
+  const unsettled = { card: (await cardSays(page)).outcome, rows: await applyingRows(page) };
+  await band.getByRole('button', { name: 'Undo', exact: true }).click();
+  await card(page).locator('.st-coach-proposal-outcome', { hasText: 'Undone' }).waitFor();
+  await page.evaluate(() => window.settleApply());
+  await page.waitForFunction(() => window.events.some(({ name }) => name === 'roadmap_proposal_undone'));
+  await sent(page);
+  assert.deepEqual({ unsettled, undone: { card: (await cardSays(page)).outcome, band: await band.innerText(), rows: await applyingRows(page), columns: await boardColumns(page) },
+    server: proposalsOnServer(), events: await told(page, 'roadmap_proposal'), issues: await page.evaluate(() => window.issues), failures: page.failures }, {
+    unsettled: { card: 'Applied', rows: 1 },
+    undone: { card: 'Undone', band: 'Undone', rows: 0, columns: RESTING },
+    server: ['applied undone'],
+    events: ['roadmap_proposal_review_opened', 'roadmap_proposal_decided {"decision":"applied","door":"review"}', 'roadmap_proposal_undone {"outcome":"undone"}'],
+    issues: [], failures: [],
+  });
+});
+
+test('a row an Apply left applying, its tab gone before the settle, is settled as the room mounts on the seat, with Coach still closed', async (t) => {
+  const page = await room.ownersRoom(t);
+  await proposed(page);
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  await bar(page).waitFor();
+  await holdTheSettle(page);
+  await bar(page).getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.locator('.st-board-toast', { hasText: 'Applied · 3 changes' }).waitFor();
+  await page.waitForFunction(() => typeof window.settleApply === 'function');
+  await sent(page);
+  const left = { rows: await applyingRows(page), server: proposalsOnServer() };
+  await page.reload();
+  await page.locator('.st-roadmap-progress').waitFor({ timeout: 60000 });
+  await page.waitForFunction(() => !Object.keys(window.engine.readDeviceRows('roadmap')).some((key) => key.startsWith('applying:')));
+  await sent(page);
+  assert.deepEqual({ left, mounted: { rows: await applyingRows(page), server: proposalsOnServer(), coach: await page.getByRole('complementary', { name: 'Coach', exact: true }).count(),
+    columns: await boardColumns(page) }, issues: await page.evaluate(() => window.issues), failures: page.failures }, {
+    left: { rows: 1, server: ['pending'] },
+    mounted: { rows: 0, server: ['applied'], coach: 0, columns: WITH_THE_NEW_STEP },
+    issues: [], failures: [],
+  });
+});
+
+test('an Undo whose take-back throws says Couldn\'t undo in the band and reports roadmap-coach-apply-undo; the roadmap and the card stay applied', async (t) => {
+  const page = await room.ownersRoom(t);
+  await proposed(page);
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  await bar(page).getByRole('button', { name: 'Apply', exact: true }).click();
+  const band = page.locator('.st-board-toast');
+  await band.filter({ hasText: 'Applied · 3 changes' }).waitFor();
+  await page.evaluate(() => {
+    const coach = window.pageCoach();
+    const records = coach.records.bind(coach);
+    coach.records = () => Object.assign(Object.create(records()), { undo: async () => { throw new Error('the store is closed'); } });
+  });
+  await band.getByRole('button', { name: 'Undo', exact: true }).click();
+  await band.filter({ hasText: 'Couldn’t undo' }).waitFor();
+  assert.deepEqual({ band: await band.innerText(), card: (await cardSays(page)).outcome, columns: await boardColumns(page), issues: await page.evaluate(() => window.issues),
+    events: await told(page, 'roadmap_proposal'), failures: page.failures }, {
+    band: 'Couldn’t undo', card: 'Applied', columns: WITH_THE_NEW_STEP, issues: ['roadmap-coach-apply-undo'],
+    events: ['roadmap_proposal_review_opened', 'roadmap_proposal_decided {"decision":"applied","door":"review"}'], failures: [],
+  });
+});
+
+test('an Undo that took the roadmap back marks the record again where its mark failed once, and reports roadmap-coach-apply-undo where it failed twice, telling no Undone', async (t) => {
+  const page = await room.ownersRoom(t);
+  const band = page.locator('.st-board-toast');
+  // Each mark of an Undone throws while `window.marksFail` counts down.
+  await page.evaluate(() => {
+    const coach = window.pageCoach();
+    const records = coach.records.bind(coach);
+    window.marksTried = 0;
+    coach.records = () => {
+      const seat = records();
+      return Object.assign(Object.create(seat), { act: async (action) => {
+        if (action.constructor.name === 'ProposalUndone') {
+          window.marksTried += 1;
+          if (window.marksFail > 0) {
+            window.marksFail -= 1;
+            throw new Error('the store is closed');
+          }
+        }
+        return seat.act(action);
+      } });
+    };
+  });
+  const appliedThenUndone = async (fails) => {
+    await proposed(page);
+    await page.getByRole('button', { name: 'Review', exact: true }).click();
+    await bar(page).getByRole('button', { name: 'Apply', exact: true }).click();
+    await band.filter({ hasText: 'Applied · 3 changes' }).waitFor();
+    await page.evaluate((count) => { window.marksFail = count; window.marksTried = 0; }, fails);
+    await band.getByRole('button', { name: 'Undo', exact: true }).click();
+    await band.filter({ hasText: 'Undone' }).waitFor();
+    await page.waitForFunction(() => window.marksTried === 2);
+    await page.locator('.st-board-card-title', { hasText: 'Sail with an instructor' }).waitFor({ state: 'detached' });
+    return { card: (await cardSays(page, -1)).outcome, tried: await page.evaluate(() => window.marksTried), issues: await page.evaluate(() => [...window.issues]) };
+  };
+  const once = await appliedThenUndone(1);
+  const twice = await appliedThenUndone(2);
+  assert.deepEqual({ once, twice, undone: (await told(page, 'roadmap_proposal')).filter((event) => event.startsWith('roadmap_proposal_undone')), failures: page.failures }, {
+    once: { card: 'Undone', tried: 2, issues: [] },
+    twice: { card: 'Applied', tried: 2, issues: ['roadmap-coach-apply-undo'] },
+    undone: ['roadmap_proposal_undone {"outcome":"undone"}'], failures: [],
+  });
+});
+
+test('the band\'s Undo pressed twice in one moment undoes once and tells one Undone', async (t) => {
+  const page = await room.ownersRoom(t);
+  await proposed(page);
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  await bar(page).getByRole('button', { name: 'Apply', exact: true }).click();
+  const band = page.locator('.st-board-toast');
+  await band.filter({ hasText: 'Applied · 3 changes' }).waitFor();
+  await page.evaluate(() => {
+    const undo = [...document.querySelectorAll('.st-board-toast button')].find((button) => button.textContent === 'Undo');
+    undo.click();
+    undo.click();
+  });
+  await card(page).locator('.st-coach-proposal-outcome', { hasText: 'Undone' }).waitFor();
+  await page.locator('.st-board-card-title', { hasText: 'Sail with an instructor' }).waitFor({ state: 'detached' });
+  await page.waitForFunction(() => window.events.some(({ name }) => name === 'roadmap_proposal_undone'));
+  await sent(page);
+  assert.deepEqual({ card: (await cardSays(page)).outcome, columns: await boardColumns(page), events: await told(page, 'roadmap_proposal'), issues: await page.evaluate(() => window.issues), failures: page.failures }, {
+    card: 'Undone', columns: RESTING,
+    events: ['roadmap_proposal_review_opened', 'roadmap_proposal_decided {"decision":"applied","door":"review"}', 'roadmap_proposal_undone {"outcome":"undone"}'],
+    issues: [], failures: [],
+  });
+});
+
+test('a proposal whose picture cannot be built shows its recorded changes with nothing drawn, as one that no longer folds, and reports roadmap-coach-apply once; Coach and the room stand', async (t) => {
+  const page = await room.ownersRoom(t);
+  await page.evaluate(() => { window.previewThrows = true; });
+  await proposed(page);
+  const said = await cardSays(page);
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  await bar(page).waitFor();
+  assert.deepEqual({ said, bar: await bar(page).evaluate((element) => [element.querySelector('p').textContent, [...element.querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? button.textContent)]),
+    marks: await page.locator('.st-board-card.is-proposed').count(), coach: await page.getByRole('complementary', { name: 'Coach', exact: true }).count(), columns: await boardColumns(page),
+    issues: await page.evaluate(() => window.issues), failures: page.failures }, {
+    said: { head: ['Learn to sail', '3 suggested changes'], lines: ['Add Sail with an instructor', 'Sail solo follows the new step', 'Rewrite Rig the boat’s description'],
+      more: null, buttons: ['Reject', 'Review'], outcome: null, thumbnail: 0 },
+    bar: ['The roadmap changed since. Nothing was applied.', ['Exit preview']],
+    marks: 0, coach: 1, columns: RESTING, issues: ['roadmap-coach-apply'], failures: [],
+  });
+});
+
+test('a proposal rejected on another device while Preview stands ends the drawing once the rejection arrives: the card and the bar say Rejected, and the room is as it was', async (t) => {
+  const page = await room.ownersRoom(t);
+  await proposed(page);
+  await sent(page);
+  const context = await room.browser.newContext(DESK);
+  t.after(() => context.close());
+  const second = await room.open(context, { account: 'u_owner' });
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  await bar(page).waitFor();
+  await page.locator('.st-board-card.is-proposed-added').waitFor();
+  await second.locator('[data-roadmap-coach]').click();
+  await second.getByRole('button', { name: 'History', exact: true }).click();
+  await second.locator('.st-coach-row-open').first().click();
+  await card(second).getByRole('button', { name: 'Reject', exact: true }).click();
+  await sent(second);
+  // The host's engine has no live socket: the page pulls until the rejection has reached it.
+  await page.waitForFunction(() => {
+    window.engine.kickPull();
+    return document.querySelector('.st-coach-proposal-outcome')?.textContent === 'Rejected';
+  }, null, { polling: 500 });
+  await page.locator('.st-board-card.is-proposed').first().waitFor({ state: 'detached' });
+  assert.deepEqual({
+    bar: await bar(page).evaluate((element) => [element.querySelector('p').textContent, [...element.querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? button.textContent)]),
+    card: [(await cardSays(page)).buttons, (await cardSays(page)).outcome], drawn: await page.evaluate(() => window.previews.at(-1)), columns: await boardColumns(page),
+    events: await told(page, 'roadmap_proposal'), failures: page.failures,
+  }, {
+    bar: ['Rejected', ['Exit preview']], card: [[], 'Rejected'], drawn: 'cleared', columns: RESTING,
+    events: ['roadmap_proposal_review_opened'], failures: [],
+  });
+});

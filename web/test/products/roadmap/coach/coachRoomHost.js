@@ -9,7 +9,8 @@
 // A test plays the AI service through `window.aiRounds`: each round `{ text }` or `{ chunks }` streams an answer;
 // `{ calls: [{ name, input }] }` asks for abilities; `{ failure }` answers the service's failure. `pause` holds a round
 // until `window.aiResume()`, an answer after its first chunk and a round of calls before it answers.
-// `window.aiAllowance` is what the allowance read answers.
+// `window.aiAllowance` is what the allowance read answers. A proposal's picture (`ProposalPreview`) throws as it is built
+// while `window.previewThrows` is set.
 
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -165,10 +166,21 @@ export const told = (page, prefix) => page.evaluate((start) => window.events.fil
 export const DESK = { viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce', timezoneId: 'UTC' };
 export const PHONE = { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', hasTouch: true, timezoneId: 'UTC' };
 
+const preview = `
+import { ProposalPreview as Built } from '${root}src/products/roadmap/coach/proposal/ProposalPreview.js';
+export class ProposalPreview extends Built {
+  constructor(given) {
+    if (window.previewThrows) throw new Error('the layout threw');
+    super(given);
+  }
+}
+`;
+
 // `realScene` keeps the room's own WebGL scene in place of the recording stand-in.
 const pluginFor = (realScene) => ({ name: 'roadmap-coach-room-host', enforce: 'pre',
-  resolveId(id) {
+  resolveId(id, importer) {
     if (id === '/coach-room-entry.js') return '\0coach-room-entry';
+    if (id.endsWith('/ProposalPreview.js') && importer?.endsWith('/useRoomProposals.jsx')) return '\0coach-room-preview';
     if (!realScene && id.endsWith('/scene/SkillTreeScene.js')) return '\0coach-room-scene';
     if (id.endsWith('/shell/auth/AuthProvider.jsx')) return '\0coach-room-auth';
     if (id.endsWith('/shell/auth/SignInDoor.jsx')) return '\0coach-room-signin';
@@ -181,6 +193,7 @@ const pluginFor = (realScene) => ({ name: 'roadmap-coach-room-host', enforce: 'p
   load(id) {
     if (id === '\0coach-room-entry') return entry;
     if (id === '\0coach-room-scene') return scene;
+    if (id === '\0coach-room-preview') return preview;
     if (id === '\0coach-room-auth') return auth;
     if (id === '\0coach-room-signin') return 'export const useSignInDoor = () => () => { window.signIns += 1; }; export const useSignInDoorHost = () => () => {};';
     if (id === '\0coach-room-events') return beacon;
