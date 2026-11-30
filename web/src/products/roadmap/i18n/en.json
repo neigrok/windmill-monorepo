@@ -153,7 +153,6 @@
   "roadmap.coach.access.update": "This version can’t ask Coach any more. Update Windmill to continue.",
   "roadmap.coach.access.updateVerb": "Update",
   "roadmap.coach.access.useAgain": "You can use Coach again on {day} at {time}.",
-  "roadmap.coach.fault.accountChanging": "Confirming your account. Try again in a moment.",
   "roadmap.coach.fault.gone": "That conversation isn’t here any more.",
   "roadmap.coach.fault.noRoom": "This conversation is about another roadmap. Open that roadmap to ask more.",
   "roadmap.coach.fault.photo": "Choose a supported photo. Use JPEG or PNG.",

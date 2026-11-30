@@ -94,8 +94,8 @@ test('real browser: two tabs asking signed out issue one installation under the 
     await first.goto(origin); await second.goto(origin);
     const ask = (page) => page.evaluate(async () => {
       const { HttpAiTransport } = await import('/src/platform/ai/wire.js');
-      const { Installation } = await import('/src/platform/ai/installation.js');
-      window.installation = new Installation();
+      const { installationOf } = await import('/src/platform/ai/installation.js');
+      window.installation = installationOf('');
       window.seat = 'anon';
       window.transport = new HttpAiTransport({ seat: () => window.seat, installation: window.installation.credential });
       window.asked = window.transport.pass({ client: 'web', use: 'vector.coach', version: 1 }, { asking: true }).then((answer) => answer.status);
@@ -107,13 +107,13 @@ test('real browser: two tabs asking signed out issue one installation under the 
     release();
     const signedOut = [await first.evaluate(() => window.asked), await second.evaluate(() => window.asked)];
     const signedIn = await second.evaluate(async () => {
-      await window.installation.bind('synthetic-account');
+      await window.installation.signedInAs('synthetic-account');
       window.seat = 'bound';
-      return [(await window.transport.pass({ client: 'web', use: 'vector.coach', version: 1 }, { asking: true })).status, localStorage.getItem('windmill:ai-installation')];
+      return [(await window.transport.pass({ client: 'web', use: 'vector.coach', version: 1 }, { asking: true })).status, localStorage.getItem('windmill:ai-installation'), Object.keys(localStorage).sort()];
     });
     assert.deepEqual({ signedOut, signedIn, captured }, {
       signedOut: [200, 200],
-      signedIn: [200, 'A'.repeat(43)],
+      signedIn: [200, 'A'.repeat(43), ['windmill:ai-installation', 'windmill:ai-installation:settled']],
       captured: [
         { path: '/v1/ai/installations', cookie: null, installation: null },
         { path: '/v1/ai/passes', cookie: null, installation: 'A'.repeat(43) },

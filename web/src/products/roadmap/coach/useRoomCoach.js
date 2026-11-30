@@ -3,11 +3,9 @@
 // `RoomCoach.jsx` draws what this holds.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Installation } from '../../../platform/ai/installation.js';
 import { HostUnavailable } from '../../../platform/agent/turn.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { useSyncReplica } from '../../../platform/sync/react.js';
-import { API_BASE } from '../../../shell/apiBase.js';
 import { readNavigation, requestNavigation, subscribeNavigation } from '../../../shell/navigation.js';
 import { track } from '../../../telemetry/beacon.js';
 import { CoachThread, Conversation } from '../domain/conversation.js';
@@ -34,10 +32,6 @@ const docking = {
 const address = { subscribe: subscribeNavigation, hash: () => readNavigation().hash };
 const noCoach = { listen: () => () => {} };
 
-// The browser's installation, whose credential a signed-out seat asks its pass on: made with the page's first Coach, and
-// issued a credential by the first question asked signed out.
-let installation = null;
-
 // `room` is the room as it stands, or null where the room has no Coach: `{ treeId, tree, progress, owner, ready, band,
 // handles, rootRef, held, emit, showToast, openStep, listTrees, signIn }`, `ready` once the room has read its roadmap,
 // `handles` its bag of live objects, `held` the Board's held delete. It answers what the room's doors, keys and layout
@@ -45,7 +39,7 @@ let installation = null;
 export function useRoomCoach(room) {
   const replica = useSyncReplica();
   const engine = room ? replica?.engine ?? null : null;
-  const turns = useMemo(() => (engine ? roadmapCoachOf(engine, { installation: (installation ??= new Installation({ base: API_BASE })).credential }) : null), [engine]);
+  const turns = useMemo(() => (engine ? roadmapCoachOf(engine) : null), [engine]);
   const latest = useRef(room);
   latest.current = room;
 

@@ -734,14 +734,23 @@ refused while sign-out is pending does not report an auth failure. Stop during p
 repeated request's headers/error body reports the stopped turn outcome without a technical failure.
 Unexpected host failures report `agent-host` once per turn, with the error the host raised. A seat-barrier write failure
 reports before the barrier rejects, without waiting for an in-flight provider to finish.
-The browser's installation (`platform/ai/installation.js`) reports under static `ai-installation`, tagged `failure_kind`:
-`issue` for an issue route answering a defect (`invalid_client_address`, `installation_already_present`,
-`invalid_request`) or a credential the browser cannot take; `bind` for a sign-in's bind that did not settle, which the
-next sign-in asks again; `storage` for a stored value that is no credential, or a credential the browser could not write.
-The network's daily limit, signed-out AI switched off and the backend's own accounting failure are outcomes of the
-backend's `ai.installation.issue` line and are quiet here, as are an answer that names no refusal the browser knows and a
-lost connection. A failed issue reaches the person as a turn's access state (`platform/ai/README.md`); a failed bind
-reaches nobody, and the sign-in goes on.
+The page's one installation (`platform/ai/installation.js`) reports under static `ai-installation`, kind `ai`, tagged
+`failure_kind`: `issue` for an issue route answering a defect (`invalid_client_address`, `installation_already_present`,
+`invalid_request`) or a credential the browser cannot take; `bind` for a bind the backend failed, once while the account
+stays, which the next sign-in or the next page asks again; `storage` for a stored value that is no credential, or a
+credential the browser could not write though it proved it could. The network's daily limit, signed-out AI switched off
+and the backend's own accounting failure are outcomes of the backend's `ai.installation.issue` line and are quiet here,
+as are an answer that names no refusal the browser knows, a lost connection, a bind refused `unauthenticated` because
+its session ended meanwhile, and a browser that cannot keep a credential. A failed issue reaches the person as a turn's
+access state (`platform/ai/README.md`), and its turn's event tells which under `code`: `installation_rate_limited` for
+the network's limit, `installation-unkeepable` for a browser that cannot keep a credential. A failed bind reaches nobody.
+A report's kind is the error's name where the closed list holds it, the names a store's failure carries among them
+(`QuotaExceededError`, `SecurityError`, IndexedDB's and the sync engine's `ReplicaChanged`), and its stack is the frames
+alone: the lines that name a place in the code, with no word of the message it opened with. Roadmap's adapter
+(`coach/turnTelemetry.js`) reports `ai-call`, `ai-pass`, `ai-installation` and `agent-host` and no other operation: a name
+that is none of them is reported as `roadmap-coach-turn` tagged `failure_kind: other`. It tags an `agent-host` raised by a
+turn's record refusing its own write with the refusal's `code`, one of roadmap's refusal kinds or the sync engine's codes,
+else `other`, and keeps a `failure_kind` it is handed (`issue`, `bind`, `storage`, else `other`).
 No telemetry includes seat keys, call IDs, credentials, headers, prompts, questions, answers or tool results.
 
 ## Plan and AI allowance

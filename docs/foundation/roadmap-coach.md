@@ -705,8 +705,8 @@ it.
 A turn proposes once about each roadmap. The tool host's propose route keeps the roadmaps the turn has proposed about and
 the ability refuses another proposal about one of them as `one-proposal`, before anything else is read
 (`propose_roadmap_change.json` holds it); the profile names no group, since the engine's group counts a turn, not a
-roadmap. The profile counts toward the write cap every ability that runs and is not a read. Gym's rule on
-minted ids has no part here (§6).
+roadmap. The profile counts toward the write cap every ability that is not a read, the proposal among them. Gym's
+rule on minted ids has no part here (§6).
 
 **Tabs and the record.**
 
@@ -829,9 +829,10 @@ Coach goes live, on the web and on the iPhone, only when it works signed out too
 - **A credential to ask with, in the browser.** The AI service admits an installation on a pass the
   backend signs for an installation credential. The browser holds one as the iPhone does: issued for
   the first question asked signed out, kept in the browser's storage through sign-in and sign-out,
-  sent to the pass door alone and with no cookie, and bound to the account at sign-in, after which
-  a question asked signed out in that browser meets the sign-in state
-  (`web/src/platform/ai/README.md`).
+  and sent to the pass door alone and with no cookie. It is bound to the account once a sign-in has
+  completed, the engine signed in and the device the account's: a sign-in whose question is still to
+  be answered, or is cancelled, binds nothing. From then on a question asked signed out in that
+  browser meets the sign-in state (`web/src/platform/ai/README.md`).
 
 ## §12 What retires, and what stays
 
@@ -932,7 +933,7 @@ states them. This document's own:
 | R-8 | How "you asked for exactly this" is enforced | By the prompt. The catalog's shape keeps a direct write to one step that removes nothing, and the gate keeps it within the turn's volume. (2026-11-15) |
 | R-9 | What `merge` and `split` do | As §7's table says. (2026-11-15) |
 | R-10 | An applied proposal the server then refuses | A proposal is applied on the device and then synced, and the server can refuse the synced change: a cap reached by an edit elsewhere, a roadmap deleted or no longer the person's. The refusal stands as it does for a person's own edit, and the record stays `applied`. A person's own edit is no longer shown as refused for what happened elsewhere, and what cannot land is listed in one place ([Roadmap on the sync engine](roadmap-on-the-engine.md) §5). (2026-11-15, revised 2026-11-17) |
-| R-11 | One allowance while gym's Coach is metered elsewhere | Roadmap Coach is built beside gym's move and goes live only after the server's gym Coach has closed ([Gym Coach on the AI service](gym-coach-on-ai-service.md) §8), so a person never holds two allowances for Coach. (2026-11-15) |
+| R-11 | One allowance while gym's Coach is metered elsewhere | On the web, Roadmap Coach opens once it is proven signed in and signed out on the live site: the web's gym Coach already asks the AI service, so a person on the web holds one allowance for Coach. On the iPhone it goes live only after the server's gym Coach has closed ([Gym Coach on the AI service](gym-coach-on-ai-service.md) §8). (2026-11-15, revised 2026-11-30) |
 | R-12 | The Windmill One button on the web | The web shows no such button while Windmill One cannot be bought there. It says the allowance is used up and when it returns. (2026-11-15) |
 | R-13 | The copy Coach's abilities run on | The device's replica of the sync engine, once roadmap has moved onto it. Nothing of Coach is built on roadmap's former sync. (2026-11-17) |
 | R-14 | Coach on the iPhone | In the iPhone's first release of the Roadmap room, on the same catalog, vectors and records. (2026-11-17) |

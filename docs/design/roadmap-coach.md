@@ -24,7 +24,7 @@ self-development, with roadmap tools as its local executors.
 | The iPhone | [`1449:15828`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1449-15828) (Roadmap · iOS, section 11) | The composer, a turn, direct writes, the conversation sheet, History, the card and its review, a photo, access states |
 | 07 · Web desktop | [`685:43559`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=685-43559) | The docked panel; Review turns on Preview on the Board or Graph, with Apply in its review bar; panel states |
 | 08 · Web phone | [`686:4715`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=686-4715) | The Coach page, the review bottom sheet, the roadmap sheet entry, Coach about one step |
-| 09 · Coach on the open screen, web | [`758:47973`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=758-47973) · [`763:10290`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=763-10290) · [`763:17577`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=763-17577) · [`763:19784`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=763-19784) | Managing the open screen with Coach on desktop (09, 09a, 09c) and on mobile web (09b) |
+| 09 · Coach on the open screen, web | [`758:47973`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=758-47973) · [`763:10290`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=763-10290) · [`763:17577`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=763-17577) · [`763:19784`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=763-19784) | The journeys of managing the open screen with Coach on desktop (09, 09a, 09c) and on mobile web (09b); their chrome is section 07's and 08's |
 | 10 · Four states the spec adds | [`1621:2723`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1621-2723) | A reader's Coach on the web, a card applied and then undone, a replaced card, the sign-in question when both sides hold conversations |
 | 🧩 Components | [`668:5160`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=668-5160) | Composer, change symbols, read receipt, graph diff |
 
@@ -55,6 +55,8 @@ proposal pass ([iOS 08 · Coach](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJ
    - The title menu filters by roadmap.
 8. **Windmill One teaser.** The Windmill One button appears only in the "allowance used" notice. It is drawn live and opens the store sheet (05.6): the `SubscriptionStoreView` of the Journal file's 04.4P, with mock prices and Coach's benefit first.
 9. **Web.** On desktop, Coach is a docked panel. On the phone, Coach is a page and the review is a bottom sheet. Ask AI retires; ⌘K opens Coach.
+   - The panel docks wherever the room keeps at least 744 px beside its 416 px, a window of 1160 px or wider, and the room lays out for the width it has. From 744 px up to there, Coach is a bottom sheet over the room (owner, 2026-11-30).
+   - The panel, the card and their states are sections 07, 08 and 10. Section 09 gives journeys, never chrome (owner, 2026-11-30).
 10. **Pending proposals.** One pending proposal per roadmap; a newer one replaces it.
 11. **Tending's API and meter.** Retire `/v1/trees/{id}/tend`, `/v1/tending` and the AI settings meter when web Coach ships.
 

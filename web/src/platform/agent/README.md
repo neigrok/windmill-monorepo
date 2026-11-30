@@ -9,8 +9,8 @@ transport or store. `turn.js` contains the runner, profile checks, access mappin
 What a product's page Coach shares around the runner, each product-neutral: `access.js` holds `refusalOf`, which reads
 one allowance or failure as a `TurnRefusal` (the access state, with the day a cap ends), and `Witnessed`, the AI client
 the runner calls, remembering the last failure it answered so the product can read the allowance beside it;
-`telemetry.js` holds what an adapter may say of a turn (`CODES`, `ERROR_KINDS`, `kindOf`) and `frames`, an error's stack
-with its message struck; `pictures.js` holds `preparePicture(file, { original, model, refused })`, which draws a chosen
+`telemetry.js` holds what an adapter may say of a turn (`CODES`, `ERROR_KINDS`, `kindOf`) and `frames`, the frames of an
+error's stack and no word of its message; `pictures.js` holds `preparePicture(file, { original, model, refused })`, which draws a chosen
 file again as two JPEG copies within the bounds the product gives and throws the product's `refused()` for a file it
 cannot read or fit, and `pictureSource`. `web/test/platform/agent/playedAi.js` plays the AI client and the runtime for a
 product's Coach tests.

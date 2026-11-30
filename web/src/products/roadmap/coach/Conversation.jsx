@@ -194,7 +194,7 @@ function Notice({ snapshot, elsewhere, photoFault, signedIn, onRetry, onSignIn }
   if (photoFault) return said(photoFault === 'unsupported' ? t('roadmap.coach.fault.photo') : t('roadmap.coach.fault.photoUnloaded'));
   if (fault) {
     return said({ 'no-room': () => t('roadmap.coach.fault.noRoom'), gone: () => t('roadmap.coach.fault.gone'), unsaved: () => t('roadmap.coach.fault.unsaved'),
-      'account-changing': () => t('roadmap.coach.fault.accountChanging'), 'no-answer': () => t('roadmap.coach.access.noAnswer') }[fault]());
+      'no-answer': () => t('roadmap.coach.access.noAnswer') }[fault]());
   }
   if (!refusal) return null;
   switch (refusal.state) {

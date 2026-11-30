@@ -45,7 +45,7 @@ export function accessState(failure) {
   if (code === 'subject_exhausted') return 'allowance';
   if (['free_day_exhausted', 'free_month_exhausted'].includes(code)) return 'capacity';
   if (['concurrency_exhausted', 'rate_limited', 'busy', 'paused'].includes(code)) return 'busy';
-  if (['unauthenticated', 'invalid_installation', 'device_bound'].includes(code)) return 'sign-in';
+  if (['unauthenticated', 'invalid_installation', 'device_bound', 'installation_rate_limited', 'installation-unkeepable'].includes(code)) return 'sign-in';
   if (code === 'client-update-required') return 'update';
   if (code === 'anonymous_ai_unavailable' || (failure?.source === 'pass' && failure.status === 404)) return 'off';
   if (failure?.source === 'transport' && code === null) return 'offline';

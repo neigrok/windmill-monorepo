@@ -44,27 +44,29 @@ const WROTE_NOTHING = Object.freeze({ refused: AbilityCodes.roadmapNotReady, unc
 // What an Undo came to, once the engine has settled it, as the host tells it: the room's `applied` is the write undone.
 const UNDONE = Object.freeze({ applied: 'undone', skipped: 'skipped', unavailable: 'unavailable' });
 
-// D-4: one direct write, for the conversation's receipt, and the room's receipt of its act (`room`), through which its
-// Undo goes, held in this process's memory.
+// D-4: one direct write, for the conversation's receipt, and the room's receipt of its act (`room`) with the session that
+// took it (`session`), through which its Undo goes, held in this process's memory.
 export class WriteReceipt {
-  constructor({ ability, treeId, nodeId, room }) {
+  constructor({ ability, treeId, nodeId, room, session }) {
     this.ability = ability;
     this.treeId = treeId;
     this.nodeId = nodeId;
     this.room = room;
+    this.session = session;
     Object.freeze(this);
   }
 }
 
-// `session` is the room's session open on the conversation's roadmap (`ReplicaSession`), `standing` reads the standing
-// roadmap as the room shows it now, `activity` is the room's Activity (`useActivity`'s `emit`), `about` is the roadmap
-// the conversation is about, null for all of the person's, `records` the person's Coach records, whose `mint` writes a
+// `session` reads, at each call, the session of the room open on the conversation's roadmap (`ReplicaSession`), null where
+// no room can take a write, `standing` reads the standing roadmap as the room shows it now, `activity` is the room's
+// Activity (`useActivity`'s `emit`), `about` is the roadmap the conversation is about, null for all of the person's,
+// `records` the person's Coach records, whose `mint` writes a
 // proposal as `MintProposal` does and says whether it wrote it, and `mintProposalIds` the device's random source of the ids
 // a proposal mints, its own and one for each new step or kind, by type. A host serves one turn: it keeps what the turn's
 // context and reads saw (§5) and the roadmaps the turn has proposed about (§8).
 export class RoadmapToolHost {
   constructor({ session, standing, activity, about, mintProposalIds, records = null, catalog = new Catalog(catalogFile),
-    abilities = { ...ReadAbilities, ...WriteAbilities }, mint = () => session.mintStepId(), track = trackEvent }) {
+    abilities = { ...ReadAbilities, ...WriteAbilities }, mint = () => session().mintStepId(), track = trackEvent }) {
     precondition(typeof mintProposalIds === 'function', 'a tool host is given the source of a proposal\'s ids');
     this.session = session;
     this.standing = standing;
@@ -104,7 +106,8 @@ export class RoadmapToolHost {
   }
 
   // One call of an ability the catalog runs on the copy: `{ answer, receipt }`, the answer as the model reads it (`result`
-  // or `refused`) and, for a write that landed, its receipt. An input outside the ability's schema never reaches it.
+  // or `refused`) and, for a write that landed, its receipt. An input outside the ability's schema never reaches it, and
+  // a write decided while no room's session can take it is `roadmap-not-ready`, as a door that wrote nothing is.
   // Whatever throws in the call, reading the standing roadmap, the ability or the room's door, throws out of it.
   async run(name, input) {
     const ability = this.catalog.ability(name);
@@ -114,17 +117,19 @@ export class RoadmapToolHost {
     const decided = this.abilities[name](standing, input, this.about, this.mint);
     if ('result' in decided && !('writes' in decided)) this.seen.push(...seenStamps(standing, input.treeId ?? null, decided.result));
     if (!('writes' in decided)) return { answer: decided, receipt: null };
-    const room = this.handOver(decided.writes);
+    const session = this.session();
+    if (session === null) return { answer: refusal(AbilityCodes.roadmapNotReady, input.nodeId), receipt: null };
+    const room = this.handOver(session, decided.writes);
     const landed = room === null ? 'refused' : await landing(room);
     if (landed !== 'written') {
-      if (room !== null) this.session.forget(room);
+      if (room !== null) session.forget(room);
       return { answer: refusal(WROTE_NOTHING[landed], input.nodeId), receipt: null };
     }
     this.tellActivity(name, input, standing);
     const nodeId = decided.result.nodeId ?? input.nodeId;
     // §7 The step the turn wrote is what the turn holds since: a proposal over the field it just wrote folds.
     this.seen.push(...seenStamps(this.standing(), input.treeId, { steps: [{ id: nodeId }] }));
-    return { answer: { result: decided.result }, receipt: new WriteReceipt({ ability: name, treeId: input.treeId, nodeId, room }) };
+    return { answer: { result: decided.result }, receipt: new WriteReceipt({ ability: name, treeId: input.treeId, nodeId, room, session }) };
   }
 
   // R-7: the Activity row the room's Board tells of the same change, the person's own and told silently, as the person is
@@ -138,26 +143,27 @@ export class RoadmapToolHost {
     this.activity({ verb: 'renamed', nodeId: input.nodeId, label: input.label, kind: step.color }, { silent: true });
   }
 
-  // A direct write handed to the room's door at once, as one act, answering the room's receipt of it, or null where the
-  // door refused it at once. A write of the person's own overlay alone keeps its Undo out of the room's stack, as the
+  // A direct write handed to the door of the room's session at once, as one act, answering the room's receipt of it, or
+  // null where the door refused it at once. A write of the person's own overlay alone keeps its Undo out of the room's stack, as the
   // room's own marks and workspace edits are: a mark through its mark door, and items added to a checklist as the room's
   // gesture kept for this receipt. A structure act is the room's gesture on its stack, the items it adds with it parts of
   // the one act.
-  handOver(writes) {
-    precondition(writes.every(({ input }) => input.tree === this.session.treeId), 'a direct write reaches the room open on its roadmap');
+  handOver(session, writes) {
+    precondition(writes.every(({ input }) => input.tree === session.treeId), 'a direct write reaches the room open on its roadmap');
     const [{ action, input }] = writes;
     const status = MARKS[action];
-    if (status) return this.session.markUndoably(input.step, status);
+    if (status) return session.markUndoably(input.step, status);
     const gesture = gestureOf(writes);
-    return writes.every((write) => write.action === 'AddSubtask') ? this.session.keepUndoably(gesture) : this.session.dispatch(gesture);
+    return writes.every((write) => write.action === 'AddSubtask') ? session.keepUndoably(gesture) : session.dispatch(gesture);
   }
 
   // Takes back one direct write by the room's Undo of its act, which spares anything written since: a structure act, and
   // a mark, which is put back unless the person has marked the step since; a completion's first date is not restored.
   // Answers, once the engine has settled the Undo, which waits for the server where the server settles it, what it came
-  // to: `undone`, `skipped` where a later write stood in its way, or `unavailable` where the room no longer holds it.
+  // to: `undone`, `skipped` where a later write stood in its way, or `unavailable` where the session that took the write
+  // no longer holds it.
   async undo(receipt) {
-    const asked = this.session.revert(receipt.room);
+    const asked = receipt.session.revert(receipt.room);
     const outcome = UNDONE[asked === false ? 'unavailable' : inverseOutcome(await asked)];
     this.track('roadmap_coach_write_undone', { ability: receipt.ability, outcome });
     return outcome;
@@ -166,7 +172,7 @@ export class RoadmapToolHost {
   // The room's band of a receipt left with its Undo unasked: a write kept out of the room's stack lets go of its act,
   // which nothing else reaches; a structure act stays on the stack, where the person's ⌘Z still reaches it.
   release(receipt) {
-    if (this.session.kept.includes(receipt.room)) this.session.forget(receipt.room);
+    if (receipt.session.kept.includes(receipt.room)) receipt.session.forget(receipt.room);
   }
 }
 

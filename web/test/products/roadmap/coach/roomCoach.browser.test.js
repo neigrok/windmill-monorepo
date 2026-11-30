@@ -268,7 +268,6 @@ test('a fresh chat greets and offers three questions; a question asked with no c
     noRoom: await says({ fault: 'no-room' }),
     gone: await says({ fault: 'gone' }),
     unsaved: await says({ fault: 'unsaved' }),
-    accountChanging: await says({ fault: 'account-changing' }),
     noAnswer: await says({ fault: 'no-answer' }),
   };
   await says({ refusal: { state: 'sign-in' } });
@@ -291,7 +290,6 @@ test('a fresh chat greets and offers three questions; a question asked with no c
       noRoom: 'This conversation is about another roadmap. Open that roadmap to ask more.',
       gone: 'That conversation isn’t here any more.',
       unsaved: 'Your message couldn’t be saved. Try again.',
-      accountChanging: 'Confirming your account. Try again in a moment.',
       noAnswer: 'Coach didn’t answer. Try again in a moment.',
     },
     signIns: 1, failures: [],
