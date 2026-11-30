@@ -52,7 +52,6 @@ import { ProductSessions } from '/src/shell/ProductSessions.jsx';
 import { StepDraftProvider, StepDraftNotice } from '/src/products/roadmap/step/StepDraftProvider.jsx';
 import { DocumentDataScope } from '/src/shell/auth/accountChange.js';
 import { stepDraftSession } from '/src/products/roadmap/step/StepDraftSession.js';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 import '/src/shell/page-frame.css';
 import '/src/shell/chrome/chrome.css';
