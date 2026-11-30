@@ -3,7 +3,7 @@
 
 import React, { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CloudOff } from 'lucide-react';
-import { BrandMark, Tooltip } from '../../design-system';
+import { BrandMark, Button, Menu, Tooltip } from '../../design-system';
 import { PageFrame } from '../PageFrame.jsx';
 import { useOfferedAccountRows } from '../ProductSessions.jsx';
 import { PRODUCTS } from '../products.js';
@@ -16,9 +16,30 @@ import { ShellHome } from './ShellHome.jsx';
 import './chrome.css';
 import { navigate } from '../navigation.js';
 import { useRoomStatus } from '../roomStatus.js';
+import { useRoomActions } from '../roomActions.js';
 import { t } from '../i18n/app/index.js';
 
 const STATUS_TOOLTIP_HOLD = 4000;
+
+// The room's verbs before the seat: each an icon with its words as a tooltip, the labelled one a button with its words; under
+// 760 one ⋯ holds them all, the labelled first, as a phone reads its menu top down.
+function RoomActions({ actions }) {
+  return (
+    <div className="wm-head-actions">
+      <div className="wm-head-actions-wide">
+        {actions.map(({ id, label, icon: ActionIcon, labelled, onSelect }) => (labelled
+          ? <Button key={id} variant="secondary" size="sm" icon={<ActionIcon size={16} aria-hidden="true" />} onClick={onSelect}>{label}</Button>
+          : <Tooltip key={id} label={label} side="bottom">
+            <button type="button" className="wm-head-action" aria-label={label} onClick={onSelect}><ActionIcon size={16} aria-hidden="true" /></button>
+          </Tooltip>))}
+      </div>
+      <div className="wm-head-actions-narrow">
+        <Menu label={t('shell.chrome.roomActions')} items={[...actions].sort((a, b) => Number(b.labelled) - Number(a.labelled))
+          .map(({ label, icon: ActionIcon, onSelect }) => ({ label, run: onSelect, icon: <ActionIcon size={16} aria-hidden="true" /> }))} />
+      </div>
+    </div>
+  );
+}
 
 function RoomStatus({ status }) {
   const line = status?.line ?? '';
@@ -128,6 +149,7 @@ export function Shell({ location, acceptedPathname = location.pathname, neutral 
   const lendDoorSkin = useSignInDoorHost();
   const { resolved: appearance } = useAppearance();
   const roomStatus = useRoomStatus();
+  const roomActions = useRoomActions();
   const offered = useOfferedAccountRows();
   const room = resolveRoom(location.pathname, neutral, roomProduct);
   const redirect = room.redirect ?? null;
@@ -162,7 +184,7 @@ export function Shell({ location, acceptedPathname = location.pathname, neutral 
 
   return (
     <PageFrame className="wm-shell" ref={lendDoorSkin} data-brand={room.scope.brand} data-theme={theme} contentClassName="wm-room" header={<>
-      <header className={`wm-head${sharedShell ? ' wm-head--shared' : ''}${roomStatus ? ' wm-head--status' : ''}`}>
+      <header className={`wm-head${sharedShell ? ' wm-head--shared' : ''}${roomStatus ? ' wm-head--status' : ''}${roomActions.length ? ' wm-head--actions' : ''}`}>
         <a className="wm-head-mark" href="/" title="Windmill" aria-label={t('shell.chrome.homeMark')}><BrandMark size={30} /></a>
         <nav className="wm-switch" aria-label={t('shell.chrome.rooms')}>
           <RoomLink href="/app" label={t('shell.chrome.home')} active={room.kind === 'home' && !redirect} />
@@ -171,6 +193,7 @@ export function Shell({ location, acceptedPathname = location.pathname, neutral 
           ))}
         </nav>
         {roomStatus && <RoomStatus status={roomStatus.status} />}
+        {roomActions.length > 0 && <RoomActions actions={roomActions} />}
         {/* The seat is always clay; both scope attributes ride together, keyed on the pair. */}
         <div className="wm-head-seat" data-brand="clay" data-theme={theme}>
           {(roomStatus || sharedShell) && status === 'ghost' ? (
