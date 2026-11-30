@@ -113,6 +113,15 @@ data class Delta(val key: RecordKey, val lattice: Lattice = Lattice(), val texts
     })
     val creates: Boolean get() = lattice.life?.let { it.isAlive && it.stamp == lattice.born } ?: false
     val removes: Boolean get() = lattice.life?.isAlive == false
+    // A life, a field or a text to write: a delta holding none of them is nothing to push.
+    val writes: Boolean get() = lattice.life != null || lattice.fields.isNotEmpty() || texts.isNotEmpty()
+
+    // §7.4 conformance: the fields and texts its type declares. A type the registry does not declare keeps all, for admission.
+    fun conformed(registry: Registry): Delta {
+        val type = registry.type(key.type) ?: return this
+        if (lattice.fields.keys.all { it in type.fields } && texts.keys.all { it in type.fields }) return this
+        return copy(lattice = Lattice(lattice.life, lattice.born, lattice.fields.filterKeys { it in type.fields }), texts = texts.filterKeys { it in type.fields })
+    }
 }
 
 // The deltas an entry holds for one scope: its origin's intent and prediction, or another scope's projection.
@@ -130,6 +139,16 @@ data class Guard(val key: RecordKey, val field: String, val stamp: Stamp?) {
 data class Command(val name: String, val args: Json) {
     constructor(json: Json) : this(json.member("name").str(), json.member("args"))
     val json: Json get() = Json.objectOf("name" to Json.of(name), "args" to args)
+
+    // §7.4 conformance: a product command keeps the arguments it declares (an inverse command its engine-built `evidence` too), each
+    // holding only the object properties its domain declares. A command the registry does not declare, and an engine command's fixed
+    // arguments (§6.4), stay as they are, for admission.
+    fun conformed(registry: Registry): Command {
+        val definition = registry.command(name)?.takeIf { it.engine == null } ?: return this
+        val members = (args as? Json.Obj)?.members ?: return this
+        return copy(args = Json.Obj(members.filterKeys { it in definition.args || definition.inverse && it == "evidence" }
+            .map { (key, value) -> key to (definition.args[key]?.domain?.conformed(value) ?: value) }))
+    }
 }
 
 data class Intent(val scope: ScopeRef, val n: Long? = null, val deltas: List<Delta> = emptyList(),
@@ -142,6 +161,13 @@ data class Intent(val scope: ScopeRef, val n: Long? = null, val deltas: List<Del
         if (guards.isNotEmpty()) add("guard" to Json.Arr(guards.map { it.json }))
         command?.let { add("cmd" to it.json) }; gestureId?.let { add("gestureId" to Json.of(it)) }
     })
+
+    // §7.4 conformance: the intent as the replica's registry declares it, whatever registry it was committed under. Each delta conformed,
+    // and gone once it writes nothing; a guard gone with its undeclared field; the command conformed. Pure and idempotent.
+    fun conformed(registry: Registry): Intent = copy(
+        deltas = deltas.map { it.conformed(registry) }.filter(Delta::writes),
+        guards = guards.filter { guard -> registry.type(guard.key.type)?.let { guard.field in it.fields } ?: true },
+        command = command?.conformed(registry))
 }
 
 fun <V> readMap(json: Json?, decode: (Json) -> V): Map<String, V> = json?.obj()?.mapValues { (name, value) ->

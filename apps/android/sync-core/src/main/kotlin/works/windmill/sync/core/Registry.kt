@@ -203,6 +203,14 @@ class Domain(val json: Json) {
         type == "object" && value is Json.Obj -> Json.Obj(value.members.map { (key, member) -> key to (properties[key]?.rounded(member) ?: member) })
         else -> value
     }
+    // §7.4 conformance: the value holding only the object properties this domain declares, at any depth, through array items and
+    // nested objects. A value off this domain's shape is left as it is.
+    fun conformed(value: Json): Json = when {
+        type == "array" && value is Json.Arr -> Json.Arr(value.values.map { items!!.conformed(it) })
+        type == "object" && value is Json.Obj ->
+            Json.Obj(value.members.filterKeys { it in properties }.map { (key, member) -> key to properties.getValue(key).conformed(member) })
+        else -> value
+    }
 }
 
 class FieldDef(val name: String, val json: Json) {

@@ -29,11 +29,29 @@ internal fun Engine.heldBack(replica: ReplicaState): Set<Entry> {
 }
 internal fun ReplicaState.pushRequest(intents: List<Intent>) = Json.objectOf("replica" to Json.of(id), "account" to Json.of(account!!),
     "ackThrough" to meta.member("ackThrough"), "intents" to Json.Arr(intents.map { it.json }))
+private fun digest(intent: Intent) = Json.of(Sha256.hex(intent.json.jcs.encodeToByteArray()))
+// §7.4: every entry it sends again or numbers is first conformed to the registry and stored so; a sent one changed takes a new digest,
+// and one left with no delta and no command of its own ends as a silent fold ends it, a sent one first giving its n back with every
+// later sent entry, as a one-intent 400 does.
 fun Engine.nextPush(limit: Int = Constants.PUSH_MAX_INTENTS): Json? = write(EngineOperation.push) { replica ->
     require(limit > 0)
     if (replica.state != "bound" || replica.meta.flag("authPaused")) return@write null
     val max = minOf(Constants.PUSH_MAX_INTENTS, limit)
     fun sent() = replica.entries().filter { it.state == "sent" }.sortedBy { it.json.member("n").long() }
+    for (entry in sent()) {
+        if (entry.state != "sent") continue
+        val conformed = entry.intent.conformed(registry)
+        if (conformed.json == entry.intent.json) continue
+        if (registry.isEmpty(conformed)) {
+            val n = entry.json.member("n").long()
+            replica.meta = replica.meta.with("nextN" to Json.of(n))
+            sent().filter { it.json.member("n").long() >= n }.forEach { replica.move(it, "rewind", ended) }
+            replica.move(entry, "silent-fold", ended)
+            continue
+        }
+        entry.intent = conformed
+        entry.json = entry.json.with("digest" to digest(conformed))
+    }
     if (sent().none { it.intent.command != null }) {
         val intents = sent().map { it.intent }.toMutableList()
         var back = heldBack(replica)
@@ -45,6 +63,11 @@ fun Engine.nextPush(limit: Int = Constants.PUSH_MAX_INTENTS): Json? = write(Engi
                 if (entry !in replica.outbox) continue
             }
             if (entry in back) { if (entry.intent.command != null) break; continue }
+            val conformed = entry.intent.conformed(registry)
+            if (conformed.json != entry.intent.json) {
+                if (registry.isEmpty(conformed)) { replica.move(entry, "silent-fold", ended); continue }
+                entry.intent = conformed
+            }
             val n = replica.meta.member("nextN").long()
             val intent = entry.intent.copy(n = n)
             if (replica.pushRequest(listOf(intent)).jcs.encodeToByteArray().size > pushMaxBytes) {
@@ -52,7 +75,7 @@ fun Engine.nextPush(limit: Int = Constants.PUSH_MAX_INTENTS): Json? = write(Engi
             }
             if (intents.size >= max || intents.isNotEmpty() && replica.pushRequest(intents + intent).jcs.encodeToByteArray().size > pushMaxBytes) break
             entry.intent = intent
-            entry.json = entry.json.with("n" to Json.of(n), "digest" to Json.of(Sha256.hex(intent.json.jcs.encodeToByteArray())))
+            entry.json = entry.json.with("n" to Json.of(n), "digest" to digest(intent))
             replica.move(entry, "number", ended); replica.meta = replica.meta.with("nextN" to Json.of(n + 1)); intents.add(intent)
             if (intent.command != null) break
         }
