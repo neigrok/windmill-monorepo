@@ -326,8 +326,9 @@ final class AppModel {
   }
 
   func refreshSubscriptionIfNeeded() {
-    guard account != nil, !authPaused,
+    guard account != nil,
           !(subscription.transport is UnconfiguredSubscriptionTransport),
+          !authPaused,
           subscription.readState == .idle || subscription.readState == .unavailable else { return }
     Task { await subscription.refresh() }
   }
@@ -376,7 +377,7 @@ final class AppModel {
 
   func refresh() {
     poll(); gym.refresh(); advanceRestore()
-    if account == nil || authPaused { buyWindmillOneSheet = false }
+    if buyWindmillOneSheet, account == nil || authPaused { buyWindmillOneSheet = false }
   }
 
   // 02c: SignInRestore's rule opens the room and ends the arrival; a phone out of reach opens it at once and stops.
