@@ -673,8 +673,11 @@ public struct TakeRecovery: Sendable, LengthsOnly {
 
   var wakeAt: Int64? { deadlines.min()?.at }
 
-  // A recovery shows the page as held.
-  func shown(_ held: HeldPage) -> ShownPage { ShownPage(text: held.text) }
+  // A recovery shows the page as held, and where it is lit the take's passage, as its mark's head and lengths place it in that page.
+  func shown(_ held: HeldPage, lit: Bool) -> ShownPage {
+    guard lit, let mark, let passage = Passage(reading: held.text, by: mark) else { return ShownPage(text: held.text) }
+    return ShownPage(text: held.text, passage: passage.range(in: held.text))
+  }
 
   func day(_ at: Int64) -> LocalDay { LocalDay(Instant(ms: at), offsetSeconds: offsetSeconds) }
 
