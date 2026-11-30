@@ -87,11 +87,11 @@ extension Registry {
     sent.deltas = intent.deltas.map { delta in
       let retired = type(delta.key.type)?.retired ?? []
       var kept = delta
-      kept.lattice.fields = delta.lattice.fields.filter { !retired.contains($0.key) }
-      kept.texts = delta.texts.filter { !retired.contains($0.key) }
+      kept.lattice.fields = delta.lattice.fields.filter { field in !retired.contains { $0.utf8.elementsEqual(field.key.utf8) } }
+      kept.texts = delta.texts.filter { text in !retired.contains { $0.utf8.elementsEqual(text.key.utf8) } }
       return kept
     }.filter { $0.lattice.life != nil || !$0.lattice.fields.isEmpty || !$0.texts.isEmpty }
-    sent.guards = intent.guards.filter { guarded in !(type(guarded.key.type)?.retired.contains(guarded.field) ?? false) }
+    sent.guards = intent.guards.filter { guarded in !(type(guarded.key.type)?.retired.contains { $0.utf8.elementsEqual(guarded.field.utf8) } ?? false) }
     guard let command = intent.command, let definition = self.command(command.name), definition.engine == nil,
           case .object(let args) = command.args else { return sent }
     sent.command = Command(name: command.name, args: .object(JSON.Object(uniqueKeysWithValues: args.members.map { name, value in
@@ -179,7 +179,7 @@ extension Domain {
       return .array(elements.map(items.conformed))
     case (.object(let properties, _), .object(let object)):
       return .object(JSON.Object(uniqueKeysWithValues: object.members.compactMap { name, member in
-        if retired.contains(name) { return nil }
+        if retired.contains(where: { $0.utf8.elementsEqual(name.utf8) }) { return nil }
         return (name, properties.first { $0.name.utf8.elementsEqual(name.utf8) }?.domain.conformed(member) ?? member)
       }))
     default:

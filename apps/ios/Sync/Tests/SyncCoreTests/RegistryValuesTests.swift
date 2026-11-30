@@ -53,6 +53,21 @@ struct RegistryValuesTests {
     #expect(Self.gym.conformed(conformed) == conformed)
   }
 
+  // A retired name matches by its code units, as the JS reference compares names: KELVIN SIGN is not a retired "K".
+  @Test func aRetiredNameMatchesByCodeUnits() throws {
+    var json = try Corpus.registryFile("probe").asObject()
+    var commands = try json.member("commands").asArray()
+    let index = try #require(commands.firstIndex { $0["name"] == "probe.unbranch" })
+    var command = try commands[index].asObject(), args = try command.member("args").asObject()
+    var input = try args.member("input").asObject(), domain = try input.member("domain").asObject()
+    domain["retired"] = ["colour", "K"]
+    input["domain"] = .object(domain); args["input"] = .object(input); command["args"] = .object(args); commands[index] = .object(command)
+    json["commands"] = .array(commands)
+    let registry = try Registry(json: .object(json))
+    let intent = try Intent(json: ["scope": "self/probe", "cmd": ["name": "probe.unbranch", "args": ["input": ["title": "T", "\u{212A}": 1, "K": 2]]]])
+    #expect(registry.conformed(intent).command?.args["input"] == ["title": "T", "\u{212A}": 1])
+  }
+
   // A pending write sheds only what the registry retires: a field a newer registry added stays, as do a guard on it, a
   // type or command the registry does not declare, and an engine command's fixed arguments. A delta and a guard left
   // with a retired field alone go.
