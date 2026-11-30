@@ -7,8 +7,10 @@ import SyncCore
 // The step form's draft (Roadmap · iOS 05.1 to 05.8, 07.6): what a person sets of a step before Create or Save writes it,
 // as one gesture through the room's write door. A new step takes its id as the form opens; a draft of a step starts from
 // what its page shows. What the form offers is read from the open roadmap as it stands: the six kinds, the steps a list
-// may take and the ones that would close a loop, and the group the step would land in. What a name, a description, a
-// link between steps and a link the step shares may be is the domain's, and so is every refusal of the save.
+// may take and the ones that would close a loop, and the group the step would land in. The draft itself is the domain's
+// (`StepDraftFields`), with the loops its lists refuse, so the form and Coach's `draft_step` keep one set of rules; what a
+// name, a description, a link between steps and a link the step shares may be is the domain's too, and so is every
+// refusal of the save.
 @Observable @MainActor
 final class StepDraft: Identifiable {
   // A step's id as the domain's acts take it. The draft is itself identified, as the sheet it stands in asks, so inside
@@ -22,9 +24,7 @@ final class StepDraft: Identifiable {
   }
 
   // The two sides a step is placed from, each a list of steps: the ones it requires, and the ones it opens.
-  enum Side: String {
-    case requires, opens
-  }
+  typealias Side = StepDraftFields.Side
 
   // What a footer of the form says in ink: a name typed and cleared, or a step that would close a loop in a list.
   enum Refusal: Equatable {
@@ -32,23 +32,11 @@ final class StepDraft: Identifiable {
     case loop(StepID, Side)
   }
 
-  // A link the step shares with everyone who reads it: its address and the title it is given.
-  struct SharedLink: Equatable {
-    let url: String
-    let label: String
-  }
-
-  // What the form sets of a step.
+  // What the form sets of a step: what Create or Save writes of it, its name as typed, its lists in the order chosen (a new
+  // step is placed after the first step it requires) and its links in the step's order; and the roadmap it opens, none for
+  // an ordinary step, and none for one that owns a subtree, which no form changes.
   struct Fields: Equatable {
-    var name = ""
-    var description = ""
-    var kind = StepDraft.newKind
-    // In the order chosen: a new step is placed after the first step it requires.
-    var requires: [StepID] = []
-    var opens: [StepID] = []
-    // In the step's order: a link added joins at the end.
-    var links: [SharedLink] = []
-    // The roadmap the step opens; none for an ordinary step, and none for one that owns a subtree, which no form changes.
+    var step: StepDraftFields
     var roadmap: String?
   }
 
@@ -84,7 +72,7 @@ final class StepDraft: Identifiable {
     self.step = step
     self.door = door
     isNew = true
-    base = Fields()
+    base = Fields(step: StepDraftFields(color: Self.newKind))
     fields = base
   }
 
@@ -95,9 +83,9 @@ final class StepDraft: Identifiable {
     step = StepID(RecordID(page.row.id))
     self.door = door
     isNew = false
-    base = Fields(name: RoadmapModel.name(typed: page.row.step.label), description: page.row.step.description, kind: page.row.step.color,
-                  requires: page.requires.map { StepID(RecordID($0.id)) }, opens: page.opens.map { StepID(RecordID($0.id)) },
-                  links: page.row.step.links.map { SharedLink(url: $0.url, label: $0.label) },
+    base = Fields(step: StepDraftFields(label: RoadmapModel.name(typed: page.row.step.label), description: page.row.step.description,
+                                        color: page.row.step.color, requires: page.requires.map(\.id), opens: page.opens.map(\.id),
+                                        links: page.row.step.links),
                   roadmap: page.row.opening.flatMap { $0.owned ? nil : $0.tree })
     subtree = page.row.opening.flatMap { $0.owned ? $0 : nil }
     fields = base
@@ -111,28 +99,28 @@ final class StepDraft: Identifiable {
 
   // The name as it is written: without the blanks around it, as the web's editor takes one (`CreateStepRequest`,
   // `SaveFieldRequest`).
-  var label: String { RoadmapModel.name(typed: fields.name) }
+  var label: String { RoadmapModel.name(typed: fields.step.label) }
 
   // The draft keeps no more of a text than the domain takes. A name typed and then cleared is refused in its footer,
   // which leaves at the first character (05.6a): a step needs a name, as the web's editor rules (`StepDraft.validate`).
   var name: String {
-    get { fields.name }
+    get { fields.step.label }
     set {
       let named = !label.isEmpty
-      fields.name = RoadmapSpecs.label.holding(newValue)
+      fields.step.label = RoadmapSpecs.label.holding(newValue)
       if named && label.isEmpty { refuse(.name) }
       if !label.isEmpty && refusal == .name { refusal = nil }
     }
   }
 
   var description: String {
-    get { fields.description }
-    set { fields.description = RoadmapSpecs.description.holding(newValue) }
+    get { fields.step.description }
+    set { fields.step.description = RoadmapSpecs.description.holding(newValue) }
   }
 
   var kind: String {
-    get { fields.kind }
-    set { fields.kind = newValue }
+    get { fields.step.color }
+    set { fields.step.color = newValue }
   }
 
   // The Roadmap row's choice, from the attach list.
@@ -143,27 +131,27 @@ final class StepDraft: Identifiable {
 
   // Whether the draft holds anything a save would write.
   var isChanged: Bool {
-    label != base.name || fields.description != base.description || fields.kind != base.kind
-      || Set(fields.requires) != Set(base.requires) || Set(fields.opens) != Set(base.opens) || fields.links != base.links
-      || fields.roadmap != base.roadmap
+    let (now, was) = (fields.step, base.step)
+    return label != was.label || now.description != was.description || now.color != was.color || Set(now.requires) != Set(was.requires)
+      || Set(now.opens) != Set(was.opens) || now.links != was.links || fields.roadmap != base.roadmap
   }
 
   // The links the step shares, as the draft holds them: every one, whatever its address, so a save drops none.
-  var links: [SharedLink] { fields.links }
+  var links: [RoadmapDomain.Step.Link] { fields.step.links }
 
   // Add Link is offered while the step holds fewer links than the domain takes.
-  var takesLink: Bool { fields.links.count < RoadmapSpecs.links.max }
+  var takesLink: Bool { fields.step.links.count < RoadmapSpecs.links.max }
 
   // Add, in the link form: the address with its title, without the blanks around it, joins the draft.
   func add(link address: LinkAddress, titled typed: String) {
     guard takesLink else { return }
-    fields.links.append(SharedLink(url: address.url.absoluteString, label: RoadmapModel.name(typed: typed)))
+    fields.step.links.append(RoadmapDomain.Step.Link(url: address.url.absoluteString, label: RoadmapModel.name(typed: typed)))
   }
 
   // A link's swipe in the form: it leaves the draft.
   func removeLink(at place: Int) {
-    guard fields.links.indices.contains(place) else { return }
-    fields.links.remove(at: place)
+    guard fields.step.links.indices.contains(place) else { return }
+    fields.step.links.remove(at: place)
   }
 
   // Create is offered once the step has a name, and Save once a named step is changed.
@@ -178,7 +166,7 @@ final class StepDraft: Identifiable {
   // The steps the draft requires that are not done, in the order chosen.
   var unmet: [RoadmapModel.Row] {
     guard let open else { return [] }
-    return fields.requires.compactMap { (required: StepID) -> RoadmapModel.Row? in open.step(required.description) }
+    return fields.step.requires.compactMap { (required: String) -> RoadmapModel.Row? in open.step(required) }
       .filter { $0.card.column != .done }
   }
 
@@ -194,7 +182,7 @@ final class StepDraft: Identifiable {
   var moves: Bool { isNew || open?.step(step.description)?.card.column != group }
 
   // The steps a list holds checked, in the order chosen.
-  func chosen(_ side: Side) -> [StepID] { side == .requires ? fields.requires : fields.opens }
+  func chosen(_ side: Side) -> [StepID] { fields.step.chosen(side).map { StepID(RecordID($0)) } }
 
   // The names of the steps a list holds checked, in the roadmap's order: what its row says on the form.
   func names(_ side: Side) -> [String] {
@@ -208,14 +196,12 @@ final class StepDraft: Identifiable {
     open?.tree.index.ids.contains { !$0.utf8.elementsEqual(step.description.utf8) } ?? false
   }
 
-  // The steps a link with the draft's step would close a loop through, over the roadmap as the draft would leave it: a
-  // step cannot require what comes after the steps it opens, nor open what comes before the steps it requires. The
-  // domain reads them (`EffectsRead.loops`, over the draft's sides), as the web's editor does (`blockedPrerequisites`),
+  // The steps a link with the draft's step would close a loop through, over the roadmap as the draft would leave it: the
+  // domain's read over the draft's sides (`StepDraftFields.blocked`), as the web's editor reads it (`blockedPrerequisites`),
   // which has no Opens.
   func blocked(_ side: Side) -> Set<StepID> {
-    let links = EffectsRead.Links(requires: chosen(.requires).map(\.description), opens: chosen(.opens).map(\.description))
-    guard let loops = open?.effects(of: [step.description], links: links).loops else { return [] }
-    return Set((side == .requires ? loops.requires : loops.opens).filter { !$0.utf8.elementsEqual(step.description.utf8) }.map { StepID(RecordID($0)) })
+    guard let open else { return [] }
+    return Set(fields.step.blocked(side, of: step.description, over: open.graph).map { StepID(RecordID($0)) })
   }
 
   // A list as it groups its steps (05.3, 05.4): the ones chosen as it opened, which a search never hides; every other
@@ -241,18 +227,17 @@ final class StepDraft: Identifiable {
   // A tap on a step in a list takes it or drops it in place. A step that would close a loop is not taken, and its
   // group's footer names it (05.6b).
   func toggle(_ row: RoadmapModel.Row, in side: Side) {
-    let tapped = StepID(RecordID(row.id))
-    var held = chosen(side)
-    if let place = held.firstIndex(of: tapped) {
+    var held = fields.step.chosen(side)
+    if let place = held.firstIndex(of: row.id) {
       held.remove(at: place)
-    } else if blocked(side).contains(tapped) {
-      refuse(.loop(tapped, side))
+    } else if blocked(side).contains(StepID(RecordID(row.id))) {
+      refuse(.loop(StepID(RecordID(row.id)), side))
       return
     } else {
-      held.append(tapped)
+      held.append(row.id)
     }
     if case .loop = refusal { refusal = nil }
-    if side == .requires { fields.requires = held } else { fields.opens = held }
+    if side == .requires { fields.step.requires = held } else { fields.step.opens = held }
   }
 
   // A list left takes the loop it refused with it: the form itself says only what a save was refused.
@@ -273,31 +258,31 @@ final class StepDraft: Identifiable {
   // requires; it leads to the steps it newly opens, so the domain reads every loop over the links as they will stand; and
   // last it opens another roadmap, or none.
   var acts: [AnyActAction<RoadmapRefusal>] {
-    let (tree, step) = (tree, step)
+    let (tree, step, now, was) = (tree, step, fields.step, base.step)
+    let ids = { (held: [String]) in held.map { StepID(RecordID($0)) } }
     let leads = { (follower: StepID) -> AnyActAction<RoadmapRefusal> in
       AnyActAction(ChangePrerequisites(tree: tree, step: follower, add: [step]))
     }
-    let shared = fields.links.map { (link: SharedLink) -> RoadmapDomain.Step.Link in RoadmapDomain.Step.Link(url: link.url, label: link.label) }
     if isNew {
-      let made = RoadmapStep.Changes(label: label, color: fields.kind, description: fields.description, links: shared.isEmpty ? nil : shared)
-      let create: [AnyActAction<RoadmapRefusal>] = [AnyActAction(CreateStep(tree: tree, step: made, prerequisites: fields.requires, id: step))]
+      let made = RoadmapStep.Changes(label: label, color: now.color, description: now.description, links: now.links.isEmpty ? nil : now.links)
+      let create: [AnyActAction<RoadmapRefusal>] = [AnyActAction(CreateStep(tree: tree, step: made, prerequisites: ids(now.requires), id: step))]
       let opens = fields.roadmap.map { [AnyActAction<RoadmapRefusal>(PointStep.set(tree: tree, step: step, opens: DomainKit.ID(RecordID($0))))] } ?? []
-      return create + fields.opens.map(leads) + opens
+      return create + ids(now.opens).map(leads) + opens
     }
     var acts: [AnyActAction<RoadmapRefusal>] = []
-    let changes = RoadmapStep.Changes(label: label == base.name ? nil : label, color: fields.kind == base.kind ? nil : fields.kind,
-                                      description: fields.description == base.description ? nil : fields.description,
-                                      links: fields.links == base.links ? nil : shared)
+    let changes = RoadmapStep.Changes(label: label == was.label ? nil : label, color: now.color == was.color ? nil : now.color,
+                                      description: now.description == was.description ? nil : now.description,
+                                      links: now.links == was.links ? nil : now.links)
     if changes.label != nil || changes.color != nil || changes.description != nil || changes.links != nil {
       acts.append(AnyActAction(ChangeStep(tree: tree, step: step, changes: changes)))
     }
-    for follower in base.opens where !fields.opens.contains(follower) {
+    for follower in ids(was.opens) where !now.opens.contains(follower.description) {
       acts.append(AnyActAction(ChangePrerequisites(tree: tree, step: follower, remove: [step])))
     }
-    let taken = fields.requires.filter { !base.requires.contains($0) }
-    let dropped = base.requires.filter { !fields.requires.contains($0) }
+    let taken = ids(now.requires.filter { !was.requires.contains($0) })
+    let dropped = ids(was.requires.filter { !now.requires.contains($0) })
     if !taken.isEmpty || !dropped.isEmpty { acts.append(AnyActAction(ChangePrerequisites(tree: tree, step: step, add: taken, remove: dropped))) }
-    acts += fields.opens.filter { !base.opens.contains($0) }.map(leads)
+    acts += ids(now.opens.filter { !was.opens.contains($0) }).map(leads)
     guard fields.roadmap != base.roadmap else { return acts }
     let pointer = fields.roadmap.map { PointStep.set(tree: tree, step: step, opens: DomainKit.ID(RecordID($0))) } ?? PointStep.clear(tree: tree, step: step)
     return acts + [AnyActAction(pointer)]
@@ -309,7 +294,7 @@ final class StepDraft: Identifiable {
   // form stays: a loop the domain found is named in the footer by the first step chosen that closes one, and any other
   // refusal is the door's to tell. A commit that failed leaves the form as it was.
   func save() {
-    guard commits, open != nil else { return }
+    guard commits, let open else { return }
     let lands = group
     switch room.write(acts, as: write) {
     case .committed(_, let receipt):
@@ -324,22 +309,18 @@ final class StepDraft: Identifiable {
         room.telemetry.event("roadmap_board_create", properties: ["step": "saved", "column": lands.rawValue])
         room.show(RoadmapModel.Band(.created(step: label, in: lands), of: receipt, act: .step("create"), arrived: [step.description]))
       } else {
+        let (now, was) = (fields.step, base.step)
         room.telemetry.event("roadmap_board_edit", properties: [
-          "step": "saved", "name": String(label != base.name), "description": String(fields.description != base.description),
-          "kind": String(fields.kind != base.kind), "prerequisites": String(Set(fields.requires) != Set(base.requires)),
-          "opens": String(Set(fields.opens) != Set(base.opens)), "links": String(fields.links != base.links),
+          "step": "saved", "name": String(label != was.label), "description": String(now.description != was.description),
+          "kind": String(now.color != was.color), "prerequisites": String(Set(now.requires) != Set(was.requires)),
+          "opens": String(Set(now.opens) != Set(was.opens)), "links": String(now.links != was.links),
           "roadmap": String(fields.roadmap != base.roadmap),
         ])
         room.show(RoadmapModel.Band(.saved(step: label), of: receipt, act: .step("edit")))
       }
     case .unchanged: room.draft = nil
     case .refused(.invalid(let violation)) where violation.rule == RoadmapChecks.cycle:
-      for side in [Side.requires, .opens] {
-        let loops = blocked(side)
-        guard let closing = chosen(side).first(where: { loops.contains($0) }) else { continue }
-        refusal = .loop(closing, side)
-        break
-      }
+      if let closing = fields.step.closing(of: step.description, over: open.graph) { refusal = .loop(StepID(RecordID(closing.step)), closing.side) }
     case .refused, .failed: break
     }
   }

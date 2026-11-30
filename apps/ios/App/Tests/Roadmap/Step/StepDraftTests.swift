@@ -595,7 +595,7 @@ import SyncTesting
     draft.name = "Reefing basics"
     #expect(draft.links.isEmpty && draft.takesLink && draft.commits)
     draft.add(link: try #require(LinkAddress(typed: "rya.org.uk/reefing")), titled: " Reefing guide ")
-    #expect(draft.links == [StepDraft.SharedLink(url: "https://rya.org.uk/reefing", label: "Reefing guide")] && draft.isChanged)
+    #expect(draft.links == [RoadmapDomain.Step.Link(url: "https://rya.org.uk/reefing", label: "Reefing guide")] && draft.isChanged)
     draft.save()
     #expect(model.draft == nil && model.band?.undo?.act == .step("create"))
     await shows(model, linksOf: "Reefing basics", ["Reefing guide | https://rya.org.uk/reefing"], on: engine)
@@ -609,7 +609,7 @@ import SyncTesting
     #expect(draft.commits && draft.links.count == 2)
     draft.removeLink(at: 0)
     draft.removeLink(at: 7)
-    #expect(draft.links == [StepDraft.SharedLink(url: "https://rya.org.uk/telltales", label: "")])
+    #expect(draft.links == [RoadmapDomain.Step.Link(url: "https://rya.org.uk/telltales", label: "")])
     draft.save()
     #expect(model.draft == nil && model.band?.says == .saved(step: "Read the wind") && model.band?.undo?.act == .step("edit"))
     await shows(model, linksOf: "Read the wind", [" | https://rya.org.uk/telltales"], on: engine)
