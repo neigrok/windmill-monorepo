@@ -387,7 +387,9 @@ composition, and a type its product's registry, in the change that binds it on t
 composition's `version` rises with it (§9.1). `minVersion` MUST rise above every incompatible
 version when the envelope shape changes, a declared product or type is dropped, or a rule enforced
 by clients changes. Additive products, types and fields do not raise `minVersion`: clients retain
-and hash unknown fields and types harmlessly (§7.6). The correction arguments (v6) and the
+and hash unknown fields and types harmlessly (§7.6). A write a client queued under an older registry is sent
+as its registry now declares it (§7.4), so a field the registry drops strands no pending write.
+The correction arguments (v6) and the
 `exerciseName` equipment and load-count registers (v7) are additive; clients use each only when the server advertises the version that
 declares it. The v7 registers are optional LWW fields: a writer leaves an unset register absent, and
 a null register is refused `invalid`. v7 keeps minimum v4, and the base `exercise.equipment` stays const.
@@ -1824,8 +1826,9 @@ intent (§7.1 step 7), and the sender numbers ready entries in commit order, pas
 held-back entries (§7.4). An epoch change preserves those positions: old acknowledgements return
 ahead of later dependent edits and deletes, including entries already numbered before the change.
 Before its result, an entry changes only by a fold (§7.3, §7.7 step 3), a
-restamp or a write map (§7.7), or, while held or ready, by the capture command a later act's preimage joins
-to it (§7.3 Undo of an act, Capture), or ends before binding by a supersede (§7.1 step 4).
+restamp or a write map (§7.7), conformance as it is sent (§7.4), or, while held or ready, by the capture
+command a later act's preimage joins to it (§7.3 Undo of an act, Capture), or ends before binding by a
+supersede (§7.1 step 4).
 
 ### §7.3 Hold, release, undo
 
@@ -1999,7 +2002,11 @@ holds no field recipe. Asking again for the same act answers its existing reques
    prove skips the whole slot `history-changed`. `expectedEpoch` is the replica's epoch. The arguments bind
    atomically; a skipped or dropped operation's projection is withdrawn; a slot left with nothing to send
    ends `resolved` unnumbered. Numbered arguments never change: an epoch change replays the entry as it is,
-   and the server skips it.
+   and the server skips it. A restore names only what the replica's registry declares, whatever registry its
+   act, request or cancellation was kept under (§7.4): a `field` operation on a field or text its type does
+   not declare is dropped, at Reserve and again here, as one on a target no source owns is; a created
+   record's and a revival's `values` hold only declared fields and texts; and a product slot's evidence names
+   only declared owned fields.
 5. **Results.** A slot's `ok` records its outcomes, withdraws a skipped operation's projection and notes
    whether its receipt changed a row; an `ok` whose outcomes the replica cannot read (§7.4), a refusal, or an
    entry that ends without a result, settles it skipped by `invalid` or that code. The request settles with
@@ -2038,6 +2045,8 @@ loop while state = bound ∧ ¬authPaused ∧ online:
       within PUSH_MAX_BYTES (the first entry of a request always goes), passing over held-back
       entries, and stopping after the first command entry, at a held-back command entry, or at an
       inverse slot still waiting once it is offered materialization (§7.3 Undo of an act):
+      first conform each sent entry, then each ready entry as it comes to be numbered (Conformance,
+          below): a changed entry is stored conformed, and an emptied one ends undone
       n := nextN++, digest, state := sent
           (no entry is numbered while a command entry is `sent`)
       an entry whose one-intent body, at that n and the current ackThrough, exceeds PUSH_MAX_BYTES
@@ -2081,6 +2090,34 @@ server-requested wait: a 503's or a retry's retryAfterMs, from the response's re
          starts before it ends: a kick wakes the sender no earlier, and a leave (§7.3) attempts no
          push during it
 ```
+
+**Conformance.** A push carries only what the replica's registry declares. A write queued under an older
+registry, by a build since updated or by an older bundle's tab sharing the store (§7.8), may hold a field,
+guard or argument the registry no longer declares, which admission refuses `invalid`; the person's write
+lands without it. In the numbering transaction the sender conforms each sent entry it sends again, and each
+ready entry as it comes to be numbered, by `conform(intent, registry)`, a pure and idempotent function:
+- a delta keeps the fields and texts its type declares, and goes once it holds neither a life nor a field or
+  text;
+- a guard on a field its type does not declare goes;
+- a product command keeps the arguments it declares, an inverse command its `evidence` too, and each object
+  inside a `json` argument keeps only the properties its domain declares, at any depth, through `items` and
+  nested objects;
+- a delta or guard of a type, and a command, the registry does not declare, and an engine command's fixed
+  arguments (§6.4), stay as they are, for admission.
+
+A changed entry is stored conformed in that transaction, and a sent one takes its new intent's digest. An
+entry left with no delta and no command of its own ends `undone` with no notice, as a silent fold ends one
+(§7.3): what conformance drops creates no record and writes no life, so nothing depends on it. A sent one
+first gives its `n` back: `nextN :=` its `n`, and it and every later sent entry return to `ready`, the later
+ones numbered again in commit order. An intent a server admitted before its answer was lost, sent again
+conformed, no longer matches the digest the server stored: the server answers `replica-forked`, and the
+replica re-identifies with nothing lost (§7.11). Each entry of a gesture conforms on its own, and an emptied
+one ends alone. A held entry is conformed only once released and numbered, so Undo, offered only while every
+entry of its gesture is held, removes the entries as they were committed; an Undo or Redo after the hold
+restores only what the registry declares (§7.3 Undo of an act, Materialize). Confirmed rows keep what the
+registry does not declare (§7.6). An acknowledged entry is sent again only after an epoch change returns it
+to `ready`, and is then conformed as it is numbered. Views draw a pending delta as conformance leaves it
+(§7.6).
 
 A round with nothing to push, no sent entry and no ready entry the sender would number before a held-back
 command entry or an inverse slot that cannot bind yet, asks the server nothing, not even a hello, and waits
@@ -2388,6 +2425,9 @@ capCount(t) = |{ id : visible(stored(t, id)) }|
   order. Entries without serials preserve them, and `stored` excludes held predictions.
 - Unknown fields, and rows of unknown types, are preserved and ignored: a row of an unknown type is
   never visible, and a record of a type with life is visible only while alive.
+- A pending delta draws as conformance leaves it (§7.4): a field or text its type does not declare, which a
+  write queued under an older registry may hold, is never drawn, so it never meets the one a confirmed row
+  keeps.
 - Appendix A may add a product view rule (A.2).
 
 **A product's notices.** A client reads one product's notices (D-17), observable and published again whenever a
@@ -2881,7 +2921,7 @@ doubt (§7.9), whether or not its id changed.
 | `held` | retired by a commit (§7.1 step 4): no command, and every delta removes a record the commit names | `undone` |
 | `ready` | numbered | `sent` |
 | `ready` | at numbering, its one-intent body over `PUSH_MAX_BYTES` (grown since commit, §7.4) | `refused` (`too-large`, a notice, or none for an orphan) |
-| `held`, `ready` | anonymous gesture superseded (§7.1 step 4), or emptied by the silent fold of an undo, retire or supersede (§7.3) | `undone` (no notice) |
+| `held`, `ready` | anonymous gesture superseded (§7.1 step 4), or emptied by the silent fold of an undo, retire or supersede (§7.3), or a `ready` entry emptied by conformance as it is numbered (§7.4) | `undone` (no notice) |
 | `held`, `ready` | folded as a dependent (§7.7) | `refused` (in the dependency's notice) |
 | `ready` | an inverse slot materialized with nothing left to restore (§7.3 Undo of an act) | `resolved` (vacated, never numbered) |
 | `held`, `ready` | a write map merges its delete target into an existing record (§7.7) | `refused` (`target-merged`, a notice) |
@@ -2891,6 +2931,7 @@ doubt (§7.9), whether or not its id changed.
 | `sent` | transport error, 401, 503, `retry`; a 400 or 413 on a several-intent request (halved, §7.4) | `sent` |
 | `sent` | re-identify (fork guard, `replica-forked`, `replica-foreign`, `gap`, epoch change) | `ready` |
 | `sent`, unprocessed | an earlier entry's `clock-skew` recovery (§7.7 step 1); a 400 or 413 on a one-intent request at a lower `n` (§7.4) | `ready` (restamped after a skew) |
+| `sent` | conformance empties it, or an earlier sent entry, as it is sent again (§7.4) | `ready`, its `n` given back; the emptied one then `undone` (no notice) |
 | `acked` | its scope's stored cursor covers it (`cleanSeq ≥ resultSeq` in the same epoch; a boot's end at `asOf`), settled by the transaction that stores the cursor, a settling slice after it, or the `ok` itself (§7.5 step 2); scope `gone` or `not-found`; the scope leaves the subscription set (§7.9); sign-out (§7.10) | `resolved` |
 | `acked` | epoch change, when `resultEpoch ≠ epoch` | `ready` |
 | any non-terminal | discarded by the person (§7.10) | `discarded` |
@@ -3318,7 +3359,7 @@ vectors assume.
 |---|---|
 | all | `constants.json`, `stamp/{order,codec}`, `hlc/{tick,observe}`, `jcs/values`, `join/{lww,ranked,fww,life,born,record}`, `derive/slug`, `identity/seeded`, `digest/{row,scope}`, `protocol/*.jsonl` (hello, push, pull, live, join, skew and whole transcripts) |
 | server | `identity/table` (every §4.3 cell), `admit/*`, `text/{tokens,script,diff3,merge}`, `envelope/credentials`, `push/serve`, `pull/{serve,hello}`, `live/death`, `machine/scope`, `gym/admit`, `journal/admit`, `journal/revisions` |
-| client | `hlc/{offset,jump}`, `fracindex/{between,drop}`, `view/{drawn,stored}`, `commit/*`, `hold/{release,undo}`, `refusal/{fold,restamp,base-unknown,transport}`, `write/map`, `lineage/{signin,signout,start}`, `pull/pages`, `machine/{intent,replica}`, `journal/client`, `journal/content-clock`, `undo/*` |
+| client | `hlc/{offset,jump}`, `fracindex/{between,drop}`, `view/{drawn,stored}`, `commit/*`, `hold/{release,undo}`, `refusal/{fold,restamp,base-unknown,transport}`, `write/map`, `lineage/{signin,signout,start}`, `pull/pages`, `push/conform`, `machine/{intent,replica}`, `journal/client`, `journal/content-clock`, `undo/*` |
 
 Runners assert exact equality, comparing values by `jcs`.
 

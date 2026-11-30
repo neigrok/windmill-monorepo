@@ -46,7 +46,7 @@ for the `gym/` files, `../journal.registry.json` for the `journal/` files and `.
 |---|---|
 | all | `constants.json`, `stamp/`, `hlc/tick.json`, `hlc/observe.json`, `jcs/`, `join/`, `derive/`, `registry/`, `identity/seeded.json`, `digest/`, `protocol/` |
 | server | `identity/table.json`, `admit/`, `text/`, `envelope/credentials.json`, `push/serve.json`, `pull/serve.json`, `pull/hello.json`, `live/death.json`, `machine/scope.json`, `gym/admit.json`, `journal/admit.json`, `journal/revisions.json`, `roadmap/admit.json` |
-| client | `hlc/offset.json`, `hlc/jump.json`, `fracindex/`, `view/`, `commit/`, `hold/`, `refusal/`, `write/`, `refs/`, `lineage/`, `pull/pages.json`, `machine/intent.json`, `machine/replica.json`, `journal/client.json`, `journal/content-clock.json`, `journal/claim-edit.json`, `roadmap/client.json` |
+| client | `hlc/offset.json`, `hlc/jump.json`, `fracindex/`, `view/`, `commit/`, `hold/`, `refusal/`, `write/`, `refs/`, `lineage/`, `pull/pages.json`, `push/conform.json`, `machine/intent.json`, `machine/replica.json`, `journal/client.json`, `journal/content-clock.json`, `journal/claim-edit.json`, `roadmap/client.json` |
 
 ## The probe product
 
@@ -1651,6 +1651,25 @@ the governor mappings. A `creation` leaf is never renamed.
 - A scope `behind` (a live page short of its head, or chunks a death cut short) answers the next
   seq's `change` frame `pull`: its rows are not the server's at that seq, so the frame's digest check
   would fail on a correct replica.
+
+### push/conform.json
+
+Pending writes conform to the registry (engine.md §7.4). Each device holds writes queued under an older probe
+registry, which also declared a card's `mood` and the unbranch input's `colour`; the steps run under
+`../probe.registry.json`, which declares neither, and the card's confirmed row keeps its `mood` as an older pull
+left it (§7.6).
+- A `push` sends again, and numbers, each intent as conformance leaves it: a delta keeps the fields and texts
+  its type declares and goes once it holds neither a life nor one of them; a guard on an undeclared field goes;
+  a product command keeps the arguments it declares (an inverse command its `evidence` too), each holding only
+  the object properties its domain declares, at any depth. The entry is stored so, and a sent one takes the
+  digest of its new intent. A held entry is left as it is until it is numbered.
+- An entry left with no delta and no command of its own ends `undone` with event `silent-fold`, with no notice.
+  A sent one first gives its `n` back: `nextN` becomes its `n`, and it and every later sent entry return to
+  ready, the later ones numbered again in commit order.
+- A view draws a pending delta as conformance leaves it, so its `mood` never meets the confirmed row's.
+- An Undo of an act, and a Redo of a cancellation, kept under the older registry restore only what the registry
+  declares (§7.3 Materialize): an operation on an undeclared field is never planned or bound, and a created
+  record's values keep their declared fields.
 
 ## Replay coverage (§11.3)
 
