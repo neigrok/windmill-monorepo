@@ -152,12 +152,13 @@ import XCTest
     assertPage(again, holds: state)
   }
 
-  // The service cuts the take once a LIVE_SLICE of audio, a minute, has been heard under an allowance of one slice, so the
-  // band's wait is that minute and the rest of the take.
+  // The service cuts the take once a LIVE_SLICE of audio, a minute, has been heard under an allowance of one slice, so that
+  // minute is waited for at the stack, which reads no screen, and the band then within the take's end.
   func testATakeTheAllowanceCutsKeepsItsWords() throws {
     let (control, app) = try begin(allowance: "short", ends: "service")
     talk(app)
-    XCTAssertTrue(band(app).waitForExistence(timeout: 120), "The service ends the take")
+    wait("The service ends the session", on: control, timeout: 120) { $0.sessions.count == 1 && $0.sessions[0].closed }
+    XCTAssertTrue(band(app).waitForExistence(timeout: 20), "The take ends")
     XCTAssertFalse(app.buttons["talk-stop"].exists)
     let used = band(app).staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Your AI allowance is used.")).firstMatch
     XCTAssertTrue(used.exists, "The band says the allowance is used")

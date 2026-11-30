@@ -55,10 +55,12 @@ its begin, whether they say what the case expects, and how long it took. The eve
 suite. No word, pass, session, `callId` or account id is written into it.
 
 After the suite the stack scans the backend's log, the AI service's, the origin's (`origin.log`), the provider's
-(`provider.log`), its own (`stack.log`), the app's unified log over the suite's window (`app-unified.log`, read from the
-simulator booted again) and the simulator's `system.log` for every token the provider said, every case's session, every
-pass the backend issued and every `callId` the service admitted. A hit names the file and the kind of secret, fails the
-run, and an `app-unified.log` holding one is removed once scanned. The suite's `xcodebuild` output (`suite.log`) is scanned
-too and reported apart, as a test artefact. The run fails when the suite fails, a case's sessions are not each settled
+(`provider.log`), its own (`stack.log`), the app's own lines of its unified log over the suite's window
+(`app-unified.log`, read from the simulator booted again) and the simulator's `system.log` for every token the provider
+said, every case's session, every pass the backend issued and every `callId` the service admitted. A hit names the file
+and the kind of secret and fails the run. The lines the system's frameworks write in the app's process, those of a
+`com.apple.` subsystem (`app-frameworks.log`: the network stack's, which name each request's URL, and XCTest's agent's,
+which describe the screen), and the suite's `xcodebuild` output (`suite.log`) are scanned too and reported apart, as the
+platform's and the test's. A log file of the app's holding a hit is removed once scanned. The run fails when the suite fails, a case's sessions are not each settled
 with one charge, the grant's spending does not balance, an expected event did not arrive, the app's unified log could not
 be read, the scan has a hit, or a backend credential reached the AI service.

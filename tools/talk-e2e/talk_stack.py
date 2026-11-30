@@ -14,6 +14,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import secrets
 import signal
 import socketserver
@@ -386,23 +387,30 @@ class TalkStack(LocalStack):
         return {"word": set(self.words.played), "session": {case.account.token for case in self.cases.values()},
                 "pass": set(self.passes), "callId": set(call_ids)}
 
-    # The app's unified log over the suite's window, read from the simulator booted again where the suite shut it down;
-    # nil where none was read.
+    # The app process's unified log over the suite's window, read from the simulator booted again where the suite shut it
+    # down, in two files: the app's own lines (`app-unified.log`) and those of the system's frameworks inside the process,
+    # a `com.apple.` subsystem's, XCTest's agent among them (`app-frameworks.log`); none where it could not be read.
     def unified_log(self):
         if not self.args.simulator:
-            return None
-        path = self.scratch / "app-unified.log"
+            return None, None
+        path, frameworks = self.scratch / "app-unified.log", self.scratch / "app-frameworks.log"
         subprocess.run(["xcrun", "simctl", "bootstatus", self.args.simulator, "-b"], capture_output=True, timeout=600)
         start = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.suite_began - 5))
         end = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.suite_ended + 5))
-        with path.open("wb") as log:
-            shown = subprocess.run(["xcrun", "simctl", "spawn", self.args.simulator, "log", "show", "--start", start, "--end", end,
-                                    "--info", "--debug", "--style", "compact", "--predicate", 'process == "Windmill"'],
-                                   stdout=log, stderr=subprocess.STDOUT, timeout=600)
+        shown = subprocess.run(["xcrun", "simctl", "spawn", self.args.simulator, "log", "show", "--start", start, "--end", end,
+                                "--info", "--debug", "--style", "compact", "--predicate", 'process == "Windmill"'],
+                               capture_output=True, timeout=600)
         if shown.returncode != 0:
-            path.unlink()
-            return None
-        return path
+            return None, None
+        files = {False: [], True: []}
+        system = False
+        for line in shown.stdout.splitlines(keepends=True):
+            if re.match(rb"\d{4}-\d\d-\d\d ", line):
+                system = re.search(rb"\] \[com\.apple\.", line) is not None
+            files[system].append(line)
+        path.write_bytes(b"".join(files[False]))
+        frameworks.write_bytes(b"".join(files[True]))
+        return path, frameworks
 
 
 # One hit names the file and the kind of secret, never the secret. A product log that holds one is removed once scanned.
@@ -434,28 +442,29 @@ def main():
     if args.scratch.exists() and any(args.scratch.iterdir()):
         raise SystemExit("the scratch folder must be empty")
     stack = TalkStack(args)
-    code, secrets_by_kind, unified = 1, {}, None
+    code, secrets_by_kind, unified, frameworks = 1, {}, None, None
     try:
         stack.start()
         code = stack.run_suite()
         stack.await_events()
         secrets_by_kind = stack.unlogged()
-        unified = stack.unified_log()
+        unified, frameworks = stack.unified_log()
     finally:
         stack.close()
         stack.session_file.unlink(missing_ok=True)
     device = Path.home() / "Library/Logs/CoreSimulator" / (args.simulator or "-") / "system.log"
     products = [stack.scratch / name for name in ("backend.log", "ai.log", "origin.log", "provider.log", "stack.log")] + [unified, device]
     hits = scan(products, secrets_by_kind)
-    if unified and any(hit["file"] == unified.name for hit in hits):
-        unified.unlink()
-    suite_hits = scan([stack.scratch / "suite.log"], secrets_by_kind)
+    suite_hits = scan([stack.scratch / "suite.log", frameworks], secrets_by_kind)
+    for path in (unified, frameworks):
+        if path and any(hit["file"] == path.name for hit in hits + suite_hits):
+            path.unlink()
     cases = {name: {**(case.record or {"ended": False}), "events": stack.events_of(case), "eventsHold": stack.events_hold(case)}
              for name, case in stack.cases.items()}
     evidence = {"suiteExit": code, "cases": cases, "leaks": stack.leaks, "passesIssued": len(secrets_by_kind.get("pass", ())),
                 "callIds": len(secrets_by_kind.get("callId", ())), "wordsPlayed": len(secrets_by_kind.get("word", ())),
                 "scan": {"files": [path.name for path in products if path and path.exists()], "hits": hits},
-                "suiteScan": {"files": ["suite.log"], "hits": suite_hits}}
+                "frameworkAndSuiteScan": {"files": ["suite.log"] + ([frameworks.name] if frameworks else []), "hits": suite_hits}}
     (stack.scratch / "evidence.json").write_text(json.dumps(evidence, indent=1))
     failures = [name for name, case in cases.items()
                 if not case.get("sessions") or case["sessions"] != case["settled"] or case["open"] or case["charges"] != case["sessions"]
