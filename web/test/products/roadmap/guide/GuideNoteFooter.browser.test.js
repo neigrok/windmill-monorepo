@@ -235,7 +235,7 @@ for (const engine of [chromium, webkit]) {
         }, {
           footer: 'Guide changed elsewhere. Save replaces the newer guide. Load latest replaces your draft.Load latestVisible to your agents and people you share with.CancelSave',
           draft: `${GUIDE} Written`,
-          notice: [16, 358, 65, 100, 44, 6],
+          notice: [16, 358, 65, 100.5, 44, 6],
         });
         const stops = [];
         for (let press = 0; press < 4; press += 1) {

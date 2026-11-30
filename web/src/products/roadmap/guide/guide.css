@@ -685,7 +685,7 @@ button.st-guide-from-name {
   font: 700 16px/22px var(--font-text);
 }
 .st-guide-line-words > span {
-  max-width: 230px;
+  max-width: 244px;
   color: var(--text-secondary);
   font: 400 14px/20px var(--font-text);
 }

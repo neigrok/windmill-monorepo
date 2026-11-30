@@ -418,9 +418,9 @@ test('Chromium: load error keeps its message centered on tablet; Try again reloa
   await ready;
   const errors = [];
   const expected = {
-    phone: { top: 128, height: 756, messageTop: 128, messageCenter: 475 },
-    tablet: { top: 116, height: 844, messageTop: 458.5, messageCenter: 538 },
-    desktop: { top: 128, height: 832, messageTop: 452.5, messageCenter: 532 },
+    phone: { top: 128, height: 756, messageTop: 128, messageCenter: 476.5 },
+    tablet: { top: 116, height: 844, messageTop: 459.5, messageCenter: 538 },
+    desktop: { top: 128, height: 832, messageTop: 453.5, messageCenter: 532 },
   };
   for (const width of [390, 743, 744, 1023, 1024, 1440]) {
     const breakpoint = width < 744 ? 'phone' : width < 1024 ? 'tablet' : 'desktop';

@@ -884,8 +884,10 @@
   cursor: pointer;
 }
 
+/* The open bar's heavier border comes out of the padding, so a label keeps the line it had closed. */
 .st-board-bulk.is-open .st-board-bulk-actions button {
   border-width: 2px;
+  padding: calc(var(--space-1) - 1px) calc(var(--space-2) - 1px);
 }
 
 .st-board-bulk-actions svg {
