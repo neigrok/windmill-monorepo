@@ -1,6 +1,6 @@
 [
   {
-    "name": "a view draws and a push carries only what the registry declares, and an entry left with nothing ends silently",
+    "name": "a view draws only what the registry declares, a push carries no name it retires, and an entry left with nothing ends silently",
     "input": {
       "device": {
         "active": "rp_00000000000000000000000000000001",
@@ -258,8 +258,7 @@
                             "seq": 1
                           }
                         ]
-                      },
-                      "reason": "tidy"
+                      }
                     }
                   },
                   "gestureId": "g5"
@@ -983,6 +982,369 @@
           "event": "silent-fold"
         }
       ]
+    }
+  },
+  {
+    "name": "an older leader pushes what a newer tab queued as it was committed: a name its registry does not know stays",
+    "input": {
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 5001,
+                "counter": 0
+              },
+              "hlcHigh": "5001:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "confirmed": {
+              "self/probe": [
+                {
+                  "t": "board",
+                  "id": "b_00000001",
+                  "life": [
+                    "alive",
+                    "1000:0:r_aaaaaaaaaaaa"
+                  ],
+                  "born": "1000:0:r_aaaaaaaaaaaa",
+                  "seq": 1,
+                  "rc": 1000,
+                  "ru": 1000
+                },
+                {
+                  "t": "card",
+                  "id": "cardAAAA0001",
+                  "life": [
+                    "alive",
+                    "1100:0:r_aaaaaaaaaaaa"
+                  ],
+                  "born": "1100:0:r_aaaaaaaaaaaa",
+                  "f": {
+                    "mood": [
+                      "tense",
+                      "1100:0:r_aaaaaaaaaaaa"
+                    ],
+                    "title": [
+                      "Old",
+                      "1100:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "seq": 2,
+                  "rc": 2000,
+                  "ru": 2000
+                }
+              ]
+            },
+            "cursors": {
+              "self/probe": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
+                "digest": "2b4e9d83231c1ec38ddad675a5d47bfd1c6d735053926ae83cf106f0778770d3",
+                "booted": true
+              }
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "5000:1:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "cardAAAA0002",
+                      "born": "5000:1:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "5000:1:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "aside": [
+                          "kept",
+                          "5000:1:r_aaaaaaaaaaaa"
+                        ],
+                        "title": [
+                          "Two",
+                          "5000:1:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              },
+              {
+                "localId": "g2/0",
+                "gestureId": "g2",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 2,
+                "releaseAt": 0,
+                "stamp": "5001:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "cardAAAA0001",
+                      "born": "1100:0:r_aaaaaaaaaaaa",
+                      "f": {
+                        "aside": [
+                          "too",
+                          "5001:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "guard": [
+                    {
+                      "t": "card",
+                      "id": "cardAAAA0001",
+                      "field": "aside",
+                      "stamp": null
+                    }
+                  ],
+                  "gestureId": "g2"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "push",
+          "deviceNow": 6000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "replica": "rp_00000000000000000000000000000001",
+          "account": "A",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/probe",
+              "d": [
+                {
+                  "t": "card",
+                  "id": "cardAAAA0002",
+                  "born": "5000:1:r_aaaaaaaaaaaa",
+                  "life": [
+                    "alive",
+                    "5000:1:r_aaaaaaaaaaaa"
+                  ],
+                  "f": {
+                    "aside": [
+                      "kept",
+                      "5000:1:r_aaaaaaaaaaaa"
+                    ],
+                    "title": [
+                      "Two",
+                      "5000:1:r_aaaaaaaaaaaa"
+                    ]
+                  }
+                }
+              ],
+              "gestureId": "g1",
+              "n": 1
+            },
+            {
+              "scope": "self/probe",
+              "d": [
+                {
+                  "t": "card",
+                  "id": "cardAAAA0001",
+                  "born": "1100:0:r_aaaaaaaaaaaa",
+                  "f": {
+                    "aside": [
+                      "too",
+                      "5001:0:r_aaaaaaaaaaaa"
+                    ]
+                  }
+                }
+              ],
+              "guard": [
+                {
+                  "t": "card",
+                  "id": "cardAAAA0001",
+                  "field": "aside",
+                  "stamp": null
+                }
+              ],
+              "gestureId": "g2",
+              "n": 2
+            }
+          ]
+        }
+      ],
+      "device": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 3,
+              "hlc": {
+                "ms": 5001,
+                "counter": 0
+              },
+              "hlcHigh": "5001:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "confirmed": {
+              "self/probe": [
+                {
+                  "t": "board",
+                  "id": "b_00000001",
+                  "life": [
+                    "alive",
+                    "1000:0:r_aaaaaaaaaaaa"
+                  ],
+                  "born": "1000:0:r_aaaaaaaaaaaa",
+                  "seq": 1,
+                  "rc": 1000,
+                  "ru": 1000
+                },
+                {
+                  "t": "card",
+                  "id": "cardAAAA0001",
+                  "life": [
+                    "alive",
+                    "1100:0:r_aaaaaaaaaaaa"
+                  ],
+                  "born": "1100:0:r_aaaaaaaaaaaa",
+                  "f": {
+                    "mood": [
+                      "tense",
+                      "1100:0:r_aaaaaaaaaaaa"
+                    ],
+                    "title": [
+                      "Old",
+                      "1100:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "seq": 2,
+                  "rc": 2000,
+                  "ru": 2000
+                }
+              ]
+            },
+            "cursors": {
+              "self/probe": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
+                "digest": "2b4e9d83231c1ec38ddad675a5d47bfd1c6d735053926ae83cf106f0778770d3",
+                "booted": true
+              }
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "sent",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "5000:1:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "cardAAAA0002",
+                      "born": "5000:1:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "5000:1:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "aside": [
+                          "kept",
+                          "5000:1:r_aaaaaaaaaaaa"
+                        ],
+                        "title": [
+                          "Two",
+                          "5000:1:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1",
+                  "n": 1
+                },
+                "n": 1,
+                "digest": "066efe0589360988e700b16f213026ae34b8ce92c5d9d9c339b1c92989ce629a"
+              },
+              {
+                "localId": "g2/0",
+                "gestureId": "g2",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "sent",
+                "commitOrder": 2,
+                "releaseAt": 0,
+                "stamp": "5001:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "cardAAAA0001",
+                      "born": "1100:0:r_aaaaaaaaaaaa",
+                      "f": {
+                        "aside": [
+                          "too",
+                          "5001:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "guard": [
+                    {
+                      "t": "card",
+                      "id": "cardAAAA0001",
+                      "field": "aside",
+                      "stamp": null
+                    }
+                  ],
+                  "gestureId": "g2",
+                  "n": 2
+                },
+                "n": 2,
+                "digest": "c00432d65d20664702f2a7c05e78012f91be0c476a91b5b55979b86e66ecc108"
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
     }
   },
   {

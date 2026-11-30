@@ -6,7 +6,7 @@ import { t } from '../i18n/index.js';
 import { routineNameOf, timeLabel } from '../log.js';
 
 export function setFields(set) {
-  return { weightKg: String(set.weightKg), reps: String(set.reps), rpe: set.rpe == null ? '' : String(set.rpe), note: set.note ?? '' };
+  return { weightKg: String(set.weightKg), reps: String(set.reps), note: set.note ?? '' };
 }
 
 export function readSetFields(fields) {
@@ -14,12 +14,10 @@ export function readSetFields(fields) {
   const weightKg = Number(typedLoad);
   if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(typedLoad)) return { field: 'weightKg', reason: t('gym.correction.notNumber') };
   const reps = Number(fields.reps);
-  const rpe = fields.rpe === '' ? null : Number(fields.rpe);
   try {
     SetRules.weightKg.apply(weightKg, new Path('weightKg'));
     if (!/^\d+$/.test(fields.reps.trim())) return { field: 'reps', reason: t('gym.correction.repsRange') };
     SetRules.reps.apply(reps, new Path('reps'));
-    SetRules.rpe.applyOptional(rpe, new Path('rpe'));
     SetRules.note.apply(fields.note, new Path('note'));
   } catch (error) {
     if (!(error instanceof Violation)) throw error;
@@ -28,11 +26,10 @@ export function readSetFields(fields) {
       return { field, reason: t('gym.correction.notNumber') };
     }
     if (field === 'reps') return { field, reason: t('gym.correction.repsRange') };
-    if (field === 'rpe') return { field, reason: t('gym.correction.rpeRange') };
     return { field, reason: error.reason.kind === 'nul' ? t('gym.correction.noteCharacter') : t('gym.correction.noteBytes') };
   }
   // Keep the typed precision so an untouched field does not become an edit; the action normalises a write.
-  return { value: { weightKg, reps, rpe, note: fields.note } };
+  return { value: { weightKg, reps, note: fields.note } };
 }
 
 export function correctionDraft(session, sets) {

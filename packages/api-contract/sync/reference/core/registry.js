@@ -115,7 +115,8 @@ function keyReachesItself(registry, start) {
 }
 
 // A domain's first fault against §2.4, or null, at any depth: a number domain's quantum is an integer or
-// 1/k, and a string domain's pattern is portable and its bounds state their unit.
+// 1/k, a string domain's pattern is portable and its bounds state their unit, and an object domain retires no
+// property it declares.
 function domainFault(domain) {
   switch (domain.type) {
     case 'number':
@@ -127,8 +128,11 @@ function domainFault(domain) {
       return null;
     case 'array':
       return domainFault(domain.items);
-    case 'object':
+    case 'object': {
+      const declared = (domain.retired ?? []).find((name) => Object.hasOwn(domain.properties, name));
+      if (declared !== undefined) return `the property ${declared} is both declared and retired`;
       return Object.values(domain.properties).map(domainFault).find((fault) => fault !== null) ?? null;
+    }
     default:
       return null;
   }
@@ -303,6 +307,7 @@ export class Registry {
       if (type.key?.ref && !this.types.has(type.key.ref)) fail(`${type.type}: key refers to unknown ${type.key.ref}`);
       if (keyReachesItself(this, type)) fail(`${type.type}: its key leads back to its own type`);
       if (type.fieldNames((field) => field.parent === true).length > 1) fail(`${type.type}: at most one parent field`);
+      for (const name of type.retired ?? []) if (type.field(name)) fail(`${type.type}.${name}: a field is either declared or retired`);
       for (const name of type.visibleWhen ?? []) if (!type.field(name)) fail(`${type.type}: visibleWhen names unknown ${name}`);
       for (const [name, field] of Object.entries(type.fields)) {
         if (field.ref && !this.types.has(field.ref)) fail(`${type.type}.${name}: ref to unknown ${field.ref}`);

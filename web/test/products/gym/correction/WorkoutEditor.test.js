@@ -67,7 +67,7 @@ test('a late correction refusal restores literal input after remount and waits f
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 24, 18).getTime() });
   browserWith();
   const session = { id: 'ses_correction', startedAt: new Date(2026, 8, 21, 18, 0, 23).getTime(), finishedAt: new Date(2026, 8, 21, 19, 0, 23).getTime() };
-  const set = { id: 'set_correction', exerciseId: 'bench-press', setNumber: 1, weightKg: 60, reps: 8, rpe: 8.5, note: 'Exact note', completedAt: session.startedAt + 60000 };
+  const set = { id: 'set_correction', exerciseId: 'bench-press', setNumber: 1, weightKg: 60, reps: 8, note: 'Exact note', completedAt: session.startedAt + 60000 };
   const { id: setId, ...setFields } = set;
   const gym = await gymAccount(t, [confirmed('session', session.id, { startedAt: session.startedAt, finishedAt: session.finishedAt }), confirmed('set', setId, { ...setFields, sessionId: session.id })]);
   const { WorkoutEditor } = await loadScreen('products/gym/correction/WorkoutEditor.jsx');
@@ -166,7 +166,7 @@ test('a failed correction retains the native date and set draft, then permits re
   assert.match(args.requestId, /^fix_[0-9a-f]{16}$/);
   assert.deepEqual(args, {
     sessionId: 'ses_correction', requestId: args.requestId, startedAt: moved, finishedAt: moved + 3600000, routineName: 'Push A',
-    sets: [{ id: 'set_correction', exerciseId: 'bench-press', setNumber: 1, weightKg: 62.5, reps: 8, rpe: null, note: '', completedAt: moved + 60000 }],
+    sets: [{ id: 'set_correction', exerciseId: 'bench-press', setNumber: 1, weightKg: 62.5, reps: 8, note: '', completedAt: moved + 60000 }],
   });
   assert.equal(window.location.hash, '#/gym/log/ses_correction/edit');
   await answerWorkout(gym);

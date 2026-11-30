@@ -388,7 +388,7 @@ composition's `version` rises with it (§9.1). `minVersion` MUST rise above ever
 version when the envelope shape changes, a declared product or type is dropped, or a rule enforced
 by clients changes. Additive products, types and fields do not raise `minVersion`: clients retain
 and hash unknown fields and types harmlessly (§7.6). A write a client queued under an older registry is sent
-as its registry now declares it (§7.4), so a field the registry drops strands no pending write.
+without the names its registry now retires (`retired`, below; §7.4).
 The correction arguments (v6) and the
 `exerciseName` equipment and load-count registers (v7) are additive; clients use each only when the server advertises the version that
 declares it. The v7 registers are optional LWW fields: a writer leaves an unset register absent, and
@@ -413,12 +413,12 @@ minimum 15. Sets without an `rpe` field require version 16 / minimum 16.
   `key` (a keyed type's natural key: an id of another type, or a tuple of such ids, whose types, and
   the types their own keys name in turn, never lead back to the keyed type), `singletonId`,
   `derive.fallback` (D-26), `seeded` and `mint` (D-8), `life`, `wholePut`, `revivable`, `deadRows`,
-  `governs`, `origins`, `fields`, `cap`, `visibleWhen`, `primary` and `headline`.
+  `governs`, `origins`, `fields`, `retired`, `cap`, `visibleWhen`, `primary` and `headline`.
 - **Fields:** `kind` (D-9), `writer`, `ref`, `parent`, `unit`, `min`, `max`, `domain`, `default`,
   `serialNext`, `rank`, `opens` and `refPaths`.
 - **Domains** are structured: `string` (`enum`, `pattern`, `unit`, `min`, `max`), `number`
   (`integer`, `min`, `max`, `quantum`), `boolean`, `fracKey` (D-25), `stamp`, `id`, `json`, `array`
-  (`items`, `maxItems`) and `object` (`properties`, `required`), each `nullable` or not. Nested bounds
+  (`items`, `maxItems`) and `object` (`properties`, `required`, `retired`), each `nullable` or not. Nested bounds
   are domain bounds, checked at §6.1 step 2. A string domain's `min` or `max` states its `unit`, as a
   field's bound does (D-9).
 - **IDs:** a scalar type declares exactly one `idPattern` or `idDomain`; a ref or tuple key
@@ -524,6 +524,12 @@ The engine applies:
   field's domain, and the engine never stores or sends it.
 - `codes`: the refusal codes a product's `check` and commands answer beyond the engine's (§9.6). No
   code is an engine code, and no two products declare one.
+- `retired`, on a type or an object domain: the field and text names the type, or the property names the
+  domain, once declared and declares no longer. A name is declared or retired, never both: a registry that
+  does both is refused as it loads. Admission ignores the list, and refuses a name the registry does not
+  declare `invalid` as before (§6.1 step 2). A client's sender drops a retired name from a write queued
+  under a registry that declared it (§7.4); a name the registry neither declares nor retires stays, since a
+  newer registry may declare it.
 
 ### §2.5 Client: the local store
 
@@ -2006,7 +2012,10 @@ holds no field recipe. Asking again for the same act answers its existing reques
    act, request or cancellation was kept under (§7.4): a `field` operation on a field or text its type does
    not declare is dropped, at Reserve and again here, as one on a target no source owns is; a created
    record's and a revival's `values` hold only declared fields and texts; and a product slot's evidence names
-   only declared owned fields.
+   only declared owned fields. A restore an older build already bound, materialized whether sent or not, is
+   sent as it was bound, its arguments being an engine command's (§7.4): where admission refuses it `invalid`
+   for a field the registry no longer declares, its slot settles skipped `invalid` (step 5). No gym or journal
+   type has an engine restore command.
 5. **Results.** A slot's `ok` records its outcomes, withdraws a skipped operation's projection and notes
    whether its receipt changed a row; an `ok` whose outcomes the replica cannot read (§7.4), a refusal, or an
    entry that ends without a result, settles it skipped by `invalid` or that code. The request settles with
@@ -2045,7 +2054,7 @@ loop while state = bound ∧ ¬authPaused ∧ online:
       within PUSH_MAX_BYTES (the first entry of a request always goes), passing over held-back
       entries, and stopping after the first command entry, at a held-back command entry, or at an
       inverse slot still waiting once it is offered materialization (§7.3 Undo of an act):
-      first conform each sent entry, then each ready entry as it comes to be numbered (Conformance,
+      first conform every sent entry, then each ready entry as it comes to be numbered (Conformance,
           below): a changed entry is stored conformed, and an emptied one ends undone
       n := nextN++, digest, state := sent
           (no entry is numbered while a command entry is `sent`)
@@ -2091,19 +2100,20 @@ server-requested wait: a 503's or a retry's retryAfterMs, from the response's re
          push during it
 ```
 
-**Conformance.** A push carries only what the replica's registry declares. A write queued under an older
-registry, by a build since updated or by an older bundle's tab sharing the store (§7.8), may hold a field,
-guard or argument the registry no longer declares, which admission refuses `invalid`; the person's write
-lands without it. In the numbering transaction the sender conforms each sent entry it sends again, and each
-ready entry as it comes to be numbered, by `conform(intent, registry)`, a pure and idempotent function:
-- a delta keeps the fields and texts its type declares, and goes once it holds neither a life nor a field or
+**Conformance.** A push carries no name the replica's registry retires (§2.4). A write queued under an older
+registry, by a build since updated or by an older bundle's tab sharing the store (§7.8), may hold a field or
+property the registry has since retired, which admission refuses `invalid`; the person's write lands without
+it. A name the registry neither declares nor retires stays: a newer bundle's tab sharing the store may have
+written one its newer registry declares, and an older leader sends it as committed. In the numbering
+transaction the sender conforms every sent entry, and each ready entry as it comes to be numbered, by
+`conform(intent, registry)`, a pure and idempotent function:
+- a delta loses the fields and texts its type retires, and goes once it holds neither a life nor a field or
   text;
-- a guard on a field its type does not declare goes;
-- a product command keeps the arguments it declares, an inverse command its `evidence` too, and each object
-  inside a `json` argument keeps only the properties its domain declares, at any depth, through `items` and
-  nested objects;
-- a delta or guard of a type, and a command, the registry does not declare, and an engine command's fixed
-  arguments (§6.4), stay as they are, for admission.
+- a guard on a field its type retires goes;
+- inside a `json` command argument, at any depth through `items` and nested objects, an object loses the
+  properties its domain retires;
+- everything else stays as committed, for admission: a name the registry does not know, a type or command
+  it does not declare, and an engine command's fixed arguments (§6.4).
 
 A changed entry is stored conformed in that transaction, and a sent one takes its new intent's digest. An
 entry left with no delta and no command of its own ends `undone` with no notice, as a silent fold ends one
@@ -2116,8 +2126,8 @@ one ends alone. A held entry is conformed only once released and numbered, so Un
 entry of its gesture is held, removes the entries as they were committed; an Undo or Redo after the hold
 restores only what the registry declares (§7.3 Undo of an act, Materialize). Confirmed rows keep what the
 registry does not declare (§7.6). An acknowledged entry is sent again only after an epoch change returns it
-to `ready`, and is then conformed as it is numbered. Views draw a pending delta as conformance leaves it
-(§7.6).
+to `ready`, and is then conformed as it is numbered. Views draw only a pending delta's declared fields and
+texts (§7.6).
 
 A round with nothing to push, no sent entry and no ready entry the sender would number before a held-back
 command entry or an inverse slot that cannot bind yet, asks the server nothing, not even a hello, and waits
@@ -2425,9 +2435,8 @@ capCount(t) = |{ id : visible(stored(t, id)) }|
   order. Entries without serials preserve them, and `stored` excludes held predictions.
 - Unknown fields, and rows of unknown types, are preserved and ignored: a row of an unknown type is
   never visible, and a record of a type with life is visible only while alive.
-- A pending delta draws as conformance leaves it (§7.4): a field or text its type does not declare, which a
-  write queued under an older registry may hold, is never drawn, so it never meets the one a confirmed row
-  keeps.
+- A pending delta draws only the fields and texts its type declares: one it does not declare, which a write
+  queued under another registry may hold, is never drawn, so it never meets the one a confirmed row keeps.
 - Appendix A may add a product view rule (A.2).
 
 **A product's notices.** A client reads one product's notices (D-17), observable and published again whenever a

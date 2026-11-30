@@ -78,7 +78,6 @@
   "gym.log.bodyweightSet": "bodyweight × {reps}",
   "gym.log.setLoadWithBasis": "{load} {basis} × {reps}",
   "gym.log.noRoutine": "Free session",
-  "gym.fix.notRated": "Not rated",
   "gym.fix.setNote": "Set note",
   "gym.fix.setNoteCaption": "A record for you — not an instruction to Coach.",
   "gym.fix.noteBytes": "{bytes} of {max} bytes",

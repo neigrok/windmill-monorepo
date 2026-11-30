@@ -12,12 +12,11 @@ test('history scope and selection survive routes and clearing one filter preserv
   assert.equal(historyTotals({ sessions: 982, sets: 4908, reps: 24881 }), '982 workouts · 4908 sets · 24881 reps · loads in kg');
 });
 
-test('a saved scheme collapses only equal facts and never hides a note or a different rating', () => {
+test('a saved scheme collapses only equal facts and never hides a note', () => {
   const sets = [{ weightKg: 60, reps: 8 }, { weightKg: 60, reps: 8 }, { weightKg: 60, reps: 8 }];
   assert.equal(collapsedScheme(sets), '3 × 8 · 60');
   assert.equal(collapsedScheme(sets.map((set) => ({ ...set, weightKg: 0 }))), '3 × 8 · bodyweight');
   assert.equal(collapsedScheme([sets[0], { ...sets[1], reps: 7 }]), null);
-  assert.equal(collapsedScheme([sets[0], { ...sets[1], rpe: 9 }]), null);
   assert.equal(collapsedScheme([sets[0], { ...sets[1], note: 'heavy' }]), null);
 });
 

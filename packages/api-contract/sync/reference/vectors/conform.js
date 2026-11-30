@@ -1,7 +1,8 @@
-// push/conform.json: §7.4 pending writes conform to the registry. Each device holds writes queued under an older
-// registry, which also declared a card's `mood` and the unbranch input's `colour`; the steps run under the probe
-// registry as it stands, which declares neither. A push carries only what the registry declares, and an Undo or Redo
-// the device kept from then restores only declared fields (§7.3 Materialize).
+// push/conform.json: §7.4 pending writes conform to the registry. The steps run under the probe registry, which
+// retires a card's `mood` and the unbranch input's `colour`. Writes an older registry queued, which declared both, are
+// pushed without them, views draw only declared fields, and an Undo or Redo the device kept from then restores only
+// declared fields (§7.3 Materialize). Writes a newer registry queued, which adds a card's `aside`, are pushed as they
+// were committed: an older bundle leading a shared store never strips a name it does not know (§7.8).
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -11,20 +12,33 @@ import { intentDigest } from '../core/wire.js';
 import { push } from '../server/push.js';
 import { ServerState } from '../server/state.js';
 import { product, productScope, registry, row, serverState, st, treeScope } from './fixtures.js';
-import { Session, settle, stepsVector } from './steps.js';
+import { Session, runSteps, settle, stepsVector } from './steps.js';
 
 const REPLICA = 'rp_00000000000000000000000000000001';
 const BOARD = 'b_00000001';
 const CHILD = 'b_00000002';
 const CARD = 'cardAAAA0001';
-const UNDECLARED = ['mood', 'colour', 'reason'];
+const RETIRED = ['mood', 'colour'];
+const probeJson = () => JSON.parse(readFileSync(new URL('../../probe.registry.json', import.meta.url), 'utf8'));
+const card = (json) => json.types.find(({ type }) => type === 'card');
 
 // The probe registry as an older build declared it: a card's `mood`, and a `colour` in the unbranch input.
 const OLDER = (() => {
-  const json = JSON.parse(readFileSync(new URL('../../probe.registry.json', import.meta.url), 'utf8'));
+  const json = probeJson();
   json.version -= 1;
-  json.types.find(({ type }) => type === 'card').fields.mood = { kind: 'lww', writer: 'client', domain: { type: 'string' } };
-  json.commands.find(({ name }) => name === 'probe.unbranch').args.input.domain.properties.colour = { type: 'string' };
+  delete card(json).retired;
+  card(json).fields.mood = { kind: 'lww', writer: 'client', domain: { type: 'string' } };
+  const input = json.commands.find(({ name }) => name === 'probe.unbranch').args.input.domain;
+  delete input.retired;
+  input.properties.colour = { type: 'string' };
+  return new Registry(json);
+})();
+
+// The probe registry as a newer bundle declares it: a card's `aside` besides, additive, so the minimum stays.
+const NEWER = (() => {
+  const json = probeJson();
+  json.version += 1;
+  card(json).fields.aside = { kind: 'lww', writer: 'client', domain: { type: 'string' } };
   return new Registry(json);
 })();
 
@@ -63,18 +77,20 @@ function server() {
   }));
 }
 
-// What the server as it stands answers each of `intents`, pushed alone in order.
-function admitted(intents) {
+// What a server under `serving` answers each of `intents`, pushed alone in order, and the cards it then holds.
+function admitted(intents, serving = registry) {
   let state = server();
-  return intents.map((intent, k) => {
+  const results = intents.map((intent, k) => {
     const request = { replica: REPLICA, account: 'A', ackThrough: 0, intents: [{ ...intent, n: k + 1 }] };
-    const pushed = push({ state, registry, product, account: 'A', request, serverNow: 9000 + k });
+    const pushed = push({ state, registry: serving, product, account: 'A', request, serverNow: 9000 + k });
     state = pushed.state;
     return pushed.response.body.results[0];
   });
+  results.cards = state.toJSON().rows['acct:A/probe'].filter(({ t }) => t === 'card');
+  return results;
 }
 
-const holdsUndeclared = (value) => UNDECLARED.some((name) => JSON.stringify(value).includes(`"${name}"`));
+const holdsRetired = (value) => RETIRED.some((name) => JSON.stringify(value).includes(`"${name}"`));
 
 function outboxes() {
   const queued = [
@@ -87,15 +103,14 @@ function outboxes() {
       evidence: { expectedEpoch: 'ep-1', ownedFields: [],
         unchangedCreatedRecords: [{ record: { scope: 'self/probe', t: 'board', id: CHILD }, rowSeq: 3,
           footprint: [{ slot: { kind: 'born' }, version: { kind: 'stamp', stamp: '1500:0:srv' } }, { slot: { kind: 'life' }, version: { kind: 'stamp', stamp: '1500:0:srv' } }] }],
-        unchangedCreatedScopes: [{ scope: `tree/${CHILD}`, seq: 1 }] },
-      reason: 'tidy' } } }),
+        unchangedCreatedScopes: [{ scope: `tree/${CHILD}`, seq: 1 }] } } } }),
   ];
-  const queuedBefore = stepsVector('a view draws and a push carries only what the registry declares, and an entry left with nothing ends silently',
+  const queuedBefore = stepsVector('a view draws only what the registry declares, a push carries no name it retires, and an entry left with nothing ends silently',
     { device: seeded(queued, 2), steps: [{ op: 'view', scope: 'self/probe', withHeld: true, deviceNow: 6000 }, { op: 'push', deviceNow: 6000 }] });
   const [drawn, request] = queuedBefore.expect.returns;
   assert.deepEqual(drawn.records.find(({ id }) => id === CARD).f, { title: ['Held', st(4500)], mood: ['tense', st(1100)] });
   assert.deepEqual(request.intents.map(({ gestureId, n }) => [gestureId, n]), [['g1', 1], ['g3', 2], ['g5', 3]]);
-  assert.ok(!holdsUndeclared(request));
+  assert.ok(!holdsRetired(request));
   assert.deepEqual(queuedBefore.expect.ended, [{ localId: 'g2/0', outcome: 'undone', event: 'silent-fold' }]);
   const held = queuedBefore.expect.device.replicas[0].outbox.find(({ localId }) => localId === 'g4/0');
   assert.deepEqual([held.state, held.intent], ['held', queued[3].intent]);
@@ -113,7 +128,21 @@ function outboxes() {
   assert.equal(givenBack.expect.device.replicas[0].meta.nextN, 2);
   assert.notEqual(givenBack.expect.device.replicas[0].outbox[0].digest, sentEmptied[1].digest);
   assert.ok(admitted(renumbered.intents).every(({ s }) => s === 'ok'));
-  return [queuedBefore, givenBack];
+
+  const newerQueued = runSteps({ device: seeded([], 1), steps: [
+    { op: 'commit', scope: 'self/probe', changes: [{ op: 'create', t: 'card', id: 'cardAAAA0002', f: { title: 'Two', aside: 'kept' } }], deviceNow: 5000 },
+    { op: 'commit', scope: 'self/probe', changes: [{ op: 'update', t: 'card', id: CARD, f: { aside: 'too' } }], opts: { guard: [{ t: 'card', id: CARD, field: 'aside' }] }, deviceNow: 5001 },
+  ] }, NEWER).device;
+  const olderLeader = stepsVector('an older leader pushes what a newer tab queued as it was committed: a name its registry does not know stays',
+    { device: newerQueued, steps: [{ op: 'push', deviceNow: 6000 }] });
+  const [carried] = olderLeader.expect.returns;
+  const queuedByNewer = newerQueued.replicas[0].outbox.map(({ intent }) => intent);
+  assert.deepEqual(carried.intents.map(({ n, ...intent }) => intent), queuedByNewer);
+  assert.deepEqual(olderLeader.expect.ended, []);
+  const landed = admitted(carried.intents, NEWER);
+  assert.ok(landed.every(({ s }) => s === 'ok'));
+  assert.deepEqual(landed.cards.map(({ id, f }) => [id, f.aside[0]]), [[CARD, 'too'], ['cardAAAA0002', 'kept']]);
+  return [queuedBefore, givenBack, olderLeader];
 }
 
 // The device an older build left: its steps run under the older registry against a server of the same, each push
@@ -156,7 +185,7 @@ function restores() {
   const redone = stepsVector('a Redo of a cancellation an older registry kept restores and recreates only what the registry declares',
     { device: cancelled, steps: [{ op: 'requestInverse', actId: 'g1', deviceNow: 7000 }, { op: 'push', deviceNow: 7000 }] });
   const [, redoPush] = redone.expect.returns;
-  assert.ok(!holdsUndeclared(redoPush));
+  assert.ok(!holdsRetired(redoPush));
   assert.deepEqual(redoPush.intents[0].cmd.args.operations.map(({ kind }) => kind), ['field', 'createRecord']);
   return [undone, redone];
 }

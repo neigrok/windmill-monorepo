@@ -137,7 +137,7 @@ TEST(gym_ability_schema_check_names_the_first_break_at_every_depth) {
   CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push","entries":[],"tags":["x","x"]})"), std::string("tags repeats an item"));
   CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push","entries":[{"exerciseId":"a"},{"sets":[]}]})"), std::string("entries[1] is missing exerciseId"));
   CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push","entries":[{"exerciseId":"a","sets":[{"reps":0}]}]})"), std::string("entries[0].sets[0].reps is below 1"));
-  CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push","entries":[{"exerciseId":"a","sets":[{"rpe":9}]}]})"), std::string("entries[0].sets[0] does not take rpe"));
+  CHECK_EQ(check(R"({"id":"rt_00000001","name":"Push","entries":[{"exerciseId":"a","sets":[{"tempo":3}]}]})"), std::string("entries[0].sets[0] does not take tempo"));
   CHECK_EQ(check(R"([])"), std::string("the input must be \"object\", not array"));
 }
 

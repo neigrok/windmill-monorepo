@@ -38,6 +38,5 @@ test('public equal set facts collapse as kg independently of owner pounds and wi
   t.after(() => spellWeightsIn(originalUnit));
   const { sharedSetScheme } = await import('../../../../src/products/gym/share/logShare.js');
   assert.equal(sharedSetScheme([{ weightKg: 60, reps: 8 }, { weightKg: 60, reps: 8 }]), '2 × 8 · 60');
-  assert.equal(sharedSetScheme([{ weightKg: 60, reps: 8, rpe: 7 }, { weightKg: 60, reps: 8, rpe: 8 }]), null);
   assert.equal(sharedSetScheme([{ weightKg: 60, reps: 8 }, { weightKg: 62.5, reps: 8 }]), null);
 });

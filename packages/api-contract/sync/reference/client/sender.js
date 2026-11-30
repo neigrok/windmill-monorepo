@@ -60,9 +60,10 @@ export function hasWorkToSend(replica, registry) {
 // entry is sent. An entry that no longer fits a request alone is refused instead of numbered; the
 // entries its fold ends or changes, and the held-back set its end changes, are read afresh. `limit`
 // (after a several-intent 400 or 413) sends at most that many sent entries and numbers none beyond
-// them. Every entry it sends again or numbers is first conformed (`conform`) and stored so: a sent one
-// changed takes a new digest, and one left empty ends as a silent fold ends it, a sent one giving its n
-// back first, with every later sent entry, as a one-intent 400 does. Answers the push request, or null.
+// them. Every sent entry, and every entry it numbers, is first conformed (`conform`: what the registry
+// retires goes) and stored so: a sent one changed takes a new digest, and one left empty ends as a silent
+// fold ends it, a sent one giving its n back first, with every later sent entry, as a one-intent 400 does.
+// Answers the push request, or null.
 export function nextPush(replica, ctx, { limit } = {}) {
   const limits = ctx.limits ?? CONSTANTS;
   const maxIntents = Math.min(limits.PUSH_MAX_INTENTS, limit ?? Infinity);
