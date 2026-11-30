@@ -25,7 +25,7 @@ export function ChangeSymbol({ row }) {
 // `after` is the review's count of the roadmap once applied, null where the changes no longer fold.
 export function ChangeList({ rows, after = null, brief = false, listRef = undefined }) {
   return (
-    <ul className={`st-coach-changes${brief ? ' st-coach-changes--brief' : ''}`} ref={listRef} tabIndex={listRef ? -1 : undefined}>
+    <ul className="st-coach-changes" ref={listRef} tabIndex={listRef ? -1 : undefined}>
       {rows.map((row) => {
         const words = changeWords(row, after ?? { done: 0, total: 0 });
         return (

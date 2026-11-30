@@ -15,27 +15,30 @@ const LEAST = NODE_SIZE * 7;
 // A caption as the Graph writes one at its working view, in world units, and the px a world unit takes at sheet size.
 const TEXT = { size: CAPTION.fontPx / WORKING_ZOOM, line: CAPTION.linePx / WORKING_ZOOM, gap: CAPTION.gapPx / WORKING_ZOOM, width: CAPTION.maxWidthPx / WORKING_ZOOM };
 const SHEET_PX = 0.85;
+const DISC = discRadius(false);
 
 export function DiffDrawing({ picture, named = false, label = undefined }) {
   const scroller = useRef(null);
-  const seats = new Map(picture.steps.map((step) => [step.id, { ...step, radius: discRadius(false) }]));
+  const seats = new Map(picture.steps.map((step) => [step.id, { ...step, radius: DISC }]));
   const seatOf = (id) => seats.get(id);
   const marks = new Map(picture.steps.filter((step) => step.mark !== 'kept').map((step) => [step.id, step.mark]));
   const touched = new Set([...marks.keys(), ...picture.links.filter((link) => link.mark !== 'kept').flatMap((link) => [link.from, link.to])]);
   const framed = picture.steps.filter((step) => touched.size === 0 || touched.has(step.id));
   const across = [Math.min(...framed.map((step) => step.x)), Math.max(...framed.map((step) => step.x))];
   const down = [Math.min(...framed.map((step) => step.y)), Math.max(...framed.map((step) => step.y))];
+  const centre = { x: (across[0] + across[1]) / 2, y: (down[0] + down[1]) / 2 };
   // Named, the box holds every step with the names under the lowest; small, the touched steps and what stands around them.
-  const box = named
-    ? { x: picture.bounds.minX - TEXT.width / 2, y: picture.bounds.minY, width: picture.bounds.maxX - picture.bounds.minX + TEXT.width, height: picture.bounds.maxY - picture.bounds.minY + TEXT.line * 3 }
-    : { x: (across[0] + across[1]) / 2 - Math.max(LEAST, across[1] - across[0] + AROUND * 2) / 2, y: (down[0] + down[1]) / 2 - Math.max(LEAST, down[1] - down[0] + AROUND * 2) / 2,
-      width: Math.max(LEAST, across[1] - across[0] + AROUND * 2), height: Math.max(LEAST, down[1] - down[0] + AROUND * 2) };
+  const { bounds } = picture;
+  const size = named
+    ? { width: bounds.maxX - bounds.minX + TEXT.width, height: bounds.maxY - bounds.minY + TEXT.line * 3 }
+    : { width: Math.max(LEAST, across[1] - across[0] + AROUND * 2), height: Math.max(LEAST, down[1] - down[0] + AROUND * 2) };
+  const box = named ? { x: bounds.minX - TEXT.width / 2, y: bounds.minY, ...size } : { x: centre.x - size.width / 2, y: centre.y - size.height / 2, ...size };
 
   // The sheet opens on the steps the proposal touches.
   useLayoutEffect(() => {
     if (!named) return;
-    scroller.current.scrollLeft = ((across[0] + across[1]) / 2 - box.x) * SHEET_PX - scroller.current.clientWidth / 2;
-    scroller.current.scrollTop = ((down[0] + down[1]) / 2 - box.y) * SHEET_PX - scroller.current.clientHeight / 2;
+    scroller.current.scrollLeft = (centre.x - box.x) * SHEET_PX - scroller.current.clientWidth / 2;
+    scroller.current.scrollTop = (centre.y - box.y) * SHEET_PX - scroller.current.clientHeight / 2;
   }, [named, picture]);
 
   const drawing = (
@@ -49,8 +52,8 @@ export function DiffDrawing({ picture, named = false, label = undefined }) {
       })}
       {picture.steps.filter((step) => step.mark !== 'added').map((step) => (
         <g key={step.id} opacity={step.mark === 'removed' ? 0.3 : undefined}>
-          {step.state === 'available' && <circle cx={step.x} cy={step.y} r={discRadius(false) + 3 * DIFF_PX} fill="none" stroke="var(--color-brand-soft)" strokeWidth={6 * DIFF_PX} />}
-          <circle cx={step.x} cy={step.y} r={discRadius(false)} fill={hueOf(step.color).base} opacity={step.state === 'locked' ? 0.4 : undefined} />
+          {step.state === 'available' && <circle cx={step.x} cy={step.y} r={DISC + 3 * DIFF_PX} fill="none" stroke="var(--color-brand-soft)" strokeWidth={6 * DIFF_PX} />}
+          <circle cx={step.x} cy={step.y} r={DISC} fill={hueOf(step.color).base} opacity={step.state === 'locked' ? 0.4 : undefined} />
           <circle cx={step.x} cy={step.y} r={5 * DIFF_PX} fill="var(--surface-canvas)" />
         </g>
       ))}
@@ -59,7 +62,7 @@ export function DiffDrawing({ picture, named = false, label = undefined }) {
         const lines = wrapCaption(step.label, (text) => [...text].length * CAPTION.charPx)?.lines ?? [];
         return (
           <text key={step.id} className={`st-coach-diff-name st-coach-diff-name--${step.mark === 'added' || step.mark === 'removed' ? step.mark : step.state}`}
-            x={step.x} y={step.y + discRadius(false) + TEXT.gap + TEXT.size} fontSize={TEXT.size} textAnchor="middle">
+            x={step.x} y={step.y + DISC + TEXT.gap + TEXT.size} fontSize={TEXT.size} textAnchor="middle">
             {lines.map((line, at) => <tspan key={line} x={step.x} dy={at === 0 ? 0 : TEXT.line}>{line}</tspan>)}
           </text>
         );

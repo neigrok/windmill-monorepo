@@ -10,13 +10,12 @@ import { BODY_WU, ROOT_BODY_SCALE } from '../theme.js';
 const SVGNS = 'http://www.w3.org/2000/svg';
 // The component draws a 34 px disc: one of its px in world units.
 export const DIFF_PX = BODY_WU / 34;
-const PX = DIFF_PX;
-const BADGE = { radius: 8 * PX, dx: 16 * PX, dy: -14 * PX };
+const BADGE = { radius: 8 * DIFF_PX, dx: 16 * DIFF_PX, dy: -14 * DIFF_PX };
 // Lucide's pencil on its 24 grid.
 const PENCIL = 'M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4';
 
-const ADDED_LINK = { fill: 'none', stroke: 'var(--color-brand)', strokeWidth: 2.5 * PX, strokeDasharray: `${6 * PX} ${4 * PX}` };
-const REMOVED_LINK = { fill: 'none', stroke: 'var(--text-tertiary)', strokeWidth: 1.5 * PX, strokeDasharray: `${2 * PX} ${5 * PX}`, strokeLinecap: 'round' };
+const ADDED_LINK = { fill: 'none', stroke: 'var(--color-brand)', strokeWidth: 2.5 * DIFF_PX, strokeDasharray: `${6 * DIFF_PX} ${4 * DIFF_PX}` };
+const REMOVED_LINK = { fill: 'none', stroke: 'var(--text-tertiary)', strokeWidth: 1.5 * DIFF_PX, strokeDasharray: `${2 * DIFF_PX} ${5 * DIFF_PX}`, strokeLinecap: 'round' };
 
 // A step's disc as the scene draws it: a starting step wears the crown's wider body.
 export function discRadius(root) {
@@ -55,7 +54,7 @@ export function markShapes(seatOf, { marks, links }) {
     return [
       { ...path, ...REMOVED_LINK },
       { tag: 'circle', key: `${path.key}:mark`, cx: middle.x, cy: middle.y, r: BADGE.radius, fill: 'var(--text-tertiary)' },
-      { tag: 'path', key: `${path.key}:minus`, d: `M${middle.x - 3.5 * PX} ${middle.y}h${7 * PX}`, fill: 'none', stroke: 'var(--surface-canvas)', strokeWidth: 2 * PX, strokeLinecap: 'round' },
+      { tag: 'path', key: `${path.key}:minus`, d: `M${middle.x - 3.5 * DIFF_PX} ${middle.y}h${7 * DIFF_PX}`, fill: 'none', stroke: 'var(--surface-canvas)', strokeWidth: 2 * DIFF_PX, strokeLinecap: 'round' },
     ];
   });
   const stepped = [...marks].flatMap(([id, mark]) => {
@@ -64,16 +63,16 @@ export function markShapes(seatOf, { marks, links }) {
     if (mark === 'added') return [
       // The canvas under the disc, so the picture's own body for the step does not show through the soft fill.
       { tag: 'circle', key: `added:${id}:ground`, cx: seat.x, cy: seat.y, r: seat.radius * 1.3, fill: 'var(--surface-canvas)' },
-      { tag: 'circle', key: `added:${id}`, cx: seat.x, cy: seat.y, r: seat.radius, fill: 'var(--color-brand-soft)', stroke: 'var(--color-brand)', strokeWidth: 2 * PX, strokeDasharray: `${4 * PX} ${3 * PX}` },
-      { tag: 'path', key: `added:${id}:plus`, d: `M${seat.x - 4.65 * PX} ${seat.y}h${9.3 * PX}M${seat.x} ${seat.y - 4.65 * PX}v${9.3 * PX}`, fill: 'none', stroke: 'var(--color-brand)', strokeWidth: 1.8 * PX, strokeLinecap: 'round' },
+      { tag: 'circle', key: `added:${id}`, cx: seat.x, cy: seat.y, r: seat.radius, fill: 'var(--color-brand-soft)', stroke: 'var(--color-brand)', strokeWidth: 2 * DIFF_PX, strokeDasharray: `${4 * DIFF_PX} ${3 * DIFF_PX}` },
+      { tag: 'path', key: `added:${id}:plus`, d: `M${seat.x - 4.65 * DIFF_PX} ${seat.y}h${9.3 * DIFF_PX}M${seat.x} ${seat.y - 4.65 * DIFF_PX}v${9.3 * DIFF_PX}`, fill: 'none', stroke: 'var(--color-brand)', strokeWidth: 1.8 * DIFF_PX, strokeLinecap: 'round' },
     ];
     if (mark !== 'changed') return [];
-    const scale = seat.radius / (17 * PX);
+    const scale = seat.radius / (17 * DIFF_PX);
     const x = seat.x + BADGE.dx * scale;
     const y = seat.y + BADGE.dy * scale;
     return [
       { tag: 'circle', key: `changed:${id}`, cx: x, cy: y, r: BADGE.radius, fill: 'var(--color-brand)' },
-      { tag: 'path', key: `changed:${id}:pencil`, d: PENCIL, transform: `translate(${x - 4.5 * PX} ${y - 4.5 * PX}) scale(${(9 * PX) / 24})`, fill: 'none', stroke: 'var(--text-on-accent)', strokeWidth: 2.4, strokeLinecap: 'round', strokeLinejoin: 'round' },
+      { tag: 'path', key: `changed:${id}:pencil`, d: PENCIL, transform: `translate(${x - 4.5 * DIFF_PX} ${y - 4.5 * DIFF_PX}) scale(${(9 * DIFF_PX) / 24})`, fill: 'none', stroke: 'var(--text-on-accent)', strokeWidth: 2.4, strokeLinecap: 'round', strokeLinejoin: 'round' },
     ];
   });
   return [...drawn, ...stepped];

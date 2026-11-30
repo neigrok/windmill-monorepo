@@ -82,6 +82,10 @@ test('Chromium: Review draws the proposal on the Graph at the layout\'s seats; t
 
     for (const step of ['wind', 'instructor', 'rig']) await pressStep(page, step);
     assert.deepEqual(await calls(page), ['review'], 'a press on a step under Preview picks and opens nothing');
+    assert.equal(await page.evaluate(() => {
+      window.scene.setLongPress((id) => window.calls.push(['hold', id]));
+      return window.scene.toolContext.onLongPress('wind');
+    }), false, 'a long press under Preview starts nothing');
 
     await page.keyboard.press('Escape');
     await previewOff(page);
@@ -91,6 +95,8 @@ test('Chromium: Review draws the proposal on the Graph at the layout\'s seats; t
     assert.equal(await page.locator('.st-coach-review-bar').count(), 0);
     await pressStep(page, 'wind');
     assert.deepEqual((await calls(page)).slice(2), ['pick wind', 'activate wind']);
+    assert.equal(await page.evaluate(() => window.scene.toolContext.onLongPress('wind')), true);
+    assert.deepEqual((await calls(page)).slice(4), ['hold wind']);
   });
 });
 
@@ -133,6 +139,12 @@ test('Chromium: a proposal that no longer folds draws nothing on the Graph, and 
       ['Reef the sail was deleted after this suggestion. Ask Coach for a new one.', ['Exit preview']]);
     assert.deepEqual(await page.locator('.st-coach-proposal').evaluate((card) => [card.querySelectorAll('button').length, card.querySelector('.st-coach-proposal-outcome').textContent]),
       [0, 'The roadmap changed since. Nothing was applied.']);
+
+    // A full load of a roadmap ends a preview that stands.
+    assert.deepEqual(await page.evaluate(() => {
+      window.scene.setModel(window.resting);
+      return { under: window.scene.underPreview, marks: document.querySelector('.st-proposal-marks'), tool: window.scene.input.tool.constructor.name };
+    }), { under: null, marks: null, tool: 'NavigateTool' });
   });
 });
 

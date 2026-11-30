@@ -1147,6 +1147,41 @@ backed by a receipt leaves: no Undo offer stands once there may be nothing to un
 takes an earlier receipt's toast with it when ⌘Z undoes that write. A successful discard invalidates session Undo and Redo
 and captured receipts, and dismisses only toasts backed by those receipts.
 
+## Roadmap Coach's proposals
+
+`coach/proposal/` holds the parts a proposal is shown and reviewed with, drawn on the Roadmap Coach page's boards 07, 08
+and 10. Each takes plain props and callbacks and calls no store; the room does not mount them yet, so nothing here
+applies, rejects or undoes a proposal.
+
+`ProposalPreview` is the picture a review draws. From a `ProposalReview` and the room's tree it builds the union of the
+roadmap as it stands and as the proposal would leave it, as a `SkillTree`, and seats it with the room's layout engine:
+every link stays in the layout, so a step moves only as the layout moves it for what the proposal adds, and a removed
+step or link stays where it stood. Where a removed link would close a loop with a new one, the layout reads the links
+the proposal leaves. It hands out three readings: `scene`, the Graph's; `board`, the Board's tree, done steps and
+marks; and `picture`, the diff drawing's. With no review, where the changes no longer fold, it is the roadmap unmarked.
+
+`SkillTreeScene.showPreview(preview.scene)` draws a proposal on the Graph and `clearPreview()` ends it. The scene takes
+the union as its model with the links that stay; `ProposalMarks`, an overlay of the scene's own in world units moved by
+the live camera, draws the rest: a dashed link and a dashed disc with a plus for what is added, a dotted link with a
+minus for a link removed, a pencil badge on a changed step. A removed step is faded, and the captions name an added step
+in the accent and strike a removed one. A marked step that would stand within two discs of the view's edge fits the
+whole picture. Under a preview the tool is `PreviewTool`: the picture pans, zooms and names the step under the pointer,
+and takes no pick, edit, long press or activation. What the room hands the scene meanwhile (`applyModel`,
+`applyStates`) is kept, and `clearPreview` restores that model, those states, the tools and the view; a full load
+(`setModel`) ends a preview.
+
+`BoardView` takes `preview`, each marked step's mark, with `preview.board`'s tree and done steps. A step the proposal
+adds is a dashed ghost card in its column, last in it; one it removes is struck where it stood; one it changes, or whose
+links change, wears a dot; each says its mark under its title. While `preview` stands every card is `aria-disabled` and
+no card opens, completes, deletes or starts a selection.
+
+`DiffDrawing` is the same picture as plain SVG over `ProposalMarks`' shapes: a card's thumbnail, framed on the steps the
+proposal touches, and the review sheet's Graph, the whole roadmap with every step named, scrolled to those steps.
+`ProposalCard` is the card in a conversation: it never applies, offers Reject and Review while pending, and once decided
+says its outcome under its changes. `ReviewBar`, Preview's bar under the drawn diff, and `ReviewSheet`, the bottom sheet
+below the docked width, hold the only Apply; both say why where nothing can be applied, and the bar ends the preview on
+Escape from anywhere outside a dialog. Every word is `coach/changeLine.js`'s or a `roadmap.coach.proposal.*` message.
+
 ## Domain and shared geometry
 
 `SkillTree` validates the DAG, builds indexes and derives render nodes. `renderableGraph.js` supplies a

@@ -30,7 +30,7 @@ const ROWS = [
   '<p class="st-coach-change-footer">Removing this link loses no progress. Sail solo unlocks nothing.</p></li>',
   '<li class="st-coach-change"><div class="st-coach-change-head"><span class="st-coach-change-symbol st-coach-change-symbol--accent" aria-hidden="true">[pencil]</span><span class="st-coach-change-title">Rewrite Rig the boat’s description</span></div></li>',
 ].join('');
-const LIST = `<ul class="st-coach-changes st-coach-changes--brief" tabindex="-1">${ROWS}</ul>`;
+const LIST = `<ul class="st-coach-changes" tabindex="-1">${ROWS}</ul>`;
 
 test('ProposalCard — pending beside the room: the roadmap, the count, its first three changes and the rest\'s count, then Reject and Review, Review trailing', () => {
   assert.equal(card('four', { docked: true }), [
