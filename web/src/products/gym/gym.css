@@ -373,10 +373,6 @@ button.gym-set:focus-visible .gym-set-fix {
   font-size: 11px;
   color: var(--gym-ink-faint);
 }
-.gym-set-rpe {
-  font-size: 12px;
-  color: var(--gym-ink-faint);
-}
 .gym-set-time {
   margin-left: auto;
   font-size: 12px;
@@ -3425,11 +3421,7 @@ button.gym-set:focus-visible .gym-set-fix {
 .gym-fix-remove { margin-left: auto; width: 24px; min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--gym-ink-faint); font: 400 18px/24px var(--font-text); cursor: pointer; }
 .gym-fix-refusal { margin: 0; padding: 0 0 4px 12px; color: var(--alarm-ink); font: 400 13px/18px var(--font-text); }
 .gym-fix-extra { display: flex; flex-direction: column; gap: 12px; padding: 0 0 12px 12px; }
-.gym-fix-effort, .gym-fix-note { display: flex; flex-direction: column; gap: 8px; color: var(--gym-ink-faint); font: 600 12px/16px var(--font-text); }
-.gym-fix-ratings { display: flex; flex-wrap: wrap; gap: 4px; }
-.gym-fix-ratings button { min-height: 24px; padding: 3px 8px; border: 0; border-radius: var(--radius-full); background: var(--gym-raised); color: var(--gym-ink-dim); font: 400 13px/18px var(--font-text); cursor: pointer; }
-.gym-fix-ratings button:first-child { padding-inline: 12px; font: 600 12px/16px var(--font-text); }
-.gym-fix-ratings button[aria-pressed='true'] { box-shadow: inset 0 0 0 1.5px var(--color-brand); color: var(--text-link); }
+.gym-fix-note { display: flex; flex-direction: column; gap: 8px; color: var(--gym-ink-faint); font: 600 12px/16px var(--font-text); }
 .gym-fix-note > span { display: flex; justify-content: space-between; gap: 8px; }
 .gym-fix-note textarea { box-sizing: border-box; width: 100%; height: 36px; min-height: 36px; resize: vertical; margin: 0; padding: 0 0 8px; border: 0; border-bottom: 1px solid var(--gym-line-strong); border-radius: 0; background: transparent; color: var(--gym-ink); font: 400 16px/24px var(--font-text); }
 .gym-fix-note textarea::placeholder { color: var(--gym-ink-faint); }
