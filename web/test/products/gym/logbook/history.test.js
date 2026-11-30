@@ -5,11 +5,24 @@ import { collapsedScheme, historyHref, historyQuery, historyScope, historyTotals
 test('history scope and selection survive routes and clearing one filter preserves the others', () => {
   const route = '#/gym/log?year=2024&exercise=bench&routine=rt_a&density=compact&session=ses_a';
   const filters = historyQuery(route);
-  assert.deepEqual(filters, { year: 2024, month: null, exercise: 'bench', routine: 'rt_a', density: 'compact', selected: 'ses_a' });
+  assert.deepEqual(filters, { year: 2024, month: null, exercise: 'bench', routine: 'rt_a', only: '', density: 'compact', selected: 'ses_a' });
   assert.equal(historyHref(filters), route);
   assert.deepEqual(historyScope(filters), { from: new Date(2024, 0, 1).getTime(), until: new Date(2025, 0, 1).getTime(), exercise: 'bench', routine: 'rt_a' });
   assert.equal(historyHref(filters, { exercise: '', selected: null }), '#/gym/log?year=2024&routine=rt_a&density=compact');
   assert.equal(historyTotals({ sessions: 982, sets: 4908, reps: 24881 }), '982 workouts · 4908 sets · 24881 reps · loads in kg');
+});
+
+test('the Bodyweight filter reads only=bodyweight and is never written beside a movement or a routine', () => {
+  const bodyweight = historyQuery('#/gym/log?year=2026&only=bodyweight');
+  assert.deepEqual(bodyweight, { year: 2026, month: null, exercise: '', routine: '', only: 'bodyweight', density: 'comfortable', selected: null });
+  assert.equal(historyHref(bodyweight), '#/gym/log?year=2026&only=bodyweight');
+  assert.deepEqual(historyQuery('#/gym/log?only=bodyweight&exercise=bench&routine=rt_a'), historyQuery('#/gym/log?only=bodyweight'));
+  assert.equal(historyQuery('#/gym').only, '');
+  assert.equal(historyHref(historyQuery('#/gym/log?exercise=bench&routine=rt_a'), { only: 'bodyweight' }), '#/gym/log?only=bodyweight');
+  assert.equal(historyHref(bodyweight, { exercise: 'bench' }), '#/gym/log?year=2026&exercise=bench');
+  assert.equal(historyHref(bodyweight, { routine: 'rt_a' }), '#/gym/log?year=2026&routine=rt_a');
+  assert.equal(historyHref(bodyweight, { only: '' }), '#/gym/log?year=2026');
+  assert.equal(historyHref({ exercise: 'bench', only: 'bodyweight' }), '#/gym/log?exercise=bench');
 });
 
 test('a saved scheme collapses only equal facts and never hides a note or a different rating', () => {

@@ -14,7 +14,7 @@ export const SCRUB_HOLD_MS = 1500;
 export const POINT_PITCH_PT = 24;
 
 // Public log shares carry JSON facts; the signed-in room carries the same typed domain read.
-function progressSnapshot(snapshot, now) {
+export function progressSnapshot(snapshot, now) {
   if (snapshot instanceof StatsProgress) return snapshot;
   const sessions = (snapshot?.sessions ?? []).flatMap((session) => {
     const movements = session.movements.filter((movement) => movement.workingSetCount > 0).map((movement) => {
@@ -30,7 +30,7 @@ function progressSnapshot(snapshot, now) {
   return StatsProgress.fromSessions(sessions, new Instant(snapshot?.asOf ?? now), snapshot?.isComplete ?? true);
 }
 
-function movementRead(snapshot, exerciseId, equipment, now) {
+export function movementRead(snapshot, exerciseId, equipment, now) {
   const read = progressSnapshot(snapshot, now).movement(new Id(exerciseId, Exercise));
   const estimatesAllowed = ['barbell', 'dumbbell', 'machine', 'cable', 'kettlebell', 'other'].includes(equipment);
   return new MovementProgress(read.exerciseId, read.sessions.filter((point) => point.startedAt.ms <= now).map((point) =>

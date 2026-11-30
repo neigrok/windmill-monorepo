@@ -3,22 +3,30 @@ import { fmt } from '../log.js';
 import { weightUnit } from '../units.js';
 import { GymVolume, VolumePart } from '../domain/training.js';
 
+// The `only` filter's one value: the log lists weigh-ins and nothing else.
+export const BODYWEIGHT_ONLY = 'bodyweight';
+
+// `only=bodyweight` lists weigh-ins alone, so it reads no movement or routine.
 export function historyQuery(hash) {
   const query = new URLSearchParams((hash ?? '').split('?')[1] ?? '');
   const year = /^\d{4}$/.test(query.get('year') ?? '') ? Number(query.get('year')) : null;
   const month = /^(0[1-9]|1[0-2])$/.test(query.get('month') ?? '') && year ? Number(query.get('month')) : null;
-  const exercise = query.get('exercise') || '';
-  const routine = query.get('routine') || '';
-  return { year, month, exercise, routine, density: query.get('density') === 'compact' ? 'compact' : 'comfortable', selected: query.get('session') || null };
+  const only = query.get('only') === BODYWEIGHT_ONLY ? BODYWEIGHT_ONLY : '';
+  const exercise = only ? '' : query.get('exercise') || '';
+  const routine = only ? '' : query.get('routine') || '';
+  return { year, month, exercise, routine, only, density: query.get('density') === 'compact' ? 'compact' : 'comfortable', selected: query.get('session') || null };
 }
 
+// Bodyweight and a movement or routine exclude each other: setting one clears the other.
 export function historyHref(filters, changes = {}) {
-  const value = { ...filters, ...changes };
+  const exclusive = changes.only ? { exercise: '', routine: '' } : changes.exercise || changes.routine ? { only: '' } : {};
+  const value = { ...filters, ...changes, ...exclusive };
   const query = new URLSearchParams();
   if (value.year) query.set('year', String(value.year));
   if (value.year && value.month) query.set('month', String(value.month).padStart(2, '0'));
   if (value.exercise) query.set('exercise', value.exercise);
   if (value.routine) query.set('routine', value.routine);
+  if (value.only === BODYWEIGHT_ONLY && !value.exercise && !value.routine) query.set('only', BODYWEIGHT_ONLY);
   if (value.density === 'compact') query.set('density', 'compact');
   if (value.selected) query.set('session', value.selected);
   return `#/gym/log${query.size ? `?${query}` : ''}`;
