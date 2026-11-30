@@ -1103,6 +1103,22 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 - **Roadmap Coach on the web · the phone's page on a share opened by its path.** A share opened as `/t/<id>` has no hash
   for the page's address to stand on, so the Coach page is held in the room's state there and the browser's Back does not
   close it; its own Back does. To rule: whether a share's Coach page needs an address.
+- **Roadmap Coach on the web · the band of a turn that writes more than once.** No board draws it. One band stands for
+  all of a turn's direct writes: one write reads its receipt, more read their count, *2 changes made*, with one Undo
+  that takes them all back; where only some come back the band reads *1 of 2 undone*. Both sentences are the build's
+  own. To draw: the band with a count, and the partly undone line.
+- **Roadmap Coach on the web · Coach's band beside a held delete.** No board draws the two together. Coach's band, a
+  receipt's or an Apply's, waits while a band that holds a delete stands, a step's or a conversation's, and shows for its
+  own six seconds once that one has left. To draw: the order of the two bands.
+- **Roadmap Coach on the web · History's lines no board gives.** A filter that leaves no rows reads *No conversations
+  about Learn to sail.*, and a delete the store failed reads *Couldn't delete the conversation* in the band. Both are
+  the build's own words.
+- **Roadmap Coach on the web · a reader's running line and questions.** A reader's step line reads *Reading this
+  roadmap…*, *Searching this roadmap…* and *Checking this roadmap…* where an owner's says *your roadmap*, and a
+  reader's fresh chat about a step offers two questions, without *Split this step*. No board draws a reader's turn
+  running or a reader's chat about a step.
+- **Roadmap Coach on the web · a step opened from the phone's Coach page.** Its Back reads *Coach*, where a step opened
+  from the Board reads the roadmap's title. No board draws that step.
 - **Step relations · "Opens", "Unlocks" and "Tree" (18–22, 27, 28).** The approved step editor heads the steps a
   step unlocks with *Opens*; the Board card says *Unlocks*. The approved
   [28 · A node opens a tree](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=876-48881) calls the tree a

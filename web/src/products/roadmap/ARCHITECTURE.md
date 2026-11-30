@@ -1157,7 +1157,8 @@ Where `COACH_ON` (`coach/coachSwitch.js`), `SkillTreeView` gives the room a Coac
 tending stands down: Ask AI, its bar, its toast and the step document's placeholder rail are not drawn, and Settings
 keeps tending's section. The demo has no Coach. `coach/useRoomCoach.js` hands the room to the page's Coach while it
 stands on a roadmap it has read (`enterRoom`, the Board's held delete and a reader's marks read as a turn needs them),
-holds which conversation shows, and offers each direct write's Undo in the room's band. `coach/RoomCoach.jsx` draws it.
+holds which conversation shows, keeps the frame and the address in step, and offers a turn's direct writes their Undo in
+the room's band. `coach/RoomCoach.jsx` draws it.
 `coach/README.md` says what the page's Coach offers them.
 
 | Window | Frame |
@@ -1169,36 +1170,59 @@ holds which conversation shows, and offers each direct write's Undo in the room'
 **Doors.** The row's Coach button stands in Ask AI's place, an icon while the row folds and a chip with its ⌘K keycap
 from 1280px. An owner's tablet More and phone roadmap sheet carry it. ⌘K opens it, or returns to its field, over a step
 as over the Board, and waits under a dialog. A step's ⋯ menu asks about that step. A reader has the row's button from
-744px and, on a phone, the step's menu alone. Each tells `roadmap_coach_opened` with its entry. Opening shows a fresh
-chat, about the roadmap or the step, unless the conversation the room holds still has its turn running on this page or a
-proposal waiting. Esc, Close and the page's Back close it, and focus returns to what opened it.
+744px and, on a phone, the step's menu alone. Each tells `roadmap_coach_opened` with its entry, and so does an opening
+that comes by the page's address: `link` for a link to it, `history` for the browser's Back or Forward onto it. The
+row's button says whether Coach is open (`aria-expanded`). Opening shows a fresh chat, about the roadmap or the step,
+unless the conversation the room holds still has its turn running on this page or a proposal waiting. Esc, Close and
+the page's Back close it, and focus returns to what opened it. Focus goes into History and What Coach Read as each
+takes the conversation's place, and stays in History's list as a row is deleted, so Esc closes Coach from there too.
 
 **The page's address.** The route table and the room's step address read `…/coach` as the room beneath it
-(`roomHashOf`), so the room stays mounted under the page and reads no step from the page's address. The page is pushed
-with `roadmapCoach: { pushed: true }` in its history state, and Back traverses to the entry that opened it; a page
-reached by a link replaces its address with the room's, keeping `?step`. A share opened by its path has no hash to
-stand on, and its page is held in the room's state.
+(`roomHashOf`), whatever the switch says, so the room stays mounted under the page and reads no step from the page's
+address; with Coach off the address opens the room. The page is pushed with `roadmapCoach: { pushed: true }` in its
+history state, and Back traverses to the entry that opened it; a page reached by a link replaces its address with the
+room's, keeping `?step`. A `?step` that names no step of the room asks about the roadmap. A share opened by its path
+has no hash to stand on, and its page is held in the room's state.
+
+A page stands on its address, and a panel and a sheet on none (`useRoomCoach`). A window narrowed under an open panel or
+sheet pushes the page's address; a window widened over a page, or a link to the page opened in a wide window, holds
+Coach open and leaves the address for the room's; and where the address leaves a page, by the browser's Back as by a
+step's link, the page closes. A step opened from the page says so in its history state (`boardStep.fromPage`): its Back
+reads *Coach* and returns to the page, and closing it returns there with the page's own `?step` as it was.
 
 **Covering.** The sheet and the page are drawn inside `.st-root`, under the room's toast seat, and make every other
 layer of the room inert while they stand. The room's keys stand down (`useRoadmapKeys`) and its toast takes the room's
-seat, so a receipt's Undo is in reach over them. A step an answer names closes the sheet or leaves the page and opens in
-the room; beside the docked panel it opens in place.
+seat, so a receipt's Undo is in reach over them: Tab goes round the frame and the band (`wrapTab` on the room's root), as
+it goes round the room's other sheets, and reaches nothing of the room or its Shell. A step an answer names closes the
+sheet or leaves the page and opens in the room; beside the docked panel it opens in place.
 
-**The conversation** (`coach/Conversation.jsx`) is `<ol role="log" aria-live="polite">`: the person's messages; each
+**The conversation** (`coach/Conversation.jsx`) is `<ol role="log" aria-live="polite">`, busy while its turn runs on
+the page, so an answer is announced once it has ended: the person's messages; each
 answer rendered from Markdown, a paragraph or a list a bubble (`coach/Answer.jsx`), a link to `?step=<id>` a button
-where the room holds the step and any other address a link under `SAFE_URL`; each receipt from `receiptLine`, *Undone*
+where the room holds the step, words where it does not or its id does not decode, and any other address a link under
+`SAFE_URL`; each receipt from `receiptLine`, *Undone*
 by its fate; how a turn ended where it did not complete; the line of what Coach read, which opens What Coach Read
 (`coach/WhatCoachRead.jsx`), both made from the calls the message records; and
 `proposals({ message, proposals, frame, titleOf })`, the slot a message's proposals stand in after its answer, which
 `useRoomProposals` fills with their cards ([Roadmap Coach's proposals](#roadmap-coachs-proposals)). While this
 conversation's turn runs on the page the field reads its step line, what Coach is doing by the ability it runs now
-(`snapshot.calling`) in fixed words, *Reading your roadmap…* before its first call, and Send is Stop. The composer keeps its draft in the page's Coach and
-attaches one picture. History (`coach/History.jsx`) is one list, the room's roadmap first, filtered by roadmap from its
-head; a row's delete is held, with its Undo in the band.
+(`snapshot.calling`) in fixed words, *Reading your roadmap…* before its first call, a reader's naming *this roadmap*,
+and Send is Stop. A reader's fresh chat about a step offers no question that asks for a change. A notice appears inside
+a status that stands empty before it, so it is announced. The composer keeps its draft in the page's Coach and attaches
+one picture, chosen through one control; the Enter that commits an input method's composition asks nothing. History
+(`coach/History.jsx`) is one list, the room's roadmap first, filtered by roadmap from its head, and says so where a
+filter leaves it empty; a row's delete is held, with its Undo in the band. A conversation a turn of this browser still
+writes is refused its delete in every tab (`RoadmapCoach.deleteConversation`), and a delete the store failed says so.
 
-**The band.** A direct write's receipt is a line in the room's one toast slot with Undo, six seconds, over whatever
-shows; as the line leaves, the page's Coach lets the Undo go. An Apply's line, *Applied · 3 changes*, stands in the
-same slot with its Undo.
+**The band.** The direct writes a turn lands are one line in the room's one toast slot with Undo, over whatever
+shows: one write's receipt, or their count, *2 changes made*, its six seconds starting again as each lands. Undo takes
+back every one of them, the latest first, and the line then says *Undone*, *Couldn't undo* or how many of them were
+undone; as the line leaves, the page's Coach lets the Undos go. An Apply's line, *Applied · 3 changes*, stands in the
+same slot with its Undo. Coach's lines wait (`useRoadmapToast`, `waits`): they never take the slot from a band that
+holds a delete, a step's or a conversation's (`holdsDelete`), and stand for their own six seconds once it has left. A
+band of the person's own act takes the slot from Coach's, as from any other. A mark Coach makes is said by its band alone:
+while this page's Coach marks a step (`coach.marking()`), the room says nothing of the progress it adopts, whose line
+would take the slot from the band.
 
 ## Roadmap Coach's proposals
 

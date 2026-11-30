@@ -42,7 +42,8 @@ left read back or ended, and a running turn ended before the seat changes (`coac
 room draws it (`coach/useRoomCoach.js`, `coach/RoomCoach.jsx`): the panel docked beside the room from 1440px, a bottom sheet
 from 744px and a page on a phone, opened from the row, ⌘K, the roadmap sheet and a step's menu, with the conversation, a
 photo, receipts and Undo in the room's band, History and What Coach Read, for an owner and for a reader, and a signed-out
-browser asks on its installation credential (§11). A proposal stands as a card in its conversation
+browser asks on its installation credential (§11). The direct writes of one turn stand there as one band, whose Undo
+takes back every one of them, and Coach's band waits for a band that holds a delete. A proposal stands as a card in its conversation
 (`coach/proposal/useRoomProposals.jsx`): Review draws it on the Board or the Graph beside a docked Coach, with Apply in
 the review bar, and opens the review sheet below the docking width; Apply, Reject, the review's opening and the Undo
 of an Apply are the domain's acts on the device's copy, and a row found `applying` is settled as Coach starts. The
@@ -900,8 +901,9 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
 - The iPhone's are listed in its observability document (`docs/IOS_OBSERVABILITY.md`), the web's in `web/OBSERVABILITY.md`:
   what a turn tells there (`roadmap_coach_turn`, `roadmap_coach_ability`, `roadmap_coach_ask_refused`, `roadmap_coach_stopped`,
   `roadmap_coach_write_undone`), what its screens tell (`roadmap_coach_opened`, whose `entry` on the web is `row`, `key`,
-  `more`, `sheet`, `step` or `link`, with the `frame` it showed in; `roadmap_coach_picture_added`, `roadmap_coach_picture_failed`
-  and `roadmap_coach_picture_removed`, whose one `source` on the web is `file`; `roadmap_proposal_review_opened`,
+  `more`, `sheet`, `step`, `link` or `history`, with the `frame` it showed in; `roadmap_coach_history_opened`,
+  `roadmap_coach_read_opened` and `roadmap_coach_conversation_deleted` with its `outcome`; `roadmap_coach_picture_added`,
+  `roadmap_coach_picture_failed` and `roadmap_coach_picture_removed`, whose one `source` on the web is `file`; `roadmap_proposal_review_opened`,
   `roadmap_proposal_decided` and `roadmap_proposal_undone`) and the operations `roadmap-coach-turn`, `roadmap-coach-screen` and
   `roadmap-coach-apply`.
 
