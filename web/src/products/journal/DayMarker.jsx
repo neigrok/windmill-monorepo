@@ -1,4 +1,4 @@
-// A mono date, a mood pip and an energy tick, sticky by CSS. The pip and tick are read-only, and today
+// A stamped date, a mood pip and an energy tick, sticky by CSS. The pip and tick are read-only, and today
 // draws neither: today's values live in the strip under the field. Both glyphs read the five/three bands
 // of scaleBands.js, never the raw 0–10, and both say "answered" even when the answer was zero.
 

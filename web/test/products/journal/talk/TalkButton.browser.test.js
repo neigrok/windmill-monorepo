@@ -10,7 +10,6 @@ const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 import '/src/products/journal/journal.css';
 import { TalkButton } from '/src/products/journal/talk/TalkButton.jsx';

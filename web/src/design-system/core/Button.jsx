@@ -101,7 +101,7 @@ export function Button({
         gap: s.gap,
         padding: s.padding,
         fontSize: s.fontSize,
-        fontFamily: 'var(--font-body)',
+        fontFamily: 'var(--font-text)',
         fontWeight: 700,
         borderRadius: s.radius,
         border: v.border,

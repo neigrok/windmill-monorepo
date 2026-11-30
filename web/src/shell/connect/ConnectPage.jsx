@@ -151,7 +151,7 @@ export default ConnectPage;
 
 const CSS = `
   .wm-cn { font-size:13px; line-height:1.55; }
-  .wm-cn h1 { font-family:var(--font-display); font-size:24px; line-height:1.2; margin:14px 0 6px; }
+  .wm-cn h1 { font-family:var(--font-text); font-size:24px; line-height:1.2; margin:14px 0 6px; }
   .wm-cn h2 { font-size:15px; line-height:1.4; margin:0 0 12px; }
   .wm-cn-intro { color:var(--text-secondary); margin:0 0 20px; }
   .wm-cn a { color:var(--text-link); text-underline-offset:3px; }
@@ -174,13 +174,13 @@ const CSS = `
   .wm-cn-settings dd { margin:0; font-weight:700; }
   .wm-cn-well { background:var(--neutral-900); border-radius:var(--radius-md); overflow:hidden; }
   .wm-cn-wellhead { display:flex; gap:8px; align-items:center; padding:6px 8px 0 14px; }
-  .wm-cn-lang { flex:1; overflow-wrap:anywhere; font-family:var(--font-mono); font-size:11px; color:var(--neutral-300); }
-  .wm-cn-copy { flex:none; font-family:var(--font-body); font-size:12px; font-weight:800; color:var(--neutral-50);
+  .wm-cn-lang { flex:1; overflow-wrap:anywhere; font-family:var(--font-text); font-size:11px; color:var(--neutral-300); }
+  .wm-cn-copy { flex:none; font-family:var(--font-text); font-size:12px; font-weight:800; color:var(--neutral-50);
     background:color-mix(in srgb, var(--neutral-50) 12%, transparent); border:0; border-radius:var(--radius-full);
     min-height:44px; padding:6px 14px; cursor:pointer; }
   .wm-cn-copy:hover { background:color-mix(in srgb, var(--neutral-50) 22%, transparent); }
   .wm-cn-copy:disabled { cursor:wait; opacity:.7; }
-  .wm-cn-pre { margin:0; padding:10px 14px 16px; font-family:var(--font-mono); font-size:12px; line-height:1.65;
+  .wm-cn-pre { margin:0; padding:10px 14px 16px; font-family:var(--font-code); font-size:12px; line-height:1.65;
     color:var(--neutral-50); white-space:pre-wrap; overflow-wrap:anywhere; }
   .wm-cn-pre code { font:inherit; }
   .wm-cn-feedback { font-size:12px; color:var(--text-secondary); margin:6px 0 0; }

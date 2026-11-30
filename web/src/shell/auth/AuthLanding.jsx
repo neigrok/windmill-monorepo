@@ -114,7 +114,7 @@ const goldDot = {
 };
 
 const signingText = {
-  fontFamily: 'var(--font-display)',
+  fontFamily: 'var(--font-text)',
   fontWeight: 'var(--font-weight-semibold)',
   fontSize: 'var(--text-lg)',
   letterSpacing: 'var(--tracking-wide)',
@@ -122,7 +122,7 @@ const signingText = {
 };
 
 const heading = {
-  fontFamily: 'var(--font-display)',
+  fontFamily: 'var(--font-text)',
   fontWeight: 'var(--font-weight-extrabold)',
   fontSize: 'var(--text-3xl)',
   letterSpacing: 'var(--tracking-tight)',
@@ -130,7 +130,7 @@ const heading = {
 };
 
 const subtext = {
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-base)',
   lineHeight: 'var(--leading-base)',
   color: 'var(--text-secondary)',

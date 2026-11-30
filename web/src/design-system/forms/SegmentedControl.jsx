@@ -71,7 +71,7 @@ export function SegmentedControl({ label, labelledBy, options, value, onChange }
 // its own sheet; every value is a token.
 const SEGMENTED_CSS = `
 .wm-segmented { position: relative; display: grid; gap: 2px; box-sizing: border-box; height: 28px; padding: 2px; border: none;
-  border-radius: var(--radius-full); background: var(--surface-sunken); font-family: var(--font-body); }
+  border-radius: var(--radius-full); background: var(--surface-sunken); font-family: var(--font-text); }
 .wm-segmented-thumb { position: absolute; top: 2px; left: 2px; height: 24px; box-sizing: border-box; border-radius: var(--radius-full);
   background: var(--surface-card); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-xs); }
 .wm-segmented-segment { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 0;

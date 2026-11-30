@@ -141,7 +141,7 @@
 }
 .st-board-state-title {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 20px;
   line-height: 25px;
@@ -153,7 +153,7 @@
 }
 .st-board-state-body {
   margin: 0;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 400;
   font-size: 14px;
   line-height: 20px;
@@ -193,7 +193,7 @@
 }
 .st-board-complete-title {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 20px;
   line-height: 25px;

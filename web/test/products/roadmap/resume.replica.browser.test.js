@@ -31,7 +31,6 @@ import { Registry } from '${root}../packages/api-contract/sync/reference/core/re
 import { HttpTransport } from '/src/platform/sync/transport.js';
 import { syncSession } from '/src/platform/sync/session.js';
 import { HomeCard } from '/src/products/roadmap/HomeCard.jsx';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 const params = new URLSearchParams(location.search);
 const account = params.get('account');

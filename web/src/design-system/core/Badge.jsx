@@ -20,7 +20,7 @@ export function Badge({ children, tone = 'neutral', dot = false }) {
         borderRadius: 'var(--radius-full)',
         background: t.bg,
         color: t.fg,
-        fontFamily: 'var(--font-body)',
+        fontFamily: 'var(--font-text)',
         fontSize: 'var(--text-xs)',
         fontWeight: 700,
         letterSpacing: 'var(--tracking-wide)',

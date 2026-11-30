@@ -1,4 +1,4 @@
-// Two scales, one row each: [label][track][numeral]. Identity is carried three times over — the mono
+// Two scales, one row each: [label][track][numeral]. Identity is carried three times over — the label
 // word, the hue, and the head shape (mood a circle, energy a capsule, the same two shapes DayMarker
 // draws). The track is a snapping scrubber with eleven stops: tap anywhere or drag, 0 is a real answer,
 // and the numeral is the clear affordance. Nothing here grades anything.

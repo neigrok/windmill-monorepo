@@ -281,7 +281,7 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
           border: 'none', borderRadius: 'var(--radius-full)', cursor: 'pointer',
           background: open ? 'var(--color-brand-soft)' : 'transparent',
           boxShadow: open ? '0 0 0 1.5px var(--accent-terracotta-200)' : 'none',
-          fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 24,
+          fontFamily: 'var(--font-text)', fontWeight: 700, fontSize: 24,
           color: 'var(--text-primary)', maxWidth: '100%',
           transition: 'background var(--duration-fast) var(--ease-standard)',
           height: 44, lineHeight: '32px',
@@ -494,7 +494,7 @@ const menu = {
   position: 'absolute', top: 'calc(100% + 8px)', left: 0, width: 'max-content', minWidth: 244, maxWidth: 300,
   padding: 6, background: 'var(--surface-card)', border: '1px solid var(--border-subtle)',
   borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-lg)', zIndex: 40,
-  fontFamily: 'var(--font-body)', animation: 'wm-fade-in-up var(--duration-fast) var(--ease-soft)',
+  fontFamily: 'var(--font-text)', animation: 'wm-fade-in-up var(--duration-fast) var(--ease-soft)',
 };
 const groupLabel = { padding: '4px 10px 6px', fontSize: '9px', fontWeight: 800, letterSpacing: '.07em', color: 'var(--text-tertiary)' };
 const row = { display: 'flex', alignItems: 'center', gap: 9, width: '100%', padding: '8px 10px', border: 'none', borderRadius: 'var(--radius-sm)', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', fontSize: 'var(--text-sm)', color: 'var(--text-primary)', boxSizing: 'border-box' };
