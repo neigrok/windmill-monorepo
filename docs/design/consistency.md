@@ -1655,7 +1655,7 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
   Daylight, a 56 dp FAB and a 48 dp account target at standard and 320 dp/200% text.
   Boards 02.1 `1252:27415`, 02.7 `1252:30574`. *Weigh in*: 9q. The current Coach proposal card and
   Review destination remain while action appearance changes are deferred at the user's request; its words are set in
-  Nunito, as 02.1 sets the row it stands for.
+  the system face, as the build sets the row it stands for.
 - **11h · Coach-led setup on Android.** Journey 01 draws the iOS setup in Material form. The build draws the greeting
   with its anchors (01.1 `1252:4776`, 01.2 `1253:28196`), photos (01.4, 01.5), the signed-out answer (01.19), and the
   routines a turn creates, landed at once with their card (01.8 `1902:34546`, 01.16 `1902:34644`). An unavailable or
@@ -1696,9 +1696,9 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
   label, reveals the placeholder and accents the outline. Reconcile the drawing's empty/unfocused
   state with the native component. Native acceptance must compare unfocused and focused states
   separately; this does not authorize a custom floating-label field.
-- **11n · Android specimens.** The boards set text in Nunito and JetBrains Mono. The app bundles both
-  for its chrome, native controls, number stepper, status line and Coach, and sets its reading text and
-  readouts in the system sans and mono (`ui/GymType.kt`, `platform/design/Tokens.kt`); system parts
+- **11n · Android specimens.** The boards set text in Nunito and JetBrains Mono. The app bundles no face: it sets
+  every word in the system sans and every number in its tabular figures, and only Coach's code in the system mono
+  (`ui/GymType.kt`, `platform/design/Tokens.kt`); system parts
   come from the team Material 3 Design Kit, themed with the Windmill Theme roles. Native
   implementation uses Compose Material 3.
 - **11o · A proposal with no conversation.** The waiting-proposal row on Routines (02.1) opens the
@@ -1847,11 +1847,11 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
   value its screen drew, so the drift from 00.2's ramp now sits in those two files:
   - *Ramp.* 00.2 draws root title 24 Bold, sheet title 28 ExtraBold, section 17 Bold, row 16 Bold /
     13, target mono 13, label 13 Bold, button 16 Bold, note line mono 12 and weight numeral 104
-    ExtraBold. Android draws the root title in Nunito 22 Bold on 28, and so the sheets headed by a ✕ Close
+    ExtraBold. Android draws the root title in 22 Bold on 28, and so the sheets headed by a ✕ Close
     (*Fix set*, *Edit movement*, *Weigh in*, the movement form, *Add movement*); other sheet titles at
     28 Bold on 36 (*This workout*), 26 ExtraBold on 32 (You, *Delete your account?*), 26 Bold on 36 (a proposal)
-    and Nunito 28 ExtraBold on 36 (*What Coach read*); section titles at
-    18 Bold on 24, 18 Bold on 25, 17 Bold on 23 and 17 Bold on 24; the rack's load in Nunito 88
+    and 28 ExtraBold on 36 (*What Coach read*); section titles at
+    18 Bold on 24, 18 Bold on 25, 17 Bold on 23 and 17 Bold on 24; the rack's load in 88
     ExtraBold on 92. Row, target, label, button and note line match.
   - *Line heights.* One size stands on several leadings: 16 on none, 21, 22, 23 and 24; 14 on none,
     18, 20 and 21; 13 on none, 18 and 20; 12 on none, 16 and 17.
@@ -2160,8 +2160,7 @@ Android. It and the product differ in these places.
 - **6y · Android's exchange against its boards.** Where the build and the drawings differ: 08.36's rows are no doors,
   so What Coach read opens no workout; 08.35 and 08.36 draw no card beside their *wrote a proposal* step, and the build
   draws the card when the call lands, as iOS does; 08.35 and 08.52 end their running words on an ellipsis, which the
-  build leaves out, as iOS does; What Coach read stands 502 dp where 08.36 draws 496, because a single line of Nunito
-  keeps its font's height under a smaller leading (the title 38 dp against 36, a row's title 20.5 against 20) and the
+  build leaves out, as iOS does; What Coach read's height against 08.36's 496 dp is unmeasured in the system face, and the
   gaps round to whole pixels; 08.69's close glyph is the kit's inverse-on-surface, which barely reads on its band, so
   the build draws it in text/secondary; 08.70 stands the read tally 16 dp under the answer where 01.19 and 08.36 stand
   it 6 dp under, and the build holds the 6; the note card comes from 08.25, which draws one paragraph, so the build
