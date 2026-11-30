@@ -346,7 +346,7 @@ export class GymProduct {
   }
 
   setFields(sessionId, set) {
-    const f = {
+    return {
       sessionId: [sessionId, null],
       exerciseId: [set.exerciseId, null],
       weightKg: [set.weightKg, null],
@@ -354,8 +354,6 @@ export class GymProduct {
       note: [set.note ?? '', null],
       completedAt: [set.completedAt, null],
     };
-    if (set.rpe !== undefined) f.rpe = [set.rpe, null];
-    return f;
   }
 
   // Corrects a finished workout; preserveOtherSets keeps the sets it leaves out.
@@ -407,7 +405,6 @@ export class GymProduct {
       if (prior) {
         if (valueOf(prior, 'exerciseId') !== set.exerciseId) throw new Refusal('invalid');
         const f = { weightKg: [set.weightKg, null], reps: [set.reps, null], completedAt: [set.completedAt, null] };
-        if (set.rpe !== undefined) f.rpe = [set.rpe, null];
         if (set.note !== undefined) f.note = [set.note, null];
         deltas.push({ t: 'set', id: set.id, born: prior.born, f, v: { setNumber: set.setNumber } });
         write.push({ t: 'set', id: set.id, f: Object.fromEntries(Object.keys(f).map((name) => [name, null])) });
