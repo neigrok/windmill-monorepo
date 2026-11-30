@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { NavigateTool, ReadOnlyTool } from '../../../../../src/products/roadmap/scene/input/tools.js';
+import { NavigateTool, PreviewTool, ReadOnlyTool } from '../../../../../src/products/roadmap/scene/input/tools.js';
 
 // A scene stand-in that answers the pick with `picked`, reports `crowded` taps, and logs every verb it is asked to do.
 function context({ picked = null, crowded = false, edge = null, editTap = null } = {}) {
@@ -93,4 +93,32 @@ test('NavigateTool: a completed reorder never activates, while an unlifted press
   log.length = 0;
   tap(tool);
   assert.deepEqual(log, [['select', 'n1'], ['activate', 'n1']]);
+});
+
+test('PreviewTool — a tap on a step, a branch or bare canvas picks, edits and activates nothing; a drag pans and a crowd still zooms', () => {
+  for (const pressed of [{ picked: 'n1' }, { edge: { from: 'a', to: 'b' } }, { picked: 'n1', editTap: true }, {}]) {
+    const { ctx, log } = context(pressed);
+    ctx.beginMarquee = () => log.push(['beginMarquee']);
+    ctx.beginReorder = () => log.push(['beginReorder']);
+    const tool = new PreviewTool(ctx);
+    assert.equal(tap(tool, 'touch'), undefined);
+    tool.onPointerDown({ x: 10, y: 20 }, { pointerType: 'mouse', shiftKey: true });
+    tool.onPointerDrag({ x: 80, y: 20 });
+    tool.onPointerUp({ x: 80, y: 20 }, { pointerType: 'mouse', shiftKey: true });
+    tool.onDoubleClick({ x: 10, y: 20 }, { pointerType: 'mouse' });
+    assert.deepEqual(log, []);
+  }
+
+  const panned = [];
+  const { ctx } = context({ picked: 'n1' });
+  ctx.camera = { pan: (dx, dy) => panned.push([dx, dy]), launchInertia: () => panned.push('inertia') };
+  const tool = new PreviewTool(ctx);
+  tool.onPointerDown({ x: 10, y: 20 }, { pointerType: 'mouse' });
+  tool.onPointerDrag({ x: 80, y: 20 });
+  tool.onPointerUp({ x: 80, y: 20 }, { pointerType: 'mouse' });
+  assert.deepEqual(panned, [[70, 0], 'inertia']);
+
+  const crowded = context({ crowded: true });
+  assert.equal(tap(new PreviewTool(crowded.ctx), 'touch'), true);
+  assert.deepEqual(crowded.log, [['zoomIntoCrowd', 10, 20, 'touch']]);
 });

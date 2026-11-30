@@ -18,7 +18,8 @@ import { edgeKey } from './edgeKey.js';
 import { createTextureFromCanvas } from './glcore.js';
 import { hitTest as pickAt } from './picking.js';
 import { InputController } from './input/InputController.js';
-import { NavigateTool, ReadOnlyTool } from './input/tools.js';
+import { NavigateTool, PreviewTool, ReadOnlyTool } from './input/tools.js';
+import { ProposalMarks } from './ProposalMarks.js';
 
 const SPATIAL_CELL_SIZE = NODE_SIZE * 2;
 const PAN_SETTLE_MS = 200;
@@ -133,6 +134,8 @@ export class SkillTreeScene {
     this.pendingAction = null; // { label, run } | null
     this.settle = null; // { startAt, moves }
     this.pendingFrame = null; // { nodes, at }
+    this.underPreview = null; // { model, states, viewpoint }: the room's picture while a proposal is drawn over it
+    this.proposalMarks = null;
     this.lastInputAt = 0;
     this.notePointer = () => { this.lastInputAt = this.elapsedSeconds; };
     canvas.addEventListener('pointermove', this.notePointer, { passive: true });
@@ -156,7 +159,7 @@ export class SkillTreeScene {
       // A handler present takes the picked step (or null) and consumes the tap by returning true; absent, false lets it through.
       editTap: (x, y, id) => this.editTap ? (this.editTap(x, y, id), true) : false,
       // Returning true makes the InputController swallow the lift, so no tap follows the hold.
-      onLongPress: (id) => (id != null && this.longPress ? (this.longPress(id), true) : false),
+      onLongPress: (id) => (id != null && this.longPress && !this.underPreview ? (this.longPress(id), true) : false),
       select: (id) => this.select(id),
       activate: (id) => this.options.onNodeActivate?.(id),
       selectEdge: (edge) => { this.selectEdge(edge); this.options.onEdgePick?.(edge); },
@@ -194,6 +197,7 @@ export class SkillTreeScene {
 
   // Full load: fit the camera and clear selection.
   setModel(renderModel) {
+    if (this.underPreview) this.endPreview();
     this.director.cancel();
     this.settle = null;
     this.pendingFrame = null;
@@ -222,8 +226,14 @@ export class SkillTreeScene {
     }
   }
 
-  // A re-derived model, keeping the camera and any still-present selection; a selected edge survives only if the new model carries it.
+  // A re-derived model, keeping the camera and any still-present selection; a selected edge survives only if the new model
+  // carries it. Under a preview it is kept for the preview's end.
   applyModel(renderModel) {
+    if (this.underPreview) this.underPreview.model = renderModel;
+    else this.redraw(renderModel);
+  }
+
+  redraw(renderModel) {
     const previous = this.nodesById;
     const selected = this.selectedId;
     const hovered = this.hoveredId;
@@ -261,7 +271,7 @@ export class SkillTreeScene {
   setReadOnly() {
     if (this.readOnly) return;
     this.readOnly = true;
-    this.input.setTool(new ReadOnlyTool(this.toolContext));
+    this.input.setTool(this.underPreview ? new PreviewTool(this.toolContext) : new ReadOnlyTool(this.toolContext));
     this.selectEdge(null);
     this.hoverEdge(null);
     // Clear the set directly — setSelectedSet no-ops in read-only — so the highlight repaints to selectedId.
@@ -388,8 +398,9 @@ export class SkillTreeScene {
     if (this.readOnly) this.camera.setPanBounds(renderModel.bounds);
   }
 
-  // The first push paints the resting look silently; later pushes diff against it.
+  // The first push paints the resting look silently; later pushes diff against it. Under a preview they are kept for its end.
   applyStates(statesMap) {
+    if (this.underPreview) { this.underPreview.states = new Map(statesMap); return; }
     this.iconOverlay.setStates(statesMap);
     this.labelOverlay.setStates(statesMap);
 
@@ -595,6 +606,71 @@ export class SkillTreeScene {
   setFaded(ids) { this.nodeBatch.setFaded(ids); }
   clearFaded() { this.nodeBatch.clearFaded(); }
 
+  // ---- Roadmap Coach's Preview --------------------------------------------
+
+  // Draw a proposal over the picture (`ProposalPreview.scene`): its union as the model, every step in the state it would
+  // stand in, a step it removes faded and its marks over them, with the whole of it brought into view where a mark
+  // stands outside. While it is drawn the picture takes no pick, edit or activation, and the models and states the room
+  // hands the scene are kept for `clearPreview`.
+  showPreview(preview) {
+    this.finishSettle();
+    this.director.cancel();
+    this.cancelReorder();
+    this.toolContext.cancelMarquee?.();
+    this.underPreview ??= { model: this.renderModel, states: new Map(this.nodeStates), viewpoint: this.getViewpoint() };
+    this.redraw(preview.model);
+    this.paintStates(preview.states);
+    this.pendingFrame = null;
+    this.arrivalChevron.clear();
+
+    const removed = new Set([...preview.marks].filter(([, mark]) => mark === 'removed').map(([id]) => id));
+    this.nodeBatch.setFaded(removed);
+    this.nodeBatch.setSelectedSet(new Set());
+    this.connectorBatch.setSelectedEdges(new Set());
+    this.connectorBatch.setInSetEdges(new Set());
+    this.labelOverlay.setMarks(preview.marks);
+    this.proposalMarks ??= new ProposalMarks(this.canvas);
+    this.proposalMarks.setModel(preview, this.nodesById);
+    this.input.setTool(new PreviewTool(this.toolContext));
+    for (const chrome of [this.affordanceLayer, this.edgeChrome]) if (chrome) chrome.container.style.visibility = 'hidden';
+
+    const view = this.camera.visibleViewport();
+    const marked = [...preview.marks.keys(), ...preview.links.flatMap((link) => [link.from, link.to])].map((id) => this.nodesById.get(id));
+    if (marked.some((node) => node && (node.x < view.minX || node.x > view.maxX || node.y < view.minY || node.y > view.maxY))) this.fitToView();
+    this.overlaysDirty = true;
+  }
+
+  // End the preview: the picture, its states, its tools and its view as they would stand had no proposal been drawn.
+  clearPreview() {
+    if (!this.underPreview) return;
+    const { model, states, viewpoint } = this.underPreview;
+    this.finishSettle();
+    this.endPreview();
+    this.redraw(model);
+    this.paintStates(states);
+    this.pendingFrame = null;
+    this.arrivalChevron.clear();
+    this.restoreViewpoint(viewpoint);
+  }
+
+  endPreview() {
+    this.underPreview = null;
+    this.proposalMarks.dispose();
+    this.proposalMarks = null;
+    this.labelOverlay.setMarks(new Map());
+    this.nodeBatch.clearFaded();
+    this.input.setTool(this.readOnly ? new ReadOnlyTool(this.toolContext) : new NavigateTool(this.toolContext));
+    for (const chrome of [this.affordanceLayer, this.edgeChrome]) if (chrome) chrome.container.style.visibility = '';
+  }
+
+  // Every step in `statesMap`'s state at once, with no ceremony.
+  paintStates(statesMap) {
+    this.iconOverlay.setStates(statesMap);
+    this.labelOverlay.setStates(statesMap);
+    this.nodeBatch.setStates(statesMap);
+    this.connectorBatch.setStates(statesMap, this.elapsedSeconds);
+  }
+
   // All steps: the whole tree inside the visible area, capped at the working zoom.
   fitToView() {
     if (!this.renderModel) return;
@@ -763,6 +839,7 @@ export class SkillTreeScene {
     this.labelOverlay.dispose();
     this.iconOverlay.dispose();
     this.arrivalChevron.dispose();
+    this.proposalMarks?.dispose();
     this.affordanceLayer?.dispose();
     this.edgeChrome?.dispose();
     this.marqueeOverlay?.dispose();
@@ -800,6 +877,7 @@ export class SkillTreeScene {
       this.labelOverlay.update(this.camera);
       this.iconOverlay.update(this.camera);
       this.arrivalChevron.update(this.camera);
+      this.proposalMarks?.update(this.camera);
       this.affordanceLayer?.update(this.camera);
       this.edgeChrome?.update(this.camera);
       this.overlaysDirty = false;
