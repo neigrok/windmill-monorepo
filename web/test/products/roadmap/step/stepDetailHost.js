@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { createServer } from 'vite';
+import { roomPage } from '../browserFixture.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -158,7 +159,7 @@ export function createStepDetailHost(name) {
           configureServer(server) {
             server.middlewares.use('/step-detail-test', (_request, response) => {
               response.setHeader('Content-Type', 'text/html');
-              response.end('<!doctype html><meta name="viewport" content="width=device-width"><title>Step detail test</title><div id="root"></div><script type="module" src="/step-detail-entry.js"></script>');
+              response.end('<!doctype html><meta name="viewport" content="width=device-width"><title>Step detail test</title>' + roomPage + '<div id="root"></div><script type="module" src="/step-detail-entry.js"></script>');
             });
           },
         }], optimizeDeps: { include: ['react', 'react-dom/client', 'lucide-react'] },

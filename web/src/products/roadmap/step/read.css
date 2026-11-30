@@ -190,8 +190,8 @@
   .st-step-pinned-actions { gap: 8px; }
   .st-step-pinned-actions .st-board-step-outcome { flex: 1; }
 }
-@media (744px <= width < 1440px) { .st-step-coach.is-expanded { width: 340px; } }
-@media (744px <= width < 1024px) { .st-step-coach.is-expanded { width: 280px; } }
+@container st-room (744px <= width < 1440px) { .st-step-coach.is-expanded { width: 340px; } }
+@container st-room (744px <= width < 1024px) { .st-step-coach.is-expanded { width: 280px; } }
 .st-step-read-shell.is-phone { background: var(--surface-card); }
 .is-phone .st-step-toolbar { min-height: 60px; margin: 0; padding: 0 16px; background: var(--surface-canvas); border: 0; gap: 0; }
 .is-phone .st-step-breadcrumb { font-size: 15px; }
