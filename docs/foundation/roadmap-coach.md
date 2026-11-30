@@ -38,8 +38,12 @@ review drawing the changes on the Graph and listing them, and Apply as one act w
 On the web a turn runs behind a switch that is off for people (`web/src/products/roadmap/coach/coachSwitch.js`): the page's
 Coach (`coach/roadmapCoach.js`) runs it on the Coach engine with roadmap's profile and host over the room's standing roadmap,
 each direct write through the room's doors with its receipt and its Undo's fate, each proposal minted, a turn a closed tab
-left read back or ended, and a running turn ended before the seat changes (`coach/README.md`). It has no screen yet, and a
-signed-out browser has no credential to ask with (§11). The roadmap's AI today is tending: a server-side agent that edits a
+left read back or ended, and a running turn ended before the seat changes (`coach/README.md`). Behind the same switch the
+room draws it (`coach/useRoomCoach.js`, `coach/RoomCoach.jsx`): the panel docked beside the room from 1440px, a bottom sheet
+from 744px and a page on a phone, opened from the row, ⌘K, the roadmap sheet and a step's menu, with the conversation, a
+photo, receipts and Undo in the room's band, History and What Coach Read, for an owner and for a reader, and a signed-out
+browser asks on its installation credential (§11). A proposal's card and its review are built as parts
+(`coach/proposal/`) and stand in no conversation yet. The roadmap's AI today is tending: a server-side agent that edits a
 roadmap at once from one sentence (`backend/products/roadmap`, `TendingApi`). What a person
 sees of Coach is ruled in the [design canon](../design/roadmap-coach.md); this document says how it
 is built. The build order lives in the Roadmap Coach roadmap tree, which the dogfood tree
@@ -891,7 +895,10 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
 - The backend logs nothing of a turn but the pass it signed.
 - The iPhone's are listed in its observability document (`docs/IOS_OBSERVABILITY.md`), the web's in `web/OBSERVABILITY.md`:
   what a turn tells there (`roadmap_coach_turn`, `roadmap_coach_ability`, `roadmap_coach_ask_refused`, `roadmap_coach_stopped`,
-  `roadmap_coach_write_undone`) and the operation `roadmap-coach-turn`; the events of the screens are not built.
+  `roadmap_coach_write_undone`), what its screens tell (`roadmap_coach_opened`, whose `entry` on the web is `row`, `key`,
+  `more`, `sheet`, `step` or `link`, with the `frame` it showed in; `roadmap_coach_picture_added`, `roadmap_coach_picture_failed`
+  and `roadmap_coach_picture_removed`, whose one `source` on the web is `file`) and the operations `roadmap-coach-turn` and
+  `roadmap-coach-screen`; the proposal's events are not built on the web.
 
 ## §14 What must be built beneath Coach
 
