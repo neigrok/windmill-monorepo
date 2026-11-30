@@ -29,7 +29,8 @@ signed-out seat asks its pass on; with none, a signed-out turn ends in the `sign
 
 A screen subscribes with `useSyncExternalStore(coach.listen, coach.getSnapshot)` and calls `coach.start()` once for each
 seat it sees (`snapshot.seat`): start reads back or ends the turns a closed tab left, sweeps the pictures no message
-names, reads the allowance, and each minute ends a turn no write has reached for thirty minutes of server time.
+names and reads the allowance; each minute after it settles the turns a tab has left by closing since, and ends a turn no
+write has reached for thirty minutes of server time.
 
 ### The room hands itself over
 
@@ -48,22 +49,29 @@ useEffect(() => coach.enterRoom({
 }), [/* each value above */]);
 ```
 
-`enterRoom` returns the function that takes the room back. `session`, `held` and `marks` are read as a turn needs them.
-With no room open on a conversation's roadmap a question about it is refused (`fault: 'no-room'`); a conversation about
-all roadmaps needs no room and reads the device's copy of every roadmap itself. `held` matters: the Board writes its
-delete only when its nine-second hold ends, so until then the copy still draws the step, and Coach must not read it. A
+`enterRoom` returns the function that takes the room back. A turn reads the room open on its roadmap at each call, its
+reading, `session()`, `held()`, `marks()` and `owner` as they stand then, so the effect may run again mid-turn: a room
+that takes itself back and hands itself over in the same task never left. `held` matters: the Board writes its delete
+only when its nine-second hold ends, so until then the copy still draws the step, and Coach must not read it. A
 conversation about all roadmaps leaves the held steps of the room open beneath it out too.
+
+With no room open on a conversation's roadmap a question about it is refused (`fault: 'no-room'`). When the room open on
+a running turn's roadmap leaves, the turn is stopped: it ends `stopped`, keeping its words so far, `stopping` is true
+meanwhile, and a call the gate had already admitted is refused `roadmap-not-ready` and writes nothing. A conversation
+about all roadmaps needs no room, reads the device's copy of every roadmap itself, and goes on when a room leaves. A
+write's Undo stays offered (`snapshot.writes`) while the session that took the write is open, whatever room hands itself
+over meanwhile, and goes once that session has closed.
 
 ### Methods
 
 | Method | What it does |
 |---|---|
 | `start()` | Starts Coach for the seat in hand; a second call for the same seat does nothing |
-| `send({ question, picture?, thread? \| about? })` | Asks. `thread` (an `Id` of `CoachThread`) continues a conversation; `about: { treeId, stepId? }` starts one, `treeId: null` for all roadmaps. Answers the turn `{ thread, person, coach }` (ids) once the engine holds it, or `null` with the reason in the snapshot and the question kept |
+| `send({ question, picture?, thread? \| about? })` | Asks. `thread` (an `Id` of `CoachThread`) continues a conversation; `about: { treeId, stepId? }` starts one, `treeId: null` for all roadmaps. Answers the turn `{ thread, person, coach }` (ids) once the engine holds it, or `null` with the reason in the snapshot and the question kept. The question is the seat's it was asked under: where that seat has left before the turn could open, nothing is opened or sent, and the snapshot of the seat that came says nothing of it |
 | `stop()` | Stop: the turn ends `stopped` before its next round or call; the round in flight is read to its end |
 | `draft()`, `setDraft(text)` | The field's words, kept in memory by seat and nowhere else |
 | `forget(kind)` | Clears `refusal`, `fault` or `withdrawn` once the screen has shown it |
-| `undo(write)` | The room's Undo of one direct write: `undone`, `skipped` (a later write stood in its way) or `unavailable` (the room no longer holds it); an `undone` write records its receipt's fate, so the receipt reads *Undone* on every device. A write the page offers no more, one already asked among them, answers `null` and asks nothing |
+| `undo(write)` | The room's Undo of one direct write: `undone`, `skipped` (a later write stood in its way) or `unavailable` (the session that took it no longer holds it); an `undone` write records its receipt's fate, so the receipt reads *Undone* on every device. Asked while its turn still answers, the write is taken back at once and its fate is recorded as the turn ends, once the receipt is on its message; a turn that ends with no end written records none. A write the page offers no more, one already asked among them, answers `null` and asks nothing |
 | `release(write)` | The band of a write left with its Undo unasked |
 | `deleteConversation(thread)` | History's delete, held nine seconds: `{ kind: 'deleted', undo }` with `undo()` answering whether it brought the conversation back, `{ kind: 'answering' }` where its turn runs on this page, `{ kind: 'gone' }` |
 | `records()` | The person's records under the seat the page draws: `read(scope, body)`, `act(action)`, `undo(handle)`, `cancelHeld(gestureId)`. Every act lands only while that seat stands and throws `HostUnavailable` once it has changed |
@@ -77,7 +85,7 @@ conversation about all roadmaps leaves the held steps of the room open beneath i
 | `seat` | The engine's binding the page draws. When it changes, everything below is the new seat's and Coach wants `start()` again |
 | `draft` | The field's words |
 | `turn` | The turn running on this page, `{ thread, person, coach }`, or `null` |
-| `stopping` | Stop was pressed and the round in flight is being read to its end |
+| `stopping` | Stop was pressed, or the room open on the turn's roadmap left, and the round in flight is being read to its end |
 | `live` | `{ message, text }`: the running answer's words at every delta, ahead of its record, which takes them at most once a second |
 | `refusal` | Why the last question could not go, a `TurnRefusal` (`platform/agent/access.js`): `{ state, period?, resetsAt? }` |
 | `fault` | A fault of this browser's: see below |
@@ -99,7 +107,9 @@ conversation about all roadmaps leaves the held steps of the room open beneath i
 | `off` | This server has no Coach |
 | `did-not-answer` | The service did not answer and the turn was taken back to the field. A turn that began and ended `failed` so leaves no refusal: its message says it |
 
-`off`, `update` and `sign-in` stand until the seat changes; the others answer one question and go with the next.
+`off`, `update` and `sign-in` are the seat's own and stand; the others answer one question and go with the next. A
+standing refusal heals at the next question: `send` reads the allowance again first, and goes on where it now reads open.
+An allowance read never replaces a refusal that answered one question: that one stays as shown until the next.
 
 `fault`:
 
@@ -150,16 +160,21 @@ still writes answers in the conversation. The engine then runs the turn through 
 
 - **Open.** The context is read over the standing roadmap (`RoadmapToolHost.context`) and recorded as the turn's first
   call; the earlier conversation is its last 24 turns within 24,000 bytes; the picture's model copy is handed over.
-- **The gate.** Shape is the ability's schema. Owner: in a conversation about a roadmap the person may not write, an
-  ability that writes or proposes is `not-owner`. Scope: a direct write naming another of the person's roadmaps is
-  `out-of-scope`. A reader is offered the reads alone, a conversation about all roadmaps the reads, `list_trees` and the
-  proposal, so the engine refuses anything else `not-offered` first.
+- **The gate.** Shape is the ability's schema. Owner: in a conversation about a roadmap the person may not write, as
+  the room open on it says at that call, an ability that writes or proposes is `not-owner`. Scope: a direct write naming
+  another of the person's roadmaps is `out-of-scope`. A reader is offered the reads alone, a conversation about all
+  roadmaps the reads, `list_trees` and the proposal, so the engine refuses anything else `not-offered` first. Every
+  ability that is not a read counts toward the turn's six writes, the proposal among them.
 - **A call** runs on the device's copy: a read answers from the standing roadmap, a direct write goes through the
-  room's session as the person's own, and `propose_roadmap_change` mints a pending `coachProposal` naming the turn's
-  message, once a roadmap in a turn. No ability calls the backend.
+  session of the room open on the roadmap then, as the person's own, and `propose_roadmap_change` mints a pending
+  `coachProposal` naming the turn's message, once a roadmap in a turn. No ability calls the backend. Before a call's
+  own task begins the turn must still be its writer's: one whose mark a sign-out begun in another tab has let go of
+  ends there, writing nothing.
 - **The record.** A round's mark and text are one act; the text is written at most once a second; the end writes the
   state, the text, the code and the facts of the turn's calls and receipts in one act that clears the mark. Every act
-  runs under the seat the turn opened on.
+  runs under the seat the turn opened on. `calls` holds each call in order, the context first, one the gate refused among
+  them with its code as `outcome`; a call for an ability the conversation is not offered is recorded as `unoffered`,
+  since the engine hands the host no such call. A receipt's `fields` are the fields whose value the write changed.
 
 Before a seat changes, `sync.signOutBegins` and `sync.seatWillChange` (`routes.js`, where `COACH_ON`) end the running
 turn `interrupted`, and `sync.signOutForgets` names the marks and the pictures a finished sign-out takes.
@@ -167,19 +182,26 @@ turn `interrupted`, and `sync.signOutForgets` names the marks and the pictures a
 ## Playing a turn in a test
 
 No test calls the AI service. `web/test/platform/agent/playedAi.js` gives `playedAi(rounds, { result, allowance })`,
-`ended(stop, parts)`, `okAllowance` and `runtime()`; `test/products/roadmap/coach/roadmapCoach.test.js` is the worked
-example, on a real browser engine against roadmap's reference server (`Harness`):
+`ended(stop, parts)` and `okAllowance`. `test/products/roadmap/coach/coachRig.js` gives the rest, on a real browser engine
+against roadmap's reference server (`Harness`): `sailing(t)` plants a synced roadmap, `openRoom(t, a, treeId)` opens the
+room as it hands itself to Coach, `coachOver(a, ai, options)` builds the page's Coach with what it tells and reports
+kept, and `browserLocks()` plays Web Locks across tabs (`tab(name)` is one tab's runtime, `kill(name)` that tab closing).
+The tests beside it are the worked examples:
 
 ```js
+const { a, tree, steps } = await sailing(t);
 const ai = playedAi([
-  async () => ended('tool_calls', [{ toolCall: { id: 'c1', name: 'set_progress', input: { treeId, nodeId, status: 'complete' } } }]),
+  async () => ended('tool_calls', [called('set_progress', { treeId: tree, nodeId: steps.dock, status: 'complete' })]),
   async ({ onText }) => { await onText('Marked.'); return ended('completed', [{ text: 'Marked.' }]); },
 ]);
-const coach = new RoadmapCoach({ engine, ai, runtime: runtime(), profile, telemetry, online: () => true, now: () => 0, textEvery: 0, timers });
-coach.enterRoom({ treeId, owner: true, reading, session: () => session, held: () => [], marks: () => null, activity });
-const turn = await coach.send({ question: 'Mark it done', about: { treeId } });
-while (coach.running) await coach.running.done;
+const { coach, told } = coachOver(a, ai);
+coach.enterRoom(await openRoom(t, a, tree));
+const turn = await coach.send({ question: 'Mark it done', about: { treeId: tree } });
+await settle(coach);
 ```
+
+Coach's opening lock must be a real one wherever a test calls `start()`: the rig's is, and a runtime that grants every
+lock at once lets two passes read the same turn back.
 
 A round is a function of the engine's request (`request.tools`, `request.messages`, `pictures`); the answer's text is
 what `onText` streams, never the `ended` message's parts. In a browser test, swap `/platform/ai/client.js` for a played

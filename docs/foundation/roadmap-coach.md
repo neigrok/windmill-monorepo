@@ -701,8 +701,8 @@ it.
 A turn proposes once about each roadmap. The tool host's propose route keeps the roadmaps the turn has proposed about and
 the ability refuses another proposal about one of them as `one-proposal`, before anything else is read
 (`propose_roadmap_change.json` holds it); the profile names no group, since the engine's group counts a turn, not a
-roadmap. The profile counts toward the write cap every ability that runs and is not a read. Gym's rule on
-minted ids has no part here (§6).
+roadmap. The profile counts toward the write cap every ability that is not a read, the proposal among them. Gym's
+rule on minted ids has no part here (§6).
 
 **Tabs and the record.**
 
