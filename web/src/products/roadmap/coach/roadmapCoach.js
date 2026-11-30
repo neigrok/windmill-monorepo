@@ -18,7 +18,7 @@ import { API_BASE } from '../../../shell/apiBase.js';
 import { SettleApplying } from '../domain/apply.js';
 import { CoachMessage, CoachPictureRow, CoachThread, CoachTurnBounds, EndTurn, OpenTurn, SweepPictures } from '../domain/conversation.js';
 import { RoadmapLimits, RoadmapScopes } from '../domain/roadmapRules.js';
-import { DeleteConversation, ForgetRunningTurn, InterruptStaleTurn, RecordWriteFate, RecoverMark, coachRowsAtSignOut, turnsStillWritten, writersOwn }
+import { DeleteConversation, ForgetRunningTurn, InterruptStaleTurn, RecordWriteFate, RecoverMark, coachRowsAtSignOut, threadAnswering, writersOwn }
   from '../domain/turnRecords.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
 import { DEVICE_ZONE, ReplicaReading } from '../room/ReplicaReading.js';
@@ -55,8 +55,7 @@ export function prepareCoachPicture(file) {
 function openAlone(open) {
   return {
     refusals: open.refusals,
-    load: (read) => ({ open: open.load(read), busy: open.thread !== null && read.inScope(RoadmapScopes.account,
-      (account) => turnsStillWritten(account).some(({ message }) => message.threadId.equals(open.thread))) }),
+    load: (read) => ({ open: open.load(read), busy: open.thread !== null && read.inScope(RoadmapScopes.account, (account) => threadAnswering(account, open.thread)) }),
     decide: (loaded, ids) => (loaded.busy ? ActDecision.refuse({ kind: 'busy' }) : open.decide(loaded.open, ids)),
   };
 }
@@ -448,7 +447,7 @@ export class RoadmapCoach {
   // page, which keeps it; `gone` where the device draws no such conversation. A store that failed is reported and thrown.
   async deleteConversation(thread) {
     const records = this.records();
-    const written = records.read(RoadmapScopes.account, (read) => turnsStillWritten(read).some(({ message }) => message.threadId.equals(thread)));
+    const written = records.read(RoadmapScopes.account, (read) => threadAnswering(read, thread));
     if (written || this.running?.lease.turn.thread.equals(thread)) return { kind: 'answering' };
     let outcome;
     try { outcome = await records.act(new DeleteConversation(thread)); }

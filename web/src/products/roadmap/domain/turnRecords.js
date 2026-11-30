@@ -156,6 +156,12 @@ export function turnsStillWritten(read) {
   });
 }
 
+// Whether a turn this replica still writes answers in the conversation `thread`, in any tab of the browser.
+/** @param {Reader} read @param {Id<CoachThreadValue>} thread */
+export function threadAnswering(read, thread) {
+  return turnsStillWritten(read).some(({ message }) => message.threadId.equals(thread));
+}
+
 // §11 The device rows a finished sign-out takes from the account's replica: every turn's mark, and every picture but
 // those a message the server has not taken names, which stay with the unsent work a Keep keeps.
 /** @param {Reader} read @returns {string[]} */
