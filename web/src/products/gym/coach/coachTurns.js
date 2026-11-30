@@ -1,7 +1,8 @@
 import { lengthIn } from '../../../../../packages/api-contract/sync/reference/core/values.js';
 import { AiClient } from '../../../platform/ai/client.js';
 import { HttpAiTransport } from '../../../platform/ai/wire.js';
-import { accessState, HostUnavailable, TurnRunner } from '../../../platform/agent/turn.js';
+import { refusalOf, Witnessed } from '../../../platform/agent/access.js';
+import { HostUnavailable, TurnRunner } from '../../../platform/agent/turn.js';
 import { browserRuntime, secureCallId } from '../../../platform/agent/runtime.js';
 import { Decision, decision } from '../../../platform/domain-kit/actions.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
@@ -18,20 +19,6 @@ import { PictureRefused } from './pictures.js';
 import { GymProfile } from './profile.js';
 import { GymTurn, GymTurnHost } from './turnHost.js';
 import { GymTurnTelemetry } from './turnTelemetry.js';
-
-// Why a send could not go, in the access states of Coach engine §7, or this browser's own: the answer running in
-// another tab, a question past its bound. `resetsAt` is when a cap the AI service named ends.
-/** @typedef {{ state: 'offline' | 'busy' | 'allowance' | 'capacity' | 'sign-in' | 'update' | 'off' | 'did-not-answer' | 'too-long', period?: 'day' | 'month', resetsAt?: number | null }} TurnRefusal */
-
-
-// What one allowance or failure says to the lifter (Coach engine §7).
-/** @param {{ source?: string, code: string | null, status?: number, allowance?: any }} failure @returns {TurnRefusal} */
-export function refusalOf(failure) {
-  const state = accessState(failure);
-  if (state === 'allowance') return { state, resetsAt: failure.allowance?.resetsAt ?? null };
-  if (state === 'capacity') return { state, period: failure.code === 'free_day_exhausted' ? 'day' : 'month', resetsAt: failure.allowance?.budgetResetsAt ?? null };
-  return { state };
-}
 
 // The browser's gym Coach: one per page, never bound to a screen. It admits a question, records it, and runs the turn on
 // the Coach engine's `TurnRunner` with gym's host and profile, each model round a call to the AI service; it recovers or
@@ -371,27 +358,6 @@ function openAlone(open) {
     },
     decide: (loaded, ids) => (loaded.busy ? Decision.refuse({ kind: 'busy' }) : decision(open, loaded.open, ids)),
   };
-}
-
-// The AI client the engine calls, which remembers the last failure it answered: the allowance a refusal carries, which
-// says what holds a request and when a cap ends, is the product's to read, never the engine's.
-class Witnessed {
-  constructor(client) {
-    this.client = client;
-    this.failure = null;
-  }
-
-  connected() { return this.client.connected(); }
-  clearPass() { this.client.clearPass(); }
-  allowance(options) { return this.client.allowance(options); }
-  async text(options) { return this.witnessed(await this.client.text(options)); }
-  async result(options) { return this.witnessed(await this.client.result(options)); }
-
-  witnessed(answer) {
-    this.failure = answer.failure ?? (answer.event === 'failed'
-      ? { source: 'text', code: answer.data.code, admission: 'admitted', allowance: answer.data.allowance } : null);
-    return answer;
-  }
 }
 
 // The door the Share sheet calls (gym Coach on the AI service §4.3), answering as catalog/3 states each share's result. A
