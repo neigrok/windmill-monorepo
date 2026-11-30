@@ -82,7 +82,7 @@ PINS = {
         '§5.1 steps 2 and 3, open': ['open-and-end', 'open-refused', 'open-provider-unavailable', 'open-unopened', 'open-no-started'],
         '§5.1 step 2, a press over a standing mark': ['press-with-mark-standing', 'press-during-recovery'],
         '§5.1 step 5, a press that opens no take': ['press-refused-with-mark-standing', 'press-while-ending'],
-        '§5.1 step 5, the day\'s end': ['open-near-day-end', 'open-near-day-end-full-page'],
+        '§5.1 step 5, the day\'s end': ['open-near-day-end', 'open-near-day-end-full-page', 'open-within-end-wait-of-the-takes-days-end'],
         '§5.1 step 5, a late message after a press that opens no take': ['late-message-after-refused-press'],
         '§5.3 words, a turn and its number': ['delta-after-settled', 'turn-unseen', 'multibyte', 'turn-combining'],
         '§5.3 a part in turn order': ['turn-out-of-order'],
@@ -98,7 +98,12 @@ PINS = {
         '§5.2 the service commits a turn itself': ['turn-forced'],
         '§5.4 an end before the first `started`': ['end-while-connecting'],
         '§5.4 the causes of an end': ['end-at-take-max', 'end-before-day-end', 'end-background', 'end-microphone-taken', 'end-capture-failed',
-                                     'end-limit-inside-frames', 'end-day-end-and-limit-together'],
+                                     'end-limit-inside-frames', 'end-day-end-shortly-before-the-limit', 'end-day-end-and-limit-together-at-the-margin'],
+        '§5.4 its day: it writes only inside it, and it ends DAY_MARGIN before midnight': [
+            'end-wait-a-millisecond-late-at-the-days-end', 'end-wait-four-seconds-late-at-the-days-end', 'end-wait-later-than-the-margin',
+            'zone-forward-brings-the-days-end-nearer', 'zone-leaves-the-takes-day-while-listening', 'zone-leaves-the-takes-day-while-ending',
+            'end-wait-cut-at-the-days-end-after-a-bridge', 'zone-forward-while-ending-cuts-the-end-wait', 'zone-leaves-the-day-after-another-hands-change'],
+        '§5.4 step 4, Undo only while the phone\'s day is the take\'s': ['undo-not-offered-in-the-next-day', 'undo-ended-by-a-zone-into-the-next-day'],
         '§5.4 step 3, no `ended`': ['end-no-ended', 'end-lost', 'end-ended-at-deadline'],
         '§5.4 step 4, Undo': ['end-undo', 'end-undo-mark-standing', 'end-undo-after-typing', 'undo-after-recovery', 'undo-during-recovery',
                               'undo-after-press-over-recovery', 'undo-refused-during-recovery'],
@@ -129,7 +134,8 @@ PINS = {
         '§5.5 step 5, the lost session\'s result': ['bridge-result-replaces', 'bridge-result-gone', 'bridge-result-unknown'],
         '§5.5 MAX_BRIDGES': ['bridge-max', 'bridge-max-while-ending'],
         '§5.6 no recovery while a take is in memory': ['end-foreground-returns'],
-        '§5.6 a mark that is none to recover': ['recover-day-passed', 'recover-no-session', 'recover-no-mark', 'recover-result-after-midnight'],
+        '§5.6 a mark that is none to recover': ['recover-day-passed', 'recover-no-session', 'recover-no-mark', 'recover-result-after-midnight',
+                                                'recover-zone-leaves-the-marks-day'],
         '§5.6 a result replaces its part': ['recover-result-replaces', 'recover-nothing-saved', 'recover-two-sessions',
                                            'recover-after-unsettled-end', 'recover-result-empty'],
         '§5.6 a result gone or unknown': ['recover-gone-keeps', 'recover-unknown-keeps'],
@@ -339,6 +345,8 @@ def check_take(story, shape, fixtures, played):
         elif name == 'result':
             require(value in ({'callId': value['callId'], 'unread': True}, {'callId': value['callId'], 'code': value.get('code')})
                     and value.get('code') in {None, 'conflict', 'result_gone', 'call_unknown'}, 'an answer the result door does not give')
+        elif name == 'zone':
+            require(type(value) is int and abs(value) <= 14 * 3600, 'a zone\'s offset is whole seconds within fourteen hours')
         elif name == 'unsaved':
             wire.fields(value, 'page mark')
             page = value['page']
@@ -511,7 +519,7 @@ def negative_probes(documents, reasons=None):
         'unsettled_lost_at_end': lambda docs: (rewritten(out(docs, 'end-no-ended', -1), river, 20), out(docs, 'end-no-ended', -1)['page'].update(text=river)),
         'unsettled_missing': lambda docs: out(docs, 'open-and-end', 7)['page'].update(unsettled=[]),
         'unsettled_off_by_one': lambda docs: out(docs, 'multibyte', 5)['page']['unsettled'][0].__setitem__(1, out(docs, 'multibyte', 5)['page']['unsettled'][0][1] - 1),
-        'wake_end_wait_ignores_midnight': lambda docs: each(docs, 'end-before-day-end', lambda output: output['wakeAt'] == 1790906399999 and output.update(wakeAt=1790906400000)),
+        'wake_end_wait_ignores_midnight': lambda docs: each(docs, 'end-before-day-end', lambda output: output['wakeAt'] == 1790906395000 and output.update(wakeAt=1790906395001)),
         'wake_second_late': lambda docs: out(docs, 'open-and-end', 8).update(wakeAt=out(docs, 'open-and-end', 8)['wakeAt'] + 1000),
         # The rulings of 2026-11-29 on the Swift domain's review.
         'a press that opens no take withdraws Undo': lambda docs: out(docs, 'undo-after-refused-press', -1).update(
@@ -559,6 +567,13 @@ def negative_probes(documents, reasons=None):
             text=out(docs, 'unsaved-press-takes-its-head-from-the-stored-page', 8)['page']['text']),
         'a restart that reads again a session in flight': lambda docs: out(docs, 'unsaved-restart-on-the-same-session-heard-earlier', 6).update(
             do=[{'read': 'A' * 22}]),
+        # A take keeps to its day.
+        'a save a wake past the margin orders in the next day': lambda docs: out(docs, 'end-wait-later-than-the-margin', -1).update(
+            saved={'body': 'Up early.\n\nLate walk', 'source': 'spoken'}),
+        'a zone into the next day waited out': lambda docs: out(docs, 'zone-leaves-the-takes-day-while-listening', -1).update(
+            phase='ending', do=[{'microphone': 'closed'}]),
+        'an Undo in the next day that writes': lambda docs: out(docs, 'undo-not-offered-in-the-next-day', -1).update(
+            saved={'body': 'Up early.\n', 'source': 'typed'}),
     }
     for name, mutate in probes.items():
         invalid = copy.deepcopy(documents)

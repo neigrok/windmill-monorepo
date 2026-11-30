@@ -60,7 +60,7 @@ nonisolated enum TelemetryPrivacy {
     "roadmap_coach_opened", "roadmap_coach_ask_refused", "roadmap_coach_turn", "roadmap_coach_ability", "roadmap_coach_stopped", "roadmap_coach_write_undone",
     "roadmap_coach_picture_added", "roadmap_coach_picture_failed", "roadmap_coach_picture_removed", "roadmap_proposal_review_opened",
     "roadmap_proposal_decided", "roadmap_proposal_undone",
-    "journal_talk_refused", "journal_talk_started", "journal_talk_ended", "journal_talk_undone",
+    "journal_talk_refused", "journal_talk_started", "journal_talk_ended", "journal_talk_undone", "journal_talk_band",
     "subscription_buy_shown", "subscription_purchase_started", "subscription_purchase_completed", "subscription_purchase_cancelled",
     "subscription_purchase_failed", "subscription_claim_accepted", "subscription_claim_refused", "subscription_restore_started",
     "subscription_restore_completed", "subscription_manage_opened"
@@ -74,7 +74,9 @@ nonisolated enum TelemetryPrivacy {
     "action": ["rename", "equipment", "drafts_rejected", "save_routines", "sign_in", "shown", "screenshot", "describe", "goal", "just_log", "build_manually", "open_routine", "routines_saved", "keep_routines", "photo_selected", "photo_removed", "create", "update", "share", "apply", "reject", "open_gym", "open_journal", "open_roadmap", "dismiss_ink", "write", "done_writing", "keep", "close", "email", "back", "change_email", "resend", "add", "discard", "cancel", "sign_out", "use_account", "create_account", "remove_apple", "retry", "inspect", "fix", "open", "connect", "manage", "hide", "select", "menu", "stage", "new_chat", "view_answer", "open_conversation", "delete_conversation", "retarget", "add_set", "remove_set", "swap", "add_movement", "remove_movement", "rest", "land", "complete", "reset", "delete", "editNote",
                "subtaskAdd", "subtaskToggle", "subtaskDelete", "linkOpen", "linkCancel", "linkAdd", "linkDelete", "noteSave", "undo",
                "openInGraph", "viewBranch", "clear", "copyLink"],
-    "outcome": ["available", "empty", "signed_out", "unauthenticated", "busy", "answered", "capped", "fresh", "absent", "offline", "stalled", "decided", "refused", "ok", "completed", "failed", "cancelled", "signed_in", "paused", "anonymous", "linked", "started", "saved", "not-offered", "seat-required", "invalid-input", "invalid-arguments", "load-floor", "result-too-large", "coach-turn-volume", "pending", "unavailable", "settled", "released", "adopted", "read", "left", "cleared", "own", "readable", "unreadable", "copied", "roadmap-unavailable", "unknown-roadmap", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "product-refused", "stopped", "one-proposal", "undone", "skipped", "copy_behind"],
+    "outcome": ["available", "empty", "signed_out", "unauthenticated", "busy", "answered", "capped", "fresh", "absent", "offline", "stalled", "decided", "refused", "ok", "completed", "failed", "cancelled", "signed_in", "paused", "anonymous", "linked", "started", "saved", "not-offered", "seat-required", "invalid-input", "invalid-arguments", "load-floor", "result-too-large", "coach-turn-volume", "pending", "unavailable", "settled", "released", "adopted", "read", "left", "cleared", "own", "readable", "unreadable", "copied", "roadmap-unavailable", "unknown-roadmap", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "product-refused", "stopped", "one-proposal", "undone", "skipped", "copy_behind",
+                // What an Undo of Talk's take came to: its passage removed, the page changed elsewhere, or the store not taking it.
+                "removed", "page_changed", "not_saved"],
     "reason": ["invalid", "too_large", "claim_conflict", "session-open", "session-overlap", "id-taken", "bad-instant", "too-many-sets", "invalid-set", "unknown-exercise", "session-finished", "unsent", "other", "last_root", "closed", "forked", "copy_late", "replaced", "refused", "device", "empty", "denied", "roadmapDeleted", "capFilled", "accessEnded", "noteTooLong", "offline", "allowanceUsed", "capacityUsed", "busy", "signIn", "update", "switchedOff", "didNotAnswer", "unloaded", "unsupported",
                // A save of Talk's that its digest guards, which found the page changed between its read and its save.
                "page_changed",
@@ -87,6 +89,8 @@ nonisolated enum TelemetryPrivacy {
     // How a take of Talk ended, the logic's causes and a change of seat, the driver's; its length in seconds as a bucket; and
     // what began each of its bridges.
     "cause": Set(TakeEnd.Cause.allCases.map(\.rawValue) + ["seat"]),
+    // Which way the microphone went from a take it ended: taken by something else, or its device gone.
+    "microphone": ["taken", "gone"],
     "seconds": Set(TalkDriver.lengths.map(\.label)),
     "bridge_1": TalkDriver.bridgeCauses,
     "bridge_2": TalkDriver.bridgeCauses,
@@ -141,7 +145,7 @@ nonisolated enum TelemetryPrivacy {
     "step": ["confirm", "cancel", "held", "ask", "undo", "open", "switch", "search", "new", "rename", "saved", "discard", "pick", "close",
              "start", "end", "recolor", "delete", "delete_refused", "kind", "unfold", "shown", "ended", "edit", "save", "tooLong", "conflict",
              "read", "clear", "unread", "settings", "refused", "paste", "fork", "attach", "change", "detach", "copy", "discardAll",
-             "publish", "private", "link", "sign_in", "load", "page", "retry", "row"],
+             "publish", "private", "link", "sign_in", "load", "page", "retry", "row", "update"],
     "menu": ["sortFilter"],
     "sort": ["roadmap", "newest", "oldest"],
     "what": ["kinds"],
@@ -205,7 +209,7 @@ nonisolated enum TelemetryPrivacy {
       // What failed in Talk's microphone capture (`journal-talk-capture`).
       .union(CaptureFailure.Kind.allCases.map(\.rawValue)),
     "operation": ["ai_installation", "gym_coach_turn", "gym_activity_request", "gym_activity_update", "gym_control_update", "gym_read", "gym_action", "gym_flush", "gym_rest", "gym_import_fix", "gym_import_keep", "gym_import_retry", "gym_import_discard", "auth_request_code", "auth_verify_code", "auth_apple", "auth_apple_create", "auth_methods", "auth_apple_remove", "auth_logout", "auth_restore", "app_open", "journal_read", "journal_save", "journal_draft", "journal_choice", "journal_echoes", "roadmap_read", "roadmap_write", "roadmap_layout", "roadmap_canvas", "roadmap_progress", "roadmap_fork", "roadmap_gallery", "roadmap_export", "roadmap_subscribe", "auth_sign_in", "auth_sign_out", "auth_adopt", "account_delete", "telemetry_storage", "telemetry_delivery", "telemetry_overflow", "telemetry_rejected", "sync_hello", "sync_push", "sync_pull", "sync_live", "sync_live_send", "sync_live_receive", "sync_digest", "sync_admission", "sync_doubt", "storage_open", "storage_read", "storage_write", "storage_prepare", "storage_fork_guard", "keychain_read", "keychain_save", "keychain_delete", "keychain_accounts", "roadmap_plant", "roadmap_file", "roadmap_landing", "roadmap_kept", "agent-host", "ai-call", "ai-pass", "roadmap-coach-turn", "roadmap-coach-apply", "journal-talk-capture", "subscription_read", "journal-talk-access", "ai-live",
-                  "journal-talk-save", "journal-talk-read", "journal-talk-send", "journal-talk-recover",
+                  "journal-talk-save", "journal-talk-read", "journal-talk-send", "journal-talk-recover", "journal-talk-hand-back",
                   "subscription.storekit", "subscription.read", "subscription.claim"],
   ]
 

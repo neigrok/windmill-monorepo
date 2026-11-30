@@ -11,9 +11,10 @@ the iPhone's `JournalDomain` holds the pause rule, the passage, the take's state
 story of §9; `WindmillPlatform` holds a pass for a use, the live connection and the result and allowance reads; and
 the iPhone app holds the microphone capture (§5.2), the microphone's permission text, the check of §4 and the driver
 that runs a take over them (§5), with the probe app's pause recorder recording frame energies for the floor's revision
-(§12). Nothing in the running app calls the driver yet, and no screen shows Talk; nothing else is built. Talk exists on
-the web only, as a finished recording sent to the backend's `POST /v1/journal/transcribe`
-([journal architecture](../../backend/products/journal/ARCHITECTURE.md)). The iPhone has no Talk.
+(§12). The journal room runs the driver and draws Talk from its design: the bar's Talk and Stop, the Talk line and the
+band (§6). Nothing triggers the recovery of a mark (§5.6) yet; nothing else is built. On the web Talk is a finished
+recording sent to the backend's `POST /v1/journal/transcribe`
+([journal architecture](../../backend/products/journal/ARCHITECTURE.md)).
 The build order lives in the Journal Talk roadmap tree, which the dogfood tree
 (`t_9362d9bc883e0a1e`) opens from the node `journal-talk`.
 
@@ -103,7 +104,7 @@ both together and reads the rows once both have answered. It stops at the first 
 | Offline | no connection, at the press or once both reads have answered; the subscription read finding none, or not answered in time | Says Talk needs a connection, and typing goes on. |
 | This build is retired | the pass door's `client-update-required` | Asks for an update. |
 | Session refused | a 401 from the subscription route; the pass door's `unauthenticated` or `invalid_installation` | As signed out: opens the sign-in door. |
-| No Windmill One | the subscription's `windmillOne` false | Opens the store door [subscriptions](subscriptions.md) designs. |
+| No Windmill One | the subscription's `windmillOne` false | Says Talk is part of Windmill One, with no offer. The store door [subscriptions](subscriptions.md) designs takes this row's place when the iPhone has one. (R-13) |
 | Windmill One with no funded period | `windmillOne` true and the allowance's `capabilities.transcription` false, read under a pass fetched at the press; the live door's `funding_required` | Says Talk returns when the period is paid. |
 | Standing unknown | the subscription not read (its 429 or 5xx, or an answer that is not a subscription) and no allowance read with `capabilities.transcription` true | The row of what failed: the AI read's own row below when it failed; otherwise Busy for a 429 or 5xx, and A defect for anything else. |
 | Allowance used | `subject_exhausted`, returning at the allowance's `budgetResetsAt` | Says when it returns. |
@@ -145,7 +146,7 @@ both together and reads the rows once both have answered. It stops at the first 
    code as §4 maps it, and clears the mark. So does a door that has not said `started` within
    `OPEN_WAIT`.
 4. Talk sends no `context` frame and names no language.
-5. A take is not opened within `END_WAIT` of the end of the day, nor while a take is running or
+5. A take is not opened within `END_WAIT` of its day's end (§5.4), nor while a take is running or
    still ending. A press that opens no take changes nothing: a mark still standing stays, and its
    recovery goes on.
 
@@ -199,7 +200,9 @@ The room keeps the screen awake while a take runs, so Auto-Lock does not end it.
   as unsettled, or not at all once it has ended, and its next save writes the whole passage again
   from the head it found, also when another hand changed the page meanwhile. A take that has saved
   no page yet takes its head again from the page the store holds, as at its press.
-- A page Talk has written into has `source` `spoken`, and typing keeps it.
+- A page Talk has written into has `source` `spoken`. Typing keeps it, and so does joining a page written
+  signed out into it at sign-in (engine A.3 `claimPage`); only emptying the page, or Undo removing a take's
+  passage (§5.4), makes it `typed` again.
 - While a take runs, the page takes no typing on that device, and in a browser no other tab types
   on it.
 - A take stops at the last whole turn that fits the page's size limit, and says the page is full: a
@@ -210,25 +213,41 @@ The room keeps the screen awake while a take runs, so Auto-Lock does not end it.
 ### §5.4 End
 
 A take ends when the person ends it; at `TAKE_MAX`, whose last minute is counted down; `END_WAIT`
-before the day ends; when the app leaves the foreground (R-5); when the system takes the microphone
-for a call, an alarm or its assistant, or the microphone's device goes; and when capture fails.
+before its day's end; when the app leaves the foreground (R-5); when the journal room is left or
+covered (R-15); when the system takes the microphone for a call, an alarm or its assistant, or the
+microphone's device goes; and when capture fails.
 
 1. The microphone closes at once. The device sends `end`.
 2. It waits `END_WAIT` for `ended`, places its `text` and saves. It clears the mark once every
    session has answered; while a lost session's result is still to come the mark stays, that
    session's words are saved as they arrived, and the device goes on reading as §5.6 does. On the
    iPhone it asks the system for that long when it has left the foreground.
-3. With no `ended` in that time, or by the day's last millisecond when that comes first, or when
+3. With no `ended` in that time, or at its day's end when that comes first, or when
    the connection is lost after `end` was sent, it saves the unsettled words as they arrived, and
    the mark stays for §5.6. The wait's end comes before an `ended` of the same instant.
-4. An ended take offers Undo once while the page differs from the page it found, which removes its passage in one
-   save: the page's text and `source` are again what they were before the take, and a mark still
-   standing is cleared. Undo writes only while the page's text is as the take or its recovery last
-   saved it, a recovery being the take's only while every session it reads is one of the take's,
-   and it ends a recovery under way. An Undo the store did not take is offered again while
-   the page is still that one. A press that begins another take ends the offer.
+4. An ended take offers Undo once while the page differs from the page it found, which removes its
+   passage in one save: the page's text and `source` are again what they were before the take, and a
+   mark still standing is cleared. It is offered only while the phone's day is the take's. Undo
+   writes only while the page's text is as the take or its recovery last saved it, a recovery being
+   the take's only while every session it reads is one of the take's, and it ends a recovery under
+   way. An Undo the store did not take is offered again while the page is still that one. A press
+   that begins another take ends the offer.
 
 A session the service ends is read the same way: its `text` is placed and saved.
+
+**Its day.** A take's own saves end at its day's end, `DAY_MARGIN` before the phone's midnight: a
+timer orders its last save, and the margin covers a timer that comes late. An Undo and a recovery's
+write are ordered by an input and commit at once, so they are bounded by the phone's day itself. Its
+day is the local day of its press, as its mark keeps it; every step reads the phone's offset at that
+step, and the take's day's end is that offset's midnight less `DAY_MARGIN`; a change of offset is
+learnt at the next step, so a zone whose offset changes before midnight ends the take at that step.
+A step at which the phone's local day is not the take's, because the zone moved either way or the
+step came later than the margin covers, writes no page: a take running or ending ends there,
+`dayEnd`, the microphone closes, `end` is sent to a session that has started and not had it, the
+door closes, nothing is waited for, it shows the page the step is given, and its mark is cleared as
+a recovery clears a mark whose day has passed. Words not yet saved at that step are lost. An Undo at
+such a step writes nothing and ends the offer. On the iPhone the system's word that its zone or its
+clock changed, which it also gives at midnight, is such a step at once, so the offer ends then.
 
 | The service says | The take |
 |---|---|
@@ -280,9 +299,10 @@ When the journal room opens or returns to the foreground with no take in memory,
 with its mark standing, and a mark exists, the device recovers it, once it has pulled the journal's
 scope whole. A recovery never starts while a take is in memory and has not ended, nor while one is under way.
 
-- A mark whose day is no longer today, or that names no session, is cleared and nothing is written,
-  at the recovery's start and at any answer after the day has ended. A mark is a row of the replica
-  that ran its take, so a device reads only the mark of the seat it holds.
+- A mark whose day is no longer today, by the phone's offset at that step, or that names no session,
+  is cleared and nothing is written, at the recovery's start and at any answer after the day has
+  ended. A mark is a row of the replica that ran its take, so a device reads only the mark of the
+  seat it holds.
 - Otherwise the device reads the result of each marked session heard from within `RECOVER_FOR`, as
   §5.5 step 5 reads one. A session that answers with its text has its part replaced by it; one
   whose result is gone or unknown keeps its part.
@@ -401,13 +421,14 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | `MAX_BRIDGES` | 3 | Talk's |
 | `BRIDGE_RETRY` | 2 s | Talk's |
 | `END_WAIT` | 15 s, over the service's `LIVE_CLOSE_WAIT` | Talk's |
+| `DAY_MARGIN` | 5 s: how long before the phone's midnight a take's day ends, so that a save ordered at its last deadline commits inside the day when its timer is late | Talk's |
 | `RESULT_POLL` | 5 s | Talk's |
 | `RECOVER_FOR` | 10 min from when a session was last heard, the service's `RESULT_LINGER` | Talk's |
 
 ## §12 Gaps this build closes
 
-- Nothing in the iPhone app asks about Windmill One or an allowance: the check of §4 is built and the driver of a take
-  calls it, and nothing in the running app calls the driver.
+- Nothing triggers the recovery of a mark (§5.6) on the iPhone: the driver steps it, and the journal room does not yet
+  feed it when the room opens or returns.
 - The web never marks a page `spoken`, though the journal's architecture says it does.
 - The web's copy says no audio is kept anywhere, which the provider's 30 days makes untrue.
 - The live door refuses every session in production until its audio billing is verified.
@@ -433,3 +454,6 @@ stays a backend route and the journal architecture's account of Talk.
 | R-10 | When the microphone is asked for | Only after every other check has passed: sign-in, connection, Windmill One and the allowance. (2026-11-28) |
 | R-11 | The screen during a take | Kept awake while a take runs. (2026-11-28) |
 | R-12 | Where Talk says why it cannot start | In the room's band, in one sentence. No sheet, no alert. (2026-11-28) |
+| R-13 | A person without Windmill One, while the iPhone has no store door | The band says "Talk is part of Windmill One." with the dismiss: no offer, no price. (2026-11-29) |
+| R-14 | An Undo that could not write because the page changed elsewhere | The band says "Couldn’t undo. The page changed." and the words stay, no longer lit. (2026-11-29) |
+| R-15 | The journal room is left, or a sheet covers it, during a take | The take ends as Stop ends it and its words stay; Talk listens only while its Stop is on screen. (2026-11-30) |

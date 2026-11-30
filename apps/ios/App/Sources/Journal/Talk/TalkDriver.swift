@@ -15,8 +15,9 @@ import WindmillPlatform
 // input goes to the journal domain's `Talk` with the page as the store holds it, and the step it gives is carried out
 // whole before the next input is read: its saves in order until one does not commit, then its frames, then its orders,
 // then the store's word on a save that did not commit. A take is timed on the store's clock read at its press, run on by
-// a monotonic clock and moved on to the store's wherever that is later. A screen draws what it publishes. Nothing it
-// holds or tells carries a word, a level, audio, a callId or a pass (INV-1, INV-4).
+// a monotonic clock and moved on to the store's wherever that is later; each step reads the day by the offset of the
+// store's zone at its instant. A screen draws what it publishes. Nothing it holds or tells carries a word, a level,
+// audio, a callId or a pass (INV-1, INV-4).
 @MainActor @Observable final class TalkDriver {
   // How the last take ended, as a screen tells it: the logic's end, and whether that take ever opened its microphone.
   struct Ended: Equatable, Sendable {
@@ -105,6 +106,9 @@ import WindmillPlatform
 
     func now(_ monotonic: Int64) -> Int64 { store + monotonic - self.monotonic }
 
+    // The monotonic instant at which this clock reads `instant`.
+    func monotonic(at instant: Int64) -> Int64 { monotonic + instant - store }
+
     mutating func reach(_ store: Int64, at monotonic: Int64) {
       guard store > now(monotonic) else { return }
       (self.store, self.monotonic) = (store, monotonic)
@@ -142,19 +146,24 @@ import WindmillPlatform
   let runner: ActionRunner
   let access: TalkAccess
   let capture: MicrophoneCapture
-  let saveTyping: () -> Bool
+  // The room hands today's page over at a press, its typing saved; false where that save failed and the page stays the
+  // room's.
+  let handOver: () -> Bool
   let backgroundTime: BackgroundActivity
   let keepAwake: (Bool) -> Void
   // A monotonic clock, which times a take, its timer and its background time.
   let clock: any AiClock
   let mint: () -> String
+  // The store's zone, which dates its saves: each step is given its offset at that step's instant, so a take keeps to
+  // the day the journal writes it on.
   let zone: any Zone
   @ObservationIgnored private(set) var talk: Talk
   @ObservationIgnored private(set) var doors = Sessions<LiveDoor>()
   @ObservationIgnored private(set) var reads = Sessions<Task<Void, Never>>()
   @ObservationIgnored private(set) var unsent = HeldFrames()
   @ObservationIgnored private(set) var listening: Task<Void, Never>?
-  @ObservationIgnored private(set) var timer: (at: Int64, task: Task<Void, Never>)?
+  // The one timer: the wake it stands for, the monotonic instant it waits for, and its wait.
+  @ObservationIgnored private(set) var timer: (at: Int64, deadline: Int64, task: Task<Void, Never>)?
   // The background time held while a take that left the foreground ends.
   @ObservationIgnored private(set) var lease: Task<Void, Never>?
   // The account a take runs under, read when its press passed the check.
@@ -168,13 +177,15 @@ import WindmillPlatform
   private var pressing: Press?
   @ObservationIgnored private var presses = 0
   @ObservationIgnored private var told = Told()
+  // The system's word that its zone or its clock changed, held for as long as the driver is.
+  @ObservationIgnored private var timeChanges: [NotificationWatch] = []
 
-  init(runner: ActionRunner, access: TalkAccess, capture: MicrophoneCapture, saveTyping: @escaping () -> Bool,
+  init(runner: ActionRunner, access: TalkAccess, capture: MicrophoneCapture, handOver: @escaping () -> Bool,
        backgroundTime: BackgroundActivity, keepAwake: @escaping (Bool) -> Void, clock: any AiClock, mint: @escaping () -> String) throws {
-    self.runner = runner; self.access = access; self.capture = capture; self.saveTyping = saveTyping
+    self.runner = runner; self.access = access; self.capture = capture; self.handOver = handOver
     self.backgroundTime = backgroundTime; self.keepAwake = keepAwake; self.clock = clock; self.mint = mint
     zone = try runner.moment().zone
-    talk = Talk(zone: zone)
+    talk = Talk()
   }
 
   isolated deinit { letGo() }
@@ -185,15 +196,15 @@ import WindmillPlatform
     return (try? runner.moment().now.ms) ?? timing?.now(clock.nowMs) ?? 0
   }
 
-  // A press of Talk: none while a take runs or still ends, or while the room's typing would not save; otherwise the
+  // A press of Talk: none while a take runs or still ends, or where the room would not hand its page over; otherwise the
   // check, then the take. A press made while another's check runs joins it, and answers that press; the app leaving, a
   // change of seat and a driver let go each let a press go, and it opens nothing. The check holds no driver, so a screen
-  // that taps and lets go keeps nothing alive. A press the store could not be read for is busy. Answers the press in
-  // flight, for whoever waits on it.
+  // that taps and lets go keeps nothing alive. A press the store could not be read for is busy. A press that is stepped
+  // forgets what the last Undo did, so its own end speaks for it. Answers the press in flight, for whoever waits on it.
   @discardableResult
   func press() -> Task<Void, Never>? {
     if let pressing { return pressing.task }
-    guard !running, saveTyping() else { return nil }
+    guard !running, handOver() else { return nil }
     presses += 1
     let number = presses, access = access
     let task = Task { [weak self] in
@@ -214,7 +225,7 @@ import WindmillPlatform
         access.telemetry.refused(.busy, phase: .before, code: nil)
         return
       }
-      if running { undone = nil }
+      undone = nil
     }
     pressing = Press(number: number, task: task)
     return task
@@ -222,13 +233,22 @@ import WindmillPlatform
 
   func end() { feed(.end) }
 
-  // An Undo while one is offered, told once its write committed: the one save of a step that a digest guards is Undo's.
-  // One while none is offered is none, so `undone` keeps what the Undo before it did.
+  // The system's zone or its clock changed: a running take, or an ended one whose Undo is offered, is stepped at once by
+  // the offset now, which ends a take that left its day and withdraws an Undo offered outside it.
+  func timeChanged() {
+    guard running || talk.offersUndo else { return }
+    feed(.clock)
+  }
+
+  // An Undo while one is offered, told with what it came to: its write committed, the one save of a step that a digest
+  // guards being Undo's; the page had changed, so the offer went; or the store did not take it, so the offer stands. One
+  // while none is offered is none, so `undone` keeps what the Undo before it did, until a press is stepped.
   func undo() {
     guard talk.offersUndo else { return }
     let wrote = feed(.undo)?.contains { $0.whilePage != nil } ?? false
     undone = wrote
-    if wrote { access.telemetry.event("journal_talk_undone") }
+    let outcome = wrote ? "removed" : talk.offersUndo ? "not_saved" : "page_changed"
+    access.telemetry.event("journal_talk_undone", properties: ["outcome": outcome])
   }
 
   // R-5, R-8: the take ends and sends no audio after, and a press in flight is let go, so the next press runs its own
@@ -249,12 +269,13 @@ import WindmillPlatform
   // that account's, for its recovery.
   func seatWillChange() {
     if running, let page = stored()?.held ?? held {
-      for save in talk.step(.end, at: takeNow(), held: page, minting: mint).saves { _ = run(save) }
+      let at = takeNow()
+      for save in talk.step(.end, at: at, offsetSeconds: zone.offsetSeconds(at: Instant(ms: at)), held: page, minting: mint).saves { _ = run(save) }
       if let take = talk.take { access.telemetry.event("journal_talk_ended", properties: endedProperties("seat", of: take, end: nil)) }
     }
     letGo()
     access.client.seatWillChange()
-    talk = Talk(zone: zone)
+    talk = Talk()
     seat = nil
     held = nil
     timing = nil
@@ -266,26 +287,28 @@ import WindmillPlatform
 
   private var running: Bool { talk.take.map { $0.phase != .ended } ?? false }
 
-  // One input carried out whole. A press, an Undo and the store's word on a save read the page, so one whose read fails
-  // is not stepped; any other input of a running take is stepped over the page as last held. A press's step begins what
-  // is told of its take. The saves run in order until one does not commit, the rest being not taken, and then the
-  // store's word is fed: `unsaved`, over the page and the mark as the store now holds them. Answers the saves that
-  // committed, or nil where the input was not stepped.
+  // One input carried out whole. A press and an Undo read the page, so one whose read fails is not stepped; the store's
+  // word on a save, and any other input of a running take, are stepped over the page as last held, which a step's one
+  // save that did not commit leaves the store as. A press's step begins what is told of its take. The saves run in order
+  // until one does not commit, the rest being not taken, and then the store's word is fed: `unsaved`, over the page and
+  // the mark as the store now holds them. The timer is armed again whenever the wake, or the monotonic instant the take's
+  // clock reads it at, moved. Answers the saves that committed, or nil where the input was not stepped.
   @discardableResult
   private func feed(_ input: TakeInput, frame: AudioFrame? = nil, bridgedBy cause: String? = nil) -> [SaveSpoken]? {
-    let readsThePage: Bool = switch input {
-    case .press, .undo, .unsaved: true
-    default: false
-    }
     let timed = running
+    let overLastHeld: Bool = switch input {
+    case .press, .undo: false
+    case .unsaved: true
+    default: timed
+    }
     let read = stored()
     let at: Int64, held: HeldPage
     switch read {
     case let read? where timed: (at, held) = (takeNow(), read.held)
     case let read?: (at, held) = (read.at, read.held)
-    case nil where timed && !readsThePage:
+    case nil where overLastHeld:
       guard let last = self.held else { return nil }
-      (at, held) = (takeNow(), last)
+      (at, held) = (now(), last)
     case nil: return nil
     }
     if case .press = input {
@@ -294,7 +317,7 @@ import WindmillPlatform
       current = nil
     }
     let numbered = talk.take?.captured
-    let step = talk.step(input, at: at, held: held, minting: mint)
+    let step = talk.step(input, at: at, offsetSeconds: zone.offsetSeconds(at: Instant(ms: at)), held: held, minting: mint)
     if let frame, let take = talk.take, take.captured != numbered { unsent.hold(frame.bytes, as: take.captured) }
     var committed: [SaveSpoken] = []
     for save in step.saves {
@@ -328,11 +351,17 @@ import WindmillPlatform
     }
     publish(step)
     if case .frames(let energies) = input, phase == .listening || phase == .bridging { level = energies.last }
-    if timer?.at != step.wakeAt {
+    // The monotonic instant the wake falls at: where the take's clock reads it while the take runs, else as far from now
+    // as it is from this step's instant.
+    let deadline = step.wakeAt.map { wakeAt in
+      guard running, let timing else { return clock.nowMs + wakeAt - at }
+      return timing.monotonic(at: wakeAt)
+    }
+    if timer?.at != step.wakeAt || timer?.deadline != deadline {
       timer?.task.cancel()
-      timer = step.wakeAt.map { wakeAt in
-        let deadline = clock.nowMs + wakeAt - at
-        return (wakeAt, Task { [weak self, clock] in
+      timer = nil
+      if let wakeAt = step.wakeAt, let deadline {
+        timer = (wakeAt, deadline, Task { [weak self, clock] in
           do { try await clock.waitUntil(deadline) } catch { return }
           guard !Task.isCancelled, let self else { return }
           self.timer = nil
@@ -526,6 +555,7 @@ import WindmillPlatform
       properties["code"] = end.code.map(TalkRefusal.label)
     }
     properties["seconds"] = take.microphoneClosedAt.flatMap { closed in Self.lengths.first { (closed - take.pressedAt) / 1_000 <= $0.upTo }?.label }
+    if end?.cause == .microphone, let stop = told.stop { properties["microphone"] = stop == .deviceGone ? "gone" : "taken" }
     for (index, cause) in told.bridges.enumerated() { properties["bridge_\(index + 1)"] = cause }
     return properties
   }
@@ -651,25 +681,25 @@ extension TalkRefusal {
 
 extension TalkDriver {
   // Talk as the app composes it: the check and the live door on the runtime's origin, or on `transport` where a played
-  // service is given; the system's microphone in the foreground; the runtime's background time; the screen's idle timer,
-  // put back as it was once the take has ended; the system's monotonic clock; and callIds of 128 random bits.
-  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, saveTyping: @escaping () -> Bool,
+  // service is given; the system's microphone in the foreground; the runtime's background time; the app's one hold on the
+  // screen's sleep; the system's monotonic clock; callIds of 128 random bits; and the system's word that its zone or its
+  // clock changed. The runtime's runner dates saves by the system's zone as it is now.
+  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, handOver: @escaping () -> Bool,
                    transport: (any AiTransport)? = nil) throws -> TalkDriver {
     let microphone = SystemMicrophone()
     let access = try TalkAccess.make(runtime: runtime, telemetry: telemetry, microphone: microphone, transport: transport)
-    var idleTimerWasDisabled = false
-    return try TalkDriver(
+    let driver = try TalkDriver(
       runner: runtime.runner, access: access,
       capture: MicrophoneCapture(microphone: microphone, foreground: ApplicationForeground(), telemetry: access.telemetry),
-      saveTyping: saveTyping, backgroundTime: runtime.background,
-      keepAwake: { awake in
-        if awake { idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled }
-        UIApplication.shared.isIdleTimerDisabled = awake || idleTimerWasDisabled
-      },
+      handOver: handOver, backgroundTime: runtime.background, keepAwake: { ScreenAwake.app.keep($0, for: .talk) },
       clock: AiSystemClock(),
       mint: {
         Data((0..<16).map { _ in UInt8.random(in: .min ... .max) }).base64EncodedString()
           .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
       })
+    driver.timeChanges = [Notification.Name.NSSystemTimeZoneDidChange, UIApplication.significantTimeChangeNotification].map { name in
+      NotificationWatch(name) { [weak driver] in driver?.timeChanged() }
+    }
+    return driver
   }
 }

@@ -348,6 +348,7 @@ jobs:
               -only-testing:WindmillUITests/JournalFlowTests
               -only-testing:WindmillUITests/JournalIntegrationFlowTests
               -only-testing:WindmillUITests/JournalEchoFlowTests
+              -only-testing:WindmillUITests/JournalTalkFlowTests
               -only-testing:WindmillUITests/RoadmapNestedFlowTests
           - shard: shell-offline-system
             tests: >-

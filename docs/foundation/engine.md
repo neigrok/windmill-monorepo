@@ -3878,9 +3878,11 @@ with the command. Its replica lifecycle is §7.10; it is distinct from the insta
    `rtrim(account) + "\n\n" + ltrim(here)`. Here trim uses §6.11's ECMAScript whitespace set.
    This joins account prose first, then the device's, and avoids the contained-body duplicate.
 3. A blank incoming body retains the account's scales and source. For written input, an incoming
-   null scale keeps the account's value, or null when absent; zero replaces it, and source is the
-   incoming source. If the joined body exceeds the cap → `too-large`, with no receipt or
-   partial state write. Mint a content stamp strictly above the account's stamp by the content
+   null scale keeps the account's value, or null when absent; zero replaces it, and source is
+   `spoken` when the incoming source is `spoken` or the account's page is `spoken` and its body
+   holds text by step 2's whitespace test, otherwise `typed`, so a page with no text, emptied or
+   adopted blank (Appendix D), lends nothing. If the joined body exceeds the cap → `too-large`, with
+   no receipt or partial state write. Mint a content stamp strictly above the account's stamp by the content
    clock rule, with actor `srv`; exhaustion → `invalid`. Replace and archive as save step 3, and
    store the receipt atomically. A retry after another device's edit never appends the claim twice.
 
@@ -3928,8 +3930,14 @@ behind flag or digest failure. Either arrival order is legal. In one local read-
   account prefix and join the latest body using `claimPage` step 2. An emptied contribution keeps
   the account prefix. If a concurrent rewrite prevents identifying that suffix, join the complete
   confirmed body with the latest body by step 2, retaining both rather than guessing a deletion.
-- Untouched scales/source use the confirmed values; touched fields use the latest values, including
-  an explicit null that clears a scale. Retained first-run retirements accompany the save.
+- Untouched scales use the confirmed values; touched scales use the latest values, including an
+  explicit null that clears a scale. The source is `spoken` when the confirmed page is `spoken` or
+  the latest source is touched and `spoken`, otherwise `typed`. A device cannot tell a confirmed
+  `spoken` that its own claim lent from one the account lent, so a claim whose own page was spoken
+  reconciles `spoken` also after its words are taken back; nothing writes `spoken` signed out
+  ([Journal Talk](journal-talk.md) R-4), so no claim's own page is spoken. A reconciled body that holds
+  no text saves the emptied page of save step 3: body `""`, null scales and source `typed`. Retained
+  first-run retirements accompany the save.
 - Observe the confirmed `documentStamp` and durable content clock and mint a content stamp
   **strictly greater** than both using the commit's `now`. Enqueue the reconciled full `savePage`,
   persist the new clock, and remove the pending record in that same transaction. Its durable outbox

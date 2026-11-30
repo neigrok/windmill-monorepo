@@ -132,6 +132,8 @@ enum JournalHandlers {
       }
       document["day"] = .string(day); document["body"] = .string(body)
       for field in ["mood", "energy", "source"] { document[field] = touched.contains(field) ? latest[field]! : row.lattice.fields[field]!.value }
+      if row.lattice.fields["source"]!.value == "spoken" { document["source"] = "spoken" }
+      if TextWhitespace.isBlank(body) { document["mood"] = .null; document["energy"] = .null; document["source"] = "typed"; document["body"] = "" }
       let stamp = try ContentClock.next(pair: replica.deviceRows["journal"]?["contentClock"], observed: row.lattice.fields["documentStamp"]!.value, now: replica.meta.physNow(deviceNow: now + at + skewMs), actor: instance.actor.text)
       document["stamp"] = stamp
       let gesture = Gesture(changes: changes, command: Command(name: "journal.savePage", args: .object(document)), predict: prediction(document), local: [DeviceWrite(key: pendingKey, value: nil), DeviceWrite(key: "contentClock", value: ContentClock.pair(stamp))])

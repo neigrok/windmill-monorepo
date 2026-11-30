@@ -363,12 +363,13 @@ export class ReconcileClaim {
     let plan = new Plan();
     if (pending.touched.length) {
       const confirmed = Page.decode(Fields.record(row)).document;
-      const doc = new PageDocument({
+      const reconciled = new PageDocument({
         body: pending.touched.includes('body') ? PendingClaim.reconcileBody(confirmed.body, pending.base.body, pending.latest.body) : confirmed.body,
         mood: pending.touched.includes('mood') ? pending.latest.mood : confirmed.mood,
         energy: pending.touched.includes('energy') ? pending.latest.energy : confirmed.energy,
         source: pending.touched.includes('source') ? pending.latest.source : confirmed.source,
       });
+      const doc = reconciled.hasText ? reconciled.keepingSpoken(confirmed) : new PageDocument();
       JournalRules.check(doc);
       const stamp = JournalWriting.stamp(loaded, row.f?.documentStamp?.[0] ?? null);
       plan = Plan.running(new SavePageCommand({ day: this.day, ...doc.fields(), stamp }), [JournalWriting.prediction(this.day, doc, stamp)]);

@@ -9,7 +9,7 @@ Talk runs every file here, and its runner fails on a file it does not run.
 it writes. `reference.py` is a second derivation: the pause rule, a take and a recovery, written from the
 specification and this file, reading nothing `generate.py` states. `check.py` requires the reference to give every
 answer the files state by hand, and holds the scripts to the AI wire and the marks to the registry;
-`check.py --self-test` also proves it refuses 113 wrong sets of files. The reference checks and writes nothing.
+`check.py --self-test` also proves it refuses 116 wrong sets of files. The reference checks and writes nothing.
 
 ```sh
 python3 packages/api-contract/journal/talk/generate.py --check
@@ -22,7 +22,7 @@ python3 packages/api-contract/journal/talk/check.py --self-test
 |---|---|---|
 | `pauses.json` | 6 frames and their energies, 22 sequences and their commits | `PauseRule` |
 | `saves.json` | 14 scenes | `SaveSpoken` |
-| `takes/<name>.json` | 137 stories, 975 steps | `Talk`, `Take`, `TakeRecovery` |
+| `takes/<name>.json` | 151 stories, 1,057 steps | `Talk`, `Take`, `TakeRecovery` |
 
 `pauses.json` and `saves.json` are the kit's arrays of `{name, input, expect}`, compared by JCS
 ([kit forms](../../domain-kit/README.md)). A file of `takes/` is one story in the form `journal-take/v1`, a
@@ -150,7 +150,7 @@ journal corpus's scenes do: a repeated retirement is a difference the corpus per
 
 `{format, name, given, steps, end, recovered}`.
 
-- `given`: `offsetSeconds`, the phone's zone as the journal corpus gives it; `page`, the day's page as stored at
+- `given`: `offsetSeconds`, the phone's zone's offset as the journal corpus gives it, until a `zone` input says another; `page`, the day's page as stored at
   the first step, `{body, source}` or null; `mark`, the mark as stored then, or null; `callIds`, the ids the take
   mints, used in order, every one of them.
 - `steps`: each `{at, in, out}`. `at` is the device's clock in ms. `in` is one input, an object with one key.
@@ -182,6 +182,7 @@ has one take at most and one recovery at most, in either order.
 | `{result: {callId, unread: true}}` | a result read | The read failed any other way. |
 | `{recover: true}` | the room | The journal room opened or came back to the foreground, or the take ended with its mark standing, and the journal's scope is pulled whole. While a take is in memory and has not ended it starts nothing. |
 | `{clock: true}` | the clock | A wake with nothing else. |
+| `{zone: offsetSeconds}` | the phone | Its zone's offset is now `offsetSeconds`, at this step and every later one until another; a step like any other, its deadlines taking effect by the new offset. |
 | `{unsaved: {page, mark}}` | the store | A save the step before ordered did not commit, refused or failed: the page and the mark as the store now holds them. It is read before that step's deadlines. It orders nothing but the reads of a recovery that starts again from the stored mark, for sessions it has no read in flight for, and moves no deadline but those of a recovery it takes back or starts again. |
 | `{changed: page}` | the store | The day's page became `{body, source}`, or null, by another hand: another device, or the person typing after a take. No part reads it at that step and no deadline takes effect at it: of the outputs only `saved` changes, and `page` stays as it was. |
 
@@ -230,22 +231,24 @@ being none, its day passed or no session in it; `press` for a recovery a press e
 
 - Every input carries `at`. An input first lets each deadline due at or before `at` take effect, in the order of
   their instants, and is read after them. So an `ended` at the instant its wait ends comes too late.
-- Deadlines of one instant take effect in this order: the day's end, `TAKE_MAX`, `OPEN_WAIT`, `BRIDGE_WAIT`,
+- Deadlines of one instant take effect in this order: the take's day's end, `TAKE_MAX`, `OPEN_WAIT`, `BRIDGE_WAIT`,
   `END_WAIT`, `RECOVER_FOR`, then `BRIDGE_RETRY` and `RESULT_POLL`. Those that end a take or a session's reading
-  come first, the day's end before the limit, each group in the order of §11's table; two of one kind, in the
+  come first, the take's day's end before the limit, each group in the order of §11's table; two of one kind, in the
   mark's order of sessions.
 - Each frame of a `frames` input is an input at its own instant, so a deadline inside a run takes effect between
   two frames; a run of no frames lets the deadlines due at its instant take effect, as any input does.
 - `wakeAt` is the earliest of the deadlines standing:
-  - `TAKE_MAX` after the press, and `END_WAIT` before the day's end, while the take is `connecting`, `listening`
+  - `TAKE_MAX` after the press, and `END_WAIT` before the take's day's end, while the take is `connecting`, `listening`
     or `bridging`;
   - `OPEN_WAIT` after the press, while the take is `connecting`;
   - `BRIDGE_WAIT` after the loss that began a bridge, until a session says `started`;
   - `BRIDGE_RETRY` after a `concurrency_exhausted`;
-  - `END_WAIT` after `end` was sent, or the day's last millisecond when that comes first;
+  - `END_WAIT` after `end` was sent, or the take's day's end itself when that comes first;
   - `RESULT_POLL` after a result answered `conflict`, a first `result_gone` or `unread`;
   - in a recovery, `RECOVER_FOR` after each session still being read was last heard.
-- The day and its end are the phone's, by `offsetSeconds`.
+- The day and its end are the phone's. A take's day is the local day of its press, as its mark keeps it; every step
+  reads the phone's offset, `offsetSeconds` and then each `zone` input, and the take's day's end is that offset's
+  midnight less `DAY_MARGIN`, 5 s, so a save ordered at its last deadline commits inside the day when its wake is late.
 
 ### Holding text
 
@@ -256,7 +259,7 @@ empty, for the take, its recovery, Undo and `SaveSpoken`'s guard, while `saved` 
 
 ### A take
 
-- **Press.** Within `END_WAIT` of the day's end the take ends at once, `dayEnd`; otherwise, on a page with no
+- **Press.** Within `END_WAIT` of the take's day's end the take ends at once, `dayEnd`; otherwise, on a page with no
   room for the blank line and one byte, it ends at once, `pageFull`. Neither mints a `callId` or writes a mark,
   and neither changes anything else: a mark still standing stays, its recovery goes on, and the Undo an earlier take
   offers stays offered. Such a press is the take `end` reads; it shows the page as it found it, unless a recovery
@@ -296,12 +299,23 @@ empty, for the take, its recovery, Undo and `SaveSpoken`'s guard, while `saved` 
   no more reads: the driver sends `recover`.
 - **Undo.** An ended take offers Undo while the page, as the take or the recovery after it last saved it, differs
   from the page the take found: one that wrote nothing, refused or ended while connecting, or whose passage emptied
-  offers none until a recovery writes. `Talk` holds the offer, and only a press that opens another take withdraws it. It
-  is taken once, and writes only while the page's text is as the take or the recovery after it last saved it, a
-  recovery being the take's only while every session it reads is one of the take's: the page is again the page the take found, text and source, a mark still standing is cleared, and a recovery under way
-  ends. A second Undo, and an Undo after the page changed, write nothing, and an Undo that writes nothing leaves a
-  recovery reading.
+  offers none until a recovery writes. `Talk` holds the offer, and only a press that opens another take, or a step
+  outside the take's day, withdraws it. It is taken once, and writes only while the page's text is as the take or
+  the recovery after it last saved it, a recovery being the take's only while every session it reads is one of the
+  take's: the page is again the page the take found, text and source, a mark still standing is cleared, and a
+  recovery under way ends. A second Undo, and an Undo after the page changed, write nothing, and an Undo that writes
+  nothing leaves a recovery reading.
 - **After the end** a take shows the page as it last wrote it, with nothing unsettled.
+- **Its day.** A take's own saves end at its day's end, `DAY_MARGIN` before the phone's midnight, since a timer
+  orders its last one; an Undo and a recovery's write, ordered by an input and committed at once, are bounded by the
+  phone's day. A step at which the phone's local day is not the take's, because a `zone` input moved it either way
+  or the step came later than `DAY_MARGIN` covers, writes no page: a take running or ending ends there, `dayEnd`
+  unless another cause came first; the microphone closes, `end` is sent while the take is `listening`, the door
+  closes, nothing is waited for, it shows the page it is given, and its mark is cleared as a recovery clears one
+  whose day has passed. Words not yet saved at that step are lost. Undo is offered only while the phone's day is the
+  take's: such a step ends the offer, and an `undo` there writes nothing. A story holds one page, so the page such a
+  step is given, and shows, is the take's day's as stored; a device gives the step its own today's page, the new
+  day's, and a driver replaying the story compares `page` with that one.
 - **A save the store did not take.** At `unsaved` the saves of the step before that landed are every one up to the
   last that leaves the store as it now holds, the page's text byte for byte and the mark; they stand, and what each
   of the others changed is taken back, the latest first, and nothing else. A running take shows the words the store
@@ -353,7 +367,8 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 - A mark whose day is no longer the phone's today, a day that is no date among them, and a mark that names no
   session are cleared and nothing is written: `dropped`. So is a mark that does not fit the page that has its
   digest, as [the mark](#the-mark) reads it: no take writes one. Every step of a
-  recovery checks the day first, before its deadlines, so an answer after midnight finds the mark cleared.
+  recovery checks the day first, by the phone's offset at that step and before its deadlines, so an answer after
+  midnight, or after a `zone` input into the next day, finds the mark cleared.
 - Otherwise each session of the mark heard from within `RECOVER_FOR` is read, whether or not it answered during
   the take. A session at or past `RECOVER_FOR` is not, and one that reaches it unanswered is given up.
 - A recovery's step is given the page and the mark as stored at that instant. Its write of the page passes the
@@ -381,7 +396,7 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `open-no-started` | §5.1 step 3: `OPEN_WAIT` |
 | `press-with-mark-standing`, `press-during-recovery` | §5.1 step 2: a press over a standing mark, and a result after it |
 | `press-refused-with-mark-standing`, `press-while-ending` | §5.1 step 5: a press that opens no take |
-| `open-near-day-end`, `open-near-day-end-full-page` | §5.1 step 5, and the day's end before a full page |
+| `open-near-day-end`, `open-near-day-end-full-page`, `open-within-end-wait-of-the-takes-days-end` | §5.1 step 5, and the take's day's end before a full page |
 | `open-lost` | §5.5: a first session lost before `started` |
 | `end-while-connecting` | §5.4: an end before the first `started` |
 | `delta-after-settled`, `turn-unseen`, `multibyte`, `turn-combining` | §5.3: a turn, its number, bytes and UTF-16, nothing normalised |
@@ -393,9 +408,14 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `passage-empties` | §5.3: a passage that holds no text after a save |
 | `page-full`, `open-page-full`, `page-full-failed` | §5.3: the page's size limit, and a `failed` after it |
 | `other-device-meanwhile` | INV-2: the later save stands |
-| `end-at-take-max`, `end-before-day-end`, `end-background`, `end-microphone-taken`, `end-capture-failed` | §5.4: the causes of an end, and the day's last millisecond |
+| `end-at-take-max`, `end-before-day-end`, `end-background`, `end-microphone-taken`, `end-capture-failed` | §5.4: the causes of an end, and the take's day's end |
+| `end-day-end-shortly-before-the-limit` | §5.4: the take's day's end, `DAY_MARGIN` before `TAKE_MAX`, ends the take first |
+| `end-wait-a-millisecond-late-at-the-days-end`, `end-wait-four-seconds-late-at-the-days-end`, `end-wait-later-than-the-margin` | §5.4: its day, and `DAY_MARGIN` |
+| `zone-forward-brings-the-days-end-nearer`, `zone-leaves-the-takes-day-while-listening`, `zone-leaves-the-takes-day-while-ending`, `zone-leaves-the-day-after-another-hands-change` | §5.4: its day, read by the offset of each step |
+| `end-wait-cut-at-the-days-end-after-a-bridge`, `zone-forward-while-ending-cuts-the-end-wait` | §5.4: the end wait ends at the take's day's end at the latest |
+| `undo-not-offered-in-the-next-day`, `undo-ended-by-a-zone-into-the-next-day` | §5.4 step 4: Undo only while the phone's day is the take's |
 | `end-foreground-returns` | §5.6: no recovery while a take is in memory |
-| `end-limit-inside-frames`, `end-day-end-and-limit-together` | the clock: a deadline inside a run of frames, and two at one instant |
+| `end-limit-inside-frames`, `end-day-end-and-limit-together-at-the-margin` | the clock: a deadline inside a run of frames, and two at one instant |
 | `end-no-ended`, `end-lost`, `end-ended-at-deadline` | §5.4 step 3, and an `ended` at the instant its wait ends |
 | `end-undo`, `end-undo-mark-standing`, `end-undo-after-typing`, `undo-after-recovery`, `undo-during-recovery`, `undo-after-press-over-recovery`, `undo-refused-during-recovery` | §5.4 step 4 |
 | `undo-after-refused-press`, `undo-after-press-on-a-full-page`, `undo-after-refused-press-with-mark-standing` | §5.4 step 4: Undo after a press that opens no take |
@@ -427,7 +447,7 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `bridge-no-started`, `bridge-refused`, `bridge-ended-then-wait` | §5.5 step 4 |
 | `bridge-result-replaces`, `bridge-result-gone`, `bridge-result-unknown` | §5.5 step 5 |
 | `bridge-max`, `bridge-max-while-ending` | §5.5: `MAX_BRIDGES` |
-| `recover-day-passed`, `recover-no-session`, `recover-no-mark`, `recover-result-after-midnight` | §5.6: a mark that is none to recover |
+| `recover-day-passed`, `recover-no-session`, `recover-no-mark`, `recover-result-after-midnight`, `recover-zone-leaves-the-marks-day` | §5.6: a mark that is none to recover |
 | `recover-result-replaces`, `recover-nothing-saved`, `recover-two-sessions`, `recover-after-unsettled-end`, `recover-result-empty` | §5.6: a result replaces its part |
 | `recover-gone-keeps`, `recover-unknown-keeps` | §5.6: a result gone or unknown |
 | `recover-page-changed`, `recover-same-length-edit`, `recover-changed-meanwhile` | §5.6: writes only while the page has the digest |
@@ -488,8 +508,11 @@ Where the specification leaves a choice, this is the one the stories take, and t
 | A result after midnight finds the mark cleared. | `recover-result-after-midnight` |
 | Each frame is its own input: a deadline falls between two frames. | `end-limit-inside-frames` |
 | A door with no `started` within `OPEN_WAIT` ends the take `refused`; the service's own reason arrives inside that wait. | `open-no-started`, `open-provider-unavailable` |
-| Of two deadlines at one instant, the day's end comes before the limit. | `end-day-end-and-limit-together` |
-| The day's end is checked before the page's room at the press. | `open-near-day-end-full-page` |
+| Of two deadlines at one instant, the take's day's end comes before the limit. | `end-day-end-and-limit-together-at-the-margin` |
+| The take's day's end is checked before the page's room at the press. | `open-near-day-end-full-page` |
+| A wake less than `DAY_MARGIN` late still saves inside the day; one `DAY_MARGIN` late or more writes nothing and clears the mark. | `end-wait-four-seconds-late-at-the-days-end`, `end-wait-later-than-the-margin` |
+| An ending take a step outside its day ends there with the cause that first ended it. | `zone-leaves-the-takes-day-while-ending` |
+| A step outside the take's day shows the page it is given, another hand's included. | `zone-leaves-the-day-after-another-hands-change` |
 | A `recover` with no mark and nothing acting ends at once, `dropped`, and writes nothing. | `recover-no-mark` |
 | A result that would leave the passage holding no text writes nothing in a recovery. | `recover-result-empty` |
 | A passage that empties after a save returns the page as it was. | `passage-empties` |
@@ -522,7 +545,7 @@ Where the specification leaves a choice, this is the one the stories take, and t
 |---|---|
 | `pauses.json` | reads the kit's vectors, switches on `op`, and compares by JCS. |
 | `saves.json` | builds `SaveSpoken` from `input.input` and decides it over the scene, as the journal corpus's action runner does. |
-| `takes/*.json` | lists the folder; for each story keeps a page and a mark, starting from `given`; plays each step with the page and the mark as the device reads them, applying a `changed` input and each write, in order, to them and setting them to an `unsaved` input's; compares the seven outputs with `out` by JCS, naming the file and the step at the first that differs; then compares `end` and `recovered`. `reference.py`'s `Driver` is such a runner over the reference's own parts. |
+| `takes/*.json` | lists the folder; for each story keeps a page and a mark, starting from `given`; plays each step with the page and the mark as the device reads them, applying a `changed` input and each write, in order, to them and setting them to an `unsaved` input's, and gives each step the phone's offset, `offsetSeconds` until a `zone` input says another; compares the seven outputs with `out` by JCS, naming the file and the step at the first that differs; then compares `end` and `recovered`. `reference.py`'s `Driver` is such a runner over the reference's own parts. |
 
 A runner fails on a file under this folder that it does not run, on a `format` that is not `journal-take/v1`, on
 an input it does not know and on an `op` or an action its switch does not name. A failure names the file and the

@@ -29,8 +29,6 @@ struct WorkoutScreen: View {
   @FocusState var loadFocused: Bool
   @State var nextSheet: Sheet?
   @State var finishTask: Task<Void, Never>?
-  @State var idleTimerWasDisabled = false
-  @State var awake = false
 
   init(gym: GymModel, coach: CoachConversation? = nil) {
     self.gym = gym; workout = gym.workout
@@ -188,18 +186,11 @@ struct WorkoutScreen: View {
     workout.flushRack()
     workout.typingLoad = false; workout.wheelOpen = false
     finishTask?.cancel()
-    releaseAwake()
+    ScreenAwake.app.keep(false, for: .workout)
   }
 
   var live: some View { WorkoutLive(gym: gym, workout: workout, loadFocused: $loadFocused, present: { activeSheet = $0 }) }
-  func updateAwake() {
-    let live = scenePhase == .active && workout.session?.isOpen == true
-    if live && !awake { idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled; UIApplication.shared.isIdleTimerDisabled = true; awake = true }
-    if !live { releaseAwake() }
-  }
-  func releaseAwake() {
-    if awake { UIApplication.shared.isIdleTimerDisabled = idleTimerWasDisabled; awake = false }
-  }
+  func updateAwake() { ScreenAwake.app.keep(scenePhase == .active && workout.session?.isOpen == true, for: .workout) }
 }
 
 // The open workout: its page under the rack's column. The rack lies over the page: the page keeps the room the rack leaves
