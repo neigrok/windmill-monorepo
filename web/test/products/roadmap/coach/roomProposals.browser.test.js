@@ -6,7 +6,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { boardColumns } from '../browserFixture.js';
-import { TREE, startCoachRoom } from './coachRoomHost.js';
+import { TREE, ask, play, settled, startCoachRoom } from './coachRoomHost.js';
 
 const room = await startCoachRoom();
 after(() => room.stop());
@@ -32,8 +32,6 @@ async function ownersRoom(t, options = DESK, open = {}) {
   return room.open(context, { account: 'u_owner', seed: true, ...open });
 }
 
-const play = (page, ...rounds) => page.evaluate((played) => { window.aiRounds.push(...played); }, rounds);
-const settled = (page) => page.waitForFunction(() => window.pageCoach().getSnapshot().turn === null);
 const proposalEvents = (page) => page.evaluate(() => window.events.filter(({ name }) => name.startsWith('roadmap_proposal')).map(({ name, props }) => (props ? `${name} ${JSON.stringify(props)}` : name)));
 const card = (page) => page.locator('.st-coach-proposal');
 const cardSays = (page, at = 0) => card(page).nth(at).evaluate((element) => ({
@@ -51,8 +49,7 @@ const sheet = (page) => page.locator('dialog.wm-sheet');
 async function proposed(page, proposal = THREE, { door = '[data-roadmap-coach]', answer = 'Add a supervised sail first.' } = {}) {
   if (await page.locator('.st-coach-input').count() === 0) await page.locator(door).click();
   await play(page, { calls: [{ name: 'propose_roadmap_change', input: proposal }] }, { text: answer });
-  await page.locator('.st-coach-input').fill('Is my plan realistic?');
-  await page.keyboard.press('Enter');
+  await ask(page, 'Is my plan realistic?');
   await page.locator('.st-coach-bubble--coach', { hasText: answer }).waitFor();
   await settled(page);
   await card(page).last().waitFor();
@@ -401,8 +398,7 @@ test('while a turn runs, the field\'s step line names what Coach is doing by the
   const page = await ownersRoom(t);
   await page.locator('[data-roadmap-coach]').click();
   await play(page, { calls: [{ name: 'find_nodes', input: { treeId: TREE, query: 'sail' } }] }, { calls: [{ name: 'propose_roadmap_change', input: THREE }], pause: true }, { text: 'Here is a plan.' });
-  await page.locator('.st-coach-input').fill('Is my plan realistic?');
-  await page.keyboard.press('Enter');
+  await ask(page, 'Is my plan realistic?');
   // The second round waits to be answered: the first round's call is the one the turn last began.
   await page.waitForFunction(() => window.pageCoach().getSnapshot().calling === 'find_nodes' && typeof window.aiResume === 'function');
   const searching = await page.locator('.st-coach-input').getAttribute('placeholder');

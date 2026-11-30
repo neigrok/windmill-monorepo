@@ -212,5 +212,9 @@ Coach's opening lock must be a real one wherever a test calls `start()`: the rig
 lock at once lets two passes read the same turn back.
 
 A round is a function of the engine's request (`request.tools`, `request.messages`, `pictures`); the answer's text is
-what `onText` streams, never the `ended` message's parts. In a browser test, swap `/platform/ai/client.js` for a played
-client in the Vite plugin, as `test/products/gym/coach/coachDuringWorkout.browser.test.js` does, and pin `coachSwitch.js`.
+what `onText` streams, never the `ended` message's parts.
+
+A browser test opens the room on `test/products/roadmap/coach/coachRoomHost.js`, whose Vite plugin swaps
+`/platform/ai/client.js` for a played client and pins `coachSwitch.js` and `replicaRoom.js`. `play(page, ...rounds)` gives
+the played service its next rounds, `ask(page, question)` asks in Coach's field, `log(page)` reads the conversation and
+`settled(page)` waits for the turn the page runs to end.

@@ -7,7 +7,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { boardColumns } from '../browserFixture.js';
-import { TREE, startCoachRoom } from './coachRoomHost.js';
+import { TREE, ask, log, play, settled, startCoachRoom } from './coachRoomHost.js';
 
 const room = await startCoachRoom();
 after(() => room.stop());
@@ -23,20 +23,13 @@ async function ownersRoom(t, options = DESK, open = {}) {
   return room.open(context, { account: 'u_owner', seed: true, ...open });
 }
 
-const play = (page, ...rounds) => page.evaluate((played) => { window.aiRounds.push(...played); }, rounds);
 const coachEvents = (page) => page.evaluate(() => window.events.filter(({ name }) => name.startsWith('roadmap_coach') && name !== 'roadmap_coach_turn' && name !== 'roadmap_coach_ability')
   .map(({ name, props }) => (props ? `${name} ${JSON.stringify(props)}` : name)));
 const focused = (page) => page.evaluate(() => {
   const element = document.activeElement;
   return element.hasAttribute('data-roadmap-coach') ? 'the Coach button' : element.hasAttribute('data-roadmap-more') ? 'More' : element.getAttribute('aria-label') ?? element.className;
 });
-const ask = async (page, question) => {
-  await page.locator('.st-coach-input').fill(question);
-  await page.keyboard.press('Enter');
-};
-const log = (page) => page.locator('.st-coach-log > li').evaluateAll((messages) => messages.map((message) => message.innerText.replace(/\n+/g, ' | ')));
 const answered = (page, words) => page.locator('.st-coach-bubble--coach', { hasText: words }).waitFor();
-const settled = (page) => page.waitForFunction(() => window.pageCoach().getSnapshot().turn === null);
 
 test('with the switch off nothing of Coach is in the room: no door, no key, and the step document keeps its empty rail', async (t) => {
   const page = await ownersRoom(t, DESK, { coach: false });

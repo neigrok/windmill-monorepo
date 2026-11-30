@@ -3,7 +3,7 @@
 
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { TREE, startCoachRoom } from './coachRoomHost.js';
+import { TREE, log, play, startCoachRoom } from './coachRoomHost.js';
 
 const room = await startCoachRoom();
 after(() => room.stop());
@@ -18,9 +18,7 @@ async function ownersRoom(t) {
   return room.open(context, { account: 'u_owner', seed: true });
 }
 
-const play = (page, ...rounds) => page.evaluate((played) => { window.aiRounds.push(...played); }, rounds);
 const coachEvents = (page) => page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_coach_opened').map(({ name, props }) => `${name} ${JSON.stringify(props)}`));
-const log = (page) => page.locator('.st-coach-log > li').evaluateAll((messages) => messages.map((message) => message.innerText.replace(/\n+/g, ' | ')));
 
 test('below 744 Coach is a page pushed at the room\'s address plus /coach, from the roadmap sheet and from a step\'s menu; the room stays mounted beneath, a step an answer names opens in place, and Back returns to where each was opened', async (t) => {
   const page = await ownersRoom(t);

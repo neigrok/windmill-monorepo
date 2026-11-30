@@ -6,7 +6,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { boardColumns } from '../browserFixture.js';
-import { TREE, startCoachRoom } from './coachRoomHost.js';
+import { TREE, ask, log, play, settled, startCoachRoom } from './coachRoomHost.js';
 
 const room = await startCoachRoom();
 after(() => room.stop());
@@ -22,16 +22,9 @@ async function ownersRoom(t, options = DESK, open = {}) {
   return room.open(context, { account: 'u_owner', seed: true, ...open });
 }
 
-const play = (page, ...rounds) => page.evaluate((played) => { window.aiRounds.push(...played); }, rounds);
 const told = (page, prefix) => page.evaluate((start) => window.events.filter(({ name }) => name.startsWith(start))
   .map(({ name, props }) => (props ? `${name} ${JSON.stringify(props)}` : name)), prefix);
-const ask = async (page, question) => {
-  await page.locator('.st-coach-input').fill(question);
-  await page.keyboard.press('Enter');
-};
-const log = (page) => page.locator('.st-coach-log > li').evaluateAll((messages) => messages.map((message) => message.innerText.replace(/\n+/g, ' | ')));
 const answered = (page, words) => page.locator('.st-coach-bubble--coach', { hasText: words }).first().waitFor();
-const settled = (page) => page.waitForFunction(() => window.pageCoach().getSnapshot().turn === null);
 const mark = (nodeId) => ({ name: 'set_progress', input: { treeId: TREE, nodeId, status: 'complete' } });
 const done = async (page) => (await boardColumns(page)).find((column) => column.startsWith('done'));
 const band = (page, words) => page.locator('.st-board-toast', { hasText: words });

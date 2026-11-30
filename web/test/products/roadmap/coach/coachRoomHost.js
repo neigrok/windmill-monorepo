@@ -149,6 +149,16 @@ export class AiClient {
 }
 `;
 
+// What a test does on a page of the host: it plays the AI service's next rounds, asks in Coach's field, reads the
+// conversation's log, and waits for the turn the page runs to end.
+export const play = (page, ...rounds) => page.evaluate((played) => { window.aiRounds.push(...played); }, rounds);
+export const ask = async (page, question) => {
+  await page.locator('.st-coach-input').fill(question);
+  await page.keyboard.press('Enter');
+};
+export const log = (page) => page.locator('.st-coach-log > li').evaluateAll((messages) => messages.map((message) => message.innerText.replace(/\n+/g, ' | ')));
+export const settled = (page) => page.waitForFunction(() => window.pageCoach().getSnapshot().turn === null);
+
 // `realScene` keeps the room's own WebGL scene in place of the recording stand-in.
 const pluginFor = (realScene) => ({ name: 'roadmap-coach-room-host', enforce: 'pre',
   resolveId(id) {
