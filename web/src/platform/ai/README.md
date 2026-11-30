@@ -67,7 +67,8 @@ therefore reads no allowance, and a caller shows nothing from an allowance read 
 
 `Installation` (`installation.js`) is the credential the AI service's anonymous allowance belongs to.
 It is the browser's: no account's and no product's, and it stays through every sign-in and sign-out.
-Its storage, fetch, Web Locks, API base and telemetry are constructor collaborators.
+Its storage, fetch, Web Locks, API base and telemetry are constructor collaborators. The shell builds
+one for the sign-in and a room's Coach builds its own: they meet in the browser's storage and lock.
 
 - **Kept** in `localStorage` under `windmill:ai-installation`, which is also the name of the Web Lock
   every tab issues under, so tabs asking at once issue one. A browser without Web Locks issues

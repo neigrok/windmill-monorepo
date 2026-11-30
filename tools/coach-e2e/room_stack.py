@@ -265,8 +265,8 @@ class Stack:
         self.web_origin = "http://127.0.0.1:" + str(self.args.web_port) if self.args.web_root else None
         vectors = json.loads((ROOT / "packages/api-contract/ai/passes/vectors.json").read_text())
         common = {"PATH": os.environ["PATH"], "TZ": "UTC"}
-        socket = lambda name: "postgresql:///" + name + "?host=/tmp"
-        self.start_process([str(self.args.backend_binary.resolve())], {**common, "DATABASE_URL": socket(rest), "WM_SYNC_DATABASE_URL": socket(sync),
+        local = lambda name: "postgresql:///" + name + "?host=/tmp"
+        self.start_process([str(self.args.backend_binary.resolve())], {**common, "DATABASE_URL": local(rest), "WM_SYNC_DATABASE_URL": local(sync),
             "PORT": str(self.backend_port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_APP_URL": self.web_origin or origin,
             "WINDMILL_ALLOWED_ORIGINS": ",".join(filter(None, [self.web_origin, origin])),
             "WINDMILL_OWNER_EMAILS": self.owner, "AI_ALLOWANCES_ENABLED": "true", "AI_ALLOWANCE_ALERT_EMAIL": self.owner, "RESEND_API_KEY": "local-fixture",
