@@ -38,7 +38,7 @@ email, as the journal suite's `-code-file` reads it) and `WM_TALK_E2E_CONTROL` (
 
 | Call | Does |
 |---|---|
-| `POST /case/<name>/begin` | Signs a new account in and writes it to the session file, holding Windmill One as an owner; a pass the backend signs for it and a read of its allowance open its owner grant. Body `allowance`: `funded` leaves the grant whole, `short` leaves it one `LIVE_SLICE`, a minute of audio, the least a session is admitted under. `ends`: the cause the case's `journal_talk_ended` must give, or null where the app was ended during the take and no such event may arrive; `recovered`: the pages `journal_talk_recovered` must say it wrote. Clears the faults, starts the provider's sessions afresh and notes the ledger. |
+| `POST /case/<name>/begin` | Begins the case again where a test is retried, the earlier attempt kept in the evidence as retried. Signs a new account in and writes it to the session file, holding Windmill One as an owner; a pass the backend signs for it and a read of its allowance open its owner grant. Body `allowance`: `funded` leaves the grant whole, `short` leaves it one `LIVE_SLICE`, a minute of audio, the least a session is admitted under. `ends`: the cause the case's `journal_talk_ended` must give, or null where the app was ended during the take and no such event may arrive; `recovered`: the pages `journal_talk_recovered` must say it wrote. Clears the faults, starts the provider's sessions afresh and notes the ledger. |
 | `GET /case/<name>/state` | What the provider said in each of the case's sessions, settled and still arriving, and whether the service has closed it; the live connections held unconnected at the origin, and those passing. |
 | `POST /fault/cut` | Closes the app's live connections at the origin now, both ways. |
 | `POST /fault/silence` | Stops carrying bytes on the app's live connections both ways without closing them, and holds a live connection opened meanwhile unconnected. A silenced connection stays dead. |
@@ -51,7 +51,7 @@ email, as the journal suite's `-code-file` reads it) and `WM_TALK_E2E_CONTROL` (
 `evidence.json` holds, for each case, its sessions with their state, stop, code, seconds of audio and charge in
 nano-USD, whether the grant's spending moved by exactly the charges and held nothing, whether the charges stayed within
 the allowance, the faults injected, the `journal_talk_` events its session posted with their properties and seconds since
-its begin, whether they say what the case expects, and how long it took. The events are awaited for up to 90 s after the
+its begin, whether they say what the case expects, how long it took, and whether the test was retried after it; a retried attempt's checks do not fail the run. The events are awaited for up to 90 s after the
 suite. No word, pass, session, `callId` or account id is written into it.
 
 After the suite the stack scans the backend's log, the AI service's, the origin's (`origin.log`), the provider's

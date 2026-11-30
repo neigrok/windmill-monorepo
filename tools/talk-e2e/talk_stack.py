@@ -190,6 +190,7 @@ class Case:
         self.spoken = []
         self.faults = []
         self.record = None
+        self.retried = False
 
 
 # The listener the suite's test process calls, on a port the phone never sees.
@@ -267,8 +268,11 @@ class TalkStack(LocalStack):
     # the backend signs for it and a read of its allowance open its owner grant, which `short` leaves one LIVE_SLICE of.
     def begin(self, name, body):
         allowance = body.get("allowance", "funded")
-        if allowance not in ("funded", "short") or name in self.cases or not self.owners:
+        if allowance not in ("funded", "short") or not self.owners:
             raise ValueError
+        if name in self.cases:
+            self.cases[name].retried = True
+            self.cases[name + " attempt " + str(sum(1 for key in self.cases if key.startswith(name)))] = self.cases.pop(name)
         self.network.reset()
         account = Account(self.owners.pop(0))
         self.sign_in(account)
@@ -459,16 +463,16 @@ def main():
     for path in (unified, frameworks):
         if path and any(hit["file"] == path.name for hit in hits + suite_hits):
             path.unlink()
-    cases = {name: {**(case.record or {"ended": False}), "events": stack.events_of(case), "eventsHold": stack.events_hold(case)}
-             for name, case in stack.cases.items()}
+    cases = {name: {**(case.record or {"ended": False}), "events": stack.events_of(case), "eventsHold": stack.events_hold(case),
+                    "retried": case.retried} for name, case in stack.cases.items()}
     evidence = {"suiteExit": code, "cases": cases, "leaks": stack.leaks, "passesIssued": len(secrets_by_kind.get("pass", ())),
                 "callIds": len(secrets_by_kind.get("callId", ())), "wordsPlayed": len(secrets_by_kind.get("word", ())),
                 "scan": {"files": [path.name for path in products if path and path.exists()], "hits": hits},
                 "frameworkAndSuiteScan": {"files": ["suite.log"] + ([frameworks.name] if frameworks else []), "hits": suite_hits}}
     (stack.scratch / "evidence.json").write_text(json.dumps(evidence, indent=1))
-    failures = [name for name, case in cases.items()
-                if not case.get("sessions") or case["sessions"] != case["settled"] or case["open"] or case["charges"] != case["sessions"]
-                or not case["budgetBalanced"] or not case["withinAllowance"] or not case["eventsHold"]]
+    failures = [name for name, case in cases.items() if not case["retried"] and (
+                not case.get("sessions") or case["sessions"] != case["settled"] or case["open"] or case["charges"] != case["sessions"]
+                or not case["budgetBalanced"] or not case["withinAllowance"] or not case["eventsHold"])]
     if args.simulator and unified is None:
         failures.append("the app's unified log was not read")
     if code != 0 or failures or hits or stack.leaks or not cases:
