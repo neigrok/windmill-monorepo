@@ -321,7 +321,7 @@ class WorkoutImportsTests {
                 val writes = context.devices(WorkoutImports.journalPrefix).map { (key, journal) ->
                     val items = journal.member("items").obj().mapValues { (_, item) ->
                         val source = item.member("source")
-                        val sets = source.member("sets").arr().map { set -> Json.Obj((set.obj() + ("kind" to Json.of("warmup"))).toList()) }
+                        val sets = source.member("sets").arr().map { set -> Json.Obj((set.obj() + ("kind" to Json.of("warmup")) + ("rpe" to Json.of(8.5))).toList()) }
                         Json.Obj((item.obj() + ("source" to Json.Obj((source.obj() + ("sets" to Json.Arr(sets))).toList()))).toList())
                     }
                     DeviceWrite(key, Json.Obj((journal.obj() + ("items" to Json.Obj(items.toList()))).toList()))
@@ -339,9 +339,11 @@ class WorkoutImportsTests {
             imports.replaceAndRetry(row.session.id, corrected, opening = opening)
             val saved = sources(local).single()
             assertEquals(original, saved.member("original"))
-            assertEquals(Json.of("warmup"), saved.member("source").member("sets").arr().single()["kind"])
+            val legacy = saved.member("source").member("sets").arr().single()
+            assertEquals(listOf(Json.of("warmup"), Json.of(8.5)), listOf(legacy["kind"], legacy["rpe"]))
             assertEquals(listOf("session01"), outbox(local).map { it.member("intent").member("cmd").member("args").member("id").str() })
-            assertNull(outbox(local).single().member("intent").member("cmd").member("args").member("sets").arr().single()["kind"])
+            val sent = outbox(local).single().member("intent").member("cmd").member("args").member("sets").arr().single()
+            assertEquals(listOf(null, null), listOf(sent["kind"], sent["rpe"]))
             engine(local.snapshot()).use { reopened -> assertEquals(corrected, WorkoutImports(reopened).retainedWorkouts().single()) }
         }
     }
@@ -370,7 +372,7 @@ class WorkoutImportsTests {
 
     @Test fun anOpenCorrectionUpdatesItsOwedChildInTheSameGuardedGesture() {
         val row = finished(start = 101_000, finish = 103_000).let { it.copy(session = it.session.copy(finishedAtMs = null),
-            sets = it.sets.map { set -> set.copy(completedAtMs = 102_000, note = "Retained", rpe = 7.5) }, deleted = emptyList()) }
+            sets = it.sets.map { set -> set.copy(completedAtMs = 102_000, note = "Retained") }, deleted = emptyList()) }
         engine().use { local ->
             val imports = WorkoutImports(local)
             imports.prepare(row)
@@ -391,7 +393,7 @@ class WorkoutImportsTests {
 
     @Test fun markFinishedKeepsTheEditedOpenCopyAndResolvesOnlyItsOwnOwedChildren() {
         val row = finished(start = 101_000, finish = 103_000).let { it.copy(session = it.session.copy(finishedAtMs = null),
-            sets = it.sets.map { set -> set.copy(completedAtMs = 102_000, note = "Retained", rpe = 7.5) }, deleted = emptyList()) }
+            sets = it.sets.map { set -> set.copy(completedAtMs = 102_000, note = "Retained") }, deleted = emptyList()) }
         engine().use { local ->
             val imports = WorkoutImports(local)
             imports.prepare(row)
@@ -542,7 +544,7 @@ class WorkoutImportsTests {
             val gym = EngineTraining(local)
             gym.startSession(SessionStart("session01", 1_000))
             gym.appendSet("session01", SetWrite("set00001", "back-squat", 60.0, 5, 2_000))
-            gym.fixSet("session01", "set00001", SetFix(note = "Original", rpe = 7.0, rpeNamed = true))
+            gym.fixSet("session01", "set00001", SetFix(note = "Original"))
             gym.prepareAdoption()
             signIn(local, server); pull(local, server); push(local, server)
             original = gym.imports.operations().single().entry.set
@@ -621,7 +623,7 @@ class WorkoutImportsTests {
             val gym = EngineTraining(local)
             gym.startSession(SessionStart("session01", 1_000))
             gym.appendSet("session01", SetWrite("set00001", "back-squat", 60.0, 5, 2_000))
-            gym.fixSet("session01", "set00001", SetFix(note = "Original", rpe = 7.0, rpeNamed = true))
+            gym.fixSet("session01", "set00001", SetFix(note = "Original"))
             val original = gym.session("session01")!!.sets.single()
             gym.prepareAdoption()
             signIn(local, server); pull(local, server); push(local, server)
@@ -723,7 +725,7 @@ class WorkoutImportsTests {
             val gym = EngineTraining(local)
             gym.startSession(SessionStart("session01", 1_000))
             gym.appendSet("session01", SetWrite("set00001", "back-squat", 60.0, 5, 2_000))
-            gym.fixSet("session01", "set00001", SetFix(note = "Original", rpe = 7.0, rpeNamed = true))
+            gym.fixSet("session01", "set00001", SetFix(note = "Original"))
             gym.prepareAdoption()
             signIn(local, server); pull(local, server); push(local, server)
             original = gym.imports.operations().single().entry.set
@@ -731,7 +733,7 @@ class WorkoutImportsTests {
                 signIn(other, server); pull(other, server)
                 EngineTraining(other).finishSession("session01", 3_000); push(other, server)
             }
-            // Released adoption queued SetWrite without the source's note or RPE and resolved immediately.
+            // Released adoption queued SetWrite without the source's note and resolved immediately.
             gym.appendSet("session01", SetWrite(original))
             local.commit(scope) { context ->
                 val writes = context.devices(WorkoutImports.journalPrefix).map { (key, journal) ->
@@ -851,11 +853,11 @@ class WorkoutImportsTests {
         val gym = EngineTraining(local)
         gym.startSession(SessionStart("session01", 1_000))
         gym.appendSet("session01", SetWrite("set00001", "back-squat", 60.0, 5, 2_000))
-        gym.fixSet("session01", "set00001", SetFix(note = "Original", rpe = 7.0, rpeNamed = true))
+        gym.fixSet("session01", "set00001", SetFix(note = "Original"))
         gym.prepareAdoption()
         signIn(local, server); pull(local, server); push(local, server)
         gym.appendSet("session01", SetWrite("standing1", "back-squat", 80.0, 8, 2_500))
-        gym.fixSet("session01", "standing1", SetFix(note = "Standing", rpe = 8.0, rpeNamed = true))
+        gym.fixSet("session01", "standing1", SetFix(note = "Standing"))
         if (standingCount > 1) local.commit(scope, Gesture((2..standingCount).map { number ->
             Change.create("set", NewID.Given(RecordID("standing$number")), mapOf(
                 "sessionId" to Json.of("session01"), "exerciseId" to Json.of("back-squat"), "weightKg" to Json.of(80.0),
@@ -889,7 +891,7 @@ class WorkoutImportsTests {
                 "startedAt" to Json.of(1_000), "finishedAt" to Json.of(3_000), "routineName" to Json.of(name),
                 "sets" to Json.Arr(sets.map { set -> Json.objectOf("id" to Json.of(set.id), "exerciseId" to Json.of(set.exerciseId),
                     "setNumber" to Json.of(set.setNumber ?: 2), "weightKg" to Json.of(set.weightKg), "reps" to Json.of(set.reps),
-                    "completedAt" to Json.of(set.completedAtMs), "note" to Json.of(set.note), "rpe" to (set.rpe?.let(Json::of) ?: Json.Null)) })))) to Unit }
+                    "completedAt" to Json.of(set.completedAtMs), "note" to Json.of(set.note)) })))) to Unit }
     }
 
     @Test fun aFinishedSetRefusalSurvivesRestartAndRetryPreservesBothSetsAndNewerEdits() = runBlocking {
@@ -911,14 +913,13 @@ class WorkoutImportsTests {
                 assertEquals(original.copy(setNumber = 2), EngineTraining(reopened).session("session01")!!.sets.first())
                 engine().use { other ->
                     signIn(other, server); pull(other, server)
-                    EngineTraining(other).fixSet("session01", original.id, SetFix(weightKg = 62.5,
-                        note = "Newer", rpe = 9.0, rpeNamed = true))
+                    EngineTraining(other).fixSet("session01", original.id, SetFix(weightKg = 62.5, note = "Newer"))
                     push(other, server)
                 }
                 pull(reopened, server)
                 val restored = EngineTraining(reopened)
                 restored.reconcileImports(); push(reopened, server)
-                assertEquals(listOf(original.copy(weightKg = 62.5, note = "Newer", rpe = 9.0, setNumber = 2), standing), restored.session("session01")!!.sets)
+                assertEquals(listOf(original.copy(weightKg = 62.5, note = "Newer", setNumber = 2), standing), restored.session("session01")!!.sets)
                 assertEquals(Json.of("Evening"), reopened.read(scope) { it.confirmed("session", RecordID("session01")) }!!.values["displayName"])
                 assertEquals(3_000L, restored.session("session01")!!.session.finishedAtMs)
                 assertFalse(WorkoutImports(reopened).hasOwedSets("session01"))
@@ -1096,8 +1097,7 @@ class WorkoutImportsTests {
             gym.reconcileImports(); push(local, server)
             engine().use { other ->
                 signIn(other, server); pull(other, server)
-                EngineTraining(other).fixSet("session01", "set00001", SetFix(weightKg = 92.5, reps = 12,
-                    rpe = 9.0, rpeNamed = true, note = "Newer"))
+                EngineTraining(other).fixSet("session01", "set00001", SetFix(weightKg = 92.5, reps = 12, note = "Newer"))
                 push(other, server)
             }
             pull(local, server)
@@ -1106,8 +1106,7 @@ class WorkoutImportsTests {
             imports.refuseOperation(stale, "session-finished")
             assertTrue(imports.recoverFinishedOperation(stale))
             assertEquals(before, local.snapshot())
-            assertEquals(stale.entry.set.copy(setNumber = 2, weightKg = 92.5, reps = 12,
-                rpe = 9.0, note = "Newer"), gym.session("session01")!!.sets.first())
+            assertEquals(stale.entry.set.copy(setNumber = 2, weightKg = 92.5, reps = 12, note = "Newer"), gym.session("session01")!!.sets.first())
         }
     }
 
@@ -1369,15 +1368,15 @@ class WorkoutImportsTests {
             val gym = EngineTraining(local); gym.createExercise(ExerciseWrite("exercise1", "Custom", "isolation", "machine"))
             gym.startSession(SessionStart("session01", 1_000))
             gym.appendSet("session01", SetWrite("set00001", "exercise1", 60.0, 5, 2_000))
-            gym.fixSet("session01", "set00001", SetFix(rpe = 9.0, rpeNamed = true, note = "Before"))
+            gym.fixSet("session01", "set00001", SetFix(note = "Before"))
             gym.finishSession("session01", 3_000)
             fun row() = gym.details().single().let { SavedWorkout(it.session, it.sets) }
             val imports = WorkoutImports(local)
             imports.prepare(row())
-            gym.fixSet("session01", "set00001", SetFix(rpe = null, rpeNamed = true, note = ""))
+            gym.fixSet("session01", "set00001", SetFix(note = ""))
             val corrected = row(); imports.prepare(corrected)
             val sets = outbox(local).single { it.member("intent")["cmd"] != null }.member("intent").member("cmd").member("args").member("sets").arr()
-            assertNull(sets.single()["kind"]); assertEquals(Json.Null, sets.single().member("rpe")); assertEquals(Json.of(""), sets.single().member("note"))
+            assertNull(sets.single()["kind"]); assertEquals(Json.of(""), sets.single().member("note"))
             assertEquals(corrected, imports.retainedWorkouts().single())
         }
     }

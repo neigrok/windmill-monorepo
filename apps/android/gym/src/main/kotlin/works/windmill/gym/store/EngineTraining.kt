@@ -327,8 +327,7 @@ class EngineTraining(val engine: Engine, private val releaseIntent: (String) -> 
                 if (loaded == null) return Decision.Unchanged(null)
                 val old = loaded.drawnSets.firstOrNull { it.id.text == setId && it.sessionId.text == sessionId }
                     ?: return Decision.Refuse(GymRefusal.Gone(Id(setId, EngineSet).ref, Refused.Path.predicted))
-                val next = old.copy(weightKg = fix.weightKg ?: old.weightKg, reps = fix.reps ?: old.reps,
-                    note = fix.note ?: old.note, rpe = if (fix.rpeNamed) fix.rpe else old.rpe)
+                val next = old.copy(weightKg = fix.weightKg ?: old.weightKg, reps = fix.reps ?: old.reps, note = fix.note ?: old.note)
                 return when (val decision = CorrectSet(next).decide(loaded, ids)) {
                     is Decision.Write -> {
                         val values = decision.plan.operations.single().values
@@ -897,7 +896,7 @@ class EngineTraining(val engine: Engine, private val releaseIntent: (String) -> 
 
     internal suspend fun reconcileOperation(operation: ImportOperation) {
         val entry = operation.entry
-        val value = engineSet(operation.sessionId, SetWrite(entry.set)).copy(rpe = entry.set.rpe, note = entry.set.note)
+        val value = engineSet(operation.sessionId, SetWrite(entry.set)).copy(note = entry.set.note)
         writing {
             val outcome = engine.commit(EngineSet.scope) { context ->
                 requireWriteAuthority()
@@ -912,8 +911,8 @@ class EngineTraining(val engine: Engine, private val releaseIntent: (String) -> 
                 val decision = when {
                     entry.write == Owed.Delete -> Remove(EngineSet, value.id, GymRefusal).decide(known, ids)
                     known == null -> AppendSet(value).recorded.decide(state, ids)
-                    entry.write == Owed.Fix -> CorrectSet(known.copy(weightKg = value.weightKg, reps = value.reps,
-                        rpe = value.rpe, note = value.note)).recorded.decide(state, ids)
+                    entry.write == Owed.Fix -> CorrectSet(known.copy(weightKg = value.weightKg, reps = value.reps, note = value.note))
+                        .recorded.decide(state, ids)
                     else -> Decision.Unchanged(Unit)
                 }
                 val plan = when (decision) {
@@ -1022,7 +1021,7 @@ class EngineTraining(val engine: Engine, private val releaseIntent: (String) -> 
         SeedExercises.all.none { it.id == id }, aliases, loadCount)
     private fun EngineSession.ui() = Session(id.text, startedAt.ms, finishedAt?.ms, (historyRoutineId ?: routineId)?.text,
         plan?.let { PlanSnapshot(name ?: it.routine, it.entries.map { entry -> PlanEntry(entry.exerciseId.text, entry.sets.orEmpty().map { set -> SetTarget(set.reps, set.weightKg) }) }) })
-    private fun EngineSet.ui() = TrainingSet(id.text, exerciseId.text, setNumber, weightKg, reps, rpe, note, completedAt.ms)
+    private fun EngineSet.ui() = TrainingSet(id.text, exerciseId.text, setNumber, weightKg, reps, note, completedAt.ms)
     private fun SessionReview.ui() = Review(record?.let { PersonalRecord(it.kind, it.exerciseId.text, it.value, it.weightKg, it.reps, it.previous, it.previousAt.ms) },
         against?.let { against -> Against(against.previous.id.text, against.previous.plan?.routine?.takeIf { it.isNotEmpty() }, against.previous.startedAt.ms,
             against.movements.map { movement -> AgainstMovement(movement.exerciseId.text, movement.now.effort()!!, movement.before.effort(),

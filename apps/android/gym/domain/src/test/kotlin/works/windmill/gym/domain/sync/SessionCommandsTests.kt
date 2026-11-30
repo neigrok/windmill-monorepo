@@ -29,7 +29,7 @@ class SessionCommandsTests {
 
     @Test fun importKeepsRawReceiptArgumentsAndPredictsNormalizedSetsWithFrozenDrawnPlan() {
         val drawn = routine.copy(name = "Today", entries = listOf(entry.copy(sets = listOf(SetTarget(null, null)))))
-        val explicit = imported.copy(id = Id("set00002", TrainingSet), rpe = null, rpeNamed = true, note = "  note  ")
+        val explicit = imported.copy(id = Id("set00002", TrainingSet), note = "  note  ")
         val result = writing(decide(ImportSession(sessionId, start, finish, listOf(imported, explicit), routineId), reader(listOf(row(routine)), listOf(row(drawn)))))
         val session = Session(sessionId, start, finish, "finish", routineId, plan = PlanSnapshot(drawn))
         assertEquals(sessionId, result.result)
@@ -40,7 +40,7 @@ class SessionCommandsTests {
             "sets" to Json.array(
                 Json.objectOf("id" to setId.json, "exerciseId" to squat.json, "weightKg" to Json.of(80.125), "reps" to Json.of(5), "completedAt" to Json.of(imported.completedAt.ms)),
                 Json.objectOf("id" to explicit.id.json, "exerciseId" to squat.json, "weightKg" to Json.of(80.125), "reps" to Json.of(5), "completedAt" to Json.of(explicit.completedAt.ms),
-                    "rpe" to Json.Null, "note" to Json.of("  note  ")))), result.plan.command!!.args)
+                    "note" to Json.of("  note  ")))), result.plan.command!!.args)
         assertEquals(Gym.Commands.importSession, result.plan.command!!.name)
         assertTrue(result.plan.predictions.all { "setNumber" !in it.values })
     }
@@ -77,7 +77,7 @@ class SessionCommandsTests {
 
     @Test fun correctRetainsUnnamedValuesAndPredictsRemovalOfMissingSets() {
         val workout = Session(sessionId, start, finish, "stale", routineId, plan = PlanSnapshot(routine))
-        val old = imported.value(sessionId).copy(rpe = 8.0, note = "keep", setNumber = 3)
+        val old = imported.value(sessionId).copy(note = "keep", setNumber = 3)
         val removed = old.copy(id = Id("set00002", TrainingSet), setNumber = 7)
         val assisted = Id("back-extension", Exercise)
         val added = corrected.copy(id = Id("set00003", TrainingSet), exerciseId = assisted, setNumber = 9, completedAt = start, weightKg = -20.125)
@@ -94,21 +94,21 @@ class SessionCommandsTests {
         val args = result.plan.command!!.args.member("sets").arr()
         assertEquals(listOf(3, 9), args.map { it.member("setNumber").long().toInt() })
         assertEquals(listOf(80.125, -20.125), args.map { it.member("weightKg").num() })
-        assertTrue(args.all { it["rpe"] == null && it["note"] == null })
+        assertTrue(args.all { it["note"] == null })
         assertEquals(Change.delete(TrainingSet.type, removed.id.record), result.plan.gesture(Session.scope, SyncSchema.registry).predict.last())
         assertFalse(result.plan.gesture(Session.scope, SyncSchema.registry).hold)
     }
 
-    @Test fun correctCanExplicitlyClearRpeAndNoteAndKeepsAbsentNameNull() {
-        val old = imported.value(sessionId).copy(rpe = 8.0, note = "old", setNumber = 3)
+    @Test fun correctCanExplicitlyClearTheNoteAndKeepsAbsentNameNull() {
+        val old = imported.value(sessionId).copy(note = "old", setNumber = 3)
         val read = reader(listOf(row(Session(sessionId, start, finish)), setRow(old)))
         val result = writing(decide(CorrectSession(sessionId, "request1", start, finish, null,
-            listOf(corrected.copy(rpe = null, rpeNamed = true, note = ""))), read))
+            listOf(corrected.copy(note = ""))), read))
         val set = result.plan.predictions.single { it.type == TrainingSet.type }
-        assertEquals(old.copy(weightKg = 80.13, rpe = null, note = "").fields(), set.values)
+        assertEquals(old.copy(weightKg = 80.13, note = "").fields(), set.values)
         assertEquals(Json.Null, result.plan.command!!.args.member("routineName"))
-        assertEquals(Json.Null, result.plan.command!!.args.member("sets").arr().single().member("rpe"))
-        assertEquals(Json.of(""), result.plan.command!!.args.member("sets").arr().single().member("note"))
+        assertEquals(Json.objectOf("id" to setId.json, "exerciseId" to squat.json, "setNumber" to Json.of(3L), "weightKg" to Json.of(80.125), "reps" to Json.of(5),
+            "completedAt" to Json.of(imported.completedAt.ms), "note" to Json.of("")), result.plan.command!!.args.member("sets").arr().single())
     }
 
     @Test fun correctChecksRequestIdsCountsUniqueMovementNumbersAndInterval() {

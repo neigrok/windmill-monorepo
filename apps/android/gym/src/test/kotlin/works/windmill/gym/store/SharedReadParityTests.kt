@@ -198,6 +198,6 @@ class SharedReadParityTests {
             Json.objectOf("at" to Json.of(point.startedAt), "weightKg" to Json.of(it.weightKg), "reps" to Json.of(it.reps), "e1rm" to Json.of(it.e1rm!!))
         } } ?: Json.Null),
         "heaviest" to (movement.heaviest?.let { point -> point.fact.heaviest.let { fact -> Json.Obj(listOfNotNull("at" to Json.of(point.startedAt),
-            "weightKg" to Json.of(fact.weightKg), "reps" to Json.of(fact.reps), GymEstimate.value(fact.weightKg, fact.reps, fact.rpe)?.let { "e1rm" to Json.of(it) })) }
+            "weightKg" to Json.of(fact.weightKg), "reps" to Json.of(fact.reps), GymEstimate.value(fact.weightKg, fact.reps)?.let { "e1rm" to Json.of(it) })) }
         } ?: Json.Null))
 }

@@ -87,7 +87,7 @@ class WorkoutControlsTests {
         file.writeText(
             """{"queues":{"anon":{"session":{"id":"ses_9","startedAt":5000,"routineId":"rt_1","plan":{"routine":"Push A","entries":[""" +
             """{"exerciseId":"bench-press","sets":3,"reps":8,"weightKg":60.0,"restSeconds":90},{"exerciseId":"chin-up","sets":2},{"exerciseId":"face-pull"}]}},""" +
-            """"entries":{"set_z":{"set":{"id":"set_z","exerciseId":"bench-press","weightKg":60.0,"reps":8,"kind":"working","completedAt":5100},""" +
+            """"entries":{"set_z":{"set":{"id":"set_z","exerciseId":"bench-press","weightKg":60.0,"reps":8,"kind":"working","rpe":8.5,"note":"paused","completedAt":5100},""" +
             """"sessionId":"ses_9","needsPush":true,"remints":0}},"order":["bench-press"],"unclaimed":true}}}"""
         )
         val plan = PlanSnapshot(routine = "Push A", entries = listOf(
@@ -96,7 +96,7 @@ class WorkoutControlsTests {
             PlanEntry(exerciseId = "face-pull"),
         ))
         val original = file.readText()
-        val set = TrainingSet("set_z", "bench-press", weightKg = 60.0, reps = 8, completedAtMs = 5100)
+        val set = TrainingSet("set_z", "bench-press", weightKg = 60.0, reps = 8, note = "paused", completedAtMs = 5100)
         fun WorkoutControls.assertWhole() {
             assertEquals(Session("ses_9", 5000, routineId = "rt_1", plan = plan), session)
             assertEquals(listOf(set), sets)
@@ -134,7 +134,7 @@ class WorkoutControlsTests {
                     "entries": {
                         "set_z": {
                             "set": {"id": "set_z", "exerciseId": "bench-press", "weightKg": 60.0,
-                                "reps": 8, "completedAt": 5100},
+                                "reps": 8, "note": "paused", "completedAt": 5100},
                             "sessionId": "ses_9"
                         }
                     },
