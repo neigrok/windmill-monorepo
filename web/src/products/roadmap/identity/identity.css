@@ -786,3 +786,15 @@
     width: calc(100% - var(--space-8));
   }
 }
+
+/* Beside a docked Coach the row folds whatever the window's width, and the guide's seat with it. */
+.st-roadmap-identity--desktop.st-roadmap-identity--folded .st-guide-entry-seat {
+  flex-basis: 200px;
+  max-width: 200px;
+}
+
+/* Coach in the phone's roadmap sheet, in Ask AI's place. */
+.st-roadmap-sheet-verbs .st-roadmap-sheet-coach {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}

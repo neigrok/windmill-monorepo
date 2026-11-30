@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Clock, Crosshair, Lock, PanelRightClose, PanelRightOpen, Undo2, Users } from 'lucide-react';
+import { Clock, Crosshair, Lock, MessagesSquare, PanelRightClose, PanelRightOpen, Undo2, Users } from 'lucide-react';
 import './detail.css';
 import { track } from '../../../telemetry/beacon.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
@@ -34,8 +34,11 @@ const UNDO_HOLD_MS = 6000;
 const DOUBLE_PRESS_MS = 500;
 const ROW_GLYPHS = { done: StepIcons.rowDone, upNext: StepIcons.rowUpNext, locked: StepIcons.rowLocked };
 const STATUS_GLYPHS = { done: StepIcons.statusDone, upNext: StepIcons.statusUpNext, locked: StepIcons.statusLocked };
+const CoachGlyph = () => <MessagesSquare size={20} strokeWidth={1.5} aria-hidden />;
 
 // Only the owner receives a workspace and write actions. Readers share the description, relationships and history.
+// `onAskCoach(id, opener)` is the room's Coach asked about this step, first in the ⋯ menu; where the room has one, the
+// document draws no Coach rail of its own.
 export function StepDetail({
   tree,
   completed,
@@ -70,6 +73,7 @@ export function StepDetail({
   kindLabel = null,
   onAddStep,
   onConnect,
+  onAskCoach = null,
 }) {
   const { id, trail, door } = address;
   const phone = breakpoint === 'phone';
@@ -435,6 +439,7 @@ export function StepDetail({
   };
 
   const menuItems = [
+    onAskCoach && { label: t('roadmap.coach.askAboutStep'), icon: CoachGlyph, run: (item, opener) => onAskCoach(id, opener) },
     editable && onAddStep && { label: t('roadmap.tablet.addStep'), icon: StepIcons.add, run: () => { act('addStep'); onAddStep(id); } },
     editable && onConnect && { label: t('roadmap.tablet.connect'), icon: StepIcons.graph, run: () => { act('connect'); onConnect(id); } },
     stepLink && { label: STEP_DETAIL.copyLink, icon: StepIcons.copyLink, disabled: copyBusy, run: copyLink },
@@ -642,7 +647,7 @@ export function StepDetail({
           {phone && confirm && <DeleteConfirmation confirm={confirm} phone />}
           {picker && <div className="st-step-picker-host" onPointerDown={(event) => { if (event.target === event.currentTarget) { event.preventDefault(); closePicker(); } }}>{picker}</div>}
         </article>
-        {!phone && <aside className={`st-step-coach${coachOpen ? ' is-expanded' : ''}`} aria-label={t('roadmap.step.coach')}>
+        {!phone && !onAskCoach && <aside className={`st-step-coach${coachOpen ? ' is-expanded' : ''}`} aria-label={t('roadmap.step.coach')}>
           <header>
             {coachOpen && <h2>{t('roadmap.step.coach')}</h2>}
             <button type="button" aria-label={coachOpen ? t('roadmap.step.collapseCoach') : t('roadmap.step.expandCoach')} aria-expanded={coachOpen}

@@ -9,6 +9,16 @@ const modified = (event) => event.metaKey || event.ctrlKey;
 // `room` is the room as it stands: what covers it, what it holds and what it can do.
 export function handleRoomKey(event, room) {
   if (event.defaultPrevented) return;
+  // Where Coach stands in the room, ⌘K opens it or returns to its field, over a step as over the Board, and under a dialog
+  // that is not Coach's own it waits; while Coach covers the room, as a sheet or a page, the room's other keys are its own.
+  if (room.coach) {
+    if (event.key.toLowerCase() === 'k' && modified(event) && !room.coach.underDialog()) {
+      event.preventDefault();
+      room.coach.summon('key');
+      return;
+    }
+    if (room.coach.covers) return;
+  }
   if (room.canTend) {
     if (event.key === 'Escape' && room.tendOpen) {
       event.preventDefault();
@@ -93,7 +103,7 @@ export function handleRoomKey(event, room) {
 }
 
 export function handleRoomPaste(event, room) {
-  if (!room.desktopEditor || room.covered() || isTyping(document.activeElement)) return;
+  if (!room.desktopEditor || room.covered() || room.coach?.covers || isTyping(document.activeElement)) return;
   const pasted = event.clipboardData?.getData('text/plain') ?? '';
   if (pasted.trim() === '') return;
   event.preventDefault();
@@ -101,7 +111,7 @@ export function handleRoomPaste(event, room) {
   track('roadmap_board_create', { step: 'open', door: 'paste', view: room.boardActive ? 'board' : 'graph' });
 }
 
-// The room's window-level keys: Ask AI, the editor's chords, the Board's letters and pasted plans.
+// The room's window-level keys: Coach or Ask AI, the editor's chords, the Board's letters and pasted plans.
 export function useRoadmapKeys(room) {
   const latest = useRef(room);
   latest.current = room;

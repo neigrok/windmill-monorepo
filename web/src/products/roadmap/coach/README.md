@@ -19,13 +19,18 @@ plugin, as tests pin `replicaRoom.js`.
 | `roadmapCoach.js` | `RoadmapCoach`, the page's one Coach, and `roadmapCoachOf(engine)` |
 | `turnTelemetry.js` | `RoadmapTurnTelemetry`: the turn's events and failures ([observability](../../../../OBSERVABILITY.md)) |
 | `receiptLine.js`, `changeLine.js` | a receipt's and a proposal's words, made from their facts |
+| `useRoomCoach.js`, `RoomCoach.jsx` | Coach in the room: the room handed to the page's Coach, its doors, the frame the window gives it (the docked panel, the bottom sheet, the phone's page) and a direct write's Undo in the room's band; and the mount that draws it ([the room's architecture](../ARCHITECTURE.md#roadmap-coach-in-the-room)) |
+| `Conversation.jsx`, `Answer.jsx`, `WhatCoachRead.jsx`, `History.jsx`, `coach.css` | the conversation with its composer and notices, an answer's Markdown, the line of what Coach read and its list, and History |
+| `coachAddress.js` | the phone page's address on its room's: `#/app/<treeId>/coach` |
+| `proposal/` | a proposal's card, its list of changes, Preview's review bar and the review sheet, as parts |
 
 ## The page's Coach
 
 `roadmapCoachOf(engine)` answers the one `RoadmapCoach` of the page for the shell's sync engine
 (`useSyncEngine()`). It is bound to no screen: a turn goes on while the person moves between the Board, the Graph, a step
-and the Coach page. `roadmapCoachOf(engine, { installation })` takes the browser's installation credential, which a
-signed-out seat asks its pass on; with none, a signed-out turn ends in the `sign-in` state.
+and the Coach page. Its AI transport is told the seat that asks, the engine's `bound` or `anon`, so a signed-out page's
+pass request sends no cookie. `roadmapCoachOf(engine, { installation })` takes the browser's installation credential,
+which a signed-out seat asks its pass on; with none, a signed-out turn ends in the `sign-in` state.
 
 A screen subscribes with `useSyncExternalStore(coach.listen, coach.getSnapshot)` and calls `coach.start()` once for each
 seat it sees (`snapshot.seat`): start reads back or ends the turns a closed tab left, sweeps the pictures no message
