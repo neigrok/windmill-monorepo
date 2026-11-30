@@ -65,6 +65,8 @@ public struct CoachCall: Sendable, Equatable {
 public struct CoachReceipt: Sendable, Equatable {
   public enum Change: String, Sendable {
     case completed, reset, changed, created, linked
+    // The New step form's draft filled, which is no record: `fields` names the fields the turn's `draft_step` calls changed.
+    case drafted
   }
 
   public let ability: String

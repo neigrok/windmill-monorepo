@@ -1,12 +1,13 @@
 // @ts-check
 // D-4 A direct write's receipt as the conversation shows it (design, Receipts; packages/api-contract/roadmap/coach/receipts.json):
 // one line of at most eight words that states what Coach wrote, made from the receipt's facts and never from the model's text.
+// A fill of the New step form's draft names the fields it changed by the form's own rows.
 // A name too long for the line is cut a word at a time, the part with the most words first and the later of two, never to
 // nothing, an ellipsis where it was cut. A receipt whose write was undone reads Undone.
 
 import { t } from '../i18n/index.js';
 
-/** @typedef {{ ability: string, treeId: string, nodeId: string, label: string, change: 'completed' | 'reset' | 'changed' | 'created' | 'linked',
+/** @typedef {{ ability: string, treeId: string, nodeId: string, label: string, change: 'completed' | 'reset' | 'changed' | 'created' | 'linked' | 'drafted',
  *   fields?: string[], items?: string[], prerequisites?: string[] }} Receipt */
 
 const MAX_WORDS = 8;
@@ -49,6 +50,7 @@ export function receiptLine(receipt, fate = null) {
       if (prerequisites.length === 0) return cut({ step }, (shown) => t('roadmap.coach.receipt.created', { step: shown.step }));
       if (prerequisites.length === 1) return cut({ step, prerequisite: prerequisites[0] ?? '' }, (shown) => t('roadmap.coach.receipt.createdAfter', { step: shown.step, prerequisite: shown.prerequisite }));
       return cut({ step, prerequisite: prerequisites[0] ?? '' }, (shown) => t('roadmap.coach.receipt.createdAfterMore', { step: shown.step, prerequisite: shown.prerequisite, more: prerequisites.length - 1 }));
+    case 'drafted': return t('roadmap.coach.receipt.drafted', { fields: fields.map((field) => t(`roadmap.coach.receipt.field.${field}`)).join(', ') });
     case 'changed':
       if (fields.length === 0 && items.length === 1) return cut({ item: items[0] ?? '' }, (shown) => t('roadmap.coach.receipt.subtaskAdded', { item: shown.item }));
       if (fields.length === 0) return cut({ step }, (shown) => t('roadmap.coach.receipt.subtasksAdded', { step: shown.step, count: items.length }));

@@ -808,7 +808,9 @@ what a call answered (INV-5):
   fields?, items?, prerequisites?}`, `label` the step's label after the write, the person's own roadmap data in their own
   records, and `change` one of `completed`, `reset`, `changed` (with the `fields` changed, of `label`, `description` and
   `links`, and the `items` added to its checklist), `created` (with the labels of the steps it follows) and `linked` (with the
-  label of the step now followed). A receipt's line is made from these and the app's words, never from the model's text, as
+  label of the step now followed). A turn asked from the New step form records its fills as one receipt, `drafted`, its
+  `nodeId` the draft's step, its `label` empty, since the draft is no record, and its `fields` the fields its `draft_step`
+  calls changed, in the form's order (§6.2); its line names them by the form's rows. A receipt's line is made from these and the app's words, never from the model's text, as
   `packages/api-contract/roadmap/coach/receipts.json` holds it on every surface: at most eight words, a name cut a word at a
   time where the line would pass them. A `coachWriteFate` names its receipt by index; one `undone` makes the line *Undone*.
 - `refusal`: the code a turn that could not answer ended with, its underscores written as hyphens, as the registry's pattern

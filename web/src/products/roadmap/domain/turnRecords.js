@@ -64,12 +64,13 @@ export class CoachCall {
   }
 }
 
-/** @typedef {'completed' | 'reset' | 'changed' | 'created' | 'linked'} ReceiptChange */
+/** @typedef {'completed' | 'reset' | 'changed' | 'created' | 'linked' | 'drafted'} ReceiptChange */
 
 // D-4: one direct write as its Coach message records it, a fact and never a sentence: the ability, the roadmap and step it
 // wrote, the step's label as it stood after the write, and what changed: a mark set or reset; the fields of the step changed
 // (`label`, `description`, `links`) with the words of each item added to its checklist; a new step with the labels of the
-// steps it follows; or a link, with the label of the step now followed.
+// steps it follows; or a link, with the label of the step now followed. A turn asked from the New step form records its
+// fills as one receipt, `drafted`, with the fields they changed and an empty label, since the draft is no record (§9).
 export class CoachReceipt {
   /**
    * @param {{ ability: string, treeId: string, nodeId: string, label: string, change: ReceiptChange, fields?: readonly string[],
