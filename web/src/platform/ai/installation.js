@@ -30,10 +30,11 @@ function browserStorage() {
 export class Installation {
   constructor({ base = '', fetch = globalThis.fetch, storage = browserStorage(), locks = globalThis.navigator?.locks, telemetry, timers = globalThis } = {}) {
     Object.assign(this, { base, fetch: fetch.bind(globalThis), storage, locks, timers });
-    this.report = (error) => {
+    // `kind` says what failed: `issue`, `bind`, or the browser's `storage` of the credential.
+    this.report = (kind, error) => {
       try {
-        if (telemetry) telemetry.failure('ai-installation', error);
-        else captureError('ai', 'ai-installation', '', '/coach');
+        if (telemetry) telemetry.failure('ai-installation', error, kind);
+        else captureError('ai', 'ai-installation', '', '/coach', { failure_kind: kind });
       } catch { /* Reporting cannot interrupt a question or a sign-in. */ }
     };
     this.unsaved = null;
@@ -66,9 +67,9 @@ export class Installation {
       const { status, body } = await this.post('/v1/ai/installations/bind', { credentials: 'include', headers: { [INSTALLATION_HEADER]: credential }, signal, timeoutMs: 10_000 });
       const settled = (status === 200 && body?.bound === true) || BIND_SETTLED[body?.code] === status;
       if (settled) this.boundTo = `${account}:${credential}`;
-      else if (BIND_QUIET[body?.code] !== status) this.report();
+      else if (BIND_QUIET[body?.code] !== status) this.report('bind');
     } catch (error) {
-      if (!(error instanceof TransportFailure)) this.report(error);
+      if (!(error instanceof TransportFailure)) this.report('bind', error);
     }
   }
 
@@ -87,20 +88,20 @@ export class Installation {
     let kept;
     try { kept = this.storage ? this.storage.getItem(NAME) : undefined; } catch { kept = undefined; }
     if (kept === undefined) throw new PassRefusal('unauthenticated');
-    if (kept !== null) { this.report(); throw new PassRefusal('invalid_installation'); }
+    if (kept !== null) { this.report('storage'); throw new PassRefusal('invalid_installation'); }
     const { status, body } = await this.post('/v1/ai/installations', { credentials: 'omit', headers: {}, signal, timeoutMs: 30_000 });
     if (status !== 201) {
       const refusal = typeof body?.code === 'string' && Object.hasOwn(ISSUE_REFUSALS, body.code) && ISSUE_REFUSALS[body.code].status === status
         ? ISSUE_REFUSALS[body.code] : null;
-      if (refusal?.defect) this.report();
+      if (refusal?.defect) this.report('issue');
       throw new PassRefusal(refusal?.reads ?? null);
     }
     if (typeof body?.credential !== 'string' || !CREDENTIAL.test(body.credential) || body.bound !== false) {
-      this.report();
+      this.report('issue');
       throw new PassRefusal('invalid-answer');
     }
     try { this.storage.setItem(NAME, body.credential); }
-    catch (error) { this.unsaved = body.credential; this.report(error); }
+    catch (error) { this.unsaved = body.credential; this.report('storage', error); }
     return body.credential;
   }
 

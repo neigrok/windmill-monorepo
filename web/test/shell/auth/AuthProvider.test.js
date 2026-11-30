@@ -277,6 +277,39 @@ test('a sign-in the engine resumes as it starts runs the seat-change hook in the
   assert.deepEqual(seen, ['seat']);
 });
 
+test('a sign-in binds the browser\'s AI installation after the seat-change hook and before the engine signs in, never at a refresh, and a bind that fails does not fail the sign-in', async (t) => {
+  const state = await account(t);
+  state.engine.online = false;
+  localStorage.setItem('windmill:ai-installation', 'A'.repeat(43));
+  const seen = [];
+  const binds = [{ status: 503, body: { error: 'Anonymous AI access could not be linked.', code: 'ai_accounting_unavailable' } }, { status: 200, body: { bound: true, allowance: {} } }];
+  globalThis.fetch.mock.mockImplementation(async (url, options) => {
+    if (String(url).endsWith('/v1/auth/logout')) return { ok: true, status: 204, json: async () => ({}) };
+    if (!String(url).endsWith('/v1/ai/installations/bind')) return { ok: true, status: 200, json: async () => ({ user: { id: 'A', name: 'Ada' } }) };
+    const answer = binds.shift();
+    seen.push({ replica: state.engine.device.activeReplica.meta.state, credentials: options.credentials, headers: options.headers, body: options.body, answered: answer.status });
+    return { status: answer.status, json: async () => answer.body };
+  });
+  t.mock.method(gymRoutes.sync, 'seatWillChange', async (engine) => { if (engine.device.activeReplica.meta.state === 'anon') seen.push('seat'); });
+  const signOutAndIn = async () => {
+    const finished = state.auth().signOut();
+    await until(() => elementsOf(state.view.tree).some((node) => node.props.onDecision && node.props.question));
+    await elementsOf(state.view.tree).find((node) => node.props.onDecision).props.onDecision('keep');
+    assert.equal(await finished, true);
+    await state.auth().signIn({ id: 'A', name: 'Ada' });
+    await state.auth().refresh();
+    return { status: state.auth().status, replica: state.engine.device.activeReplica.meta.state };
+  };
+  await state.auth().refresh();
+  const signedIn = [await signOutAndIn(), await signOutAndIn(), await signOutAndIn()];
+  const bind = (answered) => ({ replica: 'anon', credentials: 'include', headers: { 'Content-Type': 'application/json', 'X-Windmill-Installation': 'A'.repeat(43) }, body: '{}', answered });
+  assert.deepEqual({ signedIn, seen, kept: localStorage.getItem('windmill:ai-installation') }, {
+    signedIn: [{ status: 'signed-in', replica: 'bound' }, { status: 'signed-in', replica: 'bound' }, { status: 'signed-in', replica: 'bound' }],
+    seen: ['seat', bind(503), 'seat', bind(200), 'seat'],
+    kept: 'A'.repeat(43),
+  });
+});
+
 test('a different account after a lapse keeps its own replica and invokes roadmap account cleanup once', async (t) => {
   const state = await account(t);
   state.setMe(null);

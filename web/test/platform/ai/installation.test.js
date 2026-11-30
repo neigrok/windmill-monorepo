@@ -24,7 +24,7 @@ function browser(held = {}) {
 function tab({ storage, locks }, seat, serve) {
   const requests = [];
   const reports = [];
-  const telemetry = { failure: (operation) => reports.push(operation) };
+  const telemetry = { failure: (operation, error, kind) => reports.push(kind ? `${operation}:${kind}` : operation) };
   const fetch = async (url, options) => {
     requests.push({ path: new URL(url).pathname, credentials: options.credentials, headers: options.headers, ...(options.body === undefined ? {} : { body: options.body }) });
     return serve(new URL(url).pathname, options);
@@ -112,9 +112,9 @@ test('each refusal of the issue route ends in an access state Coach already has,
     { status: 503, code: 'anonymous_ai_unavailable', reads: 'anonymous_ai_unavailable', state: 'off', reports: [] },
     { status: 503, code: 'ai_accounting_unavailable', reads: 'unavailable', state: 'did-not-answer', reports: [] },
     { status: 503, code: 'unavailable', reads: 'unavailable', state: 'did-not-answer', reports: [] },
-    { status: 400, code: 'invalid_client_address', reads: 'invalid_request', state: 'did-not-answer', reports: ['ai-installation'] },
-    { status: 409, code: 'installation_already_present', reads: 'invalid_request', state: 'did-not-answer', reports: ['ai-installation'] },
-    { status: 400, code: 'invalid_request', reads: 'invalid_request', state: 'did-not-answer', reports: ['ai-installation'] },
+    { status: 400, code: 'invalid_client_address', reads: 'invalid_request', state: 'did-not-answer', reports: ['ai-installation:issue'] },
+    { status: 409, code: 'installation_already_present', reads: 'invalid_request', state: 'did-not-answer', reports: ['ai-installation:issue'] },
+    { status: 400, code: 'invalid_request', reads: 'invalid_request', state: 'did-not-answer', reports: ['ai-installation:issue'] },
     { status: 500, code: 'installation_rate_limited', reads: null, state: 'did-not-answer', reports: [] },
     { status: 502, code: undefined, reads: null, state: 'did-not-answer', reports: [] },
   ];
@@ -139,7 +139,7 @@ test('an issue the browser cannot read is a reported defect, and one that finds 
       lost: { failure: { source: 'transport', code: null, admission: 'none', allowance: null } },
     },
     states: ['did-not-answer', 'did-not-answer', 'offline'],
-    reports: [['ai-installation'], ['ai-installation'], []],
+    reports: [['ai-installation:issue'], ['ai-installation:issue'], []],
   });
 });
 
@@ -147,7 +147,7 @@ test('a credential the backend refuses, or a copy the browser cannot read, is ke
   for (const { held, door, code, reports } of [
     { held: 'A'.repeat(43), door: [401, 'invalid_installation'], code: 'invalid_installation', reports: [] },
     { held: 'A'.repeat(43), door: [409, 'device_bound'], code: 'device_bound', reports: [] },
-    { held: 'not a credential', door: null, code: 'invalid_installation', reports: ['ai-installation'] },
+    { held: 'not a credential', door: null, code: 'invalid_installation', reports: ['ai-installation:storage'] },
   ]) {
     const shared = browser({ 'windmill:ai-installation': held });
     const coach = tab(shared, 'anon', () => json(door[0], { error: 'Sign in to continue.', code: door[1] }));
@@ -169,7 +169,7 @@ test('a browser that cannot keep a credential is issued none, and one whose writ
     refused: { blocked: { failure: { source: 'pass', code: 'unauthenticated', admission: 'none', allowance: null } }, absent: { failure: { source: 'pass', code: 'unauthenticated', admission: 'none', allowance: null } } },
     quiet: [[], [], [], []],
     asked: ['ended', 'A'.repeat(43)],
-    reports: ['ai-installation'],
+    reports: ['ai-installation:storage'],
     paths: ['/v1/ai/installations', '/v1/ai/passes', '/v1/calls/AAAAAAAAAAAAAAAAAAAAAA/text'],
   });
 });
@@ -194,7 +194,7 @@ test('a sign-in binds the installation the browser holds once, with the cookie; 
   const bind = async (held, answers) => {
     const requests = [];
     const reports = [];
-    const installation = new Installation({ base: 'https://example.invalid', ...browser(held), telemetry: { failure: (operation) => reports.push(operation) },
+    const installation = new Installation({ base: 'https://example.invalid', ...browser(held), telemetry: { failure: (operation, error, kind) => reports.push(`${operation}:${kind}`) },
       fetch: async (url, options) => {
         requests.push({ path: new URL(url).pathname, credentials: options.credentials, headers: options.headers, body: options.body });
         const answer = answers.shift();
@@ -220,8 +220,8 @@ test('a sign-in binds the installation the browser holds once, with the cookie; 
     another: { settled: [undefined, undefined], requests: 1, sent, reports: [] },
     unknown: { settled: [undefined, undefined], requests: 1, sent, reports: [] },
     none: { settled: [undefined, undefined], requests: 0, sent: null, reports: [] },
-    failing: { settled: [undefined, undefined], requests: 2, sent, reports: ['ai-installation'] },
-    unbound: { settled: [undefined, undefined], requests: 2, sent, reports: ['ai-installation', 'ai-installation'] },
+    failing: { settled: [undefined, undefined], requests: 2, sent, reports: ['ai-installation:bind'] },
+    unbound: { settled: [undefined, undefined], requests: 2, sent, reports: ['ai-installation:bind', 'ai-installation:bind'] },
     off: { settled: [undefined, undefined], requests: 2, sent, reports: [] },
     lost: { settled: [undefined, undefined], requests: 2, sent, reports: [] },
   });
