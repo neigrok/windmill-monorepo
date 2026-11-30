@@ -60,7 +60,6 @@ export function SharedSession({ token }) {
               <li key={`${set.setNumber}-${index}`} className="gym-set">
                 <span className="gym-set-number">{set.setNumber}</span>
                 <span className="gym-set-load">{`${fmt(set.weightKg)} × ${set.reps}`}</span>
-                {set.rpe != null && <span className="gym-set-rpe">{t('gym.share.rpe', { rpe: set.rpe })}</span>}
                 <span className="gym-set-time">{timeLabel(set.completedAt)}</span>
                 {set.note && <span className="gym-set-note">{set.note}</span>}
               </li>

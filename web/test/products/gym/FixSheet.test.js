@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RPE_RUNGS, SET_NOTE_CAPTION } from '../../../src/products/gym/fix.js';
+import { SET_NOTE_CAPTION } from '../../../src/products/gym/fix.js';
 import { browserWith, elementsOf, findByClass, loadScreen, renderHook, textOf } from './harness.mjs';
 
 async function sheet(t, changes = {}, refused = null, exercise = { id: 'overhead-press', name: 'Overhead Press', equipment: 'barbell' }) {
@@ -8,30 +8,17 @@ async function sheet(t, changes = {}, refused = null, exercise = { id: 'overhead
   const { FixSheet } = await loadScreen('products/gym/FixSheet.jsx');
   const saved = [];
   const view = renderHook(t, () => FixSheet({
-    set: { id: 'set_3', exerciseId: 'overhead-press', setNumber: 3, weightKg: 47.5, reps: 4, rpe: 8.5, note: 'felt heavy', ...changes },
+    set: { id: 'set_3', exerciseId: 'overhead-press', setNumber: 3, weightKg: 47.5, reps: 4, note: 'felt heavy', ...changes },
     movement: 'Overhead Press', exercise, session: { id: 'ses_1', plan: null },
     onSave: (fix) => { saved.push(fix); return refused; }, onDelete() {}, onClose() {},
   }));
   const noteField = () => elementsOf(view.tree).find((each) => each.type === 'textarea' && each.props?.name === 'note');
   const field = (name) => elementsOf(view.tree).find((each) => each.props?.name === name);
-  const ratings = () => elementsOf(findByClass(view.tree, 'gym-fix-ratings')[0]).filter((each) => each.type === 'button');
-  const rate = (label) => ratings().find((each) => textOf(each) === label).props.onClick();
-  return { saved, tree: () => view.tree, noteField, field, ratings, rate,
+  return { saved, tree: () => view.tree, noteField, field,
     type: (text) => noteField().props.onChange({ target: { value: text } }),
     submit: () => elementsOf(view.tree).find((each) => each.type === 'form').props.onSubmit({ preventDefault() {} }),
   };
 }
-
-test('rating options retain Not rated and six through ten by halves, with an explicit null clearing', async (t) => {
-  const fix = await sheet(t);
-  assert.deepEqual(fix.ratings().map(textOf), ['Not rated', ...RPE_RUNGS.map(String)]);
-  assert.deepEqual(fix.ratings().filter((each) => each.props['aria-pressed']).map(textOf), ['8.5']);
-  fix.rate('9.5');
-  await fix.submit();
-  fix.rate('Not rated');
-  await fix.submit();
-  assert.deepEqual(fix.saved, [{ rpe: 9.5 }, { rpe: null }]);
-});
 
 test('set notes keep their disclosure and clear explicitly, while untouched notes are omitted', async (t) => {
   const fix = await sheet(t);
@@ -40,7 +27,7 @@ test('set notes keep their disclosure and clear explicitly, while untouched note
   fix.type('');
   await fix.submit();
   assert.deepEqual(fix.saved, [{ note: '' }]);
-  const never = await sheet(t, { note: undefined, rpe: undefined });
+  const never = await sheet(t, { note: undefined });
   await never.submit();
   assert.deepEqual(never.saved, [{}]);
 });
@@ -65,7 +52,8 @@ test('byte limits preserve typed notes and explain refusal without sending an in
 
 test('web corrections edit actual numbers in place through a refused retry', async (t) => {
   const fix = await sheet(t, {}, 'The log didn’t answer.');
-  assert.deepEqual(elementsOf(fix.tree()).filter((each) => each.type === 'input').map((each) => each.props['aria-label']), ['Load in kg total', 'Reps']);
+  assert.deepEqual(elementsOf(fix.tree()).filter((each) => ['button', 'input', 'textarea', 'select'].includes(each.type)).map((each) => each.props['aria-label'] ?? textOf(each)),
+    ['Cancel', 'Load in kg total', 'Reps', 'Delete set', 'Set note', 'Delete set']);
   fix.field('reps').props.onChange({ target: { value: '5' } });
   await fix.submit();
   assert.deepEqual(fix.saved, [{ reps: 5 }]);
@@ -75,14 +63,12 @@ test('web corrections edit actual numbers in place through a refused retry', asy
 });
 
 
-test('fixing one value preserves an existing rating outside the capture scale and high reps', async (t) => {
-  const fix = await sheet(t, { reps: 101, rpe: 5.3 });
-  assert.deepEqual(fix.ratings().map(textOf), ['Not rated', '5.3', ...RPE_RUNGS.map(String)]);
+test('fixing one value leaves high reps where they stood', async (t) => {
+  const fix = await sheet(t, { reps: 101 });
   fix.field('weightKg').props.onChange({ target: { value: '50' } });
   await fix.submit();
   assert.deepEqual(fix.saved, [{ weightKg: 50 }]);
   assert.equal(fix.field('reps').props.value, '101');
-  assert.deepEqual(fix.ratings().filter((each) => each.props['aria-pressed']).map(textOf), ['5.3']);
 });
 
 

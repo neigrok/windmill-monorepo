@@ -120,7 +120,7 @@ export class SignedOutWorkout {
   get importAction() {
     return ImportSession({ id: this.session.id, startedAt: this.session.startedAt, finishedAt: this.finishedAt,
       sets: this.sets.map((set) => new ImportedSet({ id: set.id, exerciseId: set.exerciseId, weightKg: set.weightKg, reps: set.reps,
-        completedAt: set.completedAt, rpe: set.rpe, note: set.note, rpeNamed: true })), routineId: this.session.routineId });
+        completedAt: set.completedAt, note: set.note })), routineId: this.session.routineId });
   }
 
   // What this device refuses before asking the account: the import's own checks, a window reaching past now, a movement
