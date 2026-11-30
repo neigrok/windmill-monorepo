@@ -787,8 +787,6 @@
   "gym.logbook.fixWeighInOf": "Fix the weigh-in of {day}: {weight} {unit, select, lb {lb} other {kg}}",
   "gym.logbook.found": "{shown} of {of}",
   "gym.logbook.laterYear": "Later year",
-  "gym.logbook.load": "Load of set {ordinal}, {movement}",
-  "gym.logbook.loadIn": "Load, {basis}",
   "gym.logbook.loadsIn": "Loads in {unit, select, lb {lb} other {kg}}",
   "gym.logbook.monthWorkouts": "{month}: {count, plural, =0 {no workouts} one {# workout} other {# workouts}}",
   "gym.logbook.monthYear": "{month, select, jan {January} feb {February} mar {March} apr {April} may {May} jun {June} jul {July} aug {August} sep {September} oct {October} nov {November} other {December}} {year}",
@@ -798,7 +796,6 @@
   "gym.logbook.otherRoutine": "Routine not listed",
   "gym.logbook.removeSet": "Remove set",
   "gym.logbook.removeSetOf": "Remove set {ordinal} of {movement}",
-  "gym.logbook.reps": "Reps of set {ordinal}, {movement}",
   "gym.logbook.repsField": "Reps",
   "gym.logbook.repsOnly": "{reps} reps",
   "gym.logbook.repsTonnage": "{reps} reps · {tonnage}",
@@ -825,5 +822,7 @@
   "gym.progress.load": "Load",
   "gym.progress.record": "Record",
   "gym.progress.reps": "Reps",
-  "gym.progress.repsFigure": "{reps} reps"
+  "gym.progress.repsFigure": "{reps} reps",
+  "gym.logbook.loadField": "{movement} set {ordinal} load in {basis}",
+  "gym.logbook.repsCell": "{movement} set {ordinal} reps"
 }

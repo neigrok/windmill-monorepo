@@ -22,7 +22,7 @@ import { t } from '../i18n/app/index.js';
 const STATUS_TOOLTIP_HOLD = 4000;
 
 // The room's verbs before the seat: each an icon with its words as a tooltip, the labelled one a button with its words; under
-// 760 one ⋯ holds them all, the labelled first, as a phone reads its menu top down.
+// 760 one ⋯ holds them all, the one drawn nearest the seat first.
 function RoomActions({ actions }) {
   return (
     <div className="wm-head-actions">
@@ -34,7 +34,7 @@ function RoomActions({ actions }) {
           </Tooltip>))}
       </div>
       <div className="wm-head-actions-narrow">
-        <Menu label={t('shell.chrome.roomActions')} items={[...actions].sort((a, b) => Number(b.labelled) - Number(a.labelled))
+        <Menu label={t('shell.chrome.roomActions')} items={[...actions].reverse()
           .map(({ label, icon: ActionIcon, onSelect }) => ({ label, run: onSelect, icon: <ActionIcon size={16} aria-hidden="true" /> }))} />
       </div>
     </div>

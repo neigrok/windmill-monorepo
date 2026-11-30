@@ -46,7 +46,8 @@ export function logTable({ sessions, next = null, weighIns = [], catalog = [], p
           return {
             // Null when neither the catalogue nor the set names the movement: the table never shows an id.
             exerciseId, name: movement?.name || sets[0].exercise || null, basis: basisOf(movement),
-            reps: totals.reps, tonnageKg: totals.tonnageKg,
+            // A row whose sets a delete's window holds has left the page's totals; its own reps stand in.
+            reps: totals?.reps ?? sets.reduce((sum, set) => sum + set.reps, 0), tonnageKg: totals?.tonnageKg ?? null,
             cells: sets.map((set, index) => ({ setId: set.id, weightKg: set.weightKg, reps: set.reps, hasNote: notes.has(set.id),
               same: index > 0 && sameSet(set, sets[index - 1]) })),
             e1rm: estimate.e1rm, best: estimate.best,

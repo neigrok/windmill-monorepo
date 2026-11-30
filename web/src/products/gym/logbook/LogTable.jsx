@@ -3,10 +3,10 @@ import { Clock, MessageSquare, MoreHorizontal, PersonStanding, Plus, TimerOff, W
 import { Button } from '../../../design-system/index.js';
 import { readSetFields } from '../correction/correction.js';
 import { t } from '../i18n/index.js';
-import { CLOSED_ITSELF_NOTE, dayLabel, fmt, NO_ROUTINE, recordHref, timeLabel, tonnageLabel } from '../log.js';
-import { gapLabel, msOfDateLocal } from '../bodyweight/bodyweight.js';
+import { CLOSED_ITSELF_NOTE, dayLabel, fmt, fmtKg, NO_ROUTINE, recordHref, timeLabel, tonnageLabel } from '../log.js';
+import { gapLabel, msOfDateLocal, weightReading } from '../bodyweight/bodyweight.js';
 import { estimateValue } from '../progress/progress.js';
-import { fromDisplayUnit, inDisplayUnit, weightUnit } from '../units.js';
+import { weightUnit } from '../units.js';
 import { monthLabel } from './history.js';
 import './table.css';
 
@@ -19,7 +19,7 @@ const HINT_EDITS = 3;
 // A weight as the log prints a body's: one decimal at least, the two the wire holds when it holds them.
 const BODY = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
 export function bodyReading(weightKg, unit = weightUnit()) {
-  return BODY.format(inDisplayUnit(weightKg, unit));
+  return BODY.format(Number(weightReading(weightKg, unit)));
 }
 
 // An estimate as the table states it: the account's unit, to a tenth.
@@ -31,8 +31,7 @@ export function estimateReading(e1rm, unit = weightUnit()) {
 // A change signed with a real minus, no colour and no arrow.
 export function changeReading(changeKg, unit = weightUnit()) {
   if (changeKg === null) return '';
-  const shown = inDisplayUnit(changeKg, unit);
-  return `${shown > 0 ? '+' : shown < 0 ? '−' : ''}${BODY.format(Math.abs(shown))}`;
+  return `${changeKg > 0 ? '+' : changeKg < 0 ? '−' : ''}${bodyReading(Math.abs(changeKg), unit)}`;
 }
 
 // One set as its cell prints it: `bw` at no load, a load added to the body with its plus, and the load the way every gym
@@ -244,11 +243,11 @@ function SetCell({ band, row, cell, index, name, basis, cells }) {
   );
 }
 
-// The open cell: load and reps as two fields, the clicked one selected. Tab runs load → reps → the next set's load. Under it,
-// one button opens the set's details: its note and Remove set.
+// The open cell: load and reps as two fields, the clicked one selected, the load typed in kilograms as every gym field is.
+// Tab runs load → reps → the next set's load. Under it, one button opens the set's details: its note and Remove set.
 function EditingCell({ band, row, cell, index, name, cells }) {
   const { editor, unit, setEditing, setDone, grid } = cells;
-  const shownLoad = cell.weightKg === 0 ? '0' : fmt(cell.weightKg, unit).replace('−', '-');
+  const shownLoad = fmtKg(cell.weightKg);
   const [load, setLoad] = useState(shownLoad);
   const [reps, setReps] = useState(String(cell.reps));
   const [refusal, setRefusal] = useState(null);
@@ -263,7 +262,7 @@ function EditingCell({ band, row, cell, index, name, cells }) {
     if (saving.current) return;
     const parsed = readSetFields({ weightKg: load, reps, rpe: '', note: '' });
     if (parsed.reason) { setRefusal(parsed.reason); setEditing((current) => current && { ...current, refusal: parsed.reason }); return; }
-    const weightKg = load === shownLoad ? cell.weightKg : fromDisplayUnit(parsed.value.weightKg, unit);
+    const weightKg = load === shownLoad ? cell.weightKg : parsed.value.weightKg;
     const changes = { ...(weightKg !== cell.weightKg || fresh ? { weightKg } : {}), ...(parsed.value.reps !== cell.reps || fresh ? { reps: parsed.value.reps } : {}) };
     saving.current = true;
     const refused = fresh ? await editor.add(band, row, changes) : await editor.fix(band, row, cell, changes);
@@ -288,12 +287,12 @@ function EditingCell({ band, row, cell, index, name, cells }) {
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); }
       }}>
       {hint && <span className="gym-cell-hint" role="note">{t('gym.logbook.cellHint')}</span>}
-      <input className="gym-cell-load" inputMode="decimal" autoFocus value={load} aria-label={t('gym.logbook.load', { ordinal: index + 1, movement: name })}
+      <input className="gym-cell-load" inputMode="decimal" autoFocus value={load} aria-label={t('gym.logbook.loadField', { movement: name, ordinal: index + 1, basis: editor.basisOf(row.exerciseId) })}
         aria-invalid={Boolean(refusal)} onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => { setRefusal(null); setLoad(event.target.value); }}
         onKeyDown={(event) => { if (event.key === 'Tab' && event.shiftKey && index > 0) { event.preventDefault(); commit(nextCell(-1)); } }} />
       <span className="gym-cell-times" aria-hidden="true">×</span>
-      <input className="gym-cell-reps" inputMode="numeric" value={reps} aria-label={t('gym.logbook.reps', { ordinal: index + 1, movement: name })}
+      <input className="gym-cell-reps" inputMode="numeric" value={reps} aria-label={t('gym.logbook.repsCell', { movement: name, ordinal: index + 1 })}
         aria-invalid={Boolean(refusal)} onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => { setRefusal(null); setReps(event.target.value); }}
         onKeyDown={(event) => { if (event.key === 'Tab' && !event.shiftKey && !fresh) { event.preventDefault(); commit(nextCell(1)); } }} />

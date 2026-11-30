@@ -3,21 +3,22 @@ import { Minus, Plus } from 'lucide-react';
 import { Sheet } from '../../design-system/index.js';
 import { t } from './i18n/index.js';
 import { setNoteCountLabel, setNoteRefusal, showsSetNoteCount } from './fix.js';
-import { fmt, loadBasisLabel } from './log.js';
-import { fromDisplayUnit, weightUnit } from './units.js';
+import { alsoReadsLabel, fmtKg, loadBasisLabel } from './log.js';
+import { KG } from './units.js';
 import { readSetFields } from './correction/correction.js';
 
 // Fix set on a phone, from a set of the log (WL.5 · 390): Cancel and Save in its head, the load focused over the reps'
-// stepper, the set's note, and Delete set last. It sends load, reps and note alone, so a stored rating stays as it is.
+// stepper, the set's note, and Delete set last. The load is typed in kilograms, as every gym field is, and says what it also
+// reads in pounds. It sends load, reps and note alone, so a stored rating stays as it is.
 // `set` is the table's cell; `onSave(changes)` answers null when the fix landed and the refusal to draw when it did not.
-export function FixSheet({ set, ordinal, movement, day, exercise = null, note = '', onSave, onDelete, onClose, unit = weightUnit() }) {
-  const shownLoad = fmt(set.weightKg, unit).replace('−', '-');
+export function FixSheet({ set, ordinal, movement, day, exercise = null, note = '', onSave, onDelete, onClose }) {
+  const shownLoad = fmtKg(set.weightKg);
   const [load, setLoad] = useState(shownLoad);
   const [reps, setReps] = useState(String(set.reps));
   const [text, setText] = useState(note);
   const [refusal, setRefusal] = useState(null);
   const [busy, setBusy] = useState(false);
-  const basis = loadBasisLabel(exercise, set.weightKg, unit);
+  const basis = loadBasisLabel(exercise, 0, KG);
   const noteRefusal = setNoteRefusal(text);
   const step = (by) => {
     const count = Number(reps);
@@ -29,7 +30,7 @@ export function FixSheet({ set, ordinal, movement, day, exercise = null, note = 
     if (busy) return;
     const parsed = readSetFields({ weightKg: load, reps, rpe: '', note: text });
     if (parsed.reason) { setRefusal(parsed.reason); return; }
-    const weightKg = load === shownLoad ? set.weightKg : fromDisplayUnit(parsed.value.weightKg, unit);
+    const weightKg = load === shownLoad ? set.weightKg : parsed.value.weightKg;
     const changes = { ...(weightKg !== set.weightKg ? { weightKg } : {}), ...(parsed.value.reps !== set.reps ? { reps: parsed.value.reps } : {}),
       ...(text !== note ? { note: text } : {}) };
     setBusy(true);
@@ -46,10 +47,11 @@ export function FixSheet({ set, ordinal, movement, day, exercise = null, note = 
           <button type="submit" className="is-save" disabled={busy || Boolean(noteRefusal)}>{t('gym.common.save')}</button>
         </header>
         <label className="gym-fix-sheet-load">
-          <input inputMode="decimal" autoFocus value={load} aria-label={t('gym.logbook.loadIn', { basis })} aria-invalid={refusal !== null}
+          <input inputMode="decimal" autoFocus value={load} aria-label={t('gym.fix.loadIn', { basis })} aria-invalid={refusal !== null}
             onFocus={(event) => event.currentTarget.select()} onChange={(event) => { setRefusal(null); setLoad(event.target.value); }} />
           <span aria-hidden="true">{basis}</span>
         </label>
+        {alsoReadsLabel(set.weightKg) && <p className="gym-fix-sheet-also">{alsoReadsLabel(set.weightKg)}</p>}
         <span className="gym-fix-sheet-reps">
           <button type="button" aria-label={t('gym.logbook.fewerReps')} onClick={() => step(-1)}><Minus size={18} aria-hidden="true" /></button>
           <label>

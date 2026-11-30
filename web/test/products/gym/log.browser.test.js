@@ -70,3 +70,142 @@ test('Chromium 1440×900: the log is a paper table, a six-movement day whole und
       ['Share log', 'Weigh in', 'Add past workout']);
   });
 });
+
+test('Chromium 1440: a cell edits in place, Escape cancels, a refused load stays open, a set is added after its movement and removed with Undo', async (t) => {
+  const { tab } = await browserWith(t, { width: 1440, height: 900, rows: week(), colorScheme: 'dark' });
+  const page = await tab('#/gym');
+  await withBrowserErrors(page, async () => {
+    const bench = page.locator('[data-session="ses_upper"] .gym-move').first();
+    await bench.waitFor();
+    await bench.locator('.gym-cell').first().locator('button').first().click();
+    await page.getByLabel('Bench Press set 1 load in kg total', { exact: true }).fill('82.5');
+    await shot(page, 'edit-1440');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('[data-session="ses_upper"] .gym-move .gym-cell')?.textContent === '82.5 × 5');
+    assert.deepEqual(await steps(page, 'gym_log_cell'), [{ action: 'commit', outcome: 'ok' }]);
+
+    await bench.locator('.gym-cell').nth(1).locator('button').first().click();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.gym-cell.is-open').count(), 0);
+    await bench.locator('.gym-cell').nth(1).locator('button').first().click();
+    await page.getByLabel('Bench Press set 2 load in kg total', { exact: true }).fill('lots');
+    await page.keyboard.press('Enter');
+    await page.getByRole('alert').waitFor();
+    assert.equal(await page.locator('.gym-cell.is-open.is-refused').count(), 1, 'a refused load stays open and says why');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await steps(page, 'gym_log_cell'), [{ action: 'commit', outcome: 'ok' }, { action: 'cancel' }, { action: 'cancel' }]);
+
+    const row = page.locator('[data-session="ses_upper"] .gym-move').nth(1);
+    await row.hover();
+    await row.getByRole('button', { name: 'Add a set to Barbell Row', exact: true }).click();
+    await page.getByLabel('Barbell Row set 5 reps', { exact: true }).waitFor();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.gym-cell.is-open')
+      && [...document.querySelectorAll('[data-session="ses_upper"] .gym-move')][1]?.querySelectorAll('.gym-cell:not(.is-ghost)').length === 5);
+    assert.deepEqual(await row.locator('.gym-cell:not(.is-ghost)').allTextContents(), ['70 × 8', '70 × 8', '70 × 8', '70 × 7', '70 × 7']);
+    assert.deepEqual(await steps(page, 'gym_log_set'), [{ action: 'add', outcome: 'ok' }]);
+
+    const cell = row.locator('.gym-cell').nth(3);
+    await cell.hover();
+    await cell.getByRole('button', { name: 'Remove set 4 of Barbell Row', exact: true }).click();
+    await page.getByRole('button', { name: 'Undo', exact: true }).waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-session="ses_upper"] .gym-move')][1]?.querySelector('.gym-cell.is-held'));
+    assert.deepEqual(await steps(page, 'gym_log_set'), [{ action: 'add', outcome: 'ok' }, { action: 'remove', outcome: 'ok' }]);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.waitForFunction(() => ![...document.querySelectorAll('[data-session="ses_upper"] .gym-move')][1]?.querySelector('.gym-cell.is-held'));
+  });
+});
+
+test('Chromium 1440: the Movement head searches and folds each day into a row, Bodyweight lists the weigh-ins, and no name leaves the page', async (t) => {
+  const { tab } = await browserWith(t, { width: 1440, height: 900, rows: week(), colorScheme: 'dark' });
+  const page = await tab('#/gym');
+  await withBrowserErrors(page, async () => {
+    await page.locator('[data-session="ses_upper"]').waitFor();
+    await page.getByRole('button', { name: 'Movement', exact: true }).click();
+    await page.getByRole('searchbox', { name: 'Search movements' }).fill('bench');
+    assert.deepEqual(await page.getByRole('option').allTextContents(), ['Bodyweight3', 'Bench Press2']);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.location.hash === '#/gym/log?exercise=bench-press');
+    await page.locator('.gym-best-by-reps').waitFor();
+    await shot(page, 'movement-1440');
+    assert.deepEqual(await page.locator('.gym-day.is-folded .gym-col-date').allTextContents(), [
+      await page.evaluate(() => document.querySelector('[data-session="ses_upper"] .gym-col-date').textContent),
+      await page.evaluate(() => document.querySelector('[data-session="ses_older"] .gym-col-date').textContent)]);
+    assert.equal(await page.locator('.gym-day.is-weigh-in').count(), 0, 'a weigh-in has no movement');
+
+    await page.getByRole('button', { name: 'Movement: Bench Press', exact: true }).click();
+    await page.getByRole('option', { name: /Bodyweight/ }).click();
+    await page.waitForFunction(() => window.location.hash === '#/gym/log?only=bodyweight');
+    await page.locator('.gym-weight-chart').waitFor();
+    await shot(page, 'bodyweight-1440');
+    assert.deepEqual(await page.locator('.gym-weight-row .is-weight').allTextContents(), ['81.6', '81.4', '81.9']);
+    assert.deepEqual(await page.locator('.gym-weight-row .is-change').allTextContents(), ['+0.2', '−0.5', '']);
+    await page.getByRole('button', { name: 'Clear all', exact: true }).click();
+    await page.waitForFunction(() => window.location.hash === '#/gym/log');
+    assert.deepEqual(await steps(page, 'gym_log_filter'), [{ filter: 'movement', action: 'apply' }, { filter: 'bodyweight', action: 'apply' },
+      { filter: 'bodyweight', action: 'clear' }]);
+
+    assert.equal(await page.evaluate(async () => {
+      const { logStep } = await import('/src/products/gym/gymRuntime.js');
+      logStep('gym_log_filter', { filter: 'Bench Press', action: 'apply' });
+      logStep('gym_log_cell', { action: 'commit', outcome: 'ok', movement: 'Bench Press' });
+      logStep('gym_log_set', { action: 'add', outcome: 'ok', weightKg: 80 });
+      return JSON.stringify(window.events ?? []);
+    }).then((sent) => /bench|Bench|80|grip|Upper/.test(sent)), false, 'no movement, routine, load or note leaves in an event');
+  });
+});
+
+test('Chromium 390: filters are chips, the shell bar keeps one ⋯, a tapped set opens Fix set, and Bodyweight is one line per weigh-in', async (t) => {
+  const { tab } = await browserWith(t, { width: 390, height: 844, rows: week(), colorScheme: 'dark' });
+  const page = await tab('#/gym');
+  await withBrowserErrors(page, async () => {
+    await page.locator('[data-session="ses_upper"]').waitFor();
+    await shot(page, 'log-390');
+    assert.deepEqual(await page.locator('.gym-log-chips .gym-filter-open').allTextContents(), ['Date', 'Routine', 'Movement']);
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
+    assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Add past workout', 'Weigh in', 'Share log']);
+    await page.keyboard.press('Escape');
+    await page.locator('[data-session="ses_upper"] .gym-move').first().locator('.gym-cell button').last().click();
+    await page.getByRole('dialog', { name: 'Fix set' }).waitFor();
+    await shot(page, 'fix-390');
+    await page.getByRole('button', { name: 'More reps', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.waitForFunction(() => document.querySelectorAll('dialog[open]').length === 0
+      && [...document.querySelector('[data-session="ses_upper"] .gym-move').querySelectorAll('.gym-cell')].map((cell) => cell.textContent).join() === '80 × 5,80 × 5,80 × 5,80 × 5,80 × 5');
+    assert.deepEqual(await steps(page, 'gym_log_cell'), [{ action: 'commit', outcome: 'ok' }]);
+
+    await page.evaluate(() => { window.location.hash = '#/gym/bodyweight'; });
+    await page.locator('.gym-weight-row').first().waitFor();
+    await shot(page, 'bodyweight-390');
+    assert.deepEqual(await page.locator('.gym-log-chips .gym-filter-open').allTextContents(), ['Date', 'Routine', 'Bodyweight']);
+    assert.equal(await page.locator('.gym-weight-row .is-since').count(), 0, 'Since lives in each row’s name');
+  });
+});
+
+test('Chromium: an old address of a workout lands on its day, outlined, and on its set', async (t) => {
+  const { tab } = await browserWith(t, { width: 390, height: 844, rows: week(), colorScheme: 'dark' });
+  const page = await tab('#/gym/session/ses_lower');
+  await withBrowserErrors(page, async () => {
+    await page.locator('[data-session="ses_lower"].is-outlined').waitFor();
+    await page.evaluate(() => { window.location.hash = '#/gym/session/ses_upper/set/set_ses_upper_2/edit'; });
+    await page.getByRole('dialog', { name: 'Fix set' }).waitFor();
+    assert.equal(await page.getByRole('dialog', { name: 'Fix set' }).getByText('Set 2 · Bench Press', { exact: false }).count(), 1);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.evaluate(() => { window.location.hash = '#/gym/session/ses_upper/edit?from=%23%2Fgym%2Flog'; });
+    await page.locator('.gym-workout-editor').waitFor();
+  });
+});
+
+test('Chromium 1440: an empty log keeps its heads and one door', async (t) => {
+  const { tab } = await browserWith(t, { width: 1440, height: 900, colorScheme: 'dark' });
+  const page = await tab('#/gym');
+  await withBrowserErrors(page, async () => {
+    await page.getByText('No workouts yet.', { exact: true }).waitFor();
+    await shot(page, 'empty-1440');
+    assert.equal(await page.getByRole('link', { name: 'Open Routines' }).getAttribute('href'), '#/gym/routines');
+    assert.deepEqual(await page.locator('.gym-log-head [role="columnheader"]').allTextContents(), ['Date', 'Routine', 'Movement', '1', '2', '3', '4', '5', 'e1RM']);
+  });
+});

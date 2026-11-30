@@ -9,7 +9,7 @@ import { useBodyweight, WeighInSheet, BodyweightChart } from './bodyweight/Bodyw
 import { deleteFailure, fixFailure } from './fix.js';
 import { FixSheet } from './FixSheet.jsx';
 import { t } from './i18n/index.js';
-import { BACKFILL_HREF, dayLabel, finishHref, planFrozenLabel, ROUTINES_HREF, routineNameOf, sessionHref } from './log.js';
+import { BACKFILL_HREF, dayLabel, finishHref, loadBasisLabel, planFrozenLabel, ROUTINES_HREF, routineNameOf, sessionHref } from './log.js';
 import { mintId } from './mint.js';
 import { ShareWorkout } from './share/ShareWorkout.jsx';
 import { useGymRead } from './useGymRead.js';
@@ -22,7 +22,7 @@ import { useHistory, useHistoryDates } from './logbook/useHistory.js';
 import { DateList, FilterControl, MovementList, RoutineList } from './logbook/Filters.jsx';
 import { LogTable, TableSkeleton } from './logbook/LogTable.jsx';
 import { logTable } from './logbook/table.js';
-import { weightUnit } from './units.js';
+import { KG, weightUnit } from './units.js';
 import { WorkoutEditor } from './correction/WorkoutEditor.jsx';
 import { CompactCards, MovementRail, ProgressCards } from './progress/Progress.jsx';
 import { consistencyLine, progressSnapshot } from './progress/progress.js';
@@ -70,15 +70,23 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId }) {
     };
   }, [filters.year, filters.month, filters.exercise, filters.routine, log.progress?.data]);
   const hiddenSessions = log.hidden('session');
-  const heldSets = log.hidden('set');
-  const sessions = (history.data?.sessions ?? []).filter((session) => !hiddenSessions.has(session.id));
+  const settledSets = log.gone('set');
+  const heldSets = new Set([...log.hidden('set')].filter((id) => !settledSets.has(id)));
+  // A set its delete window holds stays in its row, struck through, until the window closes; the drawn log has let it go.
+  const held = useDomainRead((read) => read.repository(TrainingSet).all('stored').filter((set) => heldSets.has(set.id.record))
+    .map((set) => ({ id: set.id.record, sessionId: set.sessionId.record, exerciseId: set.exerciseId.record, weightKg: set.weightKg, reps: set.reps,
+      completedAt: set.completedAt.ms })), [[...heldSets].sort().join()]);
+  const sessions = (history.data?.sessions ?? []).filter((session) => !hiddenSessions.has(session.id)).map((session) => {
+    const kept = (held.data ?? []).filter((set) => set.sessionId === session.id && !session.sets.some((each) => each.id === set.id));
+    return kept.length ? { ...session, sets: [...session.sets, ...kept] } : session;
+  });
   const notes = reads.data?.notes ?? new Map();
   const complete = reads.phase === 'ready' && reads.data.isComplete;
   const firstPull = reads.phase === 'ready' && !complete;
   const bands = useMemo(() => logTable({
     sessions: bodyweightOnly ? reads.data?.trained ?? [] : sessions, next: history.data?.next ?? null, weighIns: weights.rows,
     catalog: log.catalog, progress: log.progress?.data ?? null, filters, notes: new Set(notes.keys()), zone: deviceZone,
-  }), [history.data, weights.rows, log.catalog, log.progress?.data, hash, reads.data, hiddenSessions.size]);
+  }), [history.data, weights.rows, log.catalog, log.progress?.data, hash, reads.data, hiddenSessions.size, held.data]);
   const filtered = Boolean(filters.year || filters.exercise || filters.routine || bodyweightOnly);
   const from = historyHref(filters);
 
@@ -125,6 +133,7 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId }) {
     from,
     editable: () => !anonymous,
     held: (setId) => heldSets.has(setId),
+    basisOf: (exerciseId) => loadBasisLabel(log.catalog.find((exercise) => exercise.id === exerciseId) ?? null, 0, KG),
     noteOf: (setId) => notes.get(setId) ?? null,
     cancelled: () => logStep('gym_log_cell', { action: 'cancel' }),
     async fix(band, row, cell, changes) {
@@ -197,14 +206,17 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId }) {
   const summary = history.data?.summary ? withoutRows(history.data.summary, (history.data.sessions ?? []).filter((session) => hiddenSessions.has(session.id))) : null;
   const ready = history.phase === 'ready';
   const opening = !ready && !history.data && !firstPull;
-  const empty = ready && complete && bands.length === 0;
+  // The empty stance is the account's, read from the store: a delete's window decides which rows are drawn, never this.
+  const empty = !bodyweightOnly && ready && complete && bands.length === 0 && !reads.data.hasSessions;
+  // Before the first pull the log claims no totals and no end: what this browser holds may be part of the history.
   const caption = bodyweightOnly ? t('gym.logbook.weighInTotals', { count: weights.rows.length, unit })
     : opening ? t('gym.log.opening')
+    : !complete ? null
     : summary && summary.sessions > 0 ? historyTotals(summary, unit)
     : t('gym.logbook.loadsIn', { unit });
   const foot = bodyweightOnly || !ready || !sessions.length ? null
-    : { state: history.data?.next ? ({ idle: 'more', loading: 'loading', failed: 'failed' }[history.more]) : 'end', onLoad: history.load };
-  const notice = sessionId && !found && ready && !history.data?.next
+    : { state: history.data?.next ? ({ idle: 'more', loading: 'loading', failed: 'failed' }[history.more]) : complete ? 'end' : null, onLoad: history.load };
+  const notice = sessionId && !found && ready && complete && !history.data?.next
     ? <>{filtered ? t('gym.log.outsideFilters') : t('gym.log.sessionAbsent')}{filtered && <> <a href={historyHref(filters, { year: null, month: null, exercise: '', routine: '', only: '' })}>{t('gym.log.clearFilters')}</a></>}</>
     : null;
   const chips = [
@@ -214,7 +226,7 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId }) {
     bodyweightOnly && ['bodyweight', t('gym.bodyweight.title'), () => moveFilter({ only: '' }, 'bodyweight')],
   ].filter(Boolean);
 
-  const rail = bodyweightOnly ? <BodyweightChart weights={weights} compact={!railFits} />
+  const rail = bodyweightOnly ? <BodyweightChart weights={weights} compact={!railFits} onPick={(day) => setWeighing({ day })} />
     : filters.exercise ? <MovementRail id={filters.exercise} log={log} name={exerciseName} from={{ screen: 'log', href: from }} compact={!railFits} />
     : railFits ? <ProgressRail log={log} from={from} complete={complete} /> : <CompactCards log={log} from={{ screen: 'log', href: from }} />;
 
@@ -230,7 +242,7 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId }) {
               <button type="button" aria-label={t('gym.logbook.clearFilter', { filter: value })} onClick={clear}>×</button></span>)}
             <button type="button" className="gym-log-clear" onClick={clearAll}>{t('gym.logbook.clearAll')}</button>
           </span>}
-          <span className="gym-log-count">{caption}</span>
+          {caption && <span className="gym-log-count">{caption}</span>}
           <button type="button" className="gym-log-density" aria-pressed={filters.density === 'compact'}
             aria-label={filters.density === 'compact' ? t('gym.log.comfortableRows') : t('gym.log.compactRows')} title={filters.density === 'compact' ? t('gym.log.comfortableRows') : t('gym.log.compactRows')}
             onClick={() => { window.location.hash = historyHref(filters, { density: filters.density === 'compact' ? 'comfortable' : 'compact' }); }}>
@@ -247,10 +259,10 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId }) {
           <p>{t('gym.logbook.emptyLine')}</p>
           <Button variant="secondary" size="sm" href={ROUTINES_HREF}>{t('gym.logbook.openRoutines')}</Button>
         </div>}
-        {empty && bodyweightOnly && <div className="gym-log-state gym-log-empty">
+        {bodyweightOnly && weights.phase === 'ready' && weights.weights?.stance === 'empty' && <div className="gym-log-state gym-log-empty">
           <p className="gym-log-empty-title">{t('gym.bodyweight.empty')}</p><p>{t('gym.bodyweight.emptyLine')}</p>
         </div>}
-        {empty && filtered && !bodyweightOnly && <div className="gym-log-state gym-log-empty">
+        {empty && filtered && <div className="gym-log-state gym-log-empty">
           <p>{emptyHistoryLine(filters, log.catalog, history.data?.routines ?? [])}</p>
           <Button variant="secondary" size="sm" onClick={clearAll}>{t('gym.log.clearFilters')}</Button>
         </div>}
@@ -265,7 +277,7 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId }) {
         onDelete={weighing.day ? (day) => { weights.remove(day); setWeighing(null); } : null}
         onClose={() => setWeighing(null)} />}
       {sheet && <FixSheet key={sheet.cell.setId} set={sheet.cell} ordinal={sheet.index + 1} movement={sheet.row.name ?? t('gym.log.unknownMovement')}
-        day={dayLabel(sheet.band.startedAt)} exercise={log.catalog.find((exercise) => exercise.id === sheet.row.exerciseId) ?? null} unit={unit}
+        day={dayLabel(sheet.band.startedAt)} exercise={log.catalog.find((exercise) => exercise.id === sheet.row.exerciseId) ?? null}
         note={notes.get(sheet.cell.setId) ?? ''}
         onSave={async (changes) => { const refused = await editor.fix(sheet.band, sheet.row, sheet.cell, changes); if (!refused) setSheet(null); return refused; }}
         onDelete={() => { editor.remove(sheet.band, sheet.row, sheet.cell); setSheet(null); }}

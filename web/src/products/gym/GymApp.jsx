@@ -115,7 +115,7 @@ function Chrome({ inShell, user, status, onSignIn, onSignOut }) {
         <span className="gym-own-actions-wide">{actions.map(({ id, label, icon: ActionIcon, labelled, onSelect }) => (labelled
           ? <Button key={id} variant="secondary" size="sm" icon={<ActionIcon size={16} aria-hidden="true" />} onClick={onSelect}>{label}</Button>
           : <Tooltip key={id} label={label} side="bottom"><button type="button" className="gym-own-action" aria-label={label} onClick={onSelect}><ActionIcon size={16} aria-hidden="true" /></button></Tooltip>))}</span>
-        <span className="gym-own-actions-narrow"><Menu label={t('gym.app.roomActions')} items={[...actions].sort((a, b) => Number(b.labelled) - Number(a.labelled))
+        <span className="gym-own-actions-narrow"><Menu label={t('gym.app.roomActions')} items={[...actions].reverse()
           .map(({ label, icon: ActionIcon, onSelect }) => ({ label, run: onSelect, icon: <ActionIcon size={16} aria-hidden="true" /> }))} /></span>
       </div>}
       <div className="gym-own-switch">
