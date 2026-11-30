@@ -271,7 +271,7 @@ function EditingCell({ band, row, cell, index, name, cells }) {
     setRefusal(sentence);
     setEditing((current) => (mine(current) ? { ...current, refusal: sentence } : current));
   };
-  const cancel = () => { editor.cancelled(); close(cell.setId ?? lastSetOf(row)); };
+  const cancel = ({ focus = true } = {}) => { editor.cancelled(); close(focus ? cell.setId ?? lastSetOf(row) : null); };
   const commit = async ({ focus = true, then = null } = {}) => {
     if (saving.current) return;
     const parsed = readSetFields({ weightKg: load, reps, rpe: '', note });
@@ -288,10 +288,10 @@ function EditingCell({ band, row, cell, index, name, cells }) {
     if (then) then();
     else close(focus ? answer?.setId ?? cell.setId : null);
   };
-  // Leaving the cell saves it; a new set nobody confirmed with Enter is let go.
+  // Leaving the cell saves it; a new set nobody confirmed with Enter is let go. Focus stays where the person took it.
   const leave = (event) => {
     if (box.current?.contains(event.relatedTarget)) return;
-    if (fresh) { cancel(); return; }
+    if (fresh) { cancel({ focus: false }); return; }
     commit({ focus: false });
   };
   const step = (direction) => () => {

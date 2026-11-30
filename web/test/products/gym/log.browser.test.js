@@ -286,6 +286,8 @@ test('Chromium 1440: clicking from an open cell onto another keeps the second op
     await page.waitForFunction(() => !document.querySelector('.gym-cell.is-open'));
     await page.waitForTimeout(300);
     assert.equal(await page.evaluate(() => window.drawnSets().length), before, 'leaving a new set adds nothing');
+    assert.equal(await page.evaluate(() => document.activeElement === document.body), true, 'focus stays where the person took it, on no set');
+    assert.deepEqual(await steps(page, 'gym_log_cell'), [{ action: 'commit', outcome: 'ok' }, { action: 'cancel' }, { action: 'cancel' }]);
   });
 });
 
@@ -360,5 +362,36 @@ test('Chromium 1440: coming back from a movement’s record keeps the person’s
     await page.goBack();
     await page.locator('[data-session="ses_day_55"]').waitFor();
     await page.waitForFunction((at) => Math.abs(document.querySelector('.gym-scroll').scrollTop - at) < 4, left, { timeout: 8000 });
+  });
+});
+
+test('Chromium 1440: an add that breaks is reported once under its write and read in plain words, and the notice’s Clear filters tells what it clears', async (t) => {
+  const { tab } = await browserWith(t, { width: 1440, height: 900, rows: week(), colorScheme: 'dark' });
+  const page = await tab('#/gym');
+  await withBrowserErrors(page, async () => {
+    const row = page.locator('[data-session="ses_upper"] .gym-move').nth(1);
+    await row.waitFor();
+    await page.evaluate(async () => {
+      const { syncSession } = await import('/src/platform/sync/session.js');
+      const engine = syncSession.engine;
+      for (const name of ['commit', 'commitAct']) {
+        const original = engine[name];
+        engine[name] = async () => { engine[name] = original; throw new Error('the store broke'); };
+      }
+    });
+    await row.hover();
+    await row.getByRole('button', { name: 'Add a set to Barbell Row', exact: true }).click();
+    await page.getByLabel('Barbell Row set 5 reps', { exact: true }).waitFor();
+    await page.keyboard.press('Enter');
+    await row.locator('.gym-move-refusal').filter({ hasText: 'That set wasn’t added.' }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.issues), ['gym-session-correct']);
+    assert.deepEqual(await steps(page, 'gym_log_set'), [{ action: 'add', outcome: 'failed' }]);
+
+    await page.evaluate((from) => { window.location.hash = `#/gym/session/ses_lower?from=${encodeURIComponent(from)}`; }, '#/gym/log?exercise=bench-press');
+    const notice = page.locator('.gym-log-notice').filter({ hasText: 'This workout is outside these filters.' });
+    await notice.waitFor();
+    await notice.getByRole('button', { name: 'Clear filters', exact: true }).click();
+    await page.locator('[data-session="ses_lower"]').waitFor();
+    assert.deepEqual(await steps(page, 'gym_log_filter'), [{ filter: 'movement', action: 'clear' }]);
   });
 });
