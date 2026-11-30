@@ -916,7 +916,7 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
   - `roadmap_coach_draft`, of the New step form's draft (§6.2), with `step`: `requested`, a sentence sent from the form,
     with `via`, `typed` or `suggestion`; `filled`, a turn that filled the draft ended, with `fields`, how many it
     changed; `undone`, the band's Undo put them back; and `retired`, a hand edit of a field Coach wrote took the band
-    away. Create's own event says whether Coach filled the draft it wrote.
+    away. Create's own event says whether a field it writes still holds what Coach filled.
 - A direct write tells the room's Activity the row the room's own Board tells of the same change,
   the person's own (R-7) and told silently, since the person is in the conversation, not on the
   canvas: a new name, `renamed`, as the Board's step document tells it. The room tells no row of a
