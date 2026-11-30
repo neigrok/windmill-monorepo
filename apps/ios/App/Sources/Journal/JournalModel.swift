@@ -371,9 +371,9 @@ final class JournalModel {
     guard let talk else { return }
     withObservationTracking {
       _ = talkRuns
-    } onChange: { [weak self, weak talk] in
-      Task { @MainActor [weak self, weak talk] in
-        guard let self, let talk, self.talk === talk else { return }
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in
+        guard let self, self.talk === talk else { return }
         followTalk()
         keepTakeOnScreen()
         if talkHolds && !talkRuns { refresh() }
