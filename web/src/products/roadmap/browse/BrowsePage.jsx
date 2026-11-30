@@ -207,7 +207,7 @@ export default BrowsePage;
 
 const CSS = `
   .wm-br { position:fixed; inset:0; overflow-y:auto; background:var(--surface-canvas);
-           font-family:var(--font-body); color:var(--text-primary); }
+           font-family:var(--font-text); color:var(--text-primary); }
   .wm-br-plaque { position:sticky; top:var(--space-6); margin:var(--space-6) 0 30px var(--space-6); z-index:5;
                   display:flex; width:max-content; align-items:center; gap:var(--space-2);
                   padding:calc(var(--space-2) - 1px) calc(var(--space-3) - 1px); text-decoration:none; color:inherit;
@@ -216,11 +216,11 @@ const CSS = `
                   box-shadow:var(--shadow-sm); }
   .wm-br-glyph { display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px;
                  border-radius:50%; background:var(--color-brand-soft); color:var(--color-brand-hover); }
-  .wm-br-wordmark { min-width:65px; font-family:var(--font-display); font-weight:800;
+  .wm-br-wordmark { min-width:65px; font-family:var(--font-text); font-weight:800;
                     font-size:var(--text-base); line-height:var(--leading-base); }
 
   .wm-br-main { max-width:1080px; margin:0 auto; padding:var(--space-8) var(--space-6) var(--space-10); }
-  .wm-br-title { font-family:var(--font-display); font-weight:700; font-size:34px; line-height:48px;
+  .wm-br-title { font-family:var(--font-text); font-weight:700; font-size:34px; line-height:48px;
                  letter-spacing:var(--tracking-tight); margin:0 0 var(--space-2); }
   .wm-br-sub { max-width:620px; font-size:var(--text-base); line-height:26px; color:var(--text-secondary); margin:0; }
   .wm-br-line { display:flex; align-items:center; gap:8px; font-size:var(--text-sm); line-height:var(--leading-sm); font-weight:700;
@@ -246,14 +246,14 @@ const CSS = `
   .wm-br-bare { display:flex; flex-direction:column; align-items:center;
                 border:1px dashed var(--border-default); border-radius:var(--radius-xl);
                 padding:calc(var(--space-8) - 1px) calc(var(--space-6) - 1px); text-align:center; }
-  .wm-br-bare h2 { font-family:var(--font-display); font-weight:700; font-size:var(--text-xl); line-height:25px; margin:0; }
+  .wm-br-bare h2 { font-family:var(--font-text); font-weight:700; font-size:var(--text-xl); line-height:25px; margin:0; }
   .wm-br-bare p { max-width:430px; margin:10px 0 0; font-size:var(--text-sm); line-height:23px; color:var(--text-secondary); }
   .wm-br-bare a { margin-top:var(--space-4); font-size:var(--text-sm); line-height:var(--leading-sm); font-weight:700;
                   color:var(--text-link); text-decoration:none; }
 
   .wm-br-quiet { display:flex; align-items:center; justify-content:center; gap:12px; margin-top:var(--space-6); }
   .wm-br-quiet p { margin:0; font-size:var(--text-sm); color:var(--text-tertiary); }
-  .wm-br-more { font-family:var(--font-body); font-size:var(--text-sm); font-weight:800; color:var(--text-primary);
+  .wm-br-more { font-family:var(--font-text); font-size:var(--text-sm); font-weight:800; color:var(--text-primary);
                 background:var(--surface-card); border:1px solid var(--border-default); border-radius:var(--radius-full);
                 padding:9px 20px; cursor:pointer; transition:background 150ms var(--ease-standard); }
   .wm-br-more:hover { background:var(--surface-hover); }

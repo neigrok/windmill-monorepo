@@ -256,7 +256,7 @@ sheets and recreation restore the selected identity. A running turn stays in its
 available. Signed-out conversations join the account through the engine's signed-out decision, so no transcript moves
 by hand; a signed-out draft moves into the account's chat. An available anonymous installation can ask; bound or
 unavailable installations keep History and drafts without an anonymous composer. A routine Coach creates lands at once,
-with its card. Ordinary messages use native chat bubbles and Nunito typography; a long press opens the message's Copy
+with its card. Ordinary messages use native chat bubbles and the system sans; a long press opens the message's Copy
 action. Finished http(s) links open in a Custom Tab, and Copy answer keeps their URLs. Long press also offers Copy link
 when the full answer has exactly one distinct link. Markdown tables keep structured cells and tab-joined copy. The reveal
 stays mounted from the empty pending message through its terminal answer; Stop exposes all received text. Material3

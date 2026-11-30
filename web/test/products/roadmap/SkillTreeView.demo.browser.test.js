@@ -71,7 +71,6 @@ import { readNavigation, subscribeNavigation } from '/src/shell/navigation.js';
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';
 import { DocumentDataScope } from '/src/shell/auth/accountChange.js';
 import { stepDraftSession } from '/src/products/roadmap/step/StepDraftSession.js';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 const params = new URLSearchParams(location.search);
 const account = params.get('account');

@@ -13,7 +13,6 @@ import { createRoot } from 'react-dom/client';
 import { BrandLanding } from '/src/shell/marketing/BrandLanding.jsx';
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';
 import { DocumentDataScope } from '/src/shell/auth/accountChange.js';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 const scope = new DocumentDataScope();
 scope.reconcile({ device: { meta: {}, activeReplica: { meta: { state: 'anon' } } } });

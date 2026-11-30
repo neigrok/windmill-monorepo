@@ -12,7 +12,6 @@ const entry = `
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 import { RoadmapSheet } from '/src/products/roadmap/identity/RoadmapSheet.jsx';
 import { registerNavigationGuard } from '/src/shell/navigation.js';

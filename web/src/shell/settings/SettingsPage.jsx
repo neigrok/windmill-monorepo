@@ -70,5 +70,5 @@ export function SettingsPage({ inShell = false }) {
 
 export default SettingsPage;
 
-const title = { fontFamily: 'var(--font-display)', fontSize: '19px', fontWeight: 700, lineHeight: 1.25, margin: '4px 0 2px' };
+const title = { fontFamily: 'var(--font-text)', fontSize: '19px', fontWeight: 700, lineHeight: 1.25, margin: '4px 0 2px' };
 const signInLine = { fontSize: 'var(--text-xs)', lineHeight: 1.5, color: 'var(--text-secondary)', margin: '0 0 10px' };

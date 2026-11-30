@@ -20,7 +20,7 @@ const shellBase = {
 };
 
 const prompt = {
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-sm)',
   fontWeight: 600,
   color: 'var(--text-primary)',
@@ -37,7 +37,7 @@ const pill = {
   padding: '0 var(--space-4)',
   flexShrink: 0,
   borderRadius: 'var(--radius-md)',
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-sm)',
   fontWeight: 700,
   cursor: 'pointer',
@@ -140,7 +140,7 @@ const bulkShell = {
 const countLabel = {
   flex: 1,
   minWidth: 0,
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-sm)',
   fontWeight: 700,
   color: 'var(--text-primary)',
@@ -157,7 +157,7 @@ const doneButton = {
   borderRadius: 'var(--radius-md)',
   background: 'var(--surface-card)',
   color: 'var(--color-bark)',
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-sm)',
   fontWeight: 700,
   cursor: 'pointer',
@@ -175,7 +175,7 @@ const deleteButton = {
   borderRadius: 'var(--radius-md)',
   background: 'var(--color-bark)',
   color: 'var(--surface-card)',
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-sm)',
   fontWeight: 700,
   cursor: 'pointer',

@@ -9,7 +9,6 @@ import './shell/pwa/installPrompt.js';
 import { PRODUCTS } from './shell/products.js';
 import { captureError } from './telemetry/sentry.js';
 import { arrivedPage, keepArrival, reportCrash } from './shell/arrival.jsx';
-import './styles/fonts.js';
 import './styles/global.css';
 
 // Resource-load errors carry no event.error; skip them.

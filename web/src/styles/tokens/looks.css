@@ -8,7 +8,6 @@
    measures at or above 4.5:1 on the ground at both hours.
    ============================================================ */
 [data-look="instrument"] {
-  --look-font: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --look-ground: var(--neutral-50);
   --look-panel: #FDFBF5;
   --look-ink-1: var(--neutral-900);

@@ -298,7 +298,7 @@ fun ReviewSheet(
     }
 }
 
-// A change to this workout is reviewed in Coach's Nunito, as it was asked (08.55b); a routine's review keeps the reading sans it stands in.
+// A change to this workout is reviewed in Coach's roles, as it was asked (08.55b); a routine's review keeps the reading roles it stands in.
 private class ReviewType(val summary: TextStyle, val row: TextStyle, val rowLine: TextStyle, val kept: TextStyle, val action: TextStyle, val atomic: TextStyle) {
     companion object {
         val routine = ReviewType(WindmillType.paragraph, WindmillType.labelParagraph, WindmillType.supportingParagraph, WindmillType.paragraph, WindmillType.label, GymType.captionLoose)

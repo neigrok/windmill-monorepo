@@ -5,7 +5,7 @@
   min-height: 44px;
   padding: 0 2px;
   flex: none;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-xs);
   font-weight: 700;
   color: var(--text-link);

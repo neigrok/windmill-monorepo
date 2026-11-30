@@ -119,7 +119,7 @@ export function GraphChrome({
           borderRadius: 'var(--radius-full)',
           background: 'var(--color-brand)',
           color: 'var(--text-on-accent)',
-          fontFamily: 'var(--font-body)',
+          fontFamily: 'var(--font-text)',
           fontWeight: 700,
           fontSize: 'var(--text-base)',
           boxShadow: 'var(--shadow-md)',
@@ -254,7 +254,7 @@ export function EmptyGraphCard({ onAddFirstStep }) {
   return (
     <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 15, pointerEvents: 'none' }}>
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-6) var(--space-7)', background: 'var(--surface-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-md)', pointerEvents: 'auto', textAlign: 'center' }}>
-        <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 'var(--text-lg)', color: 'var(--text-primary)' }}>{t('roadmap.graph.emptyTitle')}</div>
+        <div style={{ fontFamily: 'var(--font-text)', fontWeight: 700, fontSize: 'var(--text-lg)', color: 'var(--text-primary)' }}>{t('roadmap.graph.emptyTitle')}</div>
         <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>{t('roadmap.graph.emptyBody')}</p>
         <Button onClick={onAddFirstStep}>{t('roadmap.graph.emptyAction')}</Button>
         <p style={{ margin: 0, fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)' }}>{t('roadmap.graph.emptyPaste')}</p>

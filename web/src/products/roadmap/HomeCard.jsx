@@ -30,7 +30,7 @@ export function HomeCard() {
 
   const newest = trees?.length ? trees[0] : null;
   const resume = newest ? resumeOf(newest) : null;
-  const progress = newest && <span className="wm-rhc-mono">{`${newest.done ?? 0}/${newest.total ?? 0}`}</span>;
+  const progress = newest && <span className="wm-rhc-count">{`${newest.done ?? 0}/${newest.total ?? 0}`}</span>;
 
   return (
     <>
@@ -62,11 +62,11 @@ const CSS = `
             transition:box-shadow 150ms var(--ease-standard), transform 150ms var(--ease-standard); }
   .wm-rhc:hover { box-shadow:var(--shadow-md); }
   .wm-rhc:active { transform:scale(0.97); }
-  .wm-rhc-head { display:flex; align-items:center; gap:9px; font-family:var(--font-display);
+  .wm-rhc-head { display:flex; align-items:center; gap:9px; font-family:var(--font-text);
                  font-weight:700; font-size:17px; color:var(--text-primary); }
   .wm-rhc-dot { width:10px; height:10px; border-radius:50%; flex:none; }
-  .wm-rhc-body { font-family:var(--font-body); font-size:14px; line-height:1.5; color:var(--text-secondary); }
-  .wm-rhc-mono { font-family:var(--font-mono); color:var(--text-primary); }
+  .wm-rhc-body { font-family:var(--font-text); font-size:14px; line-height:1.5; color:var(--text-secondary); }
+  .wm-rhc-count { font-family:var(--font-text); font-variant-numeric: tabular-nums; color:var(--text-primary); }
   .wm-rhc-link { font-weight:700; font-size:13.5px; color:var(--text-link); }
 
   @media (prefers-reduced-motion: reduce) { .wm-rhc { transition:none; } .wm-rhc:active { transform:none; } }

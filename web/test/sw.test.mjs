@@ -148,7 +148,7 @@ test('hashed assets use complete generations before touching the network', async
 test('a script or style whose name carries no hash is asked of the network each time, and answers from its last copy with no connection', async () => {
   let online = true, version = 'OLD';
   const worker = boot({ cached: { ...oldGeneration(), [ASSET_CACHE]: { '/appearance.js': reply('KEPT-BEFORE'), '/assets/lazy.js': reply('KEPT-HASHED'),
-    '/fonts/nunito.woff2': reply('KEPT-FACE') } },
+    '/fonts/inter.woff2': reply('KEPT-FACE') } },
     fetches: (url) => { if (!online) throw new TypeError('offline'); return reply(`${version}:${url}`); } });
   assert.equal((await worker.handle(`${ORIGIN}/appearance.js`, { destination: 'script' })).body, 'OLD:/appearance.js');
   version = 'NEW';
@@ -157,7 +157,7 @@ test('a script or style whose name carries no hash is asked of the network each 
   assert.deepEqual(worker.network.map(({ key, options }) => [key, options.cache]),
     [['/appearance.js', 'no-cache'], ['/appearance.js', 'no-cache'], ['/chrome.css', 'no-cache']]);
   assert.equal((await worker.handle(`${ORIGIN}/assets/lazy.js`, { destination: 'script' })).body, 'KEPT-HASHED');
-  assert.equal((await worker.handle(`${ORIGIN}/fonts/nunito.woff2`, { destination: 'font' })).body, 'KEPT-FACE');
+  assert.equal((await worker.handle(`${ORIGIN}/fonts/inter.woff2`, { destination: 'font' })).body, 'KEPT-FACE');
   assert.equal((await worker.handle(`${ORIGIN}/assets/old.js`, { destination: 'script' })).body, 'OLD-ASSET');
   assert.equal(worker.network.length, 3);
   online = false;
@@ -321,10 +321,9 @@ function chunk(modules, imports = [], dynamicImports = [], assets = [], css = []
   return { type: 'chunk', modules: Object.fromEntries(modules.map((name) => [name.startsWith('/') ? name : `/web/src/${name}`, {}])), code: 'code',
     imports, dynamicImports, viteMetadata: { importedAssets: new Set(assets), importedCss: new Set(css) } };
 }
-test('precache follows the shell and room graph, excluding neural runtime, the front page\'s face and unrelated assets', () => {
+test('precache follows the shell and room graph, its face included, excluding neural runtime and unrelated assets', () => {
   const bundle = {
-    'assets/main.js': { ...chunk(['main.jsx'], [], ['assets/gym.js', 'assets/journal.js', 'assets/showcase.js'], ['assets/nunito.woff2', 'assets/inter.woff2']), isEntry: true },
-    'assets/nunito.woff2': { type: 'asset', source: 'font', originalFileNames: ['node_modules/@fontsource/nunito/files/nunito-latin-400-normal.woff2'] },
+    'assets/main.js': { ...chunk(['main.jsx'], [], ['assets/gym.js', 'assets/journal.js', 'assets/showcase.js'], ['assets/inter.woff2']), isEntry: true },
     'assets/inter.woff2': { type: 'asset', source: 'font', originalFileNames: ['node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'] },
     'assets/gym.js': chunk(['products/gym/GymApp.jsx'], [], [], [], ['assets/gym.css']),
     'assets/journal.js': chunk(['products/journal/JournalApp.jsx', 'products/journal/search/neural/neuralEmbedder.js'], [], ['assets/neural.js']),
@@ -337,7 +336,7 @@ test('precache follows the shell and room graph, excluding neural runtime, the f
   };
   let manifest;
   offlineShell().generateBundle.call({ emitFile: (file) => { manifest = JSON.parse(file.source); } }, {}, bundle);
-  assert.deepEqual(manifest, ['/assets/gym.css', '/assets/gym.js', '/assets/journal.js', '/assets/main.js', '/assets/nunito.woff2']);
+  assert.deepEqual(manifest, ['/assets/gym.css', '/assets/gym.js', '/assets/inter.woff2', '/assets/journal.js', '/assets/main.js']);
 });
 
 test('the build refuses a shell and room graph over the fixed precache budget', () => {
