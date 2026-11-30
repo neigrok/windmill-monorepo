@@ -1,6 +1,7 @@
 // §2.4 values against the registry: ids, field values and command arguments in their units and domains, every number on
-// its domain's quantum at any depth (§6.1 step 2); and §7.1 step 4's rounding of every number to its domain's quantum.
-// Every integer is a safe integer (§9.1), as `asInteger` reads one.
+// its domain's quantum at any depth (§6.1 step 2); §7.1 step 4's rounding of every number to its domain's quantum; and §7.4
+// conformance, a pending write as the registry declares it. Every integer is a safe integer (§9.1), as `asInteger` reads
+// one.
 
 extension Registry {
   // A tree or overlay reference names an id of the governing type.
@@ -76,6 +77,35 @@ extension Registry {
     return Command(name: command.name, args: .object(JSON.Object(uniqueKeysWithValues: rounded)))
   }
 
+  // §7.4 conformance: a pending write as this registry declares it, whatever registry it was committed under. Each delta
+  // keeps the fields and texts its type declares, and goes once it holds neither a life nor one of them; a guard goes
+  // with its undeclared field; a product command keeps the arguments it declares (an inverse command its `evidence` too),
+  // each holding only the object properties its domain declares. A type or command the registry does not declare, and an
+  // engine command's fixed arguments, are left as they are, for admission. Pure and idempotent.
+  public func conformed(_ intent: Intent) -> Intent {
+    var declared = intent
+    declared.deltas = intent.deltas.map { conformed($0) }.filter { $0.lattice.life != nil || !$0.lattice.fields.isEmpty || !$0.texts.isEmpty }
+    declared.guards = intent.guards.filter { guarded in type(guarded.key.type).map { $0.field(guarded.field) != nil } ?? true }
+    guard let command = intent.command, let definition = self.command(command.name), definition.engine == nil,
+          case .object(let args) = command.args else { return declared }
+    let kept = args.members.compactMap { name, value -> (String, JSON)? in
+      if let argument = definition.args.first(where: { $0.name.utf8.elementsEqual(name.utf8) }) { return (name, argument.domain?.conformed(value) ?? value) }
+      return definition.inverse && name == "evidence" ? (name, value) : nil
+    }
+    declared.command = Command(name: command.name, args: .object(JSON.Object(uniqueKeysWithValues: kept)))
+    return declared
+  }
+
+  // A delta, as conformance and the views (§7.6) read it: the fields and texts its type declares. A type the registry does
+  // not declare is left as it is.
+  public func conformed(_ delta: Delta) -> Delta {
+    guard let definition = type(delta.key.type) else { return delta }
+    var declared = delta
+    declared.lattice.fields = delta.lattice.fields.filter { definition.field($0.key) != nil }
+    declared.texts = delta.texts.filter { definition.field($0.key) != nil }
+    return declared
+  }
+
   static func isEpochMs(_ value: JSON) -> Bool {
     (try? value.asInteger(atLeast: 0)) != nil
   }
@@ -134,6 +164,21 @@ extension Domain {
         }
       }
       return required.allSatisfy { object[$0] != nil }
+    }
+  }
+
+  // §7.4: the value holding only the object properties the domain declares, at any depth, through array items and nested
+  // objects. A value off the domain's shape is left as it is.
+  public func conformed(_ value: JSON) -> JSON {
+    switch (shape, value) {
+    case (.array(let items, _), .array(let elements)):
+      return .array(elements.map(items.conformed))
+    case (.object(let properties, _), .object(let object)):
+      return .object(JSON.Object(uniqueKeysWithValues: object.members.compactMap { name, member in
+        properties.first { $0.name.utf8.elementsEqual(name.utf8) }.map { (name, $0.domain.conformed(member)) }
+      }))
+    default:
+      return value
     }
   }
 
