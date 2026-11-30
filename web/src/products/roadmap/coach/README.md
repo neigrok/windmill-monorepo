@@ -214,6 +214,8 @@ A round is a function of the engine's request (`request.tools`, `request.message
 what `onText` streams, never the `ended` message's parts.
 
 A browser test opens the room on `test/products/roadmap/coach/coachRoomHost.js`, whose Vite plugin swaps
-`/platform/ai/client.js` for a played client and pins `coachSwitch.js` and `replicaRoom.js`. `play(page, ...rounds)` gives
-the played service its next rounds, `ask(page, question)` asks in Coach's field, `log(page)` reads the conversation and
-`settled(page)` waits for the turn the page runs to end.
+`/platform/ai/client.js` for a played client and pins `coachSwitch.js` and `replicaRoom.js`. `room.ownersRoom(t, DESK)`
+opens the owner's room on a fresh server, the roadmap planted, in a context of the test's (`DESK` and `PHONE` are its
+windows); `play(page, ...rounds)` gives the played service its next rounds, `ask(page, question)` asks in Coach's field,
+`log(page)` reads the conversation, `settled(page)` waits for the turn the page runs to end and `told(page, prefix)` reads
+the events the page told.
