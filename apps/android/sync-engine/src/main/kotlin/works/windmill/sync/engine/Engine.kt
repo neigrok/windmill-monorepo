@@ -350,7 +350,7 @@ class Engine internal constructor(val registry: Registry, internal val store: En
             held = held || entry.state == "held"
             if (entry.state == "held" && mode == ViewMode.stored) continue
             exists = true; pending = true
-            val delta = written.conformed(registry)
+            val delta = written.declaredIn(registry)
             lattice = Join.record(registry.type(key.type), lattice, delta.lattice)
             for ((name, text) in delta.texts) texts[name] = TextValueState(text.text, false, true)
             serials.putAll(delta.serials)
@@ -364,7 +364,7 @@ class Engine internal constructor(val registry: Registry, internal val store: En
         outbox: List<OutboxDelta> = outboxDeltas(replica, scope, key)): Lattice? {
         var lattice = store.row(replica.id, scope, key)?.lattice
         for ((entry, delta) in outbox) if ((mode == ViewMode.drawn || entry.state != "held") && delta !in gone)
-            lattice = Join.record(registry.type(key.type), lattice ?: Lattice(), delta.conformed(registry).lattice)
+            lattice = Join.record(registry.type(key.type), lattice ?: Lattice(), delta.declaredIn(registry).lattice)
         return lattice
     }
     internal fun keys(replica: ReplicaState, scope: ScopeRef, type: String, field: String? = null, id: RecordID? = null): Set<RecordKey> {

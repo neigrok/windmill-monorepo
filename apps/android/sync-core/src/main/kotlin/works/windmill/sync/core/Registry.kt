@@ -157,6 +157,8 @@ class Domain(val json: Json) {
     val pattern: Pattern? = json["pattern"]?.str()?.let(::Pattern)
     val items: Domain? = json["items"]?.let(::Domain)
     val properties: Map<String, Domain> = json["properties"]?.obj()?.mapValues { Domain(it.value) } ?: emptyMap()
+    // The property names an object domain once declared and declares no more (§2.4): a pending write sheds them (§7.4).
+    val retired: List<String> = json["retired"]?.distinctStrings() ?: emptyList()
     val required: List<String> = json["required"]?.distinctStrings() ?: emptyList()
     val bounds: Bounds? = if (type == "string") Bounds.read(json) else null
     init {
@@ -164,7 +166,7 @@ class Domain(val json: Json) {
             "string" -> listOf("enum", "pattern", "unit", "min", "max")
             "number" -> listOf("integer", "min", "max", "quantum")
             "array" -> listOf("items", "maxItems")
-            "object" -> listOf("properties", "required")
+            "object" -> listOf("properties", "required", "retired")
             "boolean", "fracKey", "stamp", "id", "json" -> emptyList()
             else -> throw RegistryError("domain")
         }
@@ -173,6 +175,7 @@ class Domain(val json: Json) {
         json["integer"]?.bool()
         json["min"]?.num(); json["max"]?.num(); json["maxItems"]?.long(0)
         require(properties.keys.all { it.matches(Regex("[a-z][A-Za-z0-9]*")) })
+        require(retired.all { it.matches(Regex("[a-z][A-Za-z0-9]*")) } && retired.none(properties::containsKey))
         require(required.all { it.matches(Regex("[a-z][A-Za-z0-9]*")) })
     }
     fun admits(value: Json): Boolean {
@@ -203,12 +206,12 @@ class Domain(val json: Json) {
         type == "object" && value is Json.Obj -> Json.Obj(value.members.map { (key, member) -> key to (properties[key]?.rounded(member) ?: member) })
         else -> value
     }
-    // §7.4 conformance: the value holding only the object properties this domain declares, at any depth, through array items and
-    // nested objects. A value off this domain's shape is left as it is.
+    // §7.4 conformance: the value without the object properties this domain retires, at any depth, through array items and nested
+    // objects. Every other property, and a value off this domain's shape, is left as it is.
     fun conformed(value: Json): Json = when {
         type == "array" && value is Json.Arr -> Json.Arr(value.values.map { items!!.conformed(it) })
         type == "object" && value is Json.Obj ->
-            Json.Obj(value.members.filterKeys { it in properties }.map { (key, member) -> key to properties.getValue(key).conformed(member) })
+            Json.Obj(value.members.filterKeys { it !in retired }.map { (key, member) -> key to (properties[key]?.conformed(member) ?: member) })
         else -> value
     }
 }
@@ -249,6 +252,8 @@ class TypeDef(val json: Json) {
     val idDomain = json["idDomain"]?.let(::Domain)
     val idMaxChars: Long? get() = idDomain?.bounds?.max
     val fields = json.member("fields").obj().mapValues { FieldDef(it.key, it.value) }
+    // The field and text names this type once declared and declares no more (§2.4): a pending write sheds them (§7.4).
+    val retired: List<String> = json["retired"]?.distinctStrings() ?: emptyList()
     val seeded = json["seeded"]
     val mint = json["mint"]?.let(::Mint)
     val cap = json["cap"]?.long(1)
@@ -258,8 +263,9 @@ class TypeDef(val json: Json) {
     init {
         require(name.matches(Regex("[a-z][A-Za-z0-9]*")))
         require(scope == "tree" || scope == "overlay" || scope.matches(Regex("product:[a-z][a-z0-9]*")))
-        json.expectKeys(listOf("type", "scope", "identity", "life", "origins", "fields"), listOf("idSpace", "idPattern", "idDomain", "key", "singletonId", "derive", "seeded", "mint", "wholePut", "revivable", "deadRows", "governs", "cap", "visibleWhen", "primary", "headline"))
+        json.expectKeys(listOf("type", "scope", "identity", "life", "origins", "fields"), listOf("idSpace", "idPattern", "idDomain", "key", "singletonId", "derive", "seeded", "mint", "wholePut", "revivable", "deadRows", "governs", "cap", "visibleWhen", "primary", "headline", "retired"))
         require(identity in listOf("minted", "derived", "keyed", "singleton"))
+        require(retired.all { it.matches(Regex("[a-z][A-Za-z0-9]*")) } && retired.none(fields::containsKey))
         val origins = json.member("origins").distinctStrings()
         require("replica" in origins && origins.all { it in listOf("replica", "server") })
         json["idSpace"]?.let { require(it.str() in listOf("scope", "global")) }

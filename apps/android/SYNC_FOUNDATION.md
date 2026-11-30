@@ -39,8 +39,8 @@ request deadlines, server waits, backoff, heartbeat, holds, subscriptions and cl
 sessions pin decisions, account and hold generation. Lineage, fork guards, reidentification, epoch
 changes, refusal folding, restamping, write maps and intent-result/device hooks are transactional.
 The sender conforms each entry it numbers or sends again to the registry (engine §7.4): a write an older
-build queued lands without what the registry no longer declares, views draw it so, and an Undo or Redo
-kept from then restores only declared fields (`push/conform.json`).
+build queued lands without the names the registry retires, views draw a pending write with declared fields
+only, and an Undo or Redo kept from then restores only declared fields (`push/conform.json`).
 
 The release timer retries recoverable commit failures after a fixed, bounded one-second delay and
 preserves cancellation. Removal predictions stamp life dead, retain a minted/derived record's born,

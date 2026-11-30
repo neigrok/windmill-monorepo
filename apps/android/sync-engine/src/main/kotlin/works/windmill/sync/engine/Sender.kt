@@ -29,7 +29,6 @@ internal fun Engine.heldBack(replica: ReplicaState): Set<Entry> {
 }
 internal fun ReplicaState.pushRequest(intents: List<Intent>) = Json.objectOf("replica" to Json.of(id), "account" to Json.of(account!!),
     "ackThrough" to meta.member("ackThrough"), "intents" to Json.Arr(intents.map { it.json }))
-private fun digest(intent: Intent) = Json.of(Sha256.hex(intent.json.jcs.encodeToByteArray()))
 // §7.4: every entry it sends again or numbers is first conformed to the registry and stored so; a sent one changed takes a new digest,
 // and one left with no delta and no command of its own ends as a silent fold ends it, a sent one first giving its n back with every
 // later sent entry, as a one-intent 400 does.
@@ -50,7 +49,7 @@ fun Engine.nextPush(limit: Int = Constants.PUSH_MAX_INTENTS): Json? = write(Engi
             continue
         }
         entry.intent = conformed
-        entry.json = entry.json.with("digest" to digest(conformed))
+        entry.json = entry.json.with("digest" to Json.of(conformed.digest))
     }
     if (sent().none { it.intent.command != null }) {
         val intents = sent().map { it.intent }.toMutableList()
@@ -75,7 +74,7 @@ fun Engine.nextPush(limit: Int = Constants.PUSH_MAX_INTENTS): Json? = write(Engi
             }
             if (intents.size >= max || intents.isNotEmpty() && replica.pushRequest(intents + intent).jcs.encodeToByteArray().size > pushMaxBytes) break
             entry.intent = intent
-            entry.json = entry.json.with("n" to Json.of(n), "digest" to digest(intent))
+            entry.json = entry.json.with("n" to Json.of(n), "digest" to Json.of(intent.digest))
             replica.move(entry, "number", ended); replica.meta = replica.meta.with("nextN" to Json.of(n + 1)); intents.add(intent)
             if (intent.command != null) break
         }
