@@ -1666,7 +1666,8 @@ older probe registry, which declared both, and the card's confirmed row keeps it
   until it is numbered.
 - An entry left with no delta and no command of its own ends `undone` with event `silent-fold`, with no notice.
   A sent one first gives its `n` back: `nextN` becomes its `n`, and it and every later sent entry return to
-  ready, the later ones numbered again in commit order.
+  ready, the later ones numbered again in commit order, whatever order their old numbers ran in. A store that
+  keeps sent numbers unique by index keeps them unique at every statement of that transaction.
 - A view draws a pending delta's declared fields and texts only, so its `mood` never meets the confirmed row's.
 - An Undo of an act, and a Redo of a cancellation, kept under the older registry restore only what the registry
   declares (§7.3 Materialize): an operation on an undeclared field is never planned or bound, and a created

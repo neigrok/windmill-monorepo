@@ -129,6 +129,25 @@ function outboxes() {
   assert.notEqual(givenBack.expect.device.replicas[0].outbox[0].digest, sentEmptied[1].digest);
   assert.ok(admitted(renumbered.intents).every(({ s }) => s === 'ok'));
 
+  // Holding entries back numbers them out of commit order: here the last one committed took n 1. A store that writes
+  // the renumbered entries one row at a time must never let two sent rows share an n between its statements.
+  const numberedOutOfOrder = [
+    entry(1, 'sent', 2000, { d: [update({ title: 'One' }, 2000)] }, { n: 4 }),
+    entry(2, 'sent', 3000, { d: [update({ title: 'Two' }, 3000)] }, { n: 3 }),
+    entry(3, 'sent', 4000, { d: [update({ title: 'Three' }, 4000)] }, { n: 2 }),
+    entry(4, 'sent', 5000, { d: [update({ mood: 'glad' }, 5000)] }, { n: 1 }),
+  ];
+  const outOfOrder = stepsVector('sent entries numbered out of commit order, the first by n left with nothing: the others are numbered again in commit order',
+    { device: seeded(numberedOutOfOrder, 5), steps: [{ op: 'push', deviceNow: 6000 }] });
+  const [inCommitOrder] = outOfOrder.expect.returns;
+  assert.deepEqual(inCommitOrder.intents.map(({ gestureId, n }) => [gestureId, n]), [['g1', 1], ['g2', 2], ['g3', 3]]);
+  assert.deepEqual(outOfOrder.expect.ended, [{ localId: 'g4/0', outcome: 'undone', event: 'silent-fold' }]);
+  const [renumberedReplica] = outOfOrder.expect.device.replicas;
+  assert.equal(renumberedReplica.meta.nextN, 4);
+  assert.deepEqual(renumberedReplica.outbox.map(({ localId, state, n, intent, digest }) => [localId, state, n, intent, digest]),
+    inCommitOrder.intents.map((intent) => [`${intent.gestureId}/0`, 'sent', intent.n, intent, intentDigest(intent)]));
+  assert.ok(admitted(inCommitOrder.intents).every(({ s }) => s === 'ok'));
+
   const newerQueued = runSteps({ device: seeded([], 1), steps: [
     { op: 'commit', scope: 'self/probe', changes: [{ op: 'create', t: 'card', id: 'cardAAAA0002', f: { title: 'Two', aside: 'kept' } }], deviceNow: 5000 },
     { op: 'commit', scope: 'self/probe', changes: [{ op: 'update', t: 'card', id: CARD, f: { aside: 'too' } }], opts: { guard: [{ t: 'card', id: CARD, field: 'aside' }] }, deviceNow: 5001 },
@@ -142,7 +161,7 @@ function outboxes() {
   const landed = admitted(carried.intents, NEWER);
   assert.ok(landed.every(({ s }) => s === 'ok'));
   assert.deepEqual(landed.cards.map(({ id, f }) => [id, f.aside[0]]), [[CARD, 'too'], ['cardAAAA0002', 'kept']]);
-  return [queuedBefore, givenBack, olderLeader];
+  return [queuedBefore, givenBack, outOfOrder, olderLeader];
 }
 
 // The device an older build left: its steps run under the older registry against a server of the same, each push
