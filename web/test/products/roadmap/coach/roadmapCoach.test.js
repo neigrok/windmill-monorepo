@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { called, coachOver, committed, done, messageOf, openRoom, roadmapRegistry, sailing, settle } from './coachRig.js';
 
+const { installationOf } = await import('../../../../src/platform/ai/installation.js');
 const { Id } = await import('../../../../src/platform/domain-kit/entities.js');
+const { API_BASE } = await import('../../../../src/shell/apiBase.js');
 const { coachRowsToForget, coachSeatWillChange, coachSignOutBegins, roadmapCoachOf } = await import('../../../../src/products/roadmap/coach/roadmapCoach.js');
 const { RoadmapTurn } = await import('../../../../src/products/roadmap/coach/turnHost.js');
 const { CoachMessage, CoachProposal, CoachThread, CoachWriteFate, Conversation, OpenTurn } = await import('../../../../src/products/roadmap/domain/conversation.js');
@@ -375,6 +377,35 @@ test('a page has one Coach for its engine, composed on the browser\'s locks and 
   assert.deepEqual({ snapshot: coach.getSnapshot(), installation: coach.ai.client.transport.installation(), seat: coach.seat }, {
     snapshot: { draft: '', turn: null, stopping: false, refusal: null, fault: null, withdrawn: null, allowance: null, live: null, writes: [], seat: a.engine.activeBinding() },
     installation: 'the installation credential', seat: { kind: 'bound', key: a.engine.activeBinding() } });
+});
+
+test('the page\'s Coach tells its AI transport the seat that asks: signed out the pass request sends the installation and no cookie, signed in the cookie with the installation beside it; given none, it presents the page\'s one installation', async (t) => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true, locks: { request: (name, options, body) => body({ name }) } } });
+  const fetched = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (url, options) => {
+    asked.push({ door: new URL(url, 'http://windmill.test').pathname, credentials: options.credentials, installation: options.headers['X-Windmill-Installation'] ?? null });
+    return new Response(null, { status: 404 });
+  };
+  t.after(() => {
+    globalThis.fetch = fetched;
+    if (had) Object.defineProperty(globalThis, 'navigator', had); else delete globalThis.navigator;
+  });
+  const out = await sailing(t, { anonymous: true });
+  const account = await sailing(t);
+  const seats = [];
+  for (const { a } of [out, account]) {
+    const coach = roadmapCoachOf(a.engine, { installation: () => 'the installation credential' });
+    seats.push(coach.seat.kind);
+    await coach.ai.client.transport.pass({}, { asking: true });
+  }
+  assert.deepEqual({ seats, asked }, { seats: ['anon', 'bound'], asked: [
+    { door: '/v1/ai/passes', credentials: 'omit', installation: 'the installation credential' },
+    { door: '/v1/ai/passes', credentials: 'include', installation: 'the installation credential' },
+  ] });
+  const { a } = await sailing(t);
+  assert.equal(roadmapCoachOf(a.engine).ai.client.transport.installation, installationOf(API_BASE).credential);
 });
 
 test('a conversation a turn of this browser still answers is busy in every tab, while another tab asks in another conversation; signed out with no credential to ask with, the question comes back in the sign-in state, which stands while the pass door answers so', async (t) => {

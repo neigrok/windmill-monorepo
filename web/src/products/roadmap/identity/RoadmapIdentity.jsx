@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Activity, ChevronLeft, Compass, Download, GitFork, Keyboard, MoreHorizontal, Settings, Share, Sparkles } from 'lucide-react';
+import { Activity, ChevronLeft, Compass, Download, GitFork, Keyboard, MessagesSquare, MoreHorizontal, Settings, Share, Sparkles } from 'lucide-react';
 import { Tooltip } from '../../../design-system';
 import { requestNavigation } from '../../../shell/navigation.js';
 import { track } from '../../../telemetry/beacon.js';
@@ -11,15 +11,18 @@ import { usePopoverDismissal } from '../popoverDismissal.js';
 import { RoadmapSheet } from './RoadmapSheet.jsx';
 import { ViewSwitch } from './ViewSwitch.jsx';
 import { DEMO_BYLINE, LABELS, ROADMAP_VERBS, backTo, formatCount, nextChip, progressFigure, progressLabel, reasonLine, upNextCount } from '../copy.js';
+import { t } from '../i18n/index.js';
 import './identity.css';
 
 const FULL_DESKTOP_QUERY = '(min-width: 1280px)';
 
 // `back` is the tree this one was gone into from, with the way back to it: a chip in the first slot from 744px, a
-// chevron with that tree as an eyebrow over the title on a phone.
+// chevron with that tree as an eyebrow over the title on a phone. `onCoach(entry, { opener, transaction })` opens Coach
+// from the row, the tablet's More and the phone's sheet, where the room has one, in Ask AI's place; `coachOpen` says it
+// shows, and `docked` that it stands beside the room, which then folds as its 1024 to 1279 width does whatever the window's.
 export function RoadmapIdentity({
   band, view, role, title, loading = false, back = null, switcher, recovery = null, progress, onSwitchView, graphUnavailable = false, onGraphUnavailable, guide = null, sheetGuide = null, guideOpen = false, find, next,
-  onAskAI, onShare, onNewStep, onExport, onSettings, onShortcuts, onFork, sheet, onBottom, onActivity, activityOpen = false,
+  onAskAI, onCoach = null, coachOpen = false, docked = false, onShare, onNewStep, onExport, onSettings, onShortcuts, onFork, sheet, onBottom, onActivity, activityOpen = false,
 }) {
   const bar = useRef(null);
   const titleButton = useRef(null);
@@ -27,7 +30,8 @@ export function RoadmapIdentity({
   const nextButton = useRef(null);
   const moreBox = useRef(null);
   const nextBox = useRef(null);
-  const [fullDesktop, setFullDesktop] = useState(() => typeof window !== 'undefined' && window.matchMedia(FULL_DESKTOP_QUERY).matches);
+  const [wideWindow, setWideWindow] = useState(() => typeof window !== 'undefined' && window.matchMedia(FULL_DESKTOP_QUERY).matches);
+  const fullDesktop = wideWindow && !docked;
   const [overlay, setOverlay] = useState(null);
   const phone = band === 'phone';
   const owner = role === 'owner';
@@ -39,6 +43,7 @@ export function RoadmapIdentity({
   const menuItems = [
     ...(tablet ? [
       { verb: 'askAI', label: ROADMAP_VERBS.askAI, icon: Sparkles, key: '⌘K', act: onAskAI },
+      { verb: 'coach', label: t('roadmap.coach.title'), icon: MessagesSquare, key: '⌘K', quiet: true, act: onCoach && (() => onCoach('more', { opener: moreButton.current })) },
       { verb: 'share', label: ROADMAP_VERBS.shareRoadmap, icon: Share, act: onShare },
     ] : []),
     { verb: 'activity', label: ROADMAP_VERBS.activity, icon: Activity, key: 'A', act: onActivity },
@@ -52,7 +57,7 @@ export function RoadmapIdentity({
 
   useEffect(() => {
     const media = window.matchMedia(FULL_DESKTOP_QUERY);
-    const change = () => setFullDesktop(media.matches);
+    const change = () => setWideWindow(media.matches);
     change();
     media.addEventListener('change', change);
     return () => media.removeEventListener('change', change);
@@ -180,6 +185,18 @@ export function RoadmapIdentity({
             }}
           />
         )}
+        {(!owner || !tablet) && onCoach && (
+          <RowButton
+            tooltip={desktop}
+            label={t('roadmap.coach.title')}
+            icon={MessagesSquare}
+            expanded={fullDesktop}
+            keycap={fullDesktop ? '⌘K' : null}
+            brand
+            coach={coachOpen}
+            onClick={(event) => onCoach('row', { opener: event.currentTarget })}
+          />
+        )}
         {nextAvailable && <div ref={nextBox} className="st-roadmap-popover-anchor">
           <Tooltip label={nextChip(next)} side="bottom" disabled={!desktop || open === 'next'}>
             <button
@@ -270,7 +287,7 @@ export function RoadmapIdentity({
             {menuItems.map((item) => (
               <button key={item.verb} type="button" role="menuitem" onClick={() => {
                 const run = (tx) => {
-                  verb(item.verb, 'more');
+                  if (!item.quiet) verb(item.verb, 'more');
                   close();
                   return item.act(tx);
                 };
@@ -293,6 +310,7 @@ export function RoadmapIdentity({
           view={view}
           band={band}
           onAskAI={onAskAI}
+          onCoach={onCoach}
           onShare={onShare}
           onExport={onExport}
           onSettings={onSettings}
@@ -326,13 +344,15 @@ export function RoadmapIdentityFallback({ view, phone, onSwitchView, onBottom, g
   );
 }
 
-function RowButton({ label, tooltip, icon: Icon, expanded = false, primary = false, brand = false, keycap, onClick }) {
+// `coach` marks the button that opens Coach, with whether Coach shows: where Coach closes, focus returns to the button,
+// and while Coach shows the button, which the docking moves from under the pointer, names itself in no tooltip.
+function RowButton({ label, tooltip, icon: Icon, expanded = false, primary = false, brand = false, keycap, coach, onClick }) {
   const classes = [expanded ? 'st-roadmap-chip' : 'st-roadmap-icon'];
   if (primary) classes.push('st-roadmap-fork');
   if (brand) classes.push('st-roadmap-ask');
   return (
-    <Tooltip label={label} side="bottom" disabled={!tooltip}>
-      <button type="button" className={classes.join(' ')} aria-label={label} onClick={onClick}>
+    <Tooltip label={label} side="bottom" disabled={!tooltip || coach === true}>
+      <button type="button" className={classes.join(' ')} aria-label={label} data-roadmap-coach={coach === undefined ? undefined : ''} onClick={onClick}>
         <Icon size={20} aria-hidden />
         {expanded && <span>{label}</span>}
         {keycap && <kbd className="st-board-keycap" aria-hidden>{keycap}</kbd>}

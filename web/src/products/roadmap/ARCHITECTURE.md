@@ -385,7 +385,7 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
     itself to it (`enterRoom`): the room's reading, the steps under its Board's held delete, which the copy still draws
     until the hold ends, and a reader's marks make the standing roadmap the host reads (`coach/roomStanding.js`), and its
     session takes the writes. `coach/README.md` says how a turn runs and what the page's Coach offers a screen. Coach
-    stands behind `COACH_ON` (`coach/coachSwitch.js`), and no screen reaches it yet.
+    stands behind `COACH_ON` (`coach/coachSwitch.js`), where the room draws it ([Roadmap Coach in the room](#roadmap-coach-in-the-room)).
   - Such a room draws no presence and hands its session neither to a reconnect nor to a claim of the device's trees: the
     engine reconnects, and its lineage rule takes what the device holds at sign-in.
 - **Export.** The row's Export writes the room's picture (below), here `ReplicaRoadmap.seed` and the owner's marks.
@@ -1150,6 +1150,52 @@ and touches nothing on the stack (`SyncSession.holdAct`). ⌘Z and ⇧⌘Z bump 
 backed by a receipt leaves: no Undo offer stands once there may be nothing to undo. A later write with no toast of its own
 takes an earlier receipt's toast with it when ⌘Z undoes that write. A successful discard invalidates session Undo and Redo
 and captured receipts, and dismisses only toasts backed by those receipts.
+
+## Roadmap Coach in the room
+
+Where `COACH_ON` (`coach/coachSwitch.js`), `SkillTreeView` gives the room a Coach through one hook and one mount, and
+tending stands down: Ask AI, its bar, its toast and the step document's placeholder rail are not drawn, and Settings
+keeps tending's section. The demo has no Coach. `coach/useRoomCoach.js` hands the room to the page's Coach while it
+stands on a roadmap it has read (`enterRoom`, the Board's held delete and a reader's marks read as a turn needs them),
+holds which conversation shows, and offers each direct write's Undo in the room's band. `coach/RoomCoach.jsx` draws it.
+`coach/README.md` says what the page's Coach offers them.
+
+| Window | Frame |
+|---|---|
+| 1440px and up (`DOCKS_FROM`) | The 416px panel, docked in the room's Shell beside its head and the room, which lay out in the width left; the identity row and the guide's seat fold by `docked`, as at 1024–1279px |
+| 744–1439px | A bottom sheet inside the room, over a scrim |
+| below 744px | A page inside the room at `#/app/<treeId>/coach` (`coach/coachAddress.js`), `?step=<id>` on it naming the step the conversation is about |
+
+**Doors.** The row's Coach button stands in Ask AI's place, an icon while the row folds and a chip with its ⌘K keycap
+from 1280px. An owner's tablet More and phone roadmap sheet carry it. ⌘K opens it, or returns to its field, over a step
+as over the Board, and waits under a dialog. A step's ⋯ menu asks about that step. A reader has the row's button from
+744px and, on a phone, the step's menu alone. Each tells `roadmap_coach_opened` with its entry. Opening shows a fresh
+chat, about the roadmap or the step, unless the conversation the room holds still has its turn running on this page or a
+proposal waiting. Esc, Close and the page's Back close it, and focus returns to what opened it.
+
+**The page's address.** The route table and the room's step address read `…/coach` as the room beneath it
+(`roomHashOf`), so the room stays mounted under the page and reads no step from the page's address. The page is pushed
+with `roadmapCoach: { pushed: true }` in its history state, and Back traverses to the entry that opened it; a page
+reached by a link replaces its address with the room's, keeping `?step`. A share opened by its path has no hash to
+stand on, and its page is held in the room's state.
+
+**Covering.** The sheet and the page are drawn inside `.st-root`, under the room's toast seat, and make every other
+layer of the room inert while they stand. The room's keys stand down (`useRoadmapKeys`) and its toast takes the room's
+seat, so a receipt's Undo is in reach over them. A step an answer names closes the sheet or leaves the page and opens in
+the room; beside the docked panel it opens in place.
+
+**The conversation** (`coach/Conversation.jsx`) is `<ol role="log" aria-live="polite">`: the person's messages; each
+answer rendered from Markdown, a paragraph or a list a bubble (`coach/Answer.jsx`), a link to `?step=<id>` a button
+where the room holds the step and any other address a link under `SAFE_URL`; each receipt from `receiptLine`, *Undone*
+by its fate; how a turn ended where it did not complete; the line of what Coach read, which opens What Coach Read
+(`coach/WhatCoachRead.jsx`), both made from the calls the message records; and `proposals({ message, proposals, frame })`,
+the slot a message's proposals stand in after its answer, which draws nothing. While this conversation's turn runs on
+the page the field reads *Reading your roadmap…* and Send is Stop. The composer keeps its draft in the page's Coach and
+attaches one picture. History (`coach/History.jsx`) is one list, the room's roadmap first, filtered by roadmap from its
+head; a row's delete is held, with its Undo in the band.
+
+**The band.** A direct write's receipt is a line in the room's one toast slot with Undo, six seconds, over whatever
+shows; as the line leaves, the page's Coach lets the Undo go.
 
 ## Roadmap Coach's proposals
 

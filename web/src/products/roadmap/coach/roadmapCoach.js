@@ -9,6 +9,7 @@ import { preparePicture } from '../../../platform/agent/pictures.js';
 import { browserRuntime } from '../../../platform/agent/runtime.js';
 import { HostUnavailable, TurnRunner } from '../../../platform/agent/turn.js';
 import { AiClient } from '../../../platform/ai/client.js';
+import { installationOf } from '../../../platform/ai/installation.js';
 import { HttpAiTransport } from '../../../platform/ai/wire.js';
 import { ActDecision } from '../../../platform/domain-kit/acts.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
@@ -518,17 +519,18 @@ export class RoadmapCoach {
   }
 }
 
-// The page's one Roadmap Coach over the shell's sync engine. `installation` answers the browser's installation
-// credential, which a signed-out seat asks its pass on; with none, a signed-out turn ends in the engine's sign-in state.
+// The page's one Roadmap Coach over the shell's sync engine. The AI transport is told the seat that asks, an account's
+// or the browser's own signed out, and presents the page's one installation credential, which a signed-out seat asks its
+// pass on; a test gives `installation` another.
 const pages = new WeakMap();
-export function roadmapCoachOf(engine, { installation = () => null } = {}) {
+export function roadmapCoachOf(engine, { installation = installationOf(API_BASE).credential } = {}) {
   let coach = pages.get(engine);
   if (!coach) {
     const profile = new RoadmapProfile();
     const tells = new RoadmapTurnTelemetry({ catalog: profile.catalog, outcomes: Object.keys(profile.words.refusals),
       truncated: () => coach.host.lastEnd?.truncated === true });
     coach = new RoadmapCoach({ engine, profile, telemetry: tells,
-      ai: new AiClient({ transport: new HttpAiTransport({ base: API_BASE, installation }), telemetry: tells }) });
+      ai: new AiClient({ transport: new HttpAiTransport({ base: API_BASE, seat: () => coach.seat.kind, installation }), telemetry: tells }) });
     pages.set(engine, coach);
   }
   return coach;

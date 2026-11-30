@@ -9,6 +9,7 @@ import { roadmapLandingHead } from './marketing/landingHead.js';
 import { frontPicture } from './marketing/frontPicture.js';
 import { t } from './i18n/entry/index.js';
 import { YOUR_ROADMAPS } from './identity/HeldDeletion.js';
+import { roomHashOf } from './coach/coachAddress.js';
 import { COACH_ON } from './coach/coachSwitch.js';
 import { ROOM_READS_REPLICA } from './replicaRoom.js';
 
@@ -40,8 +41,9 @@ function landingAfterSignIn(forkedTree) {
   return `#/app/${forkedTree}`;
 }
 
-export function appTarget(hash) {
-  const path = hash.split('?')[0];
+// Where Coach is on, its page on a phone stands on its room's address with one more segment, and names the same roadmap.
+export function appTarget(hash, { coach = COACH_ON } = {}) {
+  const path = (coach ? roomHashOf(hash) : hash).split('?')[0];
   if (path.startsWith('#/demo')) return { treeId: DEMO_TREE_ID, birth: false, start: false, demo: true };
   if (path.startsWith('#/t/')) return { treeId: path.slice('#/t/'.length) || null, birth: false, start: false, demo: false };
   if (path === '#/app/new') return { treeId: null, birth: true, start: false, demo: false };
