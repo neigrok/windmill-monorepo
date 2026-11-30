@@ -311,22 +311,11 @@ data class SetFix(
             note = note.takeIf { it != stored.note },
         )
 
-    // An owed correction restates the whole saved row, so the account's copy of the set ends up saying exactly what
-    // this phone says.
-    constructor(set: TrainingSet) : this(set.weightKg, set.reps, set.note)
-
     fun corrected(set: TrainingSet): TrainingSet = set.copy(
         weightKg = weightKg ?: set.weightKg,
         reps = reps ?: set.reps,
         note = note ?: set.note,
     )
-
-    // Read on the ladder's grid, never off raw doubles.
-    fun moves(set: TrainingSet): Boolean {
-        val after = corrected(set)
-        if (Ladder.round(after.weightKg) != Ladder.round(set.weightKg)) return true
-        return after.reps != set.reps || after.note != set.note
-    }
 }
 
 // What a lifter says about a set that is not the set: theirs, and nothing reads it back to Coach.

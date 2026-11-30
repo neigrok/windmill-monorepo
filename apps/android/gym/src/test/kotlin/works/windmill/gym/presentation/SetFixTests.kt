@@ -36,7 +36,6 @@ class SetFixTests {
         val fix = SetFix(stored, weightKg = 82.5, reps = 5, note = "felt heavy")
 
         assertEquals(SetFix(), fix)
-        assertFalse(fix.moves(stored))
         assertEquals(stored, fix.corrected(stored))
     }
 
@@ -69,13 +68,6 @@ class SetFixTests {
     fun theWeightIsReadOnTheLaddersGridAndNotOffRawDoubles() {
         val drifted = SetFix(stored, weightKg = 82.5000001, reps = 5, note = "felt heavy")
         assertEquals(SetFix(), drifted)
-    }
-
-    // An owed correction is the one place a whole row is restated: the phone's copy must land on the
-    // account entire, so a note the lifter cleared on this device is named rather than omitted.
-    @Test
-    fun anOwedCorrectionRestatesTheWholeStoredRowRatherThanADiff() {
-        assertEquals(SetFix(82.5, 5, ""), SetFix(stored.copy(note = "")))
     }
 
     @Test
