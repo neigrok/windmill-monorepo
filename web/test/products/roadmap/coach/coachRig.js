@@ -19,7 +19,7 @@ const { ReplicaReading } = await import('../../../../src/products/roadmap/room/R
 const { Harness } = await import('../../../platform/domain-kit/harness.js');
 const { roadmapRegistry } = await import('../domain/vectors.js');
 
-export const quietTimers = { setInterval: () => null, clearInterval() {}, setTimeout, clearTimeout };
+const quietTimers = { setInterval: () => null, clearInterval() {}, setTimeout, clearTimeout };
 export const committed = (outcome) => {
   assert.equal(outcome.kind, 'committed', JSON.stringify(outcome));
   return outcome.result;
@@ -109,5 +109,3 @@ export function browserLocks() {
   };
   return { tab, kill, held: () => [...held].map(([name, lock]) => [name, lock.owner]) };
 }
-
-export { Harness, RoadmapScopes, CoachMessage, roadmapRegistry };

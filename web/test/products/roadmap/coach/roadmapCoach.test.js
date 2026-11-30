@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { called, coachOver, committed, done, messageOf, openRoom, roadmapRegistry, sailing, settle } from './coachRig.js';
+import { called, coachOver, committed, done, messageOf, openRoom, sailing, settle } from './coachRig.js';
 
 const { installationOf } = await import('../../../../src/platform/ai/installation.js');
 const { Id } = await import('../../../../src/platform/domain-kit/entities.js');
@@ -16,6 +16,7 @@ const { RoadmapScopes } = await import('../../../../src/products/roadmap/domain/
 const { BeginRound } = await import('../../../../src/products/roadmap/domain/turnRecords.js');
 const { HeldRoadmap, ReplicaRoadmap } = await import('../../../../src/products/roadmap/room/ReplicaRoadmap.js');
 const { ended, okAllowance, playedAi } = await import('../../../platform/agent/playedAi.js');
+const { roadmapRegistry } = await import('../domain/vectors.js');
 
 const offered = (request) => request.tools.map((tool) => tool.name);
 const READS = ['get_tree', 'get_nodes', 'find_nodes', 'get_progress', 'get_diagnostics'];
