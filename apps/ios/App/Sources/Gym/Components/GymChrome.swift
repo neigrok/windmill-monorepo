@@ -125,7 +125,7 @@ struct FieldWell: ViewModifier {
   @ScaledMetric(relativeTo: .body) private var height = 36.0
 
   func body(content: Content) -> some View {
-    content.multilineTextAlignment(.trailing).monospacedDigit()
+    content.multilineTextAlignment(.trailing)
       .padding(.horizontal, 10).frame(maxWidth: width, minHeight: height)
       .background(GymPalette.control, in: RoundedRectangle(cornerRadius: 10))
       .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(focused ? GymPalette.accent : .clear, lineWidth: 1.5) }

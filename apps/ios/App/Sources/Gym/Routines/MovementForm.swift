@@ -106,7 +106,7 @@ struct MovementForm: View {
             TextField("Name", text: $draft.name).focused($nameFocused)
               .textInputAutocapitalization(.words).autocorrectionDisabled().submitLabel(.done)
               .onSubmit { nameFocused = false }.accessibilityIdentifier("gym-movement-name")
-            if let counter = NameField.movement.counter(draft.name) { Text(counter).font(.caption.monospacedDigit()).foregroundStyle(GymPalette.inkDim) }
+            if let counter = NameField.movement.counter(draft.name) { Text(counter).font(.caption).foregroundStyle(GymPalette.inkDim) }
             MovementEquipmentPicker(equipment: $draft.equipment, loadCount: $draft.loadCount, identifier: "gym-movement-equipment", count: .menu)
           } footer: {
             if draft.base != nil { Text("Name and equipment apply everywhere. Targets stay in this routine.") }
