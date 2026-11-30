@@ -24,10 +24,9 @@ import sys
 import threading
 import time
 import tomllib
-import urllib.parse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "local-stack"))
-from local_stack import ROOT, Account, LocalStack, Origin, wait_for  # noqa: E402
+from local_stack import ROOT, Account, LocalStack, Origin  # noqa: E402
 
 USE = "journal.talk"
 BYTES_PER_SECOND = 48_000
