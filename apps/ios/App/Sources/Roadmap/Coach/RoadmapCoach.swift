@@ -237,10 +237,11 @@ import WindmillPlatform
   }
 
   // The form closes, by Create, Cancel, Discard or a swipe: a turn it asked is stopped, and a call that still reaches the
-  // host finds no form and fills nothing (`no-draft`). The room's composer comes back as it was.
+  // host finds no form and fills nothing (`no-draft`); its band goes with it. The room's composer comes back as it was.
   func leave(_ form: StepDraft) {
     guard self.form === form else { return }
-    if running?.drafting == true { stop() }
+    if running?.drafting == true { stop(.formClosed) }
+    if room?.band?.says == .draftUpdated { room?.endBand() }
     self.form = nil
     composing = held ?? Composing()
     held = nil
@@ -327,7 +328,7 @@ import WindmillPlatform
     }
     let tools = RoadmapToolHost(runner: runner, about: about.treeId) { [weak self] receipt, undo in self?.told(receipt, undo, of: turn.coach) }
     hosts[turn.coach] = Host(tools: tools)
-    engine.host.next = RoadmapTurnHost.Opened(turn: turn, about: about.treeId, step: about.step, seat: seat, tools: tools, drafting: form != nil)
+    engine.host.next = RoadmapTurnHost.Opened(turn: turn, about: about.treeId, step: about.step, seat: seat, tools: tools, draftStep: form?.step.description)
     asked = (question, picture, self.about, form)
     field = ""
     if picture != nil { self.picture = nil }
@@ -362,22 +363,32 @@ import WindmillPlatform
     running = nil
     if live?.message == turn.coach { live = nil }
     let withdrawn = (try? runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).find(turn.coach, in: .drawn) }) == nil
-    // A turn asked from a form that has closed since gives nothing back to the room's composer.
-    let asked = self.asked.flatMap { $0.form == nil || $0.form === form ? $0 : nil }
-    if withdrawn, let asked {
-      field = asked.question
-      picture = asked.picture
-      about = asked.about
-      if (try? runner.read(CoachThread.scope) { try $0.repository(CoachThread.self).find(turn.thread, in: .drawn) }) == nil { thread = nil }
-    }
-    if let form = asked?.form, let end, !withdrawn { ended(turn, end, in: form, question: asked?.question ?? "") }
+    let asked = self.asked
     self.asked = nil
+    let asker = asked?.form
+    if withdrawn, let asked {
+      let gone = (try? runner.read(CoachThread.scope) { try $0.repository(CoachThread.self).find(turn.thread, in: .drawn) }) == nil
+      giveBack(to: asker) {
+        ($0.field, $0.picture, $0.about) = (asked.question, asked.picture, asked.about)
+        if gone { $0.thread = nil }
+      }
+    }
+    if let asker, asker === form, let end, !withdrawn { ended(turn, end, in: asker, question: asked?.question ?? "") }
     if let end, end.state == .failed || withdrawn {
       let refused = Notice(code: end.code, allowance: engine.client.lastAllowance, signedIn: (try? seat())?.kind == .bound)
-      notice = refused
-      if withdrawn { telemetry.event("roadmap_coach_ask_refused", properties: ["reason": refused.reason]) }
+      giveBack(to: asker) { $0.notice = refused }
+      if withdrawn { telemetry.event("roadmap_coach_ask_refused", properties: ["reason": refused.reason, "door": asker == nil ? "room" : "form"]) }
     }
     closeIfSettled(turn.coach)
+  }
+
+  // What a turn gives back goes to the composer it was asked from: the one standing, or the room's, held behind the New step
+  // form; a form that has closed since takes nothing.
+  func giveBack(to asker: StepDraft?, _ change: (inout Composing) -> Void) {
+    if asker === form { return change(&composing) }
+    guard asker == nil, var room = held else { return }
+    change(&room)
+    held = room
   }
 
   // A turn of the New step form ended (05.9, 05.11, 05.12): Stop gives its sentence back to the field, its words stand over the
@@ -392,14 +403,20 @@ import WindmillPlatform
 
   func refuse(_ notice: Notice) {
     self.notice = notice
-    telemetry.event("roadmap_coach_ask_refused", properties: ["reason": notice.reason])
+    telemetry.event("roadmap_coach_ask_refused", properties: ["reason": notice.reason, "door": form == nil ? "room" : "form"])
+  }
+
+  // What stopped a turn, as `roadmap_coach_stopped` names it: the person's Stop, or the New step form closing under it.
+  enum StopCause: String {
+    case person
+    case formClosed = "form_closed"
   }
 
   // Stop (11.2): the turn ends stopped before its next round or call.
-  func stop() {
+  func stop(_ cause: StopCause = .person) {
     guard running != nil else { return }
     engine.turn.stop()
-    telemetry.event("roadmap_coach_stopped")
+    telemetry.event("roadmap_coach_stopped", properties: ["cause": cause.rawValue])
   }
 
   // MARK: - What the turn tells
@@ -521,15 +538,19 @@ import WindmillPlatform
   // Undo in the form's band (05.9b): the fields Coach wrote go back to their values just before it wrote them, the sentence
   // is back in the field with the keyboard down, the band says Undone, and the fill's receipt reads Undone in the form's
   // conversation on every device.
+  // A band that offers an Undo with no fill under it, or a fill whose receipt cannot be marked, is this phone's fault.
   func undoFill() {
-    guard let form, let undone = form.undoFill() else { return }
+    let unrecorded = { self.telemetry.failure("roadmap_write", kind: "unexpected", properties: ["write": "coachUndo"]) }
+    guard let form, let undone = form.undoFill() else { return unrecorded() }
     field = undone.sentence
     focused = false
     room?.show(.init(told: .draftUndone))
     telemetry.event("roadmap_coach_draft", properties: ["step": "undone"])
     let message = reported { try runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).find(undone.message, in: .drawn) } } ?? nil
-    guard let index = message?.receipts?.firstIndex(where: { $0.receipt?.change == .drafted }) else { return }
-    do { _ = try runner.runAct(RecordWriteFate(undone.message, receipt: index, fate: .undone)) } catch {
+    guard let index = message?.receipts?.firstIndex(where: { $0.receipt?.change == .drafted }) else { return unrecorded() }
+    do {
+      if case .refused = try runner.runAct(RecordWriteFate(undone.message, receipt: index, fate: .undone)) { unrecorded() }
+    } catch {
       room?.report(error, write: "coachUndo")
     }
   }
@@ -874,7 +895,7 @@ extension RoadmapCoach {
     }
     let host = RoadmapTurnHost(runner: runtime.roadmapRunner, profile: profile, seat: seat)
     let ports = CoachTelemetry(telemetry: telemetry, truncated: { [weak host] in host?.lastEnd?.truncated ?? false },
-                               door: { [weak host] in host?.lastDrafting == true ? "form" : "room" })
+                               door: { [weak host] in host?.door ?? "room" })
     #if DEBUG && targetEnvironment(simulator)
     let played: (any AiTransport)? = PlayedAiService.asked()
     #else

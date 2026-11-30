@@ -16,14 +16,17 @@ import WindmillPlatform
 // check (§6.2, §8); they write nothing, and the end records them as one receipt.
 @MainActor final class RoadmapTurnHost: Agent.ToolHost {
   // What a send opened, which the engine's open takes: the turn's records, what the conversation is about, the step it
-  // started from, the seat it runs under, the tool host of its abilities, and whether it was asked from the New step form.
+  // started from, the seat it runs under, the tool host of its abilities, and, of a turn asked from the New step form, the
+  // step that form makes: only that form's draft is the turn's to fill.
   struct Opened {
     let turn: RoadmapDomain.OpenTurn.Turn
     let about: String?
     let step: String?
     let seat: Agent.Seat
     let tools: RoadmapToolHost
-    var drafting = false
+    var draftStep: String?
+
+    var drafting: Bool { draftStep != nil }
   }
 
   // The turn being written, with what it has recorded of its calls and direct writes and the text its message last took.
@@ -59,13 +62,16 @@ import WindmillPlatform
   let seat: @MainActor () throws -> Agent.Seat
   let textEvery: Duration
   var generation: UInt64 = 0
-  var next: Opened?
+  var next: Opened? {
+    didSet { if let next { door = next.drafting ? "form" : "room" } }
+  }
   var writing: Writing?
   // How the turn the engine runs now ended, for its `roadmap_coach_turn` event; none while it has not, or where it never
   // reached its end.
   private(set) var lastEnd: TurnEnd?
-  // Whether the turn the engine runs now, or ran last, was asked from the New step form, for its `roadmap_coach_turn` event.
-  private(set) var lastDrafting = false
+  // Where the turn the engine runs now, or ran last, was asked, as the turn itself says, for its `roadmap_coach_turn` event:
+  // `room`, or `form` for the New step form; a turn read back after the process ended says so by its conversation.
+  private(set) var door = "room"
   weak var listener: (any Listener)?
 
   init(runner: ActionRunner, profile: CoachProfile, seat: @escaping @MainActor () throws -> Agent.Seat, textEvery: Duration = .seconds(1)) {
@@ -79,23 +85,28 @@ import WindmillPlatform
 
   func open(_ input: TurnInput) async throws -> Agent.OpenTurn {
     lastEnd = nil
-    lastDrafting = false
     guard let opened = next, opened.turn.coach.description == input.turnId else { throw HostFailure.recordGone }
-    lastDrafting = opened.drafting
     next = nil
     let lease = try leased(input)
     let started = Writing(opened)
     writing = started
     let context = try opened.tools.context(step: opened.step)
     started.calls.append(Self.contextCall(context, about: opened.about))
-    // §8: a turn from the New step form is told its draft after the context, and records that it was.
-    let draft = try opened.drafting ? listener?.draft.map { try opened.tools.context(of: $0) } : nil
-    if draft != nil { started.calls.append(CoachCall(ability: CoachCall.draft, treeId: opened.about, outcome: "ok")) }
     let history = try runner.read(CoachThread.scope) { try Conversation.read($0, thread: opened.turn.thread) }?.messages ?? []
     let earlier = history.filter { $0.id != opened.turn.person && $0.id != opened.turn.coach }
     guard case .success(let told) = context else { return Agent.OpenTurn(lease: lease, history: profile.history(earlier), pictures: input.pictures) }
+    // §8: a turn from the New step form is told its draft after the context, and records that it was.
+    let draft = try form(of: opened).map { try opened.tools.context(of: $0) }
+    if draft != nil { started.calls.append(CoachCall(ability: CoachCall.draft, treeId: opened.about, outcome: "ok")) }
     let parts = [profile.context(told, about: opened.about)] + (draft.map { [profile.context(draft: $0)] } ?? [])
     return Agent.OpenTurn(lease: lease, history: profile.history(earlier), context: parts, pictures: input.pictures)
+  }
+
+  // The draft of the New step form a turn was asked from, while that form stands: none for a room's turn, and none once the
+  // form has closed, or another form stands in its place.
+  func form(of opened: Opened) -> DraftedStep? {
+    guard let step = opened.draftStep, let draft = listener?.draft, draft.step.utf8.elementsEqual(step.utf8) else { return nil }
+    return draft
   }
 
   // The context as the turn's first call records it: of one roadmap the steps it was told of and how many are done, of all
@@ -115,7 +126,6 @@ import WindmillPlatform
   // Engine §5, the process ends: the turn its mark names, while this replica writes it, with the round the mark holds.
   func recover(_ input: TurnInput) async throws -> Recovery? {
     lastEnd = nil
-    lastDrafting = false
     let marks = try runner.runAct(RecoverMark())
     let found: [RunningMark] = switch marks {
     case .committed(let marks, _), .unchanged(let marks): marks
@@ -125,6 +135,8 @@ import WindmillPlatform
     let replica = try runner.read(CoachMessage.scope) { $0.replica }
     guard let message = try runner.read(CoachMessage.scope, { try $0.repository(CoachMessage.self).find(mark.message, in: .drawn) }),
           message.isCoach, message.replica == replica, message.state == .running || message.state == .interrupted else { return nil }
+    let asked = try runner.read(CoachThread.scope) { try Conversation.read($0, thread: message.threadId) }?.form
+    door = asked == .newStep ? "form" : "room"
     let lease = try leased(input)
     return Recovery(lease: lease, mark: Agent.Mark(turnId: input.turnId, callId: mark.callId, textBytesBeforeRound: mark.bytesBefore), text: message.text)
   }
@@ -259,15 +271,15 @@ import WindmillPlatform
     guard let writing else { throw HostFailure.recordGone }
     if call.name == DraftStep.name {
       // §6.2: checked over the form's draft as it stands, and taken by the form in the same span, so no keystroke falls between.
-      let form = writing.opened.drafting ? listener?.draft : nil
-      switch try writing.opened.tools.draft(call.input, into: form) {
+      let open = form(of: writing.opened)
+      switch try writing.opened.tools.draft(call.input, into: open) {
       case .failure(let refusal):
         writing.calls.append(Self.call(call, outcome: refusal.code.rawValue, answer: nil))
         return .refusal(refusal.code.rawValue)
       case .success(let fill):
         writing.calls.append(Self.call(call, outcome: "ok", answer: nil))
         writing.filled.formUnion(fill.filled)
-        writing.drafted = form?.step
+        writing.drafted = open?.step
         listener?.drafted(fill, of: writing.opened.turn.coach)
         return .success(fill.result.jcsText)
       }

@@ -48,7 +48,7 @@ import WindmillPlatform
     let seat = read ?? { bound }
     let host = RoadmapTurnHost(runner: runner, profile: profile, seat: seat, textEvery: .zero)
     let ports = CoachTelemetry(telemetry: telemetry, truncated: { [weak host] in host?.lastEnd?.truncated ?? false },
-                               door: { [weak host] in host?.lastDrafting == true ? "form" : "room" })
+                               door: { [weak host] in host?.door ?? "room" })
     let client = ServiceAiClient(transport: PlayedAiService(allowance: allowance, pace: .zero), clock: AiSystemClock(), diagnostics: ports,
                                  credentials: { _ in AiCredentials(session: "session") }, connection: { online })
     let turn = Turn(host: host, client: client, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: NoLease(), expired: {}))
@@ -291,7 +291,7 @@ import WindmillPlatform
     await phone.coach.send()
     #expect(phone.coach.field == "Should I add a night sail?" && phone.coach.notice == .offline && phone.coach.thread == nil)
     #expect(try phone.runner.read(CoachThread.scope) { try $0.repository(CoachThread.self).all(in: .drawn) }.isEmpty)
-    #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "offline"]])
+    #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "offline", "door": "room"]])
   }
 
   @Test func aSpentAllowanceGivesTheQuestionBackWithTheDayItRenews() async throws {
@@ -302,7 +302,7 @@ import WindmillPlatform
     #expect(phone.coach.field == "Should I add a night sail?" && phone.coach.thread == nil)
     #expect(phone.coach.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
     #expect(try phone.runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }.isEmpty, "a turn never admitted is withdrawn")
-    #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed"]])
+    #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed", "door": "room"]])
   }
 
   @Test func aTurnWhoseProcessEndedIsReadBackByItsRoundAndEnded() async throws {
@@ -819,7 +819,7 @@ import WindmillPlatform
     #expect(events(phone, "roadmap_coach_draft") == [["step": "requested", "via": "suggestion"], ["step": "filled", "fields": "4"], ["step": "undone"]])
     #expect(events(phone, "roadmap_coach_ability") == [["name": "draft_step", "outcome": "ok"]])
     #expect(events(phone, "roadmap_coach_turn").first?["door"] == "form")
-    #expect(events(phone, "roadmap_board_create").last == ["step": "saved", "column": "upNext", "coached": "true"])
+    #expect(events(phone, "roadmap_board_create").last == ["step": "saved", "column": "upNext", "coached": "false"], "Undo took back every field Coach wrote")
   }
 
   // 05.12, R-6: the form stays live while Coach writes, and only Create waits; a sentence typed fills only the fields Coach
@@ -835,7 +835,7 @@ import WindmillPlatform
     #expect(phone.coach.conversation?.messages.last?.receipts?.first?.receipt?.fields == ["label", "description", "kind", "requires"])
     #expect(events(phone, "roadmap_coach_draft").last == ["step": "filled", "fields": "4"])
     draft.description = "Reduce sail before the wind builds."
-    #expect(phone.room.band == nil && draft.coachFill == nil)
+    #expect(phone.room.band == nil && draft.coachFill?.written == [.label, .kind, .requires])
     phone.room.undo()
     #expect(shown(draft) == ["Reefing basics", "Reduce sail before the wind builds.", "olive", "Read the wind", ""])
     #expect(events(phone, "roadmap_coach_draft").last == ["step": "retired"])
@@ -888,6 +888,7 @@ import WindmillPlatform
     #expect(try coachMessages(phone).map(\.state) == [.stopped])
     phone.coach.show(try #require(thread))
     #expect(phone.coach.conversation?.form == .newStep)
+    #expect(events(phone, "roadmap_coach_stopped") == [["cause": "form_closed"]])
   }
 
   // 05.13, 05.14: offline, or with the allowance used, nothing is sent: the sentence stays in the form's field, the band slot
@@ -900,7 +901,56 @@ import WindmillPlatform
       await phone.coach.send()
       #expect(phone.coach.field == "Reefing" && phone.coach.thread == nil && shown(draft) == ["", "", "sky", "", ""] && phone.room.band == nil)
       #expect(phone.coach.notice == (online ? .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)) : .offline))
+      #expect(events(phone, "roadmap_coach_ask_refused").map { $0["door"] } == ["form"])
     }
+  }
+
+  // A Draft updated band goes with the form it names: discarded, the form leaves no Undo in the room.
+  @Test func aDiscardedFormLeavesNoDraftUpdatedBand() async throws {
+    let phone = try await phone()
+    let draft = try form(phone)
+    phone.coach.field = "Reefing"
+    await phone.coach.send()
+    #expect(phone.room.band?.says == .draftUpdated)
+    draft.discard()
+    phone.coach.leave(draft)
+    #expect(phone.room.band == nil)
+  }
+
+  // A hand edit of a field Coach wrote, mid-turn, makes that field the person's own; a later call of the same turn still
+  // fills the draft, Create counts it as Coach's, and Undo takes back only what Coach wrote, never the person's words.
+  @Test func aLaterFillOfTheTurnLandsAfterAHandEditAndUndoKeepsThePersonsWords() async throws {
+    let phone = try await phone()
+    let draft = try form(phone)
+    let tools = RoadmapToolHost(runner: phone.runner, about: phone.planted.tree.description) { _, _ in }
+    let tree = JSON.string(phone.planted.tree.description)
+    draft.asked("two calls", answeredBy: ID(RecordID("m_review")))
+    guard case .success(let first) = try tools.draft(["treeId": tree, "label": "Reefing"], into: draft.drafted) else { Issue.record("refused"); return }
+    draft.fill(first)
+    draft.name = "Reefing basics"
+    #expect(draft.coachFill?.written == [] && !draft.coached)
+    guard case .success(let second) = try tools.draft(["treeId": tree, "description": "Before the wind builds."], into: draft.drafted) else { Issue.record("refused"); return }
+    #expect(second.filled == [.description])
+    draft.fill(second)
+    #expect(draft.description == "Before the wind builds." && draft.coachFill?.written == [.description] && draft.coached)
+    #expect(draft.undoFill() != nil)
+    #expect(draft.name == "Reefing basics" && draft.description.isEmpty && !draft.coached)
+  }
+
+  // A room turn still running as a New step form opens is the room's: it holds nothing of the form's, whose Create stays on.
+  @Test func aRoomTurnHoldsNothingOfTheForm() async throws {
+    let phone = try await phone()
+    phone.coach.open(in: phone.room, from: .foot)
+    let asking = Task { await phone.coach.send("take your time") }
+    for _ in 0..<500 where phone.coach.running == nil { await Task.yield() }
+    try await Task.sleep(for: .milliseconds(500))
+    let draft = try form(phone)
+    draft.name = "Reefing basics"
+    #expect(phone.coach.running?.drafting == false && !draft.drafting && draft.commits)
+    phone.coach.stop()
+    await asking.value
+    #expect(phone.coach.form === draft && phone.coach.field.isEmpty && phone.coach.notice == nil && phone.coach.thread == nil)
+    #expect(events(phone, "roadmap_coach_stopped") == [["cause": "person"]])
   }
 }
 

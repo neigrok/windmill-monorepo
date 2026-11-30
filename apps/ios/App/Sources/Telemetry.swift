@@ -92,7 +92,8 @@ nonisolated enum TelemetryPrivacy {
     "phase": Set(TalkRefusal.Phase.allCases.map(\.rawValue)),
     // How a take of Talk ended, or a recovery of its mark: the logic's causes and a change of seat, the driver's; its length
     // in seconds as a bucket; and what began each of its bridges.
-    "cause": Set(TakeEnd.Cause.allCases.map(\.rawValue) + RecoveryEnd.Cause.allCases.map(\.rawValue) + ["seat"]),
+    // A Roadmap Coach turn stopped: by the person's Stop, or by the New step form it was asked from closing.
+    "cause": Set(TakeEnd.Cause.allCases.map(\.rawValue) + RecoveryEnd.Cause.allCases.map(\.rawValue) + ["seat", "person", "form_closed"]),
     // Which way the microphone went from a take it ended: taken by something else, or its device gone.
     "microphone": ["taken", "gone"],
     "seconds": Set(TalkDriver.lengths.map(\.label)),

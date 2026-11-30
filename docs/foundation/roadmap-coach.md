@@ -891,12 +891,13 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
 - The device emits, with no text of the person's or the model's:
   - `roadmap_coach_opened`, with the entry it was opened from;
   - `roadmap_coach_ask_refused`, with its reason, when a question could not be asked: offline, or an
-    access state;
+    access state, and `door`, `room` or `form`;
   - `roadmap_coach_turn`, with the turn's end state (§9), whether it was truncated, its refusal
     code, and `door`, `room`, or `form` for a turn asked from the New step form;
   - `roadmap_coach_ability`, with the ability and its outcome or refusal code, told by the turn's
     engine for each call it runs, as it tells gym's Coach's; the tool host tells none;
-  - `roadmap_coach_stopped`; `roadmap_coach_picture_added`, with `source`, where the photo came from: `library`, `camera`
+  - `roadmap_coach_stopped`, with `cause`, `person` for Stop or `form_closed` for the New step form closing under its
+    turn; `roadmap_coach_picture_added`, with `source`, where the photo came from: `library`, `camera`
     or `file`; `roadmap_coach_picture_failed`, with `source` and `reason`, `unloaded` where the library, the file or the
     camera could not hand the photo over and `unsupported` where it is no photo the phone reads; `roadmap_coach_picture_removed`,
     with no property, as the photo is taken out of the draft; and `roadmap_proposal_review_opened`, with no property, since
