@@ -901,7 +901,7 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
 - The iPhone's are listed in its observability document (`docs/IOS_OBSERVABILITY.md`), the web's in `web/OBSERVABILITY.md`:
   what a turn tells there (`roadmap_coach_turn`, `roadmap_coach_ability`, `roadmap_coach_ask_refused`, `roadmap_coach_stopped`,
   `roadmap_coach_write_undone`), what its screens tell (`roadmap_coach_opened`, whose `entry` on the web is `row`, `key`,
-  `more`, `sheet`, `step`, `link` or `history`, with the `frame` it showed in; `roadmap_coach_history_opened`,
+  `more`, `sheet`, `step`, `link` or `traverse`, with the `frame` it showed in; `roadmap_coach_history_opened`,
   `roadmap_coach_read_opened` and `roadmap_coach_conversation_deleted` with its `outcome`; `roadmap_coach_picture_added`,
   `roadmap_coach_picture_failed` and `roadmap_coach_picture_removed`, whose one `source` on the web is `file`; `roadmap_proposal_review_opened`,
   `roadmap_proposal_decided` and `roadmap_proposal_undone`) and the operations `roadmap-coach-turn`, `roadmap-coach-screen` and

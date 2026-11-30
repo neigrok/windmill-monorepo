@@ -1173,7 +1173,7 @@ keeps tending's section. The demo has no Coach. `coach/useRoomCoach.js` hands th
 stands on a roadmap it has read (`enterRoom`, the Board's held delete and a reader's marks read as a turn needs them),
 holds which conversation shows, keeps the frame and the address in step, and offers a turn's direct writes their Undo in
 the room's band. `coach/RoomCoach.jsx` draws it.
-`coach/README.md` says what the page's Coach offers them.
+`coach/README.md` says what the page's Coach offers a screen.
 
 | Window | Frame |
 |---|---|
@@ -1186,7 +1186,7 @@ from 1280px. An owner's tablet More and phone roadmap sheet carry it, so beside 
 an owner's Coach is in More. ⌘K opens it, or returns to its field, over a step as over the Board, and waits under a
 dialog. A step's ⋯ menu asks about that step. A reader has the row's button from 744px and, on a phone, the step's menu
 alone. Each tells `roadmap_coach_opened` with its entry, and so does an opening that comes by the page's address:
-`link` for a link to it, `history` for the browser's Back or Forward onto it. The row's button says whether Coach is
+`link` for a link to it, `traverse` for the browser's Back or Forward onto it. The row's button says whether Coach is
 open (`aria-expanded`). Opening shows a fresh chat, about the roadmap or the step, unless the conversation the room
 holds still has its turn running on this page or a proposal waiting. Esc, Close and the page's Back close it, and
 focus returns to what opened it, or, where that is gone, to the row's Coach button, its More or its title. The return

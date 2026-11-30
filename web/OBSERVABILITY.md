@@ -576,7 +576,7 @@ to none of them, so `roadmap_board_complete`'s `door: coach` stays the demo's co
 port and as the AI client's: `ai-call` and `ai-pass` report as gym's do, with the error's stack, its message struck out.
 A sign-out's end of a turn and the device rows its finish takes run through the shell's hooks (`sync.signOutBegins`,
 `sync.signOutForgets`, `sync.seatWillChange`), which the shell reports under its own operations. Coach stands behind its
-switch and no screen reaches it yet, so production emits and reports none of this.
+switch (`coach/coachSwitch.js`), off for people, so production emits and reports none of this.
 
 A guide's `saved` and `cleared` mean the session or this device's store took the write: durability on this device, not the
 server's admission, as a gym save's `saved-local` is. What the server then does with it is the structure lane's to say, through
