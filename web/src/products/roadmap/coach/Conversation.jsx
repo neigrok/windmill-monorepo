@@ -21,8 +21,6 @@ import './proposal/proposal.css';
 const DAY = new Intl.DateTimeFormat(APP_LOCALE, { day: 'numeric', month: 'long' });
 const TIME = new Intl.DateTimeFormat(APP_LOCALE, { hour: 'numeric', minute: '2-digit' });
 const CONNECT_HREF = '/app/connect';
-// The refusals that close the field until the seat's own state changes or the allowance returns.
-const CLOSED = new Set(['allowance', 'capacity', 'update', 'sign-in', 'off']);
 
 const END_WORDS = {
   declined: () => t('roadmap.coach.end.declined'),
@@ -57,7 +55,7 @@ export function Conversation({ coach, snapshot, shown, about, title, proposals, 
   }, [messages.length, last?.text, last?.state, snapshot.live?.text, snapshot.refusal, snapshot.fault, snapshot.writes, photoFault]);
 
   const ask = async (question, sent = picture) => {
-    if ((question === '' && !sent) || CLOSED.has(snapshot.refusal?.state) || elsewhere) return;
+    if ((question === '' && !sent) || elsewhere) return;
     setPicture(null);
     setPhotoFault(null);
     const turn = await turns.send({ question, picture: sent,
@@ -81,7 +79,7 @@ export function Conversation({ coach, snapshot, shown, about, title, proposals, 
               step={step} proposals={proposals} onRead={onRead} />
             : <PersonMessage key={message.id.record} message={message} pictures={shown.pictures} />))}
         </ol>
-        {messages.length === 0 && !elsewhere && !CLOSED.has(snapshot.refusal?.state) && (
+        {messages.length === 0 && !elsewhere && (
           <div className="st-coach-suggestions">
             {(stepOfChat === null
               ? [t('roadmap.coach.ask.next'), t('roadmap.coach.ask.realistic'), t('roadmap.coach.ask.missing')]
@@ -92,7 +90,7 @@ export function Conversation({ coach, snapshot, shown, about, title, proposals, 
         <Notice snapshot={snapshot} elsewhere={elsewhere} photoFault={photoFault} signedIn={snapshot.seat !== null && turns.seat.kind === 'bound'}
           onRetry={() => ask(snapshot.draft.trim())} onSignIn={coach.signIn} />
       </div>
-      <Composer coach={coach} snapshot={snapshot} picture={picture} running={running} closed={CLOSED.has(snapshot.refusal?.state) || elsewhere}
+      <Composer coach={coach} snapshot={snapshot} picture={picture} running={running} closed={elsewhere}
         placeholder={running ? (snapshot.stopping ? t('roadmap.coach.stopping') : about.treeId === null ? t('roadmap.coach.readingAll') : t('roadmap.coach.reading'))
           : stepOfChat !== null ? t('roadmap.coach.placeholderStep') : reader ? t('roadmap.coach.placeholderReader') : t('roadmap.coach.placeholder')}
         onAsk={ask} onPicture={setPicture} onPhotoFault={setPhotoFault} />
@@ -177,7 +175,8 @@ function questionHoldsPicture(conversation, answer) {
   return (question?.pictures.length ?? 0) > 0;
 }
 
-// What stands between the person and a question (Coach engine §7), said once above the field in gym Coach's words.
+// What stands between the person and a question (Coach engine §7), said once above the field in gym Coach's words. The
+// field stays open under it: the next question is what asks again, and what heals a refusal that stood.
 function Notice({ snapshot, elsewhere, photoFault, signedIn, onRetry, onSignIn }) {
   const { refusal, fault } = snapshot;
   const said = (words, act = null, detail = null) => (

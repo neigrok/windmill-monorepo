@@ -236,7 +236,7 @@ test('a signed-out browser asks on its installation credential, minting nothing 
   });
 });
 
-test('a fresh chat greets and offers three questions; a question asked with no connection stays in the field under the offline notice; and each access state and each fault says its sentence', async (t) => {
+test('a fresh chat greets and offers three questions; a question asked with no connection stays in the field under the offline notice; and each access state and each fault says its sentence, the field open under it for the question that asks again', async (t) => {
   const page = await ownersRoom(t);
   await page.locator('[data-roadmap-coach]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
@@ -271,9 +271,10 @@ test('a fresh chat greets and offers three questions; a question asked with no c
     noAnswer: await says({ fault: 'no-answer' }),
   };
   await says({ refusal: { state: 'sign-in' } });
+  const fieldUnderARefusal = await panel.locator('.st-coach-input').isEnabled();
   await panel.getByRole('button', { name: 'Sign in', exact: true }).click();
 
-  assert.deepEqual({ fresh, offline, sentences, signIns: await page.evaluate(() => window.signIns), failures: page.failures }, {
+  assert.deepEqual({ fresh, offline, sentences, fieldUnderARefusal, signIns: await page.evaluate(() => window.signIns), failures: page.failures }, {
     fresh: { greeting: ['Hi, I’m Coach. I know Learn to sail — every step, and where you are on it.'], questions: ['What should I do next?', 'Is my plan realistic?', 'What am I missing?'] },
     offline: { scope: 'Learn to sail · Offline', notice: 'No connection. Your question is kept here.\n\nTry again', field: 'Should I add a night sail?', messages: 0 },
     sentences: {
@@ -292,7 +293,7 @@ test('a fresh chat greets and offers three questions; a question asked with no c
       unsaved: 'Your message couldn’t be saved. Try again.',
       noAnswer: 'Coach didn’t answer. Try again in a moment.',
     },
-    signIns: 1, failures: [],
+    fieldUnderARefusal: true, signIns: 1, failures: [],
   });
 });
 

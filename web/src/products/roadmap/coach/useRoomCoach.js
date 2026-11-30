@@ -30,7 +30,6 @@ const docking = {
   docks: () => docking.query().matches,
 };
 const address = { subscribe: subscribeNavigation, hash: () => readNavigation().hash };
-const noCoach = { listen: () => () => {} };
 
 // `room` is the room as it stands, or null where the room has no Coach: `{ treeId, tree, progress, owner, ready, band,
 // handles, rootRef, held, emit, showToast, openStep, listTrees, signIn }`, `ready` once the room has read its roadmap,

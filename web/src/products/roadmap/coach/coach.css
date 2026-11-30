@@ -55,12 +55,12 @@
   position: absolute;
   inset: 0;
 }
-/* The room's band stands clear of the field of a sheet or a page beneath it. */
-.st-root:has(> .st-coach-layer--sheet) > .st-graph-toast {
-  bottom: 96px;
+/* Over a sheet or a page the room's band stands just above the field beneath it. */
+.st-root:has(> .st-coach-layer--sheet) > .st-graph-toast .st-board-toast {
+  bottom: 112px;
 }
-.st-root:has(> .st-coach-layer--page) > .st-graph-toast {
-  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+.st-root:has(> .st-coach-layer--page) > .st-graph-toast .st-board-toast {
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
 }
 
 /* ---- The head: Coach over what the conversation is about, History and Close. ---- */
