@@ -264,6 +264,26 @@ public struct RoadmapTree: Sendable {
     }
   }
 
+  // What no mark changes of a roadmap: its steps, links and kinds in their orders, each step by its id, and the index of
+  // what follows what, marked by no mark. A roadmap read again over the same structure sorts and indexes none of it.
+  struct Structure: Sendable {
+    let nodes: [Step]
+    let edges: [Edge]
+    let kinds: [Kind]
+    let steps: ByText<Step>
+    let index: TreeIndex
+
+    init(nodes: [Step], edges: [Edge], kinds: [Kind]) {
+      self.nodes = nodes.sorted(by: authoredOrder)
+      self.edges = edges.stablySorted(by: edgeOrder)
+      self.kinds = kinds.sorted(by: authoredOrder)
+      steps = Dictionary(nodes.map { (Array($0.id.utf8), $0) }) { _, last in last }
+      let kindIds = Set(kinds.map { Array($0.id.utf8) })
+      precondition(steps.count == nodes.count && kindIds.count == kinds.count, "Duplicate normalized roadmap identity")
+      index = TreeIndex(nodes: self.nodes, edges: self.edges)
+    }
+  }
+
   public let id: String
   public let present: Bool
   public let read: Read
@@ -276,20 +296,23 @@ public struct RoadmapTree: Sendable {
   public let parent: Parent?
   // Nil while its tree scope holds no meta.
   public let meta: Metadata?
-  public let nodes: [Step]
-  public let edges: [Edge]
-  public let kinds: [Kind]
+  let structure: Structure
   // Its owner's marks and pointers, one a step, in the order their records came.
   public let marks: [Mark]
   public let pointers: [Pointer]
   public let index: TreeIndex
-  let steps: ByText<Step>
   let marksByStep: ByText<Mark>
   let pointersByStep: ByText<Pointer>
 
   public init(id: String, present: Bool? = nil, read: Read? = nil, own: Bool? = nil, updatedAt: Instant? = nil, stampedAt: Instant? = nil,
               parent: Parent? = nil, meta: Metadata?, nodes: [Step] = [], edges: [Edge] = [], kinds: [Kind] = [], marks: [Mark] = [],
               pointers: [Pointer] = []) {
+    self.init(id: id, present: present, read: read, own: own, updatedAt: updatedAt, stampedAt: stampedAt, parent: parent, meta: meta,
+              structure: Structure(nodes: nodes, edges: edges, kinds: kinds), marks: marks, pointers: pointers)
+  }
+
+  init(id: String, present: Bool?, read: Read?, own: Bool?, updatedAt: Instant?, stampedAt: Instant?, parent: Parent?, meta: Metadata?,
+       structure: Structure, marks: [Mark], pointers: [Pointer]) {
     self.id = id
     self.present = present ?? true
     self.read = read ?? .loaded
@@ -298,20 +321,21 @@ public struct RoadmapTree: Sendable {
     self.stampedAt = stampedAt
     self.parent = parent
     self.meta = meta
-    self.nodes = nodes.sorted(by: authoredOrder)
-    self.edges = edges.stablySorted(by: edgeOrder)
-    self.kinds = kinds.sorted(by: authoredOrder)
-    steps = Dictionary(nodes.map { (Array($0.id.utf8), $0) }) { _, last in last }
-    let kindIds = Set(kinds.map { Array($0.id.utf8) })
-    precondition(steps.count == nodes.count && kindIds.count == kinds.count, "Duplicate normalized roadmap identity")
+    self.structure = structure
     self.marks = marks.lastByKey(\.node)
     self.pointers = pointers.lastByKey(\.node)
     marksByStep = Dictionary(uniqueKeysWithValues: self.marks.map { (Array($0.node.utf8), $0) })
     pointersByStep = Dictionary(uniqueKeysWithValues: self.pointers.map { (Array($0.node.utf8), $0) })
-    index = TreeIndex(nodes: self.nodes, edges: self.edges, marks: marksByStep, pointers: pointersByStep)
+    index = structure.index.marked(by: marksByStep, pointers: pointersByStep)
   }
 
-  public func step(_ id: String) -> Step? { steps[id] }
+  // Every step, absent ones kept, in authored order.
+  public var nodes: [Step] { structure.nodes }
+  // Every link's presence, by the ids it joins.
+  public var edges: [Edge] { structure.edges }
+  public var kinds: [Kind] { structure.kinds }
+
+  public func step(_ id: String) -> Step? { structure.steps[id] }
   public func mark(on step: String) -> Mark? { marksByStep[step] }
   public func pointer(on step: String) -> Pointer? { pointersByStep[step] }
 }
@@ -326,11 +350,12 @@ public struct TreeIndex: Sendable {
   public let parents: [[Int]]
   public let children: [[Int]]
   // Which present steps the tree's own marks complete, a step that owns a subtree or opens a roadmap taking none, and when.
-  public let markedDone: [Bool]
-  public let markedAt: [Instant?]
+  public private(set) var markedDone: [Bool]
+  public private(set) var markedAt: [Instant?]
   let vertices: ByText<Int>
 
-  init(nodes: [Step], edges: [RoadmapTree.Edge], marks: ByText<RoadmapTree.Mark>, pointers: ByText<RoadmapTree.Pointer>) {
+  // The slots and links of `nodes` and `edges`, marked by no mark.
+  init(nodes: [Step], edges: [RoadmapTree.Edge]) {
     let present = nodes.filter(\.present)
     var rawIds = present.map(\.id)
     var vertices = ByText<Int>(uniqueKeysWithValues: rawIds.enumerated().map { (Array($0.element.utf8), $0.offset) })
@@ -350,22 +375,27 @@ public struct TreeIndex: Sendable {
       parents[to].append(from)
       children[from].append(to)
     }
-    var markedDone = [Bool](repeating: false, count: present.count)
-    var markedAt = [Instant?](repeating: nil, count: present.count)
-    for (slot, node) in present.enumerated() {
-      guard let mark = marks[node.id] else { continue }
-      markedAt[slot] = mark.at
-      markedDone[slot] = mark.isComplete && (node.branch ?? "").isEmpty && pointers[node.id]?.present != true
-    }
     self.nodes = present
     ids = present.map(\.id)
     self.edges = live
     self.rawIds = rawIds
     self.parents = parents
     self.children = children
-    self.markedDone = markedDone
-    self.markedAt = markedAt
+    markedDone = [Bool](repeating: false, count: present.count)
+    markedAt = [Instant?](repeating: nil, count: present.count)
     self.vertices = vertices
+  }
+
+  // The same slots and links under `marks` and `pointers`: which present steps the marks complete, and when.
+  func marked(by marks: ByText<RoadmapTree.Mark>, pointers: ByText<RoadmapTree.Pointer>) -> TreeIndex {
+    var marked = self
+    for mark in marks.values {
+      guard let slot = slot(of: mark.node) else { continue }
+      let node = nodes[slot]
+      marked.markedAt[slot] = mark.at
+      marked.markedDone[slot] = mark.isComplete && (node.branch ?? "").isEmpty && pointers[node.id]?.present != true
+    }
+    return marked
   }
 
   public func slot(of id: String) -> Int? {

@@ -48,7 +48,10 @@ once per doubt episode. A push answer to an opted entry that exceeds its byte bo
 as decode and changes nothing. An `ok` whose scoped receipt (engine E-7) or inverse outcomes (K-3) do
 not decode still acknowledges its entry with no receipt, ending its predictions until the pull brings
 the rows, and reports `sync_admission` as malformed, as a 400 answer does; a receipt's ids never leave
-the phone. Engine and app runtime adapters enqueue static diagnostics through
+the phone. The status reads apart whether a replica a sign-out kept still holds work (`keptWork`): where a kept
+replica cannot be read, the status keeps the kept work it showed while the rest of it moves on, and reports
+`sync_kept_work` once until a read of it lands again, with failure_kind sqlite, storage, decode (a stored value
+that does not parse) or unexpected. Engine and app runtime adapters enqueue static diagnostics through
 `BoundedTelemetry`: a serial utility worker invokes the sink outside engine/writer/publisher locks.
 At most 128 records wait behind one in flight; overflow silently drops new diagnostics. A blocked
 sink cannot delay commits/subscriptions or enter adaptive writer timing.
