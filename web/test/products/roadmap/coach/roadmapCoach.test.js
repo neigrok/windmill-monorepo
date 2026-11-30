@@ -10,7 +10,7 @@ register('../../../jsxLoader.mjs', import.meta.url);
 const { RoadmapProduct } = await import('../../../../../packages/api-contract/sync/reference/roadmap/product.js');
 const { Id } = await import('../../../../src/platform/domain-kit/entities.js');
 const { RoadmapProfile } = await import('../../../../src/products/roadmap/coach/profile.js');
-const { RoadmapCoach, coachRowsToForget, coachSeatWillChange, coachSignOutBegins } = await import('../../../../src/products/roadmap/coach/roadmapCoach.js');
+const { RoadmapCoach, coachRowsToForget, coachSeatWillChange, coachSignOutBegins, roadmapCoachOf } = await import('../../../../src/products/roadmap/coach/roadmapCoach.js');
 const { RoadmapTurn } = await import('../../../../src/products/roadmap/coach/turnHost.js');
 const { RoadmapTurnTelemetry } = await import('../../../../src/products/roadmap/coach/turnTelemetry.js');
 const { CoachMessage, CoachPicture, CoachProposal, CoachThread, CoachWriteFate, Conversation, OpenTurn } = await import('../../../../src/products/roadmap/domain/conversation.js');
@@ -404,4 +404,53 @@ test('History\'s delete holds the conversation with its Undo, and one answering 
   assert.deepEqual({ kind: deleted.kind, read: read(), again: await coach.deleteConversation(turn.thread) }, { kind: 'deleted', read: null, again: { kind: 'gone' } });
   assert.equal(await deleted.undo(), true);
   assert.deepEqual(read(), [['person', 'Where do I start?'], ['coach', 'Read the wind.']]);
+});
+
+test('a page has one Coach for its engine, composed on the browser\'s locks and the AI client, which asks a pass with the installation it is given', async (t) => {
+  const { a } = await sailing(t);
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true, locks: { request: (name, options, body) => body({ name }) } } });
+  t.after(() => { if (had) Object.defineProperty(globalThis, 'navigator', had); else delete globalThis.navigator; });
+  const coach = roadmapCoachOf(a.engine, { installation: () => 'the installation credential' });
+  assert.equal(roadmapCoachOf(a.engine), coach);
+  assert.deepEqual({ snapshot: coach.getSnapshot(), installation: coach.ai.client.transport.installation(), seat: coach.seat }, {
+    snapshot: { draft: '', turn: null, stopping: false, refusal: null, fault: null, withdrawn: null, allowance: null, live: null, writes: [], seat: a.engine.activeBinding() },
+    installation: 'the installation credential', seat: { kind: 'bound', key: a.engine.activeBinding() } });
+});
+
+test('a conversation a turn of this browser still answers is busy in every tab, while another tab asks in another conversation; signed out with no credential to ask with, the question comes back in the sign-in state, which stands', async (t) => {
+  const { a, tree } = await sailing(t);
+  let finish;
+  const answering = new Promise((resolve) => { finish = resolve; });
+  const first = coachOver(a, playedAi([async ({ onText }) => { await answering; await onText('Read the wind.'); return ended('completed', [{ text: 'Read the wind.' }]); }]));
+  const said = (words) => async ({ onText }) => { await onText(words); return ended('completed', [{ text: words }]); };
+  const second = coachOver(a, playedAi([said('One.'), said('Then tie a bowline.')]));
+  const room = await openRoom(t, a, tree);
+  first.coach.enterRoom(room);
+  second.coach.enterRoom(room);
+  const turn = await first.coach.send({ question: 'Where do I start?', about: { treeId: tree } });
+  assert.equal(await second.coach.send({ question: 'And then?', thread: turn.thread }), null);
+  assert.deepEqual({ refusal: second.coach.getSnapshot().refusal, messages: a.drawn(CoachMessage).length, told: second.told.events },
+    { refusal: { state: 'busy' }, messages: 2, told: [['roadmap_coach_ask_refused', { reason: 'busy' }]] });
+  const elsewhere = await second.coach.send({ question: 'How many roadmaps have I?', about: { treeId: null } });
+  await settle(second.coach);
+  assert.deepEqual([messageOf(a, elsewhere.coach).state, messageOf(a, turn.coach).state, second.coach.getSnapshot().refusal], ['completed', 'running', null]);
+  finish();
+  await settle(first.coach);
+  const next = await second.coach.send({ question: 'And then?', thread: turn.thread });
+  await settle(second.coach);
+  assert.deepEqual([messageOf(a, next.coach).text, second.told.reports], ['Then tie a bowline.', []], 'once its answer ended, the conversation takes the next question');
+
+  const out = await sailing(t, { anonymous: true });
+  const refused = { failure: { source: 'pass', code: 'unauthenticated', status: 401, admission: 'none', allowance: null } };
+  const { coach, told } = coachOver(out.a, playedAi([async () => refused]));
+  coach.enterRoom(await openRoom(t, out.a, out.tree));
+  await coach.send({ question: 'Where do I start?', about: { treeId: out.tree } });
+  await settle(coach);
+  const asked = out.a.drawn(CoachMessage).length;
+  assert.equal(await coach.send({ question: 'Where do I start?', about: { treeId: out.tree } }), null);
+  assert.deepEqual({ refusal: coach.getSnapshot().refusal, draft: coach.getSnapshot().draft, asked, messages: out.a.drawn(CoachMessage).length,
+    told: told.events.map(([name, props]) => [name, props.reason ?? [props.state, props.seat, props.code]]) }, {
+    refusal: { state: 'sign-in' }, draft: 'Where do I start?', asked: 0, messages: 0,
+    told: [['roadmap_coach_turn', ['failed', 'anon', 'unauthenticated']], ['roadmap_coach_ask_refused', 'signIn'], ['roadmap_coach_ask_refused', 'signIn']] });
 });
