@@ -36,9 +36,9 @@ Faces are stacks and no web font is linked: Inter,system-ui,-apple-system,'Segoe
 for text, ui-monospace,'SF Mono',Menlo,Consolas,monospace for the code, the tag and raw URLs. The code
 and the reminder's done/total count carry `font-variant-numeric: tabular-nums`. There are no images.
 
-One `@media (max-width: 560px)` block narrows the gutter, the sheet padding, the heading and the
-vertical rhythm, and makes the button full width. Without it the column still fits at `max-width:100%`.
-Outlook drops the radii and draws a square button; nothing else degrades.
+One `@media (max-width: 560px)` block makes the column full width, narrows the gutter, the sheet
+padding, the heading and the vertical rhythm, and makes the button full width. Outlook's Word engine
+draws no radii, so its sheet, blocks and button are square; the MSO wrapper holds the column at 520.
 
 ## Variables
 
