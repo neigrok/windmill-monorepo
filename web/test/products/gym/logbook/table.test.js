@@ -52,6 +52,28 @@ test('a workout is a band of movement rows in first-logged order, each set a cel
   }]);
 });
 
+test('a movement neither the catalogue nor its sets name has no name, never its id', () => {
+  const zone = new FixedZone(0);
+  const now = Date.UTC(2026, 10, 30, 12);
+  const at = (hour, minute) => Date.UTC(2026, 10, 28, hour, minute);
+  const rows = [
+    confirmed('session', 'ses_a', { startedAt: at(17, 0), finishedAt: at(18, 0) }),
+    confirmed('set', 'set_1', { sessionId: 'ses_a', exerciseId: 'ex_0123456789abcdef', weightKg: 40, reps: 10, completedAt: at(17, 1) }),
+  ];
+  const history = gymReadView({ drawn: rows, stored: rows, firstPullComplete: true }, { now, zone });
+  const page = history.history({});
+
+  const bands = logTable({ sessions: page.sessions, next: page.next, weighIns: history.bodyweight().entries, catalog: history.exercises(),
+    progress: history.log.progress, filters: historyQuery('#/gym'), zone, now });
+
+  assert.deepEqual(bands, [{
+    kind: 'workout', sessionId: 'ses_a', day: '2026-11-28', startedAt: at(17, 0), finishedAt: at(18, 0), routineId: null, routineName: null,
+    closedItself: false, workingSets: 1, tonnageKg: null, weighIn: null,
+    rows: [{ exerciseId: 'ex_0123456789abcdef', name: null, basis: null, reps: 10, tonnageKg: null,
+      cells: [{ setId: 'set_1', weightKg: 40, reps: 10, hasNote: false, same: false }], e1rm: null, best: false }],
+  }]);
+});
+
 test('two workouts on one day: the later carries the day\'s weigh-in, and a rest day\'s weigh-in is a band of its own', () => {
   const zone = new FixedZone(0);
   const now = Date.UTC(2026, 10, 30, 12);

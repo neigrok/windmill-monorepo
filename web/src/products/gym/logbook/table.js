@@ -33,7 +33,8 @@ export function logTable({ sessions, next = null, weighIns = [], catalog = [], p
           const totals = session.movements.find((entry) => entry.exerciseId === exerciseId);
           const estimate = estimates.of(exerciseId, session.id);
           return {
-            exerciseId, name: movement?.name || sets[0].exercise || exerciseId, basis: basisOf(movement),
+            // Null when neither the catalogue nor the set names the movement: the table never shows an id.
+            exerciseId, name: movement?.name || sets[0].exercise || null, basis: basisOf(movement),
             reps: totals.reps, tonnageKg: totals.tonnageKg,
             cells: sets.map((set, index) => ({ setId: set.id, weightKg: set.weightKg, reps: set.reps, hasNote: notes.has(set.id),
               same: index > 0 && sameSet(set, sets[index - 1]) })),
