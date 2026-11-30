@@ -49,7 +49,9 @@ class RegistryValidationTests(private val name: String, private val input: Json,
                 "{\"type\":\"number\",\"integer\":false,\"min\":5,\"max\":1,\"quantum\":0.5}",
                 "{\"type\":\"array\",\"items\":{\"type\":\"json\"},\"maxItems\":0}",
                 "{\"type\":\"object\",\"properties\":{},\"required\":[\"missing\"]}",
+                "{\"type\":\"object\",\"properties\":{\"kg\":{\"type\":\"number\"}},\"retired\":[\"lb\"]}",
             )) cases += arrayOf("valid domain $domain", changed(probe, size + "domain", obj(domain)), true)
+            cases += arrayOf("valid retired field", changed(probe, card + "retired", obj("[\"mood\"]")), true)
             for (key in listOf("registry", "version", "minVersion", "products", "types", "commands")) bad("root missing $key", at(key), null)
             for (key in listOf("version", "minVersion")) for (value in listOf(Json.of(0), Json.of(1.5), string)) bad("$key ${value.jcs}", at(key), value)
             bad("root unknown", at("colour"), string)
@@ -74,6 +76,8 @@ class RegistryValidationTests(private val name: String, private val input: Json,
 
             for (key in listOf("type", "scope", "identity", "life", "origins", "fields")) bad("type missing $key", card + key, null)
             bad("type unknown", card + "colour", string)
+            bad("type retires a declared field", card + "retired", obj("[\"title\"]"))
+            for (value in listOf("[\"mood\",\"mood\"]", "[\"Mood\"]", "\"mood\"")) bad("type retired $value", card + "retired", obj(value))
             bad("type name", card + "type", Json.of("Card"))
             bad("type duplicated", at("types"), Json.Arr(probe.member("types").arr() + probe.member("types").arr().first()))
             for (value in listOf("product:elsewhere", "product:Probe", "device", "tree:")) bad("type scope $value", card + "scope", Json.of(value))
@@ -170,6 +174,8 @@ class RegistryValidationTests(private val name: String, private val input: Json,
                 "{\"type\":\"array\",\"items\":{\"type\":\"json\"},\"maxItems\":1.5}", "{\"type\":\"object\"}",
                 "{\"type\":\"object\",\"properties\":{\"Bad\":{\"type\":\"json\"}}}", "{\"type\":\"object\",\"properties\":{},\"required\":[\"Bad\"]}",
                 "{\"type\":\"object\",\"properties\":{},\"required\":[\"x\",\"x\"]}", "{\"type\":\"object\",\"properties\":{\"kg\":{\"type\":\"number\",\"quantum\":0.3}}}",
+                "{\"type\":\"object\",\"properties\":{\"kg\":{\"type\":\"number\"}},\"retired\":[\"kg\"]}", "{\"type\":\"object\",\"properties\":{},\"retired\":[\"x\",\"x\"]}",
+                "{\"type\":\"object\",\"properties\":{},\"retired\":[\"Bad\"]}", "{\"type\":\"string\",\"retired\":[\"x\"]}",
                 "{\"type\":\"boolean\",\"enum\":[true]}", "{\"type\":\"fracKey\",\"max\":4}", "{\"type\":\"stamp\",\"pattern\":\"^a$\"}", "{\"type\":\"id\",\"items\":{\"type\":\"json\"}}", "{\"type\":\"json\",\"integer\":true}",
             )
             for (domain in domains) bad("domain $domain", size + "domain", obj(domain))

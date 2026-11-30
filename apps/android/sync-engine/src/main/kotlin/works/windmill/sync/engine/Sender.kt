@@ -29,9 +29,9 @@ internal fun Engine.heldBack(replica: ReplicaState): Set<Entry> {
 }
 internal fun ReplicaState.pushRequest(intents: List<Intent>) = Json.objectOf("replica" to Json.of(id), "account" to Json.of(account!!),
     "ackThrough" to meta.member("ackThrough"), "intents" to Json.Arr(intents.map { it.json }))
-// §7.4: every entry it sends again or numbers is first conformed to the registry and stored so; a sent one changed takes a new digest,
-// and one left with no delta and no command of its own ends as a silent fold ends it, a sent one first giving its n back with every
-// later sent entry, as a one-intent 400 does.
+// §7.4: every sent entry, and every entry it numbers, is first conformed (what the registry retires goes) and stored so; a sent one
+// changed takes a new digest, and one left with no delta and no command of its own ends as a silent fold ends it, a sent one first
+// giving its n back with every later sent entry, as a one-intent 400 does.
 fun Engine.nextPush(limit: Int = Constants.PUSH_MAX_INTENTS): Json? = write(EngineOperation.push) { replica ->
     require(limit > 0)
     if (replica.state != "bound" || replica.meta.flag("authPaused")) return@write null
