@@ -54,9 +54,10 @@ nonisolated struct CaptureFailure: Error, Equatable {
   var error: AudioError?
   var step: Step?
 
-  // Its one report: the static operation, its kind, and its system error and step when it has them. No number, no text.
+  // Its one report: the static operation, its room, its kind, and its system error and step when it has them. No number,
+  // no text.
   func report(to telemetry: any Telemetry) {
-    var properties: [String: String] = [:]
+    var properties = ["room": "journal"]
     properties["audio_error"] = error?.rawValue
     properties["audio_step"] = step?.rawValue
     telemetry.failure("journal-talk-capture", kind: kind.rawValue, properties: properties)

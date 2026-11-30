@@ -11,9 +11,10 @@ the iPhone's `JournalDomain` holds the pause rule, the passage, the take's state
 story of §9; `WindmillPlatform` holds a pass for a use, the live connection and the result and allowance reads; and
 the iPhone app holds the microphone capture (§5.2), the microphone's permission text, the check of §4 and the driver
 that runs a take over them (§5), with the probe app's pause recorder recording frame energies for the floor's revision
-(§12). Nothing in the running app calls the driver yet, and no screen shows Talk; nothing else is built. Talk exists on
-the web only, as a finished recording sent to the backend's `POST /v1/journal/transcribe`
-([journal architecture](../../backend/products/journal/ARCHITECTURE.md)). The iPhone has no Talk.
+(§12). The journal room runs the driver and draws Talk from its design: the bar's Talk and Stop, the Talk line and the
+band (§6). Nothing triggers the recovery of a mark (§5.6) yet; nothing else is built. On the web Talk is a finished
+recording sent to the backend's `POST /v1/journal/transcribe`
+([journal architecture](../../backend/products/journal/ARCHITECTURE.md)).
 The build order lives in the Journal Talk roadmap tree, which the dogfood tree
 (`t_9362d9bc883e0a1e`) opens from the node `journal-talk`.
 
@@ -103,7 +104,7 @@ both together and reads the rows once both have answered. It stops at the first 
 | Offline | no connection, at the press or once both reads have answered; the subscription read finding none, or not answered in time | Says Talk needs a connection, and typing goes on. |
 | This build is retired | the pass door's `client-update-required` | Asks for an update. |
 | Session refused | a 401 from the subscription route; the pass door's `unauthenticated` or `invalid_installation` | As signed out: opens the sign-in door. |
-| No Windmill One | the subscription's `windmillOne` false | Opens the store door [subscriptions](subscriptions.md) designs. |
+| No Windmill One | the subscription's `windmillOne` false | Says Talk is part of Windmill One, with no offer. The store door [subscriptions](subscriptions.md) designs takes this row's place when the iPhone has one. (R-13) |
 | Windmill One with no funded period | `windmillOne` true and the allowance's `capabilities.transcription` false, read under a pass fetched at the press; the live door's `funding_required` | Says Talk returns when the period is paid. |
 | Standing unknown | the subscription not read (its 429 or 5xx, or an answer that is not a subscription) and no allowance read with `capabilities.transcription` true | The row of what failed: the AI read's own row below when it failed; otherwise Busy for a 429 or 5xx, and A defect for anything else. |
 | Allowance used | `subject_exhausted`, returning at the allowance's `budgetResetsAt` | Says when it returns. |
@@ -212,8 +213,9 @@ The room keeps the screen awake while a take runs, so Auto-Lock does not end it.
 ### §5.4 End
 
 A take ends when the person ends it; at `TAKE_MAX`, whose last minute is counted down; `END_WAIT`
-before its day's end; when the app leaves the foreground (R-5); when the system takes the microphone
-for a call, an alarm or its assistant, or the microphone's device goes; and when capture fails.
+before its day's end; when the app leaves the foreground (R-5); when the journal room is left or
+covered (R-15); when the system takes the microphone for a call, an alarm or its assistant, or the
+microphone's device goes; and when capture fails.
 
 1. The microphone closes at once. The device sends `end`.
 2. It waits `END_WAIT` for `ended`, places its `text` and saves. It clears the mark once every
@@ -425,8 +427,8 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 
 ## §12 Gaps this build closes
 
-- Nothing in the iPhone app asks about Windmill One or an allowance: the check of §4 is built and the driver of a take
-  calls it, and nothing in the running app calls the driver.
+- Nothing triggers the recovery of a mark (§5.6) on the iPhone: the driver steps it, and the journal room does not yet
+  feed it when the room opens or returns.
 - The web never marks a page `spoken`, though the journal's architecture says it does.
 - The web's copy says no audio is kept anywhere, which the provider's 30 days makes untrue.
 - The live door refuses every session in production until its audio billing is verified.
@@ -452,3 +454,6 @@ stays a backend route and the journal architecture's account of Talk.
 | R-10 | When the microphone is asked for | Only after every other check has passed: sign-in, connection, Windmill One and the allowance. (2026-11-28) |
 | R-11 | The screen during a take | Kept awake while a take runs. (2026-11-28) |
 | R-12 | Where Talk says why it cannot start | In the room's band, in one sentence. No sheet, no alert. (2026-11-28) |
+| R-13 | A person without Windmill One, while the iPhone has no store door | The band says "Talk is part of Windmill One." with the dismiss: no offer, no price. (2026-11-29) |
+| R-14 | An Undo that could not write because the page changed elsewhere | The band says "Couldn’t undo. The page changed." and the words stay, no longer lit. (2026-11-29) |
+| R-15 | The journal room is left, or a sheet covers it, during a take | The take ends as Stop ends it and its words stay; Talk listens only while its Stop is on screen. (2026-11-30) |

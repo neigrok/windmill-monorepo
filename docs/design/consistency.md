@@ -1375,15 +1375,19 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 
 ## Journal
 
-- **Talk is live, and built from nothing yet.** The iPhone's live Talk is drawn in Journal · iOS 03.11P–03.33P
-  with 03.1Pb, 03.2Pb and 03.7Pb, ✅ Ready for dev since the owner approved them on 2026-11-28, and worded in
-  [Talk — iOS Journal](ios/journal-talk.md); the finished recording of 03.1P–03.8P is 🗄 archived. Nothing of
-  Talk's screens is built. The web is not drawn.
+- **Talk on the web is not drawn.** The iPhone's live Talk is drawn in Journal · iOS 03.11P–03.34P with 03.1Pb,
+  03.2Pb and 03.7Pb, worded in [Talk — iOS Journal](ios/journal-talk.md), and built; the finished recording of
+  03.1P–03.8P is 🗄 archived. The web's Talk is still the finished recording, and is not drawn live.
   Its *No audio is kept anywhere* (`journal.talk.promise`) is untrue of the service's 30 days, and
   `web/public/privacy.html` names OpenAI for Talk without them; both change with the build that ships live Talk.
-- **Talk · an Undo that changed nothing.** Undo writes only while the page is exactly as the take left it, so a
-  page another device changed in between is left alone. 03.34P proposes the band's line, *Couldn't undo. The page
-  changed.*, as Roadmap · iOS 02.10d says *Couldn't bring back* of its rooms. 🧪, for the owner.
+- **Talk · the sign-in door's chrome.** 03.12P draws the Shell's room sign-in under an xmark circle with no title and a
+  white *Use email instead*; the built door is the Shell's own, as Roadmap's Fork opens it: *Close*, the title *Sign in*
+  and the email door in the Shell's brand. Talk's reason over it is as drawn. Redraw 03.12P on the Shell's door, or rule
+  the door's chrome for every room.
+- **Talk · the lit passage's colour in the NOTE.** The NOTE of 03 · Talk is live names
+  `JournalPalette.uiHighlight`, the lamp at 24 %, for the passage lit while Undo stands; the design's words and the
+  drawn 03.18P, 03.20P, 03.24P and 03.30P use `journal/lamp-soft` in a block radius 8, which the iPhone builds. Bring
+  the NOTE to the boards.
 - **Talk · VoiceOver and the open microphone.** A take captures with echo cancellation off (§5.2), so VoiceOver's
   speech can be heard by the microphone and written on the page. The boards announce nothing while a take runs and
   carry its start, last minute and end by haptics. Not checked on a device.
@@ -1391,6 +1395,24 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   sentence belongs wherever Talk is offered; the board is the subscriptions work's.
 - **Talk · the system's microphone dot.** The Design System's Theme has no `ios/system/orange`, so no board draws
   the dot iOS shows while the microphone is open; the NOTE names it.
+- **Talk · the band without Windmill One.** 03.26P's row 4 and the NOTE say a press without Windmill One opens the
+  store door (04.3P) and draw no band; the iPhone says *Talk is part of Windmill One.* in the band with the dismiss,
+  as [Talk — iOS Journal](ios/journal-talk.md) rules until the store door exists. Bring 03.26P and the NOTE to the
+  document.
+- **Talk · the timed Stop's element.** The NOTE names a `Label` with `.titleAndIcon`; the system's bottom bar draws a
+  Label's icon alone whatever its style, so the iPhone sets `stop.fill` and the time side by side in the Button.
+  Bring the NOTE to the build.
+- **Talk · the band at accessibility sizes.** 03.28P–03.31P are titled Largest text and set sizes no Dynamic Type size
+  has, with 14 pt above and below the band's words where `RoomTransient` keeps 4 pt at every size. Redraw the four
+  boards at a named size from a capture.
+- **iOS band · the dismiss mark.** The band component draws the xmark 7 pt wide on a 1.8 pt stroke; `RoomTransient`
+  draws the symbol at the band's type size in regular weight. Redraw from a capture, or set the symbol's size in the
+  component.
+- **iOS · one apostrophe.** The boards set the typographic apostrophe; the string catalogue holds it in 94 strings and
+  the typewriter one in 29. Rule one form in the [communication guide](communication.md) and bring the catalogue to it.
+- **iOS band · past its cap at the largest text.** A three-line band over its control passes `BoundedBand`'s 180 pt at
+  AX3 and stands 1 pt from the bar (03.30P); tracked on the dogfood node `ios-bounded-band-overflows-at-largest-text`
+  with the owner's question.
 - **Echoes · the voice-note label is the page's.** An echoed passage reads *from your voice note* by its page's
   `source` (`journal.echoes.spoken` on the web, `JournalEchoMatch.provenance` on iOS), and a page that holds spoken
   words stays `spoken` under typing and when a signed-out page is joined into it (Journal Talk §5.3), so typed
@@ -1409,9 +1431,8 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   and no filled accent button in the room, so the count is the same lamp-soft capsule in both states, in a
   44 pt target a stock mini capsule cannot hold, and its VoiceOver value says Open. Redraw the open count,
   or rule the exception.
-- **iOS journal bar before Search and Talk.** 05.1A–05.6P draw Talk beside Write in the bottom bar and
-  Search beside the account button; neither is built, so Write stands alone and the account button keeps
-  its own capsule until they ship.
+- **iOS journal bar before Search.** 05.1A–05.6P draw Search beside the account button; it is not built, so
+  the account button keeps its own capsule until it ships.
 
 - **Mood and energy entry.** [Input alternatives](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=204-1159)
   compare quiet rails, a folded picker and a number ribbon. The folded picker is the recommendation,

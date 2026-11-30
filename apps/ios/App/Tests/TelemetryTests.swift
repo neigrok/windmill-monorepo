@@ -783,6 +783,34 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     ])
   }
 
+  // What this room's Talk tells beyond a take's counts, each through the filters it meets on its way out: Undo with what
+  // it came to, the band's controls that lead out of Windmill, which way the microphone went from a take it ended, and the
+  // reports of the read that gives the page back and of the capture, with their room. Nothing beyond the allowlist passes.
+  @Test func talksStepsAndReportsPassTheFiltersAsBoundedLabels() throws {
+    for outcome in ["removed", "page_changed", "not_saved"] {
+      #expect(TelemetryPrivacy.events.contains("journal_talk_undone"))
+      #expect(TelemetryPrivacy.properties(["outcome": outcome, "words": "private-marker"]) == ["outcome": .label(outcome)])
+    }
+    #expect(TelemetryPrivacy.properties(["outcome": "private-marker"]) == [:])
+    for step in ["update", "settings"] {
+      #expect(TelemetryPrivacy.events.contains("journal_talk_band"))
+      #expect(TelemetryPrivacy.properties(["step": step, "door": "band", "sentence": "private-marker"]) == ["step": .label(step), "door": .label("band")])
+    }
+    for way in ["taken", "gone"] {
+      #expect(TelemetryPrivacy.properties(["cause": "microphone", "microphone": way]) == ["cause": .label("microphone"), "microphone": .label(way)])
+    }
+    #expect(TelemetryPrivacy.properties(["microphone": "private-marker"]) == [:])
+    for (operation, kind) in [("journal-talk-hand-back", "unexpected"), ("journal-talk-hand-back", "sqlite"), ("journal-talk-capture", "reset")] {
+      let event = Event(level: .error)
+      event.message = SentryMessage(formatted: "private-marker")
+      event.tags = ["operation": operation, "failure_kind": kind, "room": "journal", "page": "private-marker"]
+      let scrubbed = try #require(CrashReports.scrub(event))
+      #expect(scrubbed.tags == ["operation": operation, "failure_kind": kind, "room": "journal", "platform": "ios"])
+      let text = String(decoding: try JSONSerialization.data(withJSONObject: scrubbed.serialize()), as: UTF8.self)
+      #expect(!text.contains("private-marker"))
+    }
+  }
+
   @Test func batchesNeverExceedFifty() async throws {
     let dir = directory(); defer { try? FileManager.default.removeItem(at: dir) }
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

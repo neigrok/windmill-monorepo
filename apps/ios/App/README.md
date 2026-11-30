@@ -966,10 +966,10 @@ down opens the keyboard with the caret at the end. The body reserves at least th
 text size. An empty, unfocused page shows a still lamp caret. The iOS journal draws no mood or energy:
 no scale rows and no ratings on earlier pages; the stored values, the domain and sync keep them, and
 the Keep offer follows the first kept page. The room (`JournalScreen`, Journal · iOS 05) is one
-`NavigationStack` with no tab bar: Write stands at the trailing end of the system's bottom bar, in one glass
-capsule on iOS 26 and the classic bar on iOS 18, disabled during read-only transitions and account sheets.
-From anywhere in the canvas it brings today into view and opens the keyboard at its end. Search (05.7P)
-and Talk are not built. The room counts no words and draws no saved state: while saving works nothing
+`NavigationStack` with no tab bar: Talk and Write stand at the trailing end of the system's bottom bar, in one glass
+capsule on iOS 26 and the classic bar on iOS 18, Write disabled during read-only transitions, account sheets and while Talk
+holds the page. From anywhere in the canvas Write brings today into view and opens the keyboard at its end. Search (05.7P)
+is not built. The room counts no words and draws no saved state: while saving works nothing
 shows. While writing, the keyboard's own bar, UIKit's toolbar since SwiftUI's keyboard toolbar never
 reaches the UIKit editor, holds Done alone, trailing. A save the phone could not make says so in ink
 under the page with its cloud symbol, and a borderless *Try again* while the writing waits unsaved. A save sends the words alone (`SaveWords`): the page keeps the ratings the phone
@@ -1092,8 +1092,8 @@ it. Its pass is fetched with the session of the account signed in and no install
 `TalkAccess.make(runtime:telemetry:microphone:transport:)` composes it from the runtime, and `TalkRefusal(firstFailure:allowance:)`
 reads a take refused as it opens; the driver calls both.
 
-`TalkDriver` (`Sources/Journal/Talk/TalkDriver.swift`) runs a take (§5) for the room's screen to draw. A press saves the
-room's typing and runs the check, and answers its task for whoever waits on it; a second press during it joins it, a
+`TalkDriver` (`Sources/Journal/Talk/TalkDriver.swift`) runs a take (§5) for the room's screen to draw. A press has the
+room hand its page over, its typing saved, and runs the check, and answers its task for whoever waits on it; a second press during it joins it, a
 press while a take runs or still ends does nothing, one whose session went once its check passed is signed out, and one
 whose read of the store fails is busy. The app leaving, a change of seat and a driver let go each let the press in flight
 go, so it opens nothing and the next press runs its own check; the check holds no driver, so a screen that taps and lets
@@ -1124,9 +1124,57 @@ where the microphone or the capture ended it; `offersUndo` and `undone`, the off
 did; `pressedAt` and `mustEndBy`; `checking`; and `now()`, the take's clock while one runs and the store's otherwise. A
 `refusal` is what the last press said and wins over an earlier take's `ended`. `endedWhy` speaks for a take that ended
 `refused` or `service`; for a failed bridge the sentence comes from the end's cause. `mustEndBy` and `offersUndo` are
-read from every step, since a step by a new offset can bring the end nearer or end the offer. `TalkDriver.make(runtime:telemetry:saveTyping:transport:)` composes it from the runtime, its `transport` the
-place for `PlayedTalkService` (Debug, simulator), which plays the AI service's doors for tests. Nothing in the running app
-calls it yet.
+read from every step, since a step by a new offset can bring the end nearer or end the offer. A press that is stepped
+forgets what the last Undo did. `page` is `Equatable`, so a step that shows the same page notifies nothing.
+`TalkDriver.make(runtime:telemetry:handOver:transport:)` composes it from the runtime, its `transport` the
+place for `PlayedTalkService` (Debug, simulator), which plays the AI service's doors for tests.
+
+The journal room runs Talk from Journal · iOS 03.11P–03.34P ([the design](../../../docs/design/ios/journal-talk.md)).
+`AppModel` builds one driver where the build has a server, files `journal-talk-access` unexpected where it cannot compose
+one (that build has no Talk button), tells it when the app leaves the foreground, and tells the room before every account
+change. The driver's hand-over is the room's (`JournalModel.handOverToTalk`): the editor lets go of the keyboard, typing
+that waits unsaved is saved, and the page is Talk's (`pageHold`) until the press is answered or its take has ended and a
+read of the page Talk left has succeeded. That read takes the page whatever the editor was doing, since nothing can be
+typed meanwhile; one that fails keeps the page Talk's, shows the room's failed read, files `journal-talk-hand-back` once,
+and the poll reads again, so the room's own save, which writes the document whole, never writes the page from before a
+take. While Talk holds the page the editor takes no typing and today is drawn from what Talk shows
+(`JournalModel.drawnToday`): unsettled words in ink-dim, dotted underneath under Differentiate Without Colour, settling to
+ink in a 200 ms fade unless motion is reduced, and hidden from VoiceOver, which reads the settled words. The room follows
+whether Talk runs, not each word: it reads the page when Talk lets go, after an Undo and at a change of seat, the last
+before the account changes. Talk listens only while its Stop is on screen (R-15): another room, the welcome or the
+arrival in the room's place, or the account sheet or one of the room's own sheets over it, ends a take as Stop does,
+and leaving the room takes the band and its Undo with it. The model holds the rules the screen reads: the page drawn and
+its lit passage, the Talk line (`talkLine`), whether the editor takes typing (`editorEditable`) and whether Talk takes a
+press (`talkPressable`), which Magic Tap asks too. Write tonight, the home screen's action, opens the keyboard only where
+the room is `writable`. The bar holds Talk beside Write; while a
+take runs, Stop alone (`TakeStop`), then with the take's time on the take's own clock in a timeline of its own, the time
+left in the last minute; while it ends, Talk and Write, disabled. The Talk line (`TalkLine`) stands under today's words
+while a take runs: the spinner or the waveform symbol's own variable value, held whole under Reduce Motion and ink-dim
+during a bridge, over the disclosure. The band (`TalkBand`, `Sources/Journal/Talk/TalkWords.swift`, which holds every
+sentence of the design's tables) says why the last press could not start, which wins over an earlier take's end, why a
+take ended, and Undo while it is offered, with the passage lit in lamp-soft behind its lines, and after an Undo a change
+made elsewhere refused, that the page changed; an Undo that wrote takes it away. It leaves by its control, a swipe, Talk,
+Write, leaving the room or a new day, which keeps only the band of a take the day's end itself ended, and runs no timer;
+its Update and Open Settings are told as `journal_talk_band`. Signed out, a press opens the Shell's sign-in door
+with Talk's reason (`AppModel.RoomSignIn.talk`), and a sign-in from it presses again. Without Windmill One the band says
+*Talk is part of Windmill One.* with the dismiss until the store door exists (`TalkBand.refused`). Magic Tap starts and
+ends a take, the band's sentence is announced once it stands, and the take's haptics play as the design names them. The
+screen is kept awake through `ScreenAwake.app`, the app's one hold on it, which the workout screen holds too. Nothing
+recovers a mark a take left standing yet.
+
+The `journal-talk-<script>` boards (`TalkFixture`, Debug simulator) sign in on the model server, all but `signed-out`;
+write the design's Thursday, Friday and Saturday pages; and give the room's driver the played AI service, subscription and
+microphone, so a press of Talk plays the script by its name: `listening`, `words`, `connecting`, `last-minute`, `limit`,
+`midnight`, `microphone-taken`, `microphone-gone`, `capture-failed`, `idle`, `allowance-cut`, `funding-cut`,
+`paused-cut`, `unnamed-cut`, `busy-failed`, `bridge`, `bridge-failed` and `page-full` play a take, and
+`undo-page-changed` plays a take and then changes the page as another device would before its Undo; `offline`, `update`,
+`no-windmill-one`, `unfunded`, `allowance-used`, `microphone-off`, `page-full-press` and `day-end-press` answer the press;
+`another-request`, `busy`, `off` and `defect` are the door's first failure; `microphone-ask` asks the system for the
+microphone; `signed-out` opens the sign-in door and, signed in, plays `words`. `-DWC` and `-RM` at a board's end draw
+unsettled words as Differentiate Without Colour and Reduce Motion do. The take's clock skips ahead for `last-minute`,
+`limit` and `midnight`, and `midnight` and `day-end-press` read the store's moment as 90 and 10 seconds before the day's
+end. `JournalTalkFlowTests` walks a take to words on the page and Stop, Undo, a refusal, the sign-in door from Talk, the
+app leaving during a take and the largest text; `JournalTalkCaptures` takes every board's state.
 
 Fonts are bundled from official OFL sources, with licences alongside each family:
 
@@ -1394,7 +1442,7 @@ The design capture suite in `UITests/DesignCapture/` screenshots screens and she
 and Daylight. `DesignCapture.swift` holds the shared base: launch, capture, the gym's tab and sheet navigation, and
 the opt-in skip. XCTest skips every capture unless the test runner sees `WM_DESIGN_CAPTURE=1`; Xcode forwards
 `TEST_RUNNER_`-prefixed variables to the runner without the prefix. Each area keeps its captures in its own file and
-class, a subclass of `DesignCapture`: `ShellCaptures`, `JournalCaptures`, `ChromeCaptures`, `CoachCaptures`,
+class, a subclass of `DesignCapture`: `ShellCaptures`, `JournalCaptures`, `JournalTalkCaptures`, `ChromeCaptures`, `CoachCaptures`,
 `NotesCaptures`, `RoutinesCaptures`, `WorkoutCaptures`, `LogCaptures`, `RecoveryCaptures`, `RoadmapCaptures`, `RoadmapNestedCaptures`,
 `RoadmapSharingCaptures` and `RoadmapCoachCaptures`. The CI shards leave
 the suite out and check that its guard remains.

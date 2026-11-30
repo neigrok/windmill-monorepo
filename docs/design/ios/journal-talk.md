@@ -1,13 +1,12 @@
 # Talk — iOS Journal
 
-Status: ✅ Ready for dev, approved by the owner on 2026-11-28; 03.34P is a 🧪 proposal. Nothing is
-built. Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
+Status: ✅ Ready for dev, approved by the owner on 2026-11-28, and 03.34P on 2026-11-29. Built on the iPhone: the
+bar, the Talk line, the band and the sign-in door from Talk. Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
 file holds what a person sees on the iPhone and every word Talk says there.
 
 The boards are in [03 · Windmill One — Talk and Echoes](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=259-1850)
-on the Journal file's iOS page, each Dark and Light: 03.11P–03.33P, and 03.1Pb, 03.2Pb and 03.7Pb,
-which replace the archived 03.1P, 03.2P and 03.7P. 03.34P, an Undo that changed nothing, is a
-proposal beside them. Their [NOTE](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=340-4901)
+on the Journal file's iOS page, each Dark and Light: 03.11P–03.34P, and 03.1Pb, 03.2Pb and 03.7Pb,
+which replace the archived 03.1P, 03.2P and 03.7P. Their [NOTE](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=340-4901)
 names the SwiftUI element of every part. The parts are three components on the file's Components
 page: the bottom bar during a take (`336:103`), the Talk line (`336:150`) and the band (`336:168`).
 
@@ -28,17 +27,19 @@ Talk draws three things and no sheet of its own.
   Write is absent because the page takes no typing.
 - **The Talk line.** One stock `Label` under today's words, only while a take runs. Its icon is the
   state: the system spinner while connecting and finishing, the `waveform` symbol moving with the
-  microphone's level while listening. Its title is the state word over the disclosure.
+  microphone's level while listening, in a column of one width so the title stands at one place. Its
+  title is the state word over the disclosure.
 - **The band.** The room's `RoomTransient`, above the bottom bar as 02.2P draws it. Talk says here
   what it says when no take runs: why it cannot start, why a take ended, and Undo. One sentence in
   ink and at most one control. It leaves by its control, a swipe down, the next press of Talk or
-  Write, or when the room is left, and runs no timer.
+  Write, or when the room is left, and runs no timer. When the day changes the band goes, but for a take
+  the day's end itself ended, whose sentence stays on the new day's page.
 
 Doors are sheets and are not Talk's. Signed out, a press opens the Shell's sign-in door, which says
 first that Talk is part of Windmill One (03.12P), and Talk goes on to the checks after sign-in.
-Without Windmill One it opens the store door the [subscriptions](../../foundation/subscriptions.md)
-work designs. Talk has no Live Activity and nothing in the Dynamic Island, since a take ends when the
-app leaves the foreground.
+Without Windmill One the band says so until the store door the
+[subscriptions](../../foundation/subscriptions.md) work designs exists. Talk has no Live Activity and
+nothing in the Dynamic Island, since a take ends when the app leaves the foreground.
 
 ## The take
 
@@ -57,7 +58,9 @@ app leaves the foreground.
   in the same ink, size and place, with one light haptic. It is the take's own clock: it changes no
   colour, does not pulse, carries no offer, and Talk can be pressed again as soon as the take ends.
 - **Ending** (03.17P). Stop closes the microphone at once. The Talk line reads *Finishing…* while
-  the last words settle, and Talk and Write are back, disabled, until they have.
+  the last words settle, and Talk and Write are back, disabled, until they have. Leaving the journal
+  room, or a sheet rising over it, ends a take as Stop does, since Talk listens only while its Stop is
+  on screen (R-15).
 - **Ended** (03.18P). The take's words are lit with `journal/lamp-soft` for as long as the band
   offers Undo, so a person sees what Undo removes. Undo returns the page to exactly what it was
   before the take. It is offered once, until the person writes or talks again or leaves the room.
@@ -65,7 +68,8 @@ app leaves the foreground.
   A take that wrote nothing has the dismiss xmark and no Undo.
 - **The screen stays awake.** While a take runs the phone does not lock itself
   (`UIApplication.shared.isIdleTimerDisabled`), so Auto-Lock cannot send the app to the background
-  and end a take. The setting is given back the moment the take ends.
+  and end a take. The setting is given back the moment the take ends, unless a workout on screen
+  still keeps the phone awake.
 - **The microphone.** With Bluetooth earbuds worn, the earbuds' microphone records; with none, the
   phone's.
 - **Largest text** (03.28P–03.31P). The page and the Talk line scale together, the band stacks its
@@ -93,7 +97,7 @@ offers nothing to buy.
 
 `NSMicrophoneUsageDescription`, shown by the system the first time a take would start (03.1Pb):
 
-*Talk uses the microphone to write what you say on today's page. Windmill keeps no audio. The
+*Talk uses the microphone to write what you say on today’s page. Windmill keeps no audio. The
 service that writes it down keeps it for 30 days.*
 
 The system asks only when every check before the microphone has passed, so nobody is asked for the
@@ -114,7 +118,7 @@ The band, with *Undo* when the take wrote words.
 
 | Cause | Sentence |
 |---|---|
-| The person pressed Stop | *Added to today* |
+| The person pressed Stop, or a sheet covered the room, said once it closes | *Added to today* |
 | Ten minutes | *Talk stops at ten minutes. Tap Talk to go on.* |
 | 15 seconds before the take's day's end | *Talk stops just before midnight.* |
 | The app left the foreground, said on return | *Talk stopped when you left Windmill.* |
@@ -128,13 +132,14 @@ The band, with *Undo* when the take wrote words.
 | `busy`, `rate_limited`, `accounting_unavailable` | *Talk is busy. Try again in a moment.* |
 | The connection was lost and could not be bridged | *Talk lost the connection. The last words may be missing.* |
 | A cut with a code Talk has no sentence for | *Talk stopped. Your words are on the page.* |
-| The page is full | *Today's page is full. The last words did not fit.* |
+| The page is full | *Today’s page is full. The last words did not fit.* |
 
-A take the person ends before it wrote a word shows no band.
+A take the person ends before it wrote a word shows no band, and neither does a take ended by
+leaving the room, whose band and Undo go with the room.
 
-🧪 Proposal, 03.34P: an Undo that changed nothing. Undo writes only while the page is exactly as the
-take left it. If the page changed on another device in between, Undo removes nothing, the words stay
-unlit, and the band says *Couldn't undo. The page changed.* with the dismiss xmark.
+An Undo that changed nothing (03.34P): Undo writes only while the page is exactly as the take left it. If
+the page changed on another device in between, Undo removes nothing, the words stay unlit, and the band
+says *Couldn’t undo. The page changed.* with the dismiss xmark.
 
 ### When Talk cannot start
 
@@ -147,7 +152,7 @@ that holds; the microphone comes after every check on the account.
 | 1 | Signed out | none: the sign-in door opens | |
 | 2 | Offline | *Talk needs a connection. Typing works offline.* | dismiss |
 | 3 | This build is retired | *Update Windmill to use Talk.* | *Update* |
-| 4 | No Windmill One | none: the store door opens | |
+| 4 | No Windmill One | *Talk is part of Windmill One.*, until the store door exists | dismiss |
 | 5 | Windmill One with no funded period | *Talk returns when your Windmill One period is paid.* | dismiss |
 | 6 | Allowance used | *Your AI allowance is used. Talk returns on 1 October.* The day is the allowance's `budgetResetsAt`; with no day, the first sentence alone. | dismiss |
 | 7 | The microphone | asked by the system the first time; refused, *The microphone is off for Windmill.* | *Open Settings* |
@@ -165,14 +170,14 @@ Two more are answered at the press, before the microphone:
 
 | State | Sentence | Control |
 |---|---|---|
-| The page is already full | *Today's page is full.* | dismiss |
+| The page is already full | *Today’s page is full.* | dismiss |
 | Within 15 seconds of the take's day's end | *Talk starts again after midnight.* | dismiss |
 
 ### VoiceOver
 
 | Element | Label | Value or hint |
 |---|---|---|
-| Talk | *Talk* | hint *Writes what you say on today's page.* |
+| Talk | *Talk* | hint *Writes what you say on today’s page.* |
 | Stop | *Stop* | value the time, *42 seconds*, then *42 seconds left*; read on focus, never each second |
 | The Talk line | the state and the disclosure as one element | |
 | The band | its sentence, then its control | |
