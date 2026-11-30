@@ -88,6 +88,18 @@ already finished.*
 Correction and backfill helpers parse fields and arrange draft rows into domain inputs.
 `trainingReads.js` owns prefill, last time, records, the log's new bests (`ProgressRecords`, read by no web screen yet) and chart windows, and
 `trainingHistory.js` composes history, reviews and screen documents.
+
+The log (`Log.jsx`, WL) is a paper table. `logbook/table.js` turns a history page, the weigh-ins, the catalogue and the
+progress read into bands, newest first: one per workout with a row per movement and its sets across, and one per weigh-in
+on a day with no workout, woven in only down to the oldest loaded workout while older pages wait. `logbook/LogTable.jsx`
+draws them, filtered from the column heads in `logbook/Filters.jsx`: `?year`, `?month`, `?exercise`, `?routine`, and
+`?only=bodyweight`, which lists weigh-ins alone and is never written beside a movement or a routine. A cell writes through
+`fixSet`, an added set through `correctSession`, and a removal through the room's held delete, struck through until its
+window closes. While it shows, the log puts Share log, Weigh in and Add past workout in the shell bar through
+`shell/roomActions.js`; standalone, `GymApp`'s head draws them. `#/gym/bodyweight` opens the log under its Bodyweight
+filter. `#/gym/session/<id>` opens it at that workout's day, outlined; `/set/<setId>/edit` opens it on that set, and
+`/edit` opens the workout's editor. The shared log (`share/LogShare.jsx`) draws the same table read-only, from the safe
+projection: no note, no weigh-in, no verb and no cell that opens.
 Proposal values and decisions live in `domain/proposals.js`; their shared domain reads supply
 the proposal screen and routine history. `domain/proposalDiff.js` reads a routine's proposal or the open
 workout's as the blocks of field lines its card shows (`ProposalDiff.ofRoutine`, `ProposalDiff.ofWorkout`). Removal receipts survive sync and restart until shown.
@@ -180,10 +192,11 @@ come from one chronological pass. Equal cent-load estimate scores keep the earli
 bodyweight repetition records remain independent of assisted and loaded sets. Equipment and load-count overrides
 resolve through the current catalogue for old and new sets. Dumbbell entries are per dumbbell; volume
 multiplies by the configured one or two dumbbells. Other equipment counts the entered external load once. Estimates
-retain the entered unit. Seed and custom names continue to identify the same movement throughout history. Set rows,
-the fix sheet, workout corrections and past-workout entry name each load's basis from the catalogue: `kg each` for
-a pair of dumbbells, `kg added` for bodyweight (`assisted` below zero on a row), `kg total` for barbells and the
-plain unit for one dumbbell and otherwise; rows read in the display unit, typed fields in kilograms. Every volume
+retain the entered unit. Seed and custom names continue to identify the same movement throughout history. The log's
+rows name a basis only where a load is not the whole bar: `each` for a pair of dumbbells, `added` for bodyweight. Fix set,
+the log's open cell, workout corrections and past-workout entry name each load's basis from the catalogue: `kg each` for
+a pair of dumbbells, `kg added` for bodyweight (`assisted` below zero), `kg total` for barbells and the plain unit for one
+dumbbell and otherwise; rows read in the display unit, typed fields in kilograms. Every volume
 read takes the catalogue.
 Creation and proposal chronology use the confirmed record's authoritative `rc` envelope. Command
 predictions persist workout fields, correction removals and routine deaths from removal proposals
@@ -213,7 +226,7 @@ reads `i18n/index.js` and `i18n/en.json`. A shared phrase keeps its exported con
 call. A weight is a number and a word: the caller formats the number and passes the wire unit, and the message
 spells it, `{weight} {unit, select, lb {lb} other {kg}}`; `unitSymbol` in `units.js` shows the symbol alone. The
 day labels in `log.js` take weekday and month names and their order from the catalog, never from the system
-locale; the date jump and the history filter read month names from `Intl` in English. Exercise, routine and note
+locale, and so do the log's Date filter and month rows. Exercise, routine and note
 names, Coach answers and server refusals are shown as received. The domain's display strings (`Readout` in
 `domain/trainingReads.js`, `ProposalDiff` in `domain/proposalDiff.js`) are pinned by the shared vectors and are not
 in the catalog.

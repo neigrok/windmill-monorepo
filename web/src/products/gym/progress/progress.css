@@ -8,12 +8,10 @@
 .gym-progress-card .is-record { color: var(--pr-ink); }
 @media (min-width: 801px) {
   .gym-progress-head .gym-consistency { color: var(--gym-ink-dim); font: 400 14px/21px var(--font-text); }
-  .gym-history-detail:has(> .gym-progress-head) { gap: 24px; }
 }
 @media (max-width: 800px) {
   .gym-progress-grid { columns: 1; }
   .gym-progress-card:last-child { margin-bottom: 0; }
-  .gym-history-workspace:has(.gym-progress-head) { gap: 16px; }
 }
 
 .gym-movement-progress { display: flex; flex-direction: column; gap: 16px; }

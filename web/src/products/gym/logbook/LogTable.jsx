@@ -88,7 +88,7 @@ export function LogTable({ bands, view = 'days', heads = null, narrow = false, d
   return (
     <div ref={grid} role="grid" aria-label={t('gym.logbook.tableLabel')} aria-readonly={!editor} aria-busy={foot?.state === 'loading'}
       className={`gym-log-table is-${view} is-${density}${narrow ? ' is-narrow' : ''}`}>
-      <div role="rowgroup" className="gym-log-head">
+      <div role="rowgroup" className="gym-log-columns">
         <div role="row">
           {!narrow && <>
             <span role="columnheader" className="gym-col-date">{heads?.date ?? t('gym.logbook.date')}</span>
@@ -202,7 +202,7 @@ function MovementRow({ band, row, cells, lead = null }) {
 // One set: its reading, the ditto ink when it repeats the set before, a mark when it holds a note. The owner's opens in place
 // for load and reps (Enter or leaving it saves, Escape restores), on a phone as the Fix set sheet.
 function SetCell({ band, row, cell, index, name, basis, cells }) {
-  const { editor, narrow, unit, editing, setEditing, done, setDone, grid } = cells;
+  const { editor, narrow, unit, editing, setEditing, done, grid } = cells;
   const held = Boolean(cell.setId && editor?.held(cell.setId));
   const editable = Boolean(editor?.editable(band)) && !held;
   const open = editing?.sessionId === band.sessionId && editing.exerciseId === row.exerciseId && editing.setId === cell.setId;
@@ -248,7 +248,7 @@ function SetCell({ band, row, cell, index, name, basis, cells }) {
 // The open cell: load and reps as two fields, the clicked one selected, the load typed in kilograms as every gym field is.
 // Tab runs load → reps → the next set's load. Under it, one button opens the set's details: its note and Remove set.
 function EditingCell({ band, row, cell, index, name, cells }) {
-  const { editor, unit, setEditing, setDone, grid } = cells;
+  const { editor, setEditing, setDone, grid } = cells;
   const shownLoad = fmtKg(cell.weightKg);
   const [load, setLoad] = useState(shownLoad);
   const [reps, setReps] = useState(String(cell.reps));

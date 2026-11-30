@@ -1,5 +1,4 @@
 import { t } from '../i18n/index.js';
-import { fmt } from '../log.js';
 import { weightUnit } from '../units.js';
 import { GymVolume, VolumePart } from '../domain/training.js';
 
@@ -74,25 +73,6 @@ export function emptyHistoryLine(filters, exercises = [], routines = []) {
     byRoutine: routine ? 'yes' : 'no', routine: routine ?? '',
     byDate: date ? 'yes' : 'no', date: date ?? '',
   });
-}
-
-export function yearsOf(sessions, byMonth = false) {
-  const years = new Map();
-  for (const session of sessions) {
-    const date = new Date(session.startedAt);
-    const year = byMonth ? date.toLocaleDateString('en', { month: 'long', year: 'numeric' }) : date.getFullYear();
-    if (!years.has(year)) years.set(year, []);
-    years.get(year).push(session);
-  }
-  return [...years].map(([year, rows]) => ({ year, sessions: rows }));
-}
-
-export function collapsedScheme(sets) {
-  if (sets.length < 2) return null;
-  const first = sets[0];
-  if (!sets.every((set) => set.weightKg === first.weightKg && set.reps === first.reps && set.rpe === first.rpe && !set.note)) return null;
-  if (first.weightKg === 0) return t('gym.logbook.schemeBodyweight', { sets: sets.length, reps: first.reps });
-  return t('gym.logbook.scheme', { sets: sets.length, reps: first.reps, load: fmt(first.weightKg) });
 }
 
 export function workoutTotals(sets, catalog) {

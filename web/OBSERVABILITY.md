@@ -282,6 +282,17 @@ pop-out window the browser would not open reports `gym-pop-out` with its stack; 
 as above. A set's correction and a finished workout's discard keep their `gym_action` (`set-correct`, `delete`). Nothing
 the tab's title, favicon or pop-out window shows is reported.
 
+The log (WL, `Log.jsx` and `logbook/`) tells its steps through `logStep` in `gymRuntime.js`, each property one of a closed
+set of labels, an unknown one sending nothing: `gym_log_filter` (`filter`: `date`, `movement`, `routine` or `bodyweight`;
+`action`: `apply` or `clear`, Clear all telling one per filter it clears), `gym_log_cell` (`action: cancel` as a cell or the
+phone's Fix set closes unsaved; `action: commit` with `outcome` `ok`, `unchanged`, `refused` with `code` (`not-writable` or
+`domain`), or `failed`), `gym_log_set` (`action` `add` or `remove`; `outcome` `ok`, `refused` with `code`, or `failed`; a
+remove is told as it is held, and its release, refusal and Undo keep the room's `gym_action` `delete` and `undo`) and the shell
+bar's Weigh in under the iPhone's `gym_action` (`screen: log`, `action: open`, `item: weigh_in`). Never a movement's or a
+routine's name, an id, a load, reps or a note. The writes underneath keep their own `gym_action` (`set-correct`,
+`session-correct`, `bodyweight-save`), and a failure they meet reports at the runtime's boundary as above (`gym-set-correct`,
+`gym-session-correct`, `gym-bodyweight-save`). The shared log tells nothing and offers no verb.
+
 Proposal decisions run through the gym domain. Removal snapshots persist in the account replica
 until their outcome is visible; acknowledging one emits `gym_action` with `proposal-apply` and
 `closed`. Failed acknowledgment uses `gym-proposal-apply`; a storage failure remains engine-owned.

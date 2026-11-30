@@ -206,6 +206,6 @@ test('Chromium 1440: an empty log keeps its heads and one door', async (t) => {
     await page.getByText('No workouts yet.', { exact: true }).waitFor();
     await shot(page, 'empty-1440');
     assert.equal(await page.getByRole('link', { name: 'Open Routines' }).getAttribute('href'), '#/gym/routines');
-    assert.deepEqual(await page.locator('.gym-log-head [role="columnheader"]').allTextContents(), ['Date', 'Routine', 'Movement', '1', '2', '3', '4', '5', 'e1RM']);
+    assert.deepEqual(await page.locator('.gym-log-columns [role="columnheader"]').allTextContents(), ['Date', 'Routine', 'Movement', '1', '2', '3', '4', '5', 'e1RM']);
   });
 });
