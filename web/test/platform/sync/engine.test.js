@@ -64,6 +64,52 @@ test('source10 retains exact ready work against server8 and delivers once after 
   engine.close();
 });
 
+// engine.md §7.4: a tab of an older bundle, whose registry also declared a card's `mood`, queued writes into the shared
+// store while the server's minimum shut it out. The current bundle draws them and pushes them as its registry declares
+// them, stored so in the transaction that numbers them: the create lands, the write that only set `mood` ends, no
+// notice tells anything, and the confirmed `mood` the older pull left stays where the view never meets it.
+test('a write an older bundle queued is drawn, pushed and stored as the registry now declares it', async () => {
+  const env = environment();
+  const current = env.options.registry;
+  const spec = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/sync/probe.registry.json', import.meta.url), 'utf8'));
+  spec.version -= 1;
+  spec.types.find(({ type }) => type === 'card').fields.mood = { kind: 'lww', writer: 'client', domain: { type: 'string' } };
+  env.options.registry = new Registry(spec);
+  env.state = new ServerState(serverState({ scopes: { 'acct:A/probe': productScope('A') },
+    rows: { 'acct:A/probe': [row({ t: 'card', id: 'card0000', life: ['alive', st(1)], born: st(1), f: { title: ['Old', st(1)], mood: ['tense', st(1)] }, seq: 1 })] } }));
+  const request = env.transport.request.bind(env.transport);
+  env.transport.request = async (endpoint, ...args) => {
+    const result = await request(endpoint, ...args);
+    if (endpoint === 'hello') result.response.body.minSchema = current.version;
+    return result;
+  };
+  const older = await open(env);
+  env.transport.account = 'A'; await older.signIn('A'); await until(() => older.leader);
+  await older.pull();
+  await older.commit('self/probe', [{ op: 'update', t: 'card', id: 'card0000', f: { title: 'New', mood: 'glad' } }]);
+  await older.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0001', f: { title: 'Kept', mood: 'calm' } }]);
+  await older.commit('self/probe', [{ op: 'update', t: 'card', id: 'card0001', f: { mood: 'glad' } }]);
+  await older.send(); await until(() => !older.sending);
+  assert.equal(older.upgradeRequired, true);
+  assert.deepEqual(env.requests.filter(({ endpoint }) => endpoint === 'push'), []);
+  older.close();
+
+  env.options.registry = current;
+  const engine = await open(env);
+  try {
+    const drawn = Object.fromEntries(engine.observe('self/probe').getSnapshot().drawn.map(({ id, f }) => [id, f]));
+    assert.deepEqual(drawn, { card0000: { title: ['New', drawn.card0000.title[1]], mood: ['tense', st(1)] }, card0001: { title: ['Kept', drawn.card0001.title[1]] } });
+    await engine.send(); await until(() => !engine.sending);
+    const [pushed] = env.requests.filter(({ endpoint }) => endpoint === 'push').map(({ request }) => request);
+    assert.deepEqual(pushed.intents.map(({ d }) => d.map(({ id, f }) => [id, Object.keys(f)])), [[['card0000', ['title']]], [['card0001', ['title']]]]);
+    const { device } = await engine.store.read([]);
+    const stored = device.activeReplica.entries();
+    assert.deepEqual(stored.map(({ state, intent }) => [state, intent.d[0].id, Object.keys(intent.d[0].f)]), [['acked', 'card0000', ['title']], ['acked', 'card0001', ['title']]]);
+    assert.deepEqual(device.activeReplica.notices, []);
+    assert.deepEqual(env.failures, []);
+  } finally { engine.close(); }
+});
+
 test('only a 200 hello says the app is too old by its minSchema', async () => {
   const env = environment(), engine = await open(env);
   env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);

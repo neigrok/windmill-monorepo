@@ -457,6 +457,7 @@ Json::Value liveDeathOverFakes(const Json::Value& input) {
       {"hlc/offset.json", corpus::ClientRole{"§10.4 offset samples"}},
       {"hlc/jump.json", corpus::ClientRole{"§10.4 device clock jumps"}},
       {"pull/pages.json", corpus::ClientRole{"§7.5 pages"}},
+      {"push/conform.json", corpus::ClientRole{"§7.4 pending writes conform to the registry"}},
       {"machine/intent.json", corpus::ClientRole{"§8.1 intent machine"}},
       {"machine/replica.json", corpus::ClientRole{"§8.2 replica machine"}},
       {"view/", corpus::ClientRole{"§7.6 views"}},
