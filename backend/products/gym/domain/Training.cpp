@@ -225,18 +225,16 @@ std::string Session::routineName() const {
   return plan ? plan->routineName : "";
 }
 
-Set::Set(SetId id, SessionId session, ExerciseId exercise, int setNumber, double weightKg,
-         int reps, std::optional<double> rpe, std::string note, std::uint64_t completedAtMs)
+Set::Set(SetId id, SessionId session, ExerciseId exercise, int setNumber, double weightKg, int reps,
+         std::string note, std::uint64_t completedAtMs)
     : id(std::move(id)), session(std::move(session)), exercise(std::move(exercise)),
-      setNumber(setNumber), weightKg(weightKg), reps(reps), rpe(rpe),
-      note(std::move(note)), completedAtMs(completedAtMs) {
+      setNumber(setNumber), weightKg(weightKg), reps(reps), note(std::move(note)), completedAtMs(completedAtMs) {
   if (!wellFormedId(this->id.str())) throw InvalidTraining("bad set id");
   if (this->session.empty()) throw InvalidTraining("a set belongs to a session");
   if (this->exercise.empty()) throw InvalidTraining("a set names an exercise");
   if (setNumber < 0) throw InvalidTraining("set number cannot be negative");
   if (!std::isfinite(weightKg)) throw InvalidTraining("weight must be finite");
   if (reps < 1 || reps > 500) throw InvalidTraining("reps out of range");
-  if (rpe && (!std::isfinite(*rpe) || *rpe < 1 || *rpe > 10)) throw InvalidTraining("rpe out of range");
   if (this->note.size() > kMaxSetNoteBytes) throw InvalidTraining("note too long");
   // Refuse what storage cannot hold rather than shortening a lifter's words in silence.
   if (!storableText(this->note)) throw InvalidTraining("a note must be storable text");
@@ -262,10 +260,7 @@ SetBatch::SetBatch(SessionId sessionId, std::vector<Set> sets, std::uint64_t now
     const double load = sync::Quantum{0.01}.round(set.weightKg);
     if (std::abs(set.weightKg - load) > 0.000000001)
       throw InvalidTraining(path + "weightKg supports at most two decimal places");
-    if (set.rpe && std::abs(*set.rpe * 10 - std::round(*set.rpe * 10)) > 0.0000001)
-      throw InvalidTraining(path + "rpe supports at most one decimal place");
     set.weightKg = load;
-    if (set.rpe) set.rpe = std::round(*set.rpe * 10) / 10;
   }
 }
 

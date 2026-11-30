@@ -28,7 +28,7 @@ namespace {
 
 SetWrite lift(const std::string& id, const std::string& exercise, double weightKg, int reps,
               std::uint64_t completedAtMs) {
-  return SetWrite{SetId{id}, ExerciseId{exercise}, weightKg, reps, std::nullopt, "", completedAtMs};
+  return SetWrite{SetId{id}, ExerciseId{exercise}, weightKg, reps, "", completedAtMs};
 }
 
 SetWrite bench(const std::string& id, double weightKg, std::uint64_t completedAtMs) {
@@ -39,7 +39,7 @@ SetWrite bench(const std::string& id, double weightKg, std::uint64_t completedAt
 ProgressSet fact(const std::string& session, std::uint64_t startedAtMs, const std::string& set,
                  const std::string& exercise, double weightKg, int reps) {
   return ProgressSet{SessionId{session}, startedAtMs, ExerciseId{exercise},
-                     PerformedFact{SetId{set}, weightKg, reps, std::nullopt}};
+                     PerformedFact{SetId{set}, weightKg, reps}};
 }
 
 // The reps are what every record is judged on, so a squat states them.
@@ -160,17 +160,17 @@ TEST(pg_gym_session_lifecycle_start_is_idempotent_and_one_open_holds) {
   CHECK_EQ(h.repo.log.open(h.user), std::optional<Session>(Session{SessionId{"ses_pg000002"}, h.user, t1 + 5}));
 }
 
-TEST(pg_gym_progress_reads_raw_finished_sets_with_owner_and_effort_intact) {
+TEST(pg_gym_progress_reads_raw_finished_sets_with_their_owner) {
   if (!std::getenv("WM_PG_TEST")) SKIP("set WM_PG_TEST=1 for Postgres");
   Harness h;
   const std::uint64_t began = 1'700'000'000'123;
   started(h, h.user, "ses_pg000001", began);
   const std::vector<SetWrite> sets{
-      {SetId{"set_pg000001"}, ExerciseId{"bench-press"}, 100, 1, std::nullopt, "private note", began + 1'000},
-      {SetId{"set_pg000002"}, ExerciseId{"bench-press"}, 90, 10, 6.5, "", began + 2'000},
-      {SetId{"set_pg000003"}, ExerciseId{"bench-press"}, 90, 8, 7, "", began + 3'000},
-      {SetId{"set_pg000004"}, ExerciseId{"chin-up"}, -10, 8, 8.5, "", began + 4'000},
-      {SetId{"set_pg000005"}, ExerciseId{"pull-up"}, 0, 8, std::nullopt, "", began + 5'000}};
+      {SetId{"set_pg000001"}, ExerciseId{"bench-press"}, 100, 1, "private note", began + 1'000},
+      {SetId{"set_pg000002"}, ExerciseId{"bench-press"}, 90, 11, "", began + 2'000},
+      {SetId{"set_pg000003"}, ExerciseId{"bench-press"}, 90, 8, "", began + 3'000},
+      {SetId{"set_pg000004"}, ExerciseId{"chin-up"}, -10, 8, "", began + 4'000},
+      {SetId{"set_pg000005"}, ExerciseId{"pull-up"}, 0, 8, "", began + 5'000}};
   for (const SetWrite& set : sets) logged(h, h.user, "ses_pg000001", set);
   finished(h, h.user, "ses_pg000001", began + 10'000);
 
@@ -185,12 +185,12 @@ TEST(pg_gym_progress_reads_raw_finished_sets_with_owner_and_effort_intact) {
   std::vector<ProgressSet> expected;
   for (int index = 0; index < 5; ++index)
     expected.push_back(ProgressSet{SessionId{"ses_pg000001"}, began, sets[index].exercise,
-        PerformedFact{sets[index].id, sets[index].weightKg, sets[index].reps, sets[index].rpe}});
+        PerformedFact{sets[index].id, sets[index].weightKg, sets[index].reps}});
   const std::vector<ProgressSet> history = h.repo.log.progressHistory(h.user);
   CHECK_EQ(history, expected);
   CHECK_EQ(h.repo.log.progressHistory(h.other), (std::vector<ProgressSet>{
       {SessionId{"ses_pg000005"}, began, ExerciseId{"bench-press"},
-          {SetId{"set_pg000011"}, 300, 8, std::nullopt}}}));
+          {SetId{"set_pg000011"}, 300, 8}}}));
   CHECK_EQ(statsProgress(history, began + 70'000), (StatsProgress{began + 70'000, {
       {SessionId{"ses_pg000001"}, began, {
           {ExerciseId{"bench-press"}, 3, expected[0].performed,
@@ -211,13 +211,13 @@ TEST(pg_gym_progress_preserves_tied_session_identity_and_current_corrections_and
   finished(h, h.user, "ses_pg000001", began + 10'000);
   std::vector<ProgressSet> expected{
       {SessionId{"ses_pg000001"}, began, ExerciseId{"bench-press"},
-          {SetId{"set_pg000001"}, 90, 8, std::nullopt}},
+          {SetId{"set_pg000001"}, 90, 8}},
       {SessionId{"ses_pg000002"}, began, ExerciseId{"bench-press"},
-          {SetId{"set_pg000002"}, 90, 8, std::nullopt}}};
+          {SetId{"set_pg000002"}, 90, 8}}};
   CHECK_EQ(h.repo.log.progressHistory(h.user), expected);
 
-  fixed(h, "set_pg000001", sync::parseJson(R"({"weightKg":100,"reps":1,"rpe":6.5})"));
-  expected[0].performed = PerformedFact{SetId{"set_pg000001"}, 100, 1, 6.5};
+  fixed(h, "set_pg000001", sync::parseJson(R"({"weightKg":100,"reps":1})"));
+  expected[0].performed = PerformedFact{SetId{"set_pg000001"}, 100, 1};
   CHECK_EQ(h.repo.log.progressHistory(h.user), expected);
 
   h.kill(h.user, "set", "set_pg000001");
@@ -242,7 +242,7 @@ TEST(pg_gym_progress_has_no_session_or_age_cap_and_keeps_each_raw_set) {
       const double weightKg = day == 0 ? 150 : 100;
       sets.push_back(lift(set, "bench-press", weightKg, 1, start + 1'000));
       expected.push_back(ProgressSet{SessionId{session}, start, ExerciseId{"bench-press"},
-          PerformedFact{SetId{set}, weightKg, 1, std::nullopt}});
+          PerformedFact{SetId{set}, weightKg, 1}});
     }
     REQUIRE_EQ(h.door.importSession(h.user, SessionImport{SessionId{session}, start, start + 60'000, std::nullopt, sets}).error,
                BatchLogError::none);
@@ -259,16 +259,14 @@ TEST(pg_gym_set_write_numbers_max_plus_one_and_replay_returns_stored) {
 
   const Set bench1 = logged(h, h.user, "ses_pg000001", bench("set_pg000001", 82.5, t1 + 1'000));
   const Set squat1 = logged(h, h.user, "ses_pg000001", SetWrite{SetId{"set_pg000002"}, ExerciseId{"back-squat"},
-                                                                100.0, 5, 8.5, "felt heavy", t1 + 2'000});
+                                                                100.0, 5, "felt heavy", t1 + 2'000});
   const Set bench2 = logged(h, h.user, "ses_pg000001", bench("set_pg000003", 85.0, t1 + 3'000));
 
   CHECK_EQ(bench1, Set(SetId{"set_pg000001"}, SessionId{"ses_pg000001"}, ExerciseId{"bench-press"}, 1, 82.5, 8,
-                       std::nullopt, "", t1 + 1'000));
+                       "", t1 + 1'000));
   // Its own count, not the session's.
-  CHECK_EQ(squat1, Set(SetId{"set_pg000002"}, SessionId{"ses_pg000001"}, ExerciseId{"back-squat"}, 1, 100.0, 5,
-                       8.5, "felt heavy", t1 + 2'000));
-  CHECK_EQ(bench2, Set(SetId{"set_pg000003"}, SessionId{"ses_pg000001"}, ExerciseId{"bench-press"}, 2, 85.0, 8,
-                       std::nullopt, "", t1 + 3'000));
+  CHECK_EQ(squat1, Set(SetId{"set_pg000002"}, SessionId{"ses_pg000001"}, ExerciseId{"back-squat"}, 1, 100.0, 5, "felt heavy", t1 + 2'000));
+  CHECK_EQ(bench2, Set(SetId{"set_pg000003"}, SessionId{"ses_pg000001"}, ExerciseId{"bench-press"}, 2, 85.0, 8, "", t1 + 3'000));
 
   // A replay with a drifted weight is handed the ORIGINAL stored row, byte-for-byte.
   const AppendOutcome replayed = h.door.append(h.user, SessionId{"ses_pg000001"}, bench("set_pg000001", 90.0, t1 + 99'000));
@@ -289,7 +287,7 @@ TEST(pg_gym_a_set_id_spent_in_another_session_resolves_to_nothing) {
   started(h, h.user, "ses_pg000001", t1);
   started(h, h.other, "ses_pg000002", t1);
   const Set mine = logged(h, h.user, "ses_pg000001",
-      SetWrite{SetId{"set_pg000001"}, ExerciseId{"bench-press"}, 142.5, 3, 9.5,
+      SetWrite{SetId{"set_pg000001"}, ExerciseId{"bench-press"}, 142.5, 3,
                "knee felt off, deload next week", t1 + 1'000});
 
   // Another account mints the same id into ITS own session.
@@ -578,7 +576,7 @@ TEST(pg_gym_log_hands_back_every_set_of_a_row) {
   // And what the domain makes of it: the session's number, not its heaviest set's.
   const std::optional<MovementSessionFact> heaviest = ProgressSession::of(listed[0].session, listed[0].worked).heaviestMovement();
   REQUIRE(heaviest.has_value());
-  CHECK_EQ(topE1rmOf(listed[0].worked), Estimate::of(95.0, 10, std::nullopt)->e1rm);
+  CHECK_EQ(topE1rmOf(listed[0].worked), Estimate::of(95.0, 10)->e1rm);
   CHECK_EQ(heaviest->heaviest, listed[0].worked[1].performed);   // 100 × 5
 }
 
@@ -979,17 +977,17 @@ TEST(pg_gym_a_correction_rewrites_the_set_in_place_and_keeps_what_it_replaced) {
   const std::uint64_t t1 = 1'700'000'000'123;
   started(h, h.user, "ses_pg000001", t1);
   logged(h, h.user, "ses_pg000001", SetWrite{SetId{"set_pg000001"}, ExerciseId{"bench-press"}, 82.5, 8,
-                                             8.5, "felt heavy", t1 + 1'000});
+                                             "felt heavy", t1 + 1'000});
 
-  fixed(h, "set_pg000001", sync::parseJson(R"({"weightKg":47.5,"reps":4,"rpe":null})"));
+  fixed(h, "set_pg000001", sync::parseJson(R"({"weightKg":47.5,"reps":4})"));
 
   const Set rewritten{SetId{"set_pg000001"}, SessionId{"ses_pg000001"}, ExerciseId{"bench-press"}, 1, 47.5, 4,
-                      std::nullopt, "felt heavy", t1 + 1'000};
+                      "felt heavy", t1 + 1'000};
   CHECK_EQ(h.repo.log.setOf(h.user, SetId{"set_pg000001"}), std::optional<Set>(rewritten));
   CHECK_EQ(h.repo.log.setsOf(SessionId{"ses_pg000001"}), std::vector<Set>{rewritten});
   const pqxx::result kept = sql(
       "SELECT set_id, session_id, user_id::text, exercise_id, set_number, weight_kg::float8, "
-      "reps, rpe::float8, note, deleted FROM gym_set_revisions WHERE set_id = $1",
+      "reps, note, deleted FROM gym_set_revisions WHERE set_id = $1",
       pqxx::params{"set_pg000001"});
   REQUIRE_EQ(kept.size(), static_cast<std::size_t>(1));
   CHECK_EQ(kept[0][0].as<std::string>(), std::string("set_pg000001"));
@@ -999,9 +997,8 @@ TEST(pg_gym_a_correction_rewrites_the_set_in_place_and_keeps_what_it_replaced) {
   CHECK_EQ(kept[0][4].as<int>(), 1);
   CHECK_EQ(kept[0][5].as<double>(), 82.5);
   CHECK_EQ(kept[0][6].as<int>(), 8);
-  CHECK_EQ(kept[0][7].as<double>(), 8.5);
-  CHECK_EQ(kept[0][8].as<std::string>(), std::string("felt heavy"));
-  CHECK_FALSE(kept[0][9].as<bool>());
+  CHECK_EQ(kept[0][7].as<std::string>(), std::string("felt heavy"));
+  CHECK_FALSE(kept[0][8].as<bool>());
 }
 
 // A fix that never names the note leaves the lifter's word standing, and an empty note is the CLEAR — stored as '', never null.
@@ -1011,23 +1008,24 @@ TEST(pg_gym_a_correction_leaves_a_note_it_does_not_name_and_stores_an_empty_one_
   const std::uint64_t t1 = 1'700'000'000'123;
   started(h, h.user, "ses_pg000001", t1);
   logged(h, h.user, "ses_pg000001", SetWrite{SetId{"set_pg000001"}, ExerciseId{"bench-press"}, 82.5, 8,
-                                             8.5, "felt heavy", t1 + 1'000});
+                                             "felt heavy", t1 + 1'000});
 
-  fixed(h, "set_pg000001", sync::parseJson(R"({"rpe":7.5})"));
+  fixed(h, "set_pg000001", sync::parseJson(R"({"weightKg":85})"));
   CHECK_EQ(h.repo.log.setOf(h.user, SetId{"set_pg000001"}),
-           std::optional<Set>(Set{SetId{"set_pg000001"}, SessionId{"ses_pg000001"}, ExerciseId{"bench-press"}, 1, 82.5,
-                                  8, 7.5, "felt heavy", t1 + 1'000}));
+           std::optional<Set>(Set{SetId{"set_pg000001"}, SessionId{"ses_pg000001"}, ExerciseId{"bench-press"}, 1, 85,
+                                  8, "felt heavy", t1 + 1'000}));
 
   fixed(h, "set_pg000001", sync::parseJson(R"({"note":""})"));
   // The clear named the note alone.
   CHECK_EQ(h.repo.log.setOf(h.user, SetId{"set_pg000001"}),
-           std::optional<Set>(Set{SetId{"set_pg000001"}, SessionId{"ses_pg000001"}, ExerciseId{"bench-press"}, 1, 82.5,
-                                  8, 7.5, "", t1 + 1'000}));
-  const pqxx::result row = sql("SELECT note, note IS NULL, rpe::float8 FROM gym_sets WHERE id = $1", pqxx::params{"set_pg000001"});
+           std::optional<Set>(Set{SetId{"set_pg000001"}, SessionId{"ses_pg000001"}, ExerciseId{"bench-press"}, 1, 85,
+                                  8, "", t1 + 1'000}));
+  const pqxx::result row = sql("SELECT note, note IS NULL, weight_kg::float8 FROM gym_sets WHERE id = $1",
+                               pqxx::params{"set_pg000001"});
   REQUIRE_EQ(row.size(), static_cast<std::size_t>(1));
   CHECK_EQ(row[0][0].as<std::string>(), std::string(""));
   CHECK_FALSE(row[0][1].as<bool>());
-  CHECK_EQ(row[0][2].as<double>(), 7.5);
+  CHECK_EQ(row[0][2].as<double>(), 85.0);
 }
 
 // The ceiling is 4000 BYTES and the column hands back whole what the engine admitted (this note is 3999 characters).
@@ -1045,42 +1043,13 @@ TEST(pg_gym_a_four_thousand_byte_note_survives_the_column_whole) {
 
   CHECK_EQ(h.repo.log.setOf(h.user, SetId{"set_pg000001"}),
            std::optional<Set>(Set{SetId{"set_pg000001"}, SessionId{"ses_pg000001"}, ExerciseId{"bench-press"}, 1, 82.5,
-                                  8, std::nullopt, atTheBound, t1 + 1'000}));
+                                  8, atTheBound, t1 + 1'000}));
   CHECK_EQ(atTheBound.size(), static_cast<std::size_t>(4000));
   const pqxx::result row = sql("SELECT octet_length(note), char_length(note) FROM gym_sets WHERE id = $1",
                                pqxx::params{"set_pg000001"});
   REQUIRE_EQ(row.size(), static_cast<std::size_t>(1));
   CHECK_EQ(row[0][0].as<int>(), 4000);
   CHECK_EQ(row[0][1].as<int>(), 3999);
-}
-
-// ONE decimal: a phone's half steps cross unchanged and a finer one is refused; an agent's finer one is rounded at the door.
-TEST(pg_gym_the_rpe_column_keeps_one_decimal_and_the_reply_carries_what_it_kept) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("set WM_PG_TEST=1 for Postgres");
-  Harness h;
-  const std::uint64_t t1 = 1'700'000'000'123;
-  started(h, h.user, "ses_pg000001", t1);
-  logged(h, h.user, "ses_pg000001", bench("set_pg000001", 82.5, t1 + 1'000));
-
-  for (double rated : {6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0}) {
-    Json::Value fix(Json::objectValue);
-    fix["rpe"] = rated;
-    fixed(h, "set_pg000001", fix);
-    CHECK_EQ(h.repo.log.setOf(h.user, SetId{"set_pg000001"}).value().rpe, std::optional<double>(rated));
-  }
-
-  CHECK_EQ(GymDoor::refusal(h.admit(h.user, {GymDoor::delta("set", "set_pg000001", sync::parseJson(R"({"rpe":8.25})"))})),
-           "invalid");
-  CHECK_EQ(h.repo.log.setOf(h.user, SetId{"set_pg000001"}).value().rpe, std::optional<double>(10.0));
-  SetWrite finer = bench("set_pg000002", 82.5, t1 + 2'000);
-  finer.rpe = 8.25;
-  CHECK_EQ(logged(h, h.user, "ses_pg000001", finer).rpe, std::optional<double>(8.3));
-
-  fixed(h, "set_pg000001", sync::parseJson(R"({"rpe":null})"));
-  CHECK_EQ(h.repo.log.setOf(h.user, SetId{"set_pg000001"}).value().rpe, std::optional<double>());
-  const pqxx::result row = sql("SELECT rpe IS NULL FROM gym_sets WHERE id = $1", pqxx::params{"set_pg000001"});
-  REQUIRE_EQ(row.size(), static_cast<std::size_t>(1));
-  CHECK(row[0][0].as<bool>());
 }
 
 // Another account's fix of this set is refused whole: the id is not theirs, and nothing is written.
@@ -1383,8 +1352,8 @@ TEST(pg_gym_shared_session_answers_one_workout_and_nothing_about_the_account) {
   CHECK_EQ(read->routineName, std::string("Push A"));
   CHECK_EQ(read->sets,
            (std::vector<SharedSet>{
-               SharedSet{"Back Squat", 1, 100, 5, std::nullopt, "", now + 60'000},
-               SharedSet{"Back Squat", 2, 110, 2, std::nullopt, "", now + 120'000}}));
+               SharedSet{"Back Squat", 1, 100, 5, "", now + 60'000},
+               SharedSet{"Back Squat", 2, 110, 2, "", now + 120'000}}));
 
   // Expired, unknown and revoked are one answer, and the end is not inclusive.
   CHECK_FALSE(h.repo.log.sharedSession("pg-tok-live", now + kShareLifetimeMs));
@@ -1622,22 +1591,18 @@ TEST(pg_gym_batch_hashes_the_same_precision_the_store_holds) {
   CHECK(h.door.appendSets(h.user, SessionId{"ses_batch001"}, {exact}).replayed);
   SetWrite single = approximate;
   single.id = SetId{"set_single01"};
-  single.rpe = 7.1000000001;
   REQUIRE(h.door.append(h.user, SessionId{"ses_batch001"}, single).set.has_value());
   single.weightKg = 82.5;
-  single.rpe = 7.1;
   CHECK(h.door.appendSets(h.user, SessionId{"ses_batch001"}, {single}).replayed);
   SetWrite halfCent = single;
   halfCent.id = SetId{"set_half0001"};
   halfCent.weightKg = 1.005;
-  halfCent.rpe = 7.05;
   const auto stored = h.door.append(h.user, SessionId{"ses_batch001"}, halfCent);
   REQUIRE(stored.set.has_value());
   CHECK_EQ(stored.set->weightKg, 1.0);
-  CHECK_EQ(stored.set->rpe, std::optional<double>{7.1});
   CHECK(h.door.appendSets(h.user, SessionId{"ses_batch001"},
-                              {SetWrite{stored.set->id, stored.set->exercise, stored.set->weightKg, stored.set->reps,
-                                        stored.set->rpe, stored.set->note, stored.set->completedAtMs}})
+                          {SetWrite{stored.set->id, stored.set->exercise, stored.set->weightKg, stored.set->reps,
+                                    stored.set->note, stored.set->completedAtMs}})
             .replayed);
 }
 

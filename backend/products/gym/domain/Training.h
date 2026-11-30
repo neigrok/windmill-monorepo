@@ -197,12 +197,11 @@ struct Set {
   int setNumber;
   double weightKg;
   int reps;
-  std::optional<double> rpe;
   std::string note;
   std::uint64_t completedAtMs;
 
-  Set(SetId id, SessionId session, ExerciseId exercise, int setNumber, double weightKg, int reps,
-      std::optional<double> rpe, std::string note, std::uint64_t completedAtMs);
+  Set(SetId id, SessionId session, ExerciseId exercise, int setNumber, double weightKg, int reps, std::string note,
+      std::uint64_t completedAtMs);
 
   bool operator==(const Set&) const = default;
 };
