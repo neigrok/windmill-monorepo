@@ -447,8 +447,9 @@ export class RoadmapCoach {
   }
 }
 
-// The page's one Roadmap Coach over the shell's sync engine. `installation` answers the browser's installation
-// credential, which a signed-out seat asks its pass on; with none, a signed-out turn ends in the engine's sign-in state.
+// The page's one Roadmap Coach over the shell's sync engine. The AI transport is told the seat that asks, an account's
+// or the browser's own signed out; `installation` answers the browser's installation credential, which a signed-out seat
+// asks its pass on, and with none a signed-out turn ends in the engine's sign-in state.
 const pages = new WeakMap();
 export function roadmapCoachOf(engine, { installation = () => null } = {}) {
   let coach = pages.get(engine);
@@ -457,7 +458,7 @@ export function roadmapCoachOf(engine, { installation = () => null } = {}) {
     const tells = new RoadmapTurnTelemetry({ catalog: profile.catalog, outcomes: Object.keys(profile.words.refusals),
       truncated: () => coach.host.lastEnd?.truncated === true });
     coach = new RoadmapCoach({ engine, profile, telemetry: tells,
-      ai: new AiClient({ transport: new HttpAiTransport({ base: API_BASE, installation }), telemetry: tells }) });
+      ai: new AiClient({ transport: new HttpAiTransport({ base: API_BASE, seat: () => coach.seat.kind, installation }), telemetry: tells }) });
     pages.set(engine, coach);
   }
   return coach;
