@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import SyncEngine
+import SyncStore
 
 nonisolated enum OnboardingPage: Int, CaseIterable {
   case windmill, roadmap, journal, gym
@@ -50,12 +51,14 @@ enum OnboardingLaunch {
           !model.preferences.bool(forKey: "keepDismissed") else { return false }
     if let runtime = model.runtime {
       guard !runtime.hadInstallHistory, runtime.tokens.accounts().isEmpty, runtime.revocations.accounts().isEmpty else { return false }
+      // One anon replica that holds no entry, no row and no device row, each asked of the store without reading one.
       return try runtime.storageRead { tx in
-        let device = try tx.device(rows: true)
-        return device.meta.pendingSignIn == nil && device.replicas.count == 1 && device.replicas.allSatisfy {
-          $0.meta.state == .anon && $0.outbox.isEmpty && $0.confirmed.values.allSatisfy { $0.all.isEmpty } &&
-          $0.staging.values.allSatisfy { $0.rows.all.isEmpty } && $0.deviceRows.values.allSatisfy { $0.isEmpty }
-        }
+        guard let device = try tx.deviceMeta() else { throw StoreError.noDevice }
+        let replicas = try tx.replicaIDs()
+        guard device.meta.pendingSignIn == nil, replicas.count == 1, try tx.meta(of: replicas[0])?.state == .anon,
+              try tx.outboxTally(of: replicas[0]).isEmpty, try !tx.holdsRows(replicas[0]),
+              let held = try tx.replica(replicas[0], entries: .init(), journal: .unread) else { return false }
+        return held.deviceRows.values.allSatisfy { $0.isEmpty }
       }
     }
     return true

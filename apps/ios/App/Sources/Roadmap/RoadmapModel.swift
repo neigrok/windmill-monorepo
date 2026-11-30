@@ -120,6 +120,27 @@ final class RoadmapModel {
     }
   }
 
+  // The tree scope of each roadmap the room reads, as the domain read it, beside its views' records it was read from. A
+  // read whose records are the same, as after a change of marks alone, reads the roadmap again over that scope, so it
+  // decodes, sorts and indexes none of its steps, links or kinds; any other read decodes again only the records that
+  // changed.
+  struct TreeScopes {
+    private var held: [ID<RoadmapEntry>: (records: [RecordsView.Snapshot], scope: RoadmapTree.TreeScope)] = [:]
+
+    // The tree scope of `id` that its views hold as `records`.
+    mutating func scope(of id: ID<RoadmapEntry>, in records: [RecordsView.Snapshot]) throws -> RoadmapTree.TreeScope {
+      if let kept = held[id], kept.records == records { return kept.scope }
+      let scope = try RoadmapTree.TreeScope(records.flatMap(\.records), over: held[id]?.scope)
+      held[id] = (records, scope)
+      return scope
+    }
+
+    // The roadmaps the room no longer reads go.
+    mutating func keep(_ read: Set<ID<RoadmapEntry>>) {
+      held = held.filter { read.contains($0.key) }
+    }
+  }
+
   // The roadmap the room has open: its row in the person's list, its records as the domain reads them, and its Board.
   struct OpenRoadmap {
     let id: ID<RoadmapEntry>
@@ -533,6 +554,8 @@ final class RoadmapModel {
   }
   // Every roadmap the phone holds as the domain last read them together, which says what opens what.
   @ObservationIgnored var account = RoadmapAccount([])
+  // Each listed roadmap's tree scope as the domain last read it, which a change of marks alone reads the roadmap over.
+  @ObservationIgnored var treeScopes = TreeScopes()
   // A roadmap the room made, or brought back by Undo, which it opens once the list holds it.
   @ObservationIgnored var arriving: String?
   // The open roadmap's Activity, and each step's History, by the step, as the domain read them from the phone's copy:
@@ -724,12 +747,13 @@ final class RoadmapModel {
       loaded = loaded && tree.count == Self.treeTypes.count && overlay.count == Self.overlayTypes.count
       guard loaded else { continue }
       overlays[id] = overlay.flatMap(\.records)
-      trees.append(try RoadmapTree(id: id, listed: listed, tree: tree.flatMap(\.records), overlay: overlays[id],
+      trees.append(try RoadmapTree(id: id, listed: listed, scope: treeScopes.scope(of: id, in: tree), overlay: overlays[id],
                                    read: list.firstPullComplete && (tree + overlay).allSatisfy(\.firstPullComplete)))
     }
     views = views.filter { scopes.contains($0.key.scope) }
     guard loaded else { return }
     self.overlays = overlays
+    treeScopes.keep(Set(overlays.keys))
     account = RoadmapAccount(trees)
     landed.remembered.merge(trees.map { ($0.id, $0) }) { _, read in read }
     let listed = roadmaps

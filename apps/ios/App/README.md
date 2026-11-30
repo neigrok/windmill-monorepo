@@ -1440,14 +1440,18 @@ bash apps/ios/App/Tools/board_bench.sh    # SIM=<udid> uses a booted simulator, 
 ```
 
 `Tests/Roadmap/Board/BoardBenchmarks.swift`, hosted in the app, plants the 5,000-step handbook through the domain and
-times the room's read of the open roadmap, which the model takes at every change of the phone's copy (the account's
-read, the domain's Board and legend, every step's row, the groups and what follows each step), against the first frame's
-second; and the Board read again under each query a person asks of it (*Newest First*, one kind shown, Find's first key,
-a word, a branch), against a frame at 60 a second, since Find reads it at every key. It times *Recolor* and *Delete N
-Steps* too, each one act of a hundred parts and of a thousand on a phone never signed in, against the two seconds past
-which the App Hang report names the app frozen, since the room writes on the main actor. On an iPhone 17 simulator on an
-M3 Pro, one run: Recolor takes 517 ms for a hundred steps and 5.0 s for a thousand, and Delete 660 ms and 5.8 s, so the
-thousand are over. A part costs about 5 ms, which on the stepped engine's store in Debug no longer grows with the
+times the room's read of the open roadmap from its records (the domain's records of it, the account's read, the domain's
+Board and legend, every step's row, the groups and what follows each step), against the first frame's second. It times
+the domain's reading of the roadmap again after a change, which the model takes on the main actor at every change of the
+phone's copy: after a change of marks alone, read over the tree scope the room holds (`RoadmapModel.TreeScopes`), against
+a frame at 60 a second, and after a change of a step, whose view hands back every other record as it held it, so the
+scope decodes only the one, against the web's 50 ms. It times the Board read again under each query a person asks of it
+(*Newest First*, one kind shown, Find's first key, a word, a branch), against a frame at 60 a second, since Find reads it
+at every key. It times *Recolor* and *Delete N Steps* too, each one act of a hundred parts and of a thousand on a phone
+never signed in, against the two seconds past which the App Hang report names the app frozen, since the room writes on
+the main actor. On an iPhone 17 simulator (iOS 27.0) on an M3 Pro whose load average stood between 100 and 220, one run:
+Recolor takes 766 ms for a hundred steps and 8.0 s for a thousand, and Delete 1.0 s and 10.0 s, so the thousand are
+over. A part costs about 5 ms, which on the stepped engine's store in Debug no longer grows with the
 roadmap (39 to 56 ms a part of an act of a hundred, at 250 steps and at 5,000); a Debug profile puts more than half of
 it in the views each of its reads and commits builds, which walk the outbox entry that planted its step, 500 records, to
 fold the one it names (the dogfood tree's `m1-read-a-planted-step-without-parsing-its-whole-entry`).
@@ -1455,12 +1459,13 @@ fold the one it names (the dogfood tree's `m1-read-a-planted-step-without-parsin
 three times, and flings the list eight times down through Up next and Locked and eight times back. The app measures
 itself there (`BoardFrames`, written to the launch's `-board-measures` file): the time from the switch's tap to the
 Board's first frame, and for each scroll, from the finger's first move to the list at rest, the gaps between the frames
-a display link on the main actor sees and how long the main actor worked in each, judged as a Graph gesture's are. On an
-iPhone 17 simulator on an M3 Pro, one run: the room's read of the open roadmap takes 14 ms at the median of five, 1% of
-the first frame's second; the Board read again under a query takes 2.3 ms (a branch) to 5.8 ms (*Newest First*), a
-seventh to a third of a frame; the switch to the Board's first frame takes 96 to 112 ms, a tenth of its second; and
-sixteen flings through the list are given 2,433 frames, one of them later than a frame and a half, with the main actor's
-work in a frame at 1.8 ms at the median, 7.5 ms at the nineteenth of twenty and 18 ms at most. The same cautions hold as
+a display link on the main actor sees and how long the main actor worked in each, judged as a Graph gesture's are. In
+the same run: the room's read of the open roadmap takes 51 ms at the median of five, 5% of the first frame's second; the
+domain's reading after a change of marks takes 6.9 ms, two fifths of a frame, and after a change of a step 36 ms, 71% of
+its 50 ms; the Board read again under a query takes 2.4 ms (a branch) to 5.4 ms (*Newest First*), a seventh to a third
+of a frame; the switch to the Board's first frame takes 94 to 95 ms, a tenth of its second; and sixteen flings through
+the list are given 2,433 frames, four of them later than a frame and a half, with the main actor's work in a frame at
+1.7 ms at the median, 9.0 ms at the nineteenth of twenty and 29 ms at most. The same cautions hold as
 for the Graph's: the Mac is faster than any iPhone the app supports, so the share is the margin a phone has to spend,
 and no phone has run the Board's benchmark. Both classes run only under `WM_BOARD_BENCH=1`, which the script sets, so
 the unit scheme and the UI shards skip them.
