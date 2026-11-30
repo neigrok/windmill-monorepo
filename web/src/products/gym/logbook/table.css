@@ -144,6 +144,14 @@
 .gym-cell.is-ghost button { width: 100%; height: 100%; display: grid; place-items: center; border: 0; background: transparent; color: var(--gym-ink-dim); cursor: pointer; }
 .gym-move .gym-menu.is-quiet { visibility: hidden; }
 .gym-move:hover .gym-menu.is-quiet, .gym-menu.is-quiet:focus-within { visibility: visible; }
+/* Under a filter and in the weight history each line is its own day, and its ⋯ shows on the line under the pointer or with
+   focus (WL.4, WL.14); a screen with no pointer keeps it shown. */
+@media (hover: hover) {
+  .gym-day.is-folded .gym-move .gym-menu, .gym-weight-row .gym-menu { visibility: hidden; }
+  .gym-day.is-folded .gym-move:hover .gym-menu, .gym-day.is-folded .gym-move .gym-menu:focus-within,
+  .gym-day.is-folded .gym-move .gym-menu:has([aria-expanded='true']), .gym-weight-row:hover .gym-menu,
+  .gym-weight-row .gym-menu:focus-within, .gym-weight-row .gym-menu:has([aria-expanded='true']) { visibility: visible; }
+}
 
 /* The open cell: load and reps, each a field over its own line. */
 .gym-cell.is-open { gap: 3px; margin-left: 0; padding: 0 8px; outline: 1.5px solid var(--color-brand); outline-offset: -1px; }
