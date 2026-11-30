@@ -75,12 +75,15 @@ final class StepDraft: Identifiable {
   private(set) var subtree: RoadmapModel.Opened?
   // Discard draft? stands over Cancel.
   var asksDiscard = false
-  // The turn Coach fills the draft in now or last did, until a hand edit to a field it wrote takes the draft back as the
-  // person's own; whether Coach filled any field of the draft; and Coach's message whose words stand over the form's
-  // composer (05.11), until the next send or the first hand edit.
+  // Coach's fill in the turn it fills the draft in now or last did; the fields of the draft that hold what Coach wrote, in
+  // any turn, until a hand edit or an Undo takes them back; and Coach's message whose words stand over the form's composer
+  // (05.11), until the next send or the first hand edit.
   private(set) var coachFill: CoachFill?
-  private(set) var coached = false
+  private(set) var coachHolds: Set<DraftStep.Field> = []
   var answer: DomainKit.ID<CoachMessage>?
+
+  // Whether Create writes a field Coach filled, as Create's event tells.
+  var coached: Bool { !coachHolds.isEmpty }
 
   init(new step: StepID, of tree: DomainKit.ID<RoadmapEntry>, by door: Door, in room: RoadmapModel) {
     self.room = room
@@ -188,8 +191,8 @@ final class StepDraft: Identifiable {
   // waits for its turn to end (05.12).
   var commits: Bool { !label.isEmpty && (isNew || isChanged) && !drafting }
 
-  // A turn asked from this form runs.
-  var drafting: Bool { room.coach.map { $0.form === self && $0.running != nil } ?? false }
+  // A turn asked from this form runs: a room turn running holds nothing of the form's.
+  var drafting: Bool { room.coach.map { $0.form === self && $0.running?.drafting == true } ?? false }
 
   // The write's name in the room's events and reports: the web's word for the gesture.
   var write: String { isNew ? "CreateNode" : "EditNode" }
@@ -385,7 +388,7 @@ final class StepDraft: Identifiable {
     }
     held.written = DraftStep.Field.allCases.filter(held.written.contains)
     coachFill = held
-    coached = true
+    coachHolds.formUnion(fill.filled)
     if !label.isEmpty && refusal == .name { refusal = nil }
   }
 
@@ -394,17 +397,20 @@ final class StepDraft: Identifiable {
   func undoFill() -> CoachFill? {
     guard let held = coachFill, !held.written.isEmpty else { return nil }
     for field in held.written { fields.step.take(field, from: held.before) }
+    coachHolds.subtract(held.written)
     coachFill = nil
     answer = nil
     return held
   }
 
-  // A hand edit (05.10, 05.11): Coach's words leave the form, and an edit of a field Coach wrote makes the draft the person's
-  // own again, so its band and Undo go and an Undo never takes back what they typed.
+  // A hand edit (05.10, 05.11): Coach's words leave the form, and an edit of a field Coach wrote makes that field the
+  // person's own again: the band and its Undo go, and the field leaves the fill, so no Undo takes back what they typed. A
+  // later call of the same turn still fills the draft, and its band comes back as the turn ends.
   func handEdited(_ field: DraftStep.Field) {
     answer = nil
-    guard coachFill?.written.contains(field) == true else { return }
-    coachFill = nil
+    coachHolds.remove(field)
+    guard let written = coachFill?.written, written.contains(field) else { return }
+    coachFill?.written = written.filter { $0 != field }
     if room.band?.says == .draftUpdated {
       room.endBand()
       room.telemetry.event("roadmap_coach_draft", properties: ["step": "retired"])
