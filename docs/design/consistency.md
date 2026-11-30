@@ -2395,6 +2395,8 @@ Android. It and the product differ in these places.
   against the shared domain vectors and each surface's test fixtures.
 - **F45 · History reach.** Verify that narrow scroll containers expose their final rows and end
   marker; a clipped drawing is not a usable scroll state.
+- **The gym web room opens on The log.** `#/gym` draws The log and the routines list lives at `#/gym/routines`; every
+  web shell reads The log · Routines · Coach. WD8.4, the signed-out first visit, still draws that visit landing on Routines.
 - **F59 · Web navigation.** The owner deferred navigation changes. Reconcile narrow Coach
   shortcuts, contextual rail, public-reader chrome, back glyphs, sheet scrims and the empty-filter
   Log footer. Preserve Rename, More movement facts and contextual Log/Workout actions where a
