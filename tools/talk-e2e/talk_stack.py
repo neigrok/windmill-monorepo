@@ -372,7 +372,7 @@ class TalkStack(LocalStack):
         ended = named("journal_talk_ended")
         return (len(named("journal_talk_started")) >= 1
                 and (ended == [] if case.ends is None else any(props.get("cause") == case.ends for props in ended))
-                and (case.recovered is None or any(props.get("written") == str(case.recovered) for props in named("journal_talk_recovered"))))
+                and (case.recovered is None or any(str(props.get("written")) == str(case.recovered) for props in named("journal_talk_recovered"))))
 
     def await_events(self):
         deadline = time.monotonic() + EVENTS_BOUND
@@ -386,16 +386,22 @@ class TalkStack(LocalStack):
         return {"word": set(self.words.played), "session": {case.account.token for case in self.cases.values()},
                 "pass": set(self.passes), "callId": set(call_ids)}
 
+    # The app's unified log over the suite's window, read from the simulator booted again where the suite shut it down;
+    # nil where none was read.
     def unified_log(self):
         if not self.args.simulator:
             return None
         path = self.scratch / "app-unified.log"
+        subprocess.run(["xcrun", "simctl", "bootstatus", self.args.simulator, "-b"], capture_output=True, timeout=600)
         start = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.suite_began - 5))
         end = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.suite_ended + 5))
         with path.open("wb") as log:
-            subprocess.run(["xcrun", "simctl", "spawn", self.args.simulator, "log", "show", "--start", start, "--end", end,
-                            "--info", "--debug", "--style", "compact", "--predicate", 'process == "Windmill"'],
-                           stdout=log, stderr=subprocess.STDOUT, timeout=600)
+            shown = subprocess.run(["xcrun", "simctl", "spawn", self.args.simulator, "log", "show", "--start", start, "--end", end,
+                                    "--info", "--debug", "--style", "compact", "--predicate", 'process == "Windmill"'],
+                                   stdout=log, stderr=subprocess.STDOUT, timeout=600)
+        if shown.returncode != 0:
+            path.unlink()
+            return None
         return path
 
 
@@ -438,7 +444,8 @@ def main():
     finally:
         stack.close()
         stack.session_file.unlink(missing_ok=True)
-    products = [stack.scratch / name for name in ("backend.log", "ai.log", "origin.log", "provider.log", "stack.log")] + [unified]
+    device = Path.home() / "Library/Logs/CoreSimulator" / (args.simulator or "-") / "system.log"
+    products = [stack.scratch / name for name in ("backend.log", "ai.log", "origin.log", "provider.log", "stack.log")] + [unified, device]
     hits = scan(products, secrets_by_kind)
     if unified and any(hit["file"] == unified.name for hit in hits):
         unified.unlink()
@@ -447,12 +454,14 @@ def main():
              for name, case in stack.cases.items()}
     evidence = {"suiteExit": code, "cases": cases, "leaks": stack.leaks, "passesIssued": len(secrets_by_kind.get("pass", ())),
                 "callIds": len(secrets_by_kind.get("callId", ())), "wordsPlayed": len(secrets_by_kind.get("word", ())),
-                "scan": {"files": [path.name for path in products if path], "hits": hits},
+                "scan": {"files": [path.name for path in products if path and path.exists()], "hits": hits},
                 "suiteScan": {"files": ["suite.log"], "hits": suite_hits}}
     (stack.scratch / "evidence.json").write_text(json.dumps(evidence, indent=1))
     failures = [name for name, case in cases.items()
                 if not case.get("sessions") or case["sessions"] != case["settled"] or case["open"] or case["charges"] != case["sessions"]
                 or not case["budgetBalanced"] or not case["withinAllowance"] or not case["eventsHold"]]
+    if args.simulator and unified is None:
+        failures.append("the app's unified log was not read")
     if code != 0 or failures or hits or stack.leaks or not cases:
         raise SystemExit("the stack's evidence fails: suite " + str(code) + ", cases " + ", ".join(failures) + ", "
                          + str(len(hits)) + " log hits; see " + str(stack.scratch / "evidence.json"))

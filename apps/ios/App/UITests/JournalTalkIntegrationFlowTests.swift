@@ -124,10 +124,12 @@ import XCTest
     XCTAssertEqual(XCTWaiter.wait(for: [reached], timeout: timeout), .completed, what)
   }
 
-  // The page holds every sentence the provider settled in every session of the case, once each and in its order.
+  // The page holds every sentence the provider settled in every session of the case, once each and in its order. The
+  // predicate is a block, so XCTest's log of the wait names no word.
   func assertPage(_ app: XCUIApplication, holds state: Control.State, file: StaticString = #filePath, line: UInt = #line) {
-    let editor = app.textViews["journal-editor"]
-    XCTAssertTrue(editor.waitForValue(state.passage, timeout: 30),
+    let editor = app.textViews["journal-editor"], passage = state.passage
+    let holds = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in editor.value as? String == passage }, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [holds], timeout: 30), .completed,
                   "The page holds \((editor.value as? String)?.count ?? 0) characters of the passage's \(state.passage.count)",
                   file: file, line: line)
   }
