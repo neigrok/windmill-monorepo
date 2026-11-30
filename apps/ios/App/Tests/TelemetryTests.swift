@@ -752,6 +752,65 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     #expect(json.contains("day_kind") && json.contains("ios-0.2.0-abc123"))
   }
 
+  // An event's counts reach the intake as numbers, clamped as the filter clamps them, and nothing more: a take of Talk's, a
+  // Coach turn's and an Undo's of the engine, through the app's telemetry and the queue's delivery.
+  @Test func anEventsCountsReachTheIntakeAsNumbers() async throws {
+    let dir = directory(); defer { try? FileManager.default.removeItem(at: dir) }
+    let delivery = TelemetryDelivery()
+    let telemetry = AppTelemetry(info: info, baseURL: URL(string: "https://first-party.invalid"), directory: dir, debug: true, deliver: delivery.send)
+    defer { SentrySDK.close() }
+    telemetry.event("journal_talk_ended", properties: ["cause": "person", "turns": "2", "commits": "3", "bridges": "1", "reads_failed": "0",
+                                                       "words": "private-marker"])
+    telemetry.event("coach_turn", properties: ["state": "completed", "ability_calls": "4", "answer_bytes": "20000000", "mood": "7"])
+    telemetry.event("sync_inverse", properties: ["outcome": "settled", "applied": "3", "skipped": "1"])
+    let queue = try #require(telemetry.queue)
+    for _ in 0..<500 { if await queue.state.events.count == 3 { break }; try await Task.sleep(for: .milliseconds(5)) }
+    await queue.flush()
+    var delivered: [String: [String: EventValue]] = [:]
+    for body in delivery.state.withLock({ $0.requests.compactMap(\.httpBody) }) {
+      let events = try #require((try JSONSerialization.jsonObject(with: body) as? [String: Any])?["events"] as? [[String: Any]])
+      for event in events {
+        let name = try #require(event["name"] as? String)
+        delivered[name] = try JSONDecoder().decode([String: EventValue].self, from: JSONSerialization.data(withJSONObject: event["props"] as Any))
+      }
+    }
+    let metadata = TelemetryMetadata(info: info).properties
+    #expect(delivered == [
+      "journal_talk_ended": metadata.merging(["cause": .label("person"), "turns": .number(2), "commits": .number(3), "bridges": .number(1),
+                                              "reads_failed": .number(0)]) { $1 },
+      "coach_turn": metadata.merging(["state": .label("completed"), "ability_calls": .number(4), "answer_bytes": .number(10_000_000)]) { $1 },
+      "sync_inverse": metadata.merging(["outcome": .label("settled"), "applied": .number(3), "skipped": .number(1)]) { $1 },
+    ])
+  }
+
+  // What this room's Talk tells beyond a take's counts, each through the filters it meets on its way out: Undo with what
+  // it came to, the band's controls that lead out of Windmill, which way the microphone went from a take it ended, and the
+  // reports of the read that gives the page back and of the capture, with their room. Nothing beyond the allowlist passes.
+  @Test func talksStepsAndReportsPassTheFiltersAsBoundedLabels() throws {
+    for outcome in ["removed", "page_changed", "not_saved"] {
+      #expect(TelemetryPrivacy.events.contains("journal_talk_undone"))
+      #expect(TelemetryPrivacy.properties(["outcome": outcome, "words": "private-marker"]) == ["outcome": .label(outcome)])
+    }
+    #expect(TelemetryPrivacy.properties(["outcome": "private-marker"]) == [:])
+    for step in ["update", "settings"] {
+      #expect(TelemetryPrivacy.events.contains("journal_talk_band"))
+      #expect(TelemetryPrivacy.properties(["step": step, "door": "band", "sentence": "private-marker"]) == ["step": .label(step), "door": .label("band")])
+    }
+    for way in ["taken", "gone"] {
+      #expect(TelemetryPrivacy.properties(["cause": "microphone", "microphone": way]) == ["cause": .label("microphone"), "microphone": .label(way)])
+    }
+    #expect(TelemetryPrivacy.properties(["microphone": "private-marker"]) == [:])
+    for (operation, kind) in [("journal-talk-hand-back", "unexpected"), ("journal-talk-hand-back", "sqlite"), ("journal-talk-capture", "reset")] {
+      let event = Event(level: .error)
+      event.message = SentryMessage(formatted: "private-marker")
+      event.tags = ["operation": operation, "failure_kind": kind, "room": "journal", "page": "private-marker"]
+      let scrubbed = try #require(CrashReports.scrub(event))
+      #expect(scrubbed.tags == ["operation": operation, "failure_kind": kind, "room": "journal", "platform": "ios"])
+      let text = String(decoding: try JSONSerialization.data(withJSONObject: scrubbed.serialize()), as: UTF8.self)
+      #expect(!text.contains("private-marker"))
+    }
+  }
+
   @Test func batchesNeverExceedFifty() async throws {
     let dir = directory(); defer { try? FileManager.default.removeItem(at: dir) }
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -938,5 +997,63 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     #expect(entries.contains { $0.properties == ["screen": "journal", "action": "keep"] })
     #expect(entries.allSatisfy { !$0.properties.values.contains("private-marker") && $0.properties["mood"] == nil && $0.properties["energy"] == nil })
     model.journal.saveTask?.cancel()
+  }
+
+  @Test func subscriptionEventsAndSentryOpsAllowOnlyBoundedLabelsAndScrubSecrets() throws {
+    let expectedEvents = [
+      "subscription_buy_shown", "subscription_purchase_started", "subscription_purchase_completed",
+      "subscription_purchase_cancelled", "subscription_purchase_failed", "subscription_claim_accepted",
+      "subscription_claim_refused", "subscription_restore_started", "subscription_restore_completed",
+      "subscription_manage_opened"
+    ]
+    #expect(expectedEvents.allSatisfy(TelemetryPrivacy.events.contains))
+
+    let filtered = TelemetryPrivacy.properties([
+      "store": "app_store",
+      "outcome": "copy_behind",
+      "code": "bound_to_another_account",
+      "reason": "unverified",
+      "operation": "subscription.claim",
+      "route": "/v1/subscription",
+      "method": "POST",
+      "failure_kind": "refusal",
+      "status": "400",
+      "signedTransaction": "eyJhbGciOiJFUzI1NiJ9.private-jws.sig",
+      "transactionId": "2000000123",
+      "subscriptionId": "a7d40c52-1e8b-4f3a-9c26-5b0e8c3a1f94",
+      "accountId": "3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61",
+      "email": "private@example.com"
+    ], durationMs: 45)
+    #expect(filtered == [
+      "store": .label("app_store"),
+      "outcome": .label("copy_behind"),
+      "code": .label("bound_to_another_account"),
+      "reason": .label("unverified"),
+      "operation": .label("subscription.claim"),
+      "route": .label("/v1/subscription"),
+      "method": .label("POST"),
+      "failure_kind": .label("refusal"),
+      "status": .label("400"),
+      "duration_ms": .number(45)
+    ])
+
+    for op in ["subscription.storekit", "subscription.read", "subscription.claim"] {
+      let event = Event(level: .error)
+      event.message = SentryMessage(formatted: "eyJhbGciOiJFUzI1NiJ9.private-jws.sig")
+      event.tags = [
+        "operation": op,
+        "route": "/v1/subscription",
+        "failure_kind": "storekit",
+        "store": "app_store",
+        "signedTransaction": "eyJhbGciOiJFUzI1NiJ9.private-jws.sig",
+        "transactionId": "2000000123",
+        "subscriptionId": "a7d40c52-1e8b-4f3a-9c26-5b0e8c3a1f94"
+      ]
+      let scrubbed = try #require(CrashReports.scrub(event))
+      #expect(scrubbed.tags == ["operation": op, "route": "/v1/subscription", "failure_kind": "storekit", "store": "app_store", "platform": "ios"])
+      let bytes = try JSONSerialization.data(withJSONObject: scrubbed.serialize())
+      let text = String(decoding: bytes, as: UTF8.self)
+      #expect(!text.contains("private-jws") && !text.contains("2000000123") && !text.contains("a7d40c52-1e8b-4f3a-9c26-5b0e8c3a1f94"))
+    }
   }
 }

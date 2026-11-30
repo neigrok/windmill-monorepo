@@ -69,15 +69,69 @@ impl AppStoreApiConfig {
         };
         let test_url = variables.base_url("SUBSCRIPTIONS_APP_STORE_API_TEST_URL")?;
         if test_url.is_some() {
-            let environment: Option<String> = variables.optional("SENTRY_ENVIRONMENT")?;
-            if !environment.as_deref().is_some_and(is_test_deployment) {
-                return Err(ConfigError {
-                    variable: "SUBSCRIPTIONS_APP_STORE_API_TEST_URL",
-                    problem: Problem::RefusedInEnvironment,
-                });
-            }
+            require_test_deployment(&variables, "SUBSCRIPTIONS_APP_STORE_API_TEST_URL")?;
         }
         Ok(AppStoreApiConfig { key, test_url })
+    }
+}
+
+// What `subscriptions replay-history` needs: the ledger, the App Store Server API key, and (in test deployments only)
+// a test root certificate for verifying payloads signed under the test chain.
+#[derive(Debug, PartialEq)]
+pub struct ReplayHistoryConfig {
+    pub database_url: DatabaseUrl,
+    pub api: AppStoreApiConfig,
+    pub app_store_test_root: Option<PathBuf>,
+}
+
+impl ReplayHistoryConfig {
+    pub fn from_environment(
+        read: impl Fn(&str) -> Option<String>,
+    ) -> Result<ReplayHistoryConfig, ConfigError> {
+        let api = AppStoreApiConfig::from_environment(&read)?;
+        let variables = Variables(&read);
+        let database_url = variables.required("SUBSCRIPTIONS_DATABASE_URL")?;
+        let app_store_test_root: Option<PathBuf> =
+            variables.optional("SUBSCRIPTIONS_APP_STORE_TEST_ROOT")?;
+        if app_store_test_root.is_some() {
+            require_test_deployment(&variables, "SUBSCRIPTIONS_APP_STORE_TEST_ROOT")?;
+        }
+        Ok(ReplayHistoryConfig {
+            database_url,
+            api,
+            app_store_test_root,
+        })
+    }
+}
+
+fn require_test_deployment<F: Fn(&str) -> Option<String>>(
+    variables: &Variables<F>,
+    variable: &'static str,
+) -> Result<(), ConfigError> {
+    let environment: Option<String> = variables.optional("SENTRY_ENVIRONMENT")?;
+    if !environment.as_deref().is_some_and(is_test_deployment) {
+        return Err(ConfigError {
+            variable,
+            problem: Problem::RefusedInEnvironment,
+        });
+    }
+    Ok(())
+}
+
+// What a ledger-only CLI command (`subscriptions transfer-binding`) needs.
+#[derive(Debug, PartialEq)]
+pub struct DatabaseConfig {
+    pub database_url: DatabaseUrl,
+}
+
+impl DatabaseConfig {
+    pub fn from_environment(
+        read: impl Fn(&str) -> Option<String>,
+    ) -> Result<DatabaseConfig, ConfigError> {
+        let variables = Variables(read);
+        Ok(DatabaseConfig {
+            database_url: variables.required("SUBSCRIPTIONS_DATABASE_URL")?,
+        })
     }
 }
 

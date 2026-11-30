@@ -197,7 +197,6 @@ pub enum ModelClass {
 pub enum Provider {
     Anthropic,
     OpenAi,
-    Azure,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Client {
@@ -235,6 +234,22 @@ pub enum GrantOutcome {
     NotFound,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stretch {
+    Whole,
+    Rest(Trim),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trim {
+    UnderADay,
+    ADayOrMore,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FundConflict {
+    Reference,
+    Empty,
+    Overlap,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AllowancePeriod {
     Lifetime,
     CalendarMonthUtc,
@@ -264,12 +279,14 @@ labels!(Plan, Plan::None => "none", Plan::One => "one");
 labels!(Tier, Tier::Anonymous => "anonymous", Tier::Free => "free", Tier::One => "one", Tier::Background => "background");
 labels!(Capability, Capability::Text => "text", Capability::Transcription => "transcription");
 labels!(ModelClass, ModelClass::Large => "large", ModelClass::Medium => "medium", ModelClass::Small => "small");
-labels!(Provider, Provider::Anthropic => "anthropic", Provider::OpenAi => "openai", Provider::Azure => "azure");
+labels!(Provider, Provider::Anthropic => "anthropic", Provider::OpenAi => "openai");
 labels!(Client, Client::Ios => "ios", Client::Android => "android", Client::Web => "web", Client::Server => "server");
 labels!(CallState, CallState::Reserved => "reserved", CallState::Dispatched => "dispatched", CallState::Settled => "settled", CallState::Unconsumed => "unconsumed", CallState::Assumed => "assumed");
 labels!(Stop, Stop::Completed => "completed", Stop::ToolCalls => "tool_calls", Stop::Truncated => "truncated", Stop::Declined => "declined", Stop::Cut => "cut");
 labels!(GrantSource, GrantSource::Subscription => "subscription", GrantSource::Owner => "owner");
 labels!(GrantOutcome, GrantOutcome::Ok => "ok", GrantOutcome::Replay => "replay", GrantOutcome::Conflict => "conflict", GrantOutcome::NotFound => "not_found");
+labels!(Trim, Trim::UnderADay => "under_a_day", Trim::ADayOrMore => "a_day_or_more");
+labels!(FundConflict, FundConflict::Reference => "reference", FundConflict::Empty => "empty", FundConflict::Overlap => "overlap");
 labels!(AllowancePeriod, AllowancePeriod::Lifetime => "lifetime", AllowancePeriod::CalendarMonthUtc => "calendar_month_utc", AllowancePeriod::BillingPeriod => "billing_period");
 labels!(BudgetKind, BudgetKind::Installation => "installation", BudgetKind::AccountMonth => "account_month", BudgetKind::FreeMonth => "free_month", BudgetKind::FreeDay => "free_day", BudgetKind::Grant => "grant", BudgetKind::BackgroundAccountMonth => "background_account_month", BudgetKind::BackgroundMonth => "background_month", BudgetKind::BackgroundDay => "background_day");
 

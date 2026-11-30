@@ -1,0 +1,670 @@
+import Foundation
+import Testing
+import DomainKit
+import DomainKitTesting
+import JournalDomain
+import SyncCore
+import SyncEngine
+import SyncIOS
+import SyncSchema
+@testable import Windmill
+
+// The journal room with Talk in it: the room hands today's page to a press, saves only typing that waits unsaved, keeps
+// the page from the editor while a take runs and until it has read the page Talk left, ends a take whose room is left or
+// covered, draws what Talk shows, and says in its band what the driver published. A driver of the played service,
+// microphone and clock over a stepped store whose page reads "Up early.\n", and the room's model over a replica of its
+// own; the words are made up, and a failure prints no page's text, only its length.
+@Suite(.serialized, .timeLimit(.minutes(2))) @MainActor struct JournalModelTalkTests {
+  static let first = "EEEEEEEEEEEEEEEEEEEEEE", second = "FFFFFFFFFFFFFFFFFFFFFF"
+
+  @MainActor struct Room {
+    let rig: TalkDriverTests.Rig
+    let model: JournalModel
+    let driver: TalkDriver
+    // The room's own replica over the rig's store, so the room's reads can fail apart from the driver's, and be counted.
+    let reads: InterleavedReplica
+    // What the room told, apart from what the driver told.
+    let told: TelemetryLog
+    let app: AppModel?
+    let awake: ScreenAwake
+    let applied: Applied
+  }
+
+  final class Applied { var values: [Bool] = [] }
+
+  // The room as the app builds it over the rig's store, inside an app showing the journal room where `inApp`, and a driver
+  // over the rig's parts whose hand-over is the room's and whose hold on the screen's sleep is the app's one.
+  func room(at start: Int64 = 1_790_856_000_000, inApp: Bool = false, page: PageDocument? = PageDocument(body: "Up early.\n")) throws -> Room {
+    let rig = try TalkDriverTests().rig(at: start, page: page)
+    let reads = InterleavedReplica(rig.engine.replica)
+    let runner = ActionRunner(replica: reads, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let preferences = UserDefaults(suiteName: UUID().uuidString)!
+    let told = TelemetryLog()
+    let app = inApp ? try AppModel(runner: runner, preferences: preferences, telemetry: told) : nil
+    app?.selectedRoom = .journal
+    app?.welcome = false
+    let model = try app?.journal ?? JournalModel(runner: runner, preferences: preferences, telemetry: told)
+    var minted = [Self.first, Self.second][...]
+    let applied = Applied()
+    let awake = ScreenAwake { applied.values.append($0) }
+    let driver = try TalkDriver(
+      runner: rig.runner, access: rig.driver.access,
+      capture: MicrophoneCapture(microphone: rig.microphone, foreground: rig.foreground, telemetry: rig.driver.access.telemetry, sleep: PlayedTicks().sleep),
+      handOver: { [weak model] in model?.handOverToTalk() ?? false }, backgroundTime: BackgroundActivity(time: rig.lent),
+      keepAwake: { awake.keep($0, for: .talk) }, clock: rig.time, mint: { minted.popFirst() ?? String(repeating: "Y", count: 22) })
+    model.talk = driver
+    return Room(rig: rig, model: model, driver: driver, reads: reads, told: told, app: app, awake: awake, applied: applied)
+  }
+
+  static func yields(_ count: Int = 200) async { for _ in 0..<count { await Task.yield() } }
+
+  static func same<Value: Equatable>(_ actual: Value, _ expected: Value, _ what: Comment, sourceLocation: SourceLocation = #_sourceLocation) {
+    TalkDriverTests.same(actual, expected, what, sourceLocation: sourceLocation)
+  }
+
+  // A take pressed and its session started, listening.
+  func listening(_ room: Room, callId: String = first) async throws -> PlayedLiveSocket {
+    await room.driver.press()?.value
+    try await TalkDriverTests.waitUntil { room.rig.service.upgrades.waiters(for: callId) == 1 }
+    let socket = room.rig.service.open(callId)
+    socket.say(try Contract.started(callId))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .listening }
+    return socket
+  }
+
+  // A whole take: "Walked to the river." settled and saved, Stop, the service's last word, and the page given back.
+  func take(_ room: Room, callId: String = first) async throws {
+    let socket = try await listening(room, callId: callId)
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text)?.hasSuffix("\n\nWalked to the river.") == true }
+    room.driver.end()
+    socket.say(try Contract.last("completed", "Walked to the river."))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+  }
+
+  // MARK: - The page between the room and the take
+
+  // A reviewer's proof that the room's own save erased a take: the next press saved the document from before it.
+  @Test func theRoomsOwnSaveAtTheNextPressKeepsTheLastTakesWords() async throws {
+    let room = try room()
+    try await take(room)
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page the take left")
+    await room.driver.press()?.value
+    let after = try room.rig.stored().text, kept = after.contains("Walked to the river.")
+    #expect(kept, "the page after the second press: \(after.utf8.count) bytes")
+    #expect(!room.driver.offersUndo)
+  }
+
+  // A reviewer's proof that an editor focused through a take erased it: one character typed after it saved the old page.
+  @Test func typingInAnEditorFocusedThroughATakeKeepsItsWords() async throws {
+    let room = try room()
+    room.model.editing = true
+    try await take(room)
+    #expect(!room.model.editing && !room.model.dirty && room.model.writable && room.driver.offersUndo)
+    room.model.type(room.model.document.body + " Home by six.")
+    #expect(room.model.save())
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river. Home by six.", "the take's words and the typing after them")
+  }
+
+  // While a take runs the room draws the page Talk shows, its words not yet settled among them, takes no typing, and
+  // reads nothing of its own as the words arrive.
+  @Test func whileATakeRunsTheRoomDrawsWhatTalkShowsAndTakesNoTyping() async throws {
+    let room = try room()
+    await room.driver.press()?.value
+    #expect(room.model.talkHolds && !room.model.writable && !room.model.editorEditable && room.model.talkLine == .connecting)
+    try await TalkDriverTests.waitUntil { room.rig.service.upgrades.waiters(for: Self.first) == 1 }
+    let socket = room.rig.service.open(Self.first)
+    socket.say(try Contract.started(Self.first))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .listening }
+    await Self.yields()
+    let reads = room.reads.reads.withLock { $0 }
+    socket.say(try Contract.text(1, "Walked to"))
+    try await TalkDriverTests.waitUntil { room.model.drawnToday.unsettled.isEmpty == false }
+    Self.same(room.model.drawnToday.text, "Up early.\n\nWalked to", "the page drawn while the words arrive")
+    #expect(room.model.drawnToday.unsettled == [NSRange(location: 11, length: 9)] && room.model.drawnToday.lit == nil)
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    try await TalkDriverTests.waitUntil { room.model.drawnToday.unsettled.isEmpty }
+    Self.same(room.model.drawnToday.text, "Up early.\n\nWalked to the river.", "the page drawn once the turn settled")
+    await Self.yields()
+    #expect(room.reads.reads.withLock { $0 } == reads, "the room read as the words arrived")
+    #expect(room.model.talkLine == .listening)
+    room.model.type("Typed over the take.")
+    #expect(!room.model.dirty && room.model.talkHolds)
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page the take saved")
+  }
+
+  // The read as Talk gives the page back fails: the page stays Talk's, holding the take's words, the room shows its
+  // failed read and tells it once under Talk's own name, and the read that then succeeds gives the editor the page.
+  @Test func aReadThatFailsAsTheTakeEndsDoesNotGiveTheEditorAPageWithoutTheTakesWords() async throws {
+    let room = try room()
+    let socket = try await listening(room)
+    socket.say(try Contract.text(1, "Walked to"))
+    try await TalkDriverTests.waitUntil { room.model.drawnToday.unsettled.isEmpty == false }
+    Self.same(try room.rig.stored().text, "Up early.\n", "the page before the take's first save")
+    room.driver.end()
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ending }
+    await Self.yields()
+    room.reads.failing.withLock { $0 = 1 }
+    socket.say(try Contract.last("completed", "Walked to the river."))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && room.reads.failing.withLock { $0 } == 0 }
+    await Self.yields()
+    let stored = try room.rig.stored().text
+    Self.same(stored, "Up early.\n\nWalked to the river.", "the page the take left")
+    #expect(room.model.talkHolds && room.model.pageHold == .unread && !room.model.writable && !room.model.editorEditable)
+    #expect(room.model.readFailed && room.model.error == "Couldn't read the journal. Your current writing is kept here; try again.")
+    Self.same(room.model.drawnToday.text, stored, "the page drawn while the read fails")
+    room.model.type(room.model.document.body + "x")
+    #expect(!room.model.dirty)
+    room.reads.failing.withLock { $0 = 1 }
+    room.model.refresh()
+    #expect(room.model.talkHolds)
+    room.model.refresh()
+    #expect(!room.model.talkHolds && room.model.writable && !room.model.readFailed && room.model.error == nil)
+    Self.same(room.model.document.body, stored, "the editor's page once the read succeeded")
+    #expect(room.told.all.filter { if case .failure = $0 { true } else { false } } == [.failure("journal-talk-hand-back", kind: "unexpected", ["room": "journal"])])
+    room.model.editing = true
+    room.model.type(room.model.document.body + " Home by six.")
+    #expect(room.model.save())
+    Self.same(try room.rig.stored().text, stored + " Home by six.", "the take's words and the typing after them")
+  }
+
+  // Write tonight, the home screen's action, while a take that left with the app is still ending opens no editor: the page
+  // is Talk's, and once it is given back it holds the take's words.
+  @Test func writeTonightWhileATakeEndsDoesNotOpenTheEditorOnAPageWithoutTheTakesWords() async throws {
+    let room = try room(inApp: true)
+    let app = try #require(room.app)
+    let socket = try await listening(room)
+    socket.say(try Contract.text(1, "Walked to"))
+    try await TalkDriverTests.waitUntil { room.model.drawnToday.unsettled.isEmpty == false }
+    room.driver.background()
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ending }
+    app.writeTonight()
+    #expect(!room.model.editing)
+    socket.say(try Contract.last("completed", "Walked to the river."))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    let stored = try room.rig.stored().text
+    Self.same(stored, "Up early.\n\nWalked to the river.", "the page the take left")
+    Self.same(room.model.document.body, stored, "the editor's page once given back")
+    room.model.editing = true
+    room.model.type(room.model.document.body + "x")
+    _ = room.model.save()
+    let after = try room.rig.stored().text, kept = after.contains("Walked to the river.")
+    #expect(kept, "after one typed character the store holds \(after.utf8.count) bytes")
+  }
+
+  // The read that gives the page back takes it whatever the editor says, nothing having been typed while Talk held it:
+  // an editor set editing meanwhile, as its focus would set it, is given the take's words.
+  @Test func theReadThatGivesThePageBackTakesItWhateverTheEditorSays() async throws {
+    let room = try room()
+    let socket = try await listening(room)
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text)?.hasSuffix("Walked to the river.") == true }
+    room.model.editing = true
+    room.driver.end()
+    socket.say(try Contract.last("completed", "Walked to the river."))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    #expect(room.model.editing && !room.model.dirty)
+    Self.same(room.model.document.body, "Up early.\n\nWalked to the river.", "the editor's page once given back")
+  }
+
+  // The poll reads while the take still ends: the page stays Talk's until the take has ended.
+  @Test func theEditorIsNotGivenBackWhileTheTakeStillEnds() async throws {
+    let room = try room()
+    let socket = try await listening(room)
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text)?.hasSuffix("Walked to the river.") == true }
+    room.driver.end()
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ending }
+    room.model.refresh()
+    await Self.yields()
+    #expect(room.model.talkHolds && !room.model.writable && !room.model.editorEditable && room.model.talkLine == .ending)
+    #expect(!room.model.talkPressable && room.model.takeUnderStop == nil && room.model.talkRuns)
+    socket.say(try Contract.last("completed", "Walked to the river."))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    #expect(room.model.talkLine == nil && room.model.talkPressable && room.model.editorEditable)
+  }
+
+  // Typing the instant a take ends, before the room has followed its end, is not taken; once given back the editor holds
+  // the take's words and typing goes after them (a reviewer's).
+  @Test func typingTheInstantATakeEndsIsNotTakenAndTypingAfterKeepsTheWords() async throws {
+    let room = try room()
+    let socket = try await listening(room)
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text)?.hasSuffix("Walked to the river.") == true }
+    room.driver.end()
+    socket.say(try Contract.last("completed", "Walked to the river."))
+    var typed = false, heldAtTheEnd = false
+    try await TalkDriverTests.waitUntil {
+      if room.driver.phase == .ended && !typed {
+        typed = true
+        heldAtTheEnd = room.model.talkHolds
+        room.model.type(room.model.document.body + " Q")
+      }
+      return typed
+    }
+    #expect(heldAtTheEnd && !room.model.dirty)
+    try await TalkDriverTests.waitUntil { !room.model.talkHolds }
+    room.model.editing = true
+    room.model.type(room.model.document.body + " Home by six.")
+    #expect(room.model.save())
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river. Home by six.", "the take's words and the typing after them")
+    #expect(room.model.talkBand == nil, "typing let the band go")
+  }
+
+  // Typing waiting on its 600 ms save at the press is saved once, at the press, and the take follows it; the save it
+  // waited for never runs after (a reviewer's).
+  @Test func typingThatWaitsUnsavedIsSavedAtThePressAndNeverAfterTheTake() async throws {
+    let room = try room()
+    room.model.editing = true
+    room.model.type("Up early.\nCoffee first.")
+    #expect(room.model.dirty)
+    try await take(room)
+    try await Task.sleep(for: .milliseconds(900))
+    Self.same(try room.rig.stored().text, "Up early.\nCoffee first.\n\nWalked to the river.", "the page the take left")
+    Self.same(room.model.document.body, "Up early.\nCoffee first.\n\nWalked to the river.", "the editor's page")
+    #expect(!room.model.dirty)
+  }
+
+  @Test func aCleanRoomsPressSavesNothingOverAPageChangedElsewhere() async throws {
+    let room = try room()
+    room.rig.subscription.windmillOne = false
+    _ = try room.rig.inspect.run(SaveWords(day: room.rig.today, body: "Up early.\nWritten on the web.", retiring: []))
+    Self.same(room.model.document.body, "Up early.\n", "the editor's page before the press")
+    await room.driver.press()?.value
+    try await TalkDriverTests.waitUntil { !room.model.talkHolds }
+    Self.same(try room.rig.stored().text, "Up early.\nWritten on the web.", "the page after the press")
+    Self.same(room.model.document.body, "Up early.\nWritten on the web.", "the editor's page after the press")
+    #expect(room.model.talkBand == TalkBand("Talk is part of Windmill One.", .dismiss))
+  }
+
+  @Test func aPressWhoseTypingCannotBeSavedOpensNothing() async throws {
+    let room = try room()
+    room.model.type("Up early.\nCoffee first.")
+    room.reads.refusing.withLock { $0 = true }
+    #expect(room.driver.press() == nil)
+    #expect(!room.model.talkHolds && room.model.dirty && room.rig.subscription.reads == 0)
+    #expect(room.model.error == "Couldn't save on this phone. Your writing stays in the editor. Try again.")
+  }
+
+  // Two presses at once are one: one check, one answer, one take (a reviewer's).
+  @Test func twoPressesAtOnceAreOne() async throws {
+    let room = try room()
+    room.rig.subscription.holding = true
+    room.model.pressTalk()
+    room.model.pressTalk()
+    #expect(room.driver.press() != nil)
+    try await TalkDriverTests.waitUntil { room.rig.subscription.reads == 1 }
+    await Self.yields()
+    #expect(room.rig.subscription.reads == 1)
+    room.rig.subscription.letGo()
+    try await TalkDriverTests.waitUntil { room.driver.phase == .connecting && room.model.talkAnswers == 1 }
+    await Self.yields()
+    #expect(room.model.talkAnswers == 1 && room.rig.subscription.reads == 1)
+  }
+
+  // Another device's change to today's page lands during a take: the take's next save writes its passage again from the
+  // head it found (§5.3), and once given back the editor holds exactly what the store holds (a reviewer's).
+  @Test func aChangeElsewhereDuringATakeLeavesTheRoomHoldingWhatTheStoreHolds() async throws {
+    let room = try room()
+    let socket = try await listening(room)
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text) == "Up early.\n\nWalked to the river." }
+    _ = try room.rig.inspect.run(SaveWords(day: room.rig.today, body: "Up early. Rang home.\n\nWalked to the river.", retiring: []))
+    room.model.refresh()
+    #expect(room.model.talkHolds)
+    Self.same(room.model.drawnToday.text, "Up early.\n\nWalked to the river.", "the page drawn is what Talk shows")
+    socket.say(try Contract.turn(2, "Then soup."))
+    try await TalkDriverTests.waitUntil { room.model.drawnToday.text.hasSuffix("Then soup.") }
+    room.driver.end()
+    socket.say(try Contract.last("completed", "Walked to the river. Then soup."))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    let stored = try room.rig.stored().text
+    Self.same(room.model.document.body, stored, "the editor's page once given back")
+    Self.same(room.model.drawnToday.text, stored, "the page drawn once given back")
+    let overwritten = !stored.contains("Rang home.")
+    #expect(overwritten, "the take's next save writes from the head it found")
+  }
+
+  // A turn whose save the store does not take is drawn unsettled; once a later save lands and the take ends, the room
+  // holds exactly the page the take left (a reviewer's).
+  @Test func aTurnTheStoreDidNotTakeIsDrawnUnsettledUntilASaveLands() async throws {
+    let room = try room()
+    let socket = try await listening(room)
+    room.rig.replica.refusing.withLock { $0 = true }
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    try await TalkDriverTests.waitUntil { room.model.drawnToday.text.hasSuffix("Walked to the river.") }
+    await Self.yields()
+    Self.same(try room.rig.stored().text, "Up early.\n", "the page the store holds")
+    #expect(room.model.drawnToday.unsettled.isEmpty == false, "words the store lacks are drawn unsettled")
+    room.rig.replica.refusing.withLock { $0 = false }
+    socket.say(try Contract.turn(2, "Then soup."))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text)?.hasSuffix("Then soup.") == true }
+    room.driver.end()
+    socket.say(try Contract.last("completed", "Walked to the river. Then soup."))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    let stored = try room.rig.stored().text
+    Self.same(stored, "Up early.\n\nWalked to the river. Then soup.", "the page the take left")
+    Self.same(room.model.document.body, stored, "the editor's page once given back")
+  }
+
+  // A press whose read of the store fails opens nothing, says Talk is busy, and gives the page back (a reviewer's).
+  @Test func aPressWhoseReadFailsSaysBusyAndGivesThePageBack() async throws {
+    let room = try room()
+    room.rig.replica.failing.withLock { $0 = 1 }
+    await room.driver.press()?.value
+    try await TalkDriverTests.waitUntil { !room.model.talkHolds }
+    #expect(room.model.talkBand == TalkBand("Talk is busy. Try again in a moment.", .dismiss) && room.model.writable && room.driver.phase == nil)
+  }
+
+  // MARK: - Undo
+
+  // Undo gives the room the page from before the take, takes the band and the lit passage with it, and typing after it
+  // keeps that page and the typing.
+  @Test func undoGivesTheRoomThePageFromBeforeTheTakeAndTheBandGoes() async throws {
+    let room = try room()
+    try await take(room)
+    #expect(room.model.talkBand == TalkBand("Added to today", .undo))
+    #expect(room.model.drawnToday.lit == NSRange(location: 11, length: 20) && room.model.drawnToday.unsettled.isEmpty)
+    room.model.undoTalk()
+    Self.same(try room.rig.stored().text, "Up early.\n", "the page after Undo")
+    Self.same(room.model.document.body, "Up early.\n", "the editor's page after Undo")
+    #expect(room.model.talkBand == nil && room.model.drawnToday.lit == nil)
+    room.model.editing = true
+    room.model.type("Up early.\nTea after.")
+    #expect(room.model.save())
+    await Self.yields()
+    Self.same(try room.rig.stored().text, "Up early.\nTea after.", "the page typed after Undo")
+  }
+
+  // A change elsewhere just after a take: the passage is lit only over the page the take left, and Undo says the page
+  // changed and leaves it.
+  @Test func anUndoAChangeMadeElsewhereRefusedLeavesTheWordsAndSaysSo() async throws {
+    let room = try room()
+    try await take(room)
+    _ = try room.rig.inspect.run(SaveWords(day: room.rig.today, body: "Up early. Rang home after.\n\nWalked to the river.", retiring: []))
+    room.model.refresh()
+    #expect(room.model.talkBand == TalkBand("Added to today", .undo) && room.model.drawnToday.lit == nil,
+            "the lit passage stands only over the page the take left")
+    room.model.undoTalk()
+    #expect(room.driver.undone == false && !room.driver.offersUndo)
+    Self.same(try room.rig.stored().text, "Up early. Rang home after.\n\nWalked to the river.", "the page after the refused Undo")
+    Self.same(room.model.document.body, "Up early. Rang home after.\n\nWalked to the river.", "the editor's page after the refused Undo")
+    #expect(room.model.talkBand == TalkBand("Couldn’t undo. The page changed.", .dismiss))
+    room.model.dismissTalkBand()
+    #expect(room.model.talkBand == nil)
+  }
+
+  // An Undo the store does not take leaves the words, the page as the store holds it, and Undo offered (a reviewer's).
+  @Test func anUndoTheStoreDoesNotTakeLeavesTheWordsAndUndoOffered() async throws {
+    let room = try room()
+    try await take(room)
+    room.rig.replica.refusing.withLock { $0 = true }
+    room.model.undoTalk()
+    room.rig.replica.refusing.withLock { $0 = false }
+    await Self.yields()
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page after the Undo not taken")
+    Self.same(room.model.document.body, "Up early.\n\nWalked to the river.", "the editor's page after the Undo not taken")
+    #expect(room.model.talkBand == TalkBand("Added to today", .undo))
+    room.model.undoTalk()
+    Self.same(try room.rig.stored().text, "Up early.\n", "the page after the second Undo")
+    #expect(room.model.talkBand == nil)
+  }
+
+  // MARK: - The band
+
+  @Test func theTakeTheDaysEndEndedSaysSoOnTheNewDaysPage() async throws {
+    let room = try room(at: 1_790_899_140_000)
+    let socket = try await listening(room)
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text) == "Up early.\n\nWalked to the river." }
+    let mustEndBy = try #require(room.driver.mustEndBy)
+    room.rig.time.move(to: mustEndBy)
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ending }
+    socket.say(try Contract.last("completed", "Walked to the river."))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    #expect(room.model.talkBand == TalkBand("Talk stops just before midnight.", .undo))
+    room.rig.time.move(to: mustEndBy + 60_000)
+    room.model.refresh()
+    let empty = room.model.document.body.isEmpty
+    #expect(room.model.editorDay == room.model.today && empty)
+    #expect(room.model.talkBand == TalkBand("Talk stops just before midnight.", room.driver.offersUndo ? .undo : .dismiss))
+  }
+
+  @Test func theBandOfATakeThatEndedBeforeTheDayChangedGoesWithTheDay() async throws {
+    let room = try room()
+    try await take(room)
+    #expect(room.model.talkBand == TalkBand("Added to today", .undo))
+    try await room.rig.moveOn(86_400_000)
+    room.model.refresh()
+    #expect(room.model.talkBand == nil)
+  }
+
+  @Test func theBandLeavesByItsControlWriteOrANewDayAndAPressBringsItsOwnAnswer() async throws {
+    let room = try room()
+    room.rig.subscription.windmillOne = false
+    await room.driver.press()?.value
+    try await TalkDriverTests.waitUntil { !room.model.talkHolds }
+    let refused = TalkBand("Talk is part of Windmill One.", .dismiss)
+    #expect(room.model.talkBand == refused)
+    room.model.dismissTalkBand()
+    #expect(room.model.talkBand == nil)
+    await room.driver.press()?.value
+    try await TalkDriverTests.waitUntil { !room.model.talkHolds }
+    #expect(room.model.talkBand == refused)
+    room.model.editing = true
+    #expect(room.model.talkBand == nil)
+    room.model.editing = false
+    await room.driver.press()?.value
+    try await TalkDriverTests.waitUntil { !room.model.talkHolds }
+    #expect(room.model.talkBand == refused)
+    try await room.rig.moveOn(86_400_000)
+    room.model.refresh()
+    #expect(room.model.talkBand == nil)
+  }
+
+  // Update and Open Settings lead out of Windmill: each is told as a step of Talk's band, and the band goes.
+  @Test func theBandsControlsThatLeadOutAreToldAndTheBandGoes() async throws {
+    let room = try room()
+    room.rig.subscription.windmillOne = false
+    for step in ["update", "settings"] {
+      await room.driver.press()?.value
+      try await TalkDriverTests.waitUntil { !room.model.talkHolds }
+      #expect(room.model.talkBand != nil)
+      room.model.followTalkBand(step)
+      #expect(room.model.talkBand == nil)
+    }
+    #expect(room.told.all.filter { if case .event("journal_talk_band", _) = $0 { true } else { false } }
+              == [.event("journal_talk_band", ["step": "update", "door": "band"]), .event("journal_talk_band", ["step": "settings", "door": "band"])])
+  }
+
+  // A refused Undo, then a press the full page ends at once: the band says the page is full (a reviewer's).
+  @Test func aPressTheFullPageEndsAfterARefusedUndoSaysThePageIsFull() async throws {
+    let room = try room()
+    try await take(room)
+    _ = try room.rig.inspect.run(SaveWords(day: room.rig.today, body: String(repeating: "z", count: JournalRules.body.max - 2), retiring: []))
+    room.model.refresh()
+    room.model.undoTalk()
+    #expect(room.model.talkBand == TalkBand("Couldn’t undo. The page changed.", .dismiss))
+    room.model.dismissTalkBand()
+    await room.driver.press()?.value
+    try await TalkDriverTests.waitUntil { !room.model.talkHolds }
+    #expect(room.driver.ended?.end.cause == .pageFull && room.driver.ended?.opened == false && room.driver.refusal == nil)
+    #expect(room.model.talkBand == TalkBand("Today’s page is full.", .dismiss),
+            "the band says \(room.model.talkBand?.sentence ?? "nothing"); undone \(String(describing: room.driver.undone))")
+  }
+
+  // The same at the day's last seconds: the band says Talk starts after midnight (a reviewer's).
+  @Test func aPressTheDaysEndEndsAfterARefusedUndoSaysTalkStartsAfterMidnight() async throws {
+    let room = try room(at: 1_790_899_000_000)
+    try await take(room)
+    _ = try room.rig.inspect.run(SaveWords(day: room.rig.today, body: "Up early. Rang home.\n\nWalked to the river.", retiring: []))
+    room.model.refresh()
+    room.model.undoTalk()
+    #expect(room.model.talkBand == TalkBand("Couldn’t undo. The page changed.", .dismiss))
+    let dayEndsAt: Int64 = 1_790_899_200_000
+    try await room.rig.move(to: dayEndsAt - 10_000)
+    await room.driver.press()?.value
+    try await TalkDriverTests.waitUntil { !room.model.talkHolds }
+    #expect(room.driver.ended?.end.cause == .dayEnd && room.driver.ended?.opened == false)
+    #expect(room.model.talkBand == TalkBand("Talk starts again after midnight.", .dismiss),
+            "the band says \(room.model.talkBand?.sentence ?? "nothing")")
+  }
+
+  // A take the person ends before it wrote a word shows no band, also after a refused Undo (a reviewer's).
+  @Test func aPersonEndedTakeThatWroteNothingAfterARefusedUndoShowsNoBand() async throws {
+    let room = try room()
+    try await take(room)
+    _ = try room.rig.inspect.run(SaveWords(day: room.rig.today, body: "Up early. Rang home.\n\nWalked to the river.", retiring: []))
+    room.model.refresh()
+    room.model.undoTalk()
+    let socket = try await listening(room, callId: Self.second)
+    room.driver.end()
+    socket.say(try Contract.last("completed", ""))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    #expect(room.model.talkBand == nil, "the band says \(room.model.talkBand?.sentence ?? "nothing")")
+  }
+
+  // A refusal is what the last press said, over an earlier take that still offers Undo; dismissed, nothing stands
+  // (a reviewer's).
+  @Test func aRefusalOverAnEarlierTakeIsTheBandAndTheTakesUndoIsNotDrawn() async throws {
+    let room = try room()
+    try await take(room)
+    room.rig.subscription.windmillOne = false
+    await room.driver.press()?.value
+    try await TalkDriverTests.waitUntil { !room.model.talkHolds }
+    #expect(room.model.talkBand == TalkBand("Talk is part of Windmill One.", .dismiss) && room.model.drawnToday.lit == nil)
+    room.model.dismissTalkBand()
+    #expect(room.model.talkBand == nil)
+  }
+
+  // MARK: - The room left, covered, or its account changed
+
+  // Another room in front during a take ends it as Stop does: its words stay, and on return no band and no Undo stand.
+  @Test func leavingTheRoomDuringATakeEndsItWithItsWordsAndNoBandOnReturn() async throws {
+    let room = try room(inApp: true)
+    let app = try #require(room.app)
+    let socket = try await listening(room)
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text)?.hasSuffix("Walked to the river.") == true }
+    app.selectedRoom = .gym
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ending }
+    #expect(room.rig.microphone.closed == 1 && room.model.talkHolds)
+    socket.say(try Contract.last("completed", "Walked to the river."))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    app.selectedRoom = .journal
+    await Self.yields()
+    #expect(room.driver.ended?.end.cause == .person && room.model.talkBand == nil && room.model.drawnToday.lit == nil)
+    Self.same(room.model.document.body, "Up early.\n\nWalked to the river.", "the editor's page on return")
+  }
+
+  // A sheet over the room during a take, the account's or one of the room's own, ends it as Stop does; once the sheet
+  // closes the band stands with its Undo.
+  @Test(arguments: ["account", "room"]) func aSheetOverTheRoomDuringATakeEndsItAndTheBandStandsOnceItCloses(_ sheet: String) async throws {
+    let room = try room(inApp: true)
+    let app = try #require(room.app)
+    let socket = try await listening(room)
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text)?.hasSuffix("Walked to the river.") == true }
+    if sheet == "account" { app.sheet = .you } else { app.roomSheetUp = true }
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ending }
+    #expect(!room.model.talkPressable)
+    socket.say(try Contract.last("completed", "Walked to the river."))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    if sheet == "account" { app.sheet = nil } else { app.roomSheetUp = false }
+    await Self.yields()
+    #expect(room.driver.ended?.end.cause == .person && room.model.talkPressable)
+    #expect(room.model.talkBand == TalkBand("Added to today", .undo) && room.model.drawnToday.lit == NSRange(location: 11, length: 20))
+  }
+
+  // A sheet that rises while a press is checked: the take the check then opens ends at once, out of sight, and no press
+  // is taken while the sheet stands.
+  @Test func aPressCheckedAsASheetRisesOpensNoTakeBehindIt() async throws {
+    let room = try room(inApp: true)
+    let app = try #require(room.app)
+    room.rig.subscription.holding = true
+    room.model.pressTalk()
+    try await TalkDriverTests.waitUntil { room.driver.checking && room.rig.subscription.reads == 1 }
+    app.sheet = .you
+    await Self.yields()
+    room.rig.subscription.letGo()
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    #expect(room.driver.ended?.end.cause == .person && room.driver.ended?.opened == false)
+    let answers = room.model.talkAnswers
+    room.model.pressTalk()
+    await Self.yields()
+    #expect(!room.driver.checking && room.model.talkAnswers == answers && room.rig.subscription.reads == 1)
+  }
+
+  // The app leaving while a press is checked, and a change of seat then, each give the page back (a reviewer's).
+  @Test(arguments: ["background", "seat"]) func aPressLetGoGivesThePageBack(_ how: String) async throws {
+    let room = try room()
+    room.rig.subscription.holding = true
+    room.model.pressTalk()
+    try await TalkDriverTests.waitUntil { room.driver.checking && room.rig.subscription.reads == 1 }
+    #expect(room.model.talkHolds && !room.model.writable)
+    if how == "background" { room.driver.background() } else { room.model.talkSeatWillChange() }
+    try await TalkDriverTests.waitUntil { !room.model.talkHolds }
+    room.rig.subscription.letGo()
+    await Self.yields()
+    #expect(room.model.writable && room.driver.phase == nil && room.model.talkBand == nil)
+    Self.same(room.model.document.body, "Up early.\n", "the editor's page")
+  }
+
+  // The app leaving during a take: its words stay, the page is the store's, and the band says so with Undo (a reviewer's).
+  @Test func leavingTheAppDuringATakeKeepsItsWordsAndTheBandSaysSo() async throws {
+    let room = try room()
+    let socket = try await listening(room)
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text)?.hasSuffix("Walked to the river.") == true }
+    room.driver.background()
+    socket.say(try Contract.last("completed", "Walked to the river."))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page the take left")
+    Self.same(room.model.document.body, "Up early.\n\nWalked to the river.", "the editor's page")
+    #expect(room.model.talkBand == TalkBand("Talk stopped when you left Windmill.", .undo))
+  }
+
+  // A change of account during a take, as sign-out and account deletion make it through AppModel: the take's words are
+  // saved, and the room has read them and has its page back before the account changes, with nothing of the take standing.
+  @Test func anAccountChangeDuringATakeSavesItAndGivesThePageBackAtOnce() async throws {
+    let room = try room(inApp: true)
+    let socket = try await listening(room)
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text)?.hasSuffix("Walked to the river.") == true }
+    Self.same(room.model.document.body, "Up early.\n", "the editor's page before the account changes")
+    try #require(room.app).beforeAccountChange()
+    #expect(!room.model.talkHolds && room.model.writable && room.driver.page == nil && room.model.talkBand == nil)
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page the take left")
+    Self.same(room.model.document.body, "Up early.\n\nWalked to the river.", "the editor's page once the seat changed")
+    #expect(room.awake.holders.isEmpty)
+  }
+
+  // MARK: - The screen awake
+
+  // A Talk take and a workout on screen, ending in every order, through the real driver's hold (a reviewer's).
+  @Test(arguments: [["talk+", "workout+", "talk-", "workout-"], ["talk+", "workout+", "workout-", "talk-"],
+                    ["workout+", "talk+", "talk-", "workout-"], ["workout+", "talk+", "workout-", "talk-"],
+                    ["talk+", "talk-", "workout+", "workout-"], ["workout+", "workout-", "talk+", "talk-"]])
+  func theScreenStaysAwakeWhileEitherNeedsIt(_ order: [String]) async throws {
+    let room = try room()
+    var socket: PlayedLiveSocket?
+    var expected: [Bool] = []
+    var holders = 0
+    for event in order {
+      switch event {
+      case "talk+": socket = try await listening(room, callId: socket == nil ? Self.first : Self.second)
+      case "talk-":
+        room.driver.end()
+        socket?.say(try Contract.last("completed", ""))
+        try await TalkDriverTests.waitUntil { room.driver.phase == .ended }
+      case "workout+": room.awake.keep(true, for: .workout)
+      default: room.awake.keep(false, for: .workout)
+      }
+      let before = holders
+      holders += event.hasSuffix("+") ? 1 : -1
+      if (before == 0) != (holders == 0) { expected.append(holders > 0) }
+      #expect(room.awake.holders.count == holders, "after \(event)")
+    }
+    #expect(room.applied.values == expected && room.awake.holders.isEmpty)
+  }
+}

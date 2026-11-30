@@ -64,7 +64,6 @@ cargo run --locked -p ai-server --bin windmill-ai
 | `AI_OPERATOR_SECRET` | A different secret of at least 32 characters for inspection and correction |
 | `AI_ANTHROPIC_KEY` | Optional service-owned text provider key |
 | `AI_OPENAI_KEY` | Optional service-owned live transcription key |
-| `AI_AZURE_KEY`, `AI_AZURE_URL`, `AI_AZURE_DEPLOYMENT` | Azure credentials, WebSocket endpoint and deployment when the tier table selects Azure |
 | `AI_ANTHROPIC_URL`, `AI_OPENAI_URL` | Provider endpoints; production defaults are built in |
 | `SENTRY_DSN`, `SENTRY_RELEASE` | Reporting destination and source revision |
 
@@ -93,6 +92,14 @@ requests use passes; neither internal bearer works as a public pass.
    principal only within this protected response; logs intentionally contain neither identifier.
 2. Read `GET /internal/v1/calls/<id>` using the service's numeric ID. It reports the pinned tier,
    model, price version, reservation, usage, state and charge. Find the completion log by this ID.
+   A live session cut `went_away` says how there: `closed` when its connection closed or dropped,
+   `unread` when a write of one message to it did not finish within 2 s, `unanswered` when it
+   answered no ping, `quiet` when it sent nothing for `LIVE_QUIET` after its first audio frame. A
+   `quiet` line's `late_frames` counts the audio frames and messages that still arrived after the
+   cut, until the caller closed or 3 s after the last message. 0 means nothing arrived then: the
+   caller had gone, or was still stalled. More means it was still sending, as a stalled phone is and
+   as one is that had already given the session up and is bridging. A cut the phone did not expect
+   shows only on the phone's side, as a take the service ended with `went_away`.
 3. Read `GET /internal/v1/principals/<kind>/<id>` for that principal's budgets, grants, bindings and
    calls. Use `GET /internal/v1/budgets` for the free and background pools and provider fuses.
 
@@ -128,8 +135,20 @@ Funding credentials cannot use this route. Do not repair sums with direct SQL.
 The funding bearer can use only the grant routes. Fund with
 `PUT /internal/v1/grants/<reference>` and
 `{"accountId":"<opaque id>","plan":"one","period":{"start":<ms>,"end":<ms>}}`.
-Keep the funding reference stable on retries. `replay` confirms the same account and period;
-`conflict` funds nothing and needs investigation at the funding source.
+Keep the funding reference stable on retries. A period whose start falls inside the stretch a
+subscription grant of the account holds, up to that grant's close or end, is stored from that close
+or end; read the stored period with `GET /internal/v1/principals/account/<id>` under the operator
+secret. `replay` confirms the same account and end for a start no later than the stored one, and
+moves the stored start back where the stretch before it has since been freed. `conflict` funds
+nothing and needs investigation at the funding source.
+
+Each `grant.fund` line says what the Fund did. On `ok` and `replay`, `funded` is `whole`, `rest`,
+`moved` or `kept`; a `rest` adds `trimmed`, `under_a_day` or `a_day_or_more`. On `conflict`,
+`reason` is `reference` (the reference holds a grant of another account, of another end, or
+starting before the request), `empty` (nothing is left beside the account's grants) or `overlap`. A store's early
+renewal trims hours, so `rest` with `a_day_or_more` usually means a second subscription over a
+stretch already paid, or a Fund that reached the service before the Close of the grant it starts
+inside; the Close's next pass moves the second case's start back (`moved`).
 
 Close with `POST .../<reference>/close` and `{"closedAt":<ms>}`. Reopen with
 `POST .../<reference>/reopen`. An unknown reference returns `not_found`. A reopen that overlaps
@@ -149,9 +168,10 @@ public key through its last pass's expiry, then remove it. Production rejects `t
 every published test-key fingerprint. Treat every production private signing key as spending access.
 
 Rotate a provider key only in this service's secrets, then restart on the reviewed configuration.
-An empty provider key leaves its capability unavailable. Azure is selected by a tier-table change;
-there is no automatic failover. Changing the carry key makes earlier carry unreadable; callers'
-visible message parts remain usable, subject to the provider accepting rebuilt history.
+An empty provider key leaves its capability unavailable. Transcription has no second provider:
+while OpenAI is down or its fuse is open, transcription is unavailable. Changing the carry key makes
+earlier carry unreadable; callers' visible message parts remain usable, subject to the provider
+accepting rebuilt history.
 
 ## Roll back
 
@@ -164,8 +184,8 @@ older image.
 
 ## Shutdown, recovery and acceptance
 
-SIGTERM closes admission, cuts live sessions through their normal accounting close, and allows text
-calls to finish for `DRAIN`. Existing result reads remain available during the drain. Container stop
+SIGTERM closes admission, cuts live sessions through their normal accounting close and waits for
+each to send its last message, and allows text calls to finish for `DRAIN`. Existing result reads remain available during the drain. Container stop
 grace must exceed `DRAIN`; CI checks that relationship. A forced kill loses memory-only results and
 leaves the next startup sweep to settle abandoned calls conservatively.
 
@@ -176,8 +196,8 @@ AI database independently using its own backup; no product database join is need
 
 Before admitting people, complete the roadmap's real-provider acceptance gates with explicitly
 authorized spending: text, tool continuation, schema output, truncation and disconnect checks;
-live audio rounding and billing comparison at OpenAI and Azure; production health, isolation,
-logs and Sentry; and delivery of the owner's alert rules. The price book records whether the
+live audio rounding and billing comparison at OpenAI; production health, isolation, logs and
+Sentry; and delivery of the owner's alert rules. The price book records whether the
 transcription billing rule has been checked against a real bill. Local simulated-provider tests
 establish no claim about that bill or production alert delivery.
 

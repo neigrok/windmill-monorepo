@@ -101,6 +101,31 @@ import SyncCore
     }
   }
 
+  // A pass door with no AI (its 404) and a service too busy to read the allowance are clean refusals of an allowance read,
+  // not defects: neither is reported, and each keeps the source and code a product's table reads.
+  @Test func anAllowanceReadKeepsAPassDoorWithNoAiApartFromABusyService() async throws {
+    let cases: [(responses: [AiResponse], source: AiFailure.Source, code: String, paths: [String])] = [
+      ([ValidationTransport.json([:], status: 404)], .pass, "not-found", ["/v1/ai/passes"]),
+      ([ValidationTransport.pass(), ValidationTransport.json(["code": "busy", "allowance": .null], status: 503)], .text, "busy",
+       ["/v1/ai/passes", "/v1/allowance"]),
+    ]
+    for refusal in cases {
+      let diagnostics = PolicyDiagnostics()
+      let transport = ValidationTransport(refusal.responses)
+      let client = ServiceAiClient(transport: transport, clock: PolicyClock(), diagnostics: diagnostics,
+                                   credentials: { _ in AiCredentials(session: "session") })
+      do {
+        _ = try await client.allowance(for: AiUse(name: "journal.talk", version: 1, label: "talk"), seat: Seat(kind: .bound, key: "seat"))
+        Issue.record("Refusal succeeded")
+      } catch let error as AiFailure {
+        #expect(error.source == refusal.source && error.code == refusal.code && error.admission == .none)
+      }
+      #expect(diagnostics.failures == [])
+      #expect(transport.requests.map(\.path) == refusal.paths)
+      #expect(client.lastAllowance == nil)
+    }
+  }
+
   @Test func aDeadlineDuringPassAcquisitionDoesNotClaimAdmission() async throws {
     let clock = DeadlineClock()
     let diagnostics = PolicyDiagnostics()

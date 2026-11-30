@@ -639,3 +639,86 @@ fn lifecycle_events(
     }
     events
 }
+
+// §4 INV-9: an operator transfer moves a subscription's binding to `target` at `at`, recording `unbound` under the
+// previous account (when bound) and `bound` under `target` with `BoundBy::Claim`. Periods held under the previous
+// account stay attributed to it (`LeftWith::Account`) and are not re-recorded under `target` (INV-13, §6.3); binding
+// an unbound subscription records the periods that follow its binding under `target`. Returns `None` when the lineage
+// is absent or already bound to `target`.
+pub fn transfer(ledger: Ledger, target: AccountId, at: Instant) -> Option<Change> {
+    let Ledger {
+        subscription,
+        mut periods,
+    } = ledger;
+    let mut subscription = subscription?;
+    if subscription.account_id() == Some(&target) {
+        return None;
+    }
+
+    let previous = subscription
+        .binding
+        .as_ref()
+        .map(|binding| binding.account_id.clone());
+    subscription.binding = Some(Binding {
+        account_id: target.clone(),
+        bound_at: at,
+        bound_by: BoundBy::Claim,
+    });
+
+    let mut period_changes = Vec::new();
+    let mut events = Vec::new();
+    match previous {
+        Some(old_account) => {
+            for period in periods
+                .into_iter()
+                .filter(|period| period.left_with.is_none())
+            {
+                period_changes.push(PeriodChange::Restated(Period {
+                    left_with: Some(LeftWith::Account(old_account.clone())),
+                    ..period
+                }));
+            }
+            events.push(Event {
+                kind: EventKind::Unbound,
+                occurred_at: at,
+                subscription_id: subscription.id.clone(),
+                account_id: Some(old_account),
+            });
+            events.push(Event {
+                kind: EventKind::Bound,
+                occurred_at: at,
+                subscription_id: subscription.id.clone(),
+                account_id: Some(target.clone()),
+            });
+        }
+        None => {
+            events.push(Event {
+                kind: EventKind::Bound,
+                occurred_at: at,
+                subscription_id: subscription.id.clone(),
+                account_id: Some(target.clone()),
+            });
+            periods.sort_by(|one, other| {
+                (one.span.start, &one.transaction).cmp(&(other.span.start, &other.transaction))
+            });
+            for period in periods
+                .into_iter()
+                .filter(|period| period.left_with.is_none())
+            {
+                events.push(Event {
+                    kind: EventKind::PeriodRecorded(period),
+                    occurred_at: at,
+                    subscription_id: subscription.id.clone(),
+                    account_id: Some(target.clone()),
+                });
+            }
+        }
+    }
+
+    Some(Change {
+        subscription,
+        periods: period_changes,
+        events,
+        hint_for_store: Some(target),
+    })
+}

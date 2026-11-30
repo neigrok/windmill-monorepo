@@ -100,6 +100,36 @@ test("epoch change after resolution recovers the same claim receipt and retains 
   assert.equal(expect.pending, null);
 });
 
+test("a typed claim joined into a spoken account page stays spoken through a touched typed source", () => {
+  const { input, expect } = vectors.find((v) => v.name === "a typed claim and its touched typed source keep a spoken account page spoken");
+  const joined = expect.trace.find((t) => t.op === "pull").device.replicas[0].confirmed["self/journal"].find((r) => r.t === "page");
+  assert.deepEqual([joined.x.body.text, joined.f.source[0]], ["Account words.\n\nFirst words.", "spoken"]);
+  assert.deepEqual(pending(expect.trace.find((t) => t.op === "editCommit").device, input.claim.claimId).touched, ["body", "mood", "source"]);
+  assert.equal(expect.saveRequest.intents[0].cmd.args.source, "spoken");
+  assert.deepEqual([row(expect.server).x.body.text, row(expect.server).f.source[0]], [`Account words.\n\n${input.edit.body}`, "spoken"]);
+});
+
+test("a reconciliation that empties the joined page saves the emptied page, over a spoken account page too", () => {
+  for (const name of ["a contribution emptied before reconciliation saves the emptied page",
+    "a contribution emptied before reconciliation over a spoken account page saves the emptied page typed"]) {
+    const { expect } = vectors.find((v) => v.name === name);
+    const { stamp, ...saved } = expect.saveRequest.intents[0].cmd.args;
+    assert.deepEqual(saved, { day: "2026-10-01", body: "", mood: null, energy: null, source: "typed" }, name);
+    assert.deepEqual([row(expect.server).x.body.text, row(expect.server).f.mood[0], row(expect.server).f.source[0]], ["", null, "typed"], name);
+  }
+  const joined = vectors.find((v) => v.name.endsWith("over a spoken account page saves the emptied page typed"))
+    .expect.trace.find((t) => t.op === "pull").device.replicas[0].confirmed["self/journal"].find((r) => r.t === "page");
+  assert.equal(joined.f.source[0], "spoken");
+});
+
+test("pending edits keep their touched fields in document order, whatever order an edit names them in", () => {
+  const { input, expect } = vectors.find((v) => v.name.startsWith("a spoken edit named before a scale"));
+  assert.deepEqual(Object.keys(input.edit), ["body", "source", "mood"]);
+  assert.deepEqual(pending(expect.trace.find((t) => t.op === "editCommit").device, input.claim.claimId).touched, ["body", "mood", "source"]);
+  assert.equal(expect.saveRequest.intents[0].cmd.args.source, "spoken");
+  assert.equal(row(expect.server).f.source[0], "spoken");
+});
+
 test("local reconciliation preserves account prefix on deletion and preserves ambiguous joined text", () => {
   assert.equal(reconcileClaimBody("Account.\n\nOriginal.", "Original.", ""), "Account.");
   assert.equal(reconcileClaimBody("Original.", "Original.", "Replacement."), "Replacement.");

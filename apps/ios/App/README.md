@@ -53,6 +53,17 @@ The report pauses at `revoke-session` and `signed-out`; a local verifier perform
 writes that checkpoint name to `<report>.ready`. The signed-out checkpoint includes the credential
 for local replay verification; the final report contains no credential.
 
+`SubscriptionModel` (`Sources/SubscriptionModel.swift`, wire types in `Sources/SubscriptionWire.swift`, StoreKit 2 and HTTP
+adapters in `Sources/SubscriptionStore.swift`) owns `GET /v1/subscription`, INV-12 purchasable gating, StoreKit 2 purchase
+and restore for `works.windmill.app.one.monthly`, `POST /v1/subscription/app-store/claims` (finishing transactions on 200,
+202 and 409, polling on 202 until `windmillOne` is true, keeping transactions unfinished on 400, 401, 429, 503 and transport
+errors), unfinished transaction reclaim at signed-in launch and `Transaction.updates` (skipping transactions whose
+`appAccountToken` names another account), and account-change resets. `TalkAccess` (`Sources/Subscription.swift`) currently
+reads `GET /v1/subscription` on its own and will consolidate onto `SubscriptionModel` once plan screens land. Production
+UI screens are not wired yet; only the Debug-only `-windmill-one-purchase-harness` (`Sources/PurchaseHarness.swift`) drives
+`SubscriptionModel` through a sheet (also printing any verified transaction's JWS to stdout for sandbox inspection). The
+entire harness is compiled under `#if DEBUG` and absent from Release builds.
+
 `AppModel` coordinates one account, runtime and active replica for the rooms. The engine subscribes
 gym's and journal's scopes from its iOS registry, and roadmap's where the build carries the Roadmap room
 (`AppSettings.engineConfig`). Gym and Journal run their actions on the runtime's `runner`, which removes at once; roadmap's
@@ -955,14 +966,15 @@ down opens the keyboard with the caret at the end. The body reserves at least th
 text size. An empty, unfocused page shows a still lamp caret. The iOS journal draws no mood or energy:
 no scale rows and no ratings on earlier pages; the stored values, the domain and sync keep them, and
 the Keep offer follows the first kept page. The room (`JournalScreen`, Journal · iOS 05) is one
-`NavigationStack` with no tab bar: Write stands at the trailing end of the system's bottom bar, in one glass
-capsule on iOS 26 and the classic bar on iOS 18, disabled during read-only transitions and account sheets.
-From anywhere in the canvas it brings today into view and opens the keyboard at its end. Search (05.7P)
-and Talk are not built. The room counts no words and draws no saved state: while saving works nothing
+`NavigationStack` with no tab bar: Talk and Write stand at the trailing end of the system's bottom bar, in one glass
+capsule on iOS 26 and the classic bar on iOS 18, Write disabled during read-only transitions, account sheets and while Talk
+holds the page. From anywhere in the canvas Write brings today into view and opens the keyboard at its end. Search (05.7P)
+is not built. The room counts no words and draws no saved state: while saving works nothing
 shows. While writing, the keyboard's own bar, UIKit's toolbar since SwiftUI's keyboard toolbar never
 reaches the UIKit editor, holds Done alone, trailing. A save the phone could not make says so in ink
 under the page with its cloud symbol, and a borderless *Try again* while the writing waits unsaved. A save sends the words alone (`SaveWords`): the page keeps the ratings the phone
-holds for it at that moment, another surface's included, and a page emptied of words is removed whole.
+holds for it at that moment, another surface's included, and its source when it is `spoken`; a page emptied of words
+is removed whole.
 An echo sheet up when an account sheet is asked for steps aside first (`AppModel.roomSheetUp`), since one
 presenter holds one sheet.
 The room seat is a native menu of the rooms the build carries (`AppModel.rooms`), Journal · Gym and Roadmap where its room
@@ -983,7 +995,8 @@ suffix exercises the journal's Reduce Motion scroll.
 Focus and dismissal emit the bounded `first_run_choice` actions `write` and `done_writing` on the
 `journal` screen, without page content. When the local day changes at
 midnight or after a timezone change, the whole open draft, including its saved prefix, carries into
-today and is combined with today's existing page. Yesterday's saved page stays intact. The draft is
+today and is combined with today's existing page. Yesterday's saved page stays intact. The carried words are typed on
+today's page, which is `spoken` only when Talk has written into it. The draft is
 persisted on each edit in the active replica before autosave, and is restored across backgrounding,
 termination and relaunch. An over-limit combined page stays as a durable draft until shortened.
 
@@ -1045,8 +1058,125 @@ source-scroll Reduce Motion path, including Back to tonight. The source quote si
 the echo flows use the Debug simulator's UIKit quote rectangle to check that the exact passage reaches the
 visible canvas centre above the lowered sheet and remains read-only. `JournalEchoFlowTests` walks the light flow;
 the larger-type, Reduce Motion and canvas-end checks run in the opt-in `NightlyFlowTests`.
+
 Journal's principles are in `docs/design/brand-foundations.md`; the room's boards are the Journal file
 `pC6ciOUnfLmI42oMihd7l3`, iOS page `202:2`, sections 01 and 02 ([the flow index](../../../docs/index.md)).
+
+Talk's microphone capture lives in `Sources/Journal/Talk` ([Journal Talk](../../../docs/foundation/journal-talk.md)
+§5.2). `MicrophoneCapture` owns its take: it starts only in the foreground with the microphone granted, tells frames of
+2,400 16-bit samples at 24 kHz mono in the order they are heard, and then one stop: its owner's (a stop, a reader that
+stops reading, or the capture let go), the system taking the microphone for a call, an alarm or the assistant, the
+microphone's device going, the app going into the background, or a failure. An app made inactive, under Control Centre
+or in the App Switcher, keeps its take. At most 20 frames, two seconds, wait for their reader; the frame that finds them
+waiting ends the take as an overflow, and an input silent for two seconds ends it as stalled. The session records in
+category Record, mode Measurement, so the system adds no voice processing, automatic gain, noise suppression or echo
+cancellation; Bluetooth earbuds worn are heard through their own microphone, and haptics still play. Starting a take
+stops other apps' audio, and ending it tells them they may resume. `FrameConverter` mixes the input's channels to one and
+converts any rate. A frame is held only until its reader takes it, and the samples short of a frame are dropped when the
+capture ends. The microphone is asked for through `AVAudioApplication`, with the purpose the owner approved for Talk,
+kept in `project.yml` and `Resources/InfoPlist.xcstrings` like the app's name. Only the driver below starts a capture.
+The app declares no audio background mode, and a unit test holds that.
+
+`TalkAccess` (`Sources/Journal/Talk/TalkAccess.swift`) is the check a press of Talk runs before the microphone opens
+(§4). Signed out, with a session the server refused, or offline, it reads nothing. Otherwise it reads Windmill One from
+`GET /v1/subscription` through `SubscriptionREST` (`Sources/Subscription.swift`, which names no product and refuses
+redirects) and the allowance under Talk's use `journal.talk` from the AI service, both at once; the subscription's read
+ends by its 10-second deadline and the allowance's, its pass included, is given up after 10 seconds. It answers nil, a
+take may open, or the first `TalkRefusal` that holds, told as `journal_talk_refused`. Each press first drops the pass the
+client keeps (`ServiceAiClient.forgetPass()`), so its allowance is read under the plan the account holds now, as after a
+purchase. With both answers in and the connection gone, it is offline. A cancelled press tells nothing. A refused microphone
+is the last row, and the microphone is asked for only once no row has held. Answers read while the account or seat
+changed, or the session changed during the system's prompt, start it over once, and a second time it is busy; a check
+under another account than the last one's first tells the client its seat changed. Presses made while a check runs share
+it. Its pass is fetched with the session of the account signed in and no installation credential.
+`TalkAccess.make(runtime:telemetry:microphone:transport:)` composes it from the runtime, and `TalkRefusal(firstFailure:allowance:)`
+reads a take refused as it opens; the driver calls both.
+
+`TalkDriver` (`Sources/Journal/Talk/TalkDriver.swift`) runs a take (§5) for the room's screen to draw. A press has the
+room hand its page over, its typing saved, and runs the check, and answers its task for whoever waits on it; a second press during it joins it, a
+press while a take runs or still ends does nothing, one whose session went once its check passed is signed out, and one
+whose read of the store fails is busy. The app leaving, a change of seat and a driver let go each let the press in flight
+go, so it opens nothing and the next press runs its own check; the check holds no driver, so a screen that taps and lets
+go keeps nothing alive. Each input, the person's, the microphone's, the live door's, a result read's or its one timer's,
+goes to the journal domain's `Talk` with the page and the mark as the store holds them, and each step is carried out whole
+before the next: its saves through the runner until one does not commit, then its frames on the current session's
+connection, then its orders to open or close the microphone and to open, close or read a session, and then, where a save
+did not commit, the store's word on it, `unsaved` over the page and the mark as the store now holds them, carried out
+the same way. A press and an Undo whose read of the store fails are not stepped; the store's word, and any other input
+of a running take, are stepped over the page as last read, which a step's one save that did not commit leaves the store
+as. A take is timed on the store's clock read at its press and run on by
+a monotonic clock, and each input is stepped at the later of that clock and the store's: a clock stepped back cannot
+stretch a take, and one stepped on ends it inside the store's day. Each step is given the offset of the store's own zone
+at its instant, the runtime's `DeviceZone` (`TimeZone.autoupdatingCurrent`), so a take keeps to the day the journal dates
+its saves by. `timeChanged()`, which `make` subscribes to the system's zone and significant time changes for as long as
+the driver is held, steps a running take or an offered Undo at once: a take that left its day ends there, and the
+offer goes. It holds a frame's bytes from capture until sent, a
+bridge's wait of them at most, keeps the screen awake while a take runs (R-11), holds background time while a take that
+left the foreground ends (R-5), and forgets the take at a change of seat; let go, it closes everything it holds and lets
+the screen sleep.
+
+What it publishes, for the screen: `phase` and `page`, the acting part's, the page with the words not yet saved as
+`unsettled` and the take's own words as `passage`, which the screen lights; `level`, the last frame's energy while the
+take listens or bridges; `refusal`, why the last press opened no take or the door refused one; `ended`, how the last take
+ended and whether it ever opened its microphone; `endedWhy`, the row of §4 its code reads as, with the date its allowance
+gives, none for a code no row names, and for a take the door refused the refusal it published; `stop`, the capture's stop
+where the microphone or the capture ended it; `offersUndo` and `undone`, the offer and what the last Undo that was offered
+did; `pressedAt` and `mustEndBy`; `checking`; and `now()`, the take's clock while one runs and the store's otherwise. A
+`refusal` is what the last press said and wins over an earlier take's `ended`. `endedWhy` speaks for a take that ended
+`refused` or `service`; for a failed bridge the sentence comes from the end's cause. `mustEndBy` and `offersUndo` are
+read from every step, since a step by a new offset can bring the end nearer or end the offer. A press that is stepped
+forgets what the last Undo did. `page` is `Equatable`, so a step that shows the same page notifies nothing.
+`TalkDriver.make(runtime:telemetry:handOver:transport:)` composes it from the runtime, its `transport` the
+place for `PlayedTalkService` (Debug, simulator), which plays the AI service's doors for tests.
+
+The journal room runs Talk from Journal · iOS 03.11P–03.34P ([the design](../../../docs/design/ios/journal-talk.md)).
+`AppModel` builds one driver where the build has a server, files `journal-talk-access` unexpected where it cannot compose
+one (that build has no Talk button), tells it when the app leaves the foreground, and tells the room before every account
+change. The driver's hand-over is the room's (`JournalModel.handOverToTalk`): the editor lets go of the keyboard, typing
+that waits unsaved is saved, and the page is Talk's (`pageHold`) until the press is answered or its take has ended and a
+read of the page Talk left has succeeded. That read takes the page whatever the editor was doing, since nothing can be
+typed meanwhile; one that fails keeps the page Talk's, shows the room's failed read, files `journal-talk-hand-back` once,
+and the poll reads again, so the room's own save, which writes the document whole, never writes the page from before a
+take. While Talk holds the page the editor takes no typing and today is drawn from what Talk shows
+(`JournalModel.drawnToday`): unsettled words in ink-dim, dotted underneath under Differentiate Without Colour, settling to
+ink in a 200 ms fade unless motion is reduced, and hidden from VoiceOver, which reads the settled words. The room follows
+whether Talk runs, not each word: it reads the page when Talk lets go, after an Undo and at a change of seat, the last
+before the account changes. Talk listens only while its Stop is on screen (R-15): another room, the welcome or the
+arrival in the room's place, or the account sheet or one of the room's own sheets over it, ends a take as Stop does,
+and leaving the room takes the band and its Undo with it. The model holds the rules the screen reads: the page drawn and
+its lit passage, the Talk line (`talkLine`), whether the editor takes typing (`editorEditable`) and whether Talk takes a
+press (`talkPressable`), which Magic Tap asks too. Write tonight, the home screen's action, opens the keyboard only where
+the room is `writable`. The bar holds Talk beside Write; while a
+take runs, Stop alone (`TakeStop`), then with the take's time on the take's own clock in a timeline of its own, the time
+left in the last minute; while it ends, Talk and Write, disabled. The Talk line (`TalkLine`) stands under today's words
+while a take runs: the spinner or the waveform symbol's own variable value, held whole under Reduce Motion and ink-dim
+during a bridge, over the disclosure. The band (`TalkBand`, `Sources/Journal/Talk/TalkWords.swift`, which holds every
+sentence of the design's tables) says why the last press could not start, which wins over an earlier take's end, why a
+take ended, and Undo while it is offered, with the passage lit in lamp-soft behind its lines, and after an Undo a change
+made elsewhere refused, that the page changed; an Undo that wrote takes it away. It leaves by its control, a swipe, Talk,
+Write, leaving the room or a new day, which keeps only the band of a take the day's end itself ended, and runs no timer;
+its Update and Open Settings are told as `journal_talk_band`. Signed out, a press opens the Shell's sign-in door
+with Talk's reason (`AppModel.RoomSignIn.talk`), and a sign-in from it presses again. Without Windmill One the band says
+*Talk is part of Windmill One.* with the dismiss until the store door exists (`TalkBand.refused`). Magic Tap starts and
+ends a take, the band's sentence is announced once it stands, and the take's haptics play as the design names them. The
+screen is kept awake through `ScreenAwake.app`, the app's one hold on it, which the workout screen holds too. Nothing
+recovers a mark a take left standing yet.
+
+The `journal-talk-<script>` boards (`TalkFixture`, Debug simulator) sign in on the model server, all but `signed-out`;
+write the design's Thursday, Friday and Saturday pages; and give the room's driver the played AI service, subscription and
+microphone, so a press of Talk plays the script by its name: `listening`, `words`, `connecting`, `last-minute`, `limit`,
+`midnight`, `microphone-taken`, `microphone-gone`, `capture-failed`, `idle`, `allowance-cut`, `funding-cut`,
+`paused-cut`, `unnamed-cut`, `busy-failed`, `bridge`, `bridge-failed` and `page-full` play a take, and
+`undo-page-changed` plays a take and then changes the page as another device would before its Undo; `finishing` plays
+`words` with the service twelve seconds settling the take's end, so a test reads the screen while a take ends;
+`offline`, `update`, `no-windmill-one`, `unfunded`, `allowance-used`, `microphone-off`, `page-full-press` and
+`day-end-press` answer the press;
+`another-request`, `busy`, `off` and `defect` are the door's first failure; `microphone-ask` asks the system for the
+microphone; `signed-out` opens the sign-in door and, signed in, plays `words`. `-DWC` and `-RM` at a board's end draw
+unsettled words as Differentiate Without Colour and Reduce Motion do. The take's clock skips ahead for `last-minute`,
+`limit` and `midnight`, and `midnight` and `day-end-press` read the store's moment as 90 and 10 seconds before the day's
+end. `JournalTalkFlowTests` walks a take to words on the page and Stop, Undo, a refusal, the sign-in door from Talk, the
+app leaving during a take and the largest text; `JournalTalkCaptures` takes every board's state.
 
 Fonts are bundled from official OFL sources, with licences alongside each family:
 
@@ -1082,7 +1212,14 @@ Telemetry uses Sentry Cocoa for failures and first-party `/v1/events` for produc
 telemetry is off unless `WM_DEBUG_TELEMETRY=YES` is supplied; simulator verification can use
 `-telemetry -sentry-dsn http://ios@127.0.0.1:8091/42`. Release builds require `IOS_SENTRY_DSN`.
 See [iOS observability](../../../docs/IOS_OBSERVABILITY.md) for the complete event allowlist,
-privacy rules, queue behavior and release verification. CI uses `python3 Tools/generate_project.py`
+privacy rules, queue behavior and release verification. Subscription boundaries report technical failures to Sentry under
+static operations `subscription.storekit` (`failure_kind`: `storekit`, `unverified`), `subscription.read` and
+`subscription.claim` (`route`: `/v1/subscription`, reporting 5xx/transport/decode and verified-transaction 400
+`invalid_transaction`, never 409 `bound_to_another_account`, 401 or 429) and emit allowlisted product events
+`subscription_buy_shown`, `subscription_purchase_started`, `subscription_purchase_completed`, `subscription_purchase_cancelled`,
+`subscription_purchase_failed`, `subscription_claim_accepted`, `subscription_claim_refused`, `subscription_restore_started`,
+`subscription_restore_completed` and `subscription_manage_opened` with bounded snake_case labels only (never JWS payloads,
+transaction IDs, subscription IDs, account hints, tokens or emails). CI uses `python3 Tools/generate_project.py`
 with a nonproduction DSN. [TestFlight releases](#testflight-releases) use the manual GitHub Actions pipeline.
 
 The UI test bundle presses Home and activates SpringBoard, waiting for its event loop and animations
@@ -1312,7 +1449,7 @@ The design capture suite in `UITests/DesignCapture/` screenshots screens and she
 and Daylight. `DesignCapture.swift` holds the shared base: launch, capture, the gym's tab and sheet navigation, and
 the opt-in skip. XCTest skips every capture unless the test runner sees `WM_DESIGN_CAPTURE=1`; Xcode forwards
 `TEST_RUNNER_`-prefixed variables to the runner without the prefix. Each area keeps its captures in its own file and
-class, a subclass of `DesignCapture`: `ShellCaptures`, `JournalCaptures`, `ChromeCaptures`, `CoachCaptures`,
+class, a subclass of `DesignCapture`: `ShellCaptures`, `JournalCaptures`, `JournalTalkCaptures`, `ChromeCaptures`, `CoachCaptures`,
 `NotesCaptures`, `RoutinesCaptures`, `WorkoutCaptures`, `LogCaptures`, `RecoveryCaptures`, `RoadmapCaptures`, `RoadmapNestedCaptures`,
 `RoadmapSharingCaptures` and `RoadmapCoachCaptures`. The CI shards leave
 the suite out and check that its guard remains.

@@ -405,7 +405,7 @@ TEST(voice_answers_502_on_the_takes_own_connection_when_the_vendor_is_slower_tha
   Failures failures;
   SilentVendor vendor;
   auto calls = std::make_shared<AiCallBudget>(h.budgets, *h.entitlements, h.authRepo, failures);
-  VoiceApi api{std::make_shared<OpenAiTranscriber>("sk-fixture-only", "gpt-4o-transcribe", nullptr, nullptr, calls,
+  VoiceApi api{std::make_shared<OpenAiTranscriber>("sk-fixture-only", "gpt-transcribe", nullptr, nullptr, calls,
                                                    vendor.origin(), std::chrono::seconds{1}),
                h.entitlements, h.auth, h.clock};
   test::DrogonLoopback::Connection wire;
@@ -422,6 +422,6 @@ TEST(voice_answers_502_on_the_takes_own_connection_when_the_vendor_is_slower_tha
   REQUIRE_EQ(h.allowances.reservations.size(), 1u);
   const AiBudgetReservation& held = h.allowances.reservations.begin()->second;
   CHECK(held.state == AiBudgetState::Uncertain);
-  CHECK_EQ(held.amountNanos, 60'000'000);
+  CHECK_EQ(held.amountNanos, 112'500'000);
   CHECK(failures.reports.empty());
 }

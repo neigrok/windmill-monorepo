@@ -1,5 +1,5 @@
 use ai_domain::*;
-use ai_providers::{Anthropic, CarryKey, LiveAuth, LiveClient, LiveConfig, Secret, TextRequest};
+use ai_providers::{Anthropic, CarryKey, LiveClient, LiveConfig, Secret, TextRequest};
 use ai_server::{
     Service,
     config::Config,
@@ -451,12 +451,6 @@ fn every_call_state_and_operator_metadata_matches_the_complete_contract() {
                 limit: usd("20"),
                 paused: false,
             },
-            ProviderFuse {
-                provider: Provider::Azure,
-                spent: usd("0"),
-                limit: usd("20"),
-                paused: false,
-            },
         ],
         background_hour: BackgroundCeiling {
             spent: usd("0.4"),
@@ -551,7 +545,6 @@ impl TestService {
                     LiveClient::new(LiveConfig {
                         url: url.to_owned(),
                         key: Secret::new("mock".to_owned()),
-                        auth: LiveAuth::Bearer,
                         model: "gpt-live-transcribe".to_owned(),
                         delay: "low".to_owned(),
                     })
@@ -622,7 +615,7 @@ impl TestService {
         self.service.drain.cancel();
         self.pool.close().await;
         drop(self.service);
-        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1")
+        sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'")
             .bind(&self.database)
             .execute(&self.admin)
             .await
@@ -802,6 +795,270 @@ async fn funding_and_correction_http_responses_match_shared_contract() {
         .await,
         (200, expected)
     );
+    test.finish().await;
+}
+
+#[tokio::test]
+async fn the_grants_door_funds_the_rest_of_a_renewal_dated_inside_the_period_it_renews() {
+    let Some(test) = TestService::new(None, None).await else {
+        return;
+    };
+    let fixture = fixtures();
+    let (november, charged, refunded, december, renewal_end) = (
+        1_793_491_200_000_i64,
+        1_796_068_800_000_i64,
+        1_796_076_000_000_i64,
+        1_796_083_200_000_i64,
+        1_798_660_800_000_i64,
+    );
+    let outcome = |index: usize| (200, fixture["grantOutcomes"][index].clone());
+    let fund = |start: i64, end: i64| {
+        let mut body = fixture["internalRequests"]["fund"].clone();
+        body["period"] = json!({ "start": start, "end": end });
+        body
+    };
+    let grant = |id: i64, reference: &str, period: (i64, i64), closed_at: Option<i64>| {
+        json!({
+            "id": id,
+            "reference": reference,
+            "accountId": "account-vector",
+            "source": "subscription",
+            "period": { "start": period.0, "end": period.1 },
+            "closedAt": closed_at,
+            "amount": "7",
+            "spent": "0",
+            "held": "0"
+        })
+    };
+    let grants = async || {
+        let (status, principal) = test
+            .internal(
+                "GET",
+                "/internal/v1/principals/account/account-vector",
+                None,
+                false,
+            )
+            .await;
+        (status, principal["grants"].clone())
+    };
+    let funded = json!([
+        grant(1, "november", (november, december), None),
+        grant(2, "renewal", (december, renewal_end), None)
+    ]);
+    for (path, body, answer) in [
+        ("/internal/v1/grants/november", fund(november, december), 0),
+        ("/internal/v1/grants/renewal", fund(charged, renewal_end), 0),
+        ("/internal/v1/grants/renewal", fund(charged, renewal_end), 1),
+        (
+            "/internal/v1/grants/renewal",
+            fund(december, renewal_end),
+            1,
+        ),
+        (
+            "/internal/v1/grants/renewal",
+            fund(december + 1, renewal_end),
+            2,
+        ),
+        ("/internal/v1/grants/inside", fund(charged, december), 2),
+    ] {
+        assert_eq!(
+            test.internal("PUT", path, Some(&body), true).await,
+            outcome(answer),
+            "{path} {}",
+            body["period"]
+        );
+    }
+    assert_eq!(grants().await, (200, funded.clone()));
+    let mut close = fixture["internalRequests"]["close"].clone();
+    close["closedAt"] = json!(refunded);
+    assert_eq!(
+        test.internal(
+            "POST",
+            "/internal/v1/grants/renewal/close",
+            Some(&close),
+            true
+        )
+        .await,
+        outcome(0)
+    );
+    assert_eq!(
+        grants().await,
+        (
+            200,
+            json!([
+                grant(1, "november", (november, december), None),
+                grant(2, "renewal", (december, renewal_end), Some(refunded))
+            ])
+        )
+    );
+    assert_eq!(
+        test.internal("POST", "/internal/v1/grants/renewal/reopen", None, true)
+            .await,
+        outcome(0)
+    );
+    assert_eq!(grants().await, (200, funded));
+    test.finish().await;
+}
+
+#[derive(Clone)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+impl std::io::Write for Captured {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
+    type Writer = Self;
+    fn make_writer(&'a self) -> Self {
+        self.clone()
+    }
+}
+
+#[tokio::test]
+async fn the_grants_door_line_says_what_each_fund_did_in_fixed_words() {
+    let Some(test) = TestService::new(None, None).await else {
+        return;
+    };
+    let logs = Captured(Arc::new(Mutex::new(Vec::new())));
+    let _lines = tracing::subscriber::set_default(tracing_subscriber::layer::SubscriberExt::with(
+        tracing_subscriber::registry(),
+        ai_server::telemetry::json_lines(logs.clone()),
+    ));
+    tracing::callsite::rebuild_interest_cache();
+    let fixture = fixtures();
+    let (october_15, november, november_10, november_25) = (
+        1_792_022_400_000_i64,
+        1_793_491_200_000_i64,
+        1_794_268_800_000_i64,
+        1_795_564_800_000_i64,
+    );
+    let (charged, december, december_15, december_25, renewal_end) = (
+        1_796_068_800_000_i64,
+        1_796_083_200_000_i64,
+        1_797_292_800_000_i64,
+        1_798_156_800_000_i64,
+        1_798_660_800_000_i64,
+    );
+    let fund = |account: &str, start: i64, end: i64| {
+        let mut body = fixture["internalRequests"]["fund"].clone();
+        body["accountId"] = json!(account);
+        body["period"] = json!({ "start": start, "end": end });
+        body
+    };
+    let mut close = fixture["internalRequests"]["close"].clone();
+    close["closedAt"] = json!(november_10);
+    for (method, path, body) in [
+        (
+            "PUT",
+            "november",
+            Some(fund("account-vector", november, december)),
+        ),
+        (
+            "PUT",
+            "renewal",
+            Some(fund("account-vector", charged, renewal_end)),
+        ),
+        (
+            "PUT",
+            "renewal",
+            Some(fund("account-vector", charged, renewal_end)),
+        ),
+        (
+            "PUT",
+            "renewal",
+            Some(fund("account-vector", december + 1, renewal_end)),
+        ),
+        (
+            "PUT",
+            "inside",
+            Some(fund("account-vector", charged, december)),
+        ),
+        (
+            "PUT",
+            "around",
+            Some(fund("account-vector", october_15, december_15)),
+        ),
+        (
+            "PUT",
+            "other-november",
+            Some(fund("account-other", november, december)),
+        ),
+        (
+            "PUT",
+            "other-renewal",
+            Some(fund("account-other", november_25, december_25)),
+        ),
+        ("POST", "november/close", Some(close.clone())),
+        (
+            "PUT",
+            "renewal",
+            Some(fund("account-vector", charged, renewal_end)),
+        ),
+        ("POST", "november/reopen", None),
+    ] {
+        test.internal(
+            method,
+            &format!("/internal/v1/grants/{path}"),
+            body.as_ref(),
+            true,
+        )
+        .await;
+    }
+    let written = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+    let lines = written
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|line| line["message"] == "write")
+        .map(|line| {
+            (
+                line["operation"].as_str().unwrap().to_owned(),
+                line["outcome"].as_str().unwrap().to_owned(),
+                line["funded"].as_str().map(str::to_owned),
+                line["trimmed"].as_str().map(str::to_owned),
+                line["reason"].as_str().map(str::to_owned),
+            )
+        })
+        .collect::<Vec<_>>();
+    let line = |operation: &str, outcome: &str, labels: [Option<&str>; 3]| {
+        (
+            operation.to_owned(),
+            outcome.to_owned(),
+            labels[0].map(str::to_owned),
+            labels[1].map(str::to_owned),
+            labels[2].map(str::to_owned),
+        )
+    };
+    assert_eq!(
+        lines,
+        [
+            line("grant.fund", "ok", [Some("whole"), None, None]),
+            line(
+                "grant.fund",
+                "ok",
+                [Some("rest"), Some("under_a_day"), None]
+            ),
+            line("grant.fund", "replay", [Some("kept"), None, None]),
+            line("grant.fund", "conflict", [None, None, Some("reference")]),
+            line("grant.fund", "conflict", [None, None, Some("empty")]),
+            line("grant.fund", "conflict", [None, None, Some("overlap")]),
+            line("grant.fund", "ok", [Some("whole"), None, None]),
+            line(
+                "grant.fund",
+                "ok",
+                [Some("rest"), Some("a_day_or_more"), None]
+            ),
+            line("grant.close", "ok", [None, None, None]),
+            line("grant.fund", "replay", [Some("moved"), None, None]),
+            line("grant.reopen", "conflict", [None, None, None]),
+        ]
+    );
+    for private in ["account-vector", "account-other", "november", "renewal"] {
+        assert!(!written.contains(private));
+    }
     test.finish().await;
 }
 
@@ -1103,10 +1360,331 @@ async fn complete_text_streams_match_every_stop_and_provider_failure_fixture() {
         .unwrap();
 }
 
+fn live_admission(identity: &Identity, caller: &str) -> Admission {
+    Admission {
+        expected_route: ModelRoute {
+            provider: Provider::OpenAi,
+            model: "gpt-live-transcribe".to_owned(),
+            served: ModelClass::Small,
+        },
+        identity: identity.clone(),
+        caller_id: CallerId::new(caller.to_owned()).unwrap(),
+        label: "talk".to_owned(),
+        requested: ModelClass::Small,
+        reservation: Reservation::Transcription,
+    }
+}
+
+fn admitted(outcome: AdmissionOutcome) -> Call {
+    match outcome {
+        AdmissionOutcome::Admitted(call) => call,
+        AdmissionOutcome::Existing(_) => panic!("a fresh callId attached to a call"),
+    }
+}
+
+fn unconsumed() -> Settlement {
+    Settlement {
+        charge: Charge::Unconsumed,
+        stop: None,
+        code: Some(StaticCode::ProviderUnavailable),
+        provider_request_id: None,
+    }
+}
+
+async fn open_live(address: std::net::SocketAddr, caller: &str, pass: &str) -> LiveSocket {
+    let mut request = format!("ws://{address}/v1/calls/{caller}/transcription")
+        .into_client_request()
+        .unwrap();
+    request.headers_mut().insert(
+        header::AUTHORIZATION,
+        format!("Bearer {pass}").parse().unwrap(),
+    );
+    request.headers_mut().insert(
+        header::SEC_WEBSOCKET_PROTOCOL,
+        "wm-live.v1".parse().unwrap(),
+    );
+    let (socket, response) = tokio_tungstenite::connect_async(request).await.unwrap();
+    assert_eq!(
+        response.headers()[header::SEC_WEBSOCKET_PROTOCOL],
+        "wm-live.v1"
+    );
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "no-store, no-transform"
+    );
+    socket
+}
+
+type LiveSocket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn next_live_message(socket: &mut LiveSocket) -> Value {
+    serde_json::from_str(socket.next().await.unwrap().unwrap().to_text().unwrap()).unwrap()
+}
+
 #[tokio::test]
-async fn live_first_refusals_match_uncharged_websocket_contract() {
+async fn every_live_first_refusal_matches_its_uncharged_websocket_fixture() {
     let scenario = async {
         let Some(test) = TestService::new(None, None).await else {
+            return;
+        };
+        let fixture = fixtures();
+        let now = 1800000000000;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = public_router(test.service.clone());
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        let codes = [
+            "invalid_request",
+            "conflict",
+            "rate_limited",
+            "busy",
+            "concurrency_exhausted",
+            "subject_exhausted",
+            "funding_required",
+            "provider_unavailable",
+            "paused",
+            "accounting_unavailable",
+        ];
+        assert_eq!(
+            fixture["liveFirstFailures"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect::<HashSet<_>>(),
+            HashSet::from(codes)
+        );
+        let ledger = &test.service.ledger;
+        for code in codes {
+            let owner = !matches!(code, "funding_required" | "accounting_unavailable");
+            let identity = Identity {
+                principal: Principal::Account(code.to_owned()),
+                plan: Plan::One,
+                owner_grant: owner,
+                installation: None,
+                client: Client::Web,
+            };
+            let mut caller = "abcdefghijklmnopqrstuv";
+            let mut held_sessions = None;
+            match code {
+                "invalid_request" => caller = "short",
+                "conflict" => {
+                    ledger.prepare(&identity, now).await.unwrap();
+                    let earlier = admitted(
+                        ledger
+                            .admit(
+                                Admission {
+                                    expected_route: ModelRoute {
+                                        provider: Provider::Anthropic,
+                                        model: "claude-haiku-4-5".to_owned(),
+                                        served: ModelClass::Small,
+                                    },
+                                    identity: identity.clone(),
+                                    caller_id: CallerId::new(caller.to_owned()).unwrap(),
+                                    label: "coach".to_owned(),
+                                    requested: ModelClass::Small,
+                                    reservation: Reservation::Text(TextBudget {
+                                        input_tokens: 10,
+                                        max_tokens: 100,
+                                        min_tokens: None,
+                                        cache: false,
+                                    }),
+                                },
+                                now,
+                            )
+                            .await
+                            .unwrap(),
+                    );
+                    ledger.dispatch(earlier.id, now).await.unwrap();
+                    ledger.settle(earlier.id, unconsumed(), now).await.unwrap();
+                }
+                "rate_limited" => {
+                    for _ in 0..60 {
+                        assert!(
+                            test.service
+                                .rates
+                                .allow(format!("account:{code}"), true, 60)
+                        );
+                    }
+                }
+                "busy" => {
+                    held_sessions = Some(
+                        test.service
+                            .sessions
+                            .clone()
+                            .try_acquire_many_owned(64)
+                            .unwrap(),
+                    );
+                }
+                "concurrency_exhausted" => {
+                    ledger.prepare(&identity, now).await.unwrap();
+                    for held in ["the_first_held_session", "the_second_held_sessio"] {
+                        admitted(
+                            ledger
+                                .admit(live_admission(&identity, held), now)
+                                .await
+                                .unwrap(),
+                        );
+                    }
+                }
+                "subject_exhausted" => {
+                    ledger.prepare(&identity, now).await.unwrap();
+                    sqlx::query("UPDATE ai_budgets SET spent=limit_nanos WHERE id=(SELECT budget_id FROM ai_grants WHERE account_id=$1)")
+                        .bind(code)
+                        .execute(&test.pool)
+                        .await
+                        .unwrap();
+                }
+                "paused" => {
+                    sqlx::query("INSERT INTO ai_spend_events(provider,at,delta) VALUES('openai',$1,20000000001)")
+                        .bind(now)
+                        .execute(&test.pool)
+                        .await
+                        .unwrap();
+                }
+                "accounting_unavailable" => {
+                    sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&test.pool).await.unwrap();
+                    assert!(!ledger.lock_alive().await);
+                }
+                _ => {}
+            }
+            let mut socket = open_live(address, caller, &signed_pass(code, "one", owner)).await;
+            assert_eq!(
+                next_live_message(&mut socket).await,
+                fixture["liveFirstFailures"][code],
+                "{code}"
+            );
+            drop(held_sessions);
+        }
+        server.abort();
+        test.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(60), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_call_id_refused_before_admission_opens_a_session_once_the_refusal_clears() {
+    let scenario = async {
+        let provider = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let provider_address = provider.local_addr().unwrap();
+        let provider_task = tokio::spawn(async move {
+            let (socket, _) = provider.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(socket).await.unwrap();
+            while let Some(Ok(message)) = socket.next().await {
+                if message.is_close() {
+                    break;
+                }
+                let value: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+                if value["type"] == "session.update" {
+                    socket
+                        .send(SocketMessage::Text(
+                            json!({"type":"session.updated","session":value["session"]})
+                                .to_string()
+                                .into(),
+                        ))
+                        .await
+                        .unwrap();
+                }
+            }
+        });
+        let Some(test) = TestService::new(
+            None,
+            Some(&format!(
+                "ws://{provider_address}/v1/realtime?intent=transcription"
+            )),
+        )
+        .await
+        else {
+            provider_task.abort();
+            return;
+        };
+        let fixture = fixtures();
+        let now = 1800000000000;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = public_router(test.service.clone());
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        let identity = Identity {
+            principal: Principal::Account("bridging".to_owned()),
+            plan: Plan::One,
+            owner_grant: true,
+            installation: None,
+            client: Client::Web,
+        };
+        let pass = signed_pass("bridging", "one", true);
+        let ledger = &test.service.ledger;
+        ledger.prepare(&identity, now).await.unwrap();
+        let mut held = Vec::new();
+        for caller in ["the_first_held_session", "the_second_held_sessio"] {
+            held.push(admitted(
+                ledger
+                    .admit(live_admission(&identity, caller), now)
+                    .await
+                    .unwrap(),
+            ));
+        }
+        let mut refused = open_live(address, "the_bridging_session_0", &pass).await;
+        assert_eq!(
+            next_live_message(&mut refused).await,
+            fixture["liveFirstFailures"]["concurrency_exhausted"]
+        );
+        ledger.dispatch(held[0].id, now).await.unwrap();
+        ledger.settle(held[0].id, unconsumed(), now).await.unwrap();
+        let mut admitted_again = open_live(address, "the_bridging_session_0", &pass).await;
+        assert_eq!(
+            next_live_message(&mut admitted_again).await,
+            json!({"type":"started","callId":"the_bridging_session_0","remainingSeconds":24645})
+        );
+        admitted_again
+            .send(SocketMessage::Text(
+                fixture["liveFrames"][2].to_string().into(),
+            ))
+            .await
+            .unwrap();
+        let mut allowance = fixture["allowances"]["one_owner"].clone();
+        allowance["reserved"] = json!("0.017");
+        allowance["remaining"] = json!("6.983");
+        assert_eq!(
+            next_live_message(&mut admitted_again).await,
+            json!({"type":"ended","stop":"completed","code":null,"text":"","seconds":0,"charged":"0","allowance":allowance})
+        );
+        server.abort();
+        provider_task.abort();
+        test.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(45), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_provider_session_that_does_not_open_ends_the_admitted_call_unconsumed_and_spends_its_call_id()
+ {
+    let scenario = async {
+        let refusing = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let refusing_address = refusing.local_addr().unwrap();
+        let refusing_task = tokio::spawn(async move {
+            loop {
+                let (socket, _) = refusing.accept().await.unwrap();
+                drop(socket);
+            }
+        });
+        let Some(test) = TestService::new(
+            None,
+            Some(&format!(
+                "ws://{refusing_address}/v1/realtime?intent=transcription"
+            )),
+        )
+        .await
+        else {
+            refusing_task.abort();
             return;
         };
         let fixture = fixtures();
@@ -1116,48 +1694,139 @@ async fn live_first_refusals_match_uncharged_websocket_contract() {
         let server = tokio::spawn(async move {
             axum::serve(listener, router).await.unwrap();
         });
-        for (code, owner) in [
-            ("funding_required", false),
-            ("provider_unavailable", true),
-            ("accounting_unavailable", false),
-        ] {
-            if code == "accounting_unavailable" {
-                sqlx::query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").execute(&test.pool).await.unwrap();
-                assert!(!test.service.ledger.lock_alive().await);
-            }
-            let mut request =
-                format!("ws://{address}/v1/calls/abcdefghijklmnopqrstuv/transcription")
-                    .into_client_request()
-                    .unwrap();
-            request.headers_mut().insert(
-                header::AUTHORIZATION,
-                format!("Bearer {}", signed_pass(code, "one", owner))
-                    .parse()
-                    .unwrap(),
-            );
-            request.headers_mut().insert(
-                header::SEC_WEBSOCKET_PROTOCOL,
-                "wm-live.v1".parse().unwrap(),
-            );
-            let (mut socket, response) = tokio_tungstenite::connect_async(request).await.unwrap();
-            assert_eq!(
-                response.headers()[header::SEC_WEBSOCKET_PROTOCOL],
-                "wm-live.v1"
-            );
-            assert_eq!(
-                response.headers()[header::CACHE_CONTROL],
-                "no-store, no-transform"
-            );
-            let message = socket.next().await.unwrap().unwrap();
-            assert_eq!(
-                serde_json::from_str::<Value>(message.to_text().unwrap()).unwrap(),
-                fixture["liveFirstFailures"][code]
-            );
-        }
+        let pass = signed_pass("unopened", "one", true);
+        let mut socket = open_live(address, "abcdefghijklmnopqrstuv", &pass).await;
+        assert_eq!(
+            next_live_message(&mut socket).await,
+            fixture["liveTerminals"]["provider_unavailable"]
+        );
+        let call = test
+            .service
+            .ledger
+            .lookup(
+                &Principal::Account("unopened".to_owned()),
+                &CallerId::new("abcdefghijklmnopqrstuv".to_owned()).unwrap(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (call.state, call.charged, call.code),
+            (
+                CallState::Unconsumed,
+                Some(NanoUsd::ZERO),
+                Some(StaticCode::ProviderUnavailable)
+            )
+        );
+        let mut again = open_live(address, "abcdefghijklmnopqrstuv", &pass).await;
+        assert_eq!(
+            next_live_message(&mut again).await,
+            fixture["liveFirstFailures"]["conflict"]
+        );
         server.abort();
+        refusing_task.abort();
         test.finish().await;
     };
-    tokio::time::timeout(Duration::from_secs(30), scenario)
+    tokio::time::timeout(Duration::from_secs(45), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_admitted_call_that_is_not_dispatched_ends_unconsumed_and_spends_its_call_id() {
+    let scenario = async {
+        let fixture = fixtures();
+        for code in ["accounting_unavailable", "busy"] {
+            let Some(test) = TestService::new(
+                None,
+                Some("ws://127.0.0.1:9/v1/realtime?intent=transcription"),
+            )
+            .await
+            else {
+                return;
+            };
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let router = public_router(test.service.clone());
+            let server = tokio::spawn(async move {
+                axum::serve(listener, router).await.unwrap();
+            });
+            let pass = signed_pass(code, "one", true);
+            let first = if code == "accounting_unavailable" {
+                sqlx::query("CREATE FUNCTION refuse_dispatch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.state='dispatched' THEN RAISE EXCEPTION 'refused'; END IF; RETURN NEW; END $$")
+                    .execute(&test.pool)
+                    .await
+                    .unwrap();
+                sqlx::query("CREATE TRIGGER refuse_dispatch BEFORE UPDATE ON ai_calls FOR EACH ROW EXECUTE FUNCTION refuse_dispatch()")
+                    .execute(&test.pool)
+                    .await
+                    .unwrap();
+                next_live_message(&mut open_live(address, "abcdefghijklmnopqrstuv", &pass).await)
+                    .await
+            } else {
+                sqlx::query("CREATE TABLE admission_released (released boolean)")
+                    .execute(&test.pool)
+                    .await
+                    .unwrap();
+                sqlx::query("CREATE FUNCTION hold_admission() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN WHILE NOT EXISTS(SELECT 1 FROM admission_released) LOOP PERFORM pg_sleep(0.01); END LOOP; RETURN NEW; END $$")
+                    .execute(&test.pool)
+                    .await
+                    .unwrap();
+                sqlx::query("CREATE TRIGGER hold_admission BEFORE INSERT ON ai_calls FOR EACH ROW EXECUTE FUNCTION hold_admission()")
+                    .execute(&test.pool)
+                    .await
+                    .unwrap();
+                let opening = tokio::spawn({
+                    let pass = pass.clone();
+                    async move {
+                        next_live_message(
+                            &mut open_live(address, "abcdefghijklmnopqrstuv", &pass).await,
+                        )
+                        .await
+                    }
+                });
+                while sqlx::query_scalar::<_, i64>("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event='PgSleep'")
+                    .fetch_one(&test.pool)
+                    .await
+                    .unwrap()
+                    == 0
+                {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                test.service.drain.cancel();
+                sqlx::query("INSERT INTO admission_released VALUES (true)")
+                    .execute(&test.pool)
+                    .await
+                    .unwrap();
+                opening.await.unwrap()
+            };
+            assert_eq!(first, fixture["liveDispatchFailures"][code], "{code}");
+            let call = test
+                .service
+                .ledger
+                .lookup(
+                    &Principal::Account(code.to_owned()),
+                    &CallerId::new("abcdefghijklmnopqrstuv".to_owned()).unwrap(),
+                )
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                (call.state, call.charged, call.code.map(StaticCode::as_str)),
+                (CallState::Unconsumed, Some(NanoUsd::ZERO), Some(code)),
+                "{code}"
+            );
+            let mut again = open_live(address, "abcdefghijklmnopqrstuv", &pass).await;
+            assert_eq!(
+                next_live_message(&mut again).await,
+                fixture["liveFirstFailures"]["conflict"],
+                "{code}"
+            );
+            server.abort();
+            test.finish().await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(60), scenario)
         .await
         .unwrap();
 }
@@ -1319,6 +1988,198 @@ async fn live_context_commit_end_disconnect_and_restart_match_complete_contract(
         test.finish().await;
     };
     tokio::time::timeout(Duration::from_secs(45), scenario)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_result_read_after_settlement_waits_for_the_last_message_and_is_never_gone() {
+    let scenario = async {
+        let Some(test) = TestService::new(None, None).await else {
+            return;
+        };
+        let fixture = fixtures();
+        let now = 1800000000000;
+        let authorization = format!("Bearer {}", signed_pass("settling", "one", true));
+        let identity = Identity {
+            principal: Principal::Account("settling".to_owned()),
+            plan: Plan::One,
+            owner_grant: true,
+            installation: None,
+            client: Client::Web,
+        };
+        let ledger = &test.service.ledger;
+        let results = &test.service.results;
+        let read = |caller: &str| {
+            public_router(test.service.clone()).oneshot(
+                Request::get(format!("/v1/calls/{caller}/result"))
+                    .header(header::AUTHORIZATION, &authorization)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+        };
+        ledger.prepare(&identity, now).await.unwrap();
+
+        let live = match ledger
+            .admit(
+                Admission {
+                    expected_route: ModelRoute {
+                        provider: Provider::OpenAi,
+                        model: "gpt-live-transcribe".to_owned(),
+                        served: ModelClass::Small,
+                    },
+                    identity: identity.clone(),
+                    caller_id: CallerId::new("a_settled_live_session".to_owned()).unwrap(),
+                    label: "talk".to_owned(),
+                    requested: ModelClass::Small,
+                    reservation: Reservation::Transcription,
+                },
+                now,
+            )
+            .await
+            .unwrap()
+        {
+            AdmissionOutcome::Admitted(call) => call,
+            AdmissionOutcome::Existing(_) => panic!("a fresh callId attached to a call"),
+        };
+        ledger.dispatch(live.id, now).await.unwrap();
+        let session = results.create(
+            live.id.to_string(),
+            ai_server::principal_key(&live.principal),
+            true,
+        );
+        let session_producer = session.producer();
+        ledger
+            .settle(
+                live.id,
+                Settlement {
+                    charge: Charge::Audio {
+                        bytes: 48000,
+                        seconds: 1,
+                        turns: 1,
+                    },
+                    stop: Some(Stop::Completed),
+                    code: None,
+                    provider_request_id: None,
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        let settling = read("a_settled_live_session").await.unwrap();
+        assert_eq!(
+            (
+                settling.status(),
+                serde_json::from_slice::<Value>(
+                    &to_bytes(settling.into_body(), 65536).await.unwrap()
+                )
+                .unwrap()
+            ),
+            (
+                StatusCode::CONFLICT,
+                json!({"code":"conflict","allowance":fixture["liveTerminals"]["completed"]["allowance"]})
+            )
+        );
+        results.push(
+            &session,
+            "ended",
+            fixture["liveTerminals"]["completed"].clone(),
+            true,
+        );
+        let stored = read("a_settled_live_session").await.unwrap();
+        assert_eq!(
+            (
+                stored.status(),
+                serde_json::from_slice::<Value>(
+                    &to_bytes(stored.into_body(), 65536).await.unwrap()
+                )
+                .unwrap()
+            ),
+            (
+                StatusCode::OK,
+                fixture["liveTerminals"]["completed"].clone()
+            )
+        );
+        drop(session_producer);
+
+        let text = match ledger
+            .admit(
+                Admission {
+                    expected_route: ModelRoute {
+                        provider: Provider::Anthropic,
+                        model: "claude-haiku-4-5".to_owned(),
+                        served: ModelClass::Small,
+                    },
+                    identity: identity.clone(),
+                    caller_id: CallerId::new("a_settled_text_call_00".to_owned()).unwrap(),
+                    label: "coach".to_owned(),
+                    requested: ModelClass::Small,
+                    reservation: Reservation::Text(TextBudget {
+                        input_tokens: 10,
+                        max_tokens: 100,
+                        min_tokens: None,
+                        cache: false,
+                    }),
+                },
+                now,
+            )
+            .await
+            .unwrap()
+        {
+            AdmissionOutcome::Admitted(call) => call,
+            AdmissionOutcome::Existing(_) => panic!("a fresh callId attached to a call"),
+        };
+        ledger.dispatch(text.id, now).await.unwrap();
+        let answer = results.create(
+            text.id.to_string(),
+            ai_server::principal_key(&text.principal),
+            false,
+        );
+        let answer_producer = answer.producer();
+        results.push(
+            &answer,
+            "started",
+            fixture["textEvents"][0]["data"].clone(),
+            false,
+        );
+        ledger
+            .settle(
+                text.id,
+                Settlement {
+                    charge: Charge::Usage(TokenUsage {
+                        input: 10,
+                        output: 1,
+                        cache_write: 0,
+                        cache_write_1h: 0,
+                        cache_read: 0,
+                    }),
+                    stop: Some(Stop::Completed),
+                    code: None,
+                    provider_request_id: None,
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        let streaming = read("a_settled_text_call_00").await.unwrap();
+        assert_eq!(streaming.status(), StatusCode::OK);
+        results.push(
+            &answer,
+            "ended",
+            fixture["textTerminals"]["completed"]["data"].clone(),
+            true,
+        );
+        assert_eq!(
+            text_events(&to_bytes(streaming.into_body(), 65536).await.unwrap()),
+            vec![
+                fixture["textEvents"][0].clone(),
+                fixture["textTerminals"]["completed"].clone()
+            ]
+        );
+        drop(answer_producer);
+        test.finish().await;
+    };
+    tokio::time::timeout(Duration::from_secs(30), scenario)
         .await
         .unwrap();
 }

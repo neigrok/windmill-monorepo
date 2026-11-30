@@ -1,6 +1,6 @@
 # AI providers
 
-This crate owns Anthropic text and OpenAI/Azure live transcription transports. It has no storage,
+This crate owns Anthropic text and OpenAI live transcription transports. It has no storage,
 account identity, allowance policy or money arithmetic. Constructor arguments supply provider
 addresses, credentials, the carry key and model profiles. Only loopback fixture servers are used by
 the tests; no test reads a live key or sends a billable request.
@@ -29,7 +29,7 @@ response at 16 MiB. HTTP redirects, retry policy and environmental proxies are d
 failure is unconsumed; a send failure whose delivery cannot be excluded is assumed. Explicit HTTP
 error statuses before stream events are unconsumed.
 
-`LiveClient` uses one configured OpenAI or Azure endpoint. `LiveSession` exposes audio append,
+`LiveClient` uses one configured OpenAI endpoint. `LiveSession` exposes audio append,
 commit, keywords, receive and close; it supplies provider item IDs without reordering. The server
 owns turn order, time limits, slices, audio byte accounting and final transcript assembly. A failed
 audio send may have delivered bytes, so the server must account for that attempted frame. Audio is
@@ -38,9 +38,8 @@ is bounded at ten seconds. The adapter sends neither language hints nor end-user
 
 The wire shapes are based on the official [Anthropic stream](https://platform.claude.com/docs/en/build-with-claude/streaming),
 [token count](https://platform.claude.com/docs/en/api/messages/count_tokens),
-[cache usage](https://platform.claude.com/docs/en/build-with-claude/prompt-caching),
-[OpenAI live transcription](https://developers.openai.com/api/docs/guides/realtime-transcription), and
-[Azure Realtime](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/realtime-audio-websockets)
+[cache usage](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) and
+[OpenAI live transcription](https://developers.openai.com/api/docs/guides/realtime-transcription)
 references. Model image ceilings and tool overhead belong in the injected profiles, with values
 from [vision](https://platform.claude.com/docs/en/build-with-claude/vision) and
 [tool use](https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview).

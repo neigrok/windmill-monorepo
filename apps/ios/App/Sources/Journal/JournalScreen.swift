@@ -27,8 +27,11 @@ struct JournalScreen: View {
   @Environment(\.dynamicTypeSize) var typeSize
   @Environment(\.scenePhase) var scenePhase
   @Environment(\.accessibilityReduceMotion) var systemReduceMotion
+  @Environment(\.accessibilityDifferentiateWithoutColor) var systemDifferentiates
+  @Environment(\.openURL) var openURL
   @ScaledMetric(relativeTo: .body) var bodySize = JournalType.bodySize
   var reduceMotion: Bool { systemReduceMotion || model.runtime?.settings.board?.hasSuffix("-RM") == true }
+  var differentiatesWithoutColor: Bool { systemDifferentiates || model.runtime?.settings.board?.contains("-DWC") == true }
   // What a compact account sheet covers at the foot of the canvas; today stands above it.
   static let compactSheetClearance: CGFloat = 406
   // While the first-run notes stand, today stands this far above the bar, so *Tap to write* has room to point at Write.
@@ -102,15 +105,38 @@ struct JournalScreen: View {
           do { try await Task.sleep(for: .milliseconds(2600)) } catch { return }
           echoHighlight = nil
         }
-        // Write in the system's bottom bar, trailing in one glass capsule that Talk will share (05.1A); iOS 18 draws the classic bar.
+        // Talk and Write in the system's bottom bar, trailing in one glass capsule (05.1A, 03.11P); iOS 18 draws the classic
+        // bar. While a take runs the capsule holds Stop alone, and while it ends Talk and Write wait, disabled (03.17P).
         .toolbar {
           ToolbarItemGroup(placement: .bottomBar) {
             Spacer()
-            Button { write(scroll) } label: { Label("Write", systemImage: "square.and.pencil") }
-              .labelStyle(.iconOnly).imageScale(.medium).disabled(!model.writable)
-              .accessibilityHint("Opens the keyboard on today's page").accessibilityIdentifier("write-today")
+            if let talk = model.talk, let phase = model.takeUnderStop {
+              TakeStop(talk: talk, phase: phase, stop: model.stopTalk)
+            } else {
+              if model.talk != nil {
+                Button { model.pressTalk() } label: { Label("Talk", systemImage: "waveform") }
+                  .labelStyle(.iconOnly).imageScale(.medium).disabled(!model.talkPressable)
+                  .accessibilityHint("Writes what you say on today’s page.").accessibilityShowsLargeContentViewer()
+                  .accessibilityIdentifier("talk")
+              }
+              Button { write(scroll) } label: { Label("Write", systemImage: "square.and.pencil") }
+                .labelStyle(.iconOnly).imageScale(.medium).disabled(!model.writable)
+                .accessibilityHint("Opens the keyboard on today's page").accessibilityIdentifier("write-today")
+            }
           }
         }
+        // The room's band above the bar (02.2P): what Talk says when no take runs, with at most one control (03.18P, 03.25P).
+        .reachBand {
+          VStack(spacing: 0) {
+            if let band = model.talkBand {
+              RoomTransient(message: band.sentence, room: .journal, actionTitle: band.control.title,
+                            actionSymbol: band.control == .dismiss ? "xmark" : nil, actionIdentifier: "talk-band-action",
+                            action: { act(on: band.control) }, dismiss: model.dismissTalkBand, type: .subheadline, actionWeight: .semibold)
+                .accessibilityIdentifier("talk-band").modifier(BoundedBand())
+            }
+          }.roomMotion(model.talkBand)
+        }
+        .defaultScrollAnchor(model.talkHolds ? .bottom : nil, for: .sizeChanges)
         // The page whose count opened the sheet rises to stand above it, unless a passage holds the canvas.
         .onChange(of: echoSheetHeight) { _, height in
           guard height > 0, let day = model.echoes.sheetDay, model.echoes.hops.isEmpty else { return }
@@ -158,11 +184,27 @@ struct JournalScreen: View {
         inkMounted = false
       }
       .sensoryFeedback(.success, trigger: model.firstKept)
+      .modifier(TalkAnswers(model: model, signInClosed: app.sheet == nil))
+  }
+
+  // The band's one control: Undo, the dismiss, the App Store's page for an update, or Windmill's page in Settings.
+  func act(on control: TalkBand.Control) {
+    switch control {
+    case .undo: model.undoTalk()
+    case .dismiss: model.dismissTalkBand()
+    case .update:
+      model.followTalkBand("update")
+      openURL(AppSettings.updateDestination)
+    case .openSettings:
+      model.followTalkBand("settings")
+      if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
+    }
   }
 
   // The room's Write brings today into view, then opens the keyboard on it, unless something took the page meanwhile.
   func write(_ scroll: ScrollViewProxy) {
     guard model.writable else { return }
+    model.dismissTalkBand()
     model.liftInk()
     writeRequest += 1
     let request = writeRequest
@@ -251,15 +293,22 @@ struct JournalScreen: View {
     }
   }
 
+  // Today's page as the room draws it (`JournalModel.drawnToday`), its unsettled words dim, and the Talk line under them
+  // while a take runs (03.13P–03.17P).
   func today(echoesVisible: Bool) -> some View {
-    VStack(alignment: .leading, spacing: 0) {
+    let page = model.drawnToday
+    return VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 0) {
         dateRow(model.editorDay, echoesVisible: echoesVisible).padding(.bottom, 12)
         ZStack(alignment: .topLeading) {
-          JournalBodyText(text: Binding(get: { model.document.body }, set: { model.type($0) }), focused: $focused, fontSize: bodySize, editable: !model.editorReadOnly, appendRequest: appendRequest, inkVisible: inkMounted && model.inkVisible && !focused && model.sheet == nil, didEditAtEnd: { editedBodyAtEnd = $0 }, minimumLines: 3, writingBar: true)
+          JournalBodyText(text: Binding(get: { page.text }, set: { model.type($0) }), focused: $focused, fontSize: bodySize,
+                          editable: model.editorEditable, appendRequest: appendRequest,
+                          inkVisible: inkMounted && model.inkVisible && !focused && model.sheet == nil, didEditAtEnd: { editedBodyAtEnd = $0 },
+                          minimumLines: model.talkHolds ? 0 : 3, writingBar: true, unsettled: page.unsettled,
+                          underlinesUnsettled: differentiatesWithoutColor, settlesWithFade: !reduceMotion, litPassage: page.lit, talkHolds: model.talkHolds)
             .accessibilityFocused($echoFocus, equals: model.today.text)
-            .allowsHitTesting(focused || model.editorReadOnly)
-          if model.document.body.isEmpty && !focused {
+            .allowsHitTesting(focused || model.editorReadOnly || model.talkHolds)
+          if page.text.isEmpty && !focused && !model.talkHolds {
             VStack(alignment: .leading, spacing: 14) {
               HStack(alignment: .top, spacing: 3) {
                 Rectangle().fill(JournalPalette.lamp).frame(width: 1.5, height: bodySize * 1.4)
@@ -271,6 +320,9 @@ struct JournalScreen: View {
             }.allowsHitTesting(false)
           }
         }.inkAnchor("caret", enabled: inkMounted, frames: $inkFrames)
+        if let talk = model.talk, let phase = model.talkLine {
+          TalkLine(talk: talk, phase: phase, still: reduceMotion).padding(.top, 14)
+        }
         if model.showPrivacy && (!model.document.body.isEmpty || focused) { privacyLine.padding(.top, 14) }
       }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         .gesture(TapGesture().onEnded {
