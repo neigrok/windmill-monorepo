@@ -160,6 +160,14 @@ export function files() {
   const empty = admissionVectors().find((v) => v.name === "new whole page").input.state;
   const occupied = admissionVectors().find((v) => v.name === "equal stamp retains stored bytes and scales").input.state;
   const day = "2026-10-01", now = 1760000000000;
+  const occupiedAs = (change) => {
+    const s = structuredClone(occupied);
+    change(s.rows["acct:A/journal"][0]);
+    const state = new ServerState(s);
+    state.scope("acct:A/journal").digest = scopeDigest(state.rowsOf("acct:A/journal"));
+    return state.toJSON();
+  };
+  const spokenAccount = occupiedAs((page) => { page.f.source[0] = "spoken"; });
   const claim = { day, body: "First words.", mood: null, energy: null, source: "typed", claimId: "claim_delayed_01" };
   const base = { now, day, claim, edit: { body: "First words. New signed-in words.", mood: 0 },
     replica: "rp_00000000000000000000000000000001", editAt: 4000, claimAt: 100000, saveAt: 100003 };
@@ -177,13 +185,16 @@ export function files() {
     ["pending edits replace anonymous body and explicitly clear account scale", { occupied: true, server: occupied, edit: { body: "Replacement signed-in words.", mood: null, energy: 0 } }],
     ["invitation dismissal while claim pending survives without a text edit", { occupied: true, server: occupied, edit: {}, retirements: { scales: "retired" }, restart: true }],
     ["Keep preserves pending invitation dismissal through sign-out and sign-in", { occupied: true, server: occupied, edit: {}, retirements: { scales: "retired" }, restart: true, signOut: "keep" }],
-    ["future account content stamp is observed only at reconciliation", { occupied: true, server: (() => {
-      const s = structuredClone(occupied);
-      s.rows["acct:A/journal"][0].f.documentStamp[0].ms = now + 10000000;
-      const state = new ServerState(s);
-      state.scope("acct:A/journal").digest = scopeDigest(state.rowsOf("acct:A/journal"));
-      return state.toJSON();
-    })() }],
+    ["future account content stamp is observed only at reconciliation", { occupied: true,
+      server: occupiedAs((page) => { page.f.documentStamp[0].ms = now + 10000000; }) }],
+    ["a typed claim and its touched typed source keep a spoken account page spoken", { occupied: true,
+      server: spokenAccount, edit: { ...base.edit, source: "typed" } }],
+    ["a contribution emptied before reconciliation saves the emptied page", { occupied: false, server: empty,
+      claim: { ...claim, mood: 5 }, edit: { body: "" } }],
+    ["a contribution emptied before reconciliation over a spoken account page saves the emptied page typed", {
+      occupied: true, server: spokenAccount, claim: { ...claim, body: "First words. Account words." }, edit: { body: "" } }],
+    ["a spoken edit named before a scale marks a typed account page spoken, its touched fields in document order", {
+      occupied: true, server: occupied, edit: { body: base.edit.body, source: "spoken", mood: 0 } }],
   ];
   return { "journal/claim-edit.json": cases.map(([name, extra]) => {
     const input = { ...base, ...extra };

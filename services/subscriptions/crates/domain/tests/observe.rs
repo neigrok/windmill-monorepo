@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 
 use domain::{
     AccountHint, AccountId, Accounts, BillingInterval, Binding, BoundBy, Change, EndReason, Ending,
-    Environment, Event, EventKind, Instant, Ledger, Lineage, Money, NextCharge, Observation,
-    ObservedPeriod, Offer, OfferKind, Ownership, Period, PeriodChange, PeriodId, Plan, ProductId,
-    Renewal, Span, State, Status, Store, StoreSubscriptionId, StoreTransactionId, Storefront,
-    Subscription, SubscriptionId, observe,
+    Environment, Event, EventKind, Instant, Ledger, LeftWith, Lineage, Money, NextCharge,
+    Observation, ObservedPeriod, Offer, OfferKind, Ownership, Period, PeriodChange, PeriodId, Plan,
+    ProductId, Renewal, Span, State, Status, Store, StoreSubscriptionId, StoreTransactionId,
+    Storefront, Subscription, SubscriptionId, observe, transfer,
 };
 use proptest::collection::vec;
 use proptest::option;
@@ -440,4 +440,163 @@ fn status() -> impl Strategy<Value = Status> {
             price: usd("11.99"),
             storefront: Some(Storefront::new("USA")),
         })
+}
+
+fn active_subscription(id: &str, binding: Option<Binding>) -> Subscription {
+    Subscription {
+        id: SubscriptionId::new(id),
+        lineage: Lineage {
+            store: Store::AppStore,
+            environment: Environment::Production,
+            store_subscription_id: StoreSubscriptionId::new("orig-1"),
+        },
+        binding,
+        status: Status {
+            plan: Plan::WindmillOne,
+            product_id: ProductId::new("works.windmill.app.one.monthly"),
+            billing_interval: BillingInterval::new("P1M"),
+            started_at: at(0),
+            state: State::Active {
+                pause_scheduled_for: None,
+            },
+            current_period: transaction_span(0),
+            renewal: Renewal {
+                auto_renew: true,
+                next_charge: Some(NextCharge {
+                    at: transaction_span(0).end,
+                    price: usd("12.00"),
+                }),
+                next_product_id: None,
+                cancel_requested_at: None,
+            },
+            offer: None,
+            price: usd("12.00"),
+            storefront: Some(Storefront::new("USA")),
+        },
+        observed_at: at(0),
+        cancellation_observed_at: None,
+    }
+}
+
+fn period_fixture(id: &str, index: usize, left_with: Option<LeftWith>) -> Period {
+    Period {
+        id: PeriodId::new(id),
+        transaction: StoreTransactionId::new(format!("tx-{index}")),
+        span: transaction_span(index),
+        price: usd("12.00"),
+        offer_kind: None,
+        refunded_at: None,
+        observed_at: at(0),
+        left_with,
+    }
+}
+
+#[test]
+fn transfer_moves_binding_emits_unbound_and_bound_and_leaves_prior_periods_with_old_account() {
+    let old = AccountId::new("account-old");
+    let target = AccountId::new("account-new");
+    let erased_period = period_fixture("p-erased", 0, Some(LeftWith::NoOne));
+    let old_period = period_fixture("p-old", 1, None);
+    let ledger = Ledger {
+        subscription: Some(active_subscription(
+            "sub-1",
+            Some(Binding {
+                account_id: old.clone(),
+                bound_at: at(0),
+                bound_by: BoundBy::Purchase,
+            }),
+        )),
+        periods: vec![erased_period.clone(), old_period.clone()],
+    };
+
+    let transferred = transfer(ledger, target.clone(), at(100)).unwrap();
+
+    assert_eq!(
+        transferred.subscription.binding,
+        Some(Binding {
+            account_id: target.clone(),
+            bound_at: at(100),
+            bound_by: BoundBy::Claim,
+        })
+    );
+    assert_eq!(transferred.hint_for_store, Some(target.clone()));
+    assert_eq!(
+        transferred.periods,
+        vec![PeriodChange::Restated(Period {
+            left_with: Some(LeftWith::Account(old.clone())),
+            ..old_period
+        })]
+    );
+    assert_eq!(
+        transferred.events,
+        vec![
+            Event {
+                kind: EventKind::Unbound,
+                occurred_at: at(100),
+                subscription_id: SubscriptionId::new("sub-1"),
+                account_id: Some(old),
+            },
+            Event {
+                kind: EventKind::Bound,
+                occurred_at: at(100),
+                subscription_id: SubscriptionId::new("sub-1"),
+                account_id: Some(target.clone()),
+            },
+        ]
+    );
+
+    // Repeating transfer to the same account is a no-op.
+    let repeated_ledger = Ledger {
+        subscription: Some(transferred.subscription),
+        periods: vec![erased_period],
+    };
+    assert_eq!(transfer(repeated_ledger, target, at(200)), None);
+    assert_eq!(
+        transfer(Ledger::default(), AccountId::new("x"), at(200)),
+        None
+    );
+}
+
+#[test]
+fn transfer_of_unbound_subscription_records_only_unattached_periods_under_target() {
+    let target = AccountId::new("account-new");
+    let erased_period = period_fixture("p-erased", 0, Some(LeftWith::NoOne));
+    let unattached_late = period_fixture("p-2", 2, None);
+    let unattached_early = period_fixture("p-1", 1, None);
+    let ledger = Ledger {
+        subscription: Some(active_subscription("sub-1", None)),
+        periods: vec![
+            erased_period,
+            unattached_late.clone(),
+            unattached_early.clone(),
+        ],
+    };
+
+    let transferred = transfer(ledger, target.clone(), at(50)).unwrap();
+
+    assert!(transferred.periods.is_empty());
+    assert_eq!(transferred.hint_for_store, Some(target.clone()));
+    assert_eq!(
+        transferred.events,
+        vec![
+            Event {
+                kind: EventKind::Bound,
+                occurred_at: at(50),
+                subscription_id: SubscriptionId::new("sub-1"),
+                account_id: Some(target.clone()),
+            },
+            Event {
+                kind: EventKind::PeriodRecorded(unattached_early),
+                occurred_at: at(50),
+                subscription_id: SubscriptionId::new("sub-1"),
+                account_id: Some(target.clone()),
+            },
+            Event {
+                kind: EventKind::PeriodRecorded(unattached_late),
+                occurred_at: at(50),
+                subscription_id: SubscriptionId::new("sub-1"),
+                account_id: Some(target),
+            },
+        ]
+    );
 }

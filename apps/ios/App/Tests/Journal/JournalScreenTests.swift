@@ -276,7 +276,7 @@ nonisolated final class ClockCountingReplica: Replica {
       })
       let coordinator = JournalBodyText(text: binding, focused: .constant(edit.focused), fontSize: 17,
                                         didEditAtEnd: { reports.append($0) }).makeCoordinator()
-      coordinator.updateText(view, text: published, fontSize: 17)
+      coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
       view.delegate = coordinator
       if edit.focused { #expect(view.becomeFirstResponder()) }
       #expect(view.isFirstResponder == edit.focused)
@@ -289,7 +289,7 @@ nonisolated final class ClockCountingReplica: Replica {
         #expect(view.selectedRange == NSRange(location: edit.selection.location + 1, length: 0))
         if edit.selection.length == 1 {
           published = "An unrelated update."
-          coordinator.updateText(view, text: published, fontSize: 17)
+          coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
           #expect(view.text == published)
           #expect(reports == ["aaaa"])
         }
@@ -347,21 +347,21 @@ nonisolated final class ClockCountingReplica: Replica {
     var published = view.text ?? ""
     let coordinator = JournalBodyText(text: .constant(published), focused: .constant(true), fontSize: 17).makeCoordinator()
     let text = Binding(get: { published }, set: { value in
-      coordinator.updateText(view, text: published, fontSize: 17)
+      coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
       published = value
     })
     coordinator.parent = JournalBodyText(text: text, focused: .constant(true), fontSize: 17)
-    coordinator.updateText(view, text: published, fontSize: 17)
+    coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
     view.selectedRange = NSRange(location: published.utf16.count, length: 0)
     view.delegate = coordinator
     for character in " At the end." {
       view.insertText(String(character))
-      coordinator.updateText(view, text: published, fontSize: 17)
+      coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
       #expect(view.text == published)
       #expect(view.selectedRange == NSRange(location: published.utf16.count, length: 0))
     }
     #expect(published == "A page. At the end.")
-    coordinator.updateText(view, text: "External page.", fontSize: 19)
+    coordinator.updateText(view, text: "External page.", styling: .init(fontSize: 19, unsettled: [], underlined: false), fades: false)
     #expect(view.text == "External page.")
     #expect(view.font?.pointSize == 19)
   }
@@ -371,8 +371,8 @@ nonisolated final class ClockCountingReplica: Replica {
     let revised = initial.precomposedStringWithCanonicalMapping
     let view = editor(initial).textView
     let coordinator = JournalBodyText(text: .constant(initial), focused: .constant(false), fontSize: 17).makeCoordinator()
-    coordinator.updateText(view, text: initial, fontSize: 17)
-    coordinator.updateText(view, text: revised, fontSize: 17)
+    coordinator.updateText(view, text: initial, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
+    coordinator.updateText(view, text: revised, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
     #expect((view.text ?? "").utf8.elementsEqual(revised.utf8))
     let quote = "I remembered the café by the river."
     let range = try #require(JournalEchoMatch(day: "2026-05-29", text: quote).range(in: revised))

@@ -357,7 +357,9 @@ stable `claimId` has a persistent receipt: identical replay writes nothing; chan
 local bytes; whitespace-only local yields account bytes; local containing the trimmed account text
 is retained; otherwise trailing account whitespace and leading local whitespace are removed and
 joined with two newlines. Null incoming scores preserve the account answers; nonnull incoming
-scores, including zero, replace them. Incoming source wins. The raw and joined caps precede the
+scores, including zero, replace them. The joined page is spoken when the incoming source is spoken
+or the account's page is spoken and its body holds text, and typed otherwise, so an account page with
+no text, emptied or adopted blank, lends nothing. The raw and joined caps precede the
 receipt. Its server content clock observes the current document stamp, including future legacy
 values, and carries a full counter; only the bounded server envelope HLC is engine clock state.
 
@@ -405,8 +407,12 @@ values, and carries a full counter; only the bounded server envelope HLC is engi
   Both commands answer ok but its empty write map loses post-sign-in words after pull. Consumers
   replay that control to demonstrate why binding alone cannot enable the ordinary save path.
   Positive cases cover occupied/empty accounts, restart, both response orders, failed local
-  reconciliation, state-only dismissal, epoch recovery, replacement/null/zero edits and future
-  content stamps independent of envelopes.
+  reconciliation, state-only dismissal, epoch recovery, replacement/null/zero edits, future
+  content stamps independent of envelopes, a spoken account page that a typed claim and a touched
+  typed source keep spoken, a typed account page that a touched spoken source marks spoken, and a
+  contribution emptied before reconciliation, saved as the emptied page over an empty and over a
+  spoken account page. Touched fields are kept in document order (body, mood, energy, source),
+  whatever order an edit names them in.
 
 ## The roadmap product
 
@@ -1707,4 +1713,5 @@ and `FUZZ_SEED` controls as the probe simulator. It reorders whole-page snapshot
 conflicts claim receipts, alternates server and replica origins, and injects future content stamps.
 After each admission it compares the full page to an independent strict-stamp winner, checks digest
 and envelope-clock bounds and checks audit retention. At 60×160 or larger it requires each journal
-path (save, stale save, claim, replay, conflict, blank and future content) to occur.
+path (save, stale save, claim, replay, conflict, blank, future content and a typed claim that keeps a
+spoken page spoken) to occur.

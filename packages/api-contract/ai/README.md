@@ -9,7 +9,9 @@ doors. This package supplies executable examples for issuers and callers.
   events, call states, grants, corrections and operator inspection.
 - `wire/generate.py` writes deterministic wire examples. `check.py` independently checks their fields,
   states, integer counts, exact money, pagination and scenario coverage. Its negative probes must
-  reject malformed examples.
+  reject malformed examples. It also fails unless the service's `LIVE_QUIET`, read from
+  `services/ai/crates/server/src/config.rs`, is more than twice Journal Talk's `LIVENESS`, read from
+  the values table of `docs/foundation/journal-talk.md` (§6.6 of the specification says why).
 
 Money is an exact, nonnegative USD string with at most nine fractional digits. Call IDs are opaque
 caller identifiers; internal service IDs and pagination cursors are positive integers. Lists descend
@@ -17,8 +19,14 @@ by service ID. `nextBeforeId` is the last returned ID when another page exists, 
 The compact page fixtures show the two cursor states; the server's HTTP tests exercise the actual
 1,000-row boundary and compare every returned field.
 
-`textTerminals` and `liveTerminals` name the outcomes a caller handles. `liveFirstFailures` are
-refusals before a session dispatches, with null `charged`. `prestreamRefusals` cover the counting
+`textTerminals` and `liveTerminals` name the outcomes a caller handles. `liveFirstFailures` are the
+first messages of live sessions refused before admission. A caller tells by the code, not by
+`charged`, whether its `callId` is free: after `concurrency_exhausted`, `subject_exhausted`,
+`funding_required` or `paused` nothing was admitted and the `callId` may be offered again; after any
+other first failure it uses a new one. A live session admitted and then failed before `started`
+has spent its `callId` and ends unconsumed with `charged` `0`: `liveDispatchFailures` are a call
+that could not be marked dispatched, and `liveTerminals.provider_unavailable` a provider session
+that did not open. `prestreamRefusals` cover the counting
 provider's rejection or unavailability before a text stream starts. An allowance is null when
 accounting is unavailable and on every refusal and terminal event of background work, whose own
 code is `background_exhausted`. A terminal event's `charged` may be null while settlement retries.

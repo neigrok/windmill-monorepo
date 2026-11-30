@@ -1,5 +1,6 @@
 import Foundation
 import Sentry
+import JournalDomain
 import SyncCore
 import SyncEngine
 import SyncReplica
@@ -58,7 +59,11 @@ nonisolated enum TelemetryPrivacy {
     "roadmap_landing", "roadmap_write_cannot_land", "roadmap_kept", "roadmap_verb", "roadmap_export", "roadmap_gallery",
     "roadmap_coach_opened", "roadmap_coach_ask_refused", "roadmap_coach_turn", "roadmap_coach_ability", "roadmap_coach_stopped", "roadmap_coach_write_undone",
     "roadmap_coach_picture_added", "roadmap_coach_picture_failed", "roadmap_coach_picture_removed", "roadmap_proposal_review_opened",
-    "roadmap_proposal_decided", "roadmap_proposal_undone"
+    "roadmap_proposal_decided", "roadmap_proposal_undone",
+    "journal_talk_refused", "journal_talk_started", "journal_talk_ended", "journal_talk_undone", "journal_talk_band",
+    "subscription_buy_shown", "subscription_purchase_started", "subscription_purchase_completed", "subscription_purchase_cancelled",
+    "subscription_purchase_failed", "subscription_claim_accepted", "subscription_claim_refused", "subscription_restore_started",
+    "subscription_restore_completed", "subscription_manage_opened"
   ]
   static let labels: [String: Set<String>] = [
     "room": ["journal", "gym", "roadmap"],
@@ -69,8 +74,27 @@ nonisolated enum TelemetryPrivacy {
     "action": ["rename", "equipment", "drafts_rejected", "save_routines", "sign_in", "shown", "screenshot", "describe", "goal", "just_log", "build_manually", "open_routine", "routines_saved", "keep_routines", "photo_selected", "photo_removed", "create", "update", "share", "apply", "reject", "open_gym", "open_journal", "open_roadmap", "dismiss_ink", "write", "done_writing", "keep", "close", "email", "back", "change_email", "resend", "add", "discard", "cancel", "sign_out", "use_account", "create_account", "remove_apple", "retry", "inspect", "fix", "open", "connect", "manage", "hide", "select", "menu", "stage", "new_chat", "view_answer", "open_conversation", "delete_conversation", "retarget", "add_set", "remove_set", "swap", "add_movement", "remove_movement", "rest", "land", "complete", "reset", "delete", "editNote",
                "subtaskAdd", "subtaskToggle", "subtaskDelete", "linkOpen", "linkCancel", "linkAdd", "linkDelete", "noteSave", "undo",
                "openInGraph", "viewBranch", "clear", "copyLink"],
-    "outcome": ["available", "empty", "signed_out", "unauthenticated", "busy", "answered", "capped", "fresh", "absent", "offline", "stalled", "decided", "refused", "ok", "completed", "failed", "cancelled", "signed_in", "paused", "anonymous", "linked", "started", "saved", "not-offered", "seat-required", "invalid-input", "invalid-arguments", "load-floor", "result-too-large", "coach-turn-volume", "pending", "unavailable", "settled", "released", "adopted", "read", "left", "cleared", "own", "readable", "unreadable", "copied", "roadmap-unavailable", "unknown-roadmap", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "product-refused", "stopped", "one-proposal", "undone", "skipped"],
-    "reason": ["invalid", "too_large", "claim_conflict", "session-open", "session-overlap", "id-taken", "bad-instant", "too-many-sets", "invalid-set", "unknown-exercise", "session-finished", "unsent", "other", "last_root", "closed", "forked", "copy_late", "replaced", "refused", "device", "empty", "denied", "roadmapDeleted", "capFilled", "accessEnded", "noteTooLong", "offline", "allowanceUsed", "capacityUsed", "busy", "signIn", "update", "switchedOff", "didNotAnswer", "unloaded", "unsupported"],
+    "outcome": ["available", "empty", "signed_out", "unauthenticated", "busy", "answered", "capped", "fresh", "absent", "offline", "stalled", "decided", "refused", "ok", "completed", "failed", "cancelled", "signed_in", "paused", "anonymous", "linked", "started", "saved", "not-offered", "seat-required", "invalid-input", "invalid-arguments", "load-floor", "result-too-large", "coach-turn-volume", "pending", "unavailable", "settled", "released", "adopted", "read", "left", "cleared", "own", "readable", "unreadable", "copied", "roadmap-unavailable", "unknown-roadmap", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "product-refused", "stopped", "one-proposal", "undone", "skipped", "copy_behind",
+                // What an Undo of Talk's take came to: its passage removed, the page changed elsewhere, or the store not taking it.
+                "removed", "page_changed", "not_saved"],
+    "reason": ["invalid", "too_large", "claim_conflict", "session-open", "session-overlap", "id-taken", "bad-instant", "too-many-sets", "invalid-set", "unknown-exercise", "session-finished", "unsent", "other", "last_root", "closed", "forked", "copy_late", "replaced", "refused", "device", "empty", "denied", "roadmapDeleted", "capFilled", "accessEnded", "noteTooLong", "offline", "allowanceUsed", "capacityUsed", "busy", "signIn", "update", "switchedOff", "didNotAnswer", "unloaded", "unsupported",
+               // A save of Talk's that its digest guards, which found the page changed between its read and its save.
+               "page_changed",
+               // Why Talk could not start (journal-talk.md §4), beside offline, allowanceUsed and busy above.
+               "signedOut", "updateRequired", "noWindmillOne", "notFunded", "microphone", "anotherRequest", "off", "defect",
+               "storekit", "unverified"],
+    "store": ["app_store", "play_store", "paddle"],
+    // Whether Talk was refused at the press or once a take had opened.
+    "phase": Set(TalkRefusal.Phase.allCases.map(\.rawValue)),
+    // How a take of Talk ended, the logic's causes and a change of seat, the driver's; its length in seconds as a bucket; and
+    // what began each of its bridges.
+    "cause": Set(TakeEnd.Cause.allCases.map(\.rawValue) + ["seat"]),
+    // Which way the microphone went from a take it ended: taken by something else, or its device gone.
+    "microphone": ["taken", "gone"],
+    "seconds": Set(TalkDriver.lengths.map(\.label)),
+    "bridge_1": TalkDriver.bridgeCauses,
+    "bridge_2": TalkDriver.bridgeCauses,
+    "bridge_3": TalkDriver.bridgeCauses,
     "cap": ["daily", "ceiling", "allowance"],
     "state": ["shown", "opened", "completed", "declined", "failed", "stopped", "interrupted"],
     "seat": ["anon", "bound"],
@@ -85,9 +109,11 @@ nonisolated enum TelemetryPrivacy {
     "source": ["library", "camera", "file"],
     "target": ["workout", "routine", "none", "roadmap", "step"],
     "name": ["list_routines", "list_exercises", "list_sessions", "get_session", "get_sessions", "last_time", "get_last_times", "get_stats", "get_record", "list_notes", "list_bodyweight", "get_preferences", "create_routine", "create_exercise", "save_note", "share_session", "share_log", "propose_routine_change", "propose_routine_removal", "propose_workout_change", "revoke_share", "true", "false", "get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics", "list_trees", "set_progress", "update_node", "create_node", "connect", "propose_roadmap_change", "unoffered"],
-    "code": Set(["already-decided", "gone", "subject_exhausted", "free_month_exhausted", "free_day_exhausted", "concurrency_exhausted", "debt_outstanding", "device_bound", "invalid_installation", "coach-bad-request", "coach-update-required", "coach-turn-conflict", "coach-turn-unknown", "coach-turn-order", "coach-turn-volume", "coach-rate-limited", "coach-busy", "coach-vendor-error", "coach-stream-replaced", "coach-replica-syncing", "transport", "decode", "storage", "refusal", "other", "unauthenticated", "invalid_network", "busy", "paused", "rate_limited", "provider_unavailable", "provider_failed", "provider_rejected", "accounting_unavailable", "result_gone", "call_unknown", "conflict", "funding_required", "invalid_request", "too_large", "picture_gone", "pass_expired", "pass_missing", "pass_signature", "pass_audience", "pass_malformed", "client-update-required", "anonymous_ai_unavailable", "not-found", "offline", "invalid-answer", "answer-timeout", "model-call-limit", "unavailable", "roadmap-unavailable", "unknown-roadmap", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "product-refused", "stopped", "one-proposal", "not-offered", "invalid-input", "seat-required"])
+    "code": Set(["already-decided", "gone", "subject_exhausted", "free_month_exhausted", "free_day_exhausted", "concurrency_exhausted", "debt_outstanding", "device_bound", "invalid_installation", "coach-bad-request", "coach-update-required", "coach-turn-conflict", "coach-turn-unknown", "coach-turn-order", "coach-turn-volume", "coach-rate-limited", "coach-busy", "coach-vendor-error", "coach-stream-replaced", "coach-replica-syncing", "transport", "decode", "storage", "refusal", "other", "unauthenticated", "invalid_network", "busy", "paused", "rate_limited", "provider_unavailable", "provider_failed", "provider_rejected", "accounting_unavailable", "result_gone", "call_unknown", "conflict", "funding_required", "invalid_request", "too_large", "picture_gone", "pass_expired", "pass_missing", "pass_signature", "pass_audience", "pass_malformed", "client-update-required", "anonymous_ai_unavailable", "not-found", "offline", "invalid-answer", "answer-timeout", "model-call-limit", "unavailable", "roadmap-unavailable", "unknown-roadmap", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "product-refused", "stopped", "one-proposal", "not-offered", "invalid-input", "seat-required", "bound_to_another_account", "invalid_transaction", "subscriptions_unavailable", "unauthorized", "timeout", "tls"])
       // A notice's refusal code: the engine's, and each product's its registry declares.
-      .union(RefusalCode.engine.map(\.text)).union(SyncSchema.registry.products.flatMap(\.codes).map(\.text)),
+      .union(RefusalCode.engine.map(\.text)).union(SyncSchema.registry.products.flatMap(\.codes).map(\.text))
+      // The wire codes a Talk refusal names.
+      .union(TalkRefusal.codes),
     "surface": ["activity", "control", "shortcut", "document", "board", "history"],
     "intent": ["start_workout", "open_workout"],
     "item": ["write", "start", "open_workout", "weigh_in", "bodyweight", "date", "movement", "targets", "routine"],
@@ -119,7 +145,7 @@ nonisolated enum TelemetryPrivacy {
     "step": ["confirm", "cancel", "held", "ask", "undo", "open", "switch", "search", "new", "rename", "saved", "discard", "pick", "close",
              "start", "end", "recolor", "delete", "delete_refused", "kind", "unfold", "shown", "ended", "edit", "save", "tooLong", "conflict",
              "read", "clear", "unread", "settings", "refused", "paste", "fork", "attach", "change", "detach", "copy", "discardAll",
-             "publish", "private", "link", "sign_in", "load", "page", "retry", "row"],
+             "publish", "private", "link", "sign_in", "load", "page", "retry", "row", "update"],
     "menu": ["sortFilter"],
     "sort": ["roadmap", "newest", "oldest"],
     "what": ["kinds"],
@@ -168,20 +194,30 @@ nonisolated enum TelemetryPrivacy {
     "method": ["GET", "POST", "PUT", "DELETE", "email", "apple"],
     "day_kind": ["today"],
     "scope_kind": ["product", "tree", "overlay", "unknown"],
+    // A failure of Talk's microphone capture in the system's audio: its error as one word, and the step it met.
+    "audio_error": Set(AudioError.allCases.map(\.rawValue)),
+    "audio_step": Set(CaptureFailure.Step.allCases.map(\.rawValue)),
     // A file New Roadmap could not read, or Export could not write: its error's domain, and its code as a bucket.
     "error_domain": ["cocoa", "posix", "other"],
     "error_code": ["missing", "permission", "space", "unreadable", "cancelled", "other"],
     // Why an Undo of an act skipped operations when it settled (`sync_inverse`): the engine's closed list, never a code
     // beyond it.
     "skip_reason": Set(InverseSkipReason.allCases.map(\.rawValue)),
-    "route": ["/v1/ai", "/v1/auth", "/v1/me", "/v1/sync", "/v1/events", "/v1/gym", "/v1/journal", "/v1/trees", "/v1/gallery"],
-    "failure_kind": ["offline", "timeout", "transport", "http", "decode", "encode", "storage", "refusal", "keychain", "flush", "unexpected", "admission", "digest_reset", "doubt_exhausted", "overflow", "rejected", "tls", "sqlite", "digest_mismatch", "malformed", "unexpected_admission", "backoff_exhausted", "fallback", "unseated", "budget", "marks", "host", "wire"],
-    "operation": ["ai_installation", "gym_coach_turn", "gym_activity_request", "gym_activity_update", "gym_control_update", "gym_read", "gym_action", "gym_flush", "gym_rest", "gym_import_fix", "gym_import_keep", "gym_import_retry", "gym_import_discard", "auth_request_code", "auth_verify_code", "auth_apple", "auth_apple_create", "auth_methods", "auth_apple_remove", "auth_logout", "auth_restore", "app_open", "journal_read", "journal_save", "journal_draft", "journal_choice", "journal_echoes", "roadmap_read", "roadmap_write", "roadmap_layout", "roadmap_canvas", "roadmap_progress", "roadmap_fork", "roadmap_gallery", "roadmap_export", "roadmap_subscribe", "auth_sign_in", "auth_sign_out", "auth_adopt", "account_delete", "telemetry_storage", "telemetry_delivery", "telemetry_overflow", "telemetry_rejected", "sync_hello", "sync_push", "sync_pull", "sync_live", "sync_live_send", "sync_live_receive", "sync_digest", "sync_admission", "sync_doubt", "storage_open", "storage_read", "storage_write", "storage_prepare", "storage_fork_guard", "keychain_read", "keychain_save", "keychain_delete", "keychain_accounts", "roadmap_plant", "roadmap_file", "roadmap_landing", "roadmap_kept", "agent-host", "ai-call", "ai-pass", "roadmap-coach-turn", "roadmap-coach-apply"],
+    "route": ["/v1/ai", "/v1/auth", "/v1/me", "/v1/sync", "/v1/events", "/v1/gym", "/v1/journal", "/v1/trees", "/v1/gallery", "/v1/subscription",
+              "/v1/allowance", "/v1/calls"],
+    "failure_kind": Set(["offline", "timeout", "transport", "http", "decode", "encode", "storage", "refusal", "keychain", "flush", "unexpected", "admission", "digest_reset", "doubt_exhausted", "overflow", "rejected", "tls", "sqlite", "digest_mismatch", "malformed", "unexpected_admission", "backoff_exhausted", "fallback", "unseated", "budget", "marks", "host", "wire", "code", "storekit", "unverified"])
+      // What failed in Talk's microphone capture (`journal-talk-capture`).
+      .union(CaptureFailure.Kind.allCases.map(\.rawValue)),
+    "operation": ["ai_installation", "gym_coach_turn", "gym_activity_request", "gym_activity_update", "gym_control_update", "gym_read", "gym_action", "gym_flush", "gym_rest", "gym_import_fix", "gym_import_keep", "gym_import_retry", "gym_import_discard", "auth_request_code", "auth_verify_code", "auth_apple", "auth_apple_create", "auth_methods", "auth_apple_remove", "auth_logout", "auth_restore", "app_open", "journal_read", "journal_save", "journal_draft", "journal_choice", "journal_echoes", "roadmap_read", "roadmap_write", "roadmap_layout", "roadmap_canvas", "roadmap_progress", "roadmap_fork", "roadmap_gallery", "roadmap_export", "roadmap_subscribe", "auth_sign_in", "auth_sign_out", "auth_adopt", "account_delete", "telemetry_storage", "telemetry_delivery", "telemetry_overflow", "telemetry_rejected", "sync_hello", "sync_push", "sync_pull", "sync_live", "sync_live_send", "sync_live_receive", "sync_digest", "sync_admission", "sync_doubt", "storage_open", "storage_read", "storage_write", "storage_prepare", "storage_fork_guard", "keychain_read", "keychain_save", "keychain_delete", "keychain_accounts", "roadmap_plant", "roadmap_file", "roadmap_landing", "roadmap_kept", "agent-host", "ai-call", "ai-pass", "roadmap-coach-turn", "roadmap-coach-apply", "journal-talk-capture", "subscription_read", "journal-talk-access", "ai-live",
+                  "journal-talk-save", "journal-talk-read", "journal-talk-send", "journal-talk-recover", "journal-talk-hand-back",
+                  "subscription.storekit", "subscription.read", "subscription.claim"],
   ]
 
-  // The counts a Coach turn carries (Coach §10.2) and an Undo of an act's operations, requests, wait and the targets a
-  // sign-in's Add gave up (`sync_inverse`): bounded numbers, never a word.
-  static let counts: Set<String> = ["ability_calls", "refusals", "answer_bytes", "applied", "skipped", "waiting", "age_ms", "given_up"]
+  // The counts a Coach turn carries (Coach §10.2), an Undo of an act's operations, requests, wait and the targets a
+  // sign-in's Add gave up (`sync_inverse`), and a take of Talk's turns, commits, bridges and failed reads of the store:
+  // bounded numbers, never a word.
+  static let counts: Set<String> = ["ability_calls", "refusals", "answer_bytes", "applied", "skipped", "waiting", "age_ms", "given_up",
+                                    "turns", "commits", "bridges", "reads_failed"]
 
   static func properties(_ input: [String: String], durationMs: Int64? = nil) -> [String: EventValue] {
     var result: [String: EventValue] = [:]
@@ -194,9 +230,17 @@ nonisolated enum TelemetryPrivacy {
     return result
   }
 
+  // What the queue keeps of an event, filtered again: its labels, the numbers of its counts, its duration and the build's
+  // metadata.
   static func persistedProperties(_ input: [String: EventValue], fallback: TelemetryMetadata) -> [String: EventValue] {
     var labels: [String: String] = [:]
-    for (key, value) in input { if case .label(let label) = value { labels[key] = label } }
+    for (key, value) in input {
+      switch value {
+      case .label(let label): labels[key] = label
+      case .number(let number) where counts.contains(key): labels[key] = String(number)
+      case .number: break
+      }
+    }
     let duration: Int64?
     if case .number(let number) = input["duration_ms"] { duration = number } else { duration = nil }
     var result = properties(labels, durationMs: duration).merging(fallback.properties) { _, new in new }

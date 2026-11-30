@@ -7,9 +7,14 @@ roadmap nodes can cite them.
 ## §0 Status and scope
 
 **Status:** Specified, and approved by the owner on 2026-11-17. The journal's registry holds the mark's row (D-5);
-nothing else is built. Talk exists on the web only, as a
-finished recording sent to the backend's `POST /v1/journal/transcribe`
-([journal architecture](../../backend/products/journal/ARCHITECTURE.md)). The iPhone has no Talk.
+the iPhone's `JournalDomain` holds the pause rule, the passage, the take's states and `SaveSpoken`, which run every
+story of §9; `WindmillPlatform` holds a pass for a use, the live connection and the result and allowance reads; and
+the iPhone app holds the microphone capture (§5.2), the microphone's permission text, the check of §4 and the driver
+that runs a take over them (§5), with the probe app's pause recorder recording frame energies for the floor's revision
+(§12). The journal room runs the driver and draws Talk from its design: the bar's Talk and Stop, the Talk line and the
+band (§6). Nothing triggers the recovery of a mark (§5.6) yet; nothing else is built. On the web Talk is a finished
+recording sent to the backend's `POST /v1/journal/transcribe`
+([journal architecture](../../backend/products/journal/ARCHITECTURE.md)).
 The build order lives in the Journal Talk roadmap tree, which the dogfood tree
 (`t_9362d9bc883e0a1e`) opens from the node `journal-talk`.
 
@@ -60,9 +65,11 @@ person is told. Then the retirement of the backend's transcription route.
   *settled* once its `turn` message has given its final text.
 - **D-4 Passage.** The span of today's page a take writes: every session's part, in order.
 - **D-5 Mark.** The device row `talkTake` of `device/journal`, which does not sync. It names the
-  take in progress: its day, the UTF-8 byte length of the page's text before the passage, and for
-  each session in order its `callId`, the byte length of its part as last saved, and the device's
-  time when it was last heard from.
+  take in progress: its day; the UTF-8 byte length of the page's text before the passage, its
+  trailing whitespace removed; a digest of the page's text as the take last saved it, the first 16
+  hexadecimal characters of its SHA-256; and for each session in order its `callId`, the byte length
+  of its part as last saved, and the device's time when it was last heard from. It is written at the
+  press, with each save and at each bridge, and not for a `text` delta.
 
 ## §3 Where things live
 
@@ -75,7 +82,7 @@ person is told. Then the retirement of the backend's transcription route.
 | Microphone capture and conversion | the app's journal room | `web/src/products/journal/talk/` |
 
 - The journal's registry gains the device row `talkTake`, kept on the device only. The registry's
-  version rises with it and its minimum does not.
+  version does not rise for it: a device row is never sent, so no server reads it.
 - The AI client MUST offer a pass for a named use without a Coach profile, and the live connection
   MUST obey the client's rules for a pass: memory only, dropped when the seat changes
   (Coach engine INV-1).
@@ -88,24 +95,38 @@ person is told. Then the retirement of the backend's transcription route.
 
 Talk is part of Windmill One. When the button is pressed the device reads the backend's
 `GET /v1/subscription` and the AI service's `GET /v1/allowance`, before the microphone opens, so a
-person is told why before they speak. It stops at the first row that holds:
+person is told why before they speak. Signed out or offline it reads neither; otherwise it starts
+both together and reads the rows once both have answered. It stops at the first row that holds:
 
 | State | Read from | Talk does |
 |---|---|---|
-| Signed out | the shell | The button is shown and opens the sign-in door. (R-4) |
-| Offline | no connection | Says Talk needs a connection, and typing goes on. |
-| Microphone refused | the system | Points to Settings. |
+| Signed out | the shell, or a session the server has refused (the app's paused state) | The button is shown and opens the sign-in door. (R-4) |
+| Offline | no connection, at the press or once both reads have answered; the subscription read finding none, or not answered in time | Says Talk needs a connection, and typing goes on. |
 | This build is retired | the pass door's `client-update-required` | Asks for an update. |
-| No Windmill One | the subscription's `windmillOne` false | Opens the store door [subscriptions](subscriptions.md) designs. |
-| Windmill One with no funded period | `windmillOne` true and the allowance's `capabilities.transcription` false; the live door's `funding_required` | Says Talk returns when the period is paid. |
-| Allowance used | `subject_exhausted` | Says when it returns. |
+| Session refused | a 401 from the subscription route; the pass door's `unauthenticated` or `invalid_installation` | As signed out: opens the sign-in door. |
+| No Windmill One | the subscription's `windmillOne` false | Says Talk is part of Windmill One, with no offer. The store door [subscriptions](subscriptions.md) designs takes this row's place when the iPhone has one. (R-13) |
+| Windmill One with no funded period | `windmillOne` true and the allowance's `capabilities.transcription` false, read under a pass fetched at the press; the live door's `funding_required` | Says Talk returns when the period is paid. |
+| Standing unknown | the subscription not read (its 429 or 5xx, or an answer that is not a subscription) and no allowance read with `capabilities.transcription` true | The row of what failed: the AI read's own row below when it failed; otherwise Busy for a 429 or 5xx, and A defect for anything else. |
+| Allowance used | `subject_exhausted`, returning at the allowance's `budgetResetsAt` | Says when it returns. |
 | Another request running | `concurrency_exhausted` | Says so; nothing is recorded. |
-| Busy | `busy`, `rate_limited`, `accounting_unavailable`, from either door | Says to try again in a moment. |
+| Busy | `busy`, `rate_limited`, `accounting_unavailable`, from either door; an AI read that found no connection, was not answered in time or could not be read, while the backend answered | Says to try again in a moment. |
 | Talk is off | the pass door's 404 or `unavailable`; the live door's `provider_unavailable` or `paused` | Says Talk is not available now. |
-| A defect | `invalid_request`, `conflict`, `too_large`, `untrusted-origin`, every `pass_` code but one `pass_expired`, an answer that cannot be read | Says Talk is not available now, and is reported. |
+| A defect | any other refusal of either door, among them `invalid_request`, `conflict`, `too_large`, `untrusted-origin` and every `pass_` code but one `pass_expired`; an allowance the AI client finds malformed; an allowance whose `code` no row names | Says Talk is not available now, and is reported. |
+| Microphone not allowed | the system: refused or restricted already, or refused when asked the first time here, once every row above has passed (R-10) | Points to Settings. |
 
-- A refusal of the upgrade for `pass_expired` fetches a new pass and tries once more. A browser
-  cannot read why an upgrade failed, so it does the same once for any failed upgrade.
+- A subscription read that failed in any way but Offline and Session refused, beside an allowance
+  read with `capabilities.transcription` true, turns no one away: the allowance proves a funded
+  period, the live door enforces it, and the check goes on from Allowance used.
+- An account or seat that changes while the reads are in flight, or while the system asks for the
+  microphone, makes the answers stale: the check starts over from the first row once, and a second
+  time it is Busy.
+- Presses made while a check runs share it: one set of reads, one question for the microphone, one
+  answer.
+- The live door's codes in this table arrive once a take has opened, after the microphone's
+  permission was given; they are the same rows, told during the take.
+- On the iPhone a refused upgrade yields its status and no reason: a 401 fetches a new pass and
+  tries once more, a second 401 is a defect, and no other status is tried again. A browser cannot
+  read even that, so it fetches a new pass and tries once more for any failed upgrade.
 - Wherever Talk is offered, the product says that Windmill keeps no audio and that the service that
   writes it down keeps it for 30 days. The microphone permission text says the same. Neither names a
   provider; the privacy page does. (R-3; AI service R-11) The AI service calls one provider and has
@@ -115,30 +136,39 @@ person is told why before they speak. It stops at the first row that holds:
 
 ### §5.1 Open
 
-1. The device checks §4's states.
+1. The device checks §4's states. The room saves the page first, so the take reads the page the
+   person sees.
 2. It mints a `callId`, writes the mark, and opens the live door,
-   `GET /v1/calls/{callId}/transcription?label=talk`.
+   `GET /v1/calls/{callId}/transcription?label=talk`. A mark still standing from an earlier take is
+   replaced in that write and its recovery ends: the page keeps the words it has.
 3. Until `started` arrives Talk shows that it is connecting, and the microphone is closed, so
    nothing is recorded that cannot be written down. A first message `failed` ends the take with its
-   code as §4 maps it, and clears the mark.
+   code as §4 maps it, and clears the mark. So does a door that has not said `started` within
+   `OPEN_WAIT`.
 4. Talk sends no `context` frame and names no language.
-5. A take is not opened within `END_WAIT` of the end of the day.
+5. A take is not opened within `END_WAIT` of its day's end (§5.4), nor while a take is running or
+   still ending. A press that opens no take changes nothing: a mark still standing stays, and its
+   recovery goes on.
+
+The room keeps the screen awake while a take runs, so Auto-Lock does not end it. (R-11)
 
 ### §5.2 Audio and pauses
 
 - The device captures with the system's voice processing, automatic gain, noise suppression and
   echo cancellation all off, and sends 16-bit little-endian PCM, mono, 24 kHz, in frames of `FRAME`
-  (2,400 samples), as they are captured.
+  (2,400 samples), as they are captured. With Bluetooth earbuds worn, the earbuds' microphone
+  records (R-9): the system's processing is off, and an earbud's own processing is the earbud's.
 - **The pause rule** works in whole numbers, so two implementations agree to the frame.
   - A frame's *energy* is the sum of its samples' squares divided by 2,400, rounded down.
   - Frames are counted from a session's first. Each ten in a row are a *block*, whose energy is the
     sum of its frames' energies divided by ten, rounded down.
   - The *floor* is the lowest energy among the last ten whole blocks. Before one whole block exists
-    it is zero.
+    it is zero. A frame is judged against the blocks complete before it.
   - A frame is *speech* when its energy is at least ten times the floor and at least `SPEECH_MIN`.
   - The device sends `commit` after the frame that makes `PAUSE` of frames in a row that are not
-    speech, once the speech frames since the last commit number at least `MIN_TURN`. The counts
-    start again at a commit and at a new session.
+    speech, once the speech frames since the last commit, in a row or not, number at least
+    `MIN_TURN`. Both counts start again at a commit the device sends and at a new session; the
+    blocks and the floor start again only at a new session.
 - The service commits a turn itself at its `MAX_TURN`. A pause the rule misses delays when words
   settle and loses none of them.
 
@@ -146,97 +176,161 @@ person is told why before they speak. It stops at the first row that holds:
 
 - A `text` delta appends to its turn's unsettled words. A `turn` message replaces that turn's words
   with its final text and settles them; a later delta for that turn is ignored.
+- A turn is known by its session and its number: the service numbers each session's turns from 1.
+  A message for a number not yet seen begins that turn, and numbers need not follow one another. A
+  message after its session's `ended` or `failed`, or from a session that is not the current one,
+  is ignored.
 - **A session's part** is its turns that hold text, in turn order whatever order they settle in,
   joined by one space, until the session's `ended` or `failed` arrives; then it is that message's
-  `text`, whole.
-- **The passage** is the sessions' parts joined by one space. It follows the page's text, with its
-  trailing whitespace removed, after a blank line; on an empty page it stands alone.
+  `text`, whole. A turn, a part and the passage hold text when they have a character that is not
+  whitespace, as the journal decides that a page holds text; text that holds text is never trimmed.
+- **The passage** is the sessions' parts that hold text, joined by one space. It follows the page's
+  text, with its trailing whitespace removed, after a blank line, which is two line feeds; on an
+  empty page it stands alone, and a page that holds no text is read as empty. While the passage
+  holds no text the page is not saved: its text and
+  its `source` stand, and only the mark is written. A passage that holds no text after a save
+  returns the page to its text and `source` before the take, byte for byte.
 - **Showing.** The device shows the whole passage as it changes. Unsettled words are shown only:
   they are never in the editor's document or its draft.
 - **Saving.** At each `turn`, and at each session's end, `SaveSpoken` saves the page with every
-  settled turn in place, and writes the mark's lengths in the same local write. It replaces the
-  page's text whole, as typing does, and never carries a page into another day.
-- A page Talk has written into has `source` `spoken`, and typing keeps it.
+  settled turn in place, and writes the mark's lengths and digest in the same local write. It
+  replaces the page's text whole, as typing does, and never carries a page into another day.
+  When the store says a save did not commit, the saves of that step that left the store as it now
+  holds stand, and what the others changed is taken back: the take shows the words the store lacks
+  as unsettled, or not at all once it has ended, and its next save writes the whole passage again
+  from the head it found, also when another hand changed the page meanwhile. A take that has saved
+  no page yet takes its head again from the page the store holds, as at its press.
+- A page Talk has written into has `source` `spoken`. Typing keeps it, and so does joining a page written
+  signed out into it at sign-in (engine A.3 `claimPage`); only emptying the page, or Undo removing a take's
+  passage (§5.4), makes it `typed` again.
 - While a take runs, the page takes no typing on that device, and in a browser no other tab types
   on it.
-- A take stops at the last whole turn that fits the page's size limit, and says the page is full.
+- A take stops at the last whole turn that fits the page's size limit, and says the page is full: a
+  save that would pass the limit is not made, the save before it stands, and the take ends. A
+  session's last `text`, and later its result, replaces its part only when the page then fits. A
+  take is not opened on a page with no room for the blank line and one byte.
 
 ### §5.4 End
 
 A take ends when the person ends it; at `TAKE_MAX`, whose last minute is counted down; `END_WAIT`
-before the day ends; when the app leaves the foreground (R-5); when the system takes the microphone
-for a call, an alarm or its assistant, or the microphone's device goes; and when capture fails.
+before its day's end; when the app leaves the foreground (R-5); when the journal room is left or
+covered (R-15); when the system takes the microphone for a call, an alarm or its assistant, or the
+microphone's device goes; and when capture fails.
 
 1. The microphone closes at once. The device sends `end`.
-2. It waits `END_WAIT` for `ended`, places its `text`, saves, and clears the mark. On the iPhone it
-   asks the system for that long when it has left the foreground.
-3. With no `ended` in that time it saves the unsettled words as they arrived, and the mark stays
-   for §5.6.
-4. An ended take offers Undo once, which removes its passage in one save.
+2. It waits `END_WAIT` for `ended`, places its `text` and saves. It clears the mark once every
+   session has answered; while a lost session's result is still to come the mark stays, that
+   session's words are saved as they arrived, and the device goes on reading as §5.6 does. On the
+   iPhone it asks the system for that long when it has left the foreground.
+3. With no `ended` in that time, or at its day's end when that comes first, or when
+   the connection is lost after `end` was sent, it saves the unsettled words as they arrived, and
+   the mark stays for §5.6. The wait's end comes before an `ended` of the same instant.
+4. An ended take offers Undo once while the page differs from the page it found, which removes its
+   passage in one save: the page's text and `source` are again what they were before the take, and a
+   mark still standing is cleared. It is offered only while the phone's day is the take's. Undo
+   writes only while the page's text is as the take or its recovery last saved it, a recovery being
+   the take's only while every session it reads is one of the take's, and it ends a recovery under
+   way. An Undo the store did not take is offered again while the page is still that one. A press
+   that begins another take ends the offer.
 
 A session the service ends is read the same way: its `text` is placed and saved.
+
+**Its day.** A take's own saves end at its day's end, `DAY_MARGIN` before the phone's midnight: a
+timer orders its last save, and the margin covers a timer that comes late. An Undo and a recovery's
+write are ordered by an input and commit at once, so they are bounded by the phone's day itself. Its
+day is the local day of its press, as its mark keeps it; every step reads the phone's offset at that
+step, and the take's day's end is that offset's midnight less `DAY_MARGIN`; a change of offset is
+learnt at the next step, so a zone whose offset changes before midnight ends the take at that step.
+A step at which the phone's local day is not the take's, because the zone moved either way or the
+step came later than the margin covers, writes no page: a take running or ending ends there,
+`dayEnd`, the microphone closes, `end` is sent to a session that has started and not had it, the
+door closes, nothing is waited for, it shows the page the step is given, and its mark is cleared as
+a recovery clears a mark whose day has passed. Words not yet saved at that step are lost. An Undo at
+such a step writes nothing and ends the offer. On the iPhone the system's word that its zone or its
+clock changed, which it also gives at midnight, is such a step at once, so the offer ends then.
 
 | The service says | The take |
 |---|---|
 | `ended` `cut` with `idle` | ends; the words stay. Talk says it stopped listening. |
 | `ended` `cut` with a refusal of the next slice | ends; the words stay; §4 says why. |
 | `ended` `cut` with `paused` or `restarting` | ends; the words stay; Talk says it is not available now. |
-| `failed` `provider_failed` after `started` | is bridged (§5.5). |
+| `failed` `provider_failed` after `started` | is bridged (§5.5). After `end` was sent it is not bridged: it is the session's last message. |
 | any other `failed` after `started` | ends; the words stay; §4 says why. |
 
 ### §5.5 A connection lost
 
 A connection is lost when it closes or errors without `ended` or `failed`, and when the device's
 own check says it is dead: audio waiting to be sent passes `LIVENESS`, or on the iPhone a ping goes
-unanswered that long. A lost session, and one the table above names, is *bridged*:
+unanswered that long. A lost session, and one the table above names, is *bridged*. A first session
+lost before its `started` is not: nothing was recorded, and the take ends as §5.1 step 3 ends a
+refused one.
 
 1. The microphone stays open. The device keeps what it captures in memory, at most `BRIDGE_WAIT` of
    it, and opens a new session under a new `callId`, added to the mark.
-2. A new session refused `concurrency_exhausted` is tried again within `BRIDGE_WAIT`: the lost
-   session can hold its place for some tens of seconds.
+2. A new session refused `concurrency_exhausted` is tried again every `BRIDGE_RETRY` within
+   `BRIDGE_WAIT`, under the same `callId`: the lost session holds its place until the service has
+   cut it and settled it. A session that received audio is cut about `LIVE_QUIET` after the last
+   frame it received; its tail then takes the forced commit, up to 1 s, the wait for the last words,
+   up to the service's `LIVE_CLOSE_WAIT`, and the provider's close, up to 2 s. One that received no
+   audio is cut only when its ping goes unanswered, the service's `HEARTBEAT` and `LIVE_PONG` after
+   `started`.
 3. When the new session answers `started`, the device sends what it kept, then the live audio. A
-   person who ends the take meanwhile is answered the same way: the kept audio is sent, then `end`.
+   take that ends meanwhile, by the person or any other cause, is answered the same way: the kept
+   audio is sent, then `end`. Leaving the foreground is the exception (INV-3, R-8): the kept audio
+   is dropped, the new session's opening is closed and the take ends with the words it has.
 4. With no `started` within `BRIDGE_WAIT`, or on any other refusal, the take ends with its words.
-5. The lost session's `text` is read from `GET /v1/calls/{callId}/result`, every `RESULT_POLL`
-   while the service answers that the session is still open, and replaces that session's part of
-   the passage. A session whose result is gone or unknown keeps the part it has.
+   A new session lost before its `started` is bridged again within the same wait, whether or not
+   the take has been ended meanwhile.
+5. Every lost session is read, whether or not it said `started`: its `text` comes from
+   `GET /v1/calls/{callId}/result`, every `RESULT_POLL` while the service answers that the session
+   is still open, and replaces that session's part of the passage. An answer that the result is
+   gone is read once more after `RESULT_POLL` before it stands, and a read that fails any other way
+   is made again every `RESULT_POLL`. A session whose result is gone or unknown keeps the part it
+   has, its unsettled words saved as they arrived.
 
 - Audio sent into a failing connection and never transcribed is not sent again, so nothing is
   written twice. Words spoken in that moment can be missing.
-- A take is bridged at most `MAX_BRIDGES` times.
+- A take is bridged at most `MAX_BRIDGES` times; a loss after that ends the take with its words.
 - This is the only audio a device holds: at most `BRIDGE_WAIT` of it, in memory, during a bridge.
 
 ### §5.6 Recovery
 
-When the journal room opens or returns to the foreground and a mark exists, the device recovers
-it, once it has pulled the journal's scope whole.
+When the journal room opens or returns to the foreground with no take in memory, or a take ends
+with its mark standing, and a mark exists, the device recovers it, once it has pulled the journal's
+scope whole. A recovery never starts while a take is in memory and has not ended, nor while one is under way.
 
-- A mark whose day is no longer today, or whose seat is no longer the device's, is cleared and
-  nothing is written.
-- Otherwise the device reads the result of each marked session heard from within `RECOVER_FOR`. A
-  session that answers with its text has its part replaced by it; one whose result is gone or
-  unknown keeps its part.
-- It writes only while the page's text after the mark's first length is exactly the parts the mark
-  recorded. Otherwise it changes nothing.
+- A mark whose day is no longer today, by the phone's offset at that step, or that names no session,
+  is cleared and nothing is written, at the recovery's start and at any answer after the day has
+  ended. A mark is a row of the replica that ran its take, so a device reads only the mark of the
+  seat it holds.
+- Otherwise the device reads the result of each marked session heard from within `RECOVER_FOR`, as
+  §5.5 step 5 reads one. A session that answers with its text has its part replaced by it; one
+  whose result is gone or unknown keeps its part.
+- It writes only while the page's text has the mark's digest; the mark's lengths then say where
+  each part stands. Otherwise it changes nothing but the mark. A mark whose head, blank line and
+  parts do not give that page back byte for byte is no take's: it is cleared and nothing is written.
 - It clears the mark once every session has answered or `RECOVER_FOR` has passed for it.
-- It never opens a session and never records.
+- When the store says a write of its own or an Undo's did not commit, it is as it was before that
+  write, and reads that session's result again. It reads only by the mark the store holds: when
+  that mark names other sessions it starts again from it, reading again no session it already
+  has a read in flight for, and with none it ends.
+- It never opens a session and never records, and it writes nothing once a take has begun on the
+  device.
 
 - **INV-1.** A device writes no audio to storage and holds none in memory beyond §5.5.
 - **INV-2.** On the device that runs a take, nothing but the take changes the page's text while it
-  runs, and only settled words are saved, but for the end §5.4 step 3 names. A change another
-  device makes to the same page meanwhile meets the take's saves as it would meet typing: the later
-  save stands.
+  runs, and only settled words are saved, but for the words §5.4 steps 2 and 3 and §5.5 step 5 save
+  as they arrived. A change another device makes to the same page meanwhile meets the take's saves
+  as it would meet typing: the later save stands.
 - **INV-3.** A device sends audio only while a take is running and the app is in the foreground.
 - **INV-4.** Nothing of a take is logged or reported: no audio, no level, no word, no `callId` and
   no pass.
 
 ## §6 What a person sees
 
-What a person sees is built only from boards marked ✅ Ready for dev. The boards approved on
-2026-11-08 draw a finished recording written down at the end (Journal · iOS 03.3P to 03.6P, and
-03.8P at the largest text); R-1 replaces that interaction, so Talk is drawn again and approved
-before it is built. The first microphone request (03.1P), a refused microphone (03.2P) and offline
-(03.7P) keep their place, with their words checked against live Talk and §4's sentence.
+What a person sees on the iPhone is built from [Journal Talk's design](../design/ios/journal-talk.md)
+and its boards, marked ✅ Ready for dev. A refusal is said in the room's band, in one sentence, never
+in a sheet or an alert. (R-12)
 
 The design MUST draw, for the iPhone and the web: connecting; listening with words arriving;
 unsettled words told apart from settled ones; ending; the last minute; Undo of a take; a take that
@@ -266,14 +360,16 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 
 ## §9 Testing
 
-- **Stories.** `packages/api-contract/journal/talk/pauses.json` gives sequences of frame energies
-  and the frames after which a commit is sent: made-up ones for each clause of the rule, and
-  recorded ones from a quiet room, a car, a café, earbuds and a whisper. `takes/` gives scripts:
-  the person's acts, the service's messages and the connection's faults in, and out the frames
-  sent, the page's text and the saved text after each step, the mark, and how the take ends. They
-  cover every row of §5.4's table, each step of §5.5 and §5.6, a turn that settles out of order, an
-  empty turn, a take across the page's size limit, and typing that keeps `spoken`. Each language
-  runs every file, and a story lands before the rule it pins.
+- **Stories.** `packages/api-contract/journal/talk/pauses.json` gives frames of samples and their
+  energies, and sequences of frame energies and the frames after which a commit is sent: made-up
+  ones for each clause of the rule. Recorded ones from a quiet room, a car, a café, earbuds and a
+  whisper join the file when the floor is revised (§12). `takes/` gives scripts: the person's acts,
+  the service's messages and the connection's faults in, and out the frames sent, the page's text
+  and the saved text after each step, the mark, and how the take ends. They cover every row of
+  §5.4's table, each step of §5.5 and §5.6, a turn that settles out of order, an empty turn and a
+  take across the page's size limit. `saves.json` gives `SaveSpoken`'s decisions in the journal
+  corpus's forms, and the journal corpus's `page-actions.json` holds typing that keeps `spoken`.
+  Each language runs every file, and a story lands before the rule it pins.
 - **The service played.** No test in CI calls the AI service or a provider. Tests play the live
   door from `packages/api-contract/ai`.
 - **Through the real door.** Before a product screen depends on it, each surface drives a take
@@ -287,16 +383,26 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 ## §10 Observability
 
 - Events, with no word of the person's:
-  - `journal_talk_refused`, with the code and whether it came before or during a take;
+  - `journal_talk_refused`, with the row of §4 that held, its code, and whether it came before or
+    during a take;
   - `journal_talk_started`;
-  - `journal_talk_ended`, with how it ended, its code, its length in seconds as a bucket, its turns,
-    the turns the service had to commit itself, and its bridges as counts;
+  - `journal_talk_ended`, with how it ended (or that a change of account forgot it), its code, its length in
+    seconds as a bucket, its turns, the commits it sent, its bridges and its failed reads of the page as counts, and
+    what began each bridge;
   - `journal_talk_undone` and `journal_talk_recovered`, the second with how many sessions answered.
 - The web's present `journal_talk_take` and `journal_talk_retry` retire with its held recording.
-- Sentry, under static names: `ai-pass` and `ai-call` as the AI client reports them;
-  `journal-talk-capture` for a microphone or conversion failure; `journal-talk-recover` for a
-  recovery that could not read a result it should have. A refusal a person can act on is an event
-  and never an Issue.
+- Sentry, under static names: `ai-pass`, `ai-call` and, for the live door, `ai-live`, as the AI
+  client reports them; `subscription_read` for a subscription read that failed as no one expects;
+  `journal-talk-access` for a defect at the press that its read has not already reported, and for
+  an AI door the client could not read while the backend answered; `journal-talk-capture` for a
+  microphone or conversion failure; `journal-talk-save` for a save of a take refused or failed,
+  `journal-talk-read` for a take's read of the page that failed, and `journal-talk-send` for audio a
+  take could not send; `journal-talk-recover` for a result that could not be read as it should have
+  been, among them a lost session that said `started` whose result the service does not know. A
+  refused upgrade of the live door that the client does not read as a defect is `api_request_failed` with its status
+  on `/v1/calls`; a 400, a redirect or a second 401 is an `ai-live` report. A guarded save that found the page changed
+  is a refused save. A refusal a person can act on is an
+  event and never an Issue.
 - Each surface lists these in its observability document, and the iPhone's telemetry allowlist
   gains the AI service's routes.
 
@@ -309,28 +415,25 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | `PAUSE` | 7 frames | the pause rule's |
 | `MIN_TURN` | 10 speech frames, the service's 1 s | the pause rule's |
 | `SPEECH_MIN` | an energy of 10,737, which is −50 dBFS | the pause rule's |
-| `LIVENESS` | 2 s | Talk's |
+| `LIVENESS` | 2 s, under half the service's `LIVE_QUIET`: the phone gives a stalled session up, within twice `LIVENESS`, before the service cuts it | Talk's |
+| `OPEN_WAIT` | 15 s, over the service's `LIVE_OPEN` | Talk's |
 | `BRIDGE_WAIT` | 10 s, the service's `LIVE_BURST` | Talk's |
 | `MAX_BRIDGES` | 3 | Talk's |
+| `BRIDGE_RETRY` | 2 s | Talk's |
 | `END_WAIT` | 15 s, over the service's `LIVE_CLOSE_WAIT` | Talk's |
+| `DAY_MARGIN` | 5 s: how long before the phone's midnight a take's day ends, so that a save ordered at its last deadline commits inside the day when its timer is late | Talk's |
 | `RESULT_POLL` | 5 s | Talk's |
 | `RECOVER_FOR` | 10 min from when a session was last heard, the service's `RESULT_LINGER` | Talk's |
 
-## §12 Gaps this build closes, and what it asks of others
+## §12 Gaps this build closes
 
-- The iPhone app reads nothing about Windmill One or an allowance, has no microphone code and no
-  microphone permission text.
-- The iPhone's AI client fetches a pass only for a Coach profile and speaks no WebSocket.
+- Nothing triggers the recovery of a mark (§5.6) on the iPhone: the driver steps it, and the journal room does not yet
+  feed it when the room opens or returns.
 - The web never marks a page `spoken`, though the journal's architecture says it does.
 - The web's copy says no audio is kept anywhere, which the provider's 30 days makes untrue.
 - The live door refuses every session in production until its audio billing is verified.
-
-Asked of the AI service, for its own tree:
-
-- A session's result can answer that it is gone in the instant between its settling and its last
-  message; Talk reads once more after `RESULT_POLL`, and the service should not answer so.
-- A session whose connection has died holds one of the account's calls for some tens of seconds; a
-  shorter rule for a dead socket would let a bridge through sooner.
+- The floor of §5.2 as written stops counting speech once no whole quiet second is in the last ten.
+  It is revised from recordings (roadmap node `m2-revise-the-pause-floor`).
 
 The build makes false, and corrects in the same change, the sync engine's line that transcription
 stays a backend route and the journal architecture's account of Talk.
@@ -346,3 +449,11 @@ stays a backend route and the journal architecture's account of Talk.
 | R-5 | The app leaves the foreground during a take | The take ends and its words stay. Talk never records in the background. (2026-11-17) |
 | R-6 | The web's Talk | The same behaviour through the AI service, built after the iPhone's and before the backend's transcription model shuts down on 2027-02-26. (2026-11-17) |
 | R-7 | Which path the iPhone takes to the model | The AI service's live door, not the backend's route. (2026-11-17) |
+| R-8 | Audio kept during a bridge when the app leaves the foreground | Dropped. R-5 reaches it: audio is sent only while the app is in the foreground, and up to ten seconds of words can be lost. (2026-11-28) |
+| R-9 | Which microphone records when Bluetooth earbuds are worn | The earbuds'. (2026-11-28) |
+| R-10 | When the microphone is asked for | Only after every other check has passed: sign-in, connection, Windmill One and the allowance. (2026-11-28) |
+| R-11 | The screen during a take | Kept awake while a take runs. (2026-11-28) |
+| R-12 | Where Talk says why it cannot start | In the room's band, in one sentence. No sheet, no alert. (2026-11-28) |
+| R-13 | A person without Windmill One, while the iPhone has no store door | The band says "Talk is part of Windmill One." with the dismiss: no offer, no price. (2026-11-29) |
+| R-14 | An Undo that could not write because the page changed elsewhere | The band says "Couldn’t undo. The page changed." and the words stay, no longer lit. (2026-11-29) |
+| R-15 | The journal room is left, or a sheet covers it, during a take | The take ends as Stop ends it and its words stay; Talk listens only while its Stop is on screen. (2026-11-30) |

@@ -345,6 +345,16 @@ fn test_notification_subcommand_refuses_missing_key_and_bad_arguments() {
     for args in [
         &["test-notification"][..],
         &["test-notification", "staging"][..],
+        &["replay-history", "sandbox", "--since-hours", "0"][..],
+        &[
+            "replay-history",
+            "sandbox",
+            "--from-ms",
+            "200",
+            "--to-ms",
+            "100",
+        ][..],
+        &["transfer-binding", "only-one-arg"][..],
         &["unknown"][..],
     ] {
         let bad_args = Command::new(env!("CARGO_BIN_EXE_subscriptions"))
@@ -360,7 +370,7 @@ fn test_notification_subcommand_refuses_missing_key_and_bad_arguments() {
             line,
             json!({
                 "level": "ERROR",
-                "message": "usage: subscriptions [test-notification <sandbox|production>]",
+                "message": "usage: subscriptions [test-notification <sandbox|production> | replay-history <sandbox|production> (--since-hours <n> | --from-ms <ms> --to-ms <ms>) | transfer-binding <subscription-uuid> <target-account-uuid>]",
             }),
             "{args:?}"
         );

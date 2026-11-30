@@ -3,7 +3,10 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
-use server::config::{AppStoreApiConfig, AppStoreApiKey, Config, ConfigError, Problem};
+use server::config::{
+    AppStoreApiConfig, AppStoreApiKey, Config, ConfigError, DatabaseConfig, Problem,
+    ReplayHistoryConfig,
+};
 use storage::DatabaseUrl;
 use tracing_subscriber::filter::LevelFilter;
 
@@ -558,6 +561,58 @@ fn app_store_api_config_requires_every_key_variable_and_guards_test_url() {
                 result.unwrap_err(),
                 ConfigError {
                     variable: "SUBSCRIPTIONS_APP_STORE_API_TEST_URL",
+                    problem: Problem::RefusedInEnvironment,
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn replay_history_and_database_configs_validate_required_vars_and_guard_test_root() {
+    let private_key = p8();
+    let db_url = "postgresql://windmill_subscriptions:secret@db:5432/windmill_subscriptions";
+
+    assert_eq!(
+        DatabaseConfig::from_environment(|_| None).unwrap_err(),
+        ConfigError {
+            variable: "SUBSCRIPTIONS_DATABASE_URL",
+            problem: Problem::Missing,
+        }
+    );
+    assert_eq!(
+        DatabaseConfig::from_environment(|variable| match variable {
+            "SUBSCRIPTIONS_DATABASE_URL" => Some(db_url.to_owned()),
+            _ => None,
+        })
+        .unwrap()
+        .database_url,
+        db_url.parse::<DatabaseUrl>().unwrap()
+    );
+
+    for (env_name, allowed) in [
+        (Some("test"), true),
+        (Some("production"), false),
+        (None, false),
+    ] {
+        let result = ReplayHistoryConfig::from_environment(|variable| match variable {
+            "SUBSCRIPTIONS_DATABASE_URL" => Some(db_url.to_owned()),
+            "SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID" => Some("issuer".to_owned()),
+            "SUBSCRIPTIONS_APP_STORE_API_KEY_ID" => Some("key".to_owned()),
+            "SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY" => Some(private_key.clone()),
+            "SUBSCRIPTIONS_APP_STORE_TEST_ROOT" => {
+                Some("tests/fixtures/app_store/test-chain/root.cer".to_owned())
+            }
+            "SENTRY_ENVIRONMENT" => env_name.map(str::to_owned),
+            _ => None,
+        });
+        if allowed {
+            assert!(result.unwrap().app_store_test_root.is_some());
+        } else {
+            assert_eq!(
+                result.unwrap_err(),
+                ConfigError {
+                    variable: "SUBSCRIPTIONS_APP_STORE_TEST_ROOT",
                     problem: Problem::RefusedInEnvironment,
                 }
             );

@@ -2,6 +2,7 @@
 import argparse
 import base64
 import copy
+from decimal import Decimal
 import json
 from pathlib import Path
 import re
@@ -94,7 +95,7 @@ def call(value):
     require(value['tier'] in {'anonymous', 'free', 'one', 'background'}, 'unknown call tier')
     require((value['tier'] == 'background') == (value['client'] == 'server'), 'background differs from a server pass')
     require(value['requested'] in {'large', 'medium', 'small'}, 'unknown requested class')
-    require(value['provider'] in {'anthropic', 'openai', 'azure'}, 'unknown provider')
+    require(value['provider'] in {'anthropic', 'openai'}, 'unknown provider')
     require(value['client'] in {'ios', 'android', 'web', 'server'}, 'unknown client')
     for key in ['model', 'priceVersion', 'label']:
         require(isinstance(value[key], str) and value[key], 'missing metadata label')
@@ -274,8 +275,19 @@ def live_event(value):
             require(value['code'] in {'provider_failed', 'provider_unavailable', 'accounting_unavailable', 'invalid_request', 'funding_required'}, 'unknown live failure')
 
 
+def live_first_failure(code, value):
+    fields(value, 'type code text seconds charged allowance')
+    require(value['type'] == 'failed' and value['code'] == code, 'first failure differs from its name')
+    require(value['charged'] is None and value['seconds'] == 0 and value['text'] == '', 'first failure must be uncharged')
+    allowance(value['allowance'], nullable=True)
+    require((value['allowance'] is None) == (code == 'accounting_unavailable'), 'first failure allowance differs')
+    if value['allowance'] is not None:
+        require(value['allowance']['code'] == (code if code in {'concurrency_exhausted', 'subject_exhausted'} else 'ok'), 'first failure allowance code differs')
+        require(value['allowance']['capabilities']['transcription'] == (code != 'funding_required'), 'first failure allowance tier differs')
+
+
 def check(fixture):
-    fields(fixture, 'allowance allowances refusals prestreamRefusals textRequest textPictureRequest pictureUploads calls grantOutcomes textEvents textTerminals liveEvents liveFrames liveTerminals liveFirstFailures internalRequests internalCalls internalPrincipal internalPages corrections shared')
+    fields(fixture, 'allowance allowances refusals prestreamRefusals textRequest textPictureRequest pictureUploads calls grantOutcomes textEvents textTerminals liveEvents liveFrames liveTerminals liveFirstFailures liveDispatchFailures internalRequests internalCalls internalPrincipal internalPages corrections shared')
     allowance(fixture['allowance'])
     require(set(fixture['allowances']) == {'anonymous', 'free', 'one_subscription', 'one_owner', 'one_without_grant', 'subject_exhausted', 'free_month_exhausted', 'free_day_exhausted', 'concurrency_exhausted'}, 'allowance coverage differs')
     for value in fixture['allowances'].values():
@@ -317,10 +329,16 @@ def check(fixture):
     for value in fixture['textEvents'] + list(fixture['textTerminals'].values()):
         text_event(value)
     require(set(fixture['liveTerminals']) == {'completed', 'subject_exhausted', 'funding_required', 'paused', 'session_limit', 'idle', 'went_away', 'restarting', 'provider_failed', 'accounting_unavailable', 'invalid_request', 'provider_unavailable', 'null_charged'}, 'live terminal coverage differs')
-    for value in fixture['liveEvents'] + list(fixture['liveTerminals'].values()) + list(fixture['liveFirstFailures'].values()):
+    for value in fixture['liveEvents'] + list(fixture['liveTerminals'].values()):
         live_event(value)
-    for value in fixture['liveFirstFailures'].values():
-        require(value['charged'] is None and value['seconds'] == 0 and value['text'] == '', 'first failure must be uncharged')
+    require(set(fixture['liveFirstFailures']) == {'invalid_request', 'conflict', 'rate_limited', 'busy', 'accounting_unavailable', 'funding_required', 'concurrency_exhausted', 'subject_exhausted', 'paused', 'provider_unavailable'}, 'live first failure coverage differs')
+    for code, value in fixture['liveFirstFailures'].items():
+        live_first_failure(code, value)
+    require(set(fixture['liveDispatchFailures']) == {'accounting_unavailable', 'busy'}, 'live dispatch failure coverage differs')
+    for code, value in fixture['liveDispatchFailures'].items():
+        fields(value, 'type code text seconds charged allowance')
+        require(value['type'] == 'failed' and value['code'] == code, 'dispatch failure differs from its name')
+        require(value['text'] == '' and value['seconds'] == 0 and value['charged'] == '0' and value['allowance'] is None, 'a dispatch failure is an unconsumed call with no allowance')
     require([value.get('type') for value in fixture['liveFrames']] == ['context', 'commit', 'end'], 'live controls incomplete')
     for value in fixture['liveFrames']:
         fields(value, 'type keywords' if value['type'] == 'context' else 'type')
@@ -363,7 +381,7 @@ def check(fixture):
         require(value['kind'] in {'free_month', 'free_day', 'background_month', 'background_day'}, 'shared budget kind differs')
     for value in fixture['shared']['fuses']:
         fields(value, 'provider spent limit paused')
-        require(value['provider'] in {'anthropic', 'openai', 'azure'}, 'unknown fuse provider')
+        require(value['provider'] in {'anthropic', 'openai'}, 'unknown fuse provider')
         require(type(value['paused']) is bool and value['paused'] == (money(value['spent']) > money(value['limit'])), 'fuse threshold differs')
 
 
@@ -395,6 +413,18 @@ def negative_probes(fixture):
         ('missing live charge', lambda f: f['liveTerminals']['completed'].pop('charged')),
         ('completed with cut code', lambda f: f['liveTerminals']['completed'].update(code='idle')),
         ('unknown control field', lambda f: f['liveFrames'][1].update(language='en')),
+        ('missing first failure', lambda f: f['liveFirstFailures'].pop('concurrency_exhausted')),
+        ('charged first failure', lambda f: f['liveFirstFailures']['busy'].update(charged='0')),
+        ('first failure typed as a cut', lambda f: f['liveFirstFailures']['paused'].update(type='ended', stop='cut')),
+        ('terminal failure with a first failure code', lambda f: f['liveTerminals']['provider_failed'].update(code='busy')),
+        ('terminal failure renamed conflict', lambda f: f['liveTerminals']['provider_failed'].update(code='conflict')),
+        ('terminal cut sent as a failure', lambda f: f['liveTerminals']['subject_exhausted'].update(type='failed') or f['liveTerminals']['subject_exhausted'].pop('stop')),
+        ('mid-session failure rate_limited', lambda f: f['liveTerminals']['invalid_request'].update(code='rate_limited')),
+        ('event failure concurrency_exhausted', lambda f: f['liveEvents'].append(dict(f['liveTerminals']['provider_failed'], code='concurrency_exhausted'))),
+        ('funding first failure with a transcription tier', lambda f: f['liveFirstFailures']['funding_required'].update(allowance=f['allowances']['one_owner'])),
+        ('exhausted first failure with an ok allowance', lambda f: f['liveFirstFailures']['subject_exhausted'].update(allowance=f['allowances']['one_owner'])),
+        ('dispatch failure with an allowance', lambda f: f['liveDispatchFailures']['busy'].update(allowance=f['allowances']['one_owner'])),
+        ('uncharged dispatch failure', lambda f: f['liveDispatchFailures']['accounting_unavailable'].update(charged=None)),
         ('missing tool answer', lambda f: f['textRequest']['messages'][2].update(results=[])),
         ('strictness not a boolean', lambda f: f['textRequest']['tools'][0].update(strict='yes')),
     ]
@@ -409,6 +439,38 @@ def negative_probes(fixture):
     return len(probes)
 
 
+QUIET_LINE = r'^pub const LIVE_QUIET: Duration = Duration::from_secs\((\d+)\);$'
+LIVENESS_ROW = r'^\| `LIVENESS` \| (\d+(?:\.\d+)?) s\b'
+
+
+def live_quiet_outlasts_the_phone(config, talk):
+    quiet = re.search(QUIET_LINE, config, re.MULTILINE)
+    liveness = re.search(LIVENESS_ROW, talk, re.MULTILINE)
+    require(quiet is not None and liveness is not None, "LIVE_QUIET or Journal Talk's LIVENESS not found")
+    require(Decimal(quiet[1]) > 2 * Decimal(liveness[1]), "LIVE_QUIET must be more than twice Journal Talk's LIVENESS")
+
+
+def quiet_probes(config, talk):
+    quiet = re.search(QUIET_LINE, config, re.MULTILINE)
+    liveness = re.search(LIVENESS_ROW, talk, re.MULTILINE)
+    row = liveness[0]
+    half = Decimal(quiet[1]) / 2
+    probes = [
+        ('LIVE_QUIET at twice LIVENESS', config.replace(quiet[0], quiet[0].replace(f'({quiet[1]})', f'({int(2 * Decimal(liveness[1]))})')), talk, 'more than twice'),
+        ('LIVENESS at half LIVE_QUIET, with a decimal', config, talk.replace(row, row.replace(f'{liveness[1]} s', f'{half} s')), 'more than twice'),
+        ('LIVENESS above half LIVE_QUIET, with a decimal', config, talk.replace(row, row.replace(f'{liveness[1]} s', f'{half + Decimal("0.5")} s')), 'more than twice'),
+        ('LIVE_QUIET missing', config.replace(quiet[0], ''), talk, 'not found'),
+    ]
+    for name, changed_config, changed_talk, reason in probes:
+        try:
+            live_quiet_outlasts_the_phone(changed_config, changed_talk)
+        except ValueError as error:
+            require(reason in str(error), f'checker refused {name} for another reason: {error}')
+            continue
+        raise ValueError(f'checker accepted {name}')
+    return len(probes)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('path', nargs='?', type=Path, default=Path(__file__).resolve().parent / 'wire' / 'fixtures.json')
@@ -416,7 +478,11 @@ def main():
     args = parser.parse_args()
     fixture = json.loads(args.path.read_text())
     check(fixture)
-    count = negative_probes(fixture)
+    root = Path(__file__).resolve().parents[3]
+    config = (root / 'services/ai/crates/server/src/config.rs').read_text()
+    talk = (root / 'docs/foundation/journal-talk.md').read_text()
+    live_quiet_outlasts_the_phone(config, talk)
+    count = negative_probes(fixture) + quiet_probes(config, talk)
     print(f'AI wire contracts verified; {count} independent negative probes rejected')
 
 

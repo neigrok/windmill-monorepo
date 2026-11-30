@@ -30,7 +30,7 @@ use config::*;
 use futures_util::stream;
 use guards::{Rates, Refusals};
 use policy::Policy;
-use results::{ResultEntry, Results};
+use results::{LastMessage, ResultEntry, Results};
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
@@ -253,11 +253,19 @@ async fn no_store(State(service): State<Arc<Service>>, request: Request, next: N
                     .map(|value| value.0)
             })
             .unwrap_or("invalid_request");
+        let labels = response
+            .extensions()
+            .get::<FundLabels>()
+            .copied()
+            .unwrap_or_default();
         tracing::info!(
             operation,
             product = "ai",
             door = "internal",
             outcome,
+            funded = labels.funded,
+            trimmed = labels.trimmed,
+            reason = labels.reason,
             duration_ms,
             "write"
         );
@@ -659,8 +667,15 @@ pub async fn existing_result(
     };
     if entry.transcription {
         return match entry.last() {
-            Some(data) => ([(header::CONTENT_TYPE, "application/json")], data).into_response(),
-            None => reject(service, identity, StaticCode::ResultGone, "call.result").await,
+            LastMessage::Stored(data) => {
+                ([(header::CONTENT_TYPE, "application/json")], data).into_response()
+            }
+            LastMessage::Pending => {
+                reject(service, identity, StaticCode::Conflict, "call.result").await
+            }
+            LastMessage::Gone => {
+                reject(service, identity, StaticCode::ResultGone, "call.result").await
+            }
         };
     }
     event_stream(entry, after)
@@ -857,7 +872,7 @@ async fn text(
     {
         Ok(fuse) if !fuse.paused => {}
         Ok(_) => {
-            sentry::capture_message("provider.fuse", sentry::Level::Warning);
+            telemetry::report_fuse(route.provider);
             return reject(&service, &identity, StaticCode::Paused, "call.text").await;
         }
         Err(code) => return reject(&service, &identity, code, "call.text").await,
@@ -1041,6 +1056,8 @@ async fn text_task(
         failure_kind: outcome.failure.as_ref().map(|failure| failure.kind),
         refusal: outcome.failure.as_ref().and_then(|failure| failure.refusal),
         usage,
+        went_away: None,
+        late_frames: None,
     };
     let charged = settle(
         service.clone(),
@@ -1083,7 +1100,6 @@ pub async fn settle(
 ) -> Option<NanoUsd> {
     let (sender, receiver) = oneshot::channel();
     tokio::spawn(async move {
-        let _active = active;
         let mut sender = Some(sender);
         let start = Instant::now();
         let mut reported = false;
@@ -1097,16 +1113,19 @@ pub async fn settle(
             .await
             {
                 Ok(Ok(outcome)) => {
-                    signal.finish(&call, &settlement, &outcome, service.config.environment);
+                    drop(active);
+                    if let Some(sender) = sender.take() {
+                        let _ = sender.send(Some(outcome.charged));
+                    }
                     if outcome.excess > NanoUsd::ZERO {
                         telemetry::report_failure("ledger.settle", "reservation_excess", None);
                     }
                     if outcome.state == CallState::Assumed {
                         telemetry::report_failure("ledger.settle", "assumed", None);
                     }
-                    if let Some(sender) = sender.take() {
-                        let _ = sender.send(Some(outcome.charged));
-                    }
+                    signal
+                        .finish(&call, &settlement, &outcome, service.config.environment)
+                        .await;
                     break;
                 }
                 Ok(Err(StaticCode::InvalidRequest))
@@ -1169,10 +1188,12 @@ async fn fund(
         Ok(value) => value,
         Err(code) => return refusal(code.as_str(), None),
     };
-    grant_response(
-        "grant.fund",
-        crate::database("ledger.fund", service.ledger.fund(fund, service.now())).await,
-    )
+    let decision = crate::database("ledger.fund", service.ledger.fund(fund, service.now())).await;
+    let mut response = grant_response("grant.fund", decision.map(FundDecision::outcome));
+    if let Ok(decision) = decision {
+        response.extensions_mut().insert(decision.labels());
+    }
+    response
 }
 async fn close(
     State(service): State<Arc<Service>>,

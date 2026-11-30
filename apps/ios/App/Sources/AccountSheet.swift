@@ -248,7 +248,8 @@ struct AccountSheet: View {
 
   func errorText(_ error: String) -> some View { Text(error).font(ShellType.meta).foregroundStyle(brand).accessibilityIdentifier("auth-error") }
 
-  // The sign-in a room opens for one of its own verbs says that verb (Roadmap · iOS 09.2a, 09.9a, 09.10b).
+  // The sign-in a room opens for one of its own verbs says that verb (Roadmap · iOS 09.2a, 09.9a, 09.10b); Talk says first
+  // what it is part of, and that it works on an account that has it (Journal · iOS 03.12P).
   func signIn(for reason: AppModel.RoomSignIn) -> some View {
     VStack(alignment: .leading, spacing: 14) {
       Group {
@@ -256,8 +257,12 @@ struct AccountSheet: View {
         case .fork: Text("Sign in to fork this roadmap.")
         case .link: Text("Sign in to open this roadmap.")
         case .share: Text("Sign in to share this roadmap.")
+        case .talk: Text("Talk is part of Windmill One.")
         }
       }.font(ShellType.title)
+      if reason == .talk {
+        Text("Sign in to use it on an account that has it.").font(ShellType.body).foregroundStyle(dim)
+      }
       if model.canSignIn {
         authDoors.padding(.top, 10)
       } else {
