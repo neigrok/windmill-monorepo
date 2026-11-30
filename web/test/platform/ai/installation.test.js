@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { accessState } from '../../../src/platform/agent/turn.js';
 import { AiClient } from '../../../src/platform/ai/client.js';
 import { Installation, installationOf } from '../../../src/platform/ai/installation.js';
@@ -351,4 +352,11 @@ test('a page holds one installation for an API base, which reads the browser\'s 
   await page.signedInAs('account-a');
   assert.deepEqual({ same: installationOf('https://one-page.invalid') === page, other: installationOf('https://another.invalid') === page, held: await page.credential(), requests, settled: kept.has('windmill:ai-installation:settled') },
     { same: true, other: false, held: 'A'.repeat(43), requests: ['include https://one-page.invalid/v1/ai/installations/bind'], settled: true });
+});
+
+test('nothing in the app constructs an installation but the page\'s one accessor', () => {
+  const root = new URL('../../../src/', import.meta.url);
+  const constructing = readdirSync(root, { recursive: true }).filter((path) => /\.jsx?$/.test(path))
+    .filter((path) => /new Installation\(/.test(readFileSync(new URL(path, root), 'utf8')));
+  assert.deepEqual(constructing, ['platform/ai/installation.js']);
 });
