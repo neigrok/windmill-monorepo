@@ -697,7 +697,6 @@
   "gym.workout.setOf": "Set {position} of {total}",
   "gym.workout.tabTitle": "{clock} · {name}",
   "gym.workout.roomTitle": "Gym · Windmill",
-  "gym.app.roomActions": "More actions",
   "gym.common.save": "Save",
   "gym.log.unknownMovement": "Unnamed movement",
   "gym.logbook.addNote": "Add a note",

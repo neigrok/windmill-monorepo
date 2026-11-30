@@ -3,7 +3,7 @@
 
 import React, { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CloudOff } from 'lucide-react';
-import { BrandMark, Button, Menu, Tooltip } from '../../design-system';
+import { BrandMark, Tooltip } from '../../design-system';
 import { PageFrame } from '../PageFrame.jsx';
 import { useOfferedAccountRows } from '../ProductSessions.jsx';
 import { PRODUCTS } from '../products.js';
@@ -16,30 +16,10 @@ import { ShellHome } from './ShellHome.jsx';
 import './chrome.css';
 import { navigate } from '../navigation.js';
 import { useRoomStatus } from '../roomStatus.js';
-import { useRoomActions } from '../roomActions.js';
+import { RoomActions, useRoomActions } from '../roomActions.jsx';
 import { t } from '../i18n/app/index.js';
 
 const STATUS_TOOLTIP_HOLD = 4000;
-
-// The room's verbs before the seat: each an icon with its words as a tooltip, the labelled one a button with its words; under
-// 760 one ⋯ holds them all, the one drawn nearest the seat first.
-function RoomActions({ actions }) {
-  return (
-    <div className="wm-head-actions">
-      <div className="wm-head-actions-wide">
-        {actions.map(({ id, label, icon: ActionIcon, labelled, onSelect }) => (labelled
-          ? <Button key={id} variant="secondary" size="sm" icon={<ActionIcon size={16} aria-hidden="true" />} onClick={onSelect}>{label}</Button>
-          : <Tooltip key={id} label={label} side="bottom">
-            <button type="button" className="wm-head-action" aria-label={label} onClick={onSelect}><ActionIcon size={16} aria-hidden="true" /></button>
-          </Tooltip>))}
-      </div>
-      <div className="wm-head-actions-narrow">
-        <Menu label={t('shell.chrome.roomActions')} items={[...actions].reverse()
-          .map(({ label, icon: ActionIcon, onSelect }) => ({ label, run: onSelect, icon: <ActionIcon size={16} aria-hidden="true" /> }))} />
-      </div>
-    </div>
-  );
-}
 
 function RoomStatus({ status }) {
   const line = status?.line ?? '';

@@ -1,4 +1,7 @@
-import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import React, { useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { Button, Menu, Tooltip } from '../design-system/index.js';
+import { t } from './i18n/app/index.js';
+import './roomActions.css';
 
 // The active room's verbs in the head it sits under, through one lease at a time as roomStatus.js publishes its status.
 // An action is `{ id, label, icon, labelled, onSelect }`: `label` is the room's own translated words, `icon` a component the
@@ -51,4 +54,24 @@ export function useRoomActions() {
     if (publication !== getPublication()) redraw((version) => version + 1);
   }, [publication]);
   return publication?.actions ?? [];
+}
+
+// The room's verbs as a head draws them before its seat, the shell's or a room's own: each an icon with its words as a
+// tooltip, the labelled one a button with its words; under 760 one ⋯ holds them all, the one drawn nearest the seat first.
+export function RoomActions({ actions }) {
+  return (
+    <div className="wm-head-actions">
+      <div className="wm-head-actions-wide">
+        {actions.map(({ id, label, icon: ActionIcon, labelled, onSelect }) => (labelled
+          ? <Button key={id} variant="secondary" size="sm" icon={<ActionIcon size={16} aria-hidden="true" />} onClick={onSelect}>{label}</Button>
+          : <Tooltip key={id} label={label} side="bottom">
+            <button type="button" className="wm-head-action" aria-label={label} onClick={onSelect}><ActionIcon size={16} aria-hidden="true" /></button>
+          </Tooltip>))}
+      </div>
+      <div className="wm-head-actions-narrow">
+        <Menu label={t('shell.chrome.roomActions')} items={[...actions].reverse()
+          .map(({ label, icon: ActionIcon, onSelect }) => ({ label, run: onSelect, icon: <ActionIcon size={16} aria-hidden="true" /> }))} />
+      </div>
+    </div>
+  );
 }

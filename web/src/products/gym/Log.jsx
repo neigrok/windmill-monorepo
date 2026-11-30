@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PersonStanding, Plus, Rows3, Share2 } from 'lucide-react';
 import { Button, useMediaQuery } from '../../design-system/index.js';
 import { Id } from '../../platform/domain-kit/entities.js';
-import { registerRoomActions } from '../../shell/roomActions.js';
+import { registerRoomActions } from '../../shell/roomActions.jsx';
 import { Back } from './Back.jsx';
 import { failureReason, GymRefusal, isStoreFailure } from './errors.js';
 import { useBodyweight, WeighInSheet, BodyweightChart } from './bodyweight/Bodyweight.jsx';

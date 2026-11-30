@@ -772,7 +772,7 @@ test('the log’s door to a past workout stands labelled in the shell bar, open 
   browserWith();
   await gymAccount(t, [confirmed('session', 'sessionLive1', { startedAt: NOW })]);
   const { LogList } = await loadScreen('products/gym/Log.jsx');
-  const { getRoomActions } = await loadScreen('shell/roomActions.js');
+  const { getRoomActions } = await loadScreen('shell/roomActions.jsx');
   const running = { id: 'sessionLive1', startedAt: NOW };
   renderHook(t, () => { const screen = LogList({ log: roomLog({ session: running, summaries: [running] }) }); return screen.type(screen.props); }, { live: true });
   await settle();

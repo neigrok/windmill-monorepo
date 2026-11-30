@@ -227,9 +227,9 @@ test('Chromium: signed out, the gym room is the room on the browser’s copy, wi
   await page.evaluate(() => { window.location.hash = '#/gym/log'; });
   await page.locator('.gym-day-band .gym-col-routine', { hasText: 'Pull day' }).waitFor();
   assert.deepEqual({
-    share: await page.locator(':is(.wm-head-actions-wide, .gym-own-actions-wide) [aria-label="Share log"]').count(),
-    past: await page.locator(':is(.wm-head-actions-wide, .gym-own-actions-wide)').getByText('Add past workout').count(),
-    weigh: await page.locator(':is(.wm-head-actions-wide, .gym-own-actions-wide) [aria-label="Weigh in"]').isVisible(),
+    share: await page.locator('.wm-head-actions-wide [aria-label="Share log"]').count(),
+    past: await page.locator('.wm-head-actions-wide').getByText('Add past workout').count(),
+    weigh: await page.locator('.wm-head-actions-wide [aria-label="Weigh in"]').isVisible(),
     copies: await page.locator('.gym-browser-copies').count(),
     said: await page.getByText(/this (browser|device)/i).count(),
   }, { share: 0, past: 0, weigh: true, copies: 0, said: 0 }, 'The log reads the browser’s training, says nothing of where it is kept, and leaves out the account’s doors');

@@ -45,7 +45,7 @@ test('the shell bar’s Weigh in opens one sheet beside Add past workout, and th
   browserWith();
   const gym = await gymAccount(t);
   const { LogList } = await loadScreen('products/gym/Log.jsx');
-  const { getRoomActions } = await loadScreen('shell/roomActions.js');
+  const { getRoomActions } = await loadScreen('shell/roomActions.jsx');
   const unconfirmed = renderHook(t, () => drawnLog(LogList, { log: quietLog() }), { live: true });
   await settle();
   assert.deepEqual(getRoomActions().map(({ id, label, labelled }) => ({ id, label, labelled })),
@@ -77,7 +77,7 @@ test('a refused save shows the log’s own sentence in the sheet and leaves it o
   browserWith();
   const gym = await gymAccount(t);
   const { LogList } = await loadScreen('products/gym/Log.jsx');
-  const { getRoomActions } = await loadScreen('shell/roomActions.js');
+  const { getRoomActions } = await loadScreen('shell/roomActions.jsx');
   const screen = renderHook(t, () => drawnLog(LogList, { log: quietLog() }), { live: true });
   await settle();
   getRoomActions().find((action) => action.id === 'weigh-in').onSelect();

@@ -18,18 +18,18 @@ const HINT_EDITS = 3;
 
 // A weight as the log prints a body's: one decimal at least, the two the wire holds when it holds them.
 const BODY = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
-export function bodyReading(weightKg, unit = weightUnit()) {
+function bodyReading(weightKg, unit = weightUnit()) {
   return BODY.format(Number(weightReading(weightKg, unit)));
 }
 
 // An estimate as the table states it: the account's unit, to a tenth.
-export function estimateReading(e1rm, unit = weightUnit()) {
+function estimateReading(e1rm, unit = weightUnit()) {
   const shown = estimateValue(e1rm, unit);
   return shown === '—' ? shown : Number(shown).toFixed(1);
 }
 
 // A change signed with a real minus, no colour and no arrow.
-export function changeReading(changeKg, unit = weightUnit()) {
+function changeReading(changeKg, unit = weightUnit()) {
   if (changeKg === null) return '';
   return `${changeKg > 0 ? '+' : changeKg < 0 ? '−' : ''}${bodyReading(Math.abs(changeKg), unit)}`;
 }

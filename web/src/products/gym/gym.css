@@ -2952,18 +2952,7 @@ button.gym-set:hover {
 }
 
 /* The room's actions in its own head, before the seat (standalone; the shell bar draws them in the shell). */
-.gym-own-actions { display: flex; align-items: center; margin-left: auto; margin-right: 8px; }
-.gym-own-actions-wide { display: flex; align-items: center; gap: 4px; }
-.gym-own-actions-narrow { display: none; }
-.gym-own-action {
-  width: 32px; height: 32px; display: inline-grid; place-items: center; border: 0; border-radius: var(--radius-full);
-  background: transparent; color: var(--gym-ink-dim); cursor: pointer;
-}
-.gym-own-action:hover { background: var(--gym-raised); color: var(--gym-ink); }
-@media (width < 760px) {
-  .gym-own-actions-wide { display: none; }
-  .gym-own-actions-narrow { display: flex; }
-}
+.gym-own-header .wm-head-actions { margin-left: auto; margin-right: 8px; }
 
 /* The web frame: scrollable content above a persistent, centred gym panel. */
 .gym-own-header {

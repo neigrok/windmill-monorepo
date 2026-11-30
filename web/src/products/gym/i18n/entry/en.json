@@ -56,8 +56,6 @@
   "gym.log.weekdayAt": "{weekday} {time}",
   "gym.log.sessionMetaOpen": "{day}   ·   {started}   ·   in progress   ·   {sets}",
   "gym.log.sessionMetaFinished": "{day}   ·   {started}–{finished}   ·   {length}   ·   {sets}",
-  "gym.log.todayAt": "today · {time}",
-  "gym.log.whenInProgress": "{when} · in progress",
   "gym.log.ago": "{days, plural, =0 {today} =1 {yesterday} other {# days ago}}",
   "gym.log.durationMinutes": "{minutes}m",
   "gym.log.durationHours": "{hours}h {minutes}m",

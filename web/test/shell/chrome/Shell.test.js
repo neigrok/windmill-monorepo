@@ -237,7 +237,7 @@ test('each room link reserves its own label without changing the visible text or
 
 test('a room\'s published actions sit before the seat: icons named by their words, the labelled one a button, all of them in one ⋯ narrow', async (t) => {
   browser();
-  const { registerRoomActions } = await loadScreen('shell/roomActions.js');
+  const { registerRoomActions } = await loadScreen('shell/roomActions.jsx');
   const Share = () => null;
   const Plus = () => null;
   const share = () => {};

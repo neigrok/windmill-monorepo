@@ -1036,7 +1036,7 @@ async function weighInRoom(t, entries) {
   const gym = await gymAccount(t, entries.map(({ dateLocal, weightKg, recordedAt }) => confirmed('weighin', dateLocal, { kg: weightKg, recordedAt })));
   const { useTrainingLog } = await loadScreen('products/gym/useTrainingLog.js');
   const screens = await loadScreen('products/gym/Log.jsx');
-  const { getRoomActions } = await loadScreen('shell/roomActions.js');
+  const { getRoomActions } = await loadScreen('shell/roomActions.jsx');
   const named = (tree, name) => elementsOf(tree).find((each) => typeof each.type === 'function' && each.type.name === name);
   const view = renderHook(t, () => {
     const log = useTrainingLog();

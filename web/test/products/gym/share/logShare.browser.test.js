@@ -42,7 +42,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
       assert.equal(await page.locator('.gym-cell-note').count(), 0, 'no set carries a note mark');
       assert.equal(await page.locator('[data-session="ses_b"] .gym-fact[title]').count(), 0, 'a workout that closed on its own is not marked for a stranger');
       assert.equal(await page.locator('.gym-day.is-weigh-in, .gym-weight-row').count(), 0, 'no weigh-in');
-      assert.equal(await page.locator('.wm-head-actions, .gym-own-actions').count(), 0, 'no verb in the shell bar');
+      assert.equal(await page.locator('.wm-head-actions').count(), 0, 'no verb in the shell bar');
       assert.deepEqual(await page.locator('[data-session="ses_a"] .gym-move').first().locator('.gym-cell').allTextContents(), ['80 × 5', '80 × 5']);
       assert.equal(/left shoulder|easy|knees|RPE|@9/.test(await page.locator('.gym-read-only-log').innerText()), false);
     });

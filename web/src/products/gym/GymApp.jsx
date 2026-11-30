@@ -1,10 +1,10 @@
 import React from 'react';
-import { Button, Menu, Toast, Tooltip } from '../../design-system/index.js';
+import { Toast } from '../../design-system/index.js';
 import { useAppearance } from '../../shell/useAppearance.js';
 import { ProductSwitcher } from '../../shell/ProductSwitcher.jsx';
 import { navigate } from '../../shell/navigation.js';
 import { useSyncReplica } from '../../platform/sync/react.js';
-import { useRoomActions } from '../../shell/roomActions.js';
+import { RoomActions, useRoomActions } from '../../shell/roomActions.jsx';
 import { useAuth } from '../../shell/auth/AuthProvider.jsx';
 import { AccountSeat } from '../../shell/auth/AccountSeat.jsx';
 import { useSignInDoor, useSignInDoorHost } from '../../shell/auth/SignInDoor.jsx';
@@ -93,13 +93,12 @@ export function GymApp({ hash, inShell = false }) {
 }
 
 // Standalone, the room draws its own head: the room's actions (the log's verbs while it shows) before the account seat, as
-// the shell bar draws them in the shell — under 760 one ⋯ holds them all.
+// the shell bar draws them in the shell.
 function Chrome({ inShell, user, status, onSignIn, onSignOut }) {
   const actions = useRoomActions();
   if (inShell) return null;
   return (
-    <>
-      <header className="gym-own-header">
+    <header className="gym-own-header">
       <div className="gym-own-seat">
         <AccountSeat
           user={user}
@@ -111,17 +110,11 @@ function Chrome({ inShell, user, status, onSignIn, onSignOut }) {
           onConnect={() => { window.location.hash = '#/connect'; }}
         />
       </div>
-      {actions.length > 0 && <div className="gym-own-actions">
-        <span className="gym-own-actions-wide">{actions.map(({ id, label, icon: ActionIcon, labelled, onSelect }) => (labelled
-          ? <Button key={id} variant="secondary" size="sm" icon={<ActionIcon size={16} aria-hidden="true" />} onClick={onSelect}>{label}</Button>
-          : <Tooltip key={id} label={label} side="bottom"><button type="button" className="gym-own-action" aria-label={label} onClick={onSelect}><ActionIcon size={16} aria-hidden="true" /></button></Tooltip>))}</span>
-        <span className="gym-own-actions-narrow"><Menu label={t('gym.app.roomActions')} items={[...actions].reverse()
-          .map(({ label, icon: ActionIcon, onSelect }) => ({ label, run: onSelect, icon: <ActionIcon size={16} aria-hidden="true" /> }))} /></span>
-      </div>}
+      {actions.length > 0 && <RoomActions actions={actions} />}
       <div className="gym-own-switch">
         <ProductSwitcher current="gym" />
-      </div></header>
-    </>
+      </div>
+    </header>
   );
 }
 

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getRoomActions, registerRoomActions, subscribeRoomActions, useRoomActions } from '../../src/shell/roomActions.js';
-import { renderHook } from '../products/gym/harness.mjs';
+import { loadScreen, renderHook } from '../products/gym/harness.mjs';
+
+const { getRoomActions, registerRoomActions, subscribeRoomActions, useRoomActions } = await loadScreen('shell/roomActions.jsx');
 
 test('a room\'s actions stand from its publication until it releases them', (t) => {
   const Share = () => null;
