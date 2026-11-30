@@ -642,7 +642,7 @@
     }
   },
   {
-    "case": "the links replace the draft's whole, each address trimmed as the domain stores it and a title left out empty",
+    "case": "the links replace the draft's whole, each address as the form's link sheet stores it and a title left out empty",
     "about": "t_0000000000000001",
     "given": {
       "trees": [
@@ -2244,7 +2244,7 @@
     }
   },
   {
-    "case": "a mail address the room shows is not one the form's link form takes",
+    "case": "each address is stored as the form's link sheet stores what a person types: https before one that names no scheme, its scheme and host as typed, and each character a web address cannot hold written as the percent-escapes of its UTF-8 bytes",
     "about": "t_0000000000000001",
     "given": {
       "trees": [
@@ -2380,7 +2380,586 @@
         "treeId": "t_0000000000000001",
         "links": [
           {
-            "url": "mailto:skipper@example.org"
+            "url": "sailing.example/reefing guide"
+          },
+          {
+            "url": "  https://sailing.example/heave to?wind=force 6#step 2  "
+          },
+          {
+            "url": "HTTPS://Sailing.Example/Path"
+          },
+          {
+            "url": "https://sailing.example/café"
+          },
+          {
+            "url": "https://sailing.example/a%20b"
+          },
+          {
+            "url": "https://sailing.example/100%"
+          },
+          {
+            "url": "https://sailing.example/%zz"
+          },
+          {
+            "url": "https://sailing.example/a|b{c}^`\"<>\\"
+          },
+          {
+            "url": "https://sailing.example/!$&'()*+,;=:@~-._"
+          },
+          {
+            "url": "https://user:pw@sailing.example:8080/x?y=1 2#frag ment"
+          },
+          {
+            "url": "https://us er@sailing.example/"
+          },
+          {
+            "url": "https://a@b@sailing.example/"
+          },
+          {
+            "url": "https://[::1]:8080/x"
+          },
+          {
+            "url": "sailing.example:8080/x"
+          },
+          {
+            "url": "https://sailing.example?q=a b"
+          },
+          {
+            "url": "https://sailing.example/#a#b"
+          },
+          {
+            "url": "https://sailing.example/[x]"
+          },
+          {
+            "url": "https://sailing.example/knot😀"
+          }
+        ]
+      }
+    },
+    "expect": {
+      "draft": {
+        "step": "n",
+        "label": "",
+        "description": "",
+        "color": "sky",
+        "requires": [],
+        "opens": [],
+        "links": [
+          {
+            "url": "https://sailing.example/reefing%20guide",
+            "label": ""
+          },
+          {
+            "url": "https://sailing.example/heave%20to?wind=force%206#step%202",
+            "label": ""
+          },
+          {
+            "url": "HTTPS://Sailing.Example/Path",
+            "label": ""
+          },
+          {
+            "url": "https://sailing.example/caf%C3%A9",
+            "label": ""
+          },
+          {
+            "url": "https://sailing.example/a%20b",
+            "label": ""
+          },
+          {
+            "url": "https://sailing.example/100%25",
+            "label": ""
+          },
+          {
+            "url": "https://sailing.example/%25zz",
+            "label": ""
+          },
+          {
+            "url": "https://sailing.example/a%7Cb%7Bc%7D%5E%60%22%3C%3E%5C",
+            "label": ""
+          },
+          {
+            "url": "https://sailing.example/!$&'()*+,;=:@~-._",
+            "label": ""
+          },
+          {
+            "url": "https://user:pw@sailing.example:8080/x?y=1%202#frag%20ment",
+            "label": ""
+          },
+          {
+            "url": "https://us%20er@sailing.example/",
+            "label": ""
+          },
+          {
+            "url": "https://a%40b@sailing.example/",
+            "label": ""
+          },
+          {
+            "url": "https://[::1]:8080/x",
+            "label": ""
+          },
+          {
+            "url": "https://sailing.example:8080/x",
+            "label": ""
+          },
+          {
+            "url": "https://sailing.example?q=a%20b",
+            "label": ""
+          },
+          {
+            "url": "https://sailing.example/#a%23b",
+            "label": ""
+          },
+          {
+            "url": "https://sailing.example/%5Bx%5D",
+            "label": ""
+          },
+          {
+            "url": "https://sailing.example/knot%F0%9F%98%80",
+            "label": ""
+          }
+        ]
+      },
+      "result": {
+        "filled": [
+          "links"
+        ]
+      }
+    }
+  },
+  {
+    "case": "an address of another scheme than http or https",
+    "about": "t_0000000000000001",
+    "given": {
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "Learn to sail",
+            "guide": "",
+            "guideInherited": false,
+            "root": "t_0000000000000001",
+            "depth": 0,
+            "visibility": "private",
+            "reach": "private"
+          },
+          "nodes": [
+            {
+              "id": "a",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Leave the dock",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a0",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "b",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Tie a bowline",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a1",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "c",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Sail with an instructor",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a2",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            }
+          ],
+          "edges": [
+            {
+              "from": "a",
+              "to": "c",
+              "present": true
+            },
+            {
+              "from": "b",
+              "to": "c",
+              "present": true
+            }
+          ],
+          "kinds": [
+            {
+              "id": "build",
+              "present": true,
+              "born": null,
+              "hue": "terracotta",
+              "label": "Build",
+              "description": "Things you make",
+              "ord": "a0"
+            },
+            {
+              "id": "learn",
+              "present": true,
+              "born": null,
+              "hue": "olive",
+              "label": "Learn",
+              "description": "Things you figure out",
+              "ord": "a1"
+            },
+            {
+              "id": "milestone",
+              "present": true,
+              "born": null,
+              "hue": "gold",
+              "label": "Milestone",
+              "description": "Moments that matter",
+              "ord": "a2"
+            }
+          ],
+          "marks": [
+            {
+              "node": "a",
+              "status": "complete",
+              "outOfOrder": false,
+              "recordedAt": 1800000000000,
+              "deviceAt": 1800000000000
+            }
+          ],
+          "pointers": []
+        }
+      ],
+      "draft": {
+        "step": "n",
+        "label": "",
+        "description": "",
+        "color": "sky",
+        "requires": [],
+        "opens": [],
+        "links": []
+      }
+    },
+    "call": {
+      "name": "draft_step",
+      "input": {
+        "treeId": "t_0000000000000001",
+        "links": [
+          {
+            "url": "ftp://sailing.example/charts"
+          }
+        ]
+      }
+    },
+    "expect": {
+      "refused": {
+        "code": "address-not-allowed"
+      }
+    }
+  },
+  {
+    "case": "an address with no scheme is read with https, so a script's port that is no number is refused",
+    "about": "t_0000000000000001",
+    "given": {
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "Learn to sail",
+            "guide": "",
+            "guideInherited": false,
+            "root": "t_0000000000000001",
+            "depth": 0,
+            "visibility": "private",
+            "reach": "private"
+          },
+          "nodes": [
+            {
+              "id": "a",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Leave the dock",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a0",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "b",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Tie a bowline",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a1",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "c",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Sail with an instructor",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a2",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            }
+          ],
+          "edges": [
+            {
+              "from": "a",
+              "to": "c",
+              "present": true
+            },
+            {
+              "from": "b",
+              "to": "c",
+              "present": true
+            }
+          ],
+          "kinds": [
+            {
+              "id": "build",
+              "present": true,
+              "born": null,
+              "hue": "terracotta",
+              "label": "Build",
+              "description": "Things you make",
+              "ord": "a0"
+            },
+            {
+              "id": "learn",
+              "present": true,
+              "born": null,
+              "hue": "olive",
+              "label": "Learn",
+              "description": "Things you figure out",
+              "ord": "a1"
+            },
+            {
+              "id": "milestone",
+              "present": true,
+              "born": null,
+              "hue": "gold",
+              "label": "Milestone",
+              "description": "Moments that matter",
+              "ord": "a2"
+            }
+          ],
+          "marks": [
+            {
+              "node": "a",
+              "status": "complete",
+              "outOfOrder": false,
+              "recordedAt": 1800000000000,
+              "deviceAt": 1800000000000
+            }
+          ],
+          "pointers": []
+        }
+      ],
+      "draft": {
+        "step": "n",
+        "label": "",
+        "description": "",
+        "color": "sky",
+        "requires": [],
+        "opens": [],
+        "links": []
+      }
+    },
+    "call": {
+      "name": "draft_step",
+      "input": {
+        "treeId": "t_0000000000000001",
+        "links": [
+          {
+            "url": "javascript:alert(1)"
+          }
+        ]
+      }
+    },
+    "expect": {
+      "refused": {
+        "code": "address-not-allowed"
+      }
+    }
+  },
+  {
+    "case": "a host past ASCII",
+    "about": "t_0000000000000001",
+    "given": {
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "Learn to sail",
+            "guide": "",
+            "guideInherited": false,
+            "root": "t_0000000000000001",
+            "depth": 0,
+            "visibility": "private",
+            "reach": "private"
+          },
+          "nodes": [
+            {
+              "id": "a",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Leave the dock",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a0",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "b",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Tie a bowline",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a1",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "c",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Sail with an instructor",
+              "icon": "",
+              "color": "terracotta",
+              "ord": "a2",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            }
+          ],
+          "edges": [
+            {
+              "from": "a",
+              "to": "c",
+              "present": true
+            },
+            {
+              "from": "b",
+              "to": "c",
+              "present": true
+            }
+          ],
+          "kinds": [
+            {
+              "id": "build",
+              "present": true,
+              "born": null,
+              "hue": "terracotta",
+              "label": "Build",
+              "description": "Things you make",
+              "ord": "a0"
+            },
+            {
+              "id": "learn",
+              "present": true,
+              "born": null,
+              "hue": "olive",
+              "label": "Learn",
+              "description": "Things you figure out",
+              "ord": "a1"
+            },
+            {
+              "id": "milestone",
+              "present": true,
+              "born": null,
+              "hue": "gold",
+              "label": "Milestone",
+              "description": "Moments that matter",
+              "ord": "a2"
+            }
+          ],
+          "marks": [
+            {
+              "node": "a",
+              "status": "complete",
+              "outOfOrder": false,
+              "recordedAt": 1800000000000,
+              "deviceAt": 1800000000000
+            }
+          ],
+          "pointers": []
+        }
+      ],
+      "draft": {
+        "step": "n",
+        "label": "",
+        "description": "",
+        "color": "sky",
+        "requires": [],
+        "opens": [],
+        "links": []
+      }
+    },
+    "call": {
+      "name": "draft_step",
+      "input": {
+        "treeId": "t_0000000000000001",
+        "links": [
+          {
+            "url": "https://bücher.example/knots"
           }
         ]
       }

@@ -4,7 +4,7 @@ import SyncCore
 // Roadmap Coach §6.2 and Roadmap · iOS 05.1 to 05.15: the New step form's draft as plain data, the form's own rules over it,
 // and `draft_step`, the ability that fills it. A call fills the draft as the person's hand does and writes nothing to the
 // roadmap: the person reviews the form, and its Create is the write. The form and Coach keep one set of rules, so Coach sets
-// only what the person could.
+// only what the person could, and a link's address is stored as the form's link sheet stores it (`RoadmapRules.typedAddress`).
 
 // What the New step form sets of a step before Create writes it: its name as typed, its description, the hue it wears, the
 // steps it requires and the steps it opens, in the order chosen, and the links it shares. The Roadmap row, which the form
@@ -51,16 +51,6 @@ public struct StepDraftFields: Equatable, Sendable {
     return nil
   }
 
-  // Whether the form's link form takes an address, as the domain stores it, trimmed: `http` or `https`, in any case, then a
-  // host, what comes before the first `/`, `?` or `#`, less a user's `…@` and a port, that is not empty and holds no white
-  // space and no `%`.
-  public static func takes(address url: String) -> Bool {
-    let folded = url.utf8.prefix(8).map { (0x41...0x5A).contains($0) ? $0 | 0x20 : $0 }
-    guard let scheme = ["https://", "http://"].first(where: { folded.starts(with: $0.utf8) }) else { return false }
-    let authority = url.unicodeScalars.dropFirst(scheme.utf8.count).prefix { !["/", "?", "#"].contains($0) }
-    let host = (authority.lastIndex(of: "@").map { authority[authority.index(after: $0)...] } ?? authority).prefix { $0 != ":" }
-    return !host.isEmpty && !host.contains { $0 == "%" || TextSpec.isBlank(String($0)) }
-  }
 }
 
 extension Step.Link: Equatable {
@@ -154,13 +144,15 @@ public enum DraftStep {
       let roadmap = try standing.writable(treeId, about: draft.treeId, naming: (requires ?? []) + (opens ?? []))
       guard label != nil || description != nil || kind != nil || requires != nil || opens != nil || links != nil else { throw CoachRefusal(.invalidInput) }
       if let label, TextSpec.isBlank(label) { throw CoachRefusal(.invalidInput) }
-      let addresses = (links ?? []).flatMap { (link: (url: String, label: String?)) -> [(String?, TextSpec)] in
-        [(link.url, RoadmapSpecs.linkUrl), (link.label, RoadmapSpecs.linkLabel)]
+      // Each address as the form's link sheet stores what a person types, measured against its cap as it is stored.
+      let stored = links?.map { RoadmapRules.typedAddress($0.url) }
+      let addresses = zip(links ?? [], stored ?? []).flatMap { (link, address) -> [(String?, TextSpec)] in
+        [(address, RoadmapSpecs.linkUrl), (link.label, RoadmapSpecs.linkLabel)]
       }
       let texts = [(label, RoadmapSpecs.label), (description, RoadmapSpecs.description)] + addresses
       if let code = CoachRefusal.Code(refusing: texts) ?? ((links?.count ?? 0) > RoadmapSpecs.links.max ? .overLimit : nil) { throw CoachRefusal(code) }
-      let shared = links?.map { Step.Link(url: RoadmapSpecs.linkUrl.normalised($0.url), label: $0.label ?? "") }
-      if shared?.contains(where: { !StepDraftFields.takes(address: $0.url) }) == true { throw CoachRefusal(.addressNotAllowed) }
+      if stored?.contains(nil) == true { throw CoachRefusal(.addressNotAllowed) }
+      let shared = links.map { zip($0, stored ?? []).map { link, address in Step.Link(url: address ?? "", label: link.label ?? "") } }
       var color: String?
       if let kind {
         guard let choice = DraftStep.choices(of: roadmap).first(where: { $0.name.utf8.elementsEqual(kind.utf8) }) else { throw CoachRefusal(.unknownKind, kind) }

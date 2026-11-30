@@ -520,12 +520,14 @@ class Contract:
                 or any(isinstance(link, dict) and (text(trimmed(link.get('url')), 'webLinkAddress') or text(link.get('label'), 'webLinkLabel')) for link in links)
                 or any(text(trimmed(item), 'subtaskLabel') for item in subtasks))
 
-    # Whether a direct write, or a draft's fill, sends a text the domain cannot store.
+    # Whether a direct write, or a draft's fill, sends a text the domain cannot store; a fill stores a link's address as the
+    # form's link sheet writes what a person types, escaped (§6.2), so its address is no text it stores as sent.
     def unstorable(self, ability, fields):
         if ability['agent'] not in ('runs', 'drafts') or ability['class'] == 'read': return False
         links = fields.get('links') if isinstance(fields.get('links'), list) else []
         subtasks = fields.get('subtasks') if isinstance(fields.get('subtasks'), list) else []
-        texts = [fields.get('label'), fields.get('description'), *subtasks] + [value for link in links if isinstance(link, dict) for value in (link.get('url'), link.get('label'))]
+        stored = ('label',) if ability['agent'] == 'drafts' else ('url', 'label')
+        texts = [fields.get('label'), fields.get('description'), *subtasks] + [link.get(key) for link in links if isinstance(link, dict) for key in stored]
         return any(isinstance(text, str) and UNSTORABLE.search(text) for text in texts)
 
     # Whether a direct write would pass its roadmap's caps of steps, links or subtasks (§6 rule 4), counted alive as the
@@ -622,7 +624,8 @@ class Contract:
         for link in draft['links']: members(link, {'url', 'label'}, f'{where}.links')
 
     # §6.2: a fill keeps the draft's step, writes each field it names as the domain stores it and no other, and answers the
-    # fields whose value changed, in the form's order.
+    # fields whose value changed, in the form's order. How the form's link sheet writes an address is the executors' to
+    # claim: here a link's address is the one the call names, written in its place, and its title the one it sends.
     def check_draft(self, case, where):
         before, after, input = case['given']['draft'], case['expect']['draft'], case['call']['input']
         self.check_draft_shape(after, f'{where} · draft')
@@ -631,7 +634,7 @@ class Contract:
         def stored(field):
             if field in ('label', 'description'): return input[field]
             if field in ('requires', 'opens'): return list(dict.fromkeys(input[field]))
-            if field == 'links': return [{'url': link['url'].strip(TRIM), 'label': link.get('label', '')} for link in input['links']]
+            if field == 'links': return [{'url': stored_link['url'], 'label': link.get('label', '')} for link, stored_link in zip(input['links'], after['links'])] if len(after['links']) == len(input['links']) else None
             return after['color']
         key = {'kind': 'color'}
         for field in DRAFT_FIELDS:

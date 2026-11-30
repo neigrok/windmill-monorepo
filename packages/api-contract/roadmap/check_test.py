@@ -317,10 +317,10 @@ class VectorsTest(Rows):
             self.vector('draft_step', 0, lambda case, c: case['expect']['draft'].update(step='m'), ': a draft whose step is not the form\'s'),
             self.vector('draft_step', 1, lambda case, c: case['expect']['draft'].update(label='Heave to'), ': `label` changed, which the call does not name'),
             self.vector('draft_step', 0, lambda case, c: case['expect']['draft'].update(description='Shorten sail.'), ': `description` that is not the call\'s as the domain stores it'),
-            self.vector('draft_step', 4, lambda case, c: case['expect']['draft']['links'][0].update(url='  https://sailing.example/reefing  '), ': `links` that is not the call\'s as the domain stores it'),
+            self.vector('draft_step', 4, lambda case, c: case['expect']['draft']['links'][1].update(label='Example'), ': `links` that is not the call\'s as the domain stores it'),
             self.vector('draft_step', 2, lambda case, c: filled(case).insert(0, 'label'), ": filled ['label', 'description'], where the call changed ['description']"),
             self.vector('draft_step', 0, lambda case, c: filled(case).reverse(), ": filled ['opens', 'requires', 'kind', 'description', 'label'], where the call changed ['label', 'description', 'kind', 'requires', 'opens']"),
-            self.vector('draft_step', 28, lambda case, c: case['given'].update(draft=c.files['draft_step'][0]['given']['draft']), ': `no-draft` for a form that is open'),
+            self.vector('draft_step', 31, lambda case, c: case['given'].update(draft=c.files['draft_step'][0]['given']['draft']), ': `no-draft` for a form that is open'),
             self.vector('draft_step', 9, lambda case, c: case['given'].update(draft=None), ': a closed form whose call is not refused `no-draft`'),
         ], 'check_vectors')
 

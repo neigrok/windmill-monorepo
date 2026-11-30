@@ -2,13 +2,14 @@
 // Roadmap Coach §6.2: `draft_step`, which fills the draft of the New step form a turn was asked from as the person's own
 // hand fills it, and writes nothing to the roadmap: the person reviews the form, and its Create is the write. A pure
 // function of the standing roadmap (D-2), the draft and the call, checked by the form's own rules, the kinds its Kind list
-// offers, the steps its lists offer and the loops they refuse, the caps and the addresses its link form takes, in §6.2's
-// order, the first failure refusing the call whole. The web offers no form that asks it; it claims the vectors.
+// offers, the steps its lists offer and the loops they refuse, the caps, and the addresses its link sheet takes, each stored
+// as the sheet stores it (`typedAddress`), in §6.2's order, the first failure refusing the call whole. The web offers no
+// form that asks it; it claims the vectors.
 
 import { sameJson } from '../../../../platform/domain-kit/entities.js';
 import { TextSpec } from '../../../../platform/domain-kit/values.js';
 import { EffectsRead } from '../reads.js';
-import { HUES, RoadmapSpecs } from '../roadmapRules.js';
+import { HUES, RoadmapSpecs, typedAddress } from '../roadmapRules.js';
 import { AbilityCodes, refusal, textRefusal } from './answers.js';
 import { writable } from './writes.js';
 
@@ -44,20 +45,6 @@ function closing(graph, step, sides) {
   return undefined;
 }
 
-// Whether the form's link form takes an address, as the domain stores it, trimmed: `http` or `https`, in any case, then a
-// host, what comes before the first `/`, `?` or `#`, less a user's `…@` and a port, that is not empty and holds no white
-// space and no `%`.
-/** @param {string} url */
-function takesAddress(url) {
-  const scheme = ['https://', 'http://'].find((each) => url.slice(0, each.length).replace(/[A-Z]/g, (letter) => letter.toLowerCase()) === each);
-  if (scheme === undefined) return false;
-  const rest = url.slice(scheme.length);
-  const end = rest.search(/[/?#]/);
-  const authority = end === -1 ? rest : rest.slice(0, end);
-  const host = authority.slice(authority.lastIndexOf('@') + 1).split(':')[0] ?? '';
-  return host !== '' && !/[%\s]/u.test(host);
-}
-
 // The six kinds the form's Kind list offers (the legend's `choices`): each named kind the legend shows, by its id, then
 // each other hue, by its name; and the hue each wears.
 /** @param {StandingRoadmap} roadmap @returns {{ name: string, hue: string }[]} */
@@ -78,12 +65,15 @@ export function draftStep(standing, draft, { treeId, label, description, kind, r
   const { roadmap } = opened;
   if ([label, description, kind, requires, opens, links].every((field) => field === undefined)) return refusal(AbilityCodes.invalidInput);
   if (label !== undefined && TextSpec.isBlank(label)) return refusal(AbilityCodes.invalidInput);
+  // Each address as the form's link sheet stores what a person types, measured against its cap as it is stored.
+  const stored = links?.map(({ url }) => typedAddress(url));
   const text = textRefusal([[label, RoadmapSpecs.label], [description, RoadmapSpecs.description],
-    ...(links ?? []).flatMap(({ url, label: title }) => /** @type {[string | undefined, TextSpec][]} */ ([[url, RoadmapSpecs.linkUrl], [title, RoadmapSpecs.linkLabel]]))])
+    ...(links ?? []).flatMap(({ label: title }, index) => /** @type {[string | undefined, TextSpec][]} */ (
+      [[stored?.[index] ?? undefined, RoadmapSpecs.linkUrl], [title, RoadmapSpecs.linkLabel]]))])
     ?? ((links ?? []).length > RoadmapSpecs.links.max ? AbilityCodes.overLimit : null);
   if (text !== null) return refusal(text);
-  const shared = links?.map(({ url, label: title = '' }) => ({ url: RoadmapSpecs.linkUrl.normalised(url), label: title }));
-  if (shared?.some(({ url }) => !takesAddress(url))) return refusal(AbilityCodes.addressNotAllowed);
+  if (stored?.includes(null)) return refusal(AbilityCodes.addressNotAllowed);
+  const shared = links?.map(({ label: title = '' }, index) => ({ url: stored?.[index] ?? '', label: title }));
   const color = kind === undefined ? draft.color : choices(roadmap).find((choice) => choice.name === kind)?.hue;
   if (color === undefined) return refusal(AbilityCodes.unknownKind, kind);
   const unknown = [...(needs ?? []), ...(unlocks ?? [])].find((id) => id === draft.step || roadmap.shown(id) === undefined);

@@ -508,16 +508,19 @@ roadmap: the person reviews the form, and Create writes the step through the roo
 domain's (`DraftStep` on the iPhone, `draftStep` on the web), a pure function of the standing roadmap, the draft and the
 call, proven by `packages/api-contract/roadmap/abilities/draft_step.json`, and its rules are the form's: the kinds its
 Kind list offers, the steps its lists offer and the loops they refuse, read by the domain's `effects` read as the form
-reads them, the caps, and the addresses its link form takes. Coach sets only what the person could. The call is checked
+reads them, the caps, and the addresses its link sheet takes, stored as it stores them. Coach sets only what the person could. The call is checked
 in this order, and the first failure refuses it whole, with one code, as every ability's:
 
 1. the form has closed: `no-draft`;
 2. the roadmap and the person, as §6 rules 1 to 3 check a direct write, the form's roadmap being the conversation's;
 3. the rules of its input, `invalid-input`: no field named, a blank name, or a text the domain cannot store;
-4. a value past its cap, `over-limit`, naming nothing: a name, a description, a web link's address or label, or more web
-   links than `webLinks`;
-5. a web link's address the form's link form would not take, `address-not-allowed`: it takes an `http` or `https`
-   address with a host, fewer than the room shows;
+4. a value past its cap, `over-limit`, naming nothing: a name, a description, a web link's address as it is stored or
+   its label, or more web links than `webLinks`;
+5. a web link's address the form's link sheet would not take, `address-not-allowed`. Each address is stored as that sheet
+   stores what a person types (the domain's `typedAddress`), so Create writes a link alike whoever set it: without the
+   white space around it, `https://` before one that names no scheme, its `http` or `https` scheme and its host, of
+   ASCII, as typed, and each character a web address cannot hold written as its percent-escapes. The sheet takes fewer
+   addresses than the room shows;
 6. a kind its Kind list does not offer, `unknown-kind`, naming it. The list offers six: each named kind the legend shows,
    by its id, then each other hue, by its name;
 7. a step the roadmap does not show, the draft's own among them, `unknown-step`, naming it; a step named twice in a list

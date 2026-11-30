@@ -159,8 +159,9 @@ running an ability:
 - a write is an action §6 gives the ability, its input of the shape the domain's cases give that action, and
   `create_node`'s answer the id minted;
 - a draft's fill keeps the form's step, writes each field the call names as the domain stores it (a list without an id
-  named twice, an address trimmed, a link's title left out empty) and no other, and answers as `filled` exactly the
-  fields whose value changed, in the form's order; a draft that is null is refused `no-draft`, and only it;
+  named twice, a link's title left out empty) and no other, and answers as `filled` exactly the fields whose value
+  changed, in the form's order; a draft that is null is refused `no-draft`, and only it. How the form's link sheet
+  writes an address (`typedAddress`) is the executors' to claim;
 - a proposal's record is the call's changes with each ref under the id minted for it, in order; its `removes` name the
   steps its changes remove, each as the given roadmap holds it until a change names it; its base holds each register's
   stamp as `given.stamps` holds it, null for a record the roadmap does not hold, and the being there of every step a

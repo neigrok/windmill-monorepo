@@ -92,6 +92,52 @@ export const RoadmapSpecs = Object.freeze({
 // starts with http:, https: or mailto:, in any case, so no link or note can carry a javascript: URL.
 export const SAFE_URL = /^(https?:|mailto:)/i;
 
+// The address a link holds of one a person types into the step form's link sheet, null where the sheet takes none (Roadmap
+// Coach §6.2): `draft_step` stores a link Coach sets by the same rule, so Create writes it as the sheet would. The address
+// without the white space around it, with `https://` before it where it names no scheme (a letter, then letters, digits,
+// `+`, `-` or `.`, then `://`); its scheme `http` or `https` in any case, kept as typed; then, up to the first `/`, `?` or
+// `#`, a host of ASCII letters, digits and `-._~!$&'()*+,;=`, or in brackets one of letters, digits, `:` and `.`, after a
+// user part that ends at the last `@` and before a port of digits. Every other character of the user part, and of what
+// follows the host but `:@/?` and the first `#`, is written as the percent-escapes of its UTF-8 bytes, a `%` already
+// followed by two hexadecimal digits kept. The iPhone's `RoadmapRules.typedAddress` is its twin.
+/** @param {string} typed @returns {string | null} */
+export function typedAddress(typed) {
+  const trimmed = typed.trim();
+  if (trimmed === '') return null;
+  const address = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const scheme = address.slice(0, address.indexOf(':'));
+  if (!['http', 'https'].includes(scheme.replace(/[A-Z]/g, (letter) => letter.toLowerCase()))) return null;
+  const afterScheme = address.slice(scheme.length + 3);
+  const end = afterScheme.search(/[/?#]/);
+  const authority = end === -1 ? afterScheme : afterScheme.slice(0, end);
+  const rest = afterScheme.slice(authority.length);
+  const at = authority.lastIndexOf('@');
+  const user = at === -1 ? null : authority.slice(0, at);
+  const place = authority.slice(at + 1);
+  const close = place.startsWith('[') ? place.indexOf(']') : -1;
+  const host = close === -1 ? place.split(':')[0] ?? '' : place.slice(0, close + 1);
+  const port = place.slice(host.length);
+  const takes = /^[A-Za-z0-9\-._~!$&'()*+,;=]+$/;
+  if (host === '' || !(close === -1 ? takes.test(host) : /^\[[A-Za-z0-9:.]*\]$/.test(host)) || !/^(:[0-9]*)?$/.test(port)) return null;
+  /** @param {string} text @param {string} also */
+  const escaped = (text, also) => {
+    let written = '';
+    let fragment = false;
+    const scalars = [...text];
+    for (const [index, scalar] of scalars.entries()) {
+      const escape = scalar === '%' && /^[0-9A-Fa-f]{2}$/.test(scalars.slice(index + 1, index + 3).join(''));
+      if (/^[A-Za-z0-9\-._~!$&'()*+,;=]$/.test(scalar) || escape || (also.includes(scalar) && !(scalar === '#' && fragment))) {
+        if (scalar === '#') fragment = true;
+        written += scalar;
+      } else {
+        written += [...new TextEncoder().encode(scalar)].map((byte) => `%${byte.toString(16).toUpperCase().padStart(2, '0')}`).join('');
+      }
+    }
+    return written;
+  };
+  return `${scheme}://${user === null ? '' : `${escaped(user, ':')}@`}${host}${port}${escaped(rest, ':@/?#')}`;
+}
+
 export const RoadmapChecks = Object.freeze({
   cycle: 'edge.cycle',
   wornHue: 'kind.hue.worn',
