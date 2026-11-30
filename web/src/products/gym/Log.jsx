@@ -327,7 +327,6 @@ export function SessionDetail({ id, log, signedIn = false, anonymous = false, em
                 const facts = <>
                   <span className="gym-set-rail" aria-hidden="true"><i /></span>
                   <span className="gym-set-load">{setLoadLabel(set, weightUnit(), loadBasisLabel(movements.get(exerciseId), set.weightKg))}</span>
-                  {set.rpe != null && <span className="gym-set-rpe">{t('gym.log.rpe', { rpe: set.rpe })}</span>}
                 </>;
                 return (
                   <li key={set.id}>

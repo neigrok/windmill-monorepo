@@ -47,7 +47,7 @@ export function publicLogHref(token, filters = {}) {
 export function sharedSetScheme(sets) {
   if (sets.length < 2) return null;
   const first = sets[0];
-  if (!sets.every((set) => set.weightKg === first.weightKg && set.reps === first.reps && set.rpe === first.rpe)) return null;
+  if (!sets.every((set) => set.weightKg === first.weightKg && set.reps === first.reps)) return null;
   if (first.weightKg === 0) return t('gym.logbook.schemeBodyweight', { sets: sets.length, reps: first.reps });
   return t('gym.logbook.scheme', { sets: sets.length, reps: first.reps, load: new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(first.weightKg) });
 }
