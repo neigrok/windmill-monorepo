@@ -29,6 +29,7 @@ const turnOf = (opened) => ({ thread: new Id(opened.thread, CoachThread), person
 test('the earlier conversation is what was said before the turn\'s own two messages, its last 24 turns, oldest first, whatever each turn came to', async () => {
   const a = await phone();
   try {
+    /** @type {Id<any> | null} */
     let thread = null;
     const said = [];
     for (let index = 0; index < 26; index += 1) {
@@ -39,6 +40,7 @@ test('the earlier conversation is what was said before the turn\'s own two messa
       said.push(`Question ${index}`, `Answer ${index}`);
       await a.advance(1);
     }
+    assert.ok(thread !== null);
     const asking = turnOf(committed(await a.runner.runAct(new OpenTurn({ thread, question: 'And now?' }))));
     const earlier = a.runner.read(RoadmapScopes.account, (read) => Conversation.read(read, asking.thread)?.earlier(asking).map((message) => message.text));
     assert.deepEqual(earlier, said.slice(-CoachTurnBounds.historyTurns * 2));
@@ -49,7 +51,7 @@ test('the earlier conversation is what was said before the turn\'s own two messa
 });
 
 test('a picture\'s row is the shape a turn\'s opening keeps, its original and the model\'s copy within gym\'s bounds, and a row in any other shape is no picture', () => {
-  const kept = Contract.json('roadmap/domain/conversation-actions.json')
+  const kept = /** @type {any[]} */ (Contract.json('roadmap/domain/conversation-actions.json'))
     .find((/** @type {any} */ scene) => scene.name.startsWith('a picture this device keeps is written in its row')).input.input.kept.picture1;
   const original = { mediaType: 'image/png', width: 4, height: 3, data: 'iVBORw0KGgo=' };
   const model = { mediaType: 'image/jpeg', width: 4, height: 3, data: '/9j/4AAQ' };
