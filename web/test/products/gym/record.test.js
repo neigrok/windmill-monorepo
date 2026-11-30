@@ -170,7 +170,7 @@ test('renameProofOf — a movement with nothing to keep claims nothing, and stil
 });
 
 test('backOf — the back link names the screen the record was opened from and returns there', () => {
-  assert.deepEqual(backOf(FROM_ROUTINES), { href: '#/gym', label: 'Routines' });
+  assert.deepEqual(backOf(FROM_ROUTINES), { href: '#/gym/routines', label: 'Routines' });
   const workout = { id: 'ses_9a', startedAt: TODAY, finishedAt: NOW, plan: { routine: 'Push A', entries: [] } };
   assert.deepEqual(backOf(fromSession('ses_9a'), workout), { href: '#/gym/session/ses_9a', label: 'Push A' });
   assert.deepEqual(backOf(fromSession('ses_9a'), { id: 'ses_9a', startedAt: TODAY }), { href: '#/gym/session/ses_9a', label: 'Free session' });

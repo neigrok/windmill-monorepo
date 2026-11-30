@@ -132,7 +132,7 @@ async function account(t, { open = false } = {}) {
 
 // A browser of its own whose `/v1` the reference server answers over `phone`'s state, signed in as A once `seat.signedIn`.
 // What the page sends that the server does not serve is held, as no answer at all, so no failed load reaches the console.
-async function visit(t, phone, { signedIn, hash = '#/gym', width = 1440, height = 1000 }) {
+async function visit(t, phone, { signedIn, hash = '#/gym/routines', width = 1440, height = 1000 }) {
   await ready;
   const context = await browser.newContext({ viewport: { width, height } });
   context.setDefaultTimeout(20000);
@@ -317,7 +317,7 @@ test('Chromium: a sign-in into an account with training asks once in gym’s cou
     recovery: await events(page, 'gym_recovery'),
     issues: await page.evaluate(() => window.issues ?? []),
   }, { decision: [{ step: 'shown', count_bucket: '6-20' }, { step: 'add', count_bucket: '6-20' }], recovery: [{ outcome: 'kept', reason: 'session-open' }], issues: [] });
-  await page.evaluate(() => { window.location.hash = '#/gym'; });
+  await page.evaluate(() => { window.location.hash = '#/gym/routines'; });
   await page.locator('.gym-routine-name', { hasText: 'Pull day' }).waitFor();
   assert.deepEqual(await page.locator('.gym-routine-name').allTextContents(), ['Push day', 'Pull day'], 'the routines joined the account');
 });
@@ -350,7 +350,7 @@ test('Chromium: Discard asks again in the browser’s words, and its Discard lea
     decision: await events(page, 'gym_signin_decision'),
     issues: await page.evaluate(() => window.issues ?? []),
   }, { log: ['Free session'], copies: 0, decision: [{ step: 'shown', count_bucket: '6-20' }, { step: 'discard', count_bucket: '6-20' }], issues: [] });
-  await page.evaluate(() => { window.location.hash = '#/gym'; });
+  await page.evaluate(() => { window.location.hash = '#/gym/routines'; });
   await page.locator('.gym-routines, .gym-plan-empty').first().waitFor();
   assert.equal(await page.locator('.gym-routine-name').count(), 0, 'the browser’s routines did not reach the account');
 });
