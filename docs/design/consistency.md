@@ -1063,6 +1063,10 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   notice, opening the store sheet (05.6). The owner ruled on 2026-11-15 (Roadmap Coach R-12) that the web shows no
   such button while Windmill One cannot be bought there: the notice says the allowance is used up and when it
   returns. The web's 05 boards need that state drawn without the button.
+- **Roadmap Coach · "Stopped" in the room's threads.** Roadmap · iOS 05.15 draws a stopped turn, or one cut short as the
+  New step form closed, as *Stopped* under its question in the form's conversation, and the iPhone shows it there alone.
+  A turn stopped in any other conversation is recorded `stopped` the same way, and its thread shows its words so far with
+  no line saying it stopped; section 11 draws no such line. To draw or rule: whether every stopped turn reads *Stopped*.
 - **Roadmap Coach · the sign-in question when the browser holds conversations (10.4).** Built as drawn: *Add to your
   account?* says in one sentence how many of the browser's roadmaps and conversations wait, with no list and no note, and
   Discard asks again, *Discard 2 roadmaps and 3 conversations?*; where the browser holds no conversation the question
