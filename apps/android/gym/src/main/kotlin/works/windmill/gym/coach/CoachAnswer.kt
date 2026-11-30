@@ -357,7 +357,7 @@ private fun CoachBlockView(block: CoachBlock, gapAbove: Dp) {
         ) {
             Text(
                 block.ordinal?.let { "$it." } ?: "•",
-                style = GymType.coachListMarker, color = colors.onSurfaceVariant,
+                style = GymType.coachParagraph, color = colors.onSurfaceVariant,
                 softWrap = false, overflow = TextOverflow.Visible, modifier = Modifier.width(if (block.ordinal == null) 8.dp else 24.dp),
             )
             Text(block.spans.styled(colors), style = GymType.coachParagraph, color = colors.onSurface, modifier = Modifier.weight(1f))

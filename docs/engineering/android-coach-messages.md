@@ -9,8 +9,7 @@ The frames are human-approved for development. Task 37 supplies the durable owne
 Ordinary messages use the native chat-bubble component `337:2761`, with 20 dp outer corners,
 4 dp joined corners, 2 dp within a group, 12 dp between groups and 16 dp page gutters. A plain
 paragraph has a 321 dp maximum width. Structured Markdown uses the full lane and includes tables.
-Nunito comes from the existing Android font resources and is scoped to ordinary Coach, History
-and sources text. Ordinary bubbles occupy the 16 dp lane. The scoped 4 dp receipt inset preserves
+Coach, History and sources text is set in the system sans (Roboto) with tabular figures. Ordinary bubbles occupy the 16 dp lane. The scoped 4 dp receipt inset preserves
 existing proposal, action and write-receipt containers in their 20 dp lane, with the read-only tally
 text starting at 32 dp. Controls, typefaces and outcome words retain their current presentation.
 
