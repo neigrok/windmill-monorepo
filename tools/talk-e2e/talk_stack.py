@@ -37,6 +37,10 @@ SYLLABLES = ("zor", "vex", "plim", "quan", "dle", "thra", "miv", "oks", "pel", "
 # The app process's lines a hit is expected in, by subsystem and the kind of secret, each the platform's or the test's and
 # not the app's own: the network stack names each request's URL, a callId in its path; XCTest's agent describes the screen.
 FRAMEWORKS = {("com.apple.network", "callId"), ("com.apple.CFNetwork", "callId"), ("com.apple.dt.xctest", "word")}
+# What an event may carry that its case does not name: the labels the app's telemetry puts on every event, and those of a
+# take's end that follow the clock, its length's bucket, its turns and its commits.
+METADATA = {"platform", "version", "build", "release", "environment"}
+CLOCK = {"seconds", "turns", "commits"}
 LOG_LINE = re.compile(rb"^\d{4}-\d\d-\d\d \S+ +\S+ +Windmill\[[^\]]+\] (?:\[([^\]:]+):([^\]]*)\])?")
 
 
@@ -120,6 +124,11 @@ class Words:
 # the session configured, audio appended, a turn finished by a commit. A turn whose audio holds speech is a sentence: its
 # words arrive as deltas while its speech does, the last after the commit, then its final transcript with the audio's
 # duration as usage; a turn of silence is an empty transcript, and a commit of nothing is the provider's error.
+class ProviderServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
 class Provider(socketserver.BaseRequestHandler):
     def handle(self):
         stack = self.server.stack
@@ -264,8 +273,7 @@ class TalkStack(LocalStack):
         self.slice_nanos = int(Decimal(price["audio_per_minute"]) * 10**9 * SLICE_SECONDS / 60)
 
     def start(self):
-        provider = socketserver.ThreadingTCPServer(("127.0.0.1", self.provider_port), Provider)
-        provider.daemon_threads = True
+        provider = ProviderServer(("127.0.0.1", self.provider_port), Provider)
         provider.stack = self
         threading.Thread(target=provider.serve_forever, daemon=True).start()
         self.servers.append(provider)
@@ -347,7 +355,7 @@ class TalkStack(LocalStack):
     # The case's money as the ledger holds it now: each session's state, why it stopped, its seconds of audio, its charge
     # and the spend events that carry it; one charge is a settled call whose one spend event is its charge. The grant's
     # spending must have moved by exactly the charges and hold nothing, and each session must have heard what the
-    # provider heard, its seconds within 1 s.
+    # provider heard, its seconds equal.
     def money(self, case):
         rows = self.ledger("SELECT state,coalesce(stop,''),coalesce(code,''),audio_seconds,coalesce(charged,-1),"
                            "(SELECT count(*) FROM ai_spend_events e WHERE e.call_id=c.id),"
@@ -364,7 +372,7 @@ class TalkStack(LocalStack):
                                  and session["spendEvents"] == 1 and session["spentNanos"] == session["chargedNanos"])}
         holds = (counts["settled"] == counts["charges"] == counts["sessions"] and counts["open"] == 0
                  and spent - case.spent == charged and held == 0 and charged <= case.limit - case.spent
-                 and len(heard) == len(sessions) and all(abs(session["seconds"] - seconds) <= 1 for session, seconds in zip(sessions, heard)))
+                 and len(heard) == len(sessions) and all(session["seconds"] == seconds for session, seconds in zip(sessions, heard)))
         return counts, {"ledger": sessions, "chargedNanos": charged, "providerSeconds": heard,
                         "providerTurns": sum(len(spoken.settled) for spoken in case.spoken), "moneyHolds": holds}
 
@@ -380,7 +388,8 @@ class TalkStack(LocalStack):
         return case.answered
 
     # The `journal_talk_` events the case's session posted, in the order the phone stamped them, by name with their
-    # properties; they hold when they are exactly the case's, name by name, each property the case names equal.
+    # properties; they hold when they are exactly the case's, name by name, each property the case names equal and none
+    # the case does not name but METADATA and CLOCK.
     def events_of(self, case):
         posted = sorted((event for event in self.events if event["session"] == case.account.token and event["name"].startswith("journal_talk_")),
                         key=lambda event: event["clientMs"])
@@ -390,8 +399,9 @@ class TalkStack(LocalStack):
     def events_hold(self, case):
         posted = self.events_of(case)
         return (len(posted) == len(case.events)
-                and all(event["name"] == expected["name"] and all(str(event["props"].get(key)) == str(value)
-                                                                  for key, value in expected.items() if key != "name")
+                and all(event["name"] == expected["name"]
+                        and all(str(event["props"].get(key)) == str(value) for key, value in expected.items() if key != "name")
+                        and set(event["props"]) <= set(expected) | METADATA | CLOCK
                         for event, expected in zip(posted, case.events)))
 
     def await_events(self):
@@ -408,9 +418,9 @@ class TalkStack(LocalStack):
                 "pass": passes, "callId": set(call_ids)}
 
     # The app process's unified log over the suite's window, named in UTC whatever zone the simulator keeps, read from the
-    # simulator booted again where the suite shut it down, in two files: the app's own lines (`app-unified.log`) and those whose own subsystem field is a `com.apple.`
-    # one, the system's frameworks' inside the process (`app-frameworks.log`). Answers the files and their lines' counts,
-    # or none where it could not be read.
+    # simulator booted again where the suite shut it down, in two files: the app's own lines (`app-unified.log`) and those
+    # whose own subsystem field is a `com.apple.` one, the system's frameworks' inside the process (`app-frameworks.log`).
+    # Answers the files and their lines' counts, or none where it could not be read.
     def unified_log(self):
         path, frameworks = self.scratch / "app-unified.log", self.scratch / "app-frameworks.log"
         subprocess.run(["xcrun", "simctl", "bootstatus", self.args.simulator, "-b"], capture_output=True, timeout=600)
@@ -504,7 +514,7 @@ def main():
         if path and path.exists() and any(hit["file"] == path.name for hit in hits + framework_hits):
             path.unlink()
     expected_reports = [report for case in stack.cases.values() for report in case.reports]
-    unexpected_reports = [report for report in stack.reports if report["operation"].startswith("journal-talk-") and report not in expected_reports]
+    unexpected_reports = [report for report in stack.reports if report not in expected_reports]
     missing_reports = [report for report in expected_reports if report not in stack.reports]
     cases = {}
     for name, case in stack.cases.items():
@@ -516,6 +526,7 @@ def main():
     events_leaked = any(hit["file"] == "events.log" for hit in hits)
     evidence = {"suiteExit": code, "casesNamed": args.cases, "cases": cases, "leaks": stack.leaks,
                 "reports": stack.reports, "unexpectedReports": unexpected_reports, "missingReports": missing_reports,
+                "unreadableEnvelopes": stack.unreadable,
                 "passesIssued": len(stack.passes), "callIds": len(secrets_by_kind.get("callId", ())),
                 "wordsPlayed": len(secrets_by_kind.get("word", ())), "appLog": lines,
                 "scan": {"files": [path.name for path in products if path and path.exists()], "hits": hits},
@@ -543,7 +554,9 @@ def main():
         failures.append("the app's unified log held no line in the suite's window")
     failures += [hit["file"] + " holds a " + hit["kind"] for hit in hits + evidence_hits]
     failures += [hit["subsystem"] + " holds a " + hit["kind"] for hit in framework_hits if not hit["platform"]]
-    failures += ["a " + report["operation"] + " report no case names" for report in unexpected_reports]
+    failures += ["a " + (report["operation"] or "nameless") + " report no case names" for report in unexpected_reports]
+    if stack.unreadable:
+        failures.append(str(stack.unreadable) + " Sentry envelope(s) the stack could not read")
     failures += ["a " + report["operation"] + " report named and not sent" for report in missing_reports]
     if stack.leaks:
         failures.append("a backend credential reached the AI service")

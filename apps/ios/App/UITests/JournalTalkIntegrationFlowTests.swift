@@ -141,9 +141,11 @@ import XCTest
 
   func band(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["talk-band"] }
 
-  // A take's events as the app names them (docs/IOS_OBSERVABILITY.md): it started, then ended by `cause` with its bridges.
+  // A take's events as the app names them (docs/IOS_OBSERVABILITY.md): it started, then ended by `cause` with its bridges
+  // and no failed read of the page. Its length, turns and commits follow the clock, and the stack lets them be.
   func take(ended cause: String, _ properties: [String: Any] = [:]) -> [[String: Any]] {
-    [["name": "journal_talk_started"], ["name": "journal_talk_ended", "cause": cause, "bridges": 0].merging(properties) { $1 }]
+    [["name": "journal_talk_started"],
+     ["name": "journal_talk_ended", "cause": cause, "bridges": 0, "reads_failed": 0].merging(properties) { $1 }]
   }
 
   func testATakeEndsWithItsWordsOnThePage() throws {

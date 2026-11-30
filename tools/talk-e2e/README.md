@@ -27,11 +27,12 @@ named by `--database-prefix` (`wm_talk_e2e_`) on the Postgres socket in `/tmp`.
 
 ## Stopping
 
-The run removes the session file first, then releases the origin's holds and connections, stops every process it started
-by its own process group (the backend, the AI service and the suite), its listeners and its databases. It does so at its
-own end and on TERM, INT or HUP, as the house `timeout.sh` sends. A run killed with SIGKILL leaves them: stop the
-processes still listening on its ports, drop the databases named by its prefix and delete `session.json` from its
-scratch folder.
+The run removes the session file first, then releases the origin's holds and connections, tells every process group it
+started (the backend's, the AI service's and the suite's) to stop at once and kills those still running 6 s later, then
+stops its listeners and drops its databases; once it has begun, a further TERM, INT or HUP is ignored. It does so at its
+own end and on TERM, INT or HUP, and so finishes inside the 10 s the house `timeout.sh` gives between its TERM and its
+KILL. A run killed with SIGKILL leaves them: stop the backend and the AI service still listening on its ports and the
+suite's `xcodebuild`, drop the databases named by its prefix and delete `session.json` from its scratch folder.
 
 ## The provider
 
@@ -54,7 +55,7 @@ the suite alone:
   file and gives it Windmill One as an owner: a pass the backend signs for it and a read of its allowance open its owner
   grant. `allowance` `funded` leaves the grant whole; `short` leaves it one `LIVE_SLICE`, a minute of audio, the least a
   session is admitted under. `events` names every `journal_talk_` event the case's account must post, in the order the
-  phone stamps them, each with the properties that must equal the event's; a property not named is not compared.
+  phone stamps them, each with the properties that must equal the event's; what else an event may carry is said below.
   `reports` names the Sentry reports the case must cause, each `{"operation", "kind"}`; none by default. It clears the
   faults, starts the provider's sessions afresh and notes the ledger. A case begun again, as a retried test is, keeps
   its earlier attempt in the evidence, marked retried.
@@ -76,25 +77,31 @@ every other request pass untouched.
 
 After the suite the stack reads every case's ledger again, each retried attempt's too: every session settled with one
 charge, the grant's spending moved by exactly the charges and holding nothing, the charges within the allowance, as many
-sessions as the provider opened, and each session's seconds of audio within 1 s of what the provider heard. A read that
+sessions as the provider opened, and each session's seconds of audio equal to what the provider heard. A read that
 differs from what the case's `end` answered fails. It awaits the events for up to 90 s and requires each case's, a
-retried attempt's excepted, to be exactly those its begin named. It lists every Sentry report by its static operation
-and kind, and fails on a `journal-talk-` report no case names and on one a case names that did not arrive. It fails when
-the cases begun are not the cases `--cases` names, or the suite failed, and its message names each failure.
+retried attempt's excepted, to be exactly those its begin named: the same names in the same order, each named property
+equal, and no property the case does not name but the labels the app's telemetry puts on every event (`platform`,
+`version`, `build`, `release`, `environment`) and those of a take's end that follow the clock (`seconds`, `turns`,
+`commits`). It lists every Sentry report by its static operation and kind, an event that names no kind with an empty
+one, and fails on any report no case names and on one a case names that did not arrive; an envelope it cannot read (an
+encoding it does not know, a body that does not decompress or passes 8 MiB, an item that does not parse) is kept nowhere
+and fails the run. A clean run sends no envelope: the app sends one only for a failure, so the five cases show that no
+failure was reported, not that a report is delivered. It fails when the cases begun are not the cases `--cases` names,
+or the suite failed, and its message names each failure.
 
 The scan searches the backend's log, the AI service's, the origin's (`origin.log`), the provider's (`provider.log`), its
 own (`stack.log`), the bodies the app posted to `/v1/events` (`events.log`) and to Sentry (`sentry.log`), the app's own
 lines of its unified log over the suite's window (`app-unified.log`, read from the simulator booted again), the
 simulator's `system.log` and `evidence.json` for the exact values: every token the provider said, every case's session,
 every pass the backend issued, whole and its payload and signature apart, and every `callId` the service admitted. A hit
-names the file and the kind of secret and fails the run. An app log with no line in the window fails it too. A line
-whose own subsystem field is a `com.apple.` one is the system's, in `app-frameworks.log`: a hit there keeps its
-subsystem and category in the evidence and is the platform's only under `com.apple.network` and `com.apple.CFNetwork`
-for a `callId` (the network stack names each request's URL, the `callId` in its path) and `com.apple.dt.xctest` for a
-word (XCTest's agent describes the screen); any other fails the run. The suite's `xcodebuild` output (`suite.log`) is
-scanned and reported apart, as the test's. A log file of the app's, its unified log's or its posted bodies', holding a
-hit is removed once scanned. The scan does not read the app's standard output, which no device keeps, nor the logs of
-other processes.
+names the file and the kind of secret and fails the run. A window in which the app process wrote no line, its own and
+its frameworks' counted together, fails it too. A line whose own subsystem field is a `com.apple.` one is the system's,
+in `app-frameworks.log`: a hit there keeps its subsystem and category in the evidence and is the platform's only under
+`com.apple.network` and `com.apple.CFNetwork` for a `callId` (the network stack names each request's URL, the `callId`
+in its path) and `com.apple.dt.xctest` for a word (XCTest's agent describes the screen); any other fails the run. The
+suite's `xcodebuild` output (`suite.log`) is scanned and reported apart, as the test's. A log file of the app's, its
+unified log's or its posted bodies', holding a hit is removed once scanned. The scan does not read the app's standard
+output, which no device keeps, nor the logs of other processes.
 
 ## What the cases do not prove
 

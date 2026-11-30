@@ -2,12 +2,11 @@
 # The local stack a phone's suite runs against (tools/coach-e2e/room_stack.py, tools/talk-e2e/talk_stack.py): throwaway
 # databases on the local Postgres socket, the C++ backend signing passes with the published development key, the Rust AI
 # service with its provider on loopback, and one origin in front of both through which every byte of the phone passes. A
-# stack starts only on ports no one holds, touches only the processes and databases it started, and removes them, its
-# session file and its holds when it closes, on its own end or on TERM, INT or HUP; it never reads a provider credential
-# and never calls a provider.
+# stack starts only on ports no one holds, stops only the processes it started, drops and creates the databases of its
+# prefix, and removes them, its session file and its holds when it closes, on its own end or on TERM, INT or HUP; it
+# never reads a provider credential and never calls a provider.
 import base64
 import getpass
-import gzip
 import hashlib
 import http.client
 import http.server
@@ -29,6 +28,8 @@ import zlib
 ROOT = Path(__file__).resolve().parents[2]
 CALL = re.compile(r"^/v1/calls/[^/]+")
 ENVELOPE = re.compile(r"^/api/\d+/envelope/?$")
+ENVELOPE_MAX = 8 << 20
+STOP_WAIT = 6
 
 
 def status(port, path):
@@ -177,16 +178,28 @@ class Origin(http.server.BaseHTTPRequestHandler):
             stack.leaks.append(route(path))
         return stack.ai_port if ai else stack.backend_port
 
-    # A Sentry envelope the app sent, as its SDK compresses it, taken by the stack and answered as Sentry answers.
+    # A Sentry envelope the app sent, as its SDK compresses it, taken by the stack and answered as Sentry answers; one the
+    # stack cannot read (an encoding it does not know, a body that does not decompress or passes ENVELOPE_MAX, an item
+    # that does not parse) is counted unreadable, kept nowhere, and answered 400.
     def report(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         encoding = self.headers.get("Content-Encoding", "")
-        if encoding == "gzip":
-            body = gzip.decompress(body)
-        elif encoding == "deflate":
-            body = zlib.decompress(body)
-        self.server.stack.reported(body)
-        self.send_response(200)
+        try:
+            if encoding in ("gzip", "deflate"):
+                inflate = zlib.decompressobj(31 if encoding == "gzip" else 15)
+                body = inflate.decompress(body, ENVELOPE_MAX + 1)
+                if inflate.unconsumed_tail or not inflate.eof:
+                    raise ValueError
+            elif encoding not in ("", "identity"):
+                raise ValueError
+            if len(body) > ENVELOPE_MAX:
+                raise ValueError
+            self.server.stack.reported(body)
+            status = 200
+        except (ValueError, TypeError, zlib.error):
+            self.server.stack.unreadable += 1
+            status = 400
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", "2")
         self.send_header("Connection", "close")
@@ -285,6 +298,7 @@ class LocalStack:
         self.backend_binary, self.ai_binary = backend_binary.resolve(), ai_binary.resolve()
         self.processes, self.servers, self.databases = [], [], []
         self.requests, self.leaks, self.events, self.reports = [], [], [], []
+        self.unreadable = 0
         self.network = Network()
         self.vectors = json.loads((ROOT / "packages/api-contract/ai/passes/vectors.json").read_text())
         self.session_file = self.scratch / "session.json"
@@ -415,28 +429,51 @@ class LocalStack:
             self.events.append({"session": bearer, "name": event.get("name", ""), "props": event.get("props", {}),
                                 "clientMs": event.get("clientMs", 0)})
 
-    # A Sentry envelope, kept whole in `sentry.log` for the scan, and each event in it by its static operation and kind.
+    # A Sentry envelope read item by item, as the envelope format lays it out: its header line, then each item's header
+    # and its payload, of the header's `length` or to the line's end. Each event item is a report, by its static operation
+    # and its kind, empty where it names none; tags come as an object or as pairs. Raises ValueError for a body that is
+    # not an envelope; a readable one is kept whole in `sentry.log` for the scan.
     def reported(self, body):
+        def line(at):
+            end = body.find(b"\n", at)
+            return (body[at:], len(body)) if end < 0 else (body[at:end], end + 1)
+        header, at = line(0)
+        json.loads(header)
+        reports = []
+        while at < len(body):
+            item_header, at = line(at)
+            if not item_header.strip():
+                continue
+            item = json.loads(item_header)
+            if not isinstance(item, dict):
+                raise ValueError
+            if isinstance(item.get("length"), int):
+                payload, at = body[at:at + item["length"]], at + item["length"] + 1
+            else:
+                payload, at = line(at)
+            if item.get("type") != "event":
+                continue
+            event = json.loads(payload)
+            tags = event.get("tags", {}) if isinstance(event, dict) else None
+            tags = dict(tags) if isinstance(tags, list) else tags
+            if not isinstance(tags, dict):
+                raise ValueError
+            reports.append({"operation": str(tags.get("operation", "")), "kind": str(tags.get("failure_kind", ""))})
         with self.writing, (self.scratch / "sentry.log").open("ab") as log:
             log.write(body + b"\n")
-        for item in body.split(b"\n")[1:]:
-            try:
-                event = json.loads(item)
-            except ValueError:
-                continue
-            tags = event.get("tags") if isinstance(event, dict) else None
-            if isinstance(tags, dict) and "failure_kind" in tags:
-                self.reports.append({"operation": tags.get("operation", ""), "kind": tags["failure_kind"]})
+        self.reports += reports
 
-    # The session file first, then the holds and every connection, every process the run started by its own group, every
-    # listener and every database it created. Each part is tried whatever the one before did; the first failure is raised.
+    # The session file first, then the holds and every connection, every process the run started, every listener and every
+    # database it created. A further TERM, INT or HUP is ignored once it has begun. Each part is tried whatever the one
+    # before did; the first failure is raised.
     def close(self):
         if self.closed:
             return
         self.closed = True
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(number, signal.SIG_IGN)
         failures = []
-        steps = [lambda: self.session_file.unlink(missing_ok=True), self.network.close]
-        steps += [lambda process=process: self.stop(process) for process in reversed(self.processes)]
+        steps = [lambda: self.session_file.unlink(missing_ok=True), self.network.close, self.stop]
         steps += [lambda server=server: (server.shutdown(), server.server_close()) for server in self.servers]
         steps += [lambda name=name: self.drop(name) for name in reversed(self.databases)]
         for step in steps:
@@ -447,15 +484,25 @@ class LocalStack:
         if failures:
             raise SystemExit("the stack could not close: " + str(failures[0]))
 
-    def stop(self, process):
-        if process.poll() is not None:
-            return
-        os.killpg(process.pid, signal.SIGTERM)
-        try:
-            process.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait(timeout=10)
+    # Every process group the run started told TERM at once, and those still running after STOP_WAIT told KILL, so a stop
+    # fits inside the 10 s timeout.sh gives before its own KILL.
+    def stop(self):
+        running = [process for process in self.processes if process.poll() is None]
+        for process in running:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        deadline = time.monotonic() + STOP_WAIT
+        while time.monotonic() < deadline and any(process.poll() is None for process in running):
+            time.sleep(0.1)
+        for process in running:
+            if process.poll() is None:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait(timeout=5)
 
     def drop(self, name):
         self.sql("postgres", "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='" + name + "'")
