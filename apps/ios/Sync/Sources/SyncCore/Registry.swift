@@ -8,6 +8,9 @@ public struct Registry: Sendable {
   public let products: [ProductDef]
   public let types: [TypeDef]
   public let commands: [CommandDef]
+  // Each type and command by its name, which is printable ASCII and unique in the registry.
+  let typesByName: [String: TypeDef]
+  let commandsByName: [String: CommandDef]
   // E-8: every leaf of every type and command, compiled once (§2.4 References).
   public private(set) var references = References()
 
@@ -23,6 +26,8 @@ public struct Registry: Sendable {
       products = try root.member("products").asObject().members.map { try ProductDef(name: $0.key, json: $0.value) }
       types = try root.member("types").asArray().map { try TypeDef(json: $0) }
       commands = try root.member("commands").asArray().map { try CommandDef(json: $0) }
+      typesByName = Dictionary(types.map { ($0.name, $0) }) { first, _ in first }
+      commandsByName = Dictionary(commands.map { ($0.name, $0) }) { first, _ in first }
     } catch let error as RegistryError {
       throw error
     } catch {
@@ -48,16 +53,19 @@ public struct Registry: Sendable {
     products = parts.flatMap(\.products)
     types = parts.flatMap(\.types)
     commands = parts.flatMap(\.commands)
+    typesByName = Dictionary(types.map { ($0.name, $0) }) { first, _ in first }
+    commandsByName = Dictionary(commands.map { ($0.name, $0) }) { first, _ in first }
     references = try References(compiling: self)
     try checkReferences()
   }
 
+  // A name matches by its bytes: the table's key matches by canonical equivalence, which a name of other bytes may share.
   public func type(_ name: String) -> TypeDef? {
-    types.first { $0.name.utf8.elementsEqual(name.utf8) }
+    typesByName[name].flatMap { $0.name.utf8.elementsEqual(name.utf8) ? $0 : nil }
   }
 
   public func command(_ name: String) -> CommandDef? {
-    commands.first { $0.name.utf8.elementsEqual(name.utf8) }
+    commandsByName[name].flatMap { $0.name.utf8.elementsEqual(name.utf8) ? $0 : nil }
   }
 
   public func product(_ name: String) -> ProductDef? {
