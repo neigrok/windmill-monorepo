@@ -100,13 +100,11 @@ final class SubscriptionModel {
   let confirmingMaxAttempts: Int
 
   @ObservationIgnored var sessionProvider: @MainActor () -> SubscriptionSession?
-  #if DEBUG
-  @ObservationIgnored var onVerifiedTransaction: (@MainActor (StoreVerifiedTransaction) -> Void)?
-  #endif
 
   private(set) var readState: ReadState = .idle
   private(set) var productState: ProductState = .idle
   private(set) var activityState: ActivityState = .idle
+  private(set) var allowance: AiAllowance?
   private(set) var isSandboxBuild: Bool?
 
   @ObservationIgnored private var accountEpoch = 0
@@ -161,6 +159,15 @@ final class SubscriptionModel {
     }
   }
 
+  struct AutoRenewingTarget: Equatable {
+    let store: String
+    let manageURL: URL?
+
+    var canManage: Bool {
+      store == SubscriptionWire.appStore || manageURL != nil
+    }
+  }
+
   var canBuyAppStore: Bool {
     guard let session = sessionProvider(),
           UUID(uuidString: session.accountId) != nil,
@@ -169,8 +176,73 @@ final class SubscriptionModel {
           response.isAppStorePurchasable,
           let sandbox = isSandboxBuild,
           !sandbox || response.allowlisted,
-          activityState != .confirming else { return false }
+          activityState != .confirming,
+          activityState != .confirmingDelayed,
+          activityState != .claimUnavailable else { return false }
     return true
+  }
+
+  // The production subscription that will keep charging unless cancelled in its store (§6.4, 35a).
+  var autoRenewingProductionSubscription: AutoRenewingTarget? {
+    guard let response = subscription, response.environment == "production" else { return nil }
+    let record: SubscriptionRecord? =
+      if let governing = response.governing, governing.state.isLive, governing.autoRenew {
+        governing
+      } else {
+        response.others.first { $0.state.isLive && $0.autoRenew }
+      }
+    guard let record else { return nil }
+    let manageURL = response.manage.flatMap { manage in
+      manage.store == record.store ? URL(string: manage.url) : nil
+    }
+    return AutoRenewingTarget(store: record.store, manageURL: manageURL)
+  }
+
+  var hasAutoRenewingSubscription: Bool {
+    autoRenewingProductionSubscription != nil
+  }
+
+  var liveOtherSubscriptions: [SubscriptionRecord] {
+    subscription?.others.filter { $0.state.isLive } ?? []
+  }
+
+  func manageURL(for store: String) -> URL? {
+    subscription?.manage.flatMap { manage in
+      manage.store == store ? URL(string: manage.url) : nil
+    }
+  }
+
+  var opensBuySheetFromYou: Bool {
+    guard case .loaded(let response) = readState,
+          response.governing == nil,
+          !response.windmillOne,
+          canBuyAppStore else { return false }
+    return true
+  }
+
+  func youPlanRowValue(locale: Locale = .autoupdatingCurrent) -> String? {
+    if activityState == .confirming || activityState == .confirmingDelayed || activityState == .claimUnavailable {
+      return String(localized: "Confirming")
+    }
+    guard case .loaded(let response) = readState else { return nil }
+    guard let governing = response.governing else {
+      return response.windmillOne ? String(localized: "Windmill One") : String(localized: "Free")
+    }
+    switch governing.state {
+    case .active:
+      if governing.autoRenew { return String(localized: "Windmill One") }
+      let until = governing.accessUntil ?? response.accessUntil ?? governing.currentPeriod.end
+      let day = PlanFormat.shortDate(until, locale: locale)
+      return String(localized: "Ends \(day)")
+    case .grace, .onHold:
+      return String(localized: "Payment issue")
+    case .paused:
+      return String(localized: "Paused")
+    case .expired, .revoked:
+      return String(localized: "Free")
+    case .unknown:
+      return response.windmillOne ? String(localized: "Windmill One") : nil
+    }
   }
 
   func start() {
@@ -208,6 +280,7 @@ final class SubscriptionModel {
     readState = .idle
     productState = .idle
     activityState = .idle
+    allowance = nil
   }
 
   private func cancelBackgroundWork() {
@@ -231,7 +304,10 @@ final class SubscriptionModel {
   }
 
   func clearActivityState() {
-    guard !isBusy, activityState != .confirming else { return }
+    guard !isBusy,
+          activityState != .confirming,
+          activityState != .confirmingDelayed,
+          activityState != .claimUnavailable else { return }
     activityState = .idle
   }
 
@@ -290,6 +366,31 @@ final class SubscriptionModel {
     try? await loadProductIfAllowed(epoch: accountEpoch, accountId: session.accountId)
   }
 
+  func refreshAllowance() async {
+    guard let session = sessionProvider(), let token = session.token else {
+      allowance = nil
+      return
+    }
+    let accountId = session.accountId
+    let epoch = accountEpoch
+    let start = ContinuousClock.now
+    do {
+      let fetched = try await transport.fetchAllowance(token: token)
+      guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+      allowance = fetched
+    } catch is CancellationError {
+      return
+    } catch {
+      guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+      allowance = nil
+      reportReadFailure(error, durationMs: Self.elapsedMs(since: start), route: "/v1/ai", metricOnlyNetworkErrors: true)
+    }
+  }
+
+  func latestTransactionID() async -> UInt64? {
+    await store.latestTransactionID(for: Self.productID)
+  }
+
   func buy() async {
     guard !isBusy else { return }
     guard let session = sessionProvider(),
@@ -320,9 +421,6 @@ final class SubscriptionModel {
       guard isCurrent(epoch: epoch, accountId: accountId) else { return }
       switch result {
       case .verified(let transaction):
-        #if DEBUG
-        onVerifiedTransaction?(transaction)
-        #endif
         telemetry.event("subscription_purchase_completed", properties: ["store": SubscriptionWire.appStore, "outcome": "ok"])
         try await claim(transaction, source: .buy, accountId: accountId, token: token, epoch: epoch)
       case .unverified:
@@ -483,6 +581,7 @@ final class SubscriptionModel {
     confirmingEpoch = nil
     readState = .idle
     productState = .idle
+    allowance = nil
     if !isBusy { activityState = .idle }
   }
 
@@ -491,12 +590,22 @@ final class SubscriptionModel {
   }
 
   private func applyReadResponse(_ response: SubscriptionResponse) {
+    let previousWindmillOne = windmillOne
     readState = .loaded(response)
-    if (activityState == .confirming || activityState == .confirmingDelayed), response.windmillOne {
-      confirmingTask?.cancel()
-      confirmingTask = nil
-      confirmingEpoch = nil
-      activityState = confirmingCompletionState
+    if previousWindmillOne != response.windmillOne {
+      allowance = nil
+    }
+    if response.windmillOne {
+      if activityState == .confirming || activityState == .confirmingDelayed {
+        confirmingTask?.cancel()
+        confirmingTask = nil
+        confirmingEpoch = nil
+        activityState = confirmingCompletionState
+      } else if activityState == .pending {
+        activityState = .bought
+      } else if activityState == .claimUnavailable {
+        activityState = .idle
+      }
     }
   }
 
@@ -616,6 +725,7 @@ final class SubscriptionModel {
         confirmingEpoch = nil
         readGeneration += 1
         readState = .loaded(response)
+        allowance = nil
         if !canBuyAppStore { productState = .idle }
         telemetry.event("subscription_claim_accepted", properties: ["store": SubscriptionWire.appStore, "outcome": "ok"], durationMs: durationMs)
         return .accepted(response)
@@ -678,6 +788,8 @@ final class SubscriptionModel {
       case .background:
         if (activityState == .confirming || activityState == .confirmingDelayed), response.windmillOne {
           activityState = confirmingCompletionState
+        } else if activityState == .pending, response.windmillOne {
+          activityState = .bought
         } else if activityState == .claimUnavailable || activityState == .claimFailed {
           activityState = .idle
         }
@@ -731,7 +843,11 @@ final class SubscriptionModel {
           let response = try await self.transport.fetchSubscription(token: token)
           guard !Task.isCancelled, self.isCurrent(epoch: epoch, accountId: accountId) else { return }
           self.readGeneration += 1
+          let previousWindmillOne = self.windmillOne
           self.readState = .loaded(response)
+          if previousWindmillOne != response.windmillOne {
+            self.allowance = nil
+          }
           if response.windmillOne {
             self.activityState = self.confirmingCompletionState
             return
@@ -753,12 +869,18 @@ final class SubscriptionModel {
     }
   }
 
-  private func reportReadFailure(_ error: any Error, durationMs: Int64) {
+  private func reportReadFailure(
+    _ error: any Error,
+    durationMs: Int64,
+    route: String = "/v1/subscription",
+    metricOnlyNetworkErrors: Bool = false
+  ) {
     if let transportError = error as? SubscriptionTransportError {
+      if transportError == .unconfigured { return }
       if transportError == .unauthorized {
         telemetry.event(
           "api_request_failed",
-          properties: ["operation": "subscription.read", "method": "GET", "route": "/v1/subscription", "failure_kind": "http", "status": "401"],
+          properties: ["operation": "subscription.read", "method": "GET", "route": route, "failure_kind": "http", "status": "401"],
           durationMs: durationMs
         )
         return
@@ -766,14 +888,23 @@ final class SubscriptionModel {
       if transportError == .http(status: 429) {
         telemetry.event(
           "api_request_failed",
-          properties: ["operation": "subscription.read", "method": "GET", "route": "/v1/subscription", "failure_kind": "http", "status": "429"],
+          properties: ["operation": "subscription.read", "method": "GET", "route": route, "failure_kind": "http", "status": "429"],
+          durationMs: durationMs
+        )
+        return
+      }
+      if metricOnlyNetworkErrors, transportError == .offline || transportError == .timeout {
+        let kind = transportError == .offline ? "offline" : "timeout"
+        telemetry.event(
+          "api_request_failed",
+          properties: ["operation": "subscription.read", "method": "GET", "route": route, "failure_kind": kind],
           durationMs: durationMs
         )
         return
       }
     }
     let (kind, status, _) = Self.classifyTransportError(error)
-    var properties = ["method": "GET", "route": "/v1/subscription"]
+    var properties = ["method": "GET", "route": route]
     if let status { properties["status"] = String(status) }
     telemetry.failure("subscription.read", kind: kind, properties: properties, durationMs: durationMs)
   }

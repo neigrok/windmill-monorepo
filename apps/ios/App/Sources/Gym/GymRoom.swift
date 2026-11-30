@@ -79,6 +79,8 @@ struct GymRoom: View {
       } else { tabs }
     }
     .environment(\.coachOpenAccount, app.openYou)
+    .environment(\.coachCanBuyWindmillOne, app.subscription.canBuyAppStore)
+    .environment(\.coachOpenWindmillOne, app.openWindmillOneBuySheet)
     .environment(\.coachKeepRoutines, { follow([.keepRoutines]) })
     .environment(\.coachOpenRoutine, { id in follow([.routine(ID(RecordID(id)))]) })
     .environment(\.gymShareSession, { id in share = SessionShareID(id: id) })
@@ -117,8 +119,9 @@ struct GymRoom: View {
     .onChange(of: "\(gym.account ?? ""):\(gym.isAnonymous):\(gym.authPaused):\(gym.accountTransition):\(gym.coachUnavailable)", initial: true) { _, _ in
       gym.workout.coachAvailable = gym.account != nil && !gym.isAnonymous && !gym.authPaused && !gym.accountTransition && !gym.coachUnavailable
     }
-    .task(id: "\(gym.account ?? ""):\(gym.authPaused):\(gym.accountTransition)") {
+    .task(id: "\(gym.account ?? ""):\(gym.authPaused):\(gym.accountTransition):\(tab == .coach)") {
       await coach.activate()
+      if tab == .coach { app.refreshSubscriptionIfNeeded() }
     }
     .onChange(of: gym.account) { _, account in setupBuilder = nil; if coachHandoff?.account != account { coachHandoff = nil } }
     .onChange(of: gym.accountTransition) { _, active in if active { setupBuilder = nil } }
@@ -193,6 +196,7 @@ struct GymRoom: View {
       case .keep: app.keep()
       case .keepRoutines: app.keep(routines: true)
       case .openYou: app.openYou()
+      case .windmillOne: app.openWindmillOneBuySheet()
       case .routine(let id): routineAwaitingSync = !gym.isAnonymous; routine = id
       case .buildRoutine: tab = .routines; setupBuilder = RoutineEditingSession(gym: gym, routine: nil)
       case .ask(let question, let send):
@@ -217,6 +221,7 @@ struct GymRoomRouting: Equatable {
     case keep
     case keepRoutines
     case openYou
+    case windmillOne
     case routine(ID<Routine>)
     case buildRoutine
     case ask(String, send: Bool)
@@ -238,6 +243,7 @@ struct GymRoomRouting: Equatable {
     case .writtenProgram: return signedOut ? [.openYou] : [.ask(String(localized: "Help me turn my written program into a routine."), send: false)]
     case .keepRoutines: return [.keepRoutines]
     case .you: return [.openYou]
+    case .windmillOne: return [.windmillOne]
     case .routine(let id): return [.routine(id)]
     case .buildRoutine: return [.buildRoutine]
     }
