@@ -1,5 +1,5 @@
-// What a product's telemetry adapter may say of a turn and of an error it met: closed lists and a stack with its message
-// struck, so no question, answer, input, result, pass or id leaves through an event or a report.
+// What a product's telemetry adapter may say of a turn and of an error it met: closed lists and the frames of a stack,
+// so no question, answer, input, result, pass or id leaves through an event or a report.
 
 // A turn's code: what the engine, the pass door or the AI service answered (Coach engine §7), or the device's own.
 export const CODES = new Set(['subject_exhausted', 'free_day_exhausted', 'free_month_exhausted', 'concurrency_exhausted', 'rate_limited', 'busy',
@@ -10,15 +10,22 @@ export const CODES = new Set(['subject_exhausted', 'free_day_exhausted', 'free_m
   'call_unknown', 'picture_gone', 'pass_expired', 'pass_missing', 'pass_signature', 'pass_audience', 'pass_malformed', 'stopped',
   'host-fault']);
 
-// The kinds of error a report may name, as the beacon's are; anything else reads `other`.
+// The kinds of error a report may name, as the beacon's are, and the names a store's failure carries: those the
+// browser's storage, its locks and IndexedDB raise, and the sync engine's own. Anything else reads `other`.
 export const ERROR_KINDS = new Set(['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError',
-  'DOMException', 'HostUnavailable', 'TurnRecordRefused', 'TransportFailure', 'TimeoutError', 'AbortError']);
+  'DOMException', 'HostUnavailable', 'TurnRecordRefused', 'TransportFailure', 'TimeoutError', 'AbortError',
+  'QuotaExceededError', 'SecurityError', 'InvalidStateError', 'InvalidAccessError', 'NotFoundError', 'NotSupportedError', 'NotReadableError',
+  'TransactionInactiveError', 'ReadOnlyError', 'DataError', 'DataCloneError', 'ConstraintError', 'VersionError', 'UnknownError', 'ReplicaChanged']);
 export const kindOf = (error) => (ERROR_KINDS.has(error?.name) ? error.name : 'other');
 
-// The stack of an error the turn met, with its message struck wherever it stands, so the frames reach Sentry and nothing
-// said does.
+// The frames of what a turn threw and nothing else of it: from the end of its stack, the lines that name a place in the
+// code, as Sentry reads them. The message a stack opens with, whatever it says now or said when it was made, stays
+// behind, and so does the text of a thrown value that is no error.
+const FRAME = /^(?:\s+at\s|[^\s@]*(?: code)?@)/;
+const PLACE = /:\d+:\d+\)?\s*$/;
 export function frames(error) {
-  const stack = String(error?.stack ?? '');
-  const message = typeof error?.message === 'string' ? error.message : '';
-  return message ? stack.split(message).join('') : stack;
+  const lines = typeof error?.stack === 'string' ? error.stack.trimEnd().split('\n') : [];
+  let first = lines.length;
+  while (first > 0 && FRAME.test(lines[first - 1])) first -= 1;
+  return lines.slice(first).filter((line) => PLACE.test(line)).join('\n');
 }

@@ -11,6 +11,14 @@ const ASK_REFUSALS = Object.freeze({ offline: 'offline', busy: 'busy', allowance
   update: 'update', off: 'switchedOff', 'did-not-answer': 'didNotAnswer', 'too-long': 'tooLong', unsaved: 'unsaved',
   'account-changing': 'accountChanging', 'no-room': 'noRoom', gone: 'conversationGone' });
 const FAULTS = new Set(['storage', 'settle', 'sweep']);
+// The failures the engine, the AI client and the installation report through here, and what the installation says failed.
+const OPERATIONS = new Set(['ai-call', 'ai-pass', 'ai-installation', 'agent-host']);
+const FAILURE_KINDS = new Set(['issue', 'bind', 'storage']);
+// What a turn's own record can refuse its write with (`TurnRecordRefused`): roadmap's refusal kinds, and the sync
+// engine's codes (engine §9.6) for a refusal roadmap has no kind for.
+const RECORD_REFUSALS = new Set(['invalid', 'taken', 'tooLarge', 'full', 'roadmapGone', 'unreachable', 'notARoot', 'stepOpensARoadmap', 'depthLimit',
+  'not-found', 'scope-dead', 'forbidden', 'too-large', 'clock-skew', 'id-taken', 'id-spent', 'unknown-record', 'record-dead', 'parent-dead', 'stale',
+  'cap', 'base-unknown', 'request-conflict', 'request-running', 'internal', 'target-merged']);
 
 // What a roadmap turn tells (Roadmap Coach §13), from the engine's telemetry port, the AI client's diagnostics and the
 // page's Coach: every value is a catalog name, a known code, a closed label or a number, so no question, answer, step,
@@ -37,9 +45,14 @@ export class RoadmapTurnTelemetry {
     this.track('roadmap_coach_ability', { name: offered, outcome: came });
   }
 
-  // `ai-call`, `ai-pass` and `agent-host`, each a static operation, with the error that raised it where there is one.
-  failure(operation, error) {
-    this.capture(kindOf(error), operation, frames(error), ROUTE, { operation });
+  // `ai-call`, `ai-pass`, `ai-installation` and `agent-host`, each a static operation, with the error that raised it
+  // where there is one. `kind` is what the installation says failed, and a turn's record that refused its own write
+  // tells its `code`: each a closed label. A name that is none of the four is a fault of roadmap's own.
+  failure(operation, error, kind) {
+    if (!OPERATIONS.has(operation)) return this.fault(OTHER, error);
+    return this.capture(kindOf(error), operation, frames(error), ROUTE, { operation,
+      ...(kind === undefined ? {} : { failure_kind: FAILURE_KINDS.has(kind) ? kind : OTHER }),
+      ...(error?.name === 'TurnRecordRefused' ? { code: RECORD_REFUSALS.has(error.code) ? error.code : OTHER } : {}) });
   }
 
   // A fault of roadmap's own around the turn: its store, a record that refused its own write, a settling that threw.
