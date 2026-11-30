@@ -41,7 +41,7 @@ test('a workout that is no longer in the log still gets its way back, named as t
 });
 
 test('a record opened from Routines goes back to Routines', async (t) => {
-  assert.deepEqual((await recordFrom(t, FROM_ROUTINES)).back, { href: '#/gym', label: 'Routines' });
+  assert.deepEqual((await recordFrom(t, FROM_ROUTINES)).back, { href: '#/gym/routines', label: 'Routines' });
 });
 
 test('the back link stands on its own line above the name, and Rename shares the name’s row', async (t) => {

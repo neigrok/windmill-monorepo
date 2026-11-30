@@ -13,6 +13,7 @@ struct CoachProposalCard: View {
   let coach: RoadmapCoach
   let proposal: RoadmapCoach.Proposal
   static let shown = 3
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     GroupBox {
@@ -32,11 +33,12 @@ struct CoachProposalCard: View {
     .accessibilityElement(children: .contain).accessibilityIdentifier("roadmap-coach-proposal")
   }
 
-  // Reject and Review, neither filled, Review trailing; stacked at accessibility sizes, Review first.
-  var decisions: some View {
-    ViewThatFits(in: .horizontal) {
-      HStack(spacing: RoomSpace.related) { reject; review }
+  // Reject and Review, neither filled, Review trailing; stacked at the accessibility sizes, Review first (12.4).
+  @ViewBuilder var decisions: some View {
+    if typeSize.isAccessibilitySize {
       VStack(spacing: RoomSpace.related) { review; reject }
+    } else {
+      HStack(spacing: RoomSpace.related) { reject; review }
     }
   }
 
@@ -89,6 +91,7 @@ struct CoachReviewSheet: View {
   let coach: RoadmapCoach
   let roadmap: RoadmapModel
   @State private var segment = Segment.graph
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     let _ = coach.revision
@@ -111,9 +114,8 @@ struct CoachReviewSheet: View {
       .background(RoadmapPalette.canvas)
       .modifier(CoachSheetTitle(title: proposal.map { roadmap.title(of: $0.record.treeId ?? "") } ?? "", subtitle: ProposalWords.count(proposal?.rows.count ?? 0)))
       .toolbar {
-        ToolbarItem(placement: .topBarLeading) {
-          Button { coach.closeReview() } label: { Image(systemName: "xmark") }.accessibilityLabel(Text("Close"))
-            .tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-review-close")
+        ToolbarItem(placement: .cancellationAction) {
+          SheetClose(word: "Close") { coach.closeReview() }.tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-review-close")
         }
       }
       .roadmapFoot(roadmap, inSheet: true) { if let proposal { foot(proposal) } }
@@ -135,10 +137,12 @@ struct CoachReviewSheet: View {
       if let reason {
         RoomTransient(message: reason, room: .roadmap, type: .subheadline).accessibilityIdentifier("roadmap-review-band")
       }
+      // At the accessibility sizes Apply stands over Reject, each at the full width (12.4).
       if proposal.state == .pending && (proposal.review != nil || refused != nil) {
-        ViewThatFits(in: .horizontal) {
-          HStack(spacing: RoomSpace.related) { reject(proposal); apply(proposal, off: refused == .gone) }
+        if typeSize.isAccessibilitySize {
           VStack(spacing: RoomSpace.related) { apply(proposal, off: refused == .gone); reject(proposal) }
+        } else {
+          HStack(spacing: RoomSpace.related) { reject(proposal); apply(proposal, off: refused == .gone) }
         }
       }
     }.padding(.horizontal, RoomSpace.inset).padding(.vertical, 8).background(RoadmapPalette.canvas)
@@ -206,23 +210,28 @@ struct ReviewGraph: View {
     return GraphPicture.Steps(seated: seated, done: review.steps.map(\.done), proposed: review.steps.filter { $0.mark == .added }.map { UTF16Text($0.id) })
   }
 
-  // The legend under the picture: what each mark means.
+  // The legend under the picture: what each mark means, on one line where it fits, else one mark to a line.
   var legend: some View {
-    HStack(spacing: 14) {
-      Label("Added", systemImage: "plus.circle.fill")
-      Label("Changed", systemImage: "pencil.circle.fill")
-      Label("Removed", systemImage: "minus.circle.fill").foregroundStyle(RoadmapPalette.inkDim)
-      Label { Text("New link") } icon: {
-        Canvas { context, size in
-          var line = Path()
-          line.move(to: CGPoint(x: 0, y: size.height / 2))
-          line.addLine(to: CGPoint(x: size.width, y: size.height / 2))
-          context.stroke(line, with: .color(RoadmapPalette.accent), style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
-        }.frame(width: 18, height: 10)
-      }
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 14) { marks }
+      VStack(alignment: .leading, spacing: 6) { marks }
     }
     .font(.footnote).foregroundStyle(RoadmapPalette.inkDim).symbolRenderingMode(.hierarchical).tint(RoadmapPalette.accent)
     .labelStyle(ReviewLegendStyle())
+  }
+
+  @ViewBuilder var marks: some View {
+    Label("Added", systemImage: "plus.circle.fill")
+    Label("Changed", systemImage: "pencil.circle.fill")
+    Label("Removed", systemImage: "minus.circle.fill").foregroundStyle(RoadmapPalette.inkDim)
+    Label { Text("New link") } icon: {
+      Canvas { context, size in
+        var line = Path()
+        line.move(to: CGPoint(x: 0, y: size.height / 2))
+        line.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+        context.stroke(line, with: .color(RoadmapPalette.accent), style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
+      }.frame(width: 18, height: 10)
+    }
   }
 
   // One finger pans and a pinch zooms about the point it began at, as on the room's Graph.
@@ -245,8 +254,9 @@ struct ReviewLegendStyle: LabelStyle {
   }
 }
 
-// The Changes segment (11.11, 11.11b): one section for each row, its step and symbol over what changes, the old words struck
-// over the new where a description is rewritten, and a removal's cost in its footer.
+// The Changes segment (11.11, 11.11b, 12.4): one section for each row, its symbol in its own column beside its step's name
+// over what the row does, then what changes, the old words struck over the new where a description is rewritten, and a
+// removal's cost in its footer.
 struct ReviewChanges: View {
   let proposal: RoadmapCoach.Proposal
 
@@ -256,11 +266,13 @@ struct ReviewChanges: View {
       ForEach(Array(proposal.rows.enumerated()), id: \.offset) { _, row in
         let words = ProposalWords.section(row, after: after)
         Section {
-          Label {
-            Text(row.label).foregroundStyle(RoadmapPalette.ink)
-            Text(words.subtitle).font(.caption).foregroundStyle(RoadmapPalette.inkDim)
-          } icon: {
+          HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: CoachProposalCard.symbol(row)).foregroundStyle(row.removed ? RoadmapPalette.inkDim : RoadmapPalette.accent)
+              .modifier(SymbolColumn()).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(row.label).foregroundStyle(RoadmapPalette.ink)
+              Text(words.subtitle).font(.caption).foregroundStyle(RoadmapPalette.inkDim)
+            }
           }
           ForEach(Array(words.details.enumerated()), id: \.offset) { _, detail in
             LabeledContent(detail.label, value: detail.value).foregroundStyle(RoadmapPalette.ink)
@@ -280,7 +292,7 @@ struct ReviewChanges: View {
   }
 }
 
-// Reject in the review's foot: plain glass, the size of Apply beside it, never destructive; bordered before iOS 26.
+// Reject in the review's foot: plain glass, the size of Apply beside or over it, never destructive; bordered before iOS 26.
 struct GlassPlain: ViewModifier {
   func body(content: Content) -> some View {
     if #available(iOS 26.0, *) { content.buttonStyle(.glass).controlSize(.large).buttonBorderShape(.capsule).tint(RoadmapPalette.ink) }

@@ -159,7 +159,7 @@ export function RoutineEditor({ id, log }) {
   useEffect(() => () => dropWithheld('entry'), [dropWithheld]);
 
   if (view.phase === 'loading') return <p className="gym-quiet">{t('gym.routines.openingRoutine')}</p>;
-  // A routine its delete window holds is gone from its own screen, as its row is from the home.
+  // A routine its delete window holds is gone from its own screen, as its row is from the list.
   if (view.phase === 'absent' || (!fresh && log.hidden('routine').has(id))) {
     return (
       <>

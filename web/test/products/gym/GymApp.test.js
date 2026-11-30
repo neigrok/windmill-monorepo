@@ -95,3 +95,34 @@ test('Coach, Notes and the log’s shares wait for an account the shell has sett
   assert.deepEqual(hashes.map((hash) => roomOf('signed-in', hash, 'B')),
     [['Opening'], ['Opening'], ['Opening'], ['Opening'], ['Opening'], ['LogList signedIn=false']], 'B’s session never opens A’s Coach, Notes or shares');
 });
+
+test('the room opens on The log, the first of its three tabs, and Routines keeps an address of its own', async (t) => {
+  browserWith();
+  await gymAccount(t);
+  const { GymApp } = await loadScreen('products/gym/GymApp.jsx');
+  const roomAt = (hash) => {
+    const context = { status: 'signed-in', user: { id: 'A' }, account: { id: 'A' }, open() {}, lendHost() {} };
+    const app = renderHook(t, () => GymApp({ hash, inShell: true }), { context });
+    const room = elementsOf(app.tree).find((each) => each.type?.name === 'TrainingRoom');
+    const view = renderHook(t, () => room.type(room.props), { context });
+    const drawn = elementsOf(view.tree);
+    const main = drawn.find((each) => each.type === 'main');
+    const bar = drawn.find((each) => each.type?.name === 'TabBar');
+    const tabs = elementsOf(bar.type(bar.props)).filter((each) => each.type === 'a');
+    view.unmount();
+    app.unmount();
+    return {
+      screens: elementsOf(main.props.children).filter((each) => typeof each.type === 'function').map((each) => each.type.name),
+      tabs: tabs.map((tab) => [tab.props.children, tab.props.href, tab.props['aria-current'] ?? null]),
+    };
+  };
+  const bar = (current) => [['The log', '#/gym/log'], ['Routines', '#/gym/routines'], ['Coach', '#/gym/coach']]
+    .map(([label, href]) => [label, href, label === current ? 'page' : null]);
+  assert.deepEqual(['#/gym', '#/gym/log', '#/gym/today', '#/gym/routines', '#/gym/routines/routine0001'].map(roomAt), [
+    { screens: ['LogList'], tabs: bar('The log') },
+    { screens: ['LogList'], tabs: bar('The log') },
+    { screens: ['LogList'], tabs: bar('The log') },
+    { screens: ['RoutinesList'], tabs: bar('Routines') },
+    { screens: ['RoutineEditor'], tabs: bar('Routines') },
+  ]);
+});

@@ -196,7 +196,6 @@ struct StepChoices: View {
   let side: StepDraft.Side
   @State private var chosenAtOpening: [StepDraft.StepID]
   @State private var query = ""
-  @ScaledMetric(relativeTo: .body) private var symbolColumn = 24.0
 
   init(draft: StepDraft, side: StepDraft.Side) {
     self.draft = draft
@@ -243,7 +242,7 @@ struct StepChoices: View {
       Button { draft.toggle(row, in: side) } label: {
         HStack(spacing: 12) {
           Image(systemName: row.card.column.symbol).imageScale(.large).foregroundStyle(RoadmapPalette.kind(row.step.color))
-            .frame(width: symbolColumn).accessibilityHidden(true)
+            .modifier(SymbolColumn()).accessibilityHidden(true)
           Text(row.name).foregroundStyle(reason == nil ? RoadmapPalette.ink : RoadmapPalette.inkFaint).frame(maxWidth: .infinity, alignment: .leading)
           if checked { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(RoadmapPalette.accent).accessibilityHidden(true) }
         }.contentShape(Rectangle())

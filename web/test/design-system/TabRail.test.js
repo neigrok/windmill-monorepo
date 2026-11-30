@@ -9,16 +9,16 @@ import { elementsOf, loadScreen } from '../products/gym/harness.mjs';
 const RAIL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/design-system/navigation/TabRail.jsx');
 
 const ROOMS = [
-  { label: 'Routines', href: '#/gym', active: true },
-  { label: 'The log', href: '#/gym/log', active: false },
+  { label: 'The log', href: '#/gym/log', active: true },
+  { label: 'Routines', href: '#/gym/routines', active: false },
   { label: 'Coach', href: '#/gym/coach', active: false },
 ];
 
 test('the rail draws one column per item, and the active one is the current page', async () => {
   const { TabRail } = await loadScreen('design-system/navigation/TabRail.jsx');
   const links = elementsOf(TabRail({ items: ROOMS })).filter((each) => each.type === 'a');
-  assert.deepEqual(links.map((each) => each.props.href), ['#/gym', '#/gym/log', '#/gym/coach']);
-  assert.deepEqual(links.map((each) => each.props.children), ['Routines', 'The log', 'Coach']);
+  assert.deepEqual(links.map((each) => each.props.href), ['#/gym/log', '#/gym/routines', '#/gym/coach']);
+  assert.deepEqual(links.map((each) => each.props.children), ['The log', 'Routines', 'Coach']);
   assert.deepEqual(links.map((each) => each.props['aria-current']), ['page', undefined, undefined]);
 
   const nav = elementsOf(TabRail({ items: ROOMS })).find((each) => each.type === 'nav');

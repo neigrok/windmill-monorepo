@@ -1,22 +1,35 @@
 import XCTest
 
-// The look a capture is taken in. A capture's name is its screen, then -375 on a 375 pt phone, -ax3 at the largest text and
-// the appearance last: 02.1-routines-dark, 05.1-log-ax3-daylight.
+// The look a capture is taken in. A capture's name is its screen, then the phone's width on a phone narrower than 380 pt
+// (-375, -320), the accessibility text size it is taken at (-ax3, or -ax5 at the largest text) and the appearance last:
+// 02.1-routines-dark, 05.1-log-ax3-daylight, 12.5-roadmap-board-320-dark.
 struct Look {
   enum Appearance: String, CaseIterable { case dark, daylight }
+  enum TextSize: String {
+    case ax3, ax5
+
+    var category: String {
+      switch self {
+      case .ax3: "UICTContentSizeCategoryAccessibilityXL"
+      case .ax5: "UICTContentSizeCategoryAccessibilityXXXL"
+      }
+    }
+  }
   let appearance: Appearance
-  var largestText = false
+  var text: TextSize?
 
   static let both = Appearance.allCases.map { Look(appearance: $0) }
   static let dark = [Look(appearance: .dark)]
-  static let bothAtLargestText = Appearance.allCases.map { Look(appearance: $0, largestText: true) }
+  static let bothAtAX3 = Appearance.allCases.map { Look(appearance: $0, text: .ax3) }
+  static let bothAtAX5 = Appearance.allCases.map { Look(appearance: $0, text: .ax5) }
 
   var launchArguments: [String] {
     ["-onboarding-appearance", appearance == .dark ? "dark" : "light"]
-      + (largestText ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"] : [])
+      + (text.map { ["-UIPreferredContentSizeCategoryName", $0.category] } ?? [])
   }
   @MainActor func name(_ screen: String, on app: XCUIApplication) -> String {
-    screen + (app.frame.width < 380 ? "-375" : "") + (largestText ? "-ax3" : "") + "-" + appearance.rawValue
+    let width = app.frame.width < 380 ? "-\(Int(app.frame.width))" : ""
+    return screen + width + (text.map { "-" + $0.rawValue } ?? "") + "-" + appearance.rawValue
   }
 }
 
@@ -111,7 +124,18 @@ enum GymTab: String {
     let button = app.navigationBars.firstMatch.buttons.element(boundBy: 0)
     XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 5)); button.tap()
   }
-  // A row below the fold, at 375 points or the largest text, scrolls into reach before it is tapped.
+  // A board drawn for iOS 18 is captured on an iOS 18 runtime alone.
+  func requireIOS18(board: String) throws {
+    if #available(iOS 26.0, *) { throw XCTSkip("Board \(board) draws iOS 18: run it on an iOS 18 runtime.") }
+  }
+  // The controls a board names stand in reach, each a target of 44 pt or more, as the boards hold them at every size.
+  func targets(_ controls: [XCUIElement]) {
+    for control in controls {
+      XCTAssertTrue(control.waitForHittable(timeout: 10), "\(control) is out of reach")
+      XCTAssertGreaterThanOrEqual(min(control.frame.width, control.frame.height), 44, "\(control) is under 44 pt")
+    }
+  }
+  // A row below the fold, on a narrow phone or at an accessibility text size, scrolls into reach before it is tapped.
   func reach(_ element: XCUIElement, _ app: XCUIApplication) -> XCUIElement {
     _ = element.waitForExistence(timeout: 5)
     for _ in 0..<8 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }

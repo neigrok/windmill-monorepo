@@ -21,7 +21,7 @@ final class ShellCaptures: DesignCapture {
     XCTAssertTrue(app.buttons["open-journal"].waitForExistence(timeout: 10))
   }
   func testOnboarding() { for look in Look.both { onboarding(look) } }
-  func testOnboardingLargestText() { for look in Look.bothAtLargestText { onboarding(look) } }
+  func testOnboardingAtAX3() { for look in Look.bothAtAX3 { onboarding(look) } }
 
   // 02b–02c: the returning account's arrival lands four pulls and holds, so its counts stand still for the capture.
   func testReturning() {

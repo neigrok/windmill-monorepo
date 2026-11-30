@@ -12,8 +12,9 @@ import SyncStore
 // (all eight), roadmap-no-steps (*Night sailing*, with no step), roadmap-several (*Learn to sail* over two more, the
 // most recent first), roadmap-workspace (*Learn to sail* with the workspace the boards draw on *Read the wind*),
 // roadmap-two-phones (*Learn to sail*, where the account's other phone adds a subtask to the first step whose page is
-// opened) and roadmap-first-read (*Learn to sail*, each pull of the signed-in phone answered three seconds late, so the
-// room's first read runs long). Of the Guide: roadmap-guide (*Learn to sail* with its guide, 08.1), roadmap-guide-long (a
+// opened), roadmap-first-read (*Learn to sail*, each pull of the signed-in phone answered three seconds late, so the
+// room's first read runs long) and roadmap-long-name (*Learn to sail*'s steps under a name too long for a 320 pt bar,
+// 12.5). Of the Guide: roadmap-guide (*Learn to sail* with its guide, 08.1), roadmap-guide-long (a
 // guide 15 characters short of the limit, 08.3 and 08.4) and roadmap-guide-above (roadmap-several, with *Learn to sail*'s
 // guide and *Become a day skipper*'s, 08.5). Of the account's questions: roadmap-sign-in (*Learn to sail* on an account the
 // phone is not signed in to, 10.7) and roadmap-unconfirmed (*Learn to sail*, five of whose steps the phone completes
@@ -249,10 +250,12 @@ enum RoadmapFixture {
                      "roadmap-sign-in": ["choose", "parts", "rig"], "roadmap-unconfirmed": ["choose", "parts", "rig"],
                      "roadmap-coach-history": ["choose", "parts", "rig"], "roadmap-coach-proposal": ["choose", "parts", "rig"],
                      "roadmap-coach-proposal-changed": ["choose", "parts", "rig"], "roadmap-coach-proposal-deleted": ["choose", "parts", "rig"],
-                     "roadmap-coach-proposal-offline": ["choose", "parts", "rig"],
+                     "roadmap-coach-proposal-offline": ["choose", "parts", "rig"], "roadmap-long-name": ["choose", "parts", "rig"],
                      "roadmap-all-done": ["choose", "parts", "rig", "read", "tie", "leave", "tri", "solo"]][board]
     // The guide each board's *Learn to sail* holds.
     let guide = ["roadmap-guide": Guides.sail, "roadmap-guide-above": Guides.sail, "roadmap-guide-long": Guides.long][board]
+    // The name *Learn to sail*'s steps stand under where a board names them otherwise.
+    let title = ["roadmap-long-name": "Coastal navigation for weekend sailors"][board] ?? "Learn to sail"
     let local = ["roadmap-many", "roadmap-handbook", "roadmap-full", "roadmap-undo-finds-nothing", "roadmap-unwritable", "roadmap-signed-out"]
     guard completed != nil || board == "roadmap-no-steps" || local.contains(board) else { return true }
     do {
@@ -317,7 +320,7 @@ enum RoadmapFixture {
       }
       var planted: CreateRoadmap.Result?
       if let completed {
-        let sail = try plantLearnToSail(remote.roadmapRunner, done: [])
+        let sail = try plantLearnToSail(remote.roadmapRunner, titled: title, done: [])
         planted = sail
         try await sent()
         if let guide {
@@ -937,7 +940,7 @@ enum RoadmapFixture {
   // The boards' *Learn to sail*, as `packages/api-contract/roadmap/layout/learn-to-sail.json` links it, with the link
   // *Read the wind* shares on its page and the steps it draws done completed in that order.
   @discardableResult
-  static func plantLearnToSail(_ runner: ActionRunner, done: [String] = ["choose", "parts", "rig"]) throws -> CreateRoadmap.Result {
+  static func plantLearnToSail(_ runner: ActionRunner, titled title: String = "Learn to sail", done: [String] = ["choose", "parts", "rig"]) throws -> CreateRoadmap.Result {
     let steps: [(key: String, label: String, color: String, description: String, follows: [String])] = [
       ("choose", "Choose a sailing course", "terracotta", "Pick a beginner course near you.", []),
       ("parts", "Name the boat parts", "sky", "Hull, mast, boom, sheets and tiller.", ["choose"]),
@@ -954,8 +957,8 @@ enum RoadmapFixture {
         ImportedStep(key: $0.key, RoadmapStep.Changes(label: $0.label, color: $0.color, description: $0.description, links: shared[$0.key]))
       },
       links: steps.flatMap { step in step.follows.map { (from: $0, to: step.key) } })
-    guard case .committed(let created, _) = try runner.runAct(CreateRoadmap(title: "Learn to sail", steps: planted)) else {
-      throw AppFailure(message: "Learn to sail was not planted.")
+    guard case .committed(let created, _) = try runner.runAct(CreateRoadmap(title: title, steps: planted)) else {
+      throw AppFailure(message: "\(title) was not planted.")
     }
     for step in done { try complete(step, of: created, by: runner) }
     return created

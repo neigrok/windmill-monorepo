@@ -23,9 +23,8 @@ struct CoachSheet: View {
         .modifier(CoachSheetTitle(title: String(localized: "Coach"), subtitle: scope))
         .toolbar {
           // The bar's controls are neutral, as the boards draw them; the accent stays with the thread's links.
-          ToolbarItem(placement: .topBarLeading) {
-            Button { coach.sheet = false } label: { Image(systemName: "xmark") }.accessibilityLabel(Text("Close"))
-              .tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-coach-close")
+          ToolbarItem(placement: .cancellationAction) {
+            SheetClose(word: "Close") { coach.sheet = false }.tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-coach-close")
           }
           ToolbarItemGroup(placement: .topBarTrailing) {
             Button("History", systemImage: "clock.arrow.circlepath") { path.append(.history) }.tint(RoadmapPalette.ink)

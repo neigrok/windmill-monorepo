@@ -38,7 +38,10 @@ from 4,500 and its excess past 5,000 with *Save* dimmed, *Discard draft?*, and a
 Shell's sign-in question naming roadmaps made signed out and its sign-out question counting roadmap's unconfirmed
 changes, without Coach's conversations; and section 10's *Offline* joined to the subtitle, a step that landed in a changed
 roadmap or came back told once by the band with *Show* and by its page's footer, and *Set Aside* from the title menu with
-*Copy*, *Discard* and *Discard All*.
+*Copy*, *Discard* and *Discard All*; and section 12's room at the largest text, a step's row and its page's status row
+leading with the symbol and the name, the bar's items and the room's circles at the bar's size with the Large Content
+Viewer, but on the foot's +, whose long press stays its menu, *Complete* over the Coach circle and *Apply* over *Reject*,
+the Board on a 320 pt screen, and Coach's sheets closing with the word *Close* before iOS 26.
 [Roadmap on iOS](../../foundation/roadmap-ios.md) §13 lists what is not built. The boards are on the Roadmap file's
 [Roadmap · iOS](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=648-2) page. Each board's
 caption names the SwiftUI element of every part, and each section ends with a NOTE of its stock parts, its
