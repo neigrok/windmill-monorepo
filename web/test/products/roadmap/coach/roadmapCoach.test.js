@@ -229,6 +229,11 @@ test('a conversation about all roadmaps needs no room: it is offered the reads, 
       assert.deepEqual([JSON.parse(listed.content).trees.map((row) => [row.id, row.title, row.counts.total]), JSON.parse(write.content).code], [[[tree, 'Learn to sail', 3]], 'not-offered']);
       return ended('completed', [{ text: 'You have one roadmap.' }]);
     },
+    async () => ended('tool_calls', [called('get_tree', { treeId: tree, fields: ['label'] })]),
+    async ({ request }) => {
+      assert.deepEqual(JSON.parse(request.messages.at(-1).results[0].content).steps.map((step) => step.label), ['Leave the dock', 'Sail with an instructor']);
+      return ended('completed', [{ text: 'Two steps stand.' }]);
+    },
   ]);
   const { coach, told, profile } = coachOver(a, ai);
   assert.equal(await coach.send({ question: 'Where do I start?', about: { treeId: tree } }), null);
@@ -242,6 +247,12 @@ test('a conversation about all roadmaps needs no room: it is offered the reads, 
     state: answer.state, calls: answer.calls, done: done(a, tree, steps.dock), about: a.drawn(CoachThread).map((thread) => thread.treeId) }, {
     fault: null, tools: [...READS, 'list_trees', 'propose_roadmap_change'], lead: profile.words.firstContent.contextLeads.allRoadmaps, state: 'completed',
     calls: [{ ability: 'context', treeId: null, outcome: 'ok', steps: 1 }, { ability: 'list_trees', treeId: null, outcome: 'ok', steps: 1 }], done: false, about: [null] });
+
+  // The room beneath holds a Board delete of the knot: a conversation about all roadmaps reads that roadmap without it too.
+  coach.enterRoom({ ...await openRoom(t, a, tree), held: () => [steps.knot] });
+  const beneath = await coach.send({ question: 'What stands in it?', thread: turn.thread });
+  await settle(coach);
+  assert.deepEqual(messageOf(a, beneath.coach).calls.at(-1), { ability: 'get_tree', treeId: tree, outcome: 'ok', steps: 2, fields: ['label'] });
 });
 
 test('a question asked with no connection opens nothing and stays in the field; one the engine finds no connection for is taken back to it', async (t) => {

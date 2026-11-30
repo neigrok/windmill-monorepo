@@ -260,7 +260,9 @@ export class RoadmapCoach {
         return found && { treeId: found.treeId, stepId: found.stepId };
       });
       if (scope === null) return this.faulted('gone');
-      const room = scope.treeId !== null && this.room?.treeId === scope.treeId ? this.room : null;
+      // The room open beneath Coach, whatever the conversation is about, and that room where it is open on its roadmap.
+      const beneath = this.room;
+      const room = scope.treeId !== null && beneath?.treeId === scope.treeId ? beneath : null;
       if (scope.treeId !== null && room === null) return this.faulted('no-room');
       const reading = room?.reading ?? await this.readingOfEveryRoadmap(binding);
       const session = room?.session() ?? null;
@@ -274,7 +276,7 @@ export class RoadmapCoach {
       const turn = { thread: new Id(opened.result.thread, CoachThread), person: new Id(opened.result.person, CoachMessage),
         coach: new Id(opened.result.coach, CoachMessage) };
       const tools = new RoadmapToolHost({ session, about: scope.treeId, catalog: this.profile.catalog, activity: room?.activity ?? (() => {}),
-        standing: () => roomStanding(reading, room === null ? {} : { held: room.held(), marks: room.marks() }),
+        standing: () => roomStanding(reading, { ...(beneath ? { held: beneath.held(), heldIn: beneath.treeId } : {}), ...(room ? { marks: room.marks() } : {}) }),
         mintProposalIds: (type) => records.mintId(type), records: { mint: (minted) => this.host.mint(binding, minted) }, ...(this.track ? { track: this.track } : {}) });
       lease = new RoadmapTurn({ turn, about: scope.treeId, step: scope.stepId ?? null, writes: room !== null && room.owner === true && session !== null, binding, tools });
     } catch (error) {

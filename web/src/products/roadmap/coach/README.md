@@ -13,7 +13,7 @@ plugin, as tests pin `replicaRoom.js`.
 |---|---|
 | `coachSwitch.js` | `COACH_ON` |
 | `profile.js` | `RoadmapProfile`: catalog roadmap/1 and the contract's words as the engine's profile, by seat, scope and whether the person may write; the earlier conversation and the context put into words |
-| `roomStanding.js` | `roomStanding(reading, { held, marks })`: the standing roadmap (D-2) from the room's reading |
+| `roomStanding.js` | `roomStanding(reading, { held, heldIn, marks })`: the standing roadmap (D-2) from a reading of the device's copy |
 | `toolHost.js` | `RoadmapToolHost`: one turn's abilities over the standing roadmap, its writes through the room's doors |
 | `turnHost.js` | `RoadmapTurnHost`, the engine's host over roadmap's records; `SeatRecords`, the person's records under one seat; `CoachWrite`, one direct write with its Undo |
 | `roadmapCoach.js` | `RoadmapCoach`, the page's one Coach, and `roadmapCoachOf(engine)` |
@@ -51,7 +51,8 @@ useEffect(() => coach.enterRoom({
 `enterRoom` returns the function that takes the room back. `session`, `held` and `marks` are read as a turn needs them.
 With no room open on a conversation's roadmap a question about it is refused (`fault: 'no-room'`); a conversation about
 all roadmaps needs no room and reads the device's copy of every roadmap itself. `held` matters: the Board writes its
-delete only when its nine-second hold ends, so until then the copy still draws the step, and Coach must not read it.
+delete only when its nine-second hold ends, so until then the copy still draws the step, and Coach must not read it. A
+conversation about all roadmaps leaves the held steps of the room open beneath it out too.
 
 ### Methods
 
