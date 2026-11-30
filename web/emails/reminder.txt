@@ -1,12 +1,12 @@
-WINDMILL
+Windmill · roadmap
+------------------
 
-Your frontier is waiting
-------------------------
+Ready when you are
 
-{{{tree_name}}} has {{{ready_phrase}}} ready.
-Whenever you have a minute, they're waiting for you.
+{{{tree_name}}} has {{{ready_phrase}}} ready,
+whenever you have a minute.
 
-{{{tree_name}}} — {{{done}}}/{{{total}}} done
+{{{tree_name}}} · {{{done}}}/{{{total}}} done
 
 Ready now:
 {{{step_1_label}}}

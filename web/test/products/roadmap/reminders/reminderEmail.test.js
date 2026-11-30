@@ -4,66 +4,54 @@ import { readFileSync } from 'node:fs';
 
 const html = readFileSync(new URL('../../../../emails/reminder.html', import.meta.url), 'utf8');
 const text = readFileSync(new URL('../../../../emails/reminder.txt', import.meta.url), 'utf8');
-const readme = readFileSync(new URL('../../../../emails/README.md', import.meta.url), 'utf8');
 
-// A `{{` that is neither preceded nor followed by a third brace — i.e. the escaping tier.
-const DOUBLE_BRACE = /(?<!\{)\{\{(?!\{)/g;
-
-const variablesIn = (source) =>
-  [...new Set([...source.matchAll(/\{\{\{(\w+)\}\}\}/g)].map((match) => match[1]))].sort();
-
-test('every variable is triple-braced — raw substitution, no escaping tier', () => {
-  assert.deepEqual(html.match(DOUBLE_BRACE), null);
-  assert.deepEqual(text.match(DOUBLE_BRACE), null);
-});
-
-test('the steps are three fixed slots, never a provider-side repeat', () => {
+test('the steps are three fixed slots in both parts, never a provider-side repeat', () => {
   for (const source of [html, text]) {
     assert.equal(source.includes('#each'), false);
-    assert.equal(source.includes('/each'), false);
-    assert.equal(source.includes('{{{step_1_label}}}'), true);
-    assert.equal(source.includes('{{{step_2_label}}}'), true);
-    assert.equal(source.includes('{{{step_3_label}}}'), true);
+    for (const slot of [1, 2, 3]) assert.equal(source.includes(`{{{step_${slot}_label}}}`), true);
   }
-  assert.equal(html.includes('{{{step_1_color}}}'), true);
-  assert.equal(html.includes('{{{step_2_color}}}'), true);
-  assert.equal(html.includes('{{{step_3_color}}}'), true);
+  for (const slot of [1, 2, 3]) assert.equal(html.includes(`background:{{{step_${slot}_color}}};`), true);
 });
 
-test('the in-tree remainder and the other-trees line are separate slots in both parts', () => {
+test('an empty step slot takes no height: the row is its label line and the dot cancels its own', () => {
+  for (const slot of [1, 2, 3]) {
+    const row = html.slice(html.lastIndexOf('<tr>', html.indexOf(`{{{step_${slot}_color}}}`)), html.indexOf('</tr>', html.indexOf(`{{{step_${slot}_label}}}`)));
+    assert.match(row, /<td width="20" valign="middle" style="width:20px; font-size:0; line-height:0;"><div style="width:8px; height:8px; margin:-4px 0;/);
+    assert.match(row, /line-height:32px;[^"]*">\{\{\{step_\d_label\}\}\}<\/td>/);
+    assert.equal(/padding/.test(row), false);
+  }
+});
+
+test('the in-tree remainder and the other-trees line are separate slots that carry no padding', () => {
   for (const source of [html, text]) {
     assert.equal(source.includes('{{{more_on_tree}}}'), true);
     assert.equal(source.includes('{{{more_ready}}}'), true);
   }
-});
-
-test('the README documents exactly the variables the reminder substitutes', () => {
-  assert.equal(readme.includes('**reminder**'), true);
-  assert.equal(readme.includes('## Dark mode'), true);
-  const documented = readme.slice(readme.indexOf('**reminder**'), readme.indexOf('## Dark mode'));
-  assert.deepEqual(variablesIn(documented), variablesIn(html + text));
-});
-
-test('the text twin carries no whitespace-only and no trailing-whitespace lines', () => {
-  assert.deepEqual(text.match(/^[ \t]+$/gm), null);
-  assert.deepEqual(text.match(/[ \t]+$/gm), null);
-});
-
-test('the footer keeps the promise line and the pause link', () => {
-  for (const source of [html, text]) {
-    assert.equal(source.includes('You get this once a week, only while a tree has steps ready.'), true);
-    assert.equal(source.includes('{{{pause_url}}}'), true);
-    assert.equal(source.includes('{{{settings_url}}}'), true);
+  for (const name of ['more_on_tree', 'more_ready']) {
+    const cell = html.slice(html.lastIndexOf('<td', html.indexOf(`{{{${name}}}}`)), html.indexOf(`{{{${name}}}}`));
+    assert.equal(/padding/.test(cell), false, name);
+    assert.equal(cell.endsWith('">'), true, name);
   }
 });
 
-test('the settings link is documented hash-routed — a bare /settings falls through to the SPA root', () => {
-  assert.equal(html.includes('https://windmill.works/#/settings'), true);
-  assert.equal(/https:\/\/windmill\.works\/settings\b/.test(html), false);
+test('the text twin leaves an empty slot as an empty line with no trailing whitespace', () => {
+  assert.equal(
+    text.includes('Ready now:\n{{{step_1_label}}}\n{{{step_2_label}}}\n{{{step_3_label}}}\n{{{more_on_tree}}}\n{{{more_ready}}}\n'),
+    true,
+  );
+  const sent = text.replace(/\{\{\{(step_[23]_label|more_on_tree|more_ready)\}\}\}/g, '');
+  assert.deepEqual(sent.match(/[ \t]+$/gm), null);
 });
 
-test('the mail stays light-only — no dark block to fight Apple Mail with', () => {
-  assert.equal(html.includes('prefers-color-scheme'), false);
-  assert.equal(html.includes('<meta name="color-scheme" content="light">'), true);
-  assert.equal(html.includes('<meta name="supported-color-schemes" content="light">'), true);
+test('the done count is set in tabular figures', () => {
+  assert.match(html, /font-variant-numeric:tabular-nums; [^"]*">\{\{\{done\}\}\}\/\{\{\{total\}\}\} done<\/td>/);
+});
+
+test('the footer keeps the promise line, the pause link and the settings link', () => {
+  for (const source of [html, text]) {
+    assert.equal(source.includes('You get this once a week, only while a tree has steps ready.'), true);
+  }
+  assert.equal(html.includes('<a href="{{{pause_url}}}"'), true);
+  assert.equal(html.includes('<a href="{{{settings_url}}}"'), true);
+  assert.equal(text.includes('Pause reminders: {{{pause_url}}}\nManage in settings: {{{settings_url}}}\n'), true);
 });

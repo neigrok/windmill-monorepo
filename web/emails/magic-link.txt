@@ -1,16 +1,17 @@
-WINDMILL
+Windmill · sign in
+------------------
 
 Tap to sign in
---------------
 
-This link signs you in to Windmill on this device.
-No password — the link is the key.
+Open this link on the device you want to use.
+No password: the link is the key.
 
 {{{magic_link}}}
 
-It works once and lasts 15 minutes.
+  Works   once
+  Lasts   15 minutes
 
-Didn't ask for this? You can ignore it — nothing changes
+Didn't ask for this? Ignore it. Nothing changes
 until the link is used.
 
 --
