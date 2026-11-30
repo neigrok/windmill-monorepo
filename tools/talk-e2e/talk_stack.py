@@ -407,15 +407,15 @@ class TalkStack(LocalStack):
         return {"word": set(self.words.played), "session": {case.account.token for case in self.cases.values()},
                 "pass": passes, "callId": set(call_ids)}
 
-    # The app process's unified log over the suite's window, read from the simulator booted again where the suite shut it
-    # down, in two files: the app's own lines (`app-unified.log`) and those whose own subsystem field is a `com.apple.`
+    # The app process's unified log over the suite's window, named in UTC whatever zone the simulator keeps, read from the
+    # simulator booted again where the suite shut it down, in two files: the app's own lines (`app-unified.log`) and those whose own subsystem field is a `com.apple.`
     # one, the system's frameworks' inside the process (`app-frameworks.log`). Answers the files and their lines' counts,
     # or none where it could not be read.
     def unified_log(self):
         path, frameworks = self.scratch / "app-unified.log", self.scratch / "app-frameworks.log"
         subprocess.run(["xcrun", "simctl", "bootstatus", self.args.simulator, "-b"], capture_output=True, timeout=600)
-        start = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.suite_began - 5))
-        end = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.suite_ended + 5))
+        start = time.strftime("%Y-%m-%d %H:%M:%S+0000", time.gmtime(self.suite_began - 5))
+        end = time.strftime("%Y-%m-%d %H:%M:%S+0000", time.gmtime(self.suite_ended + 5))
         shown = subprocess.run(["xcrun", "simctl", "spawn", self.args.simulator, "log", "show", "--start", start, "--end", end,
                                 "--info", "--debug", "--style", "compact", "--predicate", 'process == "Windmill"'],
                                capture_output=True, timeout=600)
