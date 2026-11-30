@@ -1,0 +1,509 @@
+/* Roadmap Coach's proposals: the card in a conversation (07.1, 08.1, 10.2, 10.3), the list of changes, Preview's review bar
+   (07.2) and the review sheet (08.2). Every colour and face is the room's token. */
+
+/* ---- Buttons of a decision: plain, the one fill, and the pressed Reviewing. ---- */
+.st-coach-button {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: transparent;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--text-primary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.st-coach-button--fill {
+  border-color: transparent;
+  background: var(--color-brand);
+  color: var(--text-on-accent);
+}
+.st-coach-button--soft {
+  border-color: transparent;
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+@media (hover: hover) {
+  .st-coach-button:hover:not(:disabled) {
+    background: var(--surface-hover);
+  }
+  .st-coach-button--fill:hover:not(:disabled) {
+    background: var(--color-brand-hover);
+  }
+  .st-coach-button--soft:hover:not(:disabled) {
+    background: var(--color-brand-soft);
+  }
+}
+.st-coach-button:focus-visible,
+.st-coach-proposal-head:focus-visible,
+.st-coach-proposal-more:focus-visible,
+.st-coach-review-exit:focus-visible,
+.st-coach-review-close:focus-visible,
+.st-coach-review-tabs [role="tab"]:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+.st-coach-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ---- The card. ---- */
+.st-coach-proposal {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-card);
+  font-family: var(--font-body);
+  color: var(--text-primary);
+}
+.st-coach-proposal.is-reviewing {
+  border-color: var(--color-brand);
+  box-shadow: inset 0 0 0 0.5px var(--color-brand);
+}
+.st-coach-proposal-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--text-tertiary);
+}
+button.st-coach-proposal-head {
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  -webkit-tap-highlight-color: transparent;
+}
+.st-coach-proposal-thumb {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+.st-coach-proposal-names {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.st-coach-proposal-title {
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-coach-proposal-count {
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+.st-coach-proposal-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+.st-coach-proposal-more {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 19px;
+  color: var(--color-brand);
+  cursor: pointer;
+}
+.st-coach-proposal-decide {
+  display: flex;
+  gap: 10px;
+}
+.st-coach-proposal-decide .st-coach-button {
+  flex: 1;
+  height: 44px;
+  border-radius: var(--radius-md);
+  font-size: 15px;
+}
+.st-coach-proposal-outcome {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+.st-coach-proposal-outcome svg {
+  flex-shrink: 0;
+}
+.st-coach-changes + .st-coach-proposal-outcome {
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+/* Docked beside the room: the rest's count and the two buttons share one row, the buttons at their own width. */
+.st-coach-proposal--docked .st-coach-proposal-foot {
+  flex-direction: row;
+  align-items: center;
+  gap: 18px;
+}
+.st-coach-proposal--docked .st-coach-proposal-more {
+  align-self: center;
+  font-size: 13px;
+  line-height: 18px;
+}
+.st-coach-proposal--docked .st-coach-proposal-decide {
+  gap: var(--space-2);
+}
+.st-coach-proposal--docked .st-coach-proposal-decide .st-coach-button {
+  flex: none;
+  height: 36px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+/* ---- The diff drawing: small, it fills the thumbnail; at sheet size it keeps its own and its box scrolls. ---- */
+.st-coach-diff {
+  display: block;
+}
+.st-coach-proposal-thumb .st-coach-diff {
+  width: 100%;
+  height: 100%;
+}
+.st-coach-diff-scroll {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.st-coach-diff-scroll:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
+}
+.st-coach-diff-scroll .st-coach-diff {
+  flex-shrink: 0;
+  margin: auto;
+}
+.st-coach-diff-name {
+  font-family: var(--font-body);
+  font-weight: 700;
+  fill: var(--text-primary);
+  paint-order: stroke;
+  stroke: var(--surface-canvas);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+.st-coach-diff-name--locked {
+  fill: var(--text-secondary);
+}
+.st-coach-diff-name--added {
+  fill: var(--color-brand);
+}
+.st-coach-diff-name--removed {
+  fill: var(--text-tertiary);
+  text-decoration: line-through;
+}
+
+/* ---- The list of changes. ---- */
+.st-coach-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-body);
+}
+.st-coach-changes:focus {
+  outline: none;
+}
+.st-coach-change {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+.st-coach-change-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.st-coach-change-symbol {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  color: var(--surface-card);
+}
+.st-coach-change-symbol--accent {
+  background: var(--color-brand);
+  color: var(--text-on-accent);
+}
+.st-coach-change-symbol--quiet {
+  background: var(--text-tertiary);
+}
+.st-coach-change-title {
+  min-width: 0;
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 19px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.st-coach-change-subtitle {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--text-secondary);
+}
+.st-coach-change-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+}
+.st-coach-change-fact {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  font-size: 13px;
+  line-height: 18px;
+}
+.st-coach-change-fact dt {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+.st-coach-change-fact dd {
+  margin: 0;
+  min-width: 0;
+  text-align: right;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.st-coach-change-described {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.st-coach-change-described del {
+  color: var(--text-secondary);
+}
+.st-coach-change-described ins {
+  text-decoration: none;
+  color: var(--text-primary);
+}
+.st-coach-change-footer {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-secondary);
+}
+
+/* ---- Preview's review bar: a pill under the drawn diff. Its host seats it. ---- */
+.st-coach-review-bar {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  padding: 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  background: var(--surface-hover);
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-body);
+}
+.st-coach-review-exit,
+.st-coach-review-close {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.st-coach-review-exit {
+  width: 36px;
+  height: 36px;
+  border-radius: 14px;
+}
+.st-coach-review-line {
+  min-width: 0;
+  margin: 0;
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-primary);
+}
+.st-coach-review-bar .st-coach-review-line:last-child {
+  padding-right: var(--space-2);
+}
+
+/* ---- The review sheet: the design system's sheet on the room's canvas, its head taking the drag its handle offers. ---- */
+.wm-sheet:has(> .st-coach-review-sheet) {
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  background: var(--surface-canvas);
+}
+.wm-sheet-body.st-coach-review-sheet {
+  height: 100%;
+  gap: 0;
+  padding-bottom: 0;
+}
+.st-coach-review-sheet > .wm-sheet-grabber {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--text-tertiary);
+  pointer-events: none;
+}
+.st-coach-review {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: -13px;
+  font-family: var(--font-body);
+  color: var(--text-primary);
+}
+.st-coach-review-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  margin: 0 calc(-1 * var(--space-3)) 0 0;
+  padding-top: 18px;
+  touch-action: none;
+}
+.st-coach-review-names {
+  flex: 1;
+  min-width: 0;
+}
+.st-coach-review-title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 23px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-coach-review-count {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-secondary);
+}
+.st-coach-review-close {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+}
+.st-coach-review-tabs {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 6px;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+.st-coach-review-tabs [role="tab"] {
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-primary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.st-coach-review-tabs [aria-selected="true"] {
+  background: var(--surface-card);
+}
+.st-coach-review-panel {
+  flex: 1;
+  min-height: 0;
+  margin-top: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.st-coach-review-panel--graph {
+  overflow: hidden;
+}
+.st-coach-review-panel--changes .st-coach-change:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.st-coach-review-foot {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--space-3) 0 calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+}
+.st-coach-review-foot .st-coach-review-line {
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-secondary);
+}
+.st-coach-review-decide {
+  display: flex;
+  gap: 10px;
+}
+.st-coach-review-decide .st-coach-button {
+  flex: 1;
+  height: 48px;
+  border-radius: var(--radius-md);
+  font-size: 15px;
+}

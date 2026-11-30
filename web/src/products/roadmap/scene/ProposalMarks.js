@@ -1,15 +1,16 @@
 // The marks Roadmap Coach's Preview draws over a roadmap's picture (board 07.2, the 🧩 Graph diff component): a dashed
 // link and a dashed disc with a plus for what a proposal adds, a dotted link with a minus at its middle for a link it
 // removes, and a pencil badge on a step it changes. `markShapes` is the drawing, as plain SVG shapes in world units, so the
-// marks scale with the discs they stand on; the diff drawing of a card and of the review sheet draws the same shapes.
-// `ProposalMarks` is the scene's overlay of them, moved by the live camera.
+// marks scale with the discs they stand on; the diff drawing of a card and of the review sheet (`DiffDrawing.jsx`) draws
+// the same shapes over links of the same bow. `ProposalMarks` is the scene's overlay of them, moved by the live camera.
 
 import { bendOf, controlPoint, pointOnCurve } from './edgeCurve.js';
 import { BODY_WU, ROOT_BODY_SCALE } from '../theme.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 // The component draws a 34 px disc: one of its px in world units.
-const PX = BODY_WU / 34;
+export const DIFF_PX = BODY_WU / 34;
+const PX = DIFF_PX;
 const BADGE = { radius: 8 * PX, dx: 16 * PX, dy: -14 * PX };
 // Lucide's pencil on its 24 grid.
 const PENCIL = 'M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4';
@@ -22,28 +23,35 @@ export function discRadius(root) {
   return (BODY_WU / 2) * (root ? ROOT_BODY_SCALE : 1);
 }
 
-// The shapes of a preview's marks, back to front: `seatOf(id)` answers a step's `{ x, y, radius }`, or nothing for a step
-// the picture does not hold. A link runs rim to rim along the bow the scene gives it.
+// A link from rim to rim along the bow the scene gives it, as an SVG path with its middle: `seatOf(id)` answers a step's
+// `{ x, y, radius }`, or nothing for a step the picture does not hold. Null where an end is missing or the discs touch.
+export function linkBow(link, seatOf) {
+  const from = seatOf(link.from);
+  const to = seatOf(link.to);
+  if (!from || !to) return null;
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  if (length <= from.radius + to.radius) return null;
+  const { cx, cy } = controlPoint(from.x, from.y, to.x, to.y, bendOf(link.from, link.to));
+  const leaves = from.radius / length;
+  const lands = 1 - to.radius / length;
+  const start = pointOnCurve(from.x, from.y, cx, cy, to.x, to.y, leaves);
+  const end = pointOnCurve(from.x, from.y, cx, cy, to.x, to.y, lands);
+  // The bow between the rims is the same curve cut at both ends (de Casteljau).
+  const along = (ax, ay, bx, by, t) => ({ x: ax + (bx - ax) * t, y: ay + (by - ay) * t });
+  const near = along(from.x, from.y, cx, cy, leaves);
+  const far = along(cx, cy, to.x, to.y, leaves);
+  const bow = along(near.x, near.y, far.x, far.y, lands);
+  return { d: `M${start.x} ${start.y}Q${bow.x} ${bow.y} ${end.x} ${end.y}`, middle: pointOnCurve(start.x, start.y, bow.x, bow.y, end.x, end.y, 0.5) };
+}
+
+// The shapes of a preview's marks, back to front, over the same seats.
 export function markShapes(seatOf, { marks, links }) {
   const drawn = links.flatMap((link) => {
-    const from = seatOf(link.from);
-    const to = seatOf(link.to);
-    if (!from || !to || link.mark === 'kept') return [];
-    const length = Math.hypot(to.x - from.x, to.y - from.y);
-    if (length <= from.radius + to.radius) return [];
-    const { cx, cy } = controlPoint(from.x, from.y, to.x, to.y, bendOf(link.from, link.to));
-    const leaves = from.radius / length;
-    const lands = 1 - to.radius / length;
-    const start = pointOnCurve(from.x, from.y, cx, cy, to.x, to.y, leaves);
-    const end = pointOnCurve(from.x, from.y, cx, cy, to.x, to.y, lands);
-    // The bow between the rims is the same curve cut at both ends (de Casteljau).
-    const along = (ax, ay, bx, by, t) => ({ x: ax + (bx - ax) * t, y: ay + (by - ay) * t });
-    const near = along(from.x, from.y, cx, cy, leaves);
-    const far = along(cx, cy, to.x, to.y, leaves);
-    const bow = along(near.x, near.y, far.x, far.y, lands);
-    const path = { tag: 'path', key: `${link.mark}:${link.from}:${link.to}`, d: `M${start.x} ${start.y}Q${bow.x} ${bow.y} ${end.x} ${end.y}` };
+    const bow = link.mark === 'kept' ? null : linkBow(link, seatOf);
+    if (!bow) return [];
+    const path = { tag: 'path', key: `${link.mark}:${link.from}:${link.to}`, d: bow.d };
     if (link.mark === 'added') return [{ ...path, ...ADDED_LINK }];
-    const middle = pointOnCurve(start.x, start.y, bow.x, bow.y, end.x, end.y, 0.5);
+    const { middle } = bow;
     return [
       { ...path, ...REMOVED_LINK },
       { tag: 'circle', key: `${path.key}:mark`, cx: middle.x, cy: middle.y, r: BADGE.radius, fill: 'var(--text-tertiary)' },
