@@ -23,7 +23,7 @@ import { ServerState } from '../../../../../packages/api-contract/sync/reference
 import { hello, pull } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../../packages/api-contract/sync/reference/server/push.js';
 import { RoadmapProduct } from '../../../../../packages/api-contract/sync/reference/roadmap/product.js';
-import { okAllowance } from '../../../platform/agent/playedAi.js';
+import { ended, okAllowance } from '../../../platform/agent/playedAi.js';
 import { beacon, learnToSailNodes } from '../browserFixture.js';
 import { scene } from '../skillTreeViewHost.js';
 
@@ -121,7 +121,7 @@ export const useAuth = () => ({ status: account ? 'signed-in' : 'ghost', user: a
 // The AI client a page's Coach asks, played: it keeps the transport it was built on, so a test reads the seat and the
 // installation the page gave it, and what each round was offered.
 const playedAi = `
-const ended = (stop, parts) => ({ id: 9, event: 'ended', data: { stop, message: { role: 'assistant', parts, carry: 'c' }, charged: '0', allowance: null } });
+const ended = ${ended};
 let calls = 0;
 export class AiClient {
   constructor({ transport }) { this.transport = transport; window.aiClient = this; }
