@@ -174,9 +174,9 @@ final class JournalTalkCaptures: DesignCapture {
     }
   }
 
-  // 03.28P–03.31P at the largest text: connecting, listening, ended with Undo, and a refusal with its way out.
-  func testLargestText() {
-    for look in Look.bothAtLargestText {
+  // 03.28P–03.31P at AX3: connecting, listening, ended with Undo, and a refusal with its way out.
+  func testAtAX3() {
+    for look in Look.bothAtAX3 {
       let connecting = board("connecting", look)
       connecting.buttons["talk"].tap()
       XCTAssertTrue(connecting.descendants(matching: .any)["talk-line"].waitForExistence(timeout: 10))
