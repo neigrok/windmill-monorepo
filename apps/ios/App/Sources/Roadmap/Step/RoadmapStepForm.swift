@@ -323,7 +323,7 @@ struct CoachWordsSlot: View {
     ViewThatFits(in: .vertical) {
       Text(words).fixedSize(horizontal: false, vertical: true)
       Text(words).lineLimit(3).onAppear(perform: overflowed)
-    }.frame(maxHeight: line * 3 + 1, alignment: .topLeading)
+    }.frame(maxHeight: line * 3 + 1, alignment: .topLeading).fixedSize(horizontal: false, vertical: true)
       .font(.subheadline).foregroundStyle(RoadmapPalette.ink).padding(16).frame(maxWidth: .infinity, alignment: .leading)
       .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(RoadmapPalette.raised))
       .accessibilityIdentifier("roadmap-coach-words")

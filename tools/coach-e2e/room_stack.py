@@ -50,7 +50,9 @@ def texts(body):
 
 
 # Anthropic's streaming Messages API, playing a story by the question the round's first content ends with: "add a subtask:
-# <words>" calls update_node on the step the conversation is about, or the roadmap's first; anything else answers in words.
+# <words>" calls update_node on the step the conversation is about, or the roadmap's first; asked from the New step form,
+# whose draft the first content holds after the context, any question calls draft_step, filling the draft's description,
+# kind and what it requires; anything else answers in words.
 class Provider(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, *args):
@@ -71,8 +73,15 @@ class Provider(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.events([{"type": "message_start", "message": {"id": "msg_local", "role": "assistant", "content": [],
             "usage": {"input_tokens": 10, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}}])
-        context = next((json.loads(part.split("\n", 1)[1]) for part in parts if "\n{" in part), {})
+        told = [json.loads(part.split("\n", 1)[1]) for part in parts if "\n{" in part]
+        context = next(iter(told), {})
+        draft = next((part for part in told if "requires" in part), None)
         steps = context.get("steps", [])
+        if draft is not None and not answered:
+            wind = next((line["id"] for line in steps if line.get("label") == "Read the wind"), "")
+            learn = next((kind["id"] for kind in context.get("tree", {}).get("kinds", []) if kind.get("label") == "Learn"), "learn")
+            return self.tool("draft_step", {"treeId": draft["treeId"], "description": "How to reduce sail area safely in stronger wind.",
+                                            "kind": learn, "requires": [wind]})
         subtask = re.search(r"add a subtask:\s*(.+)", question, re.IGNORECASE)
         if subtask and not answered:
             step = (context.get("step") or (steps[0] if steps else {})).get("id", "")

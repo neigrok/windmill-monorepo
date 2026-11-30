@@ -53,7 +53,8 @@ and one origin in front of both. It creates its databases (`--database-prefix`),
 `room_seed.mjs`, a browser on the web's domain and sync engine, plant *Learn to sail* and begin two conversations about it,
 the second answered by a proposal the web's domain mints, of a new step and a rewritten description. Once the suite has run,
 `room_seed.mjs read-back`, a second browser of the account, reads by sync the proposal applied and its new step. The
-provider answers in words, or for a question "add a subtask: <words>" calls `update_node` and then says nothing. The suite
+provider answers in words, for a question "add a subtask: <words>" calls `update_node` and then says nothing, and for any
+question asked from the New step form calls `draft_step` and then says nothing. The suite
 reads `WM_COACH_E2E_SERVER` and `WM_COACH_E2E_SESSION` (a file of the account, its session and its email), and the
 `TEST_RUNNER_` copies Xcode forwards; the iPhone's is `RoadmapCoachIntegrationFlowTests`, skipped without them.
 
