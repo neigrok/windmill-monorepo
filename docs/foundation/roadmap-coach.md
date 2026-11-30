@@ -825,9 +825,10 @@ Coach goes live, on the web and on the iPhone, only when it works signed out too
 - **A credential to ask with, in the browser.** The AI service admits an installation on a pass the
   backend signs for an installation credential. The browser holds one as the iPhone does: issued for
   the first question asked signed out, kept in the browser's storage through sign-in and sign-out,
-  sent to the pass door alone and with no cookie, and bound to the account at sign-in, after which
-  a question asked signed out in that browser meets the sign-in state
-  (`web/src/platform/ai/README.md`).
+  and sent to the pass door alone and with no cookie. It is bound to the account once a sign-in has
+  completed, the engine signed in and the device the account's: a sign-in whose question is still to
+  be answered, or is cancelled, binds nothing. From then on a question asked signed out in that
+  browser meets the sign-in state (`web/src/platform/ai/README.md`).
 
 ## §12 What retires, and what stays
 

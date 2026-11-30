@@ -160,6 +160,10 @@ class Origin(http.server.BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             if "text/event-stream" not in (response.getheader("Content-Type") or ""):
                 data = response.read()
+                if path in ("/v1/ai/passes", "/v1/ai/installations") and response.status < 300:
+                    answered = json.loads(data or b"{}")
+                    stack.passes.update(filter(None, [answered.get("pass")]))
+                    stack.credentials.update(filter(None, [answered.get("credential")]))
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
@@ -214,8 +218,11 @@ class Stack:
         self.scratch.mkdir(parents=True, exist_ok=True)
         self.processes, self.servers, self.databases = [], [], []
         self.requests, self.leaks, self.events = [], [], []
+        # Every pass signed and every installation issued through the origin, kept to search the logs for.
+        self.passes, self.credentials = set(), set()
         self.backend_port, self.ai_port, self.provider_port, self.internal_port, self.origin_port = args.ports
         self.session = secrets.token_hex(24)
+        self.session_file = self.scratch / "session.json"
         self.account = str(uuid.uuid4())
         self.owner = "room-" + secrets.token_hex(4) + "@example.com"
         self.lines = open(self.scratch / "stack.log", "a")
@@ -282,7 +289,6 @@ class Stack:
             "AI_FUNDING_SECRET": "f" * 32, "AI_OPERATOR_SECRET": "o" * 32, "AI_ANTHROPIC_KEY": "local-fixture",
             "AI_ANTHROPIC_URL": "http://127.0.0.1:" + str(self.provider_port)}, "ai", ROOT / "services/ai")
         wait_for(lambda: status(self.ai_port, "/health") == 200)
-        self.session_file = self.scratch / "session.json"
         self.session_file.write_text(json.dumps({"account": self.account, "token": self.session, "email": self.owner}))
         os.chmod(self.session_file, 0o600)
         with (self.scratch / "seed.log").open("w") as log:
@@ -340,17 +346,25 @@ class Stack:
         for server in self.servers:
             server.shutdown()
             server.server_close()
+        self.session_file.unlink(missing_ok=True)
         for name in reversed(self.databases):
             self.sql("postgres", "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='" + name + "'")
             self.sql("postgres", "DROP DATABASE IF EXISTS " + name)
 
+    # What the run leaves to judge it by. Every log the stack writes, the services', the web origin's, the seed's and the
+    # suite's, is searched for the session, for a pass signed and for a credential issued.
     def evidence(self):
+        logs = "".join(path.read_text(errors="replace") for path in sorted(self.scratch.glob("*.log")))
         backend = (self.scratch / "backend.log").read_text(errors="replace")
-        ai = (self.scratch / "ai.log").read_text(errors="replace")
         coach = sorted(name for name in set(self.events) if name.startswith(("roadmap_coach_", "roadmap_proposal_")))
-        return {"leaks": self.leaks, "sessionLogged": self.session in backend or self.session in ai,
+        return {"leaks": self.leaks, "sessionLogged": self.session in logs, "passLogged": any(value in logs for value in self.passes),
+                "credentialLogged": any(value in logs for value in self.credentials),
                 "passesSigned": backend.count("ai.pass.sign"), "calls": sum(1 for request in self.requests if request.startswith("PUT /v1/calls/")),
                 "requests": len(self.requests), "coachEvents": {name: self.events.count(name) for name in coach}}
+
+    @staticmethod
+    def exposed(evidence):
+        return bool(evidence["leaks"] or evidence["sessionLogged"] or evidence["passLogged"] or evidence["credentialLogged"])
 
 
 def main():
@@ -383,14 +397,14 @@ def main():
         served = stack.evidence()
         (stack.scratch / "evidence.json").write_text(json.dumps(served, indent=1))
         print("served", json.dumps(served))
-        if served["leaks"] or served["sessionLogged"]:
+        if Stack.exposed(served):
             raise SystemExit("the stack's evidence fails: " + json.dumps(served))
         return
     evidence = {**stack.evidence(), "browserReadsApplied": read_back}
     (stack.scratch / "evidence.json").write_text(json.dumps(evidence, indent=1))
     print("suite exit", code, json.dumps(evidence))
     proposed = all(evidence["coachEvents"].get(name, 0) > 0 for name in ("roadmap_proposal_review_opened", "roadmap_proposal_decided"))
-    if evidence["leaks"] or evidence["sessionLogged"] or not evidence["passesSigned"] or not evidence["browserReadsApplied"] or not proposed:
+    if Stack.exposed(evidence) or not evidence["passesSigned"] or not evidence["browserReadsApplied"] or not proposed:
         raise SystemExit("the stack's evidence fails: " + json.dumps(evidence))
     raise SystemExit(code)
 

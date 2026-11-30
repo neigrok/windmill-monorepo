@@ -277,7 +277,7 @@ test('a sign-in the engine resumes as it starts runs the seat-change hook in the
   assert.deepEqual(seen, ['seat']);
 });
 
-test('a sign-in binds the browser\'s AI installation after the seat-change hook and before the engine signs in, never at a refresh, and a bind that fails does not fail the sign-in', async (t) => {
+test('a sign-in the engine has completed binds the browser\'s AI installation, once while the account stays: a bind that fails is asked again at the next sign-in, and a settled one is marked and asked no more', async (t) => {
   const state = await account(t);
   state.engine.online = false;
   localStorage.setItem('windmill:ai-installation', 'A'.repeat(43));
@@ -290,24 +290,88 @@ test('a sign-in binds the browser\'s AI installation after the seat-change hook 
     seen.push({ replica: state.engine.device.activeReplica.meta.state, credentials: options.credentials, headers: options.headers, body: options.body, answered: answer.status });
     return { status: answer.status, json: async () => answer.body };
   });
-  t.mock.method(gymRoutes.sync, 'seatWillChange', async (engine) => { if (engine.device.activeReplica.meta.state === 'anon') seen.push('seat'); });
-  const signOutAndIn = async () => {
+  const signOutAndIn = async (asked) => {
     const finished = state.auth().signOut();
     await until(() => elementsOf(state.view.tree).some((node) => node.props.onDecision && node.props.question));
     await elementsOf(state.view.tree).find((node) => node.props.onDecision).props.onDecision('keep');
     assert.equal(await finished, true);
     await state.auth().signIn({ id: 'A', name: 'Ada' });
-    await state.auth().refresh();
-    return { status: state.auth().status, replica: state.engine.device.activeReplica.meta.state };
+    await until(() => seen.length === asked);
+    for (let read = 0; read < 2; read += 1) {
+      t.mock.timers.tick(20000);
+      await state.auth().refresh();
+    }
+    return { status: state.auth().status, replica: state.engine.device.activeReplica.meta.state, asked: seen.length };
   };
-  await state.auth().refresh();
-  const signedIn = [await signOutAndIn(), await signOutAndIn(), await signOutAndIn()];
-  const bind = (answered) => ({ replica: 'anon', credentials: 'include', headers: { 'Content-Type': 'application/json', 'X-Windmill-Installation': 'A'.repeat(43) }, body: '{}', answered });
-  assert.deepEqual({ signedIn, seen, kept: localStorage.getItem('windmill:ai-installation') }, {
-    signedIn: [{ status: 'signed-in', replica: 'bound' }, { status: 'signed-in', replica: 'bound' }, { status: 'signed-in', replica: 'bound' }],
-    seen: ['seat', bind(503), 'seat', bind(200), 'seat'],
+  const signedIn = [await signOutAndIn(1), await signOutAndIn(2), await signOutAndIn(2)];
+  const bind = (answered) => ({ replica: 'bound', credentials: 'include', headers: { 'Content-Type': 'application/json', 'X-Windmill-Installation': 'A'.repeat(43) }, body: '{}', answered });
+  assert.deepEqual({ signedIn, seen, kept: localStorage.getItem('windmill:ai-installation'), settled: localStorage.getItem('windmill:ai-installation:settled') }, {
+    signedIn: [{ status: 'signed-in', replica: 'bound', asked: 1 }, { status: 'signed-in', replica: 'bound', asked: 2 }, { status: 'signed-in', replica: 'bound', asked: 2 }],
+    seen: [bind(503), bind(200)],
     kept: 'A'.repeat(43),
+    settled: '1',
   });
+});
+
+// A sign-in whose question stands: a browser signed out with work of a product that asks, holding an installation, and
+// every bind request it sends kept with the replica's state and whether the question stood when it left.
+async function standingQuestion(t) {
+  const state = await account(t);
+  state.setMe(null);
+  state.broadcasts[0].onmessage({ data: { type: 'signed-out' } });
+  await until(() => state.auth().status === 'ghost');
+  await state.engine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0002', f: { title: 'made signed out' } }]);
+  const request = state.env.transport.request.bind(state.env.transport);
+  state.env.transport.request = async (endpoint, body) => {
+    const answered = await request(endpoint, body);
+    if (endpoint === 'hello' && answered.response.body.holdsRecords) answered.response.body.holdsRecords.probe = true;
+    return answered;
+  };
+  const probe = { id: 'probe', sync: { signInWords: async () => ({ title: 'Add your cards?', lead: 'One card.', items: ['made signed out'], note: 'Discard removes it.', onStep() {} }) } };
+  PRODUCTS.push(probe);
+  t.after(() => PRODUCTS.splice(PRODUCTS.indexOf(probe), 1));
+  localStorage.setItem('windmill:ai-installation', 'B'.repeat(43));
+  const binds = [];
+  let me = { id: 'A', name: 'Ada' };
+  const decision = () => elementsOf(state.view.tree).find((node) => node.props.onDecision);
+  globalThis.fetch.mock.mockImplementation(async (url) => {
+    if (String(url).endsWith('/auth/logout')) { me = null; state.setMe(null); return { ok: true, status: 200, json: async () => ({}) }; }
+    if (String(url).endsWith('/v1/ai/installations/bind')) {
+      binds.push({ replica: state.engine.device.activeReplica.meta.state, question: Boolean(decision()?.props.question) });
+      return { status: 200, json: async () => ({ bound: true, allowance: {} }) };
+    }
+    return { ok: !!me, status: me ? 200 : 401, json: async () => ({ user: me }) };
+  });
+  state.setMe({ id: 'A', name: 'Ada' });
+  await state.auth().signIn({ id: 'A', name: 'Ada' });
+  assert.ok(decision().props.question, 'the sign-in question stands');
+  for (let read = 0; read < 3; read += 1) {
+    t.mock.timers.tick(20000);
+    await state.auth().refresh();
+  }
+  return { state, binds, decision };
+}
+
+test('while a sign-in question stands the installation is not bound, at the sign-in or at any read of the account; answering it binds once, the device the account\'s', async (t) => {
+  const { state, binds, decision } = await standingQuestion(t);
+  const whileItStood = [...binds];
+  await decision().props.onDecision('add');
+  await until(() => binds.length === 1);
+  for (let read = 0; read < 3; read += 1) {
+    t.mock.timers.tick(20000);
+    await state.auth().refresh();
+  }
+  assert.deepEqual({ whileItStood, binds, status: state.auth().status }, { whileItStood: [], binds: [{ replica: 'bound', question: false }], status: 'signed-in' });
+});
+
+test('a sign-in cancelled at its question binds nothing: the browser is signed out, its installation its own', async (t) => {
+  const { state, binds, decision } = await standingQuestion(t);
+  await decision().props.onCancel();
+  t.mock.timers.tick(20000);
+  await state.auth().refresh();
+  assert.deepEqual({ binds, status: state.auth().status, replica: state.engine.device.activeReplica.meta.state,
+    kept: localStorage.getItem('windmill:ai-installation'), settled: localStorage.getItem('windmill:ai-installation:settled') },
+  { binds: [], status: 'ghost', replica: 'anon', kept: 'B'.repeat(43), settled: null });
 });
 
 test('a different account after a lapse keeps its own replica and invokes roadmap account cleanup once', async (t) => {

@@ -6,7 +6,7 @@ import { closeAccount as requestAccountClosure, listSessions } from './AccountCl
 import { DeviceSeat, DocumentDataScope, ProductQuestions } from './accountChange.js';
 import { requestNavigation } from '../navigation.js';
 import { PRODUCTS } from '../products.js';
-import { Installation } from '../../platform/ai/installation.js';
+import { installationOf } from '../../platform/ai/installation.js';
 import { syncSession } from '../../platform/sync/session.js';
 import { captureError } from '../../telemetry/sentry.js';
 import { track } from '../../telemetry/beacon.js';
@@ -70,7 +70,6 @@ export default function AuthProvider({ children }) {
     reportCredential: (error) => captureError('auth', 'auth-credential-held', error?.stack ?? '', '/auth'),
     reportWillChange: (product, outcome, error) => captureError('auth', 'auth-seat-will-change', error?.stack ?? '', '/auth', { product, outcome }),
   }));
-  const [installation] = useState(() => new Installation({ base: API_BASE }));
   const [productQuestions] = useState(() => new ProductQuestions(PRODUCTS,
     (question, error) => captureError('auth', 'auth-product-words', error?.stack ?? '', '/auth', { question })));
   const [dataScope] = useState(() => new DocumentDataScope({
@@ -134,6 +133,9 @@ export default function AuthProvider({ children }) {
     if (revision === roomOwnership.current.revision)
       dataScope.reconcile(syncSession.engine, roomOwnership.current.scopeTicket ?? dataScope.ticket);
     syncSession.publish({ signedIn: Boolean(value.account), account: value.account?.id ?? null });
+    // The page's AI installation hears who holds the seat once it is settled, so a sign-in binds it only when the engine's
+    // has completed, and one cancelled at its question binds nothing. It waits for nothing here and reports its own failures.
+    installationOf(API_BASE).signedInAs(value.account?.id ?? null);
     if (value.confirmed) remember(value.user);
   }, [seat, dataScope]);
   const signedOut = useCallback(() => {
@@ -223,12 +225,8 @@ export default function AuthProvider({ children }) {
       // A cookie replaced elsewhere cannot move this account's work to its successor.
       await finishSignOut({ choice: 'keep' }, me?.id ?? null);
     }
-    // A refresh of the account the replica is bound to changes no seat. A sign-in changes it, and binds the browser's AI
-    // installation to the account before the engine signs in; a bind that fails is the installation's to report.
-    if (engine.device.activeReplica.meta.state !== 'bound') {
-      await seat.willChange(engine);
-      await installation.bind(me.id);
-    }
+    // A refresh of the account the replica is bound to changes no seat.
+    if (engine.device.activeReplica.meta.state !== 'bound') await seat.willChange(engine);
     let result = await engine.signIn(me.id, answers);
     if (!result.complete) {
       const automatic = (await Promise.all(unanswered(result, answers).map(async (question) => {
@@ -250,7 +248,7 @@ export default function AuthProvider({ children }) {
       return;
     }
     pending.current = null; setQuestion(null); setError(false); settle(me, undefined, revision);
-  }, [settle, finishSignOut, productQuestions, seat, installation]);
+  }, [settle, finishSignOut, productQuestions, seat]);
   const refresh = useCallback(({ signedOut = false } = {}) => enqueue(async () => {
     const engine = await syncSession.opening;
     if (engine?.restoring) await engine.restoring;

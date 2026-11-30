@@ -44,14 +44,13 @@ split UTF-8 and CRLF frames.
 `HttpAiTransport` is built with `seat` and `installation`:
 
 ```js
-const installation = new Installation({ base: API_BASE, telemetry });
-new HttpAiTransport({ base: API_BASE, seat: () => 'anon' /* or 'bound' */, installation: installation.credential });
+new HttpAiTransport({ base: API_BASE, seat: () => 'anon' /* or 'bound' */, installation: installationOf(API_BASE).credential });
 ```
 
 - `seat()` answers the seat that asks now, in the engine's words: `bound` for an account, `anon` signed
   out. With none given every request is an account's.
-- `installation({ issue, signal })` answers the credential the seat presents, or null. With none given
-  the request presents none.
+- `installation({ issue })` answers the credential the seat presents, or null. With none given the
+  request presents none. It is not handed the request's signal.
 
 | Seat | The pass request sends |
 |---|---|
@@ -67,36 +66,47 @@ therefore reads no allowance, and a caller shows nothing from an allowance read 
 
 `Installation` (`installation.js`) is the credential the AI service's anonymous allowance belongs to.
 It is the browser's: no account's and no product's, and it stays through every sign-in and sign-out.
-Its storage, fetch, Web Locks, API base and telemetry are constructor collaborators. The shell builds
-one for the sign-in and a room's Coach builds its own: they meet in the browser's storage and lock.
+A page holds one for an API base, `installationOf(base)`: the shell's sign-in and every product's ask
+use it, and nothing else constructs one. Its storage, fetch, Web Locks and telemetry are constructor
+collaborators, by default the browser's own, looked up at each use.
 
 - **Kept** in `localStorage` under `windmill:ai-installation`, which is also the name of the Web Lock
-  every tab issues under, so tabs asking at once issue one. A browser without Web Locks issues
-  without the lock.
-- **Issued** by `POST /v1/ai/installations` with no cookie, once, for a signed-out question.
+  every tab issues and binds under, so tabs asking at once issue one. A browser without Web Locks
+  runs without the lock.
+- **Issued** by `POST /v1/ai/installations` with no cookie, once, for a signed-out question. The
+  browser first proves it can keep a credential, writing and removing a value of a credential's size:
+  one that cannot is issued none and asks as `installation-unkeepable`.
+- **No question's to cut.** An issue under way runs to its own thirty seconds whatever becomes of the
+  question that began it: Stop and a seat change end the question at once, the issue goes on, and the
+  credential it brings is kept for the next question.
 - **Never replaced.** A credential the pass door refuses (`invalid_installation`, or `device_bound` once
   a sign-in has bound it) stays, and so does a stored value that is no credential, which is reported
-  and asks as `invalid_installation`. A browser whose storage cannot be read is issued none and asks
-  as `unauthenticated`. One whose write fails asks with the credential it was issued, holds it while
-  the page stays, and reports the write.
-- **Bound** by `bind(account)`, `POST /v1/ai/installations/bind` with the cookie and the credential,
-  which the shell calls in its sign-in path after the products' seat-change hooks and before the
-  engine signs in. It never rejects. `installation_bound` and `invalid_installation` settle it as a
-  bound answer does, and a settled bind is not asked again while the page stays. Any other answer is
-  reported and asked again the next time the shell signs the device in; a lost connection and a
-  server that keeps no installations are asked again without a report.
+  and asks as `invalid_installation`.
+- **Bound** by `POST /v1/ai/installations/bind` with the cookie and the credential, when the shell
+  says an account holds the seat (`signedInAs(account)`, and `signedInAs(null)` signed out). The
+  shell says so as it settles the account, which for a sign-in is once the engine's sign-in has
+  completed and the device is the account's: a sign-in whose question still stands, or is cancelled,
+  binds nothing. A pass the account asks before the bind lands is its own and names no installation.
+  The bind waits for the lock, so it binds the credential an issue under way brings. It is asked
+  once while the account stays. `installation_bound` and `invalid_installation` settle it as a bound
+  answer does, and a settled bind is marked beside the credential (`windmill:ai-installation:settled`)
+  so no later page asks. Any other answer is remembered while the account stays and asked again at
+  the next sign-in or on the next page; one that found no answer is asked again at the next read of
+  the account. `signedInAs` never rejects.
 
-A refused issue leaves the seat no credential to ask with. The client gives the engine the pass
-door's code for a seat in that state, so each refusal ends in an access state of
-[Coach engine](../../../../docs/foundation/coach-engine.md) §7:
+A refused issue leaves the seat no credential to ask with. The client gives the engine a code
+[Coach engine](../../../../docs/foundation/coach-engine.md) §7 reads, the network's limit and a
+browser that cannot keep a credential each under its own:
 
-| The issue route answers | The client's failure code | Access state | Reported |
+| What happened | The client's failure code | Access state | Reported |
 |---|---|---|---|
-| 429 `installation_rate_limited` | `unauthenticated` | Sign in | no |
+| 429 `installation_rate_limited` | `installation_rate_limited` | Sign in | no |
+| the browser cannot read or write its storage | `installation-unkeepable` | Sign in | no; `storage` where a write failed after the proof |
+| the stored value is no credential | `invalid_installation` | Sign in | `storage` |
 | 503 `anonymous_ai_unavailable` | `anonymous_ai_unavailable` | Switched off | no |
 | 503 `ai_accounting_unavailable`, 503 `unavailable` | `unavailable` | Did not answer | no |
-| 400 `invalid_client_address`, 409 `installation_already_present`, 400 `invalid_request` | `invalid_request` | Did not answer | yes |
-| 201 with no credential, or one already bound | `invalid-answer` | Did not answer | yes |
+| 400 `invalid_client_address`, 409 `installation_already_present`, 400 `invalid_request` | `invalid_request` | Did not answer | `issue` |
+| 201 with no credential, or one already bound | `invalid-answer` | Did not answer | `issue` |
 | anything else that answered | none | Did not answer | no |
 | no answer | none, from the transport | Offline | no |
 
@@ -105,14 +115,17 @@ door's code for a seat in that state, so each refusal ends in an access state of
 The default failure reporter uses `telemetry/sentry.js` under static `ai-pass`, `ai-call` or
 `ai-installation`. Injected telemetry receives that operation and, where one was caught, the error that
 raised it, for the reporter to scrub; for `ai-installation` it also receives what failed, `issue`, `bind`
-or `storage`, which the default reporter sends as the tag `failure_kind`. It never receives a
-credential, a header, request, call ID, content or service error text. Expected actionable refusals
-return to the caller and do not produce Issues. Temporary pass unavailability and ambiguous HTTP
-errors are quiet. Product turn events are the runner's telemetry port, not named by this client.
+or `storage`, which the default reporter sends as the tag `failure_kind`. The page's installation
+reports through the default, once, whichever product asked. A bind refused `unauthenticated`, its
+session having ended meanwhile, or by a server that keeps no installations files no Issue. No reporter
+receives a credential, a header, request, call ID, content or service error text. Expected actionable
+refusals return to the caller and do not produce Issues. Temporary pass unavailability and ambiguous
+HTTP errors are quiet. Product turn events are the runner's telemetry port, not named by this client.
 
 Tests replay the shared Coach stories through the real client, check every AI terminal, allowance
 and refusal fixture, exercise clock deadlines without sleeping, and drive the installation through
 the real client and transport against a played backend: each seat's pass request, every issue
-refusal's access state, and a credential never replaced. Chromium verifies cookie isolation for both
-seats, the turn lock, and that two tabs asking signed out issue one installation under the lock they
-share. No CI test calls a provider.
+refusal's access state, a credential never replaced, a browser that cannot keep one, an issue that
+outlives its question, and a bind asked once. Chromium verifies cookie isolation for both seats, the
+turn lock, and that two tabs asking signed out issue one installation under the lock they share. No
+CI test calls a provider.
