@@ -30,6 +30,7 @@ const docking = {
   docks: () => docking.query().matches,
 };
 const address = { subscribe: subscribeNavigation, hash: () => readNavigation().hash };
+const NO_STEPS = Object.freeze([]);
 
 // `room` is the room as it stands, or null where the room has no Coach: `{ treeId, tree, progress, owner, ready, band,
 // handles, rootRef, held, emit, showToast, openStep, listTrees, signIn }`, `ready` once the room has read its roadmap,
@@ -45,8 +46,11 @@ export function useRoomCoach(room) {
   const docks = useSyncExternalStore(docking.subscribe, docking.docks, () => false);
   const hash = useSyncExternalStore(address.subscribe, address.hash, address.hash);
   const paged = room !== null && onCoachPage(hash);
-  const [held, setHeld] = useState(false);
-  const [chat, setChat] = useState(() => ({ thread: null, stepId: paged ? stepOf(hash) : null }));
+  // What the room of another roadmap handed this one as it brought it up: the conversation to show and the proposal to
+  // review (§10).
+  const carried = useRef(readNavigation().state?.roadmapCoach ?? null).current;
+  const [held, setHeld] = useState(() => Boolean(carried?.thread));
+  const [chat, setChat] = useState(() => ({ thread: carried?.thread ?? null, stepId: paged ? stepOf(hash) : null }));
   const [asked, setAsked] = useState(0);
   const opener = useRef(null);
   // The page's address as the room mounted: a link to it, told as opened once the page shows.
@@ -56,7 +60,12 @@ export function useRoomCoach(room) {
 
   // A conversation is a seat's: the one held goes with the seat that left.
   const binding = replica?.binding ?? null;
-  useEffect(() => { setChat((shown) => (shown.thread === null ? shown : { thread: null, stepId: null })); }, [binding]);
+  const seat = useRef(binding);
+  useEffect(() => {
+    if (seat.current === binding) return;
+    seat.current = binding;
+    setChat((shown) => (shown.thread === null ? shown : { thread: null, stepId: null }));
+  }, [binding]);
 
   // The room hands itself over while it stands on a roadmap it has read, and takes itself back as it leaves.
   const reading = room?.ready ? room.handles.replicaRef.current : null;
@@ -173,9 +182,18 @@ export function useRoomCoach(room) {
     latest.current.openStep(id);
   }, [frame]);
 
+  // A proposal about another roadmap brings that roadmap's room up, Coach open on the conversation it carries (§10).
+  const openRoadmap = useCallback((id, handed) => {
+    requestNavigation({ key: 'coach:roadmap', run: (tx) => {
+      const location = tx.read();
+      const there = `#/app/${id}`;
+      return tx.pushEntry(`${location.pathname}${location.search}${frame === 'page' ? coachHashOf(there) : there}`, { roadmapCoach: { ...handed, pushed: frame === 'page' } });
+    } });
+  }, [frame]);
+
   if (room === null) return null;
   return {
-    turns, frame, open, chat, asked, summon, close, openStep,
+    turns, frame, open, chat, asked, summon, close, openStep, openRoadmap, carried, reading, held: room.held?.ids ?? NO_STEPS,
     docked: open && frame === 'docked',
     covers: open && frame !== 'docked',
     underDialog: () => document.querySelector('[aria-modal="true"]:not(.st-coach)') !== null,

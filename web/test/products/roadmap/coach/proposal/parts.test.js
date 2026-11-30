@@ -181,7 +181,7 @@ test('ReviewBar — an Apply that wrote nothing says why with Apply still offere
     heldDelete: bar('stale', { refused: AbilityCodes.roadmapNotReady }),
     gone: bar('three', { refused: 'gone' }),
   }, {
-    arriving: `${BAR}<p class="st-coach-review-line" role="status">Your roadmap is still arriving on this phone. Apply again in a moment.</p>${DECISION}</div>`,
+    arriving: `${BAR}<p class="st-coach-review-line" role="status">Your roadmap is still arriving on this browser. Apply again in a moment.</p>${DECISION}</div>`,
     heldDelete: `${BAR}<p class="st-coach-review-line" role="status">There’s room for these changes once your delete is final. Apply again in a moment.</p>${DECISION}</div>`,
     gone: `${BAR}<p class="st-coach-review-line" role="status">The roadmap was deleted elsewhere. Nothing was applied.</p><button type="button" class="st-coach-button">Reject</button><button type="button" class="st-coach-button st-coach-button--fill" disabled="">Apply</button></div>`,
   });

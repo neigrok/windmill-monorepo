@@ -22,6 +22,21 @@ const DAY = new Intl.DateTimeFormat(APP_LOCALE, { day: 'numeric', month: 'long' 
 const TIME = new Intl.DateTimeFormat(APP_LOCALE, { hour: 'numeric', minute: '2-digit' });
 const CONNECT_HREF = '/app/connect';
 
+// A running turn's step line (Roadmap · iOS 11.2): what Coach is doing, by the ability it runs now, in fixed words. A
+// turn reading the roadmap, or between calls, says so in the conversation's own.
+const STEP_LINES = {
+  get_nodes: () => t('roadmap.coach.line.steps'),
+  find_nodes: () => t('roadmap.coach.line.searching'),
+  get_progress: () => t('roadmap.coach.line.progress'),
+  get_diagnostics: () => t('roadmap.coach.line.checking'),
+  list_trees: () => t('roadmap.coach.readingAll'),
+  set_progress: () => t('roadmap.coach.line.marking'),
+  update_node: () => t('roadmap.coach.line.changing'),
+  create_node: () => t('roadmap.coach.line.adding'),
+  connect: () => t('roadmap.coach.line.linking'),
+  propose_roadmap_change: () => t('roadmap.coach.line.proposing'),
+};
+
 const END_WORDS = {
   declined: () => t('roadmap.coach.end.declined'),
   failed: () => t('roadmap.coach.end.failed'),
@@ -30,8 +45,9 @@ const END_WORDS = {
 };
 
 // `shown` is the conversation as the device draws it, `{ conversation, writing, pictures }`, or null in a fresh chat;
-// `about` what it is about, `{ treeId, stepId }`; `proposals` the slot a message's proposals stand in after its answer.
-export function Conversation({ coach, snapshot, shown, about, title, proposals, onRead }) {
+// `about` what it is about, `{ treeId, stepId }`; `proposals` the slot a message's proposals stand in after its answer,
+// which names each one's roadmap with `titleOf`.
+export function Conversation({ coach, snapshot, shown, about, title, titleOf, proposals, onRead }) {
   const { turns, chat, tree } = coach;
   const scroller = useRef(null);
   const messages = shown?.conversation.messages ?? [];
@@ -75,7 +91,7 @@ export function Conversation({ coach, snapshot, shown, about, title, proposals, 
         <ol className="st-coach-log" role="log" aria-live="polite">
           {messages.length === 0 && !elsewhere && <Greeting coach={coach} title={title} stepId={stepOfChat} reader={reader} all={about.treeId === null} />}
           {messages.map((message) => (message.isCoach
-            ? <CoachMessage key={message.id.record} message={message} snapshot={snapshot} shown={shown} coach={coach} title={title} owner={here && coach.owner}
+            ? <CoachMessage key={message.id.record} message={message} snapshot={snapshot} shown={shown} coach={coach} title={title} titleOf={titleOf} owner={here && coach.owner}
               step={step} proposals={proposals} onRead={onRead} />
             : <PersonMessage key={message.id.record} message={message} pictures={shown.pictures} />))}
         </ol>
@@ -91,7 +107,7 @@ export function Conversation({ coach, snapshot, shown, about, title, proposals, 
           onRetry={() => ask(snapshot.draft.trim())} onSignIn={coach.signIn} />
       </div>
       <Composer coach={coach} snapshot={snapshot} picture={picture} running={running} closed={elsewhere}
-        placeholder={running ? (snapshot.stopping ? t('roadmap.coach.stopping') : about.treeId === null ? t('roadmap.coach.readingAll') : t('roadmap.coach.reading'))
+        placeholder={running ? (snapshot.stopping ? t('roadmap.coach.stopping') : STEP_LINES[snapshot.calling]?.() ?? (about.treeId === null ? t('roadmap.coach.readingAll') : t('roadmap.coach.reading')))
           : stepOfChat !== null ? t('roadmap.coach.placeholderStep') : reader ? t('roadmap.coach.placeholderReader') : t('roadmap.coach.placeholder')}
         onAsk={ask} onPicture={setPicture} onPhotoFault={setPhotoFault} />
     </>
@@ -135,7 +151,7 @@ function PersonMessage({ message, pictures }) {
 
 // Coach's answer: its words as they arrive, the receipt of each direct write, how its turn ended where it did not
 // complete, the line of what Coach read, and the proposals it made, in their slot.
-function CoachMessage({ message, snapshot, shown, coach, title, owner, step, proposals, onRead }) {
+function CoachMessage({ message, snapshot, shown, coach, title, titleOf, owner, step, proposals, onRead }) {
   const mine = snapshot.turn?.coach.equals(message.id) === true;
   const text = snapshot.live?.message.equals(message.id) ? snapshot.live.text : message.text;
   const running = message.state === 'running';
@@ -163,7 +179,7 @@ function CoachMessage({ message, snapshot, shown, coach, title, owner, step, pro
           <BookOpen size={12} strokeWidth={2} aria-hidden />{read}
         </button>
       )}
-      {proposals({ message, proposals: shown.conversation.proposals.filter((each) => each.proposal.messageId.equals(message.id)), frame: coach.frame })}
+      {proposals({ message, proposals: shown.conversation.proposals.filter((each) => each.proposal.messageId.equals(message.id)), frame: coach.frame, titleOf })}
     </li>
   );
 }

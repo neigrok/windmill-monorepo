@@ -9,7 +9,8 @@ for (const vector of Contract.vectors('roadmap/coach/changes.json')) {
   test(`changes.json: ${vector.name}`, () => {
     const { row, after, outcome, count, more, applied, refused, deleted } = vector.input;
     if (row !== undefined) return assert.deepEqual(changeWords(row, after), vector.expect);
-    if (refused !== undefined) return assert.deepEqual({ line: refusedLine(refused) }, vector.expect);
+    // W-17: where the shared sentence says "this phone", the web says "this browser".
+    if (refused !== undefined) return assert.deepEqual({ line: refusedLine(refused) }, { line: vector.expect.line.replace('this phone', 'this browser') });
     if (deleted !== undefined) return assert.deepEqual({ line: deletedLine(deleted) }, vector.expect);
     if (outcome !== undefined) return assert.deepEqual({ line: outcomeLine(outcome) }, vector.expect);
     if (count !== undefined) return assert.deepEqual({ line: changesCount(count) }, vector.expect);

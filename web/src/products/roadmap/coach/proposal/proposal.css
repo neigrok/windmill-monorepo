@@ -340,7 +340,22 @@ button.st-coach-proposal-head {
   color: var(--text-secondary);
 }
 
-/* ---- Preview's review bar: a pill under the drawn diff. Its host seats it. ---- */
+/* ---- Preview's review bar: a pill under the drawn diff, seated at the foot of the room, over its views and under its band. ---- */
+.st-coach-review-seat {
+  position: absolute;
+  right: 0;
+  bottom: var(--space-6);
+  left: 0;
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  padding: 0 var(--space-6);
+  pointer-events: none;
+}
+.st-coach-review-seat > .st-coach-review-bar {
+  pointer-events: auto;
+}
+
 .st-coach-review-bar {
   box-sizing: border-box;
   display: inline-flex;

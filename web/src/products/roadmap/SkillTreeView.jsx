@@ -35,6 +35,7 @@ import { roomHashOf } from './coach/coachAddress.js';
 import { COACH_ON } from './coach/coachSwitch.js';
 import { RoomCoach } from './coach/RoomCoach.jsx';
 import { useRoomCoach } from './coach/useRoomCoach.js';
+import { useRoomProposals } from './coach/proposal/useRoomProposals.jsx';
 import { CoachChip } from './demo/CoachChip.jsx';
 import { COACHED_NODE_ID } from './demo/demoStage.js';
 import { useDemoCoach } from './demo/useDemoCoach.js';
@@ -334,11 +335,13 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   // Coach, where the switch has it: in Ask AI's place for an owner, and reading alone for a reader. The demo has none.
   const coach = useRoomCoach(COACH_ON && !demo ? { treeId, tree: boardTree, progress, owner, ready: !loading && Boolean(boardTree), band: breakpoint,
     handles: room, rootRef, held: boardHeld, emit, showToast, openStep: (id) => stepAddress.open(id, 'link'), listTrees: load.listTrees, signIn: openSignInDoor } : null);
+  // A proposal's card, its Preview over the Board or the Graph and its review: while Preview stands the room takes no edit.
+  const proposals = useRoomProposals(coach, { scene, engine: structure.layoutRef.current?.engine ?? null, leaveStep: () => { if (shownDetailId !== null) stepPage.close(); } });
   const newStepFromBoard = useCallback((door = 'verbs') => {
-    if (!owner) return;
+    if (!owner || proposals.previewing) return;
     setBoardComposer({ door, view: boardActive ? 'board' : 'tree', opener: document.activeElement });
     track('roadmap_board_create', { step: 'open', door, view: boardActive ? 'board' : 'graph' });
-  }, [boardActive, owner]);
+  }, [boardActive, owner, proposals.previewing]);
   const shownComposer = owner && boardComposer?.view === (canvasView ? 'tree' : 'board') ? boardComposer : null;
   if (boardComposer !== null && shownComposer === null) setBoardComposer(null);
   const stepCovering = detailId !== null || boardComposer !== null;
@@ -423,7 +426,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   };
   const keyboardCovered = useCallback(() => stepCovering || composerOpen || document.querySelector('[aria-modal="true"]') !== null, [stepCovering, composerOpen]);
   useRoadmapKeys({
-    coach, canTend, tendOpen, setTendOpen, desktopEditor, boardActive, band: breakpoint, undo, redo, focusCamera, showAllSteps,
+    coach, previewing: proposals.previewing, canTend, tendOpen, setTendOpen, desktopEditor, boardActive, band: breakpoint, undo, redo, focusCamera, showAllSteps,
     activityEnabled: verbs.activityEnabled, openActivity: verbs.openRowActivity,
     covered: keyboardCovered,
     activateStep: (event) => {
@@ -544,8 +547,9 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
           <ErrorBoundary fallback={graphUnavailable ? undefined : null} onCrash={crashBoard}>
             <Landed.Provider value={boardLanded}>
             <BoardView
-              tree={boardTree}
-              completed={completed}
+              tree={proposals.board?.tree ?? boardTree}
+              completed={proposals.board?.completed ?? completed}
+              preview={proposals.board?.marks ?? null}
               completedAt={completedAt}
               loading={loading}
               failed={loadError}
@@ -874,7 +878,8 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
       )}
 
     </div>
-    <RoomCoach coach={coach} />
+    <RoomCoach coach={coach} proposals={proposals.slot} />
+    {proposals.chrome}
     </TreeDoor.Provider>
   );
 }

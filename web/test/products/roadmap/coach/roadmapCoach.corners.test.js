@@ -14,7 +14,7 @@ const { RoadmapScopes } = await import('../../../../src/products/roadmap/domain/
 const { BeginRound, DeleteConversation, RecordWriteFate, StreamTurnText } = await import('../../../../src/products/roadmap/domain/turnRecords.js');
 const { ended, okAllowance, playedAi } = await import('../../../platform/agent/playedAi.js');
 
-const EMPTY = { draft: '', turn: null, stopping: false, refusal: null, fault: null, withdrawn: null, allowance: null, live: null, writes: [] };
+const EMPTY = { draft: '', turn: null, stopping: false, calling: null, refusal: null, fault: null, withdrawn: null, allowance: null, live: null, writes: [] };
 const pictureRows = (a) => a.runner.read(RoadmapScopes.account, (read) => Object.keys(read.devices('picture:')));
 // The seat leaves with no hook run first, as a session ended elsewhere leaves it.
 async function seatLeaves(a) {

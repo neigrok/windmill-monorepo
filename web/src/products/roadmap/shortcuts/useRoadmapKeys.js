@@ -36,6 +36,8 @@ export function handleRoomKey(event, room) {
   // Whatever covers the room holds the keyboard: under a step open over it, a dialog, the composer or the guide's note
   // being written, no key below reaches the room, wherever focus stands in the cover.
   if (room.covered()) return;
+  // Under Coach's Preview the room is a picture of a suggestion: a key that opens or changes a step does nothing.
+  if (room.previewing && (['Enter', 'Backspace', 'Delete'].includes(event.key) || (modified(event) && ['z', 'a'].includes(event.key.toLowerCase())))) return;
 
   const typing = isTyping(document.activeElement);
   if (event.key === 'Enter' && !typing && !event.shiftKey && !event.altKey && !modified(event) && room.activateStep?.(event)) {
@@ -103,7 +105,7 @@ export function handleRoomKey(event, room) {
 }
 
 export function handleRoomPaste(event, room) {
-  if (!room.desktopEditor || room.covered() || room.coach?.covers || isTyping(document.activeElement)) return;
+  if (!room.desktopEditor || room.covered() || room.coach?.covers || room.previewing || isTyping(document.activeElement)) return;
   const pasted = event.clipboardData?.getData('text/plain') ?? '';
   if (pasted.trim() === '') return;
   event.preventDefault();

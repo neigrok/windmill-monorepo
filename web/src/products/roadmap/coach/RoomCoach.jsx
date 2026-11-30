@@ -32,8 +32,9 @@ const connection = {
   online: () => navigator.onLine !== false,
 };
 
-// `coach` is `useRoomCoach`'s, null where the room has none. `proposals({ message, proposals, frame })` is the slot a
-// Coach message's proposals stand in, after its answer: `proposals` each `{ proposal, state }` as the device shows it.
+// `coach` is `useRoomCoach`'s, null where the room has none. `proposals({ message, proposals, frame, titleOf })` is the
+// slot a Coach message's proposals stand in, after its answer: `proposals` each `{ proposal, state }` as the device shows
+// it, `titleOf(treeId)` a roadmap's title.
 export function RoomCoach({ coach, proposals = () => null }) {
   if (!coach?.open) return null;
   return (
@@ -142,7 +143,7 @@ function CoachFrame({ coach, proposals }) {
       )}
       {answer && <WhatCoachRead calls={answer.calls ?? []} titleOf={titleOf} labelOf={labelOf} />}
       {view.name === 'chat' && (
-        <Conversation coach={coach} snapshot={snapshot} shown={shown} about={about} title={titleOf(about.treeId)} proposals={proposals}
+        <Conversation coach={coach} snapshot={snapshot} shown={shown} about={about} title={titleOf(about.treeId)} titleOf={titleOf} proposals={proposals}
           onRead={(message) => setView({ name: 'read', message })} />
       )}
     </Frame>

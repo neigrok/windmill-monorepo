@@ -15,10 +15,12 @@ import { ActDecision } from '../../../platform/domain-kit/acts.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { TextSpec, precondition } from '../../../platform/domain-kit/values.js';
 import { API_BASE } from '../../../shell/apiBase.js';
+import { SettleApplying } from '../domain/apply.js';
 import { CoachMessage, CoachPictureRow, CoachThread, CoachTurnBounds, EndTurn, OpenTurn, SweepPictures } from '../domain/conversation.js';
 import { RoadmapLimits, RoadmapScopes } from '../domain/roadmapRules.js';
 import { DeleteConversation, ForgetRunningTurn, InterruptStaleTurn, RecordWriteFate, RecoverMark, coachRowsAtSignOut, turnsStillWritten, writersOwn }
   from '../domain/turnRecords.js';
+import { reportRoadmapFailure } from '../reportFailure.js';
 import { DEVICE_ZONE, ReplicaReading } from '../room/ReplicaReading.js';
 import { RoadmapProfile } from './profile.js';
 import { roomStanding } from './roomStanding.js';
@@ -30,7 +32,7 @@ import { RoadmapTurnTelemetry } from './turnTelemetry.js';
 const OPENING = 'roadmap.coach.opening';
 // The refusals that stand until the seat's own state changes: Coach switched off, an update, a sign-in.
 const SEAT_REFUSALS = new Set(['off', 'update', 'sign-in']);
-const EMPTY = Object.freeze({ draft: '', turn: null, stopping: false, refusal: null, fault: null, withdrawn: null, allowance: null, live: null,
+const EMPTY = Object.freeze({ draft: '', turn: null, stopping: false, calling: null, refusal: null, fault: null, withdrawn: null, allowance: null, live: null,
   writes: Object.freeze([]) });
 // What a turn about a roadmap reads once no room is open on it: no roadmap the device can answer of.
 const NO_ROOM = Object.freeze({ trees: [], listRead: false });
@@ -101,6 +103,7 @@ export class RoadmapCoach {
     this.snapshot = Object.freeze({ ...EMPTY, seat: this.seatHeld });
     this.host.subscribe(() => this.publish({ live: this.host.live }));
     this.host.wrote = (write) => this.publish({ writes: Object.freeze([...this.snapshot.writes, write]) });
+    this.host.calling = (ability) => this.publish({ calling: ability });
     engine.observeEngine?.(() => { if (this.binding !== this.seatHeld) this.leaveSeat(); });
   }
 
@@ -184,6 +187,8 @@ export class RoadmapCoach {
   start() {
     if (this.started) return;
     this.started = true;
+    // §7: a row found `applying` names an act that landed, in a tab that closed or crashed; its proposal is settled applied.
+    this.records().act(new SettleApplying()).catch((error) => { if (!(error instanceof HostUnavailable)) reportRoadmapFailure('roadmap-coach-apply', error); });
     this.settleLeft().catch((error) => this.storageFault(error));
     this.readAllowance();
     const sweep = () => this.endStale().catch((error) => this.storageFault(error));
@@ -361,7 +366,7 @@ export class RoadmapCoach {
   launch(live, recover) {
     this.running = live;
     this.host.prepare(live.lease);
-    this.publish({ turn: live.lease.turn, stopping: false });
+    this.publish({ turn: live.lease.turn, stopping: false, calling: null });
     const { lease } = live;
     const input = { turnId: lease.turnId, seat: this.seat, question: TextSpec.isBlank(live.question) ? '' : live.question };
     // The fates of this turn's receipts asked for while it still answers, written once its end has put them on its message.
@@ -381,7 +386,7 @@ export class RoadmapCoach {
         // A turn whose seat left settles nothing here: the page is the seat's that came.
         if (this.running !== live) return;
         this.running = null;
-        this.publish({ turn: null, stopping: false });
+        this.publish({ turn: null, stopping: false, calling: null });
         // The next turn a closed tab left is read back once this one is settled.
         if (recover) this.settleLeft({ tried: live.tried }).catch((error) => this.storageFault(error));
       });
