@@ -49,8 +49,8 @@ public struct ScopeView: Sendable {
     self.registry = registry
     coverage = replica.rows(scope)
     loaded = coverage.loaded.mapValues(ViewRecord.init)
-    for entry in replica.entriesTouchingReads where entry.state != .held || mode == .drawn {
-      for delta in entry.deltas(in: scope, active: true) where coverage.covers(delta.key) { try fold(delta) }
+    for (entry, deltas) in replica.pendingDeltas(in: scope) where entry.state != .held || mode == .drawn {
+      for delta in deltas { try fold(delta) }
     }
   }
 

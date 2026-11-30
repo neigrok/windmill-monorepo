@@ -8,10 +8,10 @@ import SyncReplica
 // build the working copies planners change; its queries serve the readers. Each finds a replica by its id once, then
 // reads by its handle. The cursors, staging digests, known scopes and device rows of a replica are always loaded whole;
 // rows only as a planner's read set names them, and outbox entries whole or as its entry selection names them, each
-// decoded once a transaction. The journal loads whole, with the entries it names, for a planner that reads it; a commit's
-// load reads its inverse requests and the rest only where one is unsettled; a reader's load leaves it, so a read costs
-// the same whatever the journal holds. A legacy entry is found in a scope by its own columns, an opted one by its
-// projections (`outbox_projection`).
+// decoded and indexed by record once a transaction. The journal loads whole, with the entries it names, for a planner
+// that reads it; a commit's load reads its inverse requests and the rest only where one is unsettled; a reader's load
+// leaves it, so a read costs the same whatever the journal holds. A legacy entry is found in a scope by its own columns,
+// an opted one by its projections (`outbox_projection`).
 
 public struct StoreTransaction {
   let db: Database
@@ -183,13 +183,13 @@ public struct StoreTransaction {
     try Int64.fetchOne(db.cachedStatement(sql: "SELECT active_replica FROM device WHERE id = 1")) == handle.value
   }
 
-  func outbox(of handle: ReplicaHandle) throws -> [OutboxEntry] {
+  func outbox(of handle: ReplicaHandle) throws -> [IndexedEntry] {
     try GRDB.Row.fetchAll(db, sql: "SELECT * FROM outbox WHERE replica = ? ORDER BY commit_order", arguments: [handle.value]).map(entry)
   }
 
   // The entries `selection` names, each found through an index, and the highest commit order among those left unread, above every one read.
   func outbox(of handle: ReplicaHandle, _ selection: EntrySelection,
-              touching reads: [ScopeRef: RowSelection]) throws -> (read: [OutboxEntry], unreadCommitOrder: Int64) {
+              touching reads: [ScopeRef: RowSelection]) throws -> (read: [IndexedEntry], unreadCommitOrder: Int64) {
     if selection.all { return (try outbox(of: handle), 0) }
     var queries: [(sql: String, arguments: StatementArguments)] = []
     for (scope, rows) in reads {
@@ -265,9 +265,9 @@ public struct StoreTransaction {
     return targets
   }
 
-  // An entry as its row stores it, decoded once a transaction.
-  func entry(_ record: GRDB.Row) throws -> OutboxEntry {
-    try decoded.entry(record["local_id"]) { try decode(record) }
+  // An entry as its row stores it, decoded and indexed once a transaction.
+  func entry(_ record: GRDB.Row) throws -> IndexedEntry {
+    try decoded.entry(record["local_id"]) { IndexedEntry(try decode(record)) }
   }
 
   func decode(_ record: GRDB.Row) throws -> OutboxEntry {
@@ -467,7 +467,7 @@ public struct StoreTransaction {
        .bool(record["covered"])]
     }
     var expected: [JSON] = []
-    for entry in try GRDB.Row.fetchAll(db, sql: "SELECT * FROM outbox").map(entry) {
+    for entry in try GRDB.Row.fetchAll(db, sql: "SELECT * FROM outbox").map(decode) {
       for effect in entry.effects() {
         for key in Set(effect.deltas.map(\.key)) {
           expected.append(.array([entry.localId, effect.scope.text, key.type, key.id.text].map { .string($0) }))
@@ -481,17 +481,18 @@ public struct StoreTransaction {
   }
 }
 
-// The unit of work's identity map of the outbox: each entry one transaction decoded, by its local id's bytes, so the
-// transaction decodes a stored entry once however many of its loads read it. Inside a transaction a stored entry changes
-// only by the transaction's own writes, since SQLite gives it the database alone (the writer) or one snapshot (a read),
-// and every put or delete of an entry goes through the transaction's `BatchWriter`, which marks it written. A written
-// entry is never held but decoded at each load, so what the map answers for a row a load found is that row as stored,
-// never an older copy, a savepoint rolled back included. It lives and dies with its transaction.
+// The unit of work's identity map of the outbox: each entry one transaction decoded and indexed by record, by its local
+// id's bytes, so the transaction decodes and indexes a stored entry once however many of its loads read it. Inside a
+// transaction a stored entry changes only by the transaction's own writes, since SQLite gives it the database alone (the
+// writer) or one snapshot (a read), and every put or delete of an entry goes through the transaction's `BatchWriter`,
+// which marks it written. A written entry is never held but decoded at each load, so what the map answers for a row a
+// load found is that row as stored, never an older copy, a savepoint rolled back included. It lives and dies with its
+// transaction.
 final class DecodedEntries {
-  private var held: [[UInt8]: OutboxEntry] = [:]
+  private var held: [[UInt8]: IndexedEntry] = [:]
   private var written: Set<[UInt8]> = []
 
-  func entry(_ localId: String, decoding decode: () throws -> OutboxEntry) throws -> OutboxEntry {
+  func entry(_ localId: String, decoding decode: () throws -> IndexedEntry) throws -> IndexedEntry {
     let id = Array(localId.utf8)
     if let entry = held[id] { return entry }
     let entry = try decode()

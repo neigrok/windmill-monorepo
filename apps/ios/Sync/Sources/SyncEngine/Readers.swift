@@ -404,10 +404,9 @@ final class TransactionReader: CommitContext {
   // touches, an opted entry's only while its projection into the scope is uncovered.
   func pendingMetadata(in replica: LoadedReplica, mode: ViewMode) -> [RecordKey: PendingMetadata] {
     var records: [RecordKey: PendingMetadata] = [:]
-    let read = replica.rows(scope)
-    for entry in replica.entriesTouchingReads {
+    for (entry, deltas) in replica.pendingDeltas(in: scope) {
       let folded = entry.state != .held || mode == .drawn
-      for delta in entry.deltas(in: scope, active: true) where read.covers(delta.key) {
+      for delta in deltas {
         var pending = records[delta.key, default: PendingMetadata()]
         pending.isHeld = pending.isHeld || entry.state == .held
         if folded {

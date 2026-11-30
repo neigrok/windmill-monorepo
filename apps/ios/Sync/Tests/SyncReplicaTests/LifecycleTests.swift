@@ -19,7 +19,7 @@ struct LifecycleTests {
         intent: Intent(scope: .tree("b_00000001"), deltas: [Delta(key: RecordKey("tag", RecordID("step\(order)")))]))
     }
     var device = LoadedDevice(meta: DeviceMeta(), active: "rp_anon", replicas: [
-      LoadedReplica(meta: ReplicaMeta(replica: "rp_anon", state: .anon), outbox: entries, wholeScopes: true),
+      LoadedReplica(meta: ReplicaMeta(replica: "rp_anon", state: .anon), outbox: entries.map(IndexedEntry.init), wholeScopes: true),
     ])
     let result = try ReplicaLifecycle(registry: Self.probe).signIn(&device, account: "A", holdsRecords: [:],
       decisions: [:], counted: [:], identities: try QueuedIdentities(["ids": []]))
@@ -83,7 +83,7 @@ struct LifecycleTests {
       stamp: try Stamp("10:0:r_aaaaaaaaaaaa"), intent: Intent(n: 1, scope: .product("probe"), deltas: [Delta(key: RecordKey("board", "b_00000001"))]))
     acked.resultSeq = 1
     acked.resultEpoch = "ep-\u{E9}"
-    var replica = LoadedReplica(meta: meta, outbox: [acked], wholeScopes: true)
+    var replica = LoadedReplica(meta: meta, outbox: [IndexedEntry(acked)], wholeScopes: true)
     var instance = Instance(actor: try Stamp.Actor("r_aaaaaaaaaaaa"), deviceNow: 1_000, appVersion: "1")
     try ReplicaLifecycle(registry: Self.probe).checkEpoch(
       "ep-e\u{301}", in: &replica, instance: &instance, identities: try QueuedIdentities(["ids": ["rp_2"], "actors": ["r_bbbbbbbbbbbb"]]))
@@ -101,7 +101,7 @@ struct LifecycleTests {
         intent: Intent(scope: .product("probe"), deltas: [Delta(key: RecordKey("day", RecordID(id)))]))
     }
     let replica = LoadedReplica(
-      meta: ReplicaMeta(replica: "rp_1", state: .anon), outbox: [try entry(1, "\u{E9}"), try entry(2, "e\u{301}")], wholeScopes: true)
+      meta: ReplicaMeta(replica: "rp_1", state: .anon), outbox: [try entry(1, "\u{E9}"), try entry(2, "e\u{301}")].map(IndexedEntry.init), wholeScopes: true)
     #expect(ReplicaLifecycle(registry: Self.probe).anonCount(of: "probe", in: replica) == ["day": 2])
   }
 }

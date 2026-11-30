@@ -199,7 +199,7 @@ struct TransactionsTests {
       return entry
     }
     let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
-      LoadedReplica(meta: meta, outbox: sent, confirmed: [scope: Rows(laps + [card])], wholeScopes: true),
+      LoadedReplica(meta: meta, outbox: sent.map(IndexedEntry.init), confirmed: [scope: Rows(laps + [card])], wholeScopes: true),
     ]), registry: Self.probe)
     let taken = try Self.readsRecorded(by: store)
     let instance = Instance(actor: try Stamp.Actor(ClientSteps.actor), deviceNow: 5000, appVersion: "1")
@@ -317,7 +317,7 @@ struct TransactionsTests {
       CursorRecord(cursor: Cursor(epoch: "ep-1", mode: .live, seq: seq).text, digest: ScopeDigest(rows: rows.map(\.json)), booted: true)
     }
     let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
-      LoadedReplica(meta: meta, outbox: outbox, confirmed: [product: Rows([board])],
+      LoadedReplica(meta: meta, outbox: outbox.map(IndexedEntry.init), confirmed: [product: Rows([board])],
                     cursors: [product: booted(5, [board]), .tree("b_00000002"): booted(1, [])], wholeScopes: true),
     ]), registry: Self.probe)
     let card = { (id: String, seq: Int64) in Row(key: RecordKey("card", RecordID(id)), lattice: life, seq: seq) }
@@ -378,7 +378,7 @@ struct TransactionsTests {
     let coveredEntries: [OutboxEntry] = (0..<covered).map { (index: Int) -> OutboxEntry in entry("c\(index)/0", Int64(index + 1), true) }
     let outbox: [OutboxEntry] = coveredEntries + [entry("x/0", Int64(covered + 1), false)]
     let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
-      LoadedReplica(meta: meta, outbox: outbox, cursors: [product: CursorRecord(cursor: Cursor(epoch: "ep-1", mode: .live, seq: 1).text, booted: true)],
+      LoadedReplica(meta: meta, outbox: outbox.map(IndexedEntry.init), cursors: [product: CursorRecord(cursor: Cursor(epoch: "ep-1", mode: .live, seq: 1).text, booted: true)],
                     wholeScopes: true),
     ]), registry: Self.probe)
     let taken = try Self.readsRecorded(by: store)
@@ -730,7 +730,7 @@ struct TransactionsTests {
     let notice = Notice(id: "notice:g1/0", product: "probe", scope: scope, code: .invalid, detail: nil, content: NoticeContent(), at: 900)
     let replica = holder == "a notice"
       ? LoadedReplica(meta: meta, confirmed: [scope: Rows([run])], notices: [notice], wholeScopes: true)
-      : LoadedReplica(meta: meta, outbox: [entry], confirmed: [scope: Rows([run])], wholeScopes: true)
+      : LoadedReplica(meta: meta, outbox: [IndexedEntry(entry)], confirmed: [scope: Rows([run])], wholeScopes: true)
     let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [replica]), registry: Self.probe)
     let change: Change = holder == "an entry the commit loads" ? .update("run", "run00001", ["label": "Y"]) : .put("day", "2026-09-02", present: true, ["score": 3])
     let outcome = try store.commit(Gesture(changes: [change], hold: true), in: scope, instance: Self.instance(5000), identities: try QueuedIdentities([:])).value
