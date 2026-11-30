@@ -94,14 +94,14 @@ function BestByReps({ rows, dateLabel }) {
 
 // The rail beside the log under its Movement filter: the movement, its record behind Record ↗, and its estimate chart with
 // Best by reps, from every set of it the log holds.
-export function MovementRail({ id, log, name, from, compact = false }) {
+export function MovementRail({ id, log, name, from }) {
   const equipment = log.catalog.find((exercise) => exercise.id === id)?.equipment;
   const sets = useDomainRead((read) => {
     const history = new TrainingHistory(read);
     return history.finished.flatMap((session) => history.log.setsFor(session.id).filter((set) => set.exerciseId.record === id)
       .map((set) => ({ weightKg: set.weightKg, reps: set.reps, at: session.startedAt.ms })));
   }, [id]);
-  return <section className={`gym-movement-rail${compact ? ' is-compact' : ''}`} aria-label={name}>
+  return <section className="gym-movement-rail" aria-label={name}>
     <header><h2 className="gym-section-title">{name}</h2>
       <a className="gym-movement-rail-record" href={recordHref(id, from)}>{t('gym.progress.record')}<ArrowUpRight size={14} aria-hidden="true" /></a></header>
     <MovementChart id={id} log={log} equipment={equipment} sets={sets.data ?? []} />
@@ -119,11 +119,11 @@ function Sparkline({ points }) {
 }
 
 // Progress where the rail does not fit: a strip of compact cards above the table that scrolls sideways, each movement's
-// latest estimate (pr-ink when it is the movement's best) or, with none, its most reps.
-export function CompactCards({ log, from, readOnly = false, unit = weightUnit() }) {
+// latest estimate (pr-ink when it is the movement's best) or, with none, its most reps. `only` narrows it to one movement.
+export function CompactCards({ log, from, readOnly = false, only = null, unit = weightUnit() }) {
   const progress = log.progress;
   if (!progress || progress.phase === 'loading') return null;
-  const cards = progressCards(progress.data, log.catalog, Date.now(), unit);
+  const cards = progressCards(progress.data, log.catalog, Date.now(), unit).filter((card) => !only || card.exerciseId === only);
   if (!cards.length) return null;
   const Card = readOnly ? 'article' : 'a';
   return <section className="gym-progress-strip" aria-label={t('gym.progress.byMovement')}>

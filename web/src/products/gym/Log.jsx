@@ -227,7 +227,8 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId }) {
   ].filter(Boolean);
 
   const rail = bodyweightOnly ? <BodyweightChart weights={weights} compact={!railFits} onPick={(day) => setWeighing({ day })} />
-    : filters.exercise ? <MovementRail id={filters.exercise} log={log} name={exerciseName} from={{ screen: 'log', href: from }} compact={!railFits} />
+    : filters.exercise ? (railFits ? <MovementRail id={filters.exercise} log={log} name={exerciseName} from={{ screen: 'log', href: from }} />
+      : <CompactCards log={log} from={{ screen: 'log', href: from }} only={filters.exercise} />)
     : railFits ? <ProgressRail log={log} from={from} complete={complete} /> : <CompactCards log={log} from={{ screen: 'log', href: from }} />;
 
   return (
@@ -259,6 +260,7 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId }) {
           <p>{t('gym.logbook.emptyLine')}</p>
           <Button variant="secondary" size="sm" href={ROUTINES_HREF}>{t('gym.logbook.openRoutines')}</Button>
         </div>}
+        {empty && !filtered && <div className="gym-log-ruled" aria-hidden="true" />}
         {bodyweightOnly && weights.phase === 'ready' && weights.weights?.stance === 'empty' && <div className="gym-log-state gym-log-empty">
           <p className="gym-log-empty-title">{t('gym.bodyweight.empty')}</p><p>{t('gym.bodyweight.emptyLine')}</p>
         </div>}

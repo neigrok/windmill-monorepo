@@ -116,7 +116,7 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.gym-cell > span, .gym-cell > button:first-child { padding-right: 12px; }
+.gym-cell:not(.is-open) > span, .gym-cell > button:first-child { padding-right: 12px; }
 .gym-cell.is-editable > button:first-child {
   width: 100%; height: 100%; display: flex; align-items: center; justify-content: flex-end; gap: 4px;
   border: 0; border-radius: inherit; background: transparent; color: inherit; font: inherit; cursor: text;
@@ -137,19 +137,20 @@
 .gym-cell-remove:hover { color: var(--alarm-ink); }
 .gym-cell.is-ghost { display: none; justify-content: center; border: 1px dashed var(--gym-line-strong); }
 .gym-move:hover .gym-cell.is-ghost, .gym-move:focus-within .gym-cell.is-ghost { display: flex; }
+.gym-move.is-editing .gym-cell.is-ghost { display: none; }
 .gym-cell.is-ghost button { width: 100%; height: 100%; display: grid; place-items: center; border: 0; background: transparent; color: var(--gym-ink-dim); cursor: pointer; }
 .gym-move .gym-menu.is-quiet { visibility: hidden; }
 .gym-move:hover .gym-menu.is-quiet, .gym-menu.is-quiet:focus-within { visibility: visible; }
 
 /* The open cell: load and reps, each a field over its own line. */
-.gym-cell.is-open { gap: 4px; padding: 0 10px; outline: 1.5px solid var(--color-brand); outline-offset: -1px; }
+.gym-cell.is-open { gap: 3px; margin-left: 0; padding: 0 8px; outline: 1.5px solid var(--color-brand); outline-offset: -1px; }
 .gym-cell.is-open.is-refused { outline-color: var(--alarm-ink); }
 .gym-cell.is-open input {
-  min-width: 0; padding: 0 0 1px; border: 0; border-bottom: 1px solid var(--gym-line-strong); background: transparent;
+  flex: none; min-width: 0; padding: 0 0 1px; border: 0; border-bottom: 1px solid var(--gym-line-strong); background: transparent;
   color: var(--gym-ink); font: inherit; font-variant-numeric: tabular-nums; text-align: right;
 }
-.gym-cell-load { width: 4.2ch; }
-.gym-cell-reps { width: 2.4ch; }
+.gym-cell-load { width: 4.6ch; }
+.gym-cell-reps { width: 2.6ch; }
 .gym-cell.is-open input:focus { outline: none; border-bottom: 2px solid var(--color-brand); }
 .gym-cell.is-open input[aria-invalid='true'] { color: var(--alarm-ink); border-bottom-color: var(--alarm-ink); }
 .gym-cell-times { color: var(--gym-ink-faint); font-size: 12px; }
@@ -220,7 +221,9 @@
 .gym-log-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .gym-log-empty p { margin: 0; }
 .gym-log-empty .gym-log-empty-title { color: var(--gym-ink); font-weight: 500; font-size: 15px; }
-.gym-log-empty > :last-child { margin-top: 16px; }
+.gym-log-empty > :is(a, button) { margin-top: 16px; }
+/* The blank log under its heads: ruled lines a row apart, as the paper reads before its first day. */
+.gym-log-ruled { height: 160px; margin-top: 40px; background: repeating-linear-gradient(to bottom, transparent 0 39px, var(--gym-line) 39px 40px); }
 .gym-log-skeleton .gym-day-band, .gym-log-skeleton .gym-move { display: flex; align-items: center; gap: 24px; padding: 0 12px; }
 .gym-log-skeleton .gym-move { padding-left: 216px; height: 40px; }
 .gym-log-skeleton i { display: block; width: 72px; height: 10px; border-radius: 5px; background: var(--gym-raised); animation: gym-shimmer 1.4s ease-in-out infinite; }
@@ -307,7 +310,6 @@
 .gym-weight-chart.is-compact .gym-weight-chart-card { margin: 0; padding: 0; border: 0; background: transparent; }
 .gym-weight-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .gym-weight-chart-head p { margin: 0; font: 500 15px/22px var(--font-text); }
-.gym-movement-rail.is-compact { margin-bottom: 8px; }
 .gym-progress-strip { display: flex; gap: 8px; margin: 8px 0 4px; overflow-x: auto; scrollbar-width: none; }
 .gym-progress-chip {
   flex: none; min-width: 118px; display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; align-items: end; column-gap: 10px;
