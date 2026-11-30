@@ -768,14 +768,16 @@ test('a cell focused while a carry lands reads the carried number: Enter confirm
   assert.equal(second.tree.props.value, '65');
 });
 
-test('the log’s door to a past workout is a plain link, open while a workout runs on the phone', async (t) => {
+test('the log’s door to a past workout stands labelled in the shell bar, open while a workout runs on the phone', async (t) => {
   browserWith();
   await gymAccount(t, [confirmed('session', 'sessionLive1', { startedAt: NOW })]);
   const { LogList } = await loadScreen('products/gym/Log.jsx');
+  const { getRoomActions } = await loadScreen('shell/roomActions.js');
   const running = { id: 'sessionLive1', startedAt: NOW };
-  const view = renderHook(t, () => LogList({ log: roomLog({ session: running, summaries: [running] }) }));
-  assert.deepEqual(findByClass(view.tree, 'gym-door-past').map((door) => [door.type, door.props.href, textOf(door)]), [
-    ['a', '#/gym/backfill', 'Add past workout'],
-    ['a', '#/gym/backfill', 'Add past workout'],
-  ]);
+  renderHook(t, () => { const screen = LogList({ log: roomLog({ session: running, summaries: [running] }) }); return screen.type(screen.props); }, { live: true });
+  await settle();
+  const door = getRoomActions().find((action) => action.id === 'past-workout');
+  assert.deepEqual({ label: door.label, labelled: door.labelled }, { label: 'Add past workout', labelled: true });
+  door.onSelect();
+  assert.equal(window.location.hash, '#/gym/backfill');
 });

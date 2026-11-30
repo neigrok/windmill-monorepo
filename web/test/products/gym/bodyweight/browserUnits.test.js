@@ -18,7 +18,7 @@ import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
 import { registry } from '/src/platform/sync/schema.js';
 import { syncSession } from '/src/platform/sync/session.js';
 import { useTrainingLog } from '/src/products/gym/useTrainingLog.js';
-import { BodyweightScreen } from '/src/products/gym/bodyweight/Bodyweight.jsx';
+import { LogList } from '/src/products/gym/Log.jsx';
 import { GymSettingsSection } from '/src/products/gym/settings/GymSettingsSection.jsx';
 
 window.openRoom = async ({ response, now, seed, settings }) => {
@@ -41,7 +41,7 @@ window.openRoom = async ({ response, now, seed, settings }) => {
   engine.observe('self/gym');
   await engine.start();
   syncSession.publish({ engine, ready: true, signedIn: true, online: false, error: false });
-  function Room() { return React.createElement(BodyweightScreen, { log: useTrainingLog() }); }
+  function Room() { return React.createElement(LogList, { log: useTrainingLog(), hash: '#/gym/log?only=bodyweight' }); }
   window.reactRoot = createRoot(document.getElementById('root'));
   reactRoot.render(React.createElement(settings ? GymSettingsSection : Room));
 };
@@ -103,7 +103,7 @@ async function assertPounds(page) {
       && !!document.querySelector('[role="button"][aria-label="176.4 lb · 15 Jan"]');
   }, undefined, { timeout: 3000 }).catch((error) => { if (error.name !== 'TimeoutError') throw error; });
   assert.deepEqual(await page.evaluate(() => ({
-    dots: [...document.querySelectorAll('.gym-bodyweight-chart [role="button"][aria-label]')].map((dot) => dot.getAttribute('aria-label')),
+    dots: [...document.querySelectorAll('.gym-weight-chart [role="button"][aria-label]')].map((dot) => dot.getAttribute('aria-label')),
     field: document.querySelector('.gym-weigh-input')?.getAttribute('aria-label'),
     value: document.querySelector('.gym-weigh-input')?.value,
     unit: document.querySelector('.gym-weigh-unit')?.textContent,

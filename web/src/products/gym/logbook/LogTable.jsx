@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Clock, MessageSquare, MoreHorizontal, PersonStanding, Plus, TimerOff, Weight, X } from 'lucide-react';
+import { ClipboardList, Clock, MessageSquare, MoreHorizontal, Pencil, PersonStanding, Plus, Share2, TimerOff, Trash2, Weight, X } from 'lucide-react';
 import { Button } from '../../../design-system/index.js';
 import { readSetFields } from '../correction/correction.js';
 import { t } from '../i18n/index.js';
@@ -42,6 +42,8 @@ export function cellLoad(weightKg, basis, unit = weightUnit()) {
 }
 
 const dayOf = (text) => dayLabel(msOfDateLocal(text));
+// The day menu's acts, each drawn with its glyph.
+const MENU_ICONS = { edit: Pencil, share: Share2, review: ClipboardList, discard: Trash2 };
 const monthOf = (text) => text.slice(0, 7);
 
 // The log's table (WL): a grid whose rows a band per day groups, filtered from its column heads. `bands` are logTable's;
@@ -173,7 +175,7 @@ function MovementRow({ band, row, cells, lead = null }) {
   return (
     <div role="row" className={`gym-move${editing?.sessionId === band.sessionId && editing.exerciseId === row.exerciseId ? ' is-editing' : ''}`}>
       {lead ?? <span role="rowheader" className="gym-col-movement gym-move-name">
-        <a href={recordHref(row.exerciseId, { screen: 'log', href: editor?.from ?? undefined })}>{name}</a>
+        {editor ? <a href={recordHref(row.exerciseId, { screen: 'log', href: editor.from })}>{name}</a> : <span>{name}</span>}
         {basis && <small>{basis === 'each' ? t('gym.logbook.basisEach') : t('gym.logbook.basisAdded')}</small>}
       </span>}
       {lead && narrow && <span className="gym-move-name is-narrow-name"><span>{name}</span></span>}
@@ -367,9 +369,9 @@ function DayMenu({ band, editor, quiet = false }) {
       {open && !sharing && <span className="gym-menu-list" role="menu">
         {menu.items.map((item) => <button key={item.id} type="button" role="menuitem" className={item.danger ? 'is-danger' : undefined}
           onClick={() => { if (item.id === 'share') { setSharing(true); return; } shut(); item.run(); }}>
-          {item.icon && <item.icon size={16} aria-hidden="true" />}{item.label}
+          {React.createElement(MENU_ICONS[item.id], { size: 16, 'aria-hidden': 'true' })}{item.label}
         </button>)}
-        {menu.footer && <span className="gym-menu-footer">{menu.footer}</span>}
+        {menu.footer}
       </span>}
       {open && sharing && <span className="gym-menu-list is-share" role="dialog" aria-label={t('gym.logbook.shareWorkout')}>{menu.share}</span>}
     </span>

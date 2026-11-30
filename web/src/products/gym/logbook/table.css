@@ -85,7 +85,7 @@
 
 .gym-move { min-height: var(--log-row); border-bottom: 1px solid var(--gym-line); font: 400 15px/20px var(--font-text); }
 .gym-move-name { grid-column: 3; align-self: start; display: flex; align-items: baseline; gap: 8px; min-width: 0; line-height: var(--log-row); }
-.gym-move-name a { color: var(--gym-ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gym-move-name :is(a, span) { color: var(--gym-ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gym-move-name a:hover { text-decoration: underline; }
 .gym-move-name small { color: var(--gym-ink-faint); font: 400 12px/16px var(--font-text); }
 .gym-move-name.is-narrow-name { display: none; }

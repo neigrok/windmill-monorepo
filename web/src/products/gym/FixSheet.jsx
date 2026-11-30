@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { Sheet } from '../../design-system/index.js';
 import { t } from './i18n/index.js';
-import { setNoteCountLabel, setNoteRefusal, showsSetNoteCount } from './fix.js';
+import { isSetNoteOverCap, setNoteCountLabel, setNoteRefusal, showsSetNoteCount } from './fix.js';
 import { alsoReadsLabel, fmtKg, loadBasisLabel } from './log.js';
 import { KG } from './units.js';
 import { readSetFields } from './correction/correction.js';
@@ -47,7 +47,8 @@ export function FixSheet({ set, ordinal, movement, day, exercise = null, note = 
           <button type="submit" className="is-save" disabled={busy || Boolean(noteRefusal)}>{t('gym.common.save')}</button>
         </header>
         <label className="gym-fix-sheet-load">
-          <input inputMode="decimal" autoFocus value={load} aria-label={t('gym.fix.loadIn', { basis })} aria-invalid={refusal !== null}
+          <input name="weightKg" inputMode="decimal" autoFocus value={load} aria-label={t('gym.fix.loadIn', { basis })} aria-invalid={refusal !== null}
+            aria-describedby={refusal ? 'gym-fix-sheet-refusal' : undefined}
             onFocus={(event) => event.currentTarget.select()} onChange={(event) => { setRefusal(null); setLoad(event.target.value); }} />
           <span aria-hidden="true">{basis}</span>
         </label>
@@ -55,17 +56,17 @@ export function FixSheet({ set, ordinal, movement, day, exercise = null, note = 
         <span className="gym-fix-sheet-reps">
           <button type="button" aria-label={t('gym.logbook.fewerReps')} onClick={() => step(-1)}><Minus size={18} aria-hidden="true" /></button>
           <label>
-            <input inputMode="numeric" value={reps} aria-label={t('gym.logbook.repsField')} onChange={(event) => { setRefusal(null); setReps(event.target.value); }} />
+            <input name="reps" inputMode="numeric" value={reps} aria-label={t('gym.logbook.repsField')} onChange={(event) => { setRefusal(null); setReps(event.target.value); }} />
             <span aria-hidden="true">{t('gym.logbook.repsUnit', { count: Number(reps) || 0 })}</span>
           </label>
           <button type="button" aria-label={t('gym.logbook.moreReps')} onClick={() => step(1)}><Plus size={18} aria-hidden="true" /></button>
         </span>
         <label className="gym-fix-sheet-note">
           <span>{t('gym.logbook.note')}</span>
-          <input value={text} placeholder={t('gym.logbook.addNote')} aria-invalid={Boolean(noteRefusal)} onChange={(event) => setText(event.target.value)} />
-          {showsSetNoteCount(text) && <small>{setNoteCountLabel(text)}</small>}
+          <input name="note" value={text} placeholder={t('gym.logbook.addNote')} aria-invalid={Boolean(noteRefusal)} onChange={(event) => { setRefusal(null); setText(event.target.value); }} />
+          {showsSetNoteCount(text) && <small className={isSetNoteOverCap(text) ? 'gym-name-count is-over' : 'gym-name-count'}>{setNoteCountLabel(text)}</small>}
         </label>
-        {(refusal || noteRefusal) && <p className="gym-fix-sheet-refusal" role="alert">{refusal ?? noteRefusal}</p>}
+        {(refusal || noteRefusal) && <p id="gym-fix-sheet-refusal" className="gym-fix-sheet-refusal" role="alert">{refusal ?? noteRefusal}</p>}
         <button type="button" className="gym-fix-sheet-delete" onClick={onDelete} disabled={busy}>{t('gym.logbook.deleteSet')}</button>
       </form>
     </Sheet>

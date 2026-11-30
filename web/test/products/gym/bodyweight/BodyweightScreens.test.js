@@ -16,70 +16,71 @@ const quietLog = () => roomLog();
 const sheetOf = (tree) => elementsOf(tree).find((each) => typeof each.type === 'function' && each.type.name === 'WeighInSheet');
 const chartOf = (tree) => elementsOf(tree).find((each) => typeof each.type === 'function' && each.type.name === 'DotChart');
 
-test('the log options read the last weigh-in and its age, and draw nothing at all without one', async (t) => {
+// The log drawn whole, and the rail's chart drawn from the same weigh-ins.
+const drawnLog = (LogList, props) => { const screen = LogList(props); return screen.type(screen.props); };
+const tableOf = (tree) => elementsOf(tree).find((each) => each.type?.name === 'LogTable').props;
+const weighInBands = (tree) => tableOf(tree).bands.filter((band) => band.kind === 'weigh-in');
+
+// The rail's chart over the account's weigh-ins, and the days it hands back when a dot is picked.
+async function chartRoom(t, { live = false } = {}) {
+  const { BodyweightChart, useBodyweight } = await loadScreen('products/gym/bodyweight/Bodyweight.jsx');
+  const picked = [];
+  const screen = renderHook(t, () => BodyweightChart({ weights: useBodyweight(quietLog()), onPick: (day) => picked.push(day) }), { live });
+  await settle();
+  return { screen, picked };
+}
+
+test('the log weaves a weigh-in into its table: on a day with no workout, a band of its own', async (t) => {
   browserWith();
   await gymAccount(t, weighIns([{ dateLocal: TODAY, weightKg: 82.4, recordedAt: 1 }]));
   const { LogList } = await loadScreen('products/gym/Log.jsx');
-  const screen = renderHook(t, () => LogList({ log: quietLog() }));
+  const screen = renderHook(t, () => drawnLog(LogList, { log: quietLog() }), { live: true });
   await settle();
-  const reading = elementsOf(screen.tree).find((each) => typeof each.type === 'function' && each.type.name === 'BodyweightReading');
-  assert.deepEqual(reading.props.latest, { dateLocal: TODAY, weightKg: 82.4, recordedAt: 1 });
-
-  const { BodyweightReading } = await loadScreen('products/gym/bodyweight/Bodyweight.jsx');
-  const drawn = BodyweightReading({ latest: { dateLocal: TODAY, weightKg: 82.4 } });
-  assert.equal(drawn.props.href, '#/gym/bodyweight');
-  assert.equal(textOf(drawn), '82.4 kg · today');
-  assert.equal(BodyweightReading({ latest: null }), null, 'no dash, no zero, nothing');
+  assert.deepEqual(weighInBands(screen.tree), [{ kind: 'weigh-in', day: TODAY, weightKg: 82.4, changeKg: null, sinceDays: null }]);
 });
 
-test('the log actions open one weigh-in sheet beside Add past workout and read the saved weight back', async (t) => {
+test('the shell bar’s Weigh in opens one sheet beside Add past workout, and the saved weight lands in the table', async (t) => {
   const now = Date.now();
   t.mock.timers.enable({ apis: ['Date'], now });
   browserWith();
   const gym = await gymAccount(t);
   const { LogList } = await loadScreen('products/gym/Log.jsx');
-  const unconfirmed = renderHook(t, () => LogList({ log: quietLog() }));
-  assert.deepEqual(findByClass(unconfirmed.tree, 'gym-history-share'), [], 'a log share waits for an account the shell has settled');
-  unconfirmed.unmount();
-  const screen = renderHook(t, () => LogList({ log: quietLog(), signedIn: true }));
+  const { getRoomActions } = await loadScreen('shell/roomActions.js');
+  const unconfirmed = renderHook(t, () => drawnLog(LogList, { log: quietLog() }), { live: true });
   await settle();
-  const header = findByClass(screen.tree, 'gym-history-actions')[0];
-  const footer = findByClass(screen.tree, 'gym-log-footer')[0];
-  for (const actions of [header, footer]) {
-    assert.deepEqual(elementsOf(actions).filter((each) => each.type === 'button' || each.props.className === 'gym-door-past').map(textOf), ['Weigh in', 'Add past workout']);
-  }
-  assert.equal(findByClass(findByClass(screen.tree, 'gym-log-options')[0], 'gym-history-weigh').length, 0);
-  const share = findByClass(header, 'gym-history-share')[0];
-  assert.deepEqual([share.props.href, share.props['aria-label'], share.props.title, textOf(share)], ['#/gym/share-log', 'Share log', 'Share log', '']);
-  assert.deepEqual([share.props.children.type.name, share.props.children.props], ['Icon', { name: 'share', size: 20 }]);
+  assert.deepEqual(getRoomActions().map(({ id, label, labelled }) => ({ id, label, labelled })),
+    [{ id: 'weigh-in', label: 'Weigh in', labelled: false }, { id: 'past-workout', label: 'Add past workout', labelled: true }], 'a log share waits for an account the shell has settled');
+  unconfirmed.unmount();
+  const screen = renderHook(t, () => drawnLog(LogList, { log: quietLog(), signedIn: true }), { live: true });
+  await settle();
+  assert.deepEqual(getRoomActions().map(({ id }) => id), ['share-log', 'weigh-in', 'past-workout']);
   assert.equal(sheetOf(screen.tree), undefined);
-  findByClass(header, 'gym-history-weigh')[0].props.onClick();
+  getRoomActions().find((action) => action.id === 'weigh-in').onSelect();
   const sheet = sheetOf(screen.tree);
-  assert.notEqual(sheet, undefined);
   assert.equal(sheet.props.fixedDate ?? null, null, 'a new weigh-in defaults to today and allows another date');
   assert.equal(sheet.props.onDelete ?? null, null, 'nothing to delete yet');
-
-  const refused = await sheet.props.onSave({ dateLocal: TODAY, weightKg: 82.4, recordedAt: 7 });
-  assert.equal(refused, null);
+  assert.equal(await sheet.props.onSave({ dateLocal: TODAY, weightKg: 82.4, recordedAt: 7 }), null);
   // The whole day is written again, stamped by the log's own clock at the moment it took the number.
   assert.deepEqual(gym.owed(), [`ready put weighin ${TODAY} kg recordedAt`]);
+  await settle();
   assert.equal(sheetOf(screen.tree), undefined, 'the sheet closes on a landed write');
-  const reading = elementsOf(screen.tree).find((each) => typeof each.type === 'function' && each.type.name === 'BodyweightReading');
-  assert.deepEqual(reading.props.latest, { dateLocal: TODAY, weightKg: 82.4, recordedAt: now });
-  findByClass(footer, 'gym-history-weigh')[0].props.onClick();
-  assert.equal(elementsOf(screen.tree).filter((each) => typeof each.type === 'function' && each.type.name === 'WeighInSheet').length, 1);
+  assert.deepEqual(weighInBands(screen.tree), [{ kind: 'weigh-in', day: TODAY, weightKg: 82.4, changeKg: null, sinceDays: null }]);
+  getRoomActions().find((action) => action.id === 'weigh-in').onSelect();
+  assert.equal(elementsOf(screen.tree).filter((each) => each.type?.name === 'WeighInSheet').length, 1);
   sheetOf(screen.tree).props.onClose();
   assert.equal(sheetOf(screen.tree), undefined);
-  assert.equal(findByClass(screen.tree, 'gym-keypad').length, 0);
+  screen.unmount();
+  assert.deepEqual(getRoomActions(), [], 'the log’s verbs leave the shell bar with it');
 });
 
 test('a refused save shows the log’s own sentence in the sheet and leaves it open', async (t) => {
   browserWith();
   const gym = await gymAccount(t);
   const { LogList } = await loadScreen('products/gym/Log.jsx');
-  const screen = renderHook(t, () => LogList({ log: quietLog() }));
+  const { getRoomActions } = await loadScreen('shell/roomActions.js');
+  const screen = renderHook(t, () => drawnLog(LogList, { log: quietLog() }), { live: true });
   await settle();
-  findByClass(screen.tree, 'gym-history-weigh')[0].props.onClick();
+  getRoomActions().find((action) => action.id === 'weigh-in').onSelect();
   // Another tab signed this account out under the open sheet: the log refuses the write, in its words.
   const commit = gym.engine.commit.bind(gym.engine);
   t.mock.method(gym.engine, 'commit', (scope, build) => commit(scope, (views) => build({ ...views, binding: '["rp_another","B"]' })));
@@ -181,80 +182,56 @@ test('the same sheet from a dot: the date fixed, the number prefilled, and a del
   assert.equal(findByClass(screen.tree, 'gym-weigh-save').length, 1);
 });
 
-test('the chart screen: a dot per weigh-in in the stated window, the rule printed, a dot opening the repair sheet', async (t) => {
+test('the chart: a dot per weigh-in in the stated window, its caption and gap, and a dot opening its weigh-in', async (t) => {
   browserWith();
   const today = new Date();
   const daysAgo = (days) => { const day = new Date(today); day.setDate(day.getDate() - days); return gymMoment(day.getTime()).today.text; };
-  const gym = await gymAccount(t, weighIns([
+  await gymAccount(t, weighIns([
     { dateLocal: daysAgo(120), weightKg: 84, recordedAt: 1 },
     { dateLocal: daysAgo(30), weightKg: 83.1, recordedAt: 2 },
     { dateLocal: daysAgo(2), weightKg: 82.4, recordedAt: 3 },
   ]));
-  const { BodyweightScreen } = await loadScreen('products/gym/bodyweight/Bodyweight.jsx');
-  const screen = renderHook(t, () => BodyweightScreen({ log: quietLog() }));
-  await settle();
-  assert.equal(textOf(findByClass(screen.tree, 'gym-title')[0]), 'Bodyweight');
-
+  const { screen, picked } = await chartRoom(t);
+  assert.equal(textOf(findByClass(screen.tree, 'gym-section-title')[0]), 'Bodyweight');
   const chart = chartOf(screen.tree);
   assert.equal(chart.props.points.length, 2, 'the 90-day window by default');
-  assert.equal(chart.props.caption, 'last 90 days · 2 weigh-ins');
-  assert.equal(chart.props.rule, undefined, 'a gap in the line reads as a gap; no legend explains it');
-  assert.equal(chart.props.joins(chart.props.points[0], chart.props.points[1]), false, 'the domain names this gap');
+  assert.equal(findByClass(screen.tree, 'gym-weight-chart-caption').map(textOf)[0], 'last 90 days · 2 weigh-ins');
+  assert.equal(chart.props.joins(chart.props.points[0], chart.props.points[1]), false, 'the gap is named, and the line breaks');
   assert.equal(chart.props.domain.to, new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime());
-  assert.equal(findByClass(screen.tree, 'gym-history-weigh').length, 0, 'no second door onto a new weigh-in');
 
-  const tabs = elementsOf(screen.tree).find((each) => typeof each.type === 'function' && each.type.name === 'Tabs');
+  const tabs = elementsOf(screen.tree).find((each) => each.type?.name === 'Tabs');
   assert.deepEqual(tabs.props.tabs, [{ value: '90', label: '90 days' }, { value: 'all', label: 'All' }]);
-  assert.equal(tabs.props.value, '90');
   tabs.props.onChange('all');
   assert.equal(chartOf(screen.tree).props.points.length, 3);
-  assert.equal(chartOf(screen.tree).props.caption, 'the whole series · 3 weigh-ins');
-
+  assert.equal(findByClass(screen.tree, 'gym-weight-chart-caption').map(textOf)[0], 'the whole series · 3 weigh-ins');
   chartOf(screen.tree).props.onPick(chartOf(screen.tree).props.points[1]);
-  const sheet = sheetOf(screen.tree);
-  assert.equal(sheet.props.fixedDate, daysAgo(30));
-  assert.equal(sheet.props.entry.weightKg, 83.1);
-  assert.equal(typeof sheet.props.onDelete, 'function');
-
-  // The delete goes to the room's window, so the sheet — which would sit over the only Undo there
-  // is — closes in the same act, and the screen writes nothing itself. This room's `withhold` is a
-  // no-op, so what the window then does to the dot and the head reading is proved in
-  // withheldWindow.test.js and nowhere here.
-  sheet.props.onDelete(daysAgo(30));
-  await settle();
-  assert.deepEqual(gym.owed(), []);
-  assert.equal(sheetOf(screen.tree), undefined);
+  assert.deepEqual(picked, [daysAgo(30)]);
 });
 
-test('a served row dated after the device’s local today is never the log’s latest reading and never a dot', async (t) => {
+test('a served row dated after the device’s local today is never in the table and never a dot', async (t) => {
   browserWith();
   const forecast = { dateLocal: '2031-01-05', weightKg: 70, recordedAt: 9 };
   await gymAccount(t, weighIns([{ dateLocal: TODAY, weightKg: 82.4, recordedAt: 1 }, forecast]));
   const { LogList } = await loadScreen('products/gym/Log.jsx');
-  const log = renderHook(t, () => LogList({ log: quietLog() }));
+  const log = renderHook(t, () => drawnLog(LogList, { log: quietLog(), hash: '#/gym/log?only=bodyweight' }), { live: true });
   await settle();
-  const reading = elementsOf(log.tree).find((each) => typeof each.type === 'function' && each.type.name === 'BodyweightReading');
-  assert.deepEqual(reading.props.latest, { dateLocal: TODAY, weightKg: 82.4, recordedAt: 1 }, 'the series’ own `latest` is not the reading; the newest past day is');
-
-  const { BodyweightScreen } = await loadScreen('products/gym/bodyweight/Bodyweight.jsx');
-  const screen = renderHook(t, () => BodyweightScreen({ log: quietLog() }));
-  await settle();
+  assert.deepEqual(weighInBands(log.tree).map((band) => band.day), [TODAY]);
+  const { screen } = await chartRoom(t);
   assert.deepEqual(chartOf(screen.tree).props.points.map((point) => point.dateLocal), [TODAY]);
-  assert.equal(chartOf(screen.tree).props.caption, 'last 90 days · 1 weigh-in');
-  const tabs = elementsOf(screen.tree).find((each) => typeof each.type === 'function' && each.type.name === 'Tabs');
-  tabs.props.onChange('all');
+  elementsOf(screen.tree).find((each) => each.type?.name === 'Tabs').props.onChange('all');
   assert.deepEqual(chartOf(screen.tree).props.points.map((point) => point.dateLocal), [TODAY]);
 });
 
-test('the chart screen with nothing to draw says so in words and draws no frame', async (t) => {
+test('the weight history with nothing to draw says so in words and draws no frame', async (t) => {
   browserWith();
   await gymAccount(t);
-  const { BodyweightScreen } = await loadScreen('products/gym/bodyweight/Bodyweight.jsx');
-  const screen = renderHook(t, () => BodyweightScreen({ log: quietLog() }));
+  const { LogList } = await loadScreen('products/gym/Log.jsx');
+  const log = renderHook(t, () => drawnLog(LogList, { log: quietLog(), hash: '#/gym/log?only=bodyweight' }), { live: true });
   await settle();
+  assert.deepEqual(findByClass(log.tree, 'gym-log-empty').flatMap((block) => elementsOf(block).filter((each) => each.type === 'p').map(textOf)),
+    ['No weigh-ins yet.', 'Weigh in from the log and the number lands here.']);
+  const { screen } = await chartRoom(t);
   assert.equal(chartOf(screen.tree), undefined);
-  const quiet = findByClass(screen.tree, 'gym-quiet').map(textOf);
-  assert.deepEqual(quiet, ['No weigh-ins yet.', 'Weigh in from the log and the number lands here.']);
 });
 
 for (const renderAfterMidnight of ['changing the window', 'resuming the tab', 'the active tab reaches midnight']) {
@@ -268,8 +245,7 @@ for (const renderAfterMidnight of ['changing the window', 'resuming the tab', 't
       confirmed('weighin', '2027-01-15', { kg: 81, recordedAt: 2 }),
       confirmed('weighin', '2027-01-16', { kg: 82, recordedAt: 3 }),
     ]);
-    const { BodyweightScreen } = await loadScreen('products/gym/bodyweight/Bodyweight.jsx');
-    const screen = renderHook(t, () => BodyweightScreen({ log: quietLog() }), { live: true });
+    const { screen } = await chartRoom(t, { live: true });
     const snapshot = gym.engine.observe('self/gym').getSnapshot();
     const chart = () => {
       const { points, domain } = chartOf(screen.tree).props;
@@ -301,19 +277,20 @@ for (const outcome of ['commits', 'fails']) {
     const entry = { dateLocal: '2027-01-15', weightKg: 80, recordedAt: 1 };
     const gym = await gymAccount(t, weighIns([entry]));
     const { useTrainingLog } = await loadScreen('products/gym/useTrainingLog.js');
-    const { BodyweightScreen, useBodyweight } = await loadScreen('products/gym/bodyweight/Bodyweight.jsx');
+    const { BodyweightChart, useBodyweight } = await loadScreen('products/gym/bodyweight/Bodyweight.jsx');
     const { LogList } = await loadScreen('products/gym/Log.jsx');
     const room = renderHook(t, () => {
       const log = useTrainingLog();
-      return { log, screen: BodyweightScreen({ log }), logScreen: LogList({ log }), weights: useBodyweight(log) };
+      const weights = useBodyweight(log);
+      return { log, screen: BodyweightChart({ weights }), logScreen: drawnLog(LogList, { log }), weights };
     }, { live: true });
     await settle();
-    const drawn = () => ({
-      days: chartOf(room.tree.screen)?.props.points.map((point) => point.dateLocal) ?? [],
-      latest: elementsOf(room.tree.logScreen).find((each) => typeof each.type === 'function' && each.type.name === 'BodyweightReading').props.latest,
-      stance: room.tree.weights.weights.stance,
-      quiet: findByClass(room.tree.screen, 'gym-quiet').map(textOf),
-    });
+    const drawn = () => {
+      const band = weighInBands(room.tree.logScreen)[0];
+      return { days: chartOf(room.tree.screen)?.props.points.map((point) => point.dateLocal) ?? [],
+        latest: band ? { dateLocal: band.day, weightKg: band.weightKg, recordedAt: entry.recordedAt } : null,
+        stance: room.tree.weights.weights.stance, quiet: findByClass(room.tree.screen, 'gym-quiet').map(textOf) };
+    };
     const shown = { days: [entry.dateLocal], latest: entry, stance: 'holding', quiet: [] };
     const hidden = { days: [], latest: null, stance: 'holding', quiet: [] };
     assert.deepEqual(drawn(), shown);
@@ -329,8 +306,7 @@ for (const outcome of ['commits', 'fails']) {
       if (outcome === 'fails') throw new DOMException('storage refused', 'QuotaExceededError');
       return transact(...args);
     });
-    chartOf(room.tree.screen).props.onPick(chartOf(room.tree.screen).props.points[0]);
-    sheetOf(room.tree.screen).props.onDelete(entry.dateLocal);
+    tableOf(room.tree.logScreen).editor.removeWeighIn(entry.dateLocal);
     try {
       await started;
       assert.deepEqual(gym.owed(), [], 'the delete has not reached durable storage');

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ClipboardList, Pencil, PersonStanding, Plus, Rows3, Share2, Trash2 } from 'lucide-react';
+import { PersonStanding, Plus, Rows3, Share2 } from 'lucide-react';
 import { Button, useMediaQuery } from '../../design-system/index.js';
 import { Id } from '../../platform/domain-kit/entities.js';
 import { registerRoomActions } from '../../shell/roomActions.js';
@@ -165,11 +165,11 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId }) {
     openSheet: (band, row, cell, index) => setSheet({ band, row, cell, index }),
     dayMenu: (band) => ({
       items: [
-        ...(!anonymous ? [{ id: 'edit', label: t('gym.log.editWorkout'), icon: Pencil,
+        ...(!anonymous ? [{ id: 'edit', label: t('gym.log.editWorkout'),
           run: () => { window.location.hash = `${sessionHref(band.sessionId)}/edit?from=${encodeURIComponent(from)}`; } }] : []),
-        ...(signedIn ? [{ id: 'share', label: t('gym.logbook.shareWorkout'), icon: Share2 }] : []),
-        { id: 'review', label: t('gym.logbook.sessionReview'), icon: ClipboardList, run: () => { window.location.hash = finishHref(band.sessionId); } },
-        { id: 'discard', label: t('gym.logbook.discardWorkout'), icon: Trash2, danger: true,
+        ...(signedIn ? [{ id: 'share', label: t('gym.logbook.shareWorkout') }] : []),
+        { id: 'review', label: t('gym.logbook.sessionReview'), run: () => { window.location.hash = finishHref(band.sessionId); } },
+        { id: 'discard', label: t('gym.logbook.discardWorkout'), danger: true,
           run: () => log.holdDelete({ kind: 'session', id: band.sessionId, refused: (error) => log.say(t('gym.log.sessionNotDiscarded', { reason: failureReason(error) })) }) },
       ],
       footer: <PlanLine id={band.sessionId} />,
@@ -300,7 +300,7 @@ function ProgressRail({ log, from, complete }) {
 // The day menu's closing line: the plan the workout started from, frozen at its start.
 function PlanLine({ id }) {
   const line = useDomainRead((read) => planFrozenLabel(new TrainingHistory(read).session(id)?.session ?? null), [id]);
-  return line.data ?? null;
+  return line.data ? <span className="gym-menu-footer">{line.data}</span> : null;
 }
 
 // A finished workout with one set more: its sets as the log holds them, notes and stored ratings untouched, the new one after
