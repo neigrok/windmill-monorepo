@@ -141,7 +141,7 @@ struct RepsWheel: View {
     Picker("Reps", selection: $reps) {
       ForEach(counts, id: \.self) { count in
         HStack(spacing: RoomSpace.related) {
-          Text("\(count)").monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+          Text("\(count)").frame(maxWidth: .infinity, alignment: .trailing)
           Text("reps").hidden().frame(maxWidth: .infinity, alignment: .leading)
         }.accessibilityElement(children: .ignore).accessibilityLabel(GymCount.of(count, .rep))
       }
@@ -171,7 +171,7 @@ struct LoadRow: View {
       HStack(spacing: RoomSpace.related) {
         let field = LoadField(load: $load, kind: kind, basis: basis, focus: focus, identifier: identifier)
         if kind.well { field.modifier(FieldWell(focused: focus.wrappedValue)) }
-        else { field.multilineTextAlignment(.trailing).monospacedDigit() }
+        else { field.multilineTextAlignment(.trailing) }
         Text(basis.unit).foregroundStyle(GymPalette.inkDim).fixedSize()
       }
     }.foregroundStyle(GymPalette.ink)
@@ -334,7 +334,7 @@ struct SetEditor: View {
               .accessibilityIdentifier("\(identifier)-note")
             if !draft.note.isEmpty { Button("Clear note") { draft.note = "" } }
             if let counter = draft.noteCounter {
-              Text(counter).font(.caption.monospacedDigit())
+              Text(counter).font(.caption)
                 .foregroundStyle(draft.noteBytes > SetRules.note.max ? GymPalette.alarm : GymPalette.inkDim)
             }
           }

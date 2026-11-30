@@ -61,7 +61,7 @@ struct RenameMovementSheet: View {
         Section {
           TextField("Name", text: $name).focused($nameFocused).autocorrectionDisabled().textInputAutocapitalization(.words)
             .disabled(saving).accessibilityIdentifier("gym-rename-movement-name")
-          if let counter = NameField.movement.counter(name) { Text(counter).font(.caption.monospacedDigit()).foregroundStyle(GymPalette.inkDim) }
+          if let counter = NameField.movement.counter(name) { Text(counter).font(.caption).foregroundStyle(GymPalette.inkDim) }
           if let refusal, !saving {
             Text(refusal).foregroundStyle(GymPalette.alarm).accessibilityIdentifier("gym-rename-movement-refusal")
           }

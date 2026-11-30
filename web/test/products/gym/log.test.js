@@ -149,14 +149,14 @@ test('sessionMetaLabel — a session read whole, its day first under the routine
   );
 });
 
-test('screenOf — one grammar decides which of the fifteen rooms a hash names, and #/gym is the routines home', () => {
-  assert.equal(ROUTINES_HREF, '#/gym');
+test('screenOf — one grammar decides which of the fifteen rooms a hash names, and #/gym is the log', () => {
+  assert.equal(ROUTINES_HREF, '#/gym/routines');
   assert.equal(BODYWEIGHT_HREF, '#/gym/bodyweight');
   assert.equal(screenOf(BODYWEIGHT_HREF), 'bodyweight');
   assert.equal(screenOf('#/gym/bodyweight/'), 'bodyweight');
   assert.equal(screenOf('#/gym/bodyweight?window=all'), 'bodyweight');
-  assert.equal(screenOf('#/gym'), 'routines');
-  assert.equal(screenOf('#/gym/'), 'routines');
+  assert.equal(screenOf('#/gym'), 'log');
+  assert.equal(screenOf('#/gym/'), 'log');
   assert.equal(screenOf('#/gym/log'), 'log');
   assert.equal(screenOf('#/gym/log?page=2'), 'log');
   assert.equal(screenOf('#/gym/session/ses_9f3a1c22'), 'session');
@@ -176,10 +176,11 @@ test('screenOf — one grammar decides which of the fifteen rooms a hash names, 
     'routines', 'pick', 'pick', 'pick',
   ]);
   assert.equal(screenOf('#/gym/backfill/rt_9f2c?from=routines'), 'backfill');
-  assert.equal(screenOf('#/gym/routines'), 'routines');
+  assert.equal(screenOf(ROUTINES_HREF), 'routines');
   assert.equal(screenOf('#/gym/routines/'), 'routines');
   assert.equal(screenOf('#/gym/routines?new=1'), 'routines');
   assert.equal(screenOf('#/gym/routines/rt_9f2c'), 'routine');
+  assert.equal(screenOf('#/gym/routinesx'), 'log');
   assert.equal(screenOf('#/gym/proposals/prop_2f9c40a1'), 'proposal');
   assert.equal(COACH_HREF, '#/gym/coach');
   assert.equal(screenOf(COACH_HREF), 'coach');
@@ -203,14 +204,13 @@ test('screenOf — one grammar decides which of the fifteen rooms a hash names, 
   assert.equal(screenOf(recordHref('back-squat')), 'record');
   assert.equal(screenOf('#/gym/stats'), 'record');
   assert.equal(screenOf('#/gym/stats?movement=bench-press'), 'record');
-  assert.equal(screenOf(''), 'routines');
-  assert.equal(screenOf('#/gym/strength-tree'), 'routines');
-  assert.equal(screenOf('#/gym/today'), 'routines');
+  assert.equal(screenOf(''), 'log');
+  assert.equal(screenOf('#/gym/log/ses_9f3a1c22'), 'log');
+  assert.equal(screenOf('#/gym/strength-tree'), 'log');
+  assert.equal(screenOf('#/gym/today'), 'log');
 });
 
 test('screenOf — the older spellings still resolve to the same screens, and are never written', () => {
-  assert.equal(screenOf('#/gym/routines'), 'routines');
-  assert.equal(screenOf('#/gym/routines/'), 'routines');
   assert.equal(screenOf('#/gym/ask'), 'coach');
   assert.equal(screenOf('#/gym/ask/'), 'coach');
   assert.equal(screenOf('#/gym/ask?from=proposal'), 'coach');

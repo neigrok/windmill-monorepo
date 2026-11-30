@@ -65,10 +65,10 @@ test('gym navigation stays below the scrollable content on pushed pages', () => 
 test('the three tabs preserve their order and every pushed destination maps to a room', () => {
   const app = read('GymApp.jsx');
   const bar = app.slice(app.indexOf('function TabBar'));
-  assert.deepEqual([...bar.matchAll(/label: t\('([\w.]+)'\)/g)].map((match) => catalog[match[1]]), ['Routines', 'The log', 'Coach']);
+  assert.deepEqual([...bar.matchAll(/label: t\('([\w.]+)'\)/g)].map((match) => catalog[match[1]]), ['The log', 'Routines', 'Coach']);
   assert.equal(app.includes("['coach', 'thread', 'threads', 'notes'].includes(screen)"), true);
   assert.equal(app.includes("['log', 'session', 'finish', 'backfill', 'bodyweight', 'record', 'share-log'].includes(screen)"), true);
-  assert.equal(read('log.js').includes("export const ROUTINES_HREF = '#/gym';"), true);
+  assert.equal(read('log.js').includes("export const ROUTINES_HREF = '#/gym/routines';"), true);
 });
 
 test('a workout starts from Routines and runs on its own page, the bar standing for it on every other gym page', () => {
@@ -85,9 +85,9 @@ test('a workout starts from Routines and runs on its own page, the bar standing 
   }
 });
 
-test('every exercise name a lifter can see is a link to that movement’s record — except on a screen holding an unsaved draft, where the movements door on the home reaches it instead', () => {
+test('every exercise name a lifter can see is a link to that movement’s record — except on a screen holding an unsaved draft, where the movements door on Routines reaches it instead', () => {
   // A name inside a workout opens the record FROM that workout, so the record's back link returns
-  // to it; a proposal sits on the Routines home and opens it from there.
+  // to it; a proposal sits on Routines and opens it from there.
   assert.equal(read('Log.jsx').includes('href={recordHref(exerciseId, fromSession(id,'), true);
   assert.equal(read('Finish.jsx').includes('<a className="gym-against-movement gym-movement-door" href={recordHref(row.exerciseId, fromSession(id))}>'), true);
   assert.equal(read('Proposals.jsx').includes('<a className="gym-diff-name gym-movement-door" href={recordHref(row.exerciseId)}>'), true);
@@ -105,7 +105,7 @@ test('every exercise name a lifter can see is a link to that movement’s record
   assert.equal(/onClick=\{[^}]*\}\s*>\s*\{nameOfMovement/.test(editor), false, 'never a span with onClick');
 
   // The record page and Rename keep a drawn door: `MOVEMENTS_HREF` beside `New` on the routines
-  // home. It is the only route to the record of a movement that sits in a routine and has never
+  // list. It is the only route to the record of a movement that sits in a routine and has never
   // been logged, and before this it was reachable by typing a URL.
   assert.equal(editor.includes("<a className=\"gym-door-past\" href={MOVEMENTS_HREF}>{t('gym.routines.movementsDoor')}</a>"), true);
   assert.equal(catalog['gym.routines.movementsDoor'], 'Movements');
@@ -451,7 +451,7 @@ test('a picker row says it has no last time, only once the read behind it has an
   assert.equal(speech('logger/movements.js').includes('no last time'), true);
 });
 
-test('the empty routines home offers to build one, and this surface still starts nothing', () => {
+test('the empty routines list offers to build one, and this surface still starts nothing', () => {
   const source = read('Routines.jsx');
   assert.equal(source.includes("<Button href={routineHref(NEW_ROUTINE_ID)}>{t('gym.routines.newRoutine')}</Button>"), true);
   assert.equal(speech('Routines.jsx').includes('New routine'), true);

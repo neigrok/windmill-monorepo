@@ -667,8 +667,8 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   draws it, so the page is built to the NOTE and 03.4's row reads *Sky · Reset returns 1 step to Locked*; no board
   words the band after a step completed on its page opens nothing, or after a Reset that locks nothing, and they are
   built as *Read the wind done*, the Board's sentence, and *Read the wind reset*; every board of the page draws
-  the Coach circle or composer, and the page is built without it until its screen is, so a Locked or a Done step's
-  foot holds the band alone and the … menu holds *Open in Graph*, *View
+  the Coach circle or composer, which the page shows where Coach is in the room, and where it is not, a Locked or a
+  Done step's foot holds the band alone; the … menu holds *Open in Graph*, *View
   Branch*, *Attach a Roadmap* on a step that opens none, and *Delete Step*; the roadmap's one starting step keeps no
   *Delete Step*, so its menu holds the others alone, and no board draws that step's menu; a link row shows the address's host as it is written, so *www.* stays where the
   address has it; an Undo of Reset marks the step done at the Undo's time, as the web's does, so the step then leads
@@ -973,6 +973,21 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   steps, is not listed, as on the web; a person whose last roadmap was deleted elsewhere stands on *No roadmaps yet*,
   which has no title menu and so no way to Set Aside; and 10.5a draws the title menu before 01.3's tiles, which the room
   draws there too.
+- **Roadmap · iOS · the review at the accessibility sizes.** No board draws the review sheet's Graph segment (11.10)
+  at an accessibility size. Its legend of *Added*, *Changed*, *Removed* and *New link* stands on one line where it fits
+  and one mark to a line where it does not, as at AX5 (`ReviewGraph.legend`, capture
+  `12.4-roadmap-coach-review-graph-ax5`). On Changes, a row's mark keeps the column every list of the room gives its
+  symbol, at the size the largest standard text gives it, so at AX5 it is smaller than 12.4 draws it
+  (`SymbolColumn`). To draw or rule: the legend at the accessibility sizes, and the mark's size there.
+- **Roadmap · iOS · the proposal card's targets.** The card's *Reject* and *Review* (11.9) are the system's bordered
+  buttons at their regular size, under the 44 pt target below the accessibility sizes: 34 pt high at the default text
+  and 40 pt at the largest standard size, then 46 pt at AX1 and 74 pt at AX5, measured on an iPhone 17 on iOS 27.0. No
+  stock control keeps their drawing with a 44 pt target, so they stand as drawn (`CoachProposalCard.decisions`). To
+  draw or rule: a 44 pt button on the card, or the drawing as built.
+- **Roadmap · iOS · 12.2's foot as built.** At AX5 the step page's foot stands in the bottom bar every room's screens
+  share (`ReachBand`): beside the Coach circle under *Complete*, the page's text scrolls through, where 12.2 draws the
+  foot clear of it; and *Complete* reads in the regular weight of the shared primary (`RoomPrimaryStyle`), where 12.2
+  draws it heavier. To draw or rule: the foot and the label as built, or a change to the shared parts for every room.
 - **Roadmap · iOS · what Coach's proposals leave for the boards.** Section 11's proposals, their review and Coach's
   photo are built from 11.7b, 11.9 to 11.16c, 11.22b and 11.24. The review's Graph (11.10, 11.14 to 11.14d) draws the roadmap in the room's own Graph layout, as the
   Graph tab shows it, where the boards draw a top-down tree; the marks and the legend are as drawn, and a proposed step
@@ -2467,6 +2482,8 @@ Android. It and the product differ in these places.
   against the shared domain vectors and each surface's test fixtures.
 - **F45 · History reach.** Verify that narrow scroll containers expose their final rows and end
   marker; a clipped drawing is not a usable scroll state.
+- **The gym web room opens on The log.** `#/gym` draws The log and the routines list lives at `#/gym/routines`; every
+  web shell reads The log · Routines · Coach. WD8.4, the signed-out first visit, still draws that visit landing on Routines.
 - **F59 · Web navigation.** The owner deferred navigation changes. Reconcile narrow Coach
   shortcuts, contextual rail, public-reader chrome, back glyphs, sheet scrims and the empty-filter
   Log footer. Preserve Rename, More movement facts and contextual Log/Workout actions where a

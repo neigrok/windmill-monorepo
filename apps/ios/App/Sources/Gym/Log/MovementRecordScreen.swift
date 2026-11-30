@@ -48,7 +48,7 @@ struct MovementRecordScreen: View {
             ForEach(progress.records.reversed().filter { $0.id != progress.best?.id }, id: \.id) { record in
               if let fact = record.fact.estimate, let value = fact.e1rm {
                 VStack(alignment: .leading, spacing: RoomSpace.small) {
-                  Text("\(Readout.effort(weightKg: fact.weightKg, reps: fact.reps)) · \(Readout.estimate(value))").font(.body.monospaced())
+                  Text("\(Readout.effort(weightKg: fact.weightKg, reps: fact.reps)) · \(Readout.estimate(value))").font(.body)
                   Text(dates.day(record.startedAt)).font(.footnote).foregroundStyle(GymPalette.inkDim)
                 }.foregroundStyle(GymPalette.ink).accessibilityElement(children: .combine).listRowSeparator(.hidden)
               }
@@ -90,9 +90,9 @@ struct MovementRecordScreen: View {
         } else {
           if let best = display.best, best.id != progress.best?.id, let estimate = best.fact.estimate, let value = estimate.e1rm {
             Text("Best in 12 weeks: \(Readout.estimate(value)), from \(Readout.effort(weightKg: estimate.weightKg, reps: estimate.reps)).")
-              .font(.subheadline).monospacedDigit().foregroundStyle(GymPalette.ink)
+              .font(.subheadline).foregroundStyle(GymPalette.ink)
           }
-          Text(caption).font(.footnote.monospaced()).foregroundStyle(GymPalette.inkDim)
+          Text(caption).font(.footnote).foregroundStyle(GymPalette.inkDim)
         }
         if display.isComplete && display.estimatesComplete && display.estimates.isEmpty {
           Text("No eligible estimate in this window.").font(.subheadline).foregroundStyle(GymPalette.inkDim)

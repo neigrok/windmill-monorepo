@@ -151,11 +151,10 @@ struct ActivitySymbol: View {
 
   let kind: ActivityRead.Row.Kind
   let colour: Color
-  @ScaledMetric(relativeTo: .body) private var column = 24.0
 
   var body: some View {
     Image(systemName: kind == .completed ? "checkmark.circle.fill" : "plus.circle.fill").imageScale(.large).foregroundStyle(colour)
-      .frame(width: column).accessibilityHidden(true)
+      .modifier(SymbolColumn()).accessibilityHidden(true)
   }
 }
 

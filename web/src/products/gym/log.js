@@ -46,8 +46,7 @@ export function routineHref(id) {
   return `#/gym/routines/${id}`;
 }
 
-// `#/gym` IS the routines home; `#/gym/routines` is an alias that still resolves to it.
-export const ROUTINES_HREF = '#/gym';
+export const ROUTINES_HREF = '#/gym/routines';
 
 // The open workout's page, and the receipt of one this page just finished.
 export const WORKOUT_HREF = '#/gym/workout';
@@ -134,7 +133,7 @@ export function movementIdOf(hash) {
 }
 
 // A record opened from a workout carries that session in its own hash, so its back link returns
-// there. A record opened with no origin was opened from Routines, the home.
+// there. A record opened with no origin was opened from Routines.
 export const FROM_ROUTINES = { screen: 'routines' };
 
 export function fromSession(sessionId, href) {
@@ -174,8 +173,8 @@ export function sharedHref(token) {
   return `#/gym/shared/${token}`;
 }
 
-// Longest first: a routine id is also a routines URL. Anything else under #/gym is the routines
-// home, which is what `#/gym` itself names.
+// Longest first: a routine id is also a routines URL. Anything else under #/gym is the log: `#/gym`
+// itself, and `#/gym/log`, the address the log writes for its filters.
 export function screenOf(hash) {
   if (sharedLogTokenOf(hash)) return 'shared-log';
   if (sharedTokenOf(hash)) return 'shared';
@@ -184,16 +183,16 @@ export function screenOf(hash) {
   if (finishIdOf(hash)) return 'finish';
   if (proposalIdOf(hash)) return 'proposal';
   if (routineIdOf(hash)) return 'routine';
+  if (/^#\/gym\/routines(?:[/?]|$)/.test(hash || '')) return 'routines';
   if (/^#\/gym\/backfill(\/|$|\?)/.test(hash || '')) return 'backfill';
   if (threadIdOf(hash)) return 'thread';
   if (/^#\/gym\/(coach|ask)\/threads(\/|$|\?)/.test(hash || '')) return 'threads';
   if (/^#\/gym\/(coach|ask)(\/|$|\?)/.test(hash || '')) return 'coach';
   if (/^#\/gym\/notes(\/|$|\?)/.test(hash || '')) return 'notes';
   if (/^#\/gym\/(movement|stats)(\/|$|\?)/.test(hash || '')) return 'record';
-  if (/^#\/gym\/log(\/|$|\?)/.test(hash || '')) return 'log';
   if (/^#\/gym\/bodyweight(\/|$|\?)/.test(hash || '')) return 'bodyweight';
   if (/^#\/gym\/workout(\/|$|\?)/.test(hash || '')) return 'workout';
-  return 'routines';
+  return 'log';
 }
 
 // The catalog's words and order, never the system locale's; String() keeps a missing instant reading `undefined NaN undefined`.

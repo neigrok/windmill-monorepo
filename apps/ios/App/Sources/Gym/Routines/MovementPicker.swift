@@ -275,7 +275,7 @@ struct CreateMovementSheet: View {
         Section {
           TextField("Name", text: $draft.name).focused($nameFocused).autocorrectionDisabled().textInputAutocapitalization(.words).onSubmit { nameFocused = false }
             .disabled(busy).accessibilityIdentifier("gym-movement-name")
-          if let counter = NameField.movement.counter(draft.name) { Text(counter).font(.caption.monospacedDigit()).foregroundStyle(GymPalette.inkDim) }
+          if let counter = NameField.movement.counter(draft.name) { Text(counter).font(.caption).foregroundStyle(GymPalette.inkDim) }
           MovementEquipmentPicker(equipment: $draft.equipment, loadCount: $draft.loadCount, identifier: "gym-movement-equipment").disabled(busy)
         }
 

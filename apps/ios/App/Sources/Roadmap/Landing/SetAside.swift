@@ -235,17 +235,12 @@ struct SetAsideSheet: View {
       }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
         .background { RoadmapPalette.canvas.ignoresSafeArea() }
         .navigationTitle("Set Aside").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .cancellationAction) { close } }.roomBar(.roadmap)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            SheetClose(word: "Done") { roadmap.landed.listOpen = false }.accessibilityIdentifier("roadmap-set-aside-close")
+          }
+        }.roomBar(.roadmap)
     }.tint(RoadmapPalette.accent).presentationDetents([.large])
-  }
-
-  // The sheet's close, the system's on iOS 26.
-  @ViewBuilder var close: some View {
-    if #available(iOS 26.0, *) {
-      Button(role: .close) { roadmap.landed.listOpen = false }.accessibilityIdentifier("roadmap-set-aside-close")
-    } else {
-      Button("Done") { roadmap.landed.listOpen = false }.accessibilityIdentifier("roadmap-set-aside-close")
-    }
   }
 
   func row(_ change: SetAside.Change) -> some View {

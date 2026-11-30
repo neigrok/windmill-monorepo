@@ -1,11 +1,13 @@
 import XCTest
 
 // Roadmap Coach in the room (Roadmap · iOS section 11), on *Learn to sail* with Coach switched on and a turn played by the
-// service a Debug launch plays: the boards of part 1, then part 2's proposals, their review and a photo.
+// service a Debug launch plays: the boards of part 1, then part 2's proposals, their review and a photo, and section 12's
+// review at the largest text and answer on iOS 18.
 final class RoadmapCoachCaptures: DesignCapture {
+  // The Board read, which shows once Up next heads it: at the largest text the groups below it stand past the fold.
   func coach(_ look: Look, board: String = "roadmap-learn-to-sail", arguments: [String] = []) -> XCUIApplication {
     let app = launch(board, look, arguments: ["-roadmap-coach", "on", "-coach-play", "-band-stands", "600"] + arguments)
-    XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 60))
+    XCTAssertTrue(app.buttons["roadmap-group-upNext"].waitForExistence(timeout: 60))
     return app
   }
 
@@ -409,6 +411,39 @@ final class RoadmapCoachCaptures: DesignCapture {
       app.roadmapStep("Read the wind").tap()
       XCTAssertTrue(app.roadmapStepPage("Read the wind"))
       XCTAssertTrue(app.buttons["roadmap-complete"].waitForHittable(timeout: 10))
+      return app
+    }
+  }
+
+  // MARK: - Section 12: the largest text and iOS 18
+
+  // 12.4: the review on Changes at the largest text, Apply over Reject at its foot, each at the full width; and on its Graph,
+  // which no board draws at that size, its legend one mark to a line.
+  func testReviewAtLargestText() {
+    captureBoard("12.4-roadmap-coach-review-graph", in: Look.bothAtAX5) { look in
+      let app = proposed(look)
+      review(app)
+      XCTAssertTrue(app.staticTexts["New link"].waitForExistence(timeout: 10))
+      targets([app.buttons["roadmap-review-apply"], app.buttons["roadmap-review-reject"]])
+      return app
+    }
+    captureBoard("12.4-roadmap-coach-review", in: Look.bothAtAX5) { look in
+      let app = proposed(look)
+      review(app)
+      app.buttons["Changes"].tap()
+      XCTAssertTrue(app.staticTexts["Sail with an instructor"].waitForExistence(timeout: 10))
+      targets([app.buttons["roadmap-review-apply"], app.buttons["roadmap-review-reject"]])
+      return app
+    }
+  }
+
+  // 12.10: 11.5's answer as iOS 18 draws the sheet at medium: full width and opaque, its Close a word.
+  func testAnswerOnIOS18() throws {
+    try requireIOS18(board: "12.10")
+    captureBoard("12.10-roadmap-coach-answer") { look in
+      let app = coach(look)
+      ask("What’s next?", app)
+      answered(app)
       return app
     }
   }

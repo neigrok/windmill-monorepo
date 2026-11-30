@@ -273,8 +273,8 @@ import XCTest
     XCTAssertEqual(editor.value as? String, "")
   }
 
-  // At the largest text the room and account buttons stay whole and apart, Write stays in reach and the body grows.
-  func testLargestTextKeepsNativeJournalControlsReachable() {
+  // At AX3 the room and account buttons stay whole and apart, Write stays in reach and the body grows.
+  func testAX3KeepsNativeJournalControlsReachable() {
     let app = XCUIApplication()
     app.launchArguments = ["-board", "05-journal-first-open"]
     app.launch()
@@ -351,8 +351,8 @@ import XCTest
     XCTAssertGreaterThan(app.descendants(matching: .any)["echo-sheet"].frame.minY, app.frame.height * 0.3)
   }
 
-  // At the largest text the count opens its sheet at .large, every passage by year under the bar.
-  func testAtTheLargestTextTheEchoSheetOpensLarge() {
+  // At AX3 the count opens its sheet at .large, every passage by year under the bar.
+  func testAtAX3TheEchoSheetOpensLarge() {
     let canvas = EchoCanvas.launch("light", board: "journal-echoes-first",
                                    arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
     let app = canvas.app

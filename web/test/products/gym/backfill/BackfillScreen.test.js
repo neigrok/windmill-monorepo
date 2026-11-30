@@ -728,7 +728,7 @@ test('a form opened from the routine’s ⋯ goes back to Routines; one opened f
     const [workout] = named(view.tree, 'PastWorkout');
     return workout.props.back;
   };
-  assert.deepEqual(await backOf('routines'), { href: '#/gym', label: 'Routines' });
+  assert.deepEqual(await backOf('routines'), { href: '#/gym/routines', label: 'Routines' });
   assert.deepEqual(await backOf('pick'), { href: '#/gym/backfill', label: 'Past workout' });
 });
 
