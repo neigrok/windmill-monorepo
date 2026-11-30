@@ -54,6 +54,11 @@ nonisolated protocol SubscriptionStore: Sendable {
   func currentEntitlements() async -> [StoreVerifiedTransaction]
   func unfinishedTransactions() async -> [StoreVerifiedTransaction]
   func transactionUpdates() -> AsyncStream<StoreVerifiedTransaction>
+  func latestTransactionID(for productID: String) async -> UInt64?
+}
+
+extension SubscriptionStore {
+  nonisolated func latestTransactionID(for productID: String) async -> UInt64? { nil }
 }
 
 actor StoreKitSubscriptionStore: SubscriptionStore {
@@ -168,6 +173,14 @@ actor StoreKitSubscriptionStore: SubscriptionStore {
     }
   }
 
+  func latestTransactionID(for productID: String) async -> UInt64? {
+    guard let verification = await Transaction.latest(for: productID),
+          case .verified(let transaction) = verification else {
+      return nil
+    }
+    return transaction.id
+  }
+
   private func fetchProduct(id: String) async throws -> Product {
     let products: [Product]
     do {
@@ -222,11 +235,21 @@ nonisolated struct NoopSubscriptionStore: SubscriptionStore {
 
 nonisolated protocol SubscriptionTransport: Sendable {
   func fetchSubscription(token: SessionToken) async throws -> SubscriptionResponse
+  func fetchAllowance(token: SessionToken) async throws -> AiAllowance
   func claimAppStoreTransaction(_ request: AppStoreClaimRequest, token: SessionToken) async throws -> AppStoreClaimOutcome
+}
+
+extension SubscriptionTransport {
+  nonisolated func fetchAllowance(token: SessionToken) async throws -> AiAllowance {
+    throw SubscriptionTransportError.unconfigured
+  }
 }
 
 nonisolated struct UnconfiguredSubscriptionTransport: SubscriptionTransport {
   func fetchSubscription(token: SessionToken) async throws -> SubscriptionResponse {
+    throw SubscriptionTransportError.unconfigured
+  }
+  func fetchAllowance(token: SessionToken) async throws -> AiAllowance {
     throw SubscriptionTransportError.unconfigured
   }
   func claimAppStoreTransaction(_ request: AppStoreClaimRequest, token: SessionToken) async throws -> AppStoreClaimOutcome {
@@ -276,6 +299,19 @@ nonisolated final class HTTPSubscriptionTransport: SubscriptionTransport, Sendab
     if status == 401 { throw SubscriptionTransportError.unauthorized }
     guard status == 200 else { throw SubscriptionTransportError.http(status: status) }
     do { return try JSONDecoder().decode(SubscriptionResponse.self, from: data) }
+    catch { throw SubscriptionTransportError.decode }
+  }
+
+  func fetchAllowance(token: SessionToken) async throws -> AiAllowance {
+    var request = URLRequest(url: baseURL.appending(path: "v1/ai/allowance"))
+    request.httpMethod = "GET"
+    request.setValue("application/json", forHTTPHeaderField: "Accept")
+    request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+    request.setValue("Bearer " + token.value, forHTTPHeaderField: "Authorization")
+    let (data, status) = try await perform(request, session: readSession)
+    if status == 401 { throw SubscriptionTransportError.unauthorized }
+    guard status == 200 else { throw SubscriptionTransportError.http(status: status) }
+    do { return try JSONDecoder().decode(AiAllowance.self, from: data) }
     catch { throw SubscriptionTransportError.decode }
   }
 

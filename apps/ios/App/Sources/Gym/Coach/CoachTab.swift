@@ -38,6 +38,8 @@ struct CoachTab: View {
   @Environment(\.coachOpenAccount) var openAccount
   @Environment(\.coachKeepRoutines) var keepRoutines
   @Environment(\.coachOpenRoutine) var openRoutine
+  @Environment(\.coachCanBuyWindmillOne) var canBuyWindmillOne
+  @Environment(\.coachOpenWindmillOne) var openWindmillOne
   @Environment(\.dynamicTypeSize) var typeSize
   @Environment(\.openURL) var openURL
   @FocusState var composing: Bool
@@ -270,13 +272,14 @@ struct CoachTab: View {
                          identifier: "coach-too-long")
     }
     guard let refusal = coach.refusal, refusal != .absent else { return nil }
-    return CoachNotice(refusal, anonymous: coach.anonymous, dates: gym.dates)
+    return CoachNotice(refusal, anonymous: coach.anonymous, canBuyWindmillOne: canBuyWindmillOne, dates: gym.dates)
   }
 
   func recover(_ recovery: CoachRecovery) {
     switch recovery {
     case .tryAgain: coach.send()
     case .signIn: signIn()
+    case .windmillOne: openWindmillOne?()
     case .ownAgent:
       gym.telemetry.event("gym_setup_step", properties: ["screen": "coach", "action": "connect"])
       open(.connectedLog)
@@ -380,7 +383,7 @@ struct CoachTab: View {
       if refused {
         if let allowance = coach.spentAllowance(record) {
           let refusal = allowance.code == "subject_exhausted" ? CoachTurnRefusal.shortfall(allowance.shortfall) : .allowance(allowance.code)
-          CoachNoticeView(notice: CoachNotice(refusal, anonymous: coach.anonymous, dates: gym.dates, detail: allowance.detail(gym.dates)), recover: recover)
+          CoachNoticeView(notice: CoachNotice(refusal, anonymous: coach.anonymous, canBuyWindmillOne: canBuyWindmillOne, dates: gym.dates, detail: allowance.detail(gym.dates)), recover: recover)
         }
       } else if let code = record.refusalCode ?? record.response?.errorCode, record.results.isEmpty {
         Text(CoachCopy.refusal(code)).font(.footnote).foregroundStyle(GymPalette.inkDim)
@@ -430,8 +433,8 @@ struct CoachNotice: Equatable {
 
   // A refusal's notice: its sentence, the day a paused shared pool comes back where the server named it, the allowance's
   // own detail, and *Sign in to continue.* over the sign-in a refusing allowance offers (01.10).
-  init(_ refusal: CoachTurnRefusal, anonymous: Bool, dates: GymDate, detail: String? = nil) {
-    recovery = refusal.recovery(anonymous: anonymous)
+  init(_ refusal: CoachTurnRefusal, anonymous: Bool, canBuyWindmillOne: Bool = false, dates: GymDate, detail: String? = nil) {
+    recovery = refusal.recovery(anonymous: anonymous, canBuyWindmillOne: canBuyWindmillOne)
     var lines = [refusal.sentence]
     if case .freeMonthExhausted(let reset?) = refusal {
       let day = dates.draw(LocalDay(Instant(ms: reset), in: dates.moment.zone), .dateTime.day().month(.abbreviated))
@@ -470,6 +473,7 @@ extension CoachRecovery {
     switch self {
     case .tryAgain: "coach-try-again"
     case .signIn: "coach-sign-in"
+    case .windmillOne: "coach-windmill-one"
     case .ownAgent: "coach-own-agent"
     case .update: "coach-update"
     }

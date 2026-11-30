@@ -79,6 +79,8 @@ struct GymRoom: View {
       } else { tabs }
     }
     .environment(\.coachOpenAccount, app.openYou)
+    .environment(\.coachCanBuyWindmillOne, app.subscription.canBuyAppStore)
+    .environment(\.coachOpenWindmillOne, app.openWindmillOneBuySheet)
     .environment(\.coachKeepRoutines, { follow([.keepRoutines]) })
     .environment(\.coachOpenRoutine, { id in follow([.routine(ID(RecordID(id)))]) })
     .environment(\.gymShareSession, { id in share = SessionShareID(id: id) })

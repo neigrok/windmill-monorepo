@@ -100,13 +100,11 @@ final class SubscriptionModel {
   let confirmingMaxAttempts: Int
 
   @ObservationIgnored var sessionProvider: @MainActor () -> SubscriptionSession?
-  #if DEBUG
-  @ObservationIgnored var onVerifiedTransaction: (@MainActor (StoreVerifiedTransaction) -> Void)?
-  #endif
 
   private(set) var readState: ReadState = .idle
   private(set) var productState: ProductState = .idle
   private(set) var activityState: ActivityState = .idle
+  private(set) var allowance: AiAllowance?
   private(set) var isSandboxBuild: Bool?
 
   @ObservationIgnored private var accountEpoch = 0
@@ -173,6 +171,52 @@ final class SubscriptionModel {
     return true
   }
 
+  // True when a production subscription on this account will keep charging unless cancelled in its store (§6.4, 35a).
+  var hasAutoRenewingSubscription: Bool {
+    guard let response = subscription, response.environment == "production" else { return false }
+    if let governing = response.governing, governing.state.isLive, governing.autoRenew { return true }
+    return response.others.contains { $0.state.isLive && $0.autoRenew }
+  }
+
+  var liveOtherSubscriptions: [SubscriptionRecord] {
+    subscription?.others.filter { $0.state.isLive } ?? []
+  }
+
+  var opensBuySheetFromYou: Bool {
+    guard case .loaded(let response) = readState,
+          response.governing == nil,
+          !response.windmillOne,
+          canBuyAppStore,
+          activityState != .confirming,
+          activityState != .confirmingDelayed else { return false }
+    return true
+  }
+
+  func youPlanRowValue(locale: Locale = .autoupdatingCurrent) -> String? {
+    if activityState == .confirming || activityState == .confirmingDelayed {
+      return String(localized: "Confirming")
+    }
+    guard case .loaded(let response) = readState else { return nil }
+    guard let governing = response.governing else {
+      return response.windmillOne ? String(localized: "Windmill One") : String(localized: "Free")
+    }
+    switch governing.state {
+    case .active:
+      if governing.autoRenew { return String(localized: "Windmill One") }
+      let until = governing.accessUntil ?? response.accessUntil ?? governing.currentPeriod.end
+      let day = PlanFormat.shortDate(until, locale: locale)
+      return String(localized: "Ends \(day)")
+    case .grace, .onHold:
+      return String(localized: "Payment issue")
+    case .paused:
+      return String(localized: "Paused")
+    case .expired, .revoked:
+      return String(localized: "Free")
+    case .unknown:
+      return response.windmillOne ? String(localized: "Windmill One") : nil
+    }
+  }
+
   func start() {
     guard !started else { return }
     started = true
@@ -208,6 +252,7 @@ final class SubscriptionModel {
     readState = .idle
     productState = .idle
     activityState = .idle
+    allowance = nil
   }
 
   private func cancelBackgroundWork() {
@@ -290,6 +335,29 @@ final class SubscriptionModel {
     try? await loadProductIfAllowed(epoch: accountEpoch, accountId: session.accountId)
   }
 
+  func refreshAllowance() async {
+    guard let session = sessionProvider(), let token = session.token else {
+      allowance = nil
+      return
+    }
+    let accountId = session.accountId
+    let epoch = accountEpoch
+    do {
+      let fetched = try await transport.fetchAllowance(token: token)
+      guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+      allowance = fetched
+    } catch is CancellationError {
+      return
+    } catch {
+      guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+      allowance = nil
+    }
+  }
+
+  func latestTransactionID() async -> UInt64? {
+    await store.latestTransactionID(for: Self.productID)
+  }
+
   func buy() async {
     guard !isBusy else { return }
     guard let session = sessionProvider(),
@@ -320,9 +388,6 @@ final class SubscriptionModel {
       guard isCurrent(epoch: epoch, accountId: accountId) else { return }
       switch result {
       case .verified(let transaction):
-        #if DEBUG
-        onVerifiedTransaction?(transaction)
-        #endif
         telemetry.event("subscription_purchase_completed", properties: ["store": SubscriptionWire.appStore, "outcome": "ok"])
         try await claim(transaction, source: .buy, accountId: accountId, token: token, epoch: epoch)
       case .unverified:
@@ -483,6 +548,7 @@ final class SubscriptionModel {
     confirmingEpoch = nil
     readState = .idle
     productState = .idle
+    allowance = nil
     if !isBusy { activityState = .idle }
   }
 

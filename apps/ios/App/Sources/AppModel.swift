@@ -79,6 +79,8 @@ final class AppModel {
   var restore: SignInRestore?
   // Delete account's page, from You (27a–27g).
   var deletion: AccountDeletion?
+  // Windmill One buy sheet (31a–31j) presented directly from rooms such as Coach (30c).
+  var buyWindmillOneSheet = false
   // The sign-out under way, and what its question counts: each act the account has not confirmed once, however many scopes
   // it wrote (a roadmap made writes its entry and its steps apart), and each piece of device work.
   var signOutSession: SignOutSession? {
@@ -307,6 +309,11 @@ final class AppModel {
 
   func openJournal() { openRoom(.journal) }
   func openYou() { journal.done(); sheet = .you }
+  func openWindmillOneBuySheet() {
+    guard account != nil, !authPaused, subscription.canBuyAppStore else { return }
+    journal.done()
+    buyWindmillOneSheet = true
+  }
 
   // You's identity: the name, or the email when no name is set, and the account's one status.
   var identityTitle: String { account == nil ? String(localized: "Not signed in") : accountName.nilIfEmpty ?? accountEmail }
