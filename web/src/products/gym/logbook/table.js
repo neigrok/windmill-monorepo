@@ -6,20 +6,19 @@ import { closedOnItsOwn, groupByExercise, sameSet } from '../log.js';
 import { movementRead, progressSnapshot } from '../progress/progress.js';
 import { BODYWEIGHT_ONLY } from './history.js';
 
-// The log as a paper table, newest first: an open workout heading it, a band per finished workout holding one row per
-// movement with its sets across, and a band per weigh-in on a day with no workout. `sessions` and `next` are a history
+// The log as a paper table, newest first: a band per finished workout holding one row per movement with its sets across,
+// and a band per weigh-in on a day with no workout. `sessions` and `next` are a history
 // page, `weighIns` the bodyweight entries, `catalog` the movements, `progress` the progress read, `filters` the history
 // query, `notes` the ids of sets holding a note (the shared log passes none) and `zone` the zone that makes a day local.
 export function logTable({ sessions, next = null, weighIns = [], catalog = [], progress = null, filters = {}, notes = new Set(),
-  openWorkout = null, zone, now = Date.now() }) {
-  const dayOf = (ms) => LocalDay.in(new Instant(ms), zone).text;
+  zone, now = Date.now() }) {
   const days = weighInDays(weighIns, filters);
   if (filters.only === BODYWEIGHT_ONLY) return days.map((entry) => ({ kind: 'weigh-in', ...entry }));
 
   const estimates = movementEstimates(progress, catalog, now);
   const weighed = new Map(days.map((entry) => [entry.day, entry]));
   const workouts = sessions.map((session) => {
-    const day = dayOf(session.startedAt);
+    const day = LocalDay.in(new Instant(session.startedAt), zone).text;
     // Two workouts on one day: the later, listed first, carries the day's weigh-in.
     const weighIn = weighed.get(day) ?? null;
     weighed.delete(day);
@@ -50,11 +49,7 @@ export function logTable({ sessions, next = null, weighIns = [], catalog = [], p
   const oldest = workouts.at(-1)?.day ?? null;
   const restDays = [...weighed.values()].filter((entry) => !next || (oldest !== null && entry.day >= oldest))
     .map((entry) => ({ kind: 'weigh-in', ...entry }));
-  const bands = [...workouts, ...restDays].sort((a, b) => compareText(b.day, a.day));
-  // An open workout heads the log no filter narrows.
-  if (!openWorkout || filters.year) return bands;
-  return [{ kind: 'open', sessionId: openWorkout.id, day: dayOf(openWorkout.startedAt), startedAt: openWorkout.startedAt,
-    routineName: openWorkout.routineName || null }, ...bands];
+  return [...workouts, ...restDays].sort((a, b) => compareText(b.day, a.day));
 }
 
 // Every weigh-in in the Date filter's year or month, newest first, with its change from the weigh-in before it.

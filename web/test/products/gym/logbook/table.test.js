@@ -260,24 +260,6 @@ test('a Date filter weaves only the weigh-ins of its month', () => {
   ]);
 });
 
-test('a workout still open heads the unfiltered log alone', () => {
-  const zone = new FixedZone(0);
-  const now = Date.UTC(2026, 10, 30, 12);
-  const openWorkout = { id: 'ses_open', startedAt: Date.UTC(2026, 10, 30, 11), routineName: 'Upper B' };
-  const weighIns = [{ dateLocal: '2026-11-29', weightKg: 81, recordedAt: null }];
-
-  const unfiltered = logTable({ sessions: [], next: null, weighIns, filters: historyQuery('#/gym'), openWorkout, zone, now });
-  const dated = logTable({ sessions: [], next: null, weighIns, filters: historyQuery('#/gym/log?year=2026'), openWorkout, zone, now });
-  const bodyweight = logTable({ sessions: [], next: null, weighIns, filters: historyQuery('#/gym/log?only=bodyweight'), openWorkout, zone, now });
-
-  assert.deepEqual(unfiltered, [
-    { kind: 'open', sessionId: 'ses_open', day: '2026-11-30', startedAt: Date.UTC(2026, 10, 30, 11), routineName: 'Upper B' },
-    { kind: 'weigh-in', day: '2026-11-29', weightKg: 81, changeKg: null },
-  ]);
-  assert.deepEqual(dated, [{ kind: 'weigh-in', day: '2026-11-29', weightKg: 81, changeKg: null }]);
-  assert.deepEqual(bodyweight, [{ kind: 'weigh-in', day: '2026-11-29', weightKg: 81, changeKg: null }]);
-});
-
 test('an empty history is an empty table, and weigh-ins alone are still listed', () => {
   const zone = new FixedZone(0);
   const now = Date.UTC(2026, 10, 30, 12);
