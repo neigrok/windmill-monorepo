@@ -12,8 +12,17 @@ matching the container does not establish that its inherited text is current.
 
 - **One typeface (owner ruling, 2026-11-30).** Every surface sets its text in one face: Inter on web, the system face
   on iOS and Android, with tabular figures for gym's numerals; code and keys keep a system mono and the journal keeps
-  Caveat (`brand-foundations.md`, Type). The Figma boards and the Design System's text styles still draw Nunito, Baloo 2
-  and JetBrains Mono. Redraw them in Inter, numerals tabular; until then a board's face is not the build's.
+  Caveat (`brand-foundations.md`, Type). The six Figma files draw web and iOS boards in Inter (iOS's SF stand-in) and
+  Android boards in Roboto; code specimens are Roboto Mono. Three gaps remain:
+  - *Library publish.* The Design System's styles and components are re-faced but unpublished, so text inside its
+    instances and bound to its styles in the five product files still draws Nunito, Baloo 2 and JetBrains Mono (the
+    Android rack's load among them) until the library is published and each file accepts the update.
+  - *Tabular figures.* The Plugin API cannot set OpenType features, so no board has `tnum` on. Switch on Tabular figures
+    in the numeral styles — Design System `Figures/*`, Roadmap `Figures/*`, Journal `Tabular/*`, Gym's numeral `Gym/*`
+    and `Gym/Web/*` styles and `iOS / numeral` (their descriptions say so) — and on the gym boards' raw numerals.
+  - *Approved boards.* The Design System Type study (409:22) still calls the phones out of scope, and the Marketing
+    Site redesign READ ME (274:2543) still names Baloo 2. Marketing's Product stories (234:1292, 171:39) show
+    screenshots captured in the retired faces. Each needs the owner's call.
 - **F8 · Unused numeral tokens.** `gymTokens.css` declares `--weight-size`, `--weight-leading`
   and `--reps-size`; no web rule consumes them. Remove them or give them a real consumer.
 - **4j · Text scaling.** Check iOS layout reflow against the shared Dynamic Type ramp and

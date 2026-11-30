@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # The Board's budget (Roadmap on iOS §5) at 5,000 steps, inside an iOS simulator: `BoardBenchmarks` hosted in the app
-# (the room's read of the open roadmap, the Board read under each query, and Recolor and Delete N Steps of a hundred and a
-# thousand steps against the App Hang report's two seconds) and `RoadmapBoardBenchmarks` on its screen
-# (the switch to the Board's first frame, and the frames scripted flings are given). Both run on a Release-configuration
-# build that compiles the Roadmap room and its simulator boards in, which no release carries. Each measure prints one
-# `bench` line beside its budget, and a measure over its budget fails the run.
+# (the room's read of the open roadmap, the domain's reading after a change of marks and of a step, the Board read under
+# each query, and Recolor and Delete N Steps of a hundred and a thousand steps against the App Hang report's two seconds)
+# and `RoadmapBoardBenchmarks` on its screen (the switch to the Board's first frame, and the frames scripted flings are
+# given). Both run on a Release-configuration build that compiles the Roadmap room and its simulator boards in, which no
+# release carries. Each measure prints one `bench` line beside its budget, and a measure over its budget fails the run.
 # Run:  bash apps/ios/App/Tools/board_bench.sh [xcodebuild settings…]
 # Env:  SIM=<udid> uses a booted simulator; otherwise the run makes one and deletes it when it ends.
 #       DERIVED_DATA=<path> builds there and leaves the build, which is not a release's; otherwise a folder of the run's own.

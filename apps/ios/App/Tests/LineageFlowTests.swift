@@ -192,6 +192,8 @@ import Synchronization
     await model.beginSignOut()
     #expect((model.signOutSession?.pending ?? 0) > 0)
     await model.finishSignOut(.keep)
+    // Kept work is the engine's status, which reads the change off the main actor after the sign-out returns.
+    for _ in 0..<100 where !model.keptWork { try await Task.sleep(for: .milliseconds(10)) }
     #expect(model.account == nil && model.journal.document.body.isEmpty && model.keptWork)
     try await model.signIn(transport.identity(email: "other@example.com"))
     #expect(model.journal.document.body.isEmpty)

@@ -275,7 +275,11 @@ final class GymModel {
       if snapshot.planUnreadable { report("gym_read", UnreadablePlan()) }
       updateCoachProposals(snapshot.coach)
       if let runtime {
-        let replica = try runtime.storageRead { try $0.device().activeReplica }
+        // The active replica's meta and notices, with no entry read.
+        let replica = try runtime.storageRead { tx in
+          try tx.replica(tx.activeReplica(), entries: .init(), notices: true, journal: .unread)
+        }
+        guard let replica else { throw StoreError.noDevice }
         publish(\.account, replica.meta.state == .bound ? replica.meta.account : nil)
         publish(\.authPaused, replica.meta.authPaused)
         publish(\.recoveryNotices, replica.notices.filter { $0.scope == Gym.scope }.map { DomainNotice<GymRefusal>($0, registry: SyncSchema.registry) })

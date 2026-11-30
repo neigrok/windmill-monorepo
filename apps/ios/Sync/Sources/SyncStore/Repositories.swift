@@ -128,6 +128,36 @@ public struct StoreTransaction {
     try record(of: id)?.meta
   }
 
+  // The replica's entries in each state, counted from the outbox's state index (`outbox_state`), which covers the count:
+  // no row of an entry is read, at any size of the outbox. The index is written with each entry, in its transaction.
+  public func outboxTally(of id: String) throws -> OutboxTally {
+    guard let handle = try handle(of: id) else { throw StoreError.noReplica(id) }
+    var counts: [EntryState: Int] = [:]
+    for record in try GRDB.Row.fetchAll(db.cachedStatement(sql: "SELECT state, COUNT(*) AS entries FROM outbox WHERE replica = ? GROUP BY state"),
+                                        arguments: [handle.value]) {
+      guard let state = EntryState(rawValue: record["state"]) else { throw StoreError.corrupt("entry state") }
+      counts[state] = record["entries"]
+    }
+    return OutboxTally(held: counts[.held] ?? 0, ready: counts[.ready] ?? 0, sent: counts[.sent] ?? 0, acked: counts[.acked] ?? 0)
+  }
+
+  // How many gestures the replica's unsent entries, ready or sent, belong to: each one found through the state index, and
+  // its gesture id read from its row, no entry decoded.
+  public func unsentGestures(of id: String) throws -> Int {
+    guard let handle = try handle(of: id) else { throw StoreError.noReplica(id) }
+    return try Int.fetchOne(db.cachedStatement(sql: """
+      SELECT COUNT(DISTINCT gesture_id) FROM outbox WHERE replica = ? AND state IN ('ready', 'sent')
+      """), arguments: [handle.value]) ?? 0
+  }
+
+  // Whether any view of the replica holds a row, confirmed or staged, without reading one.
+  public func holdsRows(_ id: String) throws -> Bool {
+    guard let handle = try handle(of: id) else { throw StoreError.noReplica(id) }
+    return try Bool.fetchOne(db, sql: """
+      SELECT EXISTS (SELECT 1 FROM row_set JOIN set_row ON set_row.row_set = row_set.id WHERE row_set.replica = ? AND row_set.role IS NOT NULL)
+      """, arguments: [handle.value]) == true
+  }
+
   // The replica of `id`: its handle, which every other table names it by, and its meta.
   func record(of id: String) throws -> (handle: ReplicaHandle, meta: ReplicaMeta, journaled: Bool)? {
     guard let record = try GRDB.Row.fetchOne(db.cachedStatement(sql: "SELECT * FROM replica WHERE id = ?"), arguments: [id]) else { return nil }
@@ -474,6 +504,23 @@ final class DecodedEntries {
     held[id] = nil
     written.insert(id)
   }
+}
+
+// How many of a replica's entries stand in each state.
+public struct OutboxTally: Sendable, Hashable {
+  public let held: Int
+  public let ready: Int
+  public let sent: Int
+  public let acked: Int
+
+  public init(held: Int = 0, ready: Int = 0, sent: Int = 0, acked: Int = 0) {
+    self.held = held
+    self.ready = ready
+    self.sent = sent
+    self.acked = acked
+  }
+
+  public var isEmpty: Bool { held + ready + sent + acked == 0 }
 }
 
 public enum StoreError: Error, Hashable, CustomStringConvertible {

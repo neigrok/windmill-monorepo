@@ -48,7 +48,10 @@ once per doubt episode. A push answer to an opted entry that exceeds its byte bo
 as decode and changes nothing. An `ok` whose scoped receipt (engine E-7) or inverse outcomes (K-3) do
 not decode still acknowledges its entry with no receipt, ending its predictions until the pull brings
 the rows, and reports `sync_admission` as malformed, as a 400 answer does; a receipt's ids never leave
-the phone. Engine and app runtime adapters enqueue static diagnostics through
+the phone. The status reads apart whether a replica a sign-out kept still holds work (`keptWork`): where a kept
+replica cannot be read, the status keeps the kept work it showed while the rest of it moves on, and reports
+`sync_kept_work` once until a read of it lands again, with failure_kind sqlite, storage, decode (a stored value
+that does not parse) or unexpected. Engine and app runtime adapters enqueue static diagnostics through
 `BoundedTelemetry`: a serial utility worker invokes the sink outside engine/writer/publisher locks.
 At most 128 records wait behind one in flight; overflow silently drops new diagnostics. A blocked
 sink cannot delay commits/subscriptions or enter adaptive writer timing.
@@ -217,7 +220,7 @@ rules refuse, records `journal_save_refused` with its reason alone.
 | Reliability | `api_request_failed`, `client_error` | operation, method, route, status, failure_kind, duration_ms; optional coarse scope_kind |
 | Subscriptions, buy & manage | `subscription_buy_shown`, `subscription_manage_opened` | store: app_store, play_store, paddle; emitted when the buy control is shown or the manage subscription link is opened. Never a JWS, transaction id, subscription id or account id |
 | Subscriptions, purchase | `subscription_purchase_started`, `subscription_purchase_completed`, `subscription_purchase_cancelled`, `subscription_purchase_failed` | store: app_store; `subscription_purchase_completed` carries outcome: ok or pending; `subscription_purchase_failed` carries reason: storekit or unverified. StoreKit errors and unverified transactions report to Sentry under `subscription.storekit` (`failure_kind`: `storekit`, `unverified`) |
-| Subscriptions, claim | `subscription_claim_accepted`, `subscription_claim_refused` | store: app_store, duration_ms; `subscription_claim_accepted` carries outcome: ok (200) or copy_behind (202); `subscription_claim_refused` carries code: bound_to_another_account, invalid_transaction, rate_limited, subscriptions_unavailable, unauthorized, offline, timeout, tls, decode, transport, unavailable or other. Backend reads report unexpected failures under `subscription.read` (401 and 429 are `api_request_failed` metrics alone); claims report 5xx, transport/decode errors and verified-transaction 400 `invalid_transaction` under `subscription.claim` (409 `bound_to_another_account`, 401 and 429 are never Sentry Issues). Both use route `/v1/subscription` |
+| Subscriptions, claim | `subscription_claim_accepted`, `subscription_claim_refused` | store: app_store, duration_ms; `subscription_claim_accepted` carries outcome: ok (200) or copy_behind (202); `subscription_claim_refused` carries code: bound_to_another_account, invalid_transaction, rate_limited, subscriptions_unavailable, unauthorized, offline, timeout, tls, decode, transport, unavailable or other. Backend reads report unexpected failures under `subscription.read` on `/v1/subscription` (401 and 429 are `api_request_failed` metrics alone) and `/v1/ai` for the Plan screen's allowance read (401, 429, offline and timeout are `api_request_failed` metrics alone); claims report 5xx, transport/decode errors and verified-transaction 400 `invalid_transaction` under `subscription.claim` on `/v1/subscription` (409 `bound_to_another_account`, 401 and 429 are never Sentry Issues) |
 | Subscriptions, restore | `subscription_restore_started`, `subscription_restore_completed` | store: app_store; `subscription_restore_completed` carries outcome: ok, pending, empty, refused, cancelled or failed |
 
 Echoes reads and feedback stay REST and report failures under the static operation `journal_echoes`
