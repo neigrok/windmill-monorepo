@@ -73,19 +73,23 @@ export function useRoomProposals(coach, { scene, engine, leaveStep }) {
     return read;
   };
 
-  // The proposal under review as the device shows it now, null once the device draws it no more.
-  const shown = useMemo(() => {
-    if (reviewing === null || turns === null) return null;
+  // A proposal as the device shows it now, `{ proposal, state }`: null where it draws none, or while the seat changes
+  // under the page.
+  const shownOf = useCallback((id) => {
     try {
       return turns.records().read(RoadmapScopes.account, (read) => {
-        const proposal = read.repository(CoachProposal).find(new Id(reviewing.id, CoachProposal), 'drawn');
+        const proposal = read.repository(CoachProposal).find(new Id(id, CoachProposal), 'drawn');
         return proposal === null ? null : shownProposal(read, proposal);
       });
     } catch (error) {
       if (error instanceof HostUnavailable) return null;
       throw error;
     }
-  }, [turns, reviewing?.id, records]);
+  }, [turns]);
+  // The proposal under review, and how its review reads it: with the person's held deletes gone where they alone keep
+  // it from folding, as it folds once they end.
+  const shown = useMemo(() => (reviewing === null || turns === null ? null : shownOf(reviewing.id)), [shownOf, reviewing?.id, records]);
+  const view = shown === null ? null : readOf(shown.proposal, reviewing.refused === AbilityCodes.roadmapNotReady);
 
   // One of the domain's acts on the person's records. A seat that changed under it wrote nothing; any other failure
   // reports once.
@@ -125,16 +129,14 @@ export function useRoomProposals(coach, { scene, engine, leaveStep }) {
   const carried = useRef(coach?.carried?.review ?? null);
   useEffect(() => {
     if (carried.current === null || !coach?.reading || turns === null) return;
-    const id = carried.current;
+    const handed = shownOf(carried.current);
     carried.current = null;
-    const proposal = turns.records().read(RoadmapScopes.account, (read) => read.repository(CoachProposal).find(new Id(id, CoachProposal), 'drawn'));
-    if (proposal?.treeId === coach.treeId) review(proposal);
+    if (handed?.proposal.treeId === coach.treeId) review(handed.proposal);
   }, [coach?.reading, turns]);
 
   // The copy changed under an open review: where its pending proposal stops folding, the opening runs again.
-  const folds = shown === null ? null : readOf(shown.proposal, reviewing?.refused === AbilityCodes.roadmapNotReady).after !== null;
   useEffect(() => {
-    if (shown?.state === 'pending' && folds === false && reviewing.refused === null) opening(reviewing.id);
+    if (shown?.state === 'pending' && view.after === null && reviewing.refused === null) opening(reviewing.id);
   }, [standing]);
 
   // Coach closed, or the proposal gone from the device: the review goes with it.
@@ -160,7 +162,7 @@ export function useRoomProposals(coach, { scene, engine, leaveStep }) {
   // elsewhere, the card says so; refused, nothing was written and the review says why.
   const apply = async () => {
     const proposal = shown.proposal.id;
-    const count = readOf(shown.proposal).rows.length;
+    const count = view.rows.length;
     const outcome = await act(new ApplyProposal(proposal));
     if (outcome === null) return;
     if (outcome.kind === 'refused') {
@@ -188,7 +190,6 @@ export function useRoomProposals(coach, { scene, engine, leaveStep }) {
 
   // Preview draws on the room only what still folds, beside a docked Coach; the Graph's scene draws it while it stands
   // and gives the room's picture back when it ends.
-  const view = shown === null ? null : readOf(shown.proposal, reviewing.refused === AbilityCodes.roadmapNotReady);
   const drawn = view !== null && coach.frame === 'docked' && view.after !== null && shown.state === 'pending' ? view.preview : null;
   useEffect(() => {
     if (!scene) return;
