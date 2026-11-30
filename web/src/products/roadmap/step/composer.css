@@ -657,6 +657,7 @@
   white-space: nowrap;
 }
 
+/* The question stands on the document's body, so the narrowest phones are the window's widths. */
 @media (max-width: 359px) {
   .is-phone .st-board-discard button {
     padding-left: 12px !important;

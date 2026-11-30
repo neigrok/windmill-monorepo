@@ -27,7 +27,6 @@ import BoardView from '/src/products/roadmap/board/BoardView.jsx';
 import { ProposalPreview } from '/src/products/roadmap/coach/proposal/ProposalPreview.js';
 import { ProposalCard } from '/src/products/roadmap/coach/proposal/ProposalCard.jsx';
 import { ReviewBar, ReviewSheet } from '/src/products/roadmap/coach/proposal/Review.jsx';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 import '/src/products/roadmap/skilltree.css';
 

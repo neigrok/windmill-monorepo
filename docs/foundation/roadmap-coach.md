@@ -39,8 +39,8 @@ On the web a turn runs behind a switch that is off for people (`web/src/products
 Coach (`coach/roadmapCoach.js`) runs it on the Coach engine with roadmap's profile and host over the room's standing roadmap,
 each direct write through the room's doors with its receipt and its Undo's fate, each proposal minted, a turn a closed tab
 left read back or ended, and a running turn ended before the seat changes (`coach/README.md`). Behind the same switch the
-room draws it (`coach/useRoomCoach.js`, `coach/RoomCoach.jsx`): the panel docked beside the room from 1440px, a bottom sheet
-from 744px and a page on a phone, opened from the row, ⌘K, the roadmap sheet and a step's menu, with the conversation, a
+room draws it (`coach/useRoomCoach.js`, `coach/RoomCoach.jsx`): the panel docked beside the room in a window of 1160px or wider, where
+the room keeps 744px and lays out for the width it has, a bottom sheet from 744px and a page on a phone, opened from the row, ⌘K, the roadmap sheet and a step's menu, with the conversation, a
 photo, receipts and Undo in the room's band, History and What Coach Read, for an owner and for a reader, and a signed-out
 browser asks on its installation credential (§11). A proposal's card and its review are built as parts
 (`coach/proposal/`) and stand in no conversation yet. The roadmap's AI today is tending: a server-side agent that edits a

@@ -90,7 +90,7 @@
   outline: 2px solid var(--color-brand);
   outline-offset: -2px;
 }
-@media (min-width: 1024px) and (max-width: 1279px) {
+@container st-room (min-width: 1024px) and (max-width: 1279px) {
   .st-guide-entry-seat {
     flex-basis: 200px;
     max-width: 200px;
@@ -310,6 +310,7 @@
   font: 400 14px/20px var(--font-text);
   cursor: pointer;
 }
+/* The note stands on the document's body, over the whole window, so its fit in a short one follows the window. */
 @media (min-width: 744px) and (max-height: 400px) {
   .st-guide-layer:not(.st-guide-layer--phone) .st-guide-paper {
     gap: 8px;

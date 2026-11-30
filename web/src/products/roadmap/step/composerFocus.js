@@ -79,6 +79,7 @@ export function useComposerFocus(ref, active = true, { restore = true, preserveO
   };
 }
 
+// The keyboard and a layer on the document's body are the window's, so this reads the window's width and its visible viewport.
 export function useComposerViewport(phone, layerRef = null) {
   const [viewport, setViewport] = useState(() => ({
     width: typeof window === 'undefined' ? 0 : window.innerWidth,

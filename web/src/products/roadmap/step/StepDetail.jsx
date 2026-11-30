@@ -16,6 +16,7 @@ import { StepIcons } from './StepIcons.jsx';
 import { TreePicker } from './TreePicker.jsx';
 import { OpeningBar, OpeningGlyph } from '../OpeningMarks.jsx';
 import { useTreeDoor } from '../room/useTreeVisit.js';
+import { roomWidth } from '../room/useViewMode.js';
 import { DetailFocusContext, useComposerViewport } from './composerFocus.js';
 import { wrapTab } from '../../../design-system/feedback/dialogFocus.js';
 import { boardFocusTarget } from '../board/traversal.js';
@@ -115,7 +116,7 @@ export function StepDetail({
   const copyTitleId = useId();
   const copyFieldId = useId();
   const [stepShown, setStepShown] = useState(id);
-  const [coachOpen, setCoachOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1440);
+  const [coachOpen, setCoachOpen] = useState(() => typeof window !== 'undefined' && roomWidth() >= 1440);
   const [compactNotice, setCompactNotice] = useState(phone);
   const [discardNotice, setDiscardNotice] = useState(null);
   const [outcome, setOutcome] = useState(null);

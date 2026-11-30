@@ -52,7 +52,7 @@ test('with the switch off nothing of Coach is in the room: no door, no key, and 
   }, { doors: 0, rail: 1, menu: ['Copy link', 'Open in Graph', 'Delete step'], events: [], failures: [] });
 });
 
-test('from 1440 the row\'s Coach button, ⌘K and a step\'s menu each open the panel docked beside the room, which lays out in what is left; Esc and Close close it and focus returns to what opened it', async (t) => {
+test('in a 1440 window the row\'s Coach button, ⌘K and a step\'s menu each open the panel docked beside the room, which lays out in the 1024 left; Esc and Close close it and focus returns to what opened it', async (t) => {
   const page = await ownersRoom(t);
   const width = () => page.locator('.wm-room').evaluate((element) => element.getBoundingClientRect().width);
   const before = { room: await width(), folded: await page.locator('.st-roadmap-identity--folded').count(), askAI: await page.getByRole('button', { name: 'Ask AI' }).count() };
@@ -99,7 +99,7 @@ test('from 1440 the row\'s Coach button, ⌘K and a step\'s menu each open the p
   });
 });
 
-test('from 744 to 1439 Coach is a bottom sheet over the room, opened from the tablet\'s More too, with the room beneath inert; the frame follows the window', async (t) => {
+test('from 744 to 1159 Coach is a bottom sheet over the room, opened from the tablet\'s More too, with the room beneath inert; the frame follows the window', async (t) => {
   const page = await ownersRoom(t, { ...DESK, viewport: { width: 800, height: 900 } });
   await page.locator('[data-roadmap-more]').click();
   await page.getByRole('menuitem', { name: 'Coach', exact: true }).click();
@@ -107,9 +107,9 @@ test('from 744 to 1439 Coach is a bottom sheet over the room, opened from the ta
   await sheet.waitFor();
   const tablet = { room: await page.locator('.wm-room').evaluate((element) => element.getBoundingClientRect().width),
     beneath: await page.locator('.st-product-canvas').evaluate((element) => element.inert), hint: await sheet.locator('.st-coach-hint').innerText() };
-  await page.setViewportSize({ width: 1439, height: 900 });
+  await page.setViewportSize({ width: 1159, height: 900 });
   const wide = await page.getByRole('dialog', { name: 'Coach', exact: true }).count();
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1160, height: 900 });
   await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor();
   const docked = { beneath: await page.locator('.st-product-canvas').evaluate((element) => element.inert), sheets: await page.getByRole('dialog', { name: 'Coach', exact: true }).count() };
   await page.setViewportSize({ width: 800, height: 900 });
@@ -121,6 +121,57 @@ test('from 744 to 1439 Coach is a bottom sheet over the room, opened from the ta
     events: await coachEvents(page), failures: page.failures }, {
     tablet: { room: 800, beneath: true, hint: '⌘K opens Coach · Enter asks · Shift-Enter for a new line' }, wide: 1, docked: { beneath: false, sheets: 0 }, beneath: false,
     events: ['roadmap_coach_opened {"entry":"more","frame":"sheet"}'], failures: [],
+  });
+});
+
+test('Coach docks in a window of 1160 or wider and the room lays out for the width it keeps: 864 and its tablet layout at 1280, 744 and tablet at 1160, 1024 and the folded desktop at 1440, 1280 and the full desktop at 1696; at 1159 Coach is the bottom sheet over the whole room, and closed the room has its window back', async (t) => {
+  const page = await ownersRoom(t, { ...DESK, viewport: { width: 1280, height: 900 } });
+  // What the room measures and wears: its script's band on the row and the Board's columns, and its style sheets' on the minimap.
+  const laidOut = async (width) => {
+    if (width) await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(() => new Promise((painted) => { requestAnimationFrame(() => requestAnimationFrame(painted)); }));
+    return page.evaluate(() => {
+      const identity = document.querySelector('.st-roadmap-identity');
+      const minimap = document.querySelector('.st-minimap');
+      return {
+        room: document.querySelector('.st-root').getBoundingClientRect().width,
+        band: ['phone', 'tablet', 'desktop'].find((band) => identity.classList.contains(`st-roadmap-identity--${band}`)),
+        folded: identity.classList.contains('st-roadmap-identity--folded'),
+        columns: document.querySelectorAll('.st-board-columns-column').length, rails: document.querySelectorAll('.st-board-columns-rail').length,
+        minimap: minimap ? getComputedStyle(minimap).display !== 'none' : null,
+        coach: document.querySelector('.st-coach--docked') ? 'docked' : document.querySelector('.st-coach--sheet') ? 'sheet' : null,
+      };
+    });
+  };
+  const alone = await laidOut();
+  await page.locator('[data-roadmap-coach]').click();
+  await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor();
+  const board = { 1280: await laidOut(), 1160: await laidOut(1160), 1159: await laidOut(1159), 1696: await laidOut(1696), 1440: await laidOut(1440) };
+  // Under the Graph the Board keeps the columns it last drew, so the Graph is read by the row and the minimap alone.
+  const onGraph = ({ columns, rails, ...drawn }) => drawn;
+  await page.getByRole('button', { name: 'Graph', exact: true }).click();
+  const graph = { 1440: onGraph(await laidOut()), 1280: onGraph(await laidOut(1280)) };
+  await page.getByRole('button', { name: 'Board', exact: true }).click();
+  const boardAgain = await laidOut();
+  await page.locator('.st-coach-input').focus();
+  await page.keyboard.press('Escape');
+  await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor({ state: 'detached' });
+  assert.deepEqual({ alone, board, graph, boardAgain, closed: await laidOut(), events: await coachEvents(page), failures: page.failures }, {
+    alone: { room: 1280, band: 'desktop', folded: false, columns: 3, rails: 0, minimap: null, coach: null },
+    board: {
+      1280: { room: 864, band: 'tablet', folded: true, columns: 2, rails: 1, minimap: null, coach: 'docked' },
+      1160: { room: 744, band: 'tablet', folded: true, columns: 2, rails: 1, minimap: null, coach: 'docked' },
+      1159: { room: 1159, band: 'desktop', folded: true, columns: 3, rails: 0, minimap: null, coach: 'sheet' },
+      1696: { room: 1280, band: 'desktop', folded: false, columns: 3, rails: 0, minimap: null, coach: 'docked' },
+      1440: { room: 1024, band: 'desktop', folded: true, columns: 3, rails: 0, minimap: null, coach: 'docked' },
+    },
+    graph: {
+      1440: { room: 1024, band: 'desktop', folded: true, minimap: true, coach: 'docked' },
+      1280: { room: 864, band: 'tablet', folded: true, minimap: false, coach: 'docked' },
+    },
+    boardAgain: { room: 864, band: 'tablet', folded: true, columns: 2, rails: 1, minimap: null, coach: 'docked' },
+    closed: { room: 1280, band: 'desktop', folded: false, columns: 3, rails: 0, minimap: null, coach: null },
+    events: ['roadmap_coach_opened {"entry":"row","frame":"docked"}'], failures: [],
   });
 });
 

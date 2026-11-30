@@ -26,7 +26,7 @@
   outline: none;
 }
 
-@media (max-width: 743px) {
+@container st-room (max-width: 743px) {
   .st-roadmap-identity-fallback {
     min-height: 60px;
     padding-right: 16px;
@@ -233,7 +233,7 @@
   outline-offset: 2px;
 }
 
-@media (min-width: 744px) and (max-width: 1023px) {
+@container st-room (min-width: 744px) and (max-width: 1023px) {
   .st-switcher-action {
     width: 44px;
     height: 44px;
@@ -252,10 +252,12 @@
   }
 }
 
-@media (min-width: 744px) and (max-width: 1023px) and (pointer: coarse) {
-  .st-switcher-actions {
-    opacity: 1;
-    pointer-events: auto;
+@media (pointer: coarse) {
+  @container st-room (min-width: 744px) and (max-width: 1023px) {
+    .st-switcher-actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
   }
 }
 
@@ -769,6 +771,7 @@
 .st-roadmaps .st-board-toast {
   position: fixed;
 }
+/* Your roadmaps is a page of its own, outside the room: it follows the window. */
 @media (max-width: 743px) {
   .st-roadmaps {
     padding-top: 28px;
@@ -785,12 +788,6 @@
     bottom: var(--space-8);
     width: calc(100% - var(--space-8));
   }
-}
-
-/* Beside a docked Coach the row folds whatever the window's width, and the guide's seat with it. */
-.st-roadmap-identity--desktop.st-roadmap-identity--folded .st-guide-entry-seat {
-  flex-basis: 200px;
-  max-width: 200px;
 }
 
 /* Coach in the phone's roadmap sheet, in Ask AI's place. */
