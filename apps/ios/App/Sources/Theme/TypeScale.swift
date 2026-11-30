@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 enum ShellType {
-  static let display = Font.custom("Nunito-ExtraBold", size: 34, relativeTo: .largeTitle)
-  static let title = Font.custom("Nunito-ExtraBold", size: 28, relativeTo: .title)
+  static let display = Font.largeTitle.bold()
+  static let title = Font.title.bold()
   static let body = Font.body
   static let action = Font.body.weight(.semibold)
   static let subheadline = Font.subheadline
@@ -17,11 +17,11 @@ enum JournalType {
   static let handSize: CGFloat = 24
   static let lineSpacing: CGFloat = 7
   static let dateTracking: CGFloat = 0.7
-  static let body = Font.custom("Inter-Regular", size: bodySize, relativeTo: .body)
-  static let date = Font.custom("JetBrainsMono-Regular", size: 11, relativeTo: .caption)
+  static let body = Font.body
+  static let date = Font.caption2.monospacedDigit()
 
   static func bodyFont(size: CGFloat) -> UIFont {
-    UIFont(name: "Inter-Regular", size: size) ?? .systemFont(ofSize: size)
+    .systemFont(ofSize: size)
   }
 
   static func handFont(size: CGFloat) -> UIFont {
@@ -29,7 +29,7 @@ enum JournalType {
   }
 }
 
-// The big numeral: SF Rounded, bold, monospaced digits, scaled with the large title and capped, at the scaled size unless
+// The big numeral: the system face, bold, monospaced digits, scaled with the large title and capped, at the scaled size unless
 // the host solved a size of its own.
 struct GymNumeral: ViewModifier {
   static let scaled = 68.0
@@ -37,12 +37,11 @@ struct GymNumeral: ViewModifier {
   @ScaledMetric(relativeTo: .largeTitle) private var size = scaled
   var points: CGFloat? = nil
   func body(content: Content) -> some View {
-    content.font(.system(size: points ?? min(size, Self.cap), weight: .bold, design: .rounded)).monospacedDigit()
+    content.font(.system(size: points ?? min(size, Self.cap), weight: .bold)).monospacedDigit()
   }
   // The same face as UIKit measures it.
   static func uiFont(_ size: CGFloat) -> UIFont {
-    let face = UIFont.monospacedDigitSystemFont(ofSize: size, weight: .bold)
-    return UIFont(descriptor: face.fontDescriptor.withDesign(.rounded) ?? face.fontDescriptor, size: size)
+    UIFont.monospacedDigitSystemFont(ofSize: size, weight: .bold)
   }
 }
 

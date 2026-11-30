@@ -2462,9 +2462,6 @@ bought in a store are drawn at 🚧 in the Shell file, section `302:361`.
   and whether a roadmap kind may use brick when brick is excluded from landing chrome.
 - **0m · First paint.** `appBoot.js` does not reset the browser's body margin before the main
   stylesheet arrives. Check and remove the resulting landing layout shift.
-- **F23 / F24 · Email templates.** `magic-link-fork.html` lacks the light-only CSS rule used by
-  the other templates. The dormant `magic-link-signup` asset pair uses double-brace URL
-  interpolation; remove or reconcile it before use. The signup asset is not selected by the sender.
 - **F25 · Changelog.** The public changelog contains only July entries. Keep its material-change
   record consistent with the commitment in Terms.
 - **F27 · Nudge template.** `ResendNudgeSender.cpp` references `journal-nudge`, but no template

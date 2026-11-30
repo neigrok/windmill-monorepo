@@ -152,11 +152,6 @@ targets:
           NSAllowsLocalNetworking: true
         UIAppFonts:
           - Caveat-Regular.ttf
-          - Inter-Regular.ttf
-          - Inter-SemiBold.ttf
-          - Nunito-ExtraBold.ttf
-          - JetBrainsMono-Regular.ttf
-          - Baloo2-Bold.ttf
     scheme:
       testTargets: [WindmillTests, WindmillUITests]
   WindmillWorkoutActivity:

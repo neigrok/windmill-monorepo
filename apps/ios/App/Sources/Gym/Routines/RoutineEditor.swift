@@ -180,7 +180,7 @@ struct RoutineEditor: View {
         Section {
           TextField("Routine name", text: $editing.draft.current.name).focused($nameFocused).submitLabel(.done)
             .onSubmit { nameFocused = false }.accessibilityIdentifier("routine-name")
-          if let counter = NameField.routine.counter(editing.draft.current.name) { Text(counter).font(.caption.monospacedDigit()).foregroundStyle(GymPalette.inkDim) }
+          if let counter = NameField.routine.counter(editing.draft.current.name) { Text(counter).font(.caption).foregroundStyle(GymPalette.inkDim) }
         } footer: {
           if let refusal = editing.nameRefusal { Text(refusal).foregroundStyle(GymPalette.alarm).accessibilityIdentifier("routine-name-refusal") }
         }

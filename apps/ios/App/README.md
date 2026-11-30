@@ -1047,7 +1047,7 @@ Journal echoes live in `Sources/Journal/Echoes`. `JournalEchoView.swift` owns th
 Journal · iOS 02.3P–02.5P draw it: a lamp count, the stock bordered mini capsule at the end of a day's date line
 with a 44 pt target, opens one stock sheet (`JournalEchoSheet`) at `.medium`, `.large` at accessibility sizes, with
 `.height(140)`, `.medium` and `.large` detents and the page above readable and scrollable. It lists every passage
-beside its mono date stamp, by year at `.large`, with borderless *Useful* and *Not useful* in its foot. Useful marks
+beside its date stamp, by year at `.large`, with borderless *Useful* and *Not useful* in its foot. Useful marks
 every passage the sheet holds; Not useful retires the page's echo. Close, a swipe down, the count again or the
 keyboard closes it, and today's count does not draw while writing. A passage flies the canvas to its source with
 highlighting and lowers the sheet to `.height(140)`: the source's stamp and a regular-glass *Back to tonight*, whose
@@ -1219,15 +1219,9 @@ app leaving during a take, a take the app was ended during recovered once it is 
 A UI test asserts final states or states that stand until it acts, and a window a fixture holds open for the test is at
 least ten seconds, since one read of the screen can take four on the runner.
 
-Fonts are bundled from official OFL sources, with licences alongside each family:
-
-- [Inter](https://github.com/google/fonts/tree/main/ofl/inter), regular and semibold.
-- [Nunito](https://github.com/google/fonts/tree/main/ofl/nunito), extra bold.
-- [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono/tree/master/fonts/ttf), regular.
-- [Baloo 2](https://github.com/google/fonts/tree/main/ofl/baloo2), bold introduction wordmark.
-- [Caveat](https://github.com/google/fonts/tree/main/ofl/caveat), regular ink notes.
-
-Inter and Nunito are static instances of the official variable fonts. The room colour roles (one
+Text is set in the system face, SF: every number gym shows takes its monospaced digits, and only code and keys take
+SF Mono. The one bundled face is [Caveat](https://github.com/google/fonts/tree/main/ofl/caveat), regular, for the
+journal's ink notes, from its official OFL source with its licence beside it. The room colour roles (one
 asset catalogue, one palette enum per room), the named type roles, the spacing scale and the room-neutral controls
 (the reach band and its primary, the transient, the bar's tint, the soft edge, the door chevron) live in
 `Sources/Theme/`, which the Live Activity extension compiles too; the colour values follow
