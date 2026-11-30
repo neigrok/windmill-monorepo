@@ -18,6 +18,7 @@ import { RoadmapScopes } from '../../domain/roadmapRules.js';
 import { t } from '../../i18n/index.js';
 import { reportRoadmapFailure } from '../../reportFailure.js';
 import { appliedChanges } from '../changeLine.js';
+import { undoneLine } from '../receiptLine.js';
 import { NO_STANDING, roomStanding } from '../roomStanding.js';
 import { ProposalCard } from './ProposalCard.jsx';
 import { ProposalPreview } from './ProposalPreview.js';
@@ -147,7 +148,7 @@ export function useRoomProposals(coach, { scene, engine, leaveStep }) {
     if (marked === null) return;
     const outcome = marked.kind === 'refused' ? undoOutcome(result) : marked.result;
     track('roadmap_proposal_undone', { outcome });
-    latest.current.coach.showToast(outcome === 'undone' ? t('roadmap.coach.receipt.undone') : t('roadmap.coach.band.notUndone'), { act: 'coach', waits: true });
+    latest.current.coach.showToast(undoneLine(outcome === 'undone' ? 1 : 0, 1), { act: 'coach', waits: true });
   };
 
   // Apply, in the review alone. The act lands whole and the band offers its Undo; out of date, replaced or decided

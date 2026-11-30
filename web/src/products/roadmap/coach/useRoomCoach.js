@@ -11,7 +11,7 @@ import { CoachThread, Conversation } from '../domain/conversation.js';
 import { t } from '../i18n/index.js';
 import { hashWithStep, stepOf } from '../step/stepAddress.js';
 import { coachHashOf, onCoachPage, roomHashOf } from './coachAddress.js';
-import { receiptLine } from './receiptLine.js';
+import { receiptLine, undoneLine } from './receiptLine.js';
 import { roadmapCoachOf } from './roadmapCoach.js';
 
 // The window's width from which Coach docks beside the room: the room keeps 744px beside the 416px panel, and lays out
@@ -101,9 +101,7 @@ export function useRoomCoach(room) {
       const asked = outcomes.filter((outcome) => outcome !== null);
       if (asked.length === 0) return;
       const undone = asked.filter((outcome) => outcome === 'undone').length;
-      const said = undone === asked.length ? t('roadmap.coach.receipt.undone')
-        : undone === 0 ? t('roadmap.coach.band.notUndone') : t('roadmap.coach.band.partlyUndone', { undone, count: asked.length });
-      latest.current?.showToast(said, { act: 'coach', waits: true });
+      latest.current?.showToast(undoneLine(undone, asked.length), { act: 'coach', waits: true });
     };
     return turns.listen(() => {
       const { writes } = turns.getSnapshot();
