@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { accessState } from '../../../src/platform/agent/turn.js';
 import { AiClient } from '../../../src/platform/ai/client.js';
-import { Installation } from '../../../src/platform/ai/installation.js';
+import { Installation, installationOf } from '../../../src/platform/ai/installation.js';
 import { HttpAiTransport } from '../../../src/platform/ai/wire.js';
 
 // One browser's storage and Web Locks, as every tab of it shares them.
@@ -11,7 +11,7 @@ function browser(held = {}) {
   const queues = new Map();
   return {
     kept,
-    storage: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, value); } },
+    storage: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, value); }, removeItem: (key) => { kept.delete(key); } },
     locks: { request(name, options, run) {
       const turn = (queues.get(name) ?? Promise.resolve()).then(() => run({ name }));
       queues.set(name, turn.catch(() => {}));
@@ -21,7 +21,7 @@ function browser(held = {}) {
 }
 
 // A tab's Coach under a seat: the real client and transport over the installation, each request kept as the server sees it.
-function tab({ storage, locks }, seat, serve) {
+function tab({ storage, locks }, seat, serve, timers = globalThis) {
   const requests = [];
   const reports = [];
   const telemetry = { failure: (operation, error, kind) => reports.push(kind ? `${operation}:${kind}` : operation) };
@@ -29,7 +29,7 @@ function tab({ storage, locks }, seat, serve) {
     requests.push({ path: new URL(url).pathname, credentials: options.credentials, headers: options.headers, ...(options.body === undefined ? {} : { body: options.body }) });
     return serve(new URL(url).pathname, options);
   };
-  const installation = new Installation({ base: 'https://example.invalid', fetch, storage, locks, telemetry });
+  const installation = new Installation({ base: 'https://example.invalid', fetch, storage, locks, telemetry, timers });
   const client = new AiClient({ telemetry, transport: new HttpAiTransport({ base: 'https://example.invalid', fetch, seat: () => seat, installation: installation.credential }) });
   const ask = (signal) => client.text({ callId: 'AAAAAAAAAAAAAAAAAAAAAA', request: {}, label: 'other', use: 'vector.coach', version: 1, signal, onText() {} });
   return { requests, reports, installation, client, ask };
@@ -108,7 +108,7 @@ test('an account\'s pass request carries the cookie with the installation the br
 
 test('each refusal of the issue route ends in an access state Coach already has, and only a defect is reported', async () => {
   const cases = [
-    { status: 429, code: 'installation_rate_limited', reads: 'unauthenticated', state: 'sign-in', reports: [] },
+    { status: 429, code: 'installation_rate_limited', reads: 'installation_rate_limited', state: 'sign-in', reports: [] },
     { status: 503, code: 'anonymous_ai_unavailable', reads: 'anonymous_ai_unavailable', state: 'off', reports: [] },
     { status: 503, code: 'ai_accounting_unavailable', reads: 'unavailable', state: 'did-not-answer', reports: [] },
     { status: 503, code: 'unavailable', reads: 'unavailable', state: 'did-not-answer', reports: [] },
@@ -157,72 +157,198 @@ test('a credential the backend refuses, or a copy the browser cannot read, is ke
   }
 });
 
-test('a browser that cannot keep a credential is issued none, and one whose write fails asks with it and holds it while the page stays', async () => {
+test('a browser that cannot keep a credential is issued none, on any page load, and asks in the sign-in state under a code of its own', async () => {
   const serve = (path) => (path === '/v1/ai/installations' ? json(201, { credential: 'A'.repeat(43), bound: false, allowance: {} })
     : path === '/v1/ai/passes' ? json(200, { pass: 'synthetic-pass', expiresIn: 600000 }) : answered());
-  const blocked = tab({ storage: { getItem() { throw new DOMException('blocked', 'SecurityError'); }, setItem() {} }, locks: browser().locks }, 'anon', serve);
-  const absent = tab({ storage: null, locks: browser().locks }, 'anon', serve);
-  const full = tab({ storage: { getItem: () => null, setItem() { throw new DOMException('full', 'QuotaExceededError'); } }, locks: browser().locks }, 'anon', serve);
-  const refused = { blocked: await blocked.ask(), absent: await absent.ask() };
-  const asked = [(await full.ask()).event, (await full.installation.credential({ issue: true }))];
-  assert.deepEqual({ refused, quiet: [blocked.requests, blocked.reports, absent.requests, absent.reports], asked, reports: full.reports, paths: full.requests.map((request) => request.path) }, {
-    refused: { blocked: { failure: { source: 'pass', code: 'unauthenticated', admission: 'none', allowance: null } }, absent: { failure: { source: 'pass', code: 'unauthenticated', admission: 'none', allowance: null } } },
-    quiet: [[], [], [], []],
-    asked: ['ended', 'A'.repeat(43)],
-    reports: ['ai-installation:storage'],
-    paths: ['/v1/ai/installations', '/v1/ai/passes', '/v1/calls/AAAAAAAAAAAAAAAAAAAAAA/text'],
-  });
-});
-
-test('Stop while the installation is issued stops the question without waiting for the network', async () => {
-  const shared = browser();
-  const stop = new AbortController();
-  let entered;
-  const waiting = new Promise((resolve) => { entered = resolve; });
-  const coach = tab(shared, 'anon', (path, options) => new Promise((resolve, reject) => {
-    options.signal.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')), { once: true });
-    entered();
-  }));
-  const asking = coach.ask(stop.signal);
-  await waiting;
-  stop.abort();
-  assert.deepEqual({ answer: await asking, kept: [...shared.kept], reports: coach.reports },
-    { answer: { failure: { source: 'result', code: 'stopped', admission: 'none', allowance: null } }, kept: [], reports: [] });
-});
-
-test('a sign-in binds the installation the browser holds once, with the cookie; a bind that does not settle is reported and asked again', async () => {
-  const bind = async (held, answers) => {
+  const unreadable = () => { throw new DOMException('blocked', 'SecurityError'); };
+  const full = () => { throw new DOMException('full', 'QuotaExceededError'); };
+  const browsers = {
+    blocked: { storage: { getItem: unreadable, setItem() {}, removeItem() {} }, locks: browser().locks },
+    absent: { storage: null, locks: browser().locks },
+    refusingWrites: { storage: { getItem: () => null, setItem: full, removeItem() {} }, locks: browser().locks },
+  };
+  const seen = {};
+  for (const [name, shared] of Object.entries(browsers)) {
+    const answers = [];
     const requests = [];
     const reports = [];
-    const installation = new Installation({ base: 'https://example.invalid', ...browser(held), telemetry: { failure: (operation, error, kind) => reports.push(`${operation}:${kind}`) },
-      fetch: async (url, options) => {
-        requests.push({ path: new URL(url).pathname, credentials: options.credentials, headers: options.headers, body: options.body });
-        const answer = answers.shift();
-        if (answer === 'lost') throw new TypeError('synthetic network failure');
-        return answer;
-      } });
-    const settled = [await installation.bind('account-a'), await installation.bind('account-a')];
-    return { settled, requests: requests.length, sent: requests[0] ?? null, reports };
-  };
-  const holding = { 'windmill:ai-installation': 'A'.repeat(43) };
+    for (let load = 0; load < 3; load += 1) {
+      const coach = tab(shared, 'anon', serve);
+      answers.push(await coach.ask(), await coach.ask());
+      requests.push(...coach.requests);
+      reports.push(...coach.reports);
+    }
+    seen[name] = { codes: [...new Set(answers.map((answer) => answer.failure.code))], states: [...new Set(answers.map((answer) => accessState(answer.failure)))], requests, reports };
+  }
+  const refused = { codes: ['installation-unkeepable'], states: ['sign-in'], requests: [], reports: [] };
+  assert.deepEqual(seen, { blocked: refused, absent: refused, refusingWrites: refused });
+});
+
+test('a credential issued to a browser whose write then fails is not asked with, and the failed write is reported as storage', async () => {
+  const kept = new Map();
+  const storage = { getItem: (key) => kept.get(key) ?? null, removeItem: (key) => { kept.delete(key); },
+    setItem: (key, value) => { if (key === 'windmill:ai-installation') throw new DOMException('full', 'QuotaExceededError'); kept.set(key, value); } };
+  const coach = tab({ storage, locks: browser().locks }, 'anon', () => json(201, { credential: 'A'.repeat(43), bound: false, allowance: {} }));
+  const answer = await coach.ask();
+  assert.deepEqual({ answer, state: accessState(answer.failure), kept: [...kept], reports: coach.reports, paths: coach.requests.map((request) => request.path) },
+    { answer: { failure: { source: 'pass', code: 'installation-unkeepable', admission: 'none', allowance: null } }, state: 'sign-in', kept: [], reports: ['ai-installation:storage'], paths: ['/v1/ai/installations'] });
+});
+
+test('Stop, or the seat changing as the engine changes it, while the installation is issued stops the question at once and leaves the issue running: the credential it brings is kept, and the next question asks with it', async () => {
+  for (const cut of ['stop', 'seat']) {
+    const shared = browser();
+    let issued = 0;
+    let release;
+    const arriving = new Promise((resolve) => { release = resolve; });
+    const aborted = [];
+    const coach = tab(shared, 'anon', async (path, options) => {
+      if (path !== '/v1/ai/installations') return path === '/v1/ai/passes' ? json(200, { pass: 'synthetic-pass', expiresIn: 600000 }) : answered();
+      issued += 1;
+      options.signal.addEventListener('abort', () => aborted.push('issue'), { once: true });
+      await arriving;
+      return json(201, { credential: 'A'.repeat(43), bound: false, allowance: {} });
+    });
+    const stop = new AbortController();
+    const asking = coach.ask(stop.signal);
+    while (issued === 0) await new Promise((resolve) => { setImmediate(resolve); });
+    if (cut === 'seat') coach.client.clearPass();
+    stop.abort();
+    const cutShort = { answer: await asking, kept: [...shared.kept], aborted: [...aborted] };
+    release();
+    while (shared.kept.size === 0) await new Promise((resolve) => { setImmediate(resolve); });
+    const next = await coach.ask();
+    assert.deepEqual({ cutShort, next: next.event, issued, kept: [...shared.kept], reports: coach.reports,
+      presented: coach.requests.filter((request) => request.path === '/v1/ai/passes').map((request) => request.headers['X-Windmill-Installation']) }, {
+      cutShort: { answer: { failure: { source: 'result', code: 'stopped', admission: 'none', allowance: null } }, kept: [], aborted: [] },
+      next: 'ended', issued: 1, kept: [['windmill:ai-installation', 'A'.repeat(43)]], reports: [], presented: ['A'.repeat(43)],
+    }, cut);
+  }
+});
+
+test('an issue is cut by its own thirty seconds alone, and reads as a lost connection', async () => {
+  const timeouts = [];
+  const timers = { setTimeout: (run, ms) => { timeouts.push({ run, ms }); return timeouts.length; }, clearTimeout() {} };
+  const shared = browser();
+  let asked;
+  const reached = new Promise((resolve) => { asked = resolve; });
+  const coach = tab(shared, 'anon', (path, options) => new Promise((resolve, reject) => {
+    options.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+    asked();
+  }), timers);
+  const asking = coach.ask();
+  await reached;
+  const limits = timeouts.map((timeout) => timeout.ms);
+  timeouts.find((timeout) => timeout.ms === 30_000).run();
+  assert.deepEqual({ answer: await asking, limits, kept: [...shared.kept], reports: coach.reports },
+    { answer: { failure: { source: 'transport', code: null, admission: 'none', allowance: null } }, limits: [30_000], kept: [], reports: [] });
+});
+
+// A page told who the browser is signed in as, over one browser's storage: the bind requests it sends and what it reports.
+function signIns(shared, answers) {
+  const requests = [];
+  const reports = [];
+  const installation = new Installation({ base: 'https://example.invalid', ...shared, telemetry: { failure: (operation, error, kind) => reports.push(`${operation}:${kind}`) },
+    fetch: async (url, options) => {
+      requests.push({ path: new URL(url).pathname, credentials: options.credentials, headers: options.headers, body: options.body });
+      const answer = answers.shift();
+      if (answer === 'lost') throw new TypeError('synthetic network failure');
+      return answer;
+    } });
+  return { installation, requests, reports };
+}
+
+test('an account that arrives is bound the installation the browser holds, with the cookie, once: a settled bind is marked for every later page', async () => {
   const sent = { path: '/v1/ai/installations/bind', credentials: 'include', headers: { 'Content-Type': 'application/json', 'X-Windmill-Installation': 'A'.repeat(43) }, body: '{}' };
-  assert.deepEqual({
-    bound: await bind(holding, [json(200, { bound: true, allowance: {} })]),
-    another: await bind(holding, [json(409, { error: 'Anonymous AI access could not be linked.', code: 'installation_bound' })]),
-    unknown: await bind(holding, [json(401, { error: 'Anonymous AI access could not be linked.', code: 'invalid_installation' })]),
-    none: await bind({}, []),
-    failing: await bind(holding, [json(503, { error: 'Anonymous AI access could not be linked.', code: 'ai_accounting_unavailable' }), json(200, { bound: true, allowance: {} })]),
-    unbound: await bind(holding, [json(200, { bound: false, allowance: {} }), json(401, { error: 'Sign in to continue.', code: 'unauthenticated' })]),
-    off: await bind(holding, [json(503, { error: 'Anonymous AI access could not be linked.', code: 'anonymous_ai_unavailable' }), json(200, { bound: true, allowance: {} })]),
-    lost: await bind(holding, ['lost', json(200, { bound: true, allowance: {} })]),
-  }, {
-    bound: { settled: [undefined, undefined], requests: 1, sent, reports: [] },
-    another: { settled: [undefined, undefined], requests: 1, sent, reports: [] },
-    unknown: { settled: [undefined, undefined], requests: 1, sent, reports: [] },
-    none: { settled: [undefined, undefined], requests: 0, sent: null, reports: [] },
-    failing: { settled: [undefined, undefined], requests: 2, sent, reports: ['ai-installation:bind'] },
-    unbound: { settled: [undefined, undefined], requests: 2, sent, reports: ['ai-installation:bind', 'ai-installation:bind'] },
-    off: { settled: [undefined, undefined], requests: 2, sent, reports: [] },
-    lost: { settled: [undefined, undefined], requests: 2, sent, reports: [] },
+  const seen = {};
+  for (const [name, answer] of Object.entries({
+    bound: () => json(200, { bound: true, allowance: {} }),
+    anotherAccounts: () => json(409, { error: 'Anonymous AI access could not be linked.', code: 'installation_bound' }),
+    unknown: () => json(401, { error: 'Anonymous AI access could not be linked.', code: 'invalid_installation' }),
+  })) {
+    const shared = browser({ 'windmill:ai-installation': 'A'.repeat(43) });
+    const page = signIns(shared, [answer()]);
+    for (let read = 0; read < 3; read += 1) await page.installation.signedInAs('account-a');
+    await page.installation.signedInAs(null);
+    await page.installation.signedInAs('account-a');
+    const later = signIns(shared, []);
+    await later.installation.signedInAs('account-a');
+    seen[name] = { requests: page.requests, reports: page.reports, kept: [...shared.kept], laterRequests: later.requests };
+  }
+  const settled = { requests: [sent], reports: [], kept: [['windmill:ai-installation', 'A'.repeat(43)], ['windmill:ai-installation:settled', '1']], laterRequests: [] };
+  const none = signIns(browser(), []);
+  await none.installation.signedInAs('account-a');
+  assert.deepEqual({ seen, none: none.requests }, { seen: { bound: settled, anotherAccounts: settled, unknown: settled }, none: [] });
+});
+
+test('a bind the backend fails is reported once and not asked again while the account stays: the next sign-in asks again, and so does the next page', async () => {
+  const failing = () => json(503, { error: 'Anonymous AI access could not be linked.', code: 'ai_accounting_unavailable' });
+  const shared = browser({ 'windmill:ai-installation': 'A'.repeat(43) });
+  const page = signIns(shared, [failing(), failing(), json(200, { bound: false, allowance: {} })]);
+  for (let read = 0; read < 6; read += 1) await page.installation.signedInAs('account-a');
+  const whileItStayed = { requests: page.requests.length, reports: [...page.reports] };
+  await page.installation.signedInAs(null);
+  await page.installation.signedInAs('account-a');
+  const nextSignIn = { requests: page.requests.length, reports: [...page.reports] };
+  const later = signIns(shared, [failing()]);
+  await later.installation.signedInAs('account-a');
+  assert.deepEqual({ whileItStayed, nextSignIn, nextPage: { requests: later.requests.length, reports: later.reports }, kept: [...shared.kept.keys()] }, {
+    whileItStayed: { requests: 1, reports: ['ai-installation:bind'] },
+    nextSignIn: { requests: 2, reports: ['ai-installation:bind', 'ai-installation:bind'] },
+    nextPage: { requests: 1, reports: ['ai-installation:bind'] },
+    kept: ['windmill:ai-installation'],
   });
+});
+
+test('a bind refused because the session ended, or by a server that keeps no installations, is quiet; one that finds no answer is asked again at the next read of the account', async () => {
+  const seen = {};
+  for (const [name, answers] of Object.entries({
+    sessionEnded: [json(401, { error: 'Anonymous AI access could not be linked.', code: 'unauthenticated' })],
+    noInstallations: [json(503, { error: 'Anonymous AI access could not be linked.', code: 'anonymous_ai_unavailable' })],
+    lost: ['lost', json(200, { bound: true, allowance: {} })],
+  })) {
+    const shared = browser({ 'windmill:ai-installation': 'A'.repeat(43) });
+    const page = signIns(shared, answers);
+    for (let read = 0; read < 3; read += 1) await page.installation.signedInAs('account-a');
+    seen[name] = { requests: page.requests.length, reports: page.reports, settled: shared.kept.has('windmill:ai-installation:settled') };
+  }
+  assert.deepEqual(seen, { sessionEnded: { requests: 1, reports: [], settled: false }, noInstallations: { requests: 1, reports: [], settled: false },
+    lost: { requests: 2, reports: [], settled: true } });
+});
+
+test('a sign-in that lands while the first issue is under way binds the credential that issue brings', async () => {
+  const shared = browser();
+  let release;
+  const arriving = new Promise((resolve) => { release = resolve; });
+  let issued = 0;
+  const coach = tab(shared, 'anon', async (path) => {
+    if (path === '/v1/ai/installations') { issued += 1; await arriving; return json(201, { credential: 'A'.repeat(43), bound: false, allowance: {} }); }
+    if (path === '/v1/ai/installations/bind') return json(200, { bound: true, allowance: {} });
+    return path === '/v1/ai/passes' ? json(200, { pass: 'synthetic-pass', expiresIn: 600000 }) : answered();
+  });
+  const asking = coach.ask();
+  while (issued === 0) await new Promise((resolve) => { setImmediate(resolve); });
+  const binding = coach.installation.signedInAs('account-a');
+  release();
+  await Promise.all([asking, binding]);
+  assert.deepEqual({ kept: [...shared.kept], bind: coach.requests.find((request) => request.path === '/v1/ai/installations/bind') }, {
+    kept: [['windmill:ai-installation', 'A'.repeat(43)], ['windmill:ai-installation:settled', '1']],
+    bind: { path: '/v1/ai/installations/bind', credentials: 'include', headers: { 'Content-Type': 'application/json', 'X-Windmill-Installation': 'A'.repeat(43) }, body: '{}' },
+  });
+});
+
+test('a page holds one installation for an API base, which reads the browser\'s storage and fetch as they stand at each use', async (t) => {
+  const page = installationOf('https://one-page.invalid');
+  const kept = new Map([['windmill:ai-installation', 'A'.repeat(43)]]);
+  const requests = [];
+  for (const [name, value] of Object.entries({
+    localStorage: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, value); }, removeItem: (key) => { kept.delete(key); } },
+    fetch: async (url, options) => { requests.push(`${options.credentials} ${url}`); return json(200, { bound: true, allowance: {} }); },
+  })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+    t.after(() => { if (previous) Object.defineProperty(globalThis, name, previous); else delete globalThis[name]; });
+  }
+  await page.signedInAs('account-a');
+  assert.deepEqual({ same: installationOf('https://one-page.invalid') === page, other: installationOf('https://another.invalid') === page, held: await page.credential(), requests, settled: kept.has('windmill:ai-installation:settled') },
+    { same: true, other: false, held: 'A'.repeat(43), requests: ['include https://one-page.invalid/v1/ai/installations/bind'], settled: true });
 });

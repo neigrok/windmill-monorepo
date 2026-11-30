@@ -3,7 +3,8 @@
 
 // A turn's code: what the engine, the pass door or the AI service answered (Coach engine §7), or the device's own.
 export const CODES = new Set(['subject_exhausted', 'free_day_exhausted', 'free_month_exhausted', 'concurrency_exhausted', 'rate_limited', 'busy',
-  'paused', 'unauthenticated', 'invalid_installation', 'device_bound', 'client-update-required', 'anonymous_ai_unavailable', 'unavailable',
+  'paused', 'unauthenticated', 'invalid_installation', 'device_bound', 'installation_rate_limited', 'installation-unkeepable',
+  'client-update-required', 'anonymous_ai_unavailable', 'unavailable',
   'provider_unavailable', 'provider_failed', 'provider_rejected', 'accounting_unavailable', 'result_gone', 'answer-timeout', 'model-call-limit',
   'invalid_request', 'invalid-answer', 'untrusted-origin', 'unsupported-media-type', 'too_large', 'funding_required', 'conflict',
   'call_unknown', 'picture_gone', 'pass_expired', 'pass_missing', 'pass_signature', 'pass_audience', 'pass_malformed', 'stopped',

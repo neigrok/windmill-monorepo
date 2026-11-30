@@ -128,7 +128,8 @@ export class HttpAiTransport {
   }
 
   // An account's seat sends its cookie, with the installation the browser holds beside it. A signed-out seat sends its
-  // installation alone, which only a question (`asking`) has issued, and with none to send the door is not asked.
+  // installation alone, which only a question (`asking`) has issued, and with none to send the door is not asked. The
+  // installation is not handed the signal: an issue under way outlives the question that began it.
   async pass(body, { signal, asking = false } = {}) {
     const controller = new AbortController();
     const stop = () => controller.abort();
@@ -137,7 +138,7 @@ export class HttpAiTransport {
     let response;
     try {
       const anon = this.seat() === 'anon';
-      const installation = await this.installation({ issue: anon && asking, signal });
+      const installation = await this.installation({ issue: anon && asking });
       if (signal?.aborted) throw new TransportFailure('stopped');
       if (anon && !installation) throw new PassRefusal('unauthenticated');
       try {
