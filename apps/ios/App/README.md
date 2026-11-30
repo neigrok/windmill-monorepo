@@ -246,9 +246,10 @@ band over New step, which raises the step form. New step leaves the foot while F
 selected. While Fit stands the bar, the switch row and the foot are away and the status bar stays. The room capsule, the
 account, the switch row's circles and the foot's circles keep the size the system's bar items keep at every text size, and
 a long press at the accessibility sizes shows each in the Large Content Viewer by its own title and symbol
-(`heldAtBarSize`, 12.1). The foot's + shows none, by the owner's ruling: the viewer takes the long press, so *Paste Steps*
-could not be reached, and the + keeps its menu instead. It announces
-and plays the band's haptic once, whichever screen stands over it. The foot's + is a button whose tap is New step and whose
+(`heldAtBarSize`, 12.1). The foot's + keeps 44 pt and its long-press menu at every text size and shows no viewer, as the
+owner ruled on 2026-11-30: with the viewer, a long press at the accessibility sizes showed the viewer, and lifting the
+finger opened New Step, so *Paste Steps* could not be reached. The band announces and plays its haptic once, whichever
+screen stands over it. The foot's + is a button whose tap is New step and whose
 context menu, on a long press, offers *New Step* and *Paste Steps* (02.16). Before the phone's copy is first read the room is its
 bar alone, the room capsule and the account, and a large spinner shows once the read has run half a second
 (`RoadmapRoom.FirstRead`, 01.5b), which is told, and how the wait ended: read, failed, or the room put away first; a read that fails says *Couldn’t load this roadmap* and *The copy on this iPhone

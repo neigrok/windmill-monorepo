@@ -962,10 +962,12 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   steps, is not listed, as on the web; a person whose last roadmap was deleted elsewhere stands on *No roadmaps yet*,
   which has no title menu and so no way to Set Aside; and 10.5a draws the title menu before 01.3's tiles, which the room
   draws there too.
-- **Roadmap · iOS · the review's Graph at the accessibility sizes.** No board draws the review sheet's Graph segment
-  (11.10) at an accessibility size. Its legend of *Added*, *Changed*, *Removed* and *New link* stands on one line where
-  it fits and one mark to a line where it does not, as at AX5 (`ReviewGraph.legend`, capture
-  `12.4-roadmap-coach-review-graph-ax5`). To draw or rule: the legend at the accessibility sizes.
+- **Roadmap · iOS · the review at the accessibility sizes.** No board draws the review sheet's Graph segment (11.10)
+  at an accessibility size. Its legend of *Added*, *Changed*, *Removed* and *New link* stands on one line where it fits
+  and one mark to a line where it does not, as at AX5 (`ReviewGraph.legend`, capture
+  `12.4-roadmap-coach-review-graph-ax5`). On Changes, a row's mark keeps the column every list of the room gives its
+  symbol, at the size the largest standard text gives it, so at AX5 it is smaller than 12.4 draws it
+  (`SymbolColumn`). To draw or rule: the legend at the accessibility sizes, and the mark's size there.
 - **Roadmap · iOS · the proposal card's targets.** The card's *Reject* and *Review* (11.9) are the system's bordered
   buttons at their regular size, under the 44 pt target below the accessibility sizes: 34 pt high at the default text
   and 40 pt at the largest standard size, then 46 pt at AX1 and 74 pt at AX5, measured on an iPhone 17 on iOS 27.0. No
