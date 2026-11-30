@@ -215,7 +215,7 @@ final class AppModel {
     // page at a press.
     if let runtime, runtime.settings.baseURL != nil {
       do {
-        journal.talk = try TalkDriver.make(runtime: runtime, telemetry: telemetry, handOver: { [weak journal = self.journal] in journal?.handOverToTalk() ?? false })
+        journal.talk = try TalkDriver.make(runtime: runtime, telemetry: telemetry, room: journal)
       } catch { telemetry.failure("journal-talk-access", kind: "unexpected", properties: ["room": "journal"]) }
     }
     subscription.sessionProvider = { [weak self] in
@@ -845,8 +845,11 @@ final class AppModel {
       try? await runtime.auth.logout(token: identity.token)
       throw AppFailure(message: Self.sameAccountRequired)
     }
-    // Signing in again to the account the phone holds changes no replica and releases nothing.
-    if account == nil { beforeAccountChange() }
+    // Signing in again to the account the phone holds changes no replica and releases nothing. A sign-in that changes the
+    // seat settles it however it ends.
+    let changing = account == nil
+    if changing { beforeAccountChange() }
+    defer { if changing { journal.talkSeatSettled() } }
     if gym.isAnonymous, let source = try? runtime.runner.read(Gym.scope, { "anonymous:" + $0.replica }) {
       if preferences.string(forKey: "coachAdoptionSource") != source || preferences.string(forKey: "coachAdoptionAccount") != identity.account {
         preferences.set(false, forKey: "coachAdoptionDiscard")
@@ -893,6 +896,8 @@ final class AppModel {
     choose("sign_out", screen: "you")
     guard flushRooms() else { await refuseSignOut(error ?? Self.signOutFailed); return }
     beforeAccountChange()
+    // The seat settles here unless the sign-out is held for the person's answer, whose every end settles it.
+    defer { if signOutSession == nil { journal.talkSeatSettled() } }
     accountTransition = true; signingOut = true
     defer { if authGeneration == generation { accountTransition = false; signingOut = false } }
     do {
@@ -925,6 +930,7 @@ final class AppModel {
       runtime.updateTelemetryIdentity()
       telemetry.event("auth_signed_out", properties: ["outcome": "ok"])
       sheet = nil; forgetAccount(session.account)
+      journal.talkSeatSettled()
       Task { await runtime.revokeSignedOutSessions(force: true) }
     } catch EngineError.signOutChanged {
       if let revocation { try? runtime.revocations.delete(for: revocation) }
@@ -953,6 +959,7 @@ final class AppModel {
   // signed in; its reason waits under Sign out, never in the sign-in steps' error.
   func refuseSignOut(_ reason: String) async {
     await signOutSession?.cancel(); signOutSession = nil; signOutRefusal = reason; error = nil
+    journal.talkSeatSettled()
     telemetry.event("auth_signed_out", properties: ["outcome": "refused"])
   }
 
@@ -992,6 +999,7 @@ final class AppModel {
   func cancelSignOut() async {
     guard !accountTransition else { return }
     choose("cancel", screen: "you"); await signOutSession?.cancel(); signOutSession = nil; sheet = .you
+    journal.talkSeatSettled()
   }
 
   // Why Sign out did nothing when the phone itself failed it; a room that cannot save says so in its own words instead.

@@ -161,7 +161,7 @@ public struct TakeEnd: Sendable, Equatable {
 }
 
 public struct RecoveryEnd: Sendable, Equatable {
-  public enum Cause: String, Sendable { case recovered, dropped, press, undo }
+  public enum Cause: String, Sendable, CaseIterable { case recovered, dropped, press, undo }
   public let cause: Cause
   public let answered: Int
 }

@@ -1126,13 +1126,16 @@ did; `pressedAt` and `mustEndBy`; `checking`; and `now()`, the take's clock whil
 `refused` or `service`; for a failed bridge the sentence comes from the end's cause. `mustEndBy` and `offersUndo` are
 read from every step, since a step by a new offset can bring the end nearer or end the offer. A press that is stepped
 forgets what the last Undo did. `page` is `Equatable`, so a step that shows the same page notifies nothing.
-`TalkDriver.make(runtime:telemetry:handOver:transport:)` composes it from the runtime, its `transport` the
-place for `PlayedTalkService` (Debug, simulator), which plays the AI service's doors for tests.
+`TalkDriver.make(runtime:telemetry:room:transport:)` composes it from the runtime in its room (`TalkRoom`, which the
+journal room is), its `transport` the place for `PlayedTalkService` (Debug, simulator), which plays the AI service's
+doors for tests.
 
 The journal room runs Talk from Journal · iOS 03.11P–03.34P ([the design](../../../docs/design/ios/journal-talk.md)).
 `AppModel` builds one driver where the build has a server, files `journal-talk-access` unexpected where it cannot compose
 one (that build has no Talk button), tells it when the app leaves the foreground, and tells the room before every account
-change. The driver's hand-over is the room's (`JournalModel.handOverToTalk`): the editor lets go of the keyboard, typing
+change and again once that change has finished, failed or been called off (`JournalModel.talkSeatSettled`): in between
+the driver begins nothing, neither a press nor a recovery. The driver holds its room weakly and asks it three things
+(`TalkRoom`). Its hand-over is the room's (`JournalModel.handOverToTalk`): the editor lets go of the keyboard, typing
 that waits unsaved is saved, and the page is Talk's (`pageHold`) until the press is answered or its take has ended and a
 read of the page Talk left has succeeded. That read takes the page whatever the editor was doing, since nothing can be
 typed meanwhile; one that fails keeps the page Talk's, shows the room's failed read, files `journal-talk-hand-back` once,
@@ -1174,10 +1177,12 @@ carried out as a take's are: its result reads, its saves with the store's word a
 for `RESULT_POLL` and `RECOVER_FOR`, the store zone's offset, and `timeChanged()`. It opens no door and no microphone,
 keeps the screen awake for nothing and asks for no background time; the app leaving changes nothing of it, a read in
 flight answering or failing on the return. A press or an Undo that ends it lets its reads go, and so does its own end. It
-takes no hold of the page: each of its writes of the page that committed (`rewrites`) meets the room as a change made
-elsewhere, and the room reads the page again by its own rule, which does not while the editor is dirty or editing, so a
-write under a focused editor is not drawn there and the next keystroke's save writes the editor's page over it. Nothing
-is said of a recovery: no band, no line, no haptic.
+takes no hold of the page, and a session's answer is stepped over the page as the editor has it saved (R-16): before it,
+the room saves typing that waits unsaved (`JournalModel.saveTypingBeforeTalk`), as at a press but taking no hold and
+leaving the keyboard alone, so typing wins; where that save does not commit the answer is fed as a read that failed and
+read again `RESULT_POLL` later. Each of its writes of the page that committed is read into the editor in the same turn
+(`JournalModel.readPageTalkWrote`), whatever the editor's focus, and the editor keeps the caret's place in the text
+(`JournalBodyText.Coordinator.keptSelection`). Nothing is said of a recovery: no band, no line, no haptic.
 
 The `journal-talk-<script>` boards (`TalkFixture`, Debug simulator) sign in on the model server, all but `signed-out`;
 write the design's Thursday, Friday and Saturday pages; and give the room's driver the played AI service, subscription and
@@ -1195,6 +1200,8 @@ end. Wherever the app runs on the model server, the driver it composes talks to 
 during that take, answers the take's first session with its settled words a moment after launch, so its mark is seen
 recovered. `JournalTalkFlowTests` walks a take to words on the page and Stop, Undo, a refusal, the sign-in door from Talk, the
 app leaving during a take, a take the app was ended during recovered once it is launched again, and the largest text; `JournalTalkCaptures` takes every board's state.
+A UI test asserts final states or states that stand until it acts, and a window a fixture holds open for the test is at
+least ten seconds, since one read of the screen can take four on the runner.
 
 Fonts are bundled from official OFL sources, with licences alongside each family:
 

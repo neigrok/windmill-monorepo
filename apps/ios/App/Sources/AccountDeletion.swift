@@ -68,6 +68,7 @@ extension AppModel {
     journal.editing = false
     guard flushRooms() else { return failDeletion(reporting: "flush") }
     beforeAccountChange()
+    defer { journal.talkSeatSettled() }
     deletion = .deleting; accountTransition = true; signingOut = true
     defer { accountTransition = false; signingOut = false }
     let session: SignOutSession

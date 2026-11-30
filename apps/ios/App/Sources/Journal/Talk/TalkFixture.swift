@@ -167,7 +167,7 @@ enum TalkFixture {
     driver = try TalkDriver(
       runner: runner, access: access,
       capture: MicrophoneCapture(microphone: microphone, foreground: ApplicationForeground(), telemetry: telemetry),
-      handOver: { [weak journal = model.journal] in journal?.handOverToTalk() ?? false },
+      room: model.journal,
       backgroundTime: runtime.background, keepAwake: { ScreenAwake.app.keep($0, for: .talk) }, clock: clock,
       mint: {
         calls += 1

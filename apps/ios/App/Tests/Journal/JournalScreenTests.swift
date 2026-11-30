@@ -366,6 +366,40 @@ nonisolated final class ClockCountingReplica: Replica {
     #expect(view.font?.pointSize == 19)
   }
 
+  // A page read into a focused editor whose caret stood at the end of a recovery's arrived words: the caret goes to the end
+  // of the words the recovery put in place, and the next keystroke lands after them (R-16).
+  @Test func aPageReadIntoTheEditorKeepsTheCaretAtItsOffset() {
+    let view = editor("").textView
+    let coordinator = JournalBodyText(text: .constant(""), focused: .constant(true), fontSize: 17).makeCoordinator()
+    let styling = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [], underlined: false)
+    coordinator.updateText(view, text: "Up early.\n\nWalked to", styling: styling, fades: false)
+    view.selectedRange = NSRange(location: 20, length: 0)
+    coordinator.updateText(view, text: "Up early.\n\nWalked to the river.", styling: styling, fades: false)
+    view.insertText("X")
+    #expect(view.text == "Up early.\n\nWalked to the river.X")
+  }
+
+  // R-16: each end of a selection through a text replaced under it, the change being "shop" made "river" at offset 25:
+  // before the change it stays, from the change's first character to its last it goes to the change's end, and from the
+  // change's old end on it moves by the change's length.
+  @Test(arguments: [(NSRange(location: 4, length: 0), NSRange(location: 4, length: 0)),
+                    (NSRange(location: 36, length: 0), NSRange(location: 37, length: 0)),
+                    (NSRange(location: 26, length: 0), NSRange(location: 30, length: 0)),
+                    (NSRange(location: 25, length: 0), NSRange(location: 30, length: 0)),
+                    (NSRange(location: 29, length: 0), NSRange(location: 30, length: 0)),
+                    (NSRange(location: 4, length: 10), NSRange(location: 4, length: 10)),
+                    (NSRange(location: 26, length: 10), NSRange(location: 30, length: 7)),
+                    (NSRange(location: 0, length: 43), NSRange(location: 0, length: 44))])
+  func aTextReplacedUnderASelectionKeepsItsPlaceInTheText(_ selection: NSRange, _ kept: NSRange) {
+    let view = editor("").textView
+    let coordinator = JournalBodyText(text: .constant(""), focused: .constant(true), fontSize: 17).makeCoordinator()
+    let styling = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [], underlined: false)
+    coordinator.updateText(view, text: "Up early.\n\nWalked to the shop. Home by six.", styling: styling, fades: false)
+    view.selectedRange = selection
+    coordinator.updateText(view, text: "Up early.\n\nWalked to the river. Home by six.", styling: styling, fades: false)
+    #expect(view.selectedRange == kept)
+  }
+
   @Test func equivalentSourceEditsRefreshNativeBytesAndHighlightTheCurrentRange() throws {
     let initial = "An e\u{301} before. I remembered the cafe\u{301} by the river."
     let revised = initial.precomposedStringWithCanonicalMapping
