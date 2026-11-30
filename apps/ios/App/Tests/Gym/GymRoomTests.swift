@@ -33,8 +33,8 @@ import GymDomain
     var routing = GymRoomRouting()
     let routine = ID<Routine>("coach-made")
     for signedOut in [true, false] {
-      #expect([WorkoutHandoff.keepRoutines, .you, .routine(routine), .buildRoutine].map { routing.receive($0, needsSignIn: signedOut, signedOut: signedOut) }
-              == [[.keepRoutines], [.openYou], [.routine(routine)], [.buildRoutine]])
+      #expect([WorkoutHandoff.keepRoutines, .you, .windmillOne, .routine(routine), .buildRoutine].map { routing.receive($0, needsSignIn: signedOut, signedOut: signedOut) }
+              == [[.keepRoutines], [.openYou], [.windmillOne], [.routine(routine)], [.buildRoutine]])
     }
     #expect(routing == GymRoomRouting())
   }

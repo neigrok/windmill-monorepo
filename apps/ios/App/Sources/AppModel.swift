@@ -36,10 +36,14 @@ final class AppModel {
   }
   var account: String? {
     didSet {
-      if oldValue != account { subscription.accountChanged(to: account) }
+      if oldValue != account {
+        buyWindmillOneSheet = false
+        subscription.accountChanged(to: account)
+      }
     }
   }
-  var keptWork = false
+  // A replica a sign-out with Keep left still holds work, as the engine's status reads it off the main actor.
+  var keptWork: Bool { runtime?.engine.status.keptWork ?? false }
   var accountName = ""
   var keepDismissed: Bool
   var keepSheetPresented = false
@@ -79,6 +83,8 @@ final class AppModel {
   var restore: SignInRestore?
   // Delete account's page, from You (27a–27g).
   var deletion: AccountDeletion?
+  // Windmill One buy sheet (31a–31j) presented directly from rooms such as Coach (30c).
+  var buyWindmillOneSheet = false
   // The sign-out under way, and what its question counts: each act the account has not confirmed once, however many scopes
   // it wrote (a roadmap made writes its entry and its steps apart), and each piece of device work.
   var signOutSession: SignOutSession? {
@@ -89,7 +95,7 @@ final class AppModel {
         return
       }
       let acts = try? runtime?.store.read { (store: StoreTransaction) throws -> Int in
-        Set(try store.device().activeReplica.outbox.filter { $0.state == .ready || $0.state == .sent }.map(\.gestureId)).count
+        try store.unsentGestures(of: store.activeReplica())
       }
       signOutChanges = (acts ?? signOutSession.ready + signOutSession.sent) + signOutSession.pending
     }
@@ -215,7 +221,7 @@ final class AppModel {
     // page at a press.
     if let runtime, runtime.settings.baseURL != nil {
       do {
-        journal.talk = try TalkDriver.make(runtime: runtime, telemetry: telemetry, handOver: { [weak journal = self.journal] in journal?.handOverToTalk() ?? false })
+        journal.talk = try TalkDriver.make(runtime: runtime, telemetry: telemetry, room: journal)
       } catch { telemetry.failure("journal-talk-access", kind: "unexpected", properties: ["room": "journal"]) }
     }
     subscription.sessionProvider = { [weak self] in
@@ -229,7 +235,7 @@ final class AppModel {
       accountName = preferences.string(forKey: "accountName:\(account)") ?? ""
     }
     if account != nil || journal.room?.stance == .holding || gym.hasData { welcome = false }
-    if let runtime, let pending = try runtime.store.read({ try $0.device().meta.pendingSignIn }), let token = runtime.tokens.token(for: pending) {
+    if let runtime, let pending = try runtime.store.read({ try $0.deviceMeta()?.meta.pendingSignIn }), let token = runtime.tokens.token(for: pending) {
       let identity = AuthIdentity(account: pending, token: token, name: preferences.string(forKey: "accountName:\(pending)") ?? "",
                                 email: preferences.string(forKey: "accountEmail:\(pending)") ?? "")
       pendingSignIn = PendingSignIn(identity: identity, method: preferences.string(forKey: "pendingAuthMethod") ?? "email", linked: preferences.bool(forKey: "pendingAuthLinked"), needsAppleAttachment: false, receiptPending: false)
@@ -314,6 +320,19 @@ final class AppModel {
 
   func openJournal() { openRoom(.journal) }
   func openYou() { journal.done(); sheet = .you }
+  func openWindmillOneBuySheet() {
+    guard account != nil, !authPaused, sheet == nil, !roomSheetUp, subscription.canBuyAppStore else { return }
+    journal.done()
+    buyWindmillOneSheet = true
+  }
+
+  func refreshSubscriptionIfNeeded() {
+    guard account != nil,
+          !(subscription.transport is UnconfiguredSubscriptionTransport),
+          !authPaused,
+          subscription.readState == .idle || subscription.readState == .unavailable else { return }
+    Task { await subscription.refresh() }
+  }
 
   // You's identity: the name, or the email when no name is set, and the account's one status.
   var identityTitle: String { account == nil ? String(localized: "Not signed in") : accountName.nilIfEmpty ?? accountEmail }
@@ -359,6 +378,7 @@ final class AppModel {
 
   func refresh() {
     poll(); gym.refresh(); advanceRestore()
+    if buyWindmillOneSheet, account == nil || authPaused { buyWindmillOneSheet = false }
   }
 
   // 02c: SignInRestore's rule opens the room and ends the arrival; a phone out of reach opens it at once and stops.
@@ -396,15 +416,15 @@ final class AppModel {
   func poll() {
     polledThrough = runtime?.engine.lastChange
     journal.refresh()
+    journal.recoverTalk()
     if runtime?.connectivity?.isOnline == false {
       telemetry.event("api_request_failed", properties: ["operation": "sync_hello", "route": "/v1/sync", "method": "GET", "failure_kind": "offline"])
     }
     do {
-      // Set only when they changed, so a poll that changes nothing redraws nothing (GymModel.publish).
+      // Set only when it changed, so a poll that changes nothing redraws nothing (GymModel.publish).
       if let runtime {
-        let polled = try runtime.account(), kept = try runtime.hasKeptWork()
+        let polled = try runtime.account()
         if account != polled { account = polled }
-        if keptWork != kept { keptWork = kept }
       }
     } catch {
       polledThrough = nil
@@ -443,6 +463,7 @@ final class AppModel {
     journal.talkSeatWillChange()
     roadmap?.flush()
     roadmap?.landed.forget()
+    buyWindmillOneSheet = false
     subscription.resetForAccountChange()
   }
 
@@ -486,6 +507,7 @@ final class AppModel {
     guard !Task.isCancelled, !backup.isCancelled else { return }
     refresh()
     runtime.updateTelemetryIdentity()
+    refreshSubscriptionIfNeeded()
     if !syncStarted {
       let outcome = journal.dirty ? (account == nil ? "anonymous" : authPaused ? "paused" : "signed_in") : "failed"
       telemetry.event("auth_restore", properties: ["outcome": outcome])
@@ -528,6 +550,7 @@ final class AppModel {
       refresh()
       runtime.updateTelemetryIdentity()
       subscription.sessionRefreshed()
+      refreshSubscriptionIfNeeded()
       if restoringSignIn {
         if let pending = pendingSignIn, preferences.string(forKey: "pendingAuthMethod") != nil {
           telemetry.event("auth_signed_in", properties: ["method": pending.method, "outcome": pending.linked ? "linked" : "ok"])
@@ -844,8 +867,11 @@ final class AppModel {
       try? await runtime.auth.logout(token: identity.token)
       throw AppFailure(message: Self.sameAccountRequired)
     }
-    // Signing in again to the account the phone holds changes no replica and releases nothing.
-    if account == nil { beforeAccountChange() }
+    // Signing in again to the account the phone holds changes no replica and releases nothing. A sign-in that changes the
+    // seat settles it however it ends.
+    let changing = account == nil
+    if changing { beforeAccountChange() }
+    defer { if changing { journal.talkSeatSettled() } }
     if gym.isAnonymous, let source = try? runtime.runner.read(Gym.scope, { "anonymous:" + $0.replica }) {
       if preferences.string(forKey: "coachAdoptionSource") != source || preferences.string(forKey: "coachAdoptionAccount") != identity.account {
         preferences.set(false, forKey: "coachAdoptionDiscard")
@@ -868,6 +894,7 @@ final class AppModel {
     catch { reportBoundary("auth_sign_in", error: error); throw error }
     runtime.updateTelemetryIdentity()
     subscription.sessionRefreshed()
+    refreshSubscriptionIfNeeded()
     if presentResult { presentSignInResult() }
   }
 
@@ -892,6 +919,8 @@ final class AppModel {
     choose("sign_out", screen: "you")
     guard flushRooms() else { await refuseSignOut(error ?? Self.signOutFailed); return }
     beforeAccountChange()
+    // The seat settles here unless the sign-out is held for the person's answer, whose every end settles it.
+    defer { if signOutSession == nil { journal.talkSeatSettled() } }
     accountTransition = true; signingOut = true
     defer { if authGeneration == generation { accountTransition = false; signingOut = false } }
     do {
@@ -924,6 +953,7 @@ final class AppModel {
       runtime.updateTelemetryIdentity()
       telemetry.event("auth_signed_out", properties: ["outcome": "ok"])
       sheet = nil; forgetAccount(session.account)
+      journal.talkSeatSettled()
       Task { await runtime.revokeSignedOutSessions(force: true) }
     } catch EngineError.signOutChanged {
       if let revocation { try? runtime.revocations.delete(for: revocation) }
@@ -936,7 +966,7 @@ final class AppModel {
 
   // The account has left this phone: none of it stays in the model or preferences, and Where to start? opens again.
   func forgetAccount(_ account: String) {
-    signOutSession = nil; signInSession = nil; restore = nil
+    signOutSession = nil; signInSession = nil; restore = nil; buyWindmillOneSheet = false
     preferences.removeObject(forKey: "accountName:\(account)"); preferences.removeObject(forKey: "accountEmail:\(account)")
     journal.liftInk()
     self.account = nil; journal.document = PageDocument(); journal.dirty = false; journal.editing = false; error = nil
@@ -952,6 +982,7 @@ final class AppModel {
   // signed in; its reason waits under Sign out, never in the sign-in steps' error.
   func refuseSignOut(_ reason: String) async {
     await signOutSession?.cancel(); signOutSession = nil; signOutRefusal = reason; error = nil
+    journal.talkSeatSettled()
     telemetry.event("auth_signed_out", properties: ["outcome": "refused"])
   }
 
@@ -991,6 +1022,7 @@ final class AppModel {
   func cancelSignOut() async {
     guard !accountTransition else { return }
     choose("cancel", screen: "you"); await signOutSession?.cancel(); signOutSession = nil; sheet = .you
+    journal.talkSeatSettled()
   }
 
   // Why Sign out did nothing when the phone itself failed it; a room that cannot save says so in its own words instead.

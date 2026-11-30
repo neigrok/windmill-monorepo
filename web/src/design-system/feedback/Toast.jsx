@@ -27,7 +27,7 @@ export function Toast({ children, tone = 'success', onClose, action = null }) {
         background: 'var(--surface-card)',
         borderLeft: `3px solid ${edge}`,
         boxShadow: 'var(--shadow-lg)',
-        fontFamily: 'var(--font-body)',
+        fontFamily: 'var(--font-text)',
         fontSize: 'var(--text-sm)',
         fontWeight: 600,
         color: 'var(--text-primary)',

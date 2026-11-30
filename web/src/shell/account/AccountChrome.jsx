@@ -61,7 +61,7 @@ const CSS = `
 const shell = {
   position: 'fixed', inset: 0, display: 'flex', justifyContent: 'center', overflow: 'auto',
   padding: 'var(--space-4)',
-  background: 'var(--surface-canvas)', fontFamily: 'var(--font-body)', color: 'var(--text-primary)',
+  background: 'var(--surface-canvas)', fontFamily: 'var(--font-text)', color: 'var(--text-primary)',
 };
 const card = {
   maxWidth: '100%', boxSizing: 'border-box', margin: 'auto', background: 'var(--surface-card)',

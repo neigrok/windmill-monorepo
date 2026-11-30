@@ -22,7 +22,7 @@
   min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-sm);
   line-height: 20px;
 }
@@ -83,7 +83,7 @@
   border: 0;
   background: transparent;
   color: var(--color-brand);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: calc((var(--text-xs) + var(--text-sm)) / 2);
   font-weight: 700;
   line-height: normal;

@@ -79,6 +79,25 @@ import XCTest
     XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.taken + " Home by six.", timeout: 30), "The typed words and the take's are saved together")
   }
 
+  // The app ended while a take listens: launched again, the page holds the words saved as they arrived, and once the
+  // session's result is read its part is replaced by the settled words; no take runs and nothing is recorded.
+  func testATakeTheAppWasEndedDuringIsRecoveredWhenItIsLaunchedAgain() {
+    let app = launch("words")
+    listening(app)
+    app.terminate()
+    app.launchArguments = ["-model-server", "-board", "journal-talk-words", "-restore-board"]
+    app.launch()
+    let editor = app.textViews["journal-editor"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 30))
+    XCTAssertTrue(editor.waitForValue(Self.settled, timeout: 30),
+                  "The page holds \((editor.value as? String)?.count ?? 0) characters after the relaunch")
+    XCTAssertTrue(editor.waitForValue(Self.taken, timeout: 45),
+                  "The page holds \((editor.value as? String)?.count ?? 0) characters once the take is recovered")
+    XCTAssertFalse(app.buttons["talk-stop"].exists, "No take runs after the relaunch")
+    XCTAssertFalse(app.descendants(matching: .any)["talk-line"].exists)
+    XCTAssertFalse(band(app).exists, "A recovery says nothing")
+  }
+
   func testUndoReturnsThePageToWhatItWasBeforeTheTake() {
     let app = launch("words")
     listening(app)

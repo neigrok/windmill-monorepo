@@ -298,7 +298,7 @@ export function ForkDoor({ open, presentation = 'sheet', treeId, signedIn = fals
 
 const TITLE_STYLE = {
   margin: 0,
-  fontFamily: 'var(--font-display)',
+  fontFamily: 'var(--font-text)',
   fontWeight: 700,
   fontSize: 'var(--text-xl)',
   color: 'var(--text-primary)',
@@ -306,7 +306,7 @@ const TITLE_STYLE = {
 
 const COPY_STYLE = {
   margin: '10px 0 0',
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-base)',
   lineHeight: 1.5,
   color: 'var(--text-secondary)',
@@ -314,7 +314,7 @@ const COPY_STYLE = {
 
 const FINE_PRINT_STYLE = {
   margin: '14px 0 0',
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-xs)',
   lineHeight: 1.5,
   color: 'var(--text-tertiary)',

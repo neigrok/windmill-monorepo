@@ -208,7 +208,7 @@ import SyncTesting
 
   // A door Coach opens over the workout hides it and hands the door to the room; a workout that cannot hide keeps the lifter
   // where they are and hands nothing on.
-  @Test(arguments: [WorkoutHandoff.keepRoutines, .you, .routine(ID("coach-made")), .buildRoutine])
+  @Test(arguments: [WorkoutHandoff.keepRoutines, .you, .windmillOne, .routine(ID("coach-made")), .buildRoutine])
   func aDoorOutOfTheWorkoutHidesItAndHandsTheDoorOn(door: WorkoutHandoff) throws {
     let (harness, gym) = try fixture(), workout = try begin(gym)
     harness.failNextCommit()

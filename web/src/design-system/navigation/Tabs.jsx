@@ -21,8 +21,8 @@ export function Tabs({ tabs, value, onChange, variant = 'pill', label = undefine
   return (
     <div ref={list} {...(tablist ? { role: 'tablist', 'aria-label': label, onKeyDown: choose } : {})}
       style={line
-        ? { display: 'flex', gap: 'var(--space-5)', borderBottom: '1px solid var(--border-subtle)', fontFamily: 'var(--font-body)' }
-        : { display: 'flex', gap: 4, padding: 4, background: 'var(--surface-sunken)', borderRadius: 'var(--radius-full)', width: 'fit-content', fontFamily: 'var(--font-body)' }}>
+        ? { display: 'flex', gap: 'var(--space-5)', borderBottom: '1px solid var(--border-subtle)', fontFamily: 'var(--font-text)' }
+        : { display: 'flex', gap: 4, padding: 4, background: 'var(--surface-sunken)', borderRadius: 'var(--radius-full)', width: 'fit-content', fontFamily: 'var(--font-text)' }}>
       {tabs.map((tab) => {
         const isActive = tab.value === value;
         const semantics = tablist ? { type: 'button', role: 'tab', id: `${panels}-${tab.value}`, 'aria-controls': `${panels}-${tab.value}-panel`,
@@ -39,7 +39,7 @@ export function Tabs({ tabs, value, onChange, variant = 'pill', label = undefine
               borderBottom: `2px solid ${isActive ? 'var(--color-brand)' : 'transparent'}`,
               background: 'transparent',
               color: isActive ? 'var(--text-primary)' : 'var(--text-tertiary)',
-              font: '700 14px/20px var(--font-body)',
+              font: '700 14px/20px var(--font-text)',
               cursor: 'pointer',
             } : {
               padding: '8px 18px',

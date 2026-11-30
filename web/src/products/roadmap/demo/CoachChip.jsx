@@ -193,7 +193,7 @@ export function CoachChip({ scene, nodeId, onMarkDone, completionCount = 0, cove
             style={{
               margin: 0,
               flex: 1,
-              fontFamily: 'var(--font-body)',
+              fontFamily: 'var(--font-text)',
               fontSize: 'var(--text-sm)',
               lineHeight: 1.45,
               fontWeight: 600,
@@ -235,7 +235,7 @@ export function CoachChip({ scene, nodeId, onMarkDone, completionCount = 0, cove
             borderRadius: 'var(--radius-full)',
             background: 'var(--color-brand)',
             color: 'var(--text-on-accent)',
-            fontFamily: 'var(--font-body)',
+            fontFamily: 'var(--font-text)',
             fontWeight: 700,
             fontSize: 'var(--text-sm)',
             cursor: 'pointer',

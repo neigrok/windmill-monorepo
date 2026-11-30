@@ -120,7 +120,8 @@ class LargestTypeTests {
             assertTrue("clock fits in280dp content: $bounds", bounds.left >= 20.dp && bounds.right <= 300.dp)
             assertTrue("clock keeps readable height: $bounds", bounds.height >= 28.dp)
         }
-        assertTrue("clock pair wraps without overlap", sinceSet.top >= workout.bottom)
+        assertTrue("clock pair sits side by side or wraps, without overlap: $workout, $sinceSet",
+            sinceSet.left >= workout.right || sinceSet.top >= workout.bottom)
     }
 
     // What is left for the region the block is pinned against. Below this a lifter reads a thread —
@@ -169,8 +170,8 @@ class LargestTypeTests {
 
     // The band grew a fourth stacked row this wave — the gate's refusal, in a slot held open in both
     // states — over a diff that does not get a floor of its own. Measured in a 700dp sheet with the
-    // gate SHUT: the band is 272dp (Apply 56 · the refusal 57 · the atomic promise 57 · Turn this
-    // down 46) and the diff keeps 317dp, still scrolling.
+    // gate SHUT: the band is 251dp (Apply 56 · the refusal 28.5 · the atomic promise 62.5 · Turn this
+    // down 56) and the diff keeps 378dp, still scrolling.
     @Test
     fun theReviewBandLeavesTheDiffReadableAtFontScaleTwoWithTheGateShut() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -228,12 +229,12 @@ class LargestTypeTests {
                     with(compose.density) { 700.dp.toPx() })
             // The refusal is off the semantics tree in BOTH states (`4m`), so its slot is measured as the
             // gap it holds open between Apply and the atomic promise rather than fetched by its text:
-            // 73dp here, the row's own 57 between the band's two 8dp gaps. Delete the row and this is 8.
+            // 44.5dp here, the row's own 28.5 between the band's two 8dp gaps. Delete the row and this is 8.
             val slot = with(compose.density) {
                 (atomic.positionInRoot.y - (apply.positionInRoot.y + apply.size.height)).toDp()
             }
             assertTrue("the refusal keeps its slot between Apply and the atomic promise, and it is $slot",
-                slot >= 57.dp)
+                slot >= 44.dp)
         } } finally { scope.cancel() }
     }
 
@@ -422,9 +423,7 @@ class LargestTypeTests {
                 canvas: 0 whole rows
             """.trimIndent(), drawnLedger())
             assertEquals("the ledger scrolls", true, scrolls("Set ledger"))
-            // This text engine draws the rack about 28 dp taller than the emulator does, so here the head, the row and the
-            // rack overrun the room and the page scrolls; on the emulator they fit, as L.7 draws them.
-            assertEquals("the page scrolls", true, scrolls("Rack page"))
+            assertEquals("the page scrolls", false, scrolls("Rack page"))
         } } finally { scope.cancel() }
     }
 

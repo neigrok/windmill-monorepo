@@ -11,7 +11,7 @@ drawings are the Figma files'.
 - Minimalistic, animation-rich
 - Light, airy base with a warm Tuscan earth palette (terracotta / olive / gold)
 - Organic vine/branch metaphor
-- Warm, rounded, friendly typography
+- One clear, friendly typeface
 - Soft, glowy motion (pulses, fades) rather than mechanical or bouncy
 - Simple line icons (Lucide)
 
@@ -100,16 +100,16 @@ pointer, and once as it comes into view on a phone
   near-black night (`#0B0B0C` canvas, `#171719` cards): slightly-elevated cards, warm off-white
   text, terracotta-400 as the brand step, and intensified glows. Each product room lights its own
   night under the same rules — journal a cool ink-black, gym a verdigris-grey stone.
-- **Type**: two families. **Baloo 2** (rounded, bold, high personality) for display — page
-  headers, big numbers. A product room's page title is Baloo 2 Bold 32px on a 40px line, 28px on
-  a 36px line at narrow width, letter-spacing 0 (Gym Figma style `Gym/Web/Title`). **Nunito**
-  (rounded, readable) for body/UI text. **JetBrains Mono** for count readouts ("6/17 done") and
-  item IDs only — never for prose. **Caveat** is the ink-notes hand, used only for Journal's ink
-  notes (the first-run notes under Product principles) and bundled in the app under the SIL Open Font License.
-  The public front page wears the Instrument look (`web/src/styles/tokens/looks.css`): its page type
-  is **Inter**, on one ground, with hairlines in place of shadows and card outlines, and a room's hue
-  only inside its own picture. The pictures keep the product's own type. The product and the public
-  pages not yet rebuilt keep the families above.
+- **Type**: one typeface. Every surface sets all its text in one face: **Inter** on web, the
+  system face on iOS (SF) and Android (Roboto). Weight and size carry hierarchy, never a second
+  family. A product room's page title is Bold 32px on a 40px line, 28px on a 36px line at narrow
+  width, letter-spacing 0 (Gym Figma style `Gym/Web/Title`). Gym's numerals are tabular figures
+  (OpenType `tnum`), so a column of loads lines up, and a count readout ("6/17 done") anywhere is
+  tabular too. Two exceptions on every surface: code and API keys are set in the system monospace,
+  and **Caveat** is the ink-notes hand, used only for Journal's ink notes (the first-run notes under
+  Product principles) and bundled in the iOS app under the SIL Open Font License.
+  The public front page wears the Instrument look (`web/src/styles/tokens/looks.css`): one ground,
+  hairlines in place of shadows and card outlines, and a room's hue only inside its own picture.
 - **Spacing**: 4px base unit, scale runs 4→128px (`--space-1`…`--space-32`). Generous padding
   throughout — nothing feels cramped.
 - **Backgrounds**: flat color, no photography, no gradients as backgrounds. The one gradient
@@ -160,22 +160,19 @@ pointer, and once as it comes into view on a phone
 
 ## Fonts
 
-**Baloo 2**, **Nunito** and **JetBrains Mono** are Google-Fonts stand-ins, not licensed brand
-fonts. They are self-hosted via `@fontsource`, imported in `web/src/styles/fonts.js`; the stacks
-live in `web/src/styles/tokens/fonts.css`. The product and the public pages not yet rebuilt use them.
-
-**Inter** is the typeface of the public pages in the Instrument look: the front page, the three
-product landings and the pricing page. It is self-hosted from `@fontsource-variable/inter`, declared
-in `web/src/shell/marketing/site.css` for the front page and the landings and in the generated
-`/instrument.css` for the pricing page, and named by `--look-font` in
-`web/src/styles/tokens/looks.css`. Only those pages fetch it: the service worker leaves it out of the
-precache.
+**Inter** is web's one face. It is self-hosted from `@fontsource-variable/inter` (the latin and
+latin-ext subsets), declared once in `web/src/styles/tokens/fonts.css` and named there by
+`--font-text`; the static pages in `web/public/` read the same file as `/fonts.css`, and the service
+worker precaches the faces with the app's shell. `--font-code` (`ui-monospace, 'SF Mono', Menlo,
+monospace`) sets code and keys alone. Gym's skin (`.gym-skin` in `web/src/products/gym/gymTokens.css`)
+turns every numeral under it tabular. Emails cannot self-host a face and name
+`Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`.
 
 ## Logo
 
 The approved logo is [Windmill, node 9:129](https://www.figma.com/design/v21I1eIsWkyIaN7byJ8GdV/Windmill?node-id=9-129):
-a four-colour windmill, cream house, olive hill and a terracotta "Windmill" wordmark in Baloo 2
-Bold. Child node `9:108` is the standalone mark.
+a four-colour windmill, cream house, olive hill and a terracotta "Windmill" wordmark, outlined in the
+artwork. Child node `9:108` is the standalone mark.
 
 | Asset | Role |
 |---|---|
@@ -197,8 +194,8 @@ Bold. Child node `9:108` is the standalone mark.
 - On the public pages in the Instrument look, the header and footer set the word "Windmill" in the
   page's type (Inter 600) beside the approved mark, and draw the night mark on a night ground. The
   front page and the product landings fall back to the day mark if the night mark fails to load
-  (`web/src/shell/marketing/SiteChrome.jsx`). The Inter word belongs to those pages; elsewhere the
-  assets above apply, the stacked lockup with its Baloo 2 wordmark included.
+  (`web/src/shell/marketing/SiteChrome.jsx`). Elsewhere the assets above apply, the stacked lockup
+  with its outlined wordmark included.
 - Outside the night mark, keep the artwork's own colours on light and dark surfaces; the logo has no
   background of its own.
 - Derive every raster icon from the compact SVG so geometry cannot drift between sizes.

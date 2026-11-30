@@ -129,7 +129,7 @@ export function ShareDialog({ open, onClose, treeId, visibility, mine, title = '
               style={{ width: '100%', boxSizing: 'border-box', padding: '10px 14px', marginBottom: 12,
                 borderRadius: 'var(--radius-lg)', border: '1.5px solid var(--border-default)',
                 background: 'var(--surface-card)', color: 'var(--text-secondary)',
-                fontFamily: 'var(--font-mono)', fontSize: 'var(--text-base)' }}
+                fontFamily: 'var(--font-text)', fontVariantNumeric: 'tabular-nums', fontSize: 'var(--text-base)' }}
             />
           )}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>

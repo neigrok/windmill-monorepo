@@ -43,7 +43,7 @@ export const gymLandingPage = {
       picture: {
         name: 'connect',
         label: t('gym.landing.own.picture'),
-        stages: [{ name: 'narrow', width: 356, height: 400 }, { name: 'wide', width: 600, height: 336 }],
+        stages: [{ name: 'narrow', width: 356, height: 432 }, { name: 'wide', width: 600, height: 336 }],
         Picture: picture('ConnectCard'),
       },
       features: [

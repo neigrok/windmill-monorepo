@@ -589,16 +589,25 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     await model.refresh()
     #expect(model.activityState == .bought && model.windmillOne == true)
 
-    // clearActivityState() can also clear .confirmingDelayed so it is never permanently wedged.
+    // clearActivityState() preserves .confirmingDelayed (INV-12: copy lag must not re-enable buying);
+    // only windmills confirmation or an account reset clears it.
+    let copyBehindPurchasable = SubscriptionResponse(
+      windmillOne: false, environment: "production", allowlisted: false, plan: nil,
+      accessUntil: nil, governing: nil, others: [], manage: nil, purchasable: ["app_store"], offer: nil
+    )
     transport.state.withLock {
-      $0.fetchResults = [.success(examples["never_subscribed_line_open"]!), .success(copyBehind)]
-      $0.claimResults = [.success(.recordedCopyBehind(copyBehind))]
+      $0.fetchResults = [.success(examples["never_subscribed_line_open"]!), .success(copyBehindPurchasable)]
+      $0.claimResults = [.success(.recordedCopyBehind(copyBehindPurchasable))]
     }
     await model.refresh()
     await model.buy()
     await model.confirmingTask?.value
     #expect(model.activityState == .confirmingDelayed)
+    #expect(!model.canBuyAppStore)
     model.clearActivityState()
+    #expect(model.activityState == .confirmingDelayed)
+    #expect(!model.canBuyAppStore)
+    model.resetForAccountChange()
     #expect(model.activityState == .idle)
   }
 

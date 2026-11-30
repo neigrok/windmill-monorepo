@@ -73,7 +73,7 @@ export function GalleryCard({
             <span className="wm-gc-block" style={{ height: 10, width: '100%' }} />
           ) : (
             <>
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 600, color: textSecondary, flexShrink: 0 }}>
+              <span style={{ fontFamily: 'var(--font-text)', fontVariantNumeric: 'tabular-nums', fontSize: 11, fontWeight: 600, color: textSecondary, flexShrink: 0 }}>
                 {stats.done}/{stats.total}
               </span>
               <div style={{ flex: 1, height: 6, borderRadius: '999px', background: pal.track, overflow: 'hidden' }}>
@@ -88,7 +88,7 @@ export function GalleryCard({
           {loading && <span className="wm-gc-block" style={{ height: 10, width: '45%' }} />}
           {!loading && author && (
             <>
-              <span style={{ width: 20, height: 20, borderRadius: '999px', background: hue.soft, color: textPrimary, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 10, flexShrink: 0 }}>
+              <span style={{ width: 20, height: 20, borderRadius: '999px', background: hue.soft, color: textPrimary, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-text)', fontWeight: 700, fontSize: 10, flexShrink: 0 }}>
                 {author.trim()[0].toUpperCase()}
               </span>
               <span style={{ fontSize: 11, fontWeight: 600, color: textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -108,7 +108,7 @@ export function GalleryCard({
 // tree while a button in the footer still takes its own clicks.
 function TitleLine({ href, color, children }) {
   const style = {
-    fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 16.5, color,
+    fontFamily: 'var(--font-text)', fontWeight: 700, fontSize: 16.5, color,
     overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
   };
   if (!href) return <span style={style}>{children}</span>;
@@ -121,7 +121,7 @@ export const GALLERY_CARD_CSS = `
   .wm-gc-open { text-decoration:none; }
   .wm-gc-open::after { content:''; position:absolute; inset:0; }
   .wm-gc-badge { position:absolute; right:8px; bottom:8px; padding:3px 9px; border-radius:var(--radius-full);
-                 font-family:var(--font-body); font-size:10px; font-weight:800; white-space:nowrap; }
+                 font-family:var(--font-text); font-size:10px; font-weight:800; white-space:nowrap; }
   .wm-gc-block { display:block; border-radius:var(--radius-sm);
                  background:linear-gradient(90deg, var(--neutral-100) 0%, var(--neutral-200) 50%, var(--neutral-100) 100%);
                  background-size:200% 100%; animation:wm-gc-sweep 2s linear infinite; }

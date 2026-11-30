@@ -16,7 +16,7 @@ const MARGIN = { left: 46, right: 14, top: 14, bottom: 26 };
 const COMPACT_MARGIN = { left: 30, right: 0, top: 0, bottom: 26 };
 const COMPACT_DOT_RADIUS = 2.5;
 const MINIMAL_MARGIN = { left: 32, right: 16, top: 20, bottom: 40 };
-// Mono at 10.5px is close to 6.4px per glyph; a gap label is drawn in place only when it fits.
+// A gap label in Inter at 10.5px averages under 6.4px per glyph; it is drawn in place only when it fits.
 const GLYPH_PX = 6.4;
 // One line of gap labels beneath the axis.
 const GAP_ROW_PX = 14;
@@ -166,13 +166,13 @@ export function dotChartLayout({
 }
 
 const text = {
-  fontFamily: 'var(--font-mono)',
+  fontFamily: 'var(--font-text)',
   fontSize: 10.5,
   fill: 'var(--text-tertiary)',
   fontVariantNumeric: 'tabular-nums',
 };
 const label = {
-  fontFamily: 'var(--font-mono)',
+  fontFamily: 'var(--font-text)',
   fontSize: 11,
   color: 'var(--text-tertiary)',
   fontVariantNumeric: 'tabular-nums',
@@ -240,7 +240,7 @@ export function DotChart({
   const xTicks = compact || minimal ? layout.xTicks.filter((_, index) => index === 0 || index === layout.xTicks.length - 1) : layout.xTicks;
 
   return (
-    <figure className={minimal ? 'dot-chart-minimal' : undefined} style={{ margin: 0, position: minimal ? 'relative' : undefined, fontFamily: 'var(--font-body)', color: 'var(--text-secondary)' }}>
+    <figure className={minimal ? 'dot-chart-minimal' : undefined} style={{ margin: 0, position: minimal ? 'relative' : undefined, fontFamily: 'var(--font-text)', color: 'var(--text-secondary)' }}>
       {caption && (
         <figcaption style={{ ...label, display: 'block', marginBottom: 6 }}>{caption}</figcaption>
       )}
@@ -333,7 +333,7 @@ export function DotChart({
           {[layout.xTicks[0], layout.xTicks.at(-1)].filter(Boolean).map((tick, index) => <text key={`${tick.at}-${index}`} x={index === 0 ? layout.plot.left : width - (minimal ? MINIMAL_MARGIN.right : MARGIN.right)} y={layout.plot.bottom + (minimal ? 33 : 17)} textAnchor={index === 0 ? 'start' : 'end'} style={axisText}>{tick.label}</text>)}
         </svg>}
       </div>
-      {(interactive || minimal) && !compact && layout.gaps.filter((gap) => minimal || !gap.fits).map((gap, index) => <p key={index} className="dot-chart-gap" style={{ ...label, ...(minimal ? { fontFamily: 'var(--font-body)', color: 'var(--text-secondary)' } : {}), fontSize: axisFontSize, lineHeight: '18px', margin: minimal ? '12px 0 0' : '4px 0 0', overflowWrap: 'anywhere' }}>{gap.label}</p>)}
+      {(interactive || minimal) && !compact && layout.gaps.filter((gap) => minimal || !gap.fits).map((gap, index) => <p key={index} className="dot-chart-gap" style={{ ...label, ...(minimal ? { fontFamily: 'var(--font-text)', color: 'var(--text-secondary)' } : {}), fontSize: axisFontSize, lineHeight: '18px', margin: minimal ? '12px 0 0' : '4px 0 0', overflowWrap: 'anywhere' }}>{gap.label}</p>)}
     </figure>
   );
 }

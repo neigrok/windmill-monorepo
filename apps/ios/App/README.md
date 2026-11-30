@@ -54,15 +54,17 @@ writes that checkpoint name to `<report>.ready`. The signed-out checkpoint inclu
 for local replay verification; the final report contains no credential.
 
 `SubscriptionModel` (`Sources/SubscriptionModel.swift`, wire types in `Sources/SubscriptionWire.swift`, StoreKit 2 and HTTP
-adapters in `Sources/SubscriptionStore.swift`) owns `GET /v1/subscription`, INV-12 purchasable gating, StoreKit 2 purchase
-and restore for `works.windmill.app.one.monthly`, `POST /v1/subscription/app-store/claims` (finishing transactions on 200,
-202 and 409, polling on 202 until `windmillOne` is true, keeping transactions unfinished on 400, 401, 429, 503 and transport
-errors), unfinished transaction reclaim at signed-in launch and `Transaction.updates` (skipping transactions whose
-`appAccountToken` names another account), and account-change resets. `TalkAccess` (`Sources/Subscription.swift`) currently
-reads `GET /v1/subscription` on its own and will consolidate onto `SubscriptionModel` once plan screens land. Production
-UI screens are not wired yet; only the Debug-only `-windmill-one-purchase-harness` (`Sources/PurchaseHarness.swift`) drives
-`SubscriptionModel` through a sheet (also printing any verified transaction's JWS to stdout for sandbox inspection). The
-entire harness is compiled under `#if DEBUG` and absent from Release builds.
+adapters in `Sources/SubscriptionStore.swift`) owns `GET /v1/subscription`, `GET /v1/ai/allowance`, INV-12 purchasable gating,
+StoreKit 2 purchase and restore for `works.windmill.app.one.monthly`, `POST /v1/subscription/app-store/claims` (finishing
+transactions on 200, 202 and 409, polling on 202 until `windmillOne` is true, keeping transactions unfinished on 400, 401,
+429, 503 and transport errors), unfinished transaction reclaim at signed-in launch and `Transaction.updates` (skipping
+transactions whose `appAccountToken` names another account), and account-change resets. `PlanScreens.swift` renders the
+Windmill One buy/restore sheet (`WindmillOneBuySheet`), the Plan page in every §3.2 state (`PlanScreen`), Apple's Manage
+Subscriptions / Refund / billing-message sheets (`StoreKitActions`, `StoreKitMessagesModifier`), the signed-in Plan row in
+You (`AccountSheet.swift`), Coach's `Get Windmill One` recovery button when `canBuyAppStore` is true (`CoachTab.swift`), and
+the `Manage subscription` row in account deletion when a production subscription auto-renews (`AccountDeletion.swift`).
+Nothing about Windmill One is shown while signed out, and no buy control appears while `purchasable` is empty or in a
+non-allowlisted sandbox build. `TalkAccess` (`Sources/Subscription.swift`) still reads `GET /v1/subscription` on its own.
 
 `AppModel` coordinates one account, runtime and active replica for the rooms. The engine subscribes
 gym's and journal's scopes from its iOS registry, and roadmap's where the build carries the Roadmap room
@@ -1126,13 +1128,16 @@ did; `pressedAt` and `mustEndBy`; `checking`; and `now()`, the take's clock whil
 `refused` or `service`; for a failed bridge the sentence comes from the end's cause. `mustEndBy` and `offersUndo` are
 read from every step, since a step by a new offset can bring the end nearer or end the offer. A press that is stepped
 forgets what the last Undo did. `page` is `Equatable`, so a step that shows the same page notifies nothing.
-`TalkDriver.make(runtime:telemetry:handOver:transport:)` composes it from the runtime, its `transport` the
-place for `PlayedTalkService` (Debug, simulator), which plays the AI service's doors for tests.
+`TalkDriver.make(runtime:telemetry:room:transport:)` composes it from the runtime in its room (`TalkRoom`, which the
+journal room is), its `transport` the place for `PlayedTalkService` (Debug, simulator), which plays the AI service's
+doors for tests.
 
 The journal room runs Talk from Journal · iOS 03.11P–03.34P ([the design](../../../docs/design/ios/journal-talk.md)).
 `AppModel` builds one driver where the build has a server, files `journal-talk-access` unexpected where it cannot compose
 one (that build has no Talk button), tells it when the app leaves the foreground, and tells the room before every account
-change. The driver's hand-over is the room's (`JournalModel.handOverToTalk`): the editor lets go of the keyboard, typing
+change and again once that change has finished, failed or been called off (`JournalModel.talkSeatSettled`): in between
+the driver begins nothing, neither a press nor a recovery. The driver holds its room weakly and asks it three things
+(`TalkRoom`). Its hand-over is the room's (`JournalModel.handOverToTalk`): the editor lets go of the keyboard, typing
 that waits unsaved is saved, and the page is Talk's (`pageHold`) until the press is answered or its take has ended and a
 read of the page Talk left has succeeded. That read takes the page whatever the editor was doing, since nothing can be
 typed meanwhile; one that fails keeps the page Talk's, shows the room's failed read, files `journal-talk-hand-back` once,
@@ -1159,8 +1164,27 @@ its Update and Open Settings are told as `journal_talk_band`. Signed out, a pres
 with Talk's reason (`AppModel.RoomSignIn.talk`), and a sign-in from it presses again. Without Windmill One the band says
 *Talk is part of Windmill One.* with the dismiss until the store door exists (`TalkBand.refused`). Magic Tap starts and
 ends a take, the band's sentence is announced once it stands, and the take's haptics play as the design names them. The
-screen is kept awake through `ScreenAwake.app`, the app's one hold on it, which the workout screen holds too. Nothing
-recovers a mark a take left standing yet.
+screen is kept awake through `ScreenAwake.app`, the app's one hold on it, which the workout screen holds too.
+
+A mark a take left standing, by an app ended during it or a take that ended with a lost session's result still to come,
+is recovered (§5.6) through the driver's `recover()`. The room gives that word (`JournalModel.recoverTalk`) when it
+opens and at every poll of the app's (`AppModel.poll`), which runs at launch, at each return to the foreground and at
+each change the sync engine reports, a pull landing among them; never while a press is being checked or a take runs or
+still ends. The driver gives it itself after a step that ended a take with its mark standing (`recoversEndedTakes`,
+which the shared stories' replay turns off, as they feed `recover` themselves). It begins a recovery only signed in
+with a session the server takes, with no press, take or recovery under way, over the journal's scope pulled whole in
+this replica, its checkpoint clean (`Reader.checkpoint().cleanSeq`, as a claim's reconciliation waits for), and a mark
+standing, so a launch with no mark tells nothing; the account is asked for last, and the recovery reads under its seat. A recovery's steps are
+carried out as a take's are: its result reads, its saves with the store's word after one that did not commit, its timer
+for `RESULT_POLL` and `RECOVER_FOR`, the store zone's offset, and `timeChanged()`. It opens no door and no microphone,
+keeps the screen awake for nothing and asks for no background time; the app leaving changes nothing of it, a read in
+flight answering or failing on the return. A press or an Undo that ends it lets its reads go, and so does its own end. It
+takes no hold of the page, and a session's answer is stepped over the page as the editor has it saved (R-16): before it,
+the room saves typing that waits unsaved (`JournalModel.saveTypingBeforeTalk`), as at a press but taking no hold and
+leaving the keyboard alone, so typing wins; where that save does not commit the answer is fed as a read that failed and
+read again `RESULT_POLL` later. Each of its writes of the page that committed is read into the editor in the same turn
+(`JournalModel.readPageTalkWrote`), whatever the editor's focus, and the editor keeps the caret's place in the text
+(`JournalBodyText.Coordinator.keptSelection`). Nothing is said of a recovery: no band, no line, no haptic.
 
 The `journal-talk-<script>` boards (`TalkFixture`, Debug simulator) sign in on the model server, all but `signed-out`;
 write the design's Thursday, Friday and Saturday pages; and give the room's driver the played AI service, subscription and
@@ -1175,8 +1199,13 @@ microphone, so a press of Talk plays the script by its name: `listening`, `words
 microphone; `signed-out` opens the sign-in door and, signed in, plays `words`. `-DWC` and `-RM` at a board's end draw
 unsettled words as Differentiate Without Colour and Reduce Motion do. The take's clock skips ahead for `last-minute`,
 `limit` and `midnight`, and `midnight` and `day-end-press` read the store's moment as 90 and 10 seconds before the day's
-end. `JournalTalkFlowTests` walks a take to words on the page and Stop, Undo, a refusal, the sign-in door from Talk, the
-app leaving during a take and the largest text; `JournalTalkCaptures` takes every board's state.
+end. Wherever the app runs on the model server, the driver it composes talks to a played AI service
+(`TalkFixture.transport`), and a board whose take speaks, launched again with `-restore-board` after the app was ended
+during that take, answers the take's first session with its settled words a moment after launch, so its mark is seen
+recovered. `JournalTalkFlowTests` walks a take to words on the page and Stop, Undo, a refusal, the sign-in door from Talk, the
+app leaving during a take, a take the app was ended during recovered once it is launched again, and the largest text; `JournalTalkCaptures` takes every board's state.
+A UI test asserts final states or states that stand until it acts, and a window a fixture holds open for the test is at
+least ten seconds, since one read of the screen can take four on the runner.
 
 Text is set in the system face, SF: every number gym shows takes its monospaced digits, and only code and keys take
 SF Mono. The one bundled face is [Caveat](https://github.com/google/fonts/tree/main/ofl/caveat), regular, for the
@@ -1407,14 +1436,18 @@ bash apps/ios/App/Tools/board_bench.sh    # SIM=<udid> uses a booted simulator, 
 ```
 
 `Tests/Roadmap/Board/BoardBenchmarks.swift`, hosted in the app, plants the 5,000-step handbook through the domain and
-times the room's read of the open roadmap, which the model takes at every change of the phone's copy (the account's
-read, the domain's Board and legend, every step's row, the groups and what follows each step), against the first frame's
-second; and the Board read again under each query a person asks of it (*Newest First*, one kind shown, Find's first key,
-a word, a branch), against a frame at 60 a second, since Find reads it at every key. It times *Recolor* and *Delete N
-Steps* too, each one act of a hundred parts and of a thousand on a phone never signed in, against the two seconds past
-which the App Hang report names the app frozen, since the room writes on the main actor. On an iPhone 17 simulator on an
-M3 Pro, one run: Recolor takes 517 ms for a hundred steps and 5.0 s for a thousand, and Delete 660 ms and 5.8 s, so the
-thousand are over. A part costs about 5 ms, which on the stepped engine's store in Debug no longer grows with the
+times the room's read of the open roadmap from its records (the domain's records of it, the account's read, the domain's
+Board and legend, every step's row, the groups and what follows each step), against the first frame's second. It times
+the domain's reading of the roadmap again after a change, which the model takes on the main actor at every change of the
+phone's copy: after a change of marks alone, read over the tree scope the room holds (`RoadmapModel.TreeScopes`), against
+a frame at 60 a second, and after a change of a step, whose view hands back every other record as it held it, so the
+scope decodes only the one, against the web's 50 ms. It times the Board read again under each query a person asks of it
+(*Newest First*, one kind shown, Find's first key, a word, a branch), against a frame at 60 a second, since Find reads it
+at every key. It times *Recolor* and *Delete N Steps* too, each one act of a hundred parts and of a thousand on a phone
+never signed in, against the two seconds past which the App Hang report names the app frozen, since the room writes on
+the main actor. On an iPhone 17 simulator (iOS 27.0) on an M3 Pro whose load average stood between 100 and 220, one run:
+Recolor takes 766 ms for a hundred steps and 8.0 s for a thousand, and Delete 1.0 s and 10.0 s, so the thousand are
+over. A part costs about 5 ms, which on the stepped engine's store in Debug no longer grows with the
 roadmap (39 to 56 ms a part of an act of a hundred, at 250 steps and at 5,000); a Debug profile puts more than half of
 it in the views each of its reads and commits builds, which walk the outbox entry that planted its step, 500 records, to
 fold the one it names (the dogfood tree's `m1-read-a-planted-step-without-parsing-its-whole-entry`).
@@ -1422,12 +1455,13 @@ fold the one it names (the dogfood tree's `m1-read-a-planted-step-without-parsin
 three times, and flings the list eight times down through Up next and Locked and eight times back. The app measures
 itself there (`BoardFrames`, written to the launch's `-board-measures` file): the time from the switch's tap to the
 Board's first frame, and for each scroll, from the finger's first move to the list at rest, the gaps between the frames
-a display link on the main actor sees and how long the main actor worked in each, judged as a Graph gesture's are. On an
-iPhone 17 simulator on an M3 Pro, one run: the room's read of the open roadmap takes 14 ms at the median of five, 1% of
-the first frame's second; the Board read again under a query takes 2.3 ms (a branch) to 5.8 ms (*Newest First*), a
-seventh to a third of a frame; the switch to the Board's first frame takes 96 to 112 ms, a tenth of its second; and
-sixteen flings through the list are given 2,433 frames, one of them later than a frame and a half, with the main actor's
-work in a frame at 1.8 ms at the median, 7.5 ms at the nineteenth of twenty and 18 ms at most. The same cautions hold as
+a display link on the main actor sees and how long the main actor worked in each, judged as a Graph gesture's are. In
+the same run: the room's read of the open roadmap takes 51 ms at the median of five, 5% of the first frame's second; the
+domain's reading after a change of marks takes 6.9 ms, two fifths of a frame, and after a change of a step 36 ms, 71% of
+its 50 ms; the Board read again under a query takes 2.4 ms (a branch) to 5.4 ms (*Newest First*), a seventh to a third
+of a frame; the switch to the Board's first frame takes 94 to 95 ms, a tenth of its second; and sixteen flings through
+the list are given 2,433 frames, four of them later than a frame and a half, with the main actor's work in a frame at
+1.7 ms at the median, 9.0 ms at the nineteenth of twenty and 29 ms at most. The same cautions hold as
 for the Graph's: the Mac is faster than any iPhone the app supports, so the share is the margin a phone has to spend,
 and no phone has run the Board's benchmark. Both classes run only under `WM_BOARD_BENCH=1`, which the script sets, so
 the unit scheme and the UI shards skip them.

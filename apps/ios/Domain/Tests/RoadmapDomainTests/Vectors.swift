@@ -155,7 +155,7 @@ extension RecordKey {
 
 extension RoadmapTree {
   // `{operation: "roadmap", id, listed, tree, overlay: {drawn, queued} | null, read}`: one roadmap's records as a replica holds them.
-  init(replica input: JSON) throws {
+  static func records(replica input: JSON) throws -> (id: ID<RoadmapEntry>, listed: Record?, tree: [Record], overlay: [Record]?, read: Bool) {
     let overlay: JSON? = try input.member("overlay").nullable { $0 }
     let queued = try (overlay?["queued"]?.asArray() ?? []).map(RecordKey.init(view:))
     let overlaid = try overlay.map { (overlay: JSON) throws -> [Record] in
@@ -163,8 +163,13 @@ extension RoadmapTree {
         try Record(view: view, isPending: queued.contains(try RecordKey(view: view)))
       }
     }
-    try self.init(id: ID(RecordID(try input.member("id").asString())), listed: try input.member("listed").nullable { try Record(view: $0) },
-                  tree: try input.member("tree").asArray().map { try Record(view: $0) }, overlay: overlaid, read: try input.member("read").asBool())
+    return (ID(RecordID(try input.member("id").asString())), try input.member("listed").nullable { try Record(view: $0) },
+            try input.member("tree").asArray().map { try Record(view: $0) }, overlaid, try input.member("read").asBool())
+  }
+
+  init(replica input: JSON) throws {
+    let held = try Self.records(replica: input)
+    try self.init(id: held.id, listed: held.listed, tree: held.tree, overlay: held.overlay, read: held.read)
   }
 
   var form: JSON {

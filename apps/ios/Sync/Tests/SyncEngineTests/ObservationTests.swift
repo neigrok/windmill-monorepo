@@ -6,7 +6,7 @@ import SyncCore
 @testable import SyncEngine
 import SyncModelServer
 import SyncReplica
-import SyncStore
+@testable import SyncStore
 import SyncTesting
 import Synchronization
 import Testing
@@ -454,6 +454,30 @@ struct ObservationTests {
     rig.connectivity.set(online: false)
     await rig.engine.settle()
     #expect(status.online == false)
+  }
+
+  // A replica a sign-out kept whose device row no longer reads leaves the rest of the status to move on: the status keeps
+  // the kept work it showed while the connection it shows changes, and the failure reports once, however many reads meet it.
+  @Test func aKeptReplicaThatCannotBeReadLeavesTheRestOfTheStatusToMoveOn() async throws {
+    let recorder = TelemetryTests.Recorder()
+    let rig = try Rig(account: "A", pendingDeviceWork: { product, rows in product == "probe" ? rows.members.map(\.key) : [] },
+                      telemetry: recorder)
+    let status = rig.engine.status
+    rig.connectivity.set(online: false)
+    try rig.commit(Gesture(changes: [], local: [DeviceWrite(key: "rack", value: ["latest": "first"])]))
+    try await rig.engine.signOut().finish(.keep)
+    await rig.engine.settle()
+    #expect((status.keptWork, status.online) == (true, false))
+    try await rig.store.writer.write { db in
+      try db.execute(sql: "UPDATE device_row SET value = x'7b' WHERE replica IN (SELECT handle FROM replica WHERE state = 'dormant')")
+    }
+    for online in [true, false, true] {
+      rig.connectivity.set(online: online)
+      await rig.engine.settle()
+      #expect((status.keptWork, status.online) == (true, online))
+    }
+    await TelemetryTests().drain(rig.engine.core.telemetry)
+    #expect(recorder.failures == [TelemetryTests.Recorded(name: "sync_kept_work", kind: "decode", properties: [:], durationMs: nil)])
   }
 
   // A view released and asked for again while the hub awaits a load for an earlier change stays registered, and keeps

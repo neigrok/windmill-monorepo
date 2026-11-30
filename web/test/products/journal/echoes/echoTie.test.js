@@ -254,7 +254,7 @@ test('the stamp is the day row’s own glyph run, today included — a copy, nev
   assert.equal(stampWeekday('2026-08-31'), 'MON 31 AUG');
   const meta = /\.journal-meta \{([^}]*)\}/.exec(CSS)[1];
   const stamp = /\.je-margin-stamp \{([^}]*)\}/.exec(CSS)[1];
-  for (const face of ['12px', '0.04em', 'var(--font-mono)']) {
+  for (const face of ['12px', '0.04em', 'var(--font-text)', 'tabular-nums']) {
     assert.ok(meta.includes(face) && stamp.includes(face), `the stamp and the day row differ on ${face}`);
   }
 });

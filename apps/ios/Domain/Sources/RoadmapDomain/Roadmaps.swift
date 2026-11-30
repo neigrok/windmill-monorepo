@@ -127,30 +127,12 @@ extension RoadmapTree {
   // last stamped at the time of the newest engine stamp among them as the device holds them, which orders a roadmap no
   // server has received.
   public init(id: ID<RoadmapEntry>, listed: Record?, tree: [Record], overlay: [Record]?, read: Bool = true) throws(DecodeError) {
+    try self.init(id: id, listed: listed, scope: TreeScope(tree), overlay: overlay, read: read)
+  }
+
+  // The roadmap over a tree scope read before, as `init(id:listed:tree:overlay:read:)` reads it from that scope's records.
+  public init(id: ID<RoadmapEntry>, listed: Record?, scope: TreeScope, overlay: [Record]?, read: Bool = true) throws(DecodeError) {
     let overlaid = overlay ?? []
-    var meta: RoadmapMeta?
-    var nodes: [Step] = []
-    var edges: [Edge] = []
-    var kinds: [Kind] = []
-    for record in tree {
-      if record.holds(RoadmapMeta.self), record.id == RoadmapMeta.singleton.record { meta = try RoadmapMeta(Fields(record)) }
-      if record.holds(RoadmapStep.self) {
-        let step = try RoadmapStep(Fields(record))
-        nodes.append(Step(id: step.id.description, present: record.present, born: record.born, rc: record.rc.map(Instant.init(ms:)),
-                          ru: record.ru.map(Instant.init(ms:)), label: step.label, icon: step.icon, color: step.color, ord: step.ord,
-                          status: step.status, description: step.description, links: step.links, branch: step.branch?.description,
-                          branchStamp: record.stamps["branch"]))
-      }
-      if record.holds(RoadmapLink.self) {
-        let link = try RoadmapLink(Fields(record))
-        edges.append(Edge(from: link.from.description, to: link.to.description, present: record.present))
-      }
-      if record.holds(RoadmapKind.self) {
-        let kind = try RoadmapKind(Fields(record))
-        kinds.append(Kind(id: kind.id.description, present: record.present, born: record.born, hue: kind.hue, label: kind.label,
-                          description: kind.description, ord: kind.ord))
-      }
-    }
     var marks: [Mark] = []
     var pointers: [Pointer] = []
     for record in overlaid {
@@ -168,21 +150,115 @@ extension RoadmapTree {
       }
     }
     let place: RoadmapEntry.Parent?
-    if let listed { place = try RoadmapEntry(Fields(listed)).parent } else { place = meta?.parent }
-    let held = tree + overlaid
-    let received = ([listed?.ru] + held.map(\.ru)).compactMap { $0 }.max()
-    let stamped = ([listed].compactMap { $0 } + held).flatMap { (record: Record) -> [Stamp] in
-      [record.born, record.life?.stamp].compactMap { $0 } + Array(record.stamps.values)
-    }.max()
-    let madeHere = !tree.isEmpty && held.allSatisfy { $0.ru == nil }
-    let metadata = meta.map { (meta: RoadmapMeta) -> Metadata in
+    if let listed { place = try RoadmapEntry(Fields(listed)).parent } else { place = scope.meta?.parent }
+    let received = ([listed?.ru, scope.received] + overlaid.map(\.ru)).compactMap { $0 }.max()
+    let stamped = [TreeScope.newestStamp(of: [listed].compactMap { $0 } + overlaid), scope.stamped].compactMap { $0 }.max()
+    let madeHere = !scope.isEmpty && scope.unreceived && overlaid.allSatisfy { $0.ru == nil }
+    let metadata = scope.meta.map { (meta: RoadmapMeta) -> Metadata in
       Metadata(title: meta.title, guide: meta.guide, guideInherited: meta.guideInherited, root: (meta.root ?? id).description, depth: meta.depth,
                visibility: meta.visibility, reach: meta.reach, forkedFrom: meta.forkedFrom?.description)
     }
     self.init(id: id.description, present: listed.map { $0.life?.isAlive == true } ?? true, read: read || madeHere ? .loaded : .unread,
               own: listed != nil, updatedAt: received.map(Instant.init(ms:)), stampedAt: stamped.map { Instant(ms: $0.ms) },
-              parent: place.map { Parent(tree: $0.tree.description, step: $0.step.description) }, meta: metadata, nodes: nodes, edges: edges,
-              kinds: kinds, marks: marks, pointers: pointers)
+              parent: place.map { Parent(tree: $0.tree.description, step: $0.step.description) }, meta: metadata,
+              structure: scope.structure, marks: marks, pointers: pointers)
+  }
+
+  // A roadmap's tree scope as the domain reads it from the engine's records: its meta, its structure, the newest time the
+  // server received one of them and the newest stamp the device holds of them, and each record beside what the domain
+  // read of it. It stands while those records do, so a change of the owner's overlay alone reads the roadmap again over
+  // it, decoding, sorting and indexing none of them; and a scope read again over it decodes only the records that changed.
+  public struct TreeScope: Sendable {
+    // What the domain reads of one record of the scope.
+    enum Part: Sendable {
+      case meta(RoadmapMeta), step(Step), link(Edge), kind(Kind), other
+    }
+
+    let meta: RoadmapMeta?
+    let structure: Structure
+    let received: Int64?
+    let stamped: Stamp?
+    let isEmpty: Bool
+    // None of its records carries the server's `ru`.
+    let unreceived: Bool
+    // Its records in the order they came, and what the domain read of each, at the same place.
+    let records: [Record]
+    let parts: [Part]
+
+    // `held` is the same scope read from records before: a record that stands as it read it is not decoded again. The
+    // views hand over the records a change left alone as they were, in their places, so while the scope holds as many
+    // records as before each is compared with the one at its place, and otherwise found by its key.
+    public init(_ tree: [Record], over held: TreeScope? = nil) throws(DecodeError) {
+      let placed = held?.records.count == tree.count
+      var kept: [RecordKey: Int] = [:]
+      if let held, !placed {
+        kept = Dictionary(held.records.enumerated().map { (RecordKey($0.element.type, $0.element.id), $0.offset) }) { first, _ in first }
+      }
+      var parts: [Part] = []
+      parts.reserveCapacity(tree.count)
+      var meta: RoadmapMeta?
+      var nodes: [Step] = []
+      var edges: [Edge] = []
+      var kinds: [Kind] = []
+      for (place, record) in tree.enumerated() {
+        let before = placed ? place : kept[RecordKey(record.type, record.id)]
+        let part: Part
+        if let held, let before, held.records[before] == record { part = held.parts[before] } else { part = try Self.part(of: record) }
+        parts.append(part)
+        switch part {
+        case .meta(let read): meta = read
+        case .step(let step): nodes.append(step)
+        case .link(let edge): edges.append(edge)
+        case .kind(let kind): kinds.append(kind)
+        case .other: break
+        }
+      }
+      self.meta = meta
+      structure = Structure(nodes: nodes, edges: edges, kinds: kinds)
+      received = tree.compactMap(\.ru).max()
+      stamped = Self.newestStamp(of: tree)
+      isEmpty = tree.isEmpty
+      unreceived = tree.allSatisfy { $0.ru == nil }
+      records = tree
+      self.parts = parts
+    }
+
+    // What the domain reads of a record: the roadmap's meta, a step, a link or a kind.
+    static func part(of record: Record) throws(DecodeError) -> Part {
+      if record.holds(RoadmapMeta.self), record.id == RoadmapMeta.singleton.record { return .meta(try RoadmapMeta(Fields(record))) }
+      if record.holds(RoadmapStep.self) {
+        let step = try RoadmapStep(Fields(record))
+        return .step(Step(id: step.id.description, present: record.present, born: record.born, rc: record.rc.map(Instant.init(ms:)),
+                          ru: record.ru.map(Instant.init(ms:)), label: step.label, icon: step.icon, color: step.color, ord: step.ord,
+                          status: step.status, description: step.description, links: step.links, branch: step.branch?.description,
+                          branchStamp: record.stamps["branch"]))
+      }
+      if record.holds(RoadmapLink.self) {
+        let link = try RoadmapLink(Fields(record))
+        return .link(Edge(from: link.from.description, to: link.to.description, present: record.present))
+      }
+      if record.holds(RoadmapKind.self) {
+        let kind = try RoadmapKind(Fields(record))
+        return .kind(Kind(id: kind.id.description, present: record.present, born: record.born, hue: kind.hue, label: kind.label,
+                          description: kind.description, ord: kind.ord))
+      }
+      return .other
+    }
+
+    // The newest engine stamp among records: each one's birth's, its life's and every register's.
+    static func newestStamp(of records: [Record]) -> Stamp? {
+      var newest: Stamp?
+      func take(_ stamp: Stamp?) {
+        guard let stamp, newest.map({ stamp > $0 }) ?? true else { return }
+        newest = stamp
+      }
+      for record in records {
+        take(record.born)
+        take(record.life?.stamp)
+        for stamp in record.stamps.values { take(stamp) }
+      }
+      return newest
+    }
   }
 }
 

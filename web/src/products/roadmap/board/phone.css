@@ -41,7 +41,7 @@
 }
 .st-board-phone-heading {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: var(--text-2xl);
   line-height: var(--leading-2xl);
@@ -91,13 +91,13 @@
   white-space: nowrap;
 }
 .st-board-phone-segment-label {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 400;
   font-size: 13px;
   line-height: 18px;
 }
 .st-board-phone-segment-count {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 600;
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
@@ -151,7 +151,7 @@
   }
   .st-board-phone-segment-surface {
     align-self: stretch;
-    gap: 6px;
+    gap: var(--space-1);
     min-height: 44px;
     padding: var(--space-1) var(--space-2);
     border: 1px solid transparent;

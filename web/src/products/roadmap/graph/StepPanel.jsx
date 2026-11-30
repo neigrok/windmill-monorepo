@@ -315,7 +315,7 @@ function ReadOnlyStep({ node, state, prerequisites = [], unlocks = [], completed
       <div className="st-step-pinned">
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', minHeight: 34 }}>
         <SheetStateFruit state={state} hue={hue} />
-        <span style={{ flex: 1, minWidth: 0, fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 'var(--text-lg)', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <span style={{ flex: 1, minWidth: 0, fontFamily: 'var(--font-text)', fontWeight: 700, fontSize: 'var(--text-lg)', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {node.label || STEP_DETAIL.unnamed}
         </span>
         {showChip && <ReadOnlyStateChip state={state} hue={hue} completedAt={completedAt} />}
@@ -398,7 +398,7 @@ export function SheetStateFruit({ state, hue }) {
 const SHEET_CHIP = {
   display: 'inline-flex', alignItems: 'center', gap: 7, minHeight: 34, maxWidth: '100%',
   padding: '0 12px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-full)',
-  background: 'var(--surface-card)', color: 'var(--text-primary)', fontFamily: 'var(--font-body)',
+  background: 'var(--surface-card)', color: 'var(--text-primary)', fontFamily: 'var(--font-text)',
   fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
 };
 

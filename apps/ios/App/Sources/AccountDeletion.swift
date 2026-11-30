@@ -68,6 +68,7 @@ extension AppModel {
     journal.editing = false
     guard flushRooms() else { return failDeletion(reporting: "flush") }
     beforeAccountChange()
+    defer { journal.talkSeatSettled() }
     deletion = .deleting; accountTransition = true; signingOut = true
     defer { accountTransition = false; signingOut = false }
     let session: SignOutSession
@@ -139,6 +140,7 @@ struct DeleteAccountScreen: View {
   @State var typed = ""
   @FocusState var typing: Bool
   @Environment(\.dismiss) var dismiss
+  @Environment(\.openURL) var openURL
   var deleting: Bool { model.deletion == .deleting }
 
   var body: some View {
@@ -149,10 +151,47 @@ struct DeleteAccountScreen: View {
     .onAppear { if model.deletion == nil { model.openAccountDeletion() } }
     .onDisappear { model.cancelAccountDeletion() }
     .onChange(of: model.deletion) { _, deletion in if deletion == nil { dismiss() } }
+    .task {
+      if (model.subscription.readState == .idle || model.subscription.readState == .unavailable),
+         model.account != nil, !model.authPaused {
+        await model.subscription.refresh()
+      }
+    }
   }
 
   var confirmation: some View {
-    Form {
+    let manageTarget = model.subscription.autoRenewingProductionSubscription.flatMap { $0.canManage ? $0 : nil }
+    return Form {
+      if let target = manageTarget {
+        Section {
+          Button {
+            Task {
+              await StoreKitActions.manageSubscriptions(
+                store: target.store,
+                manageURL: target.manageURL,
+                subscription: model.subscription,
+                openURL: openURL
+              )
+              await model.subscription.refresh()
+            }
+          } label: {
+            HStack {
+              Label { Text("Manage subscription").foregroundStyle(ShellPalette.ink) } icon: {
+                Image(systemName: "creditcard").foregroundStyle(ShellPalette.brand)
+              }
+              Spacer()
+              DoorChevron(room: .shell)
+            }.contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .disabled(deleting)
+          .accessibilityIdentifier("delete-account-manage-subscription")
+        } header: {
+          Text("Delete your account?").font(.title.weight(.bold)).foregroundStyle(ShellPalette.ink).textCase(nil)
+            .padding(.leading, -RoomSpace.inset).padding(.bottom, 8)
+        }
+        .listRowBackground(ShellPalette.card)
+      }
       Section {
         fact("trash", Text("This deletes your Windmill account and its copy in the cloud: your roadmaps, journal pages and gym log."))
         fact("iphone", Text("Every device signs out, and connected tools lose access, right away."))
@@ -160,8 +199,10 @@ struct DeleteAccountScreen: View {
         fact("square.and.arrow.up", Text("To keep a copy, export it first at windmill.works."))
         if let unconfirmed = AccountDeletion.unconfirmedLine(model.unsentChanges) { fact("icloud.slash", Text(unconfirmed)) }
       } header: {
-        Text("Delete your account?").font(.title.weight(.bold)).foregroundStyle(ShellPalette.ink).textCase(nil)
-          .padding(.leading, -RoomSpace.inset).padding(.bottom, 8)
+        if manageTarget == nil {
+          Text("Delete your account?").font(.title.weight(.bold)).foregroundStyle(ShellPalette.ink).textCase(nil)
+            .padding(.leading, -RoomSpace.inset).padding(.bottom, 8)
+        }
       }
       Section {
         TextField("Email", text: $typed).keyboardType(.emailAddress).textContentType(.username)

@@ -24,7 +24,6 @@ import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
 import { registry } from '/src/platform/sync/schema.js';
 import { syncSession } from '/src/platform/sync/session.js';
 import { createGymApi } from '/src/products/gym/gymRuntime.js';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 
 // The page's Web Audio and buzz, counted rather than heard, so a test can tell what a rest sounded.

@@ -4,7 +4,7 @@
   position: absolute;
   inset: 0;
   z-index: 45; /* over the Board, the row and the Graph's chrome; under the z-50 toast, which still speaks from here */
-  font-family: var(--font-body);
+  font-family: var(--font-text);
 }
 
 .st-board-step-layer [role="dialog"]:focus,
@@ -41,7 +41,7 @@
   min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 32px;
   line-height: 40px;
@@ -96,7 +96,7 @@
   padding: 0 4px;
   border: none;
   background: transparent;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 800;
   font-size: 14px;
   line-height: 20px;
@@ -176,7 +176,7 @@
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   text-align: left;
   color: var(--text-primary);
   cursor: pointer;
@@ -223,7 +223,7 @@
   border: 1px solid var(--border-default);
   border-radius: 10px;
   background: var(--surface-card);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   text-align: left;
   color: var(--text-primary);
 }
@@ -352,7 +352,7 @@ button.st-board-step-tree {
 .st-board-sheet--tree .st-board-sheet-title {
   grid-column: 1;
   overflow-wrap: anywhere;
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 20px;
   line-height: 26px;
@@ -371,7 +371,7 @@ button.st-board-step-tree {
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 600;
   font-size: 14px;
   line-height: 20px;
@@ -434,7 +434,7 @@ button.st-board-step-tree {
   min-height: 52px;
   padding: 0 20px;
   border-radius: var(--radius-lg);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 16px;
   line-height: 24px;
@@ -494,7 +494,7 @@ button.st-board-step-tree {
   padding: 0 12px;
   border: none;
   background: transparent;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 800;
   font-size: 14px;
   line-height: 20px;
@@ -532,7 +532,7 @@ button.st-board-step-tree {
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 600;
   font-size: 14px;
   line-height: 20px;
@@ -564,7 +564,7 @@ button.st-board-step-tree {
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 14px;
   line-height: 20px;
@@ -591,7 +591,7 @@ button.st-board-step-tree {
 .st-board-delete h3 {
   margin: 0;
   color: var(--text-primary);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: var(--font-weight-bold);
   font-size: var(--text-base);
   line-height: var(--leading-base);
@@ -599,7 +599,7 @@ button.st-board-step-tree {
 .st-board-delete p {
   margin: 6px 0 var(--space-4);
   color: var(--text-secondary);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: var(--font-weight-regular);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
@@ -616,7 +616,7 @@ button.st-board-step-tree {
   border-radius: var(--radius-lg);
   background: var(--surface-card);
   color: var(--text-primary);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: var(--font-weight-bold);
   font-size: var(--text-base);
   line-height: var(--leading-base);
@@ -645,7 +645,7 @@ button.st-board-step-tree {
   text-align: center;
 }
 .st-board-delete--phone h3 {
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-weight: var(--font-weight-extrabold);
   font-size: var(--text-xl);
   line-height: var(--leading-xl);
