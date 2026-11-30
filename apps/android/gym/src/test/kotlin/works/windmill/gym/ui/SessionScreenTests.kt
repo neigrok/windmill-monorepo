@@ -293,23 +293,23 @@ class SessionScreenTests {
     }
 
     @Test
-    fun aRowSaysItsCountLoadRepsNoteAndEffortInOneSentence() {
+    fun aRowSaysItsCountLoadRepsAndNoteInOneSentence() {
         val catalogue = listOf(Exercise(id = "bench-press", name = "Bench press", equipment = "barbell"))
         val movements = Performed.movements(listOf(
             set("s1", "bench-press", 75.0, 8, at = 1_000),
-            set("s2", "bench-press", 75.0, 6, at = 2_000).copy(rpe = 9.5, note = "left shoulder"),
+            set("s2", "bench-press", 75.0, 6, at = 2_000).copy(note = "left shoulder"),
         ), catalogue, plan(PlanEntry(exerciseId = "bench-press", sets = List(3) { SetTarget(8, 75.0) })))
 
         assertEquals(listOf(
             "Set 1, 75 kg total, 8 reps, on plan",
-            "Set 2, 75 kg total, 6 reps, two short, RPE 9.5, left shoulder",
+            "Set 2, 75 kg total, 6 reps, two short, left shoulder",
         ), movements.single().rows.map { it.said.spelled() })
     }
 
     @Test
     fun everyRowCarriesTheSetItselfSoTheSheetCanEditIt() {
         val logged = set("s1", "bench-press", 82.5, 5, at = 1_000)
-            .copy(rpe = 9.5, note = "left shoulder")
+            .copy(note = "left shoulder")
         val movements = Performed.movements(listOf(logged), catalog)
 
         assertEquals(logged, movements[0].rows.single().set)

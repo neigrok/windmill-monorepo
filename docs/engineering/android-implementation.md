@@ -667,7 +667,7 @@ histories retain forty minutes.
 ## Task 10 — Fix set fields and settled results
 
 Fix set uses the same equipment-aware Display load and regular reps fields as the rack. The
-equipment subtitle, 28 sp heading, filled exposed Effort menu, fixed Set note label and placeholder
+equipment subtitle, 28 sp heading, fixed Set note label and placeholder
 follow the approved 03.3 boards. The note is a real native editor inside the M3 filled container;
 it retains raw bytes and the existing spoken caption. Delete uses the shared M3 error action at
 48 dp minimum, and Save remains at least 64 dp. Existing numeric buffers and cancellation remain
@@ -694,7 +694,7 @@ adds a live observer, repeated delivery-shaped refresh, server sync and an unrel
 only the original controls failure reports, the note refreshes, and a fresh store restores the fix.
 
 Six API 37 Dark/Daylight captures are retained in the shared `candidate6` packet. A native signed
-load is saved with the IME still open after scrolling to Save; the exact note and RPE are preserved,
+load is saved with the IME still open after scrolling to Save; the exact note is preserved,
 with one successful event. Blur/cancellation preserve the prior set and emit no fix event. The
 final packet is `/private/tmp/windmill-android-workout-batch/final1`, APK SHA-256
 `33e1dca8cc80e5c13c514310287f8d96f3bce70a752f92455c0b351d3a5b0c8e`. It contains the controls guards

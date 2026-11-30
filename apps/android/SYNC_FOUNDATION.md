@@ -38,6 +38,9 @@ use strict JSON, account checks and cancellation. The runtime owns sender/puller
 request deadlines, server waits, backoff, heartbeat, holds, subscriptions and cleanup. Sign-in/out
 sessions pin decisions, account and hold generation. Lineage, fork guards, reidentification, epoch
 changes, refusal folding, restamping, write maps and intent-result/device hooks are transactional.
+The sender conforms each entry it numbers or sends again to the registry (engine §7.4): a write an older
+build queued lands without the names the registry retires, views draw a pending write with declared fields
+only, and an Undo or Redo kept from then restores only declared fields (`push/conform.json`).
 
 The release timer retries recoverable commit failures after a fixed, bounded one-second delay and
 preserves cancellation. Removal predictions stamp life dead, retain a minted/derived record's born,
@@ -160,7 +163,7 @@ commits and forbids pushing.
 
 ## Interpretations and discrepancies
 
-- Generate the full gym+journal+roadmap composition v15/minVersion 15; production automatic
+- Generate the full gym+journal+roadmap composition v16/minVersion 16; production automatic
   subscriptions remain gym-only. Journal client vectors and fuzz are mandatory. The corpus README
   includes `journal/claim-edit.json`, which §11.1's table omits; the client runner claims it too.
 - The runner guard follows Kotlin's coroutine context through an injected pure port. It cannot

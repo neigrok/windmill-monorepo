@@ -47,7 +47,7 @@ class CatalogTests {
                 broken++
             }
         }
-        assertEquals(268, broken)
+        assertEquals(265, broken)
     }
 
     @Test fun theAbilitiesCorpusCallsAndGoldensStandInsideTheirSchemas() {
