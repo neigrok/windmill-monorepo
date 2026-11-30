@@ -177,6 +177,11 @@ test('Chromium 390: filters are chips, the shell bar keeps one ⋯, a tapped set
       && [...document.querySelector('[data-session="ses_upper"] .gym-move').querySelectorAll('.gym-cell')].map((cell) => cell.textContent).join() === '80 × 5,80 × 5,80 × 5,80 × 5,80 × 5');
     assert.deepEqual(await steps(page, 'gym_log_cell'), [{ action: 'commit', outcome: 'ok' }]);
 
+    await page.evaluate(() => { window.location.hash = '#/gym/log?exercise=bench-press'; });
+    await page.locator('.gym-day.is-folded').first().waitFor();
+    await shot(page, 'movement-390');
+    assert.deepEqual(await page.locator('.gym-log-chips .gym-filter-open').allTextContents(), ['Date', 'Routine', 'Bench Press']);
+
     await page.evaluate(() => { window.location.hash = '#/gym/bodyweight'; });
     await page.locator('.gym-weight-row').first().waitFor();
     await shot(page, 'bodyweight-390');
@@ -199,13 +204,28 @@ test('Chromium: an old address of a workout lands on its day, outlined, and on i
   });
 });
 
-test('Chromium 1440: an empty log keeps its heads and one door', async (t) => {
-  const { tab } = await browserWith(t, { width: 1440, height: 900, colorScheme: 'dark' });
-  const page = await tab('#/gym');
+test('Chromium 1440: an old address of a set lands on its day with that set’s cell focused, and the weight history’s old address opens Bodyweight', async (t) => {
+  const { tab } = await browserWith(t, { width: 1440, height: 900, rows: week(), colorScheme: 'dark' });
+  const page = await tab('#/gym/session/ses_upper/set/set_ses_upper_2/edit');
   await withBrowserErrors(page, async () => {
-    await page.getByText('No workouts yet.', { exact: true }).waitFor();
-    await shot(page, 'empty-1440');
-    assert.equal(await page.getByRole('link', { name: 'Open Routines' }).getAttribute('href'), '#/gym/routines');
-    assert.deepEqual(await page.locator('.gym-log-columns [role="columnheader"]').allTextContents(), ['Date', 'Routine', 'Movement', '1', '2', '3', '4', '5', 'e1RM']);
+    await page.locator('[data-session="ses_upper"].is-outlined').waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-set') === 'set_ses_upper_2');
+    await page.evaluate(() => { window.location.hash = '#/gym/bodyweight'; });
+    await page.locator('.gym-weight-row').first().waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Movement: Bodyweight', exact: true }).count(), 1);
   });
 });
+
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  test(`Chromium ${width}: an empty log keeps its heads and one door`, async (t) => {
+    const { tab } = await browserWith(t, { width, height, colorScheme: 'dark' });
+    const page = await tab('#/gym');
+    await withBrowserErrors(page, async () => {
+      await page.getByText('No workouts yet.', { exact: true }).waitFor();
+      await shot(page, `empty-${width}`);
+      assert.equal(await page.getByRole('link', { name: 'Open Routines' }).getAttribute('href'), '#/gym/routines');
+      assert.deepEqual(await page.locator('.gym-log-columns [role="columnheader"]').allTextContents(),
+        width > 760 ? ['Date', 'Routine', 'Movement', '1', '2', '3', '4', '5', 'e1RM'] : ['1', '2', '3', '4', '5', 'e1RM']);
+    });
+  });
+}
