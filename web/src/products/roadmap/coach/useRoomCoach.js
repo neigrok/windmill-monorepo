@@ -84,7 +84,7 @@ export function useRoomCoach(room) {
     });
   }, [turns, reading, treeId, owner]);
 
-  // The band (W-10): the direct writes a turn lands on this page stand as one line in the room's one toast slot, wherever
+  // The band: the direct writes a turn lands on this page stand as one line in the room's one toast slot, wherever
   // the person stands: one write's receipt, or how many changes the turn has made, its six seconds starting again as
   // each lands. Its Undo takes every one of them back, the latest first, and as the line leaves the Undo is let go. It
   // never takes the slot from a band that holds a delete.

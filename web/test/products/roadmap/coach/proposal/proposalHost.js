@@ -1,6 +1,6 @@
 // The host of Roadmap Coach's proposal parts for their browser tests: the real Graph scene, the real Board, the card, the
 // review bar and the review sheet over the boards' fixture, Learn to sail with three done, and the proposals the domain
-// reviews of it. The host wires what the room will: Review turns the preview on, Exit and a decision turn it off, and every
+// reviews of it. The host wires what the room does: Review turns the preview on, Exit and a decision turn it off, and every
 // callback a part fires is logged in `window.calls`.
 //   ?stage=graph|board  the room's side at the docked width, the card in the panel beside it (boards 07.1, 07.2)
 //   ?stage=page         the card full width, its review a bottom sheet (boards 08.1, 08.2)
