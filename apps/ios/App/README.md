@@ -54,15 +54,17 @@ writes that checkpoint name to `<report>.ready`. The signed-out checkpoint inclu
 for local replay verification; the final report contains no credential.
 
 `SubscriptionModel` (`Sources/SubscriptionModel.swift`, wire types in `Sources/SubscriptionWire.swift`, StoreKit 2 and HTTP
-adapters in `Sources/SubscriptionStore.swift`) owns `GET /v1/subscription`, INV-12 purchasable gating, StoreKit 2 purchase
-and restore for `works.windmill.app.one.monthly`, `POST /v1/subscription/app-store/claims` (finishing transactions on 200,
-202 and 409, polling on 202 until `windmillOne` is true, keeping transactions unfinished on 400, 401, 429, 503 and transport
-errors), unfinished transaction reclaim at signed-in launch and `Transaction.updates` (skipping transactions whose
-`appAccountToken` names another account), and account-change resets. `TalkAccess` (`Sources/Subscription.swift`) currently
-reads `GET /v1/subscription` on its own and will consolidate onto `SubscriptionModel` once plan screens land. Production
-UI screens are not wired yet; only the Debug-only `-windmill-one-purchase-harness` (`Sources/PurchaseHarness.swift`) drives
-`SubscriptionModel` through a sheet (also printing any verified transaction's JWS to stdout for sandbox inspection). The
-entire harness is compiled under `#if DEBUG` and absent from Release builds.
+adapters in `Sources/SubscriptionStore.swift`) owns `GET /v1/subscription`, `GET /v1/ai/allowance`, INV-12 purchasable gating,
+StoreKit 2 purchase and restore for `works.windmill.app.one.monthly`, `POST /v1/subscription/app-store/claims` (finishing
+transactions on 200, 202 and 409, polling on 202 until `windmillOne` is true, keeping transactions unfinished on 400, 401,
+429, 503 and transport errors), unfinished transaction reclaim at signed-in launch and `Transaction.updates` (skipping
+transactions whose `appAccountToken` names another account), and account-change resets. `PlanScreens.swift` renders the
+Windmill One buy/restore sheet (`WindmillOneBuySheet`), the Plan page in every §3.2 state (`PlanScreen`), Apple's Manage
+Subscriptions / Refund / billing-message sheets (`StoreKitActions`, `StoreKitMessagesModifier`), the signed-in Plan row in
+You (`AccountSheet.swift`), Coach's `Get Windmill One` recovery button when `canBuyAppStore` is true (`CoachTab.swift`), and
+the `Manage subscription` row in account deletion when a production subscription auto-renews (`AccountDeletion.swift`).
+Nothing about Windmill One is shown while signed out, and no buy control appears while `purchasable` is empty or in a
+non-allowlisted sandbox build. `TalkAccess` (`Sources/Subscription.swift`) still reads `GET /v1/subscription` on its own.
 
 `AppModel` coordinates one account, runtime and active replica for the rooms. The engine subscribes
 gym's and journal's scopes from its iOS registry, and roadmap's where the build carries the Roadmap room

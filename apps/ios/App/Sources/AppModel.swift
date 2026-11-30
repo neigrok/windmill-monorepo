@@ -36,7 +36,10 @@ final class AppModel {
   }
   var account: String? {
     didSet {
-      if oldValue != account { subscription.accountChanged(to: account) }
+      if oldValue != account {
+        buyWindmillOneSheet = false
+        subscription.accountChanged(to: account)
+      }
     }
   }
   // A replica a sign-out with Keep left still holds work, as the engine's status reads it off the main actor.
@@ -80,6 +83,8 @@ final class AppModel {
   var restore: SignInRestore?
   // Delete account's page, from You (27a–27g).
   var deletion: AccountDeletion?
+  // Windmill One buy sheet (31a–31j) presented directly from rooms such as Coach (30c).
+  var buyWindmillOneSheet = false
   // The sign-out under way, and what its question counts: each act the account has not confirmed once, however many scopes
   // it wrote (a roadmap made writes its entry and its steps apart), and each piece of device work.
   var signOutSession: SignOutSession? {
@@ -315,6 +320,19 @@ final class AppModel {
 
   func openJournal() { openRoom(.journal) }
   func openYou() { journal.done(); sheet = .you }
+  func openWindmillOneBuySheet() {
+    guard account != nil, !authPaused, sheet == nil, !roomSheetUp, subscription.canBuyAppStore else { return }
+    journal.done()
+    buyWindmillOneSheet = true
+  }
+
+  func refreshSubscriptionIfNeeded() {
+    guard account != nil,
+          !(subscription.transport is UnconfiguredSubscriptionTransport),
+          !authPaused,
+          subscription.readState == .idle || subscription.readState == .unavailable else { return }
+    Task { await subscription.refresh() }
+  }
 
   // You's identity: the name, or the email when no name is set, and the account's one status.
   var identityTitle: String { account == nil ? String(localized: "Not signed in") : accountName.nilIfEmpty ?? accountEmail }
@@ -360,6 +378,7 @@ final class AppModel {
 
   func refresh() {
     poll(); gym.refresh(); advanceRestore()
+    if buyWindmillOneSheet, account == nil || authPaused { buyWindmillOneSheet = false }
   }
 
   // 02c: SignInRestore's rule opens the room and ends the arrival; a phone out of reach opens it at once and stops.
@@ -444,6 +463,7 @@ final class AppModel {
     journal.talkSeatWillChange()
     roadmap?.flush()
     roadmap?.landed.forget()
+    buyWindmillOneSheet = false
     subscription.resetForAccountChange()
   }
 
@@ -487,6 +507,7 @@ final class AppModel {
     guard !Task.isCancelled, !backup.isCancelled else { return }
     refresh()
     runtime.updateTelemetryIdentity()
+    refreshSubscriptionIfNeeded()
     if !syncStarted {
       let outcome = journal.dirty ? (account == nil ? "anonymous" : authPaused ? "paused" : "signed_in") : "failed"
       telemetry.event("auth_restore", properties: ["outcome": outcome])
@@ -529,6 +550,7 @@ final class AppModel {
       refresh()
       runtime.updateTelemetryIdentity()
       subscription.sessionRefreshed()
+      refreshSubscriptionIfNeeded()
       if restoringSignIn {
         if let pending = pendingSignIn, preferences.string(forKey: "pendingAuthMethod") != nil {
           telemetry.event("auth_signed_in", properties: ["method": pending.method, "outcome": pending.linked ? "linked" : "ok"])
@@ -872,6 +894,7 @@ final class AppModel {
     catch { reportBoundary("auth_sign_in", error: error); throw error }
     runtime.updateTelemetryIdentity()
     subscription.sessionRefreshed()
+    refreshSubscriptionIfNeeded()
     if presentResult { presentSignInResult() }
   }
 
@@ -943,7 +966,7 @@ final class AppModel {
 
   // The account has left this phone: none of it stays in the model or preferences, and Where to start? opens again.
   func forgetAccount(_ account: String) {
-    signOutSession = nil; signInSession = nil; restore = nil
+    signOutSession = nil; signInSession = nil; restore = nil; buyWindmillOneSheet = false
     preferences.removeObject(forKey: "accountName:\(account)"); preferences.removeObject(forKey: "accountEmail:\(account)")
     journal.liftInk()
     self.account = nil; journal.document = PageDocument(); journal.dirty = false; journal.editing = false; error = nil

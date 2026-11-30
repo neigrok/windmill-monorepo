@@ -234,6 +234,16 @@
         }
       }
     },
+    "%@ of %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@"
+          }
+        }
+      }
+    },
     "%@ removed" : {
       "comment" : "The band after a kind no step wears is removed: the kind's name"
     },
@@ -1339,6 +1349,30 @@
     ", then " : {
       "comment" : "Between two sets of a varied scheme read aloud"
     },
+    "/ %lld days" : {
+
+    },
+    "/ %lld months" : {
+
+    },
+    "/ %lld weeks" : {
+
+    },
+    "/ %lld years" : {
+
+    },
+    "/ day" : {
+
+    },
+    "/ month" : {
+
+    },
+    "/ week" : {
+
+    },
+    "/ year" : {
+
+    },
     "1 suggested change" : {
 
     },
@@ -1435,6 +1469,12 @@
     "A zero target is no target." : {
 
     },
+    "AI allowance" : {
+
+    },
+    "AI left" : {
+
+    },
     "API key" : {
 
     },
@@ -1450,8 +1490,14 @@
     "About Windmill" : {
 
     },
+    "Access until" : {
+
+    },
     "Account" : {
       "comment" : "A term in Coach's greeting: the person's Windmill account"
+    },
+    "Active" : {
+
     },
     "Activity" : {
 
@@ -1762,6 +1808,9 @@
     "Anyone with this link can view and fork this roadmap, subtrees included, and it can appear in the public gallery." : {
 
     },
+    "App Store" : {
+
+    },
     "Appearance" : {
 
     },
@@ -1866,6 +1915,9 @@
       }
     },
     "Between 20 and 400 kg" : {
+
+    },
+    "Billed by" : {
 
     },
     "Board" : {
@@ -2107,6 +2159,12 @@
         }
       }
     },
+    "Confirming" : {
+
+    },
+    "Confirming…" : {
+
+    },
     "Connect a tool" : {
 
     },
@@ -2236,6 +2294,9 @@
 
     },
     "Couldn’t fork this roadmap. Try again." : {
+
+    },
+    "Couldn’t load" : {
 
     },
     "Couldn’t load this roadmap" : {
@@ -2576,7 +2637,16 @@
     "End a connection under Settings → Connected tools; a key under API keys." : {
 
     },
+    "Ended" : {
+
+    },
+    "Ended %@" : {
+
+    },
     "Ended early." : {
+
+    },
+    "Ends %@" : {
 
     },
     "Energy" : {
@@ -2746,10 +2816,22 @@
     "Forking…" : {
 
     },
+    "Free" : {
+
+    },
+    "Free until paid" : {
+
+    },
+    "Free until renewed" : {
+
+    },
     "From %@" : {
       "comment" : "Who proposed a change: From Coach"
     },
     "From your journal" : {
+
+    },
+    "Get Windmill One" : {
 
     },
     "Get a link" : {
@@ -2769,6 +2851,9 @@
     },
     "Gold" : {
       "comment" : "A step's colour, said where no kind names it"
+    },
+    "Google Play" : {
+
     },
     "Got it" : {
 
@@ -3037,6 +3122,9 @@
     "Linked to %@" : {
 
     },
+    "Linked to another account" : {
+
+    },
     "Linking two steps…" : {
 
     },
@@ -3062,6 +3150,9 @@
 
     },
     "Load, 0 or more." : {
+
+    },
+    "Loading…" : {
 
     },
     "Locked" : {
@@ -3226,6 +3317,9 @@
           }
         }
       }
+    },
+    "Manage subscription" : {
+
     },
     "Map what you're learning" : {
 
@@ -3438,6 +3532,9 @@
     "Next" : {
 
     },
+    "Next charge" : {
+
+    },
     "Next movement" : {
 
     },
@@ -3547,6 +3644,9 @@
     "Not backed up yet" : {
 
     },
+    "Not confirmed" : {
+
+    },
     "Not finished" : {
 
     },
@@ -3589,6 +3689,9 @@
     "Nothing on the wall yet" : {
 
     },
+    "Nothing to restore" : {
+
+    },
     "Notice what happened" : {
 
     },
@@ -3606,6 +3709,9 @@
     },
     "Olive" : {
       "comment" : "A step's colour, said where no kind names it"
+    },
+    "On hold" : {
+
     },
     "On the web" : {
 
@@ -3715,6 +3821,9 @@
     "Other conversations" : {
 
     },
+    "Other subscriptions" : {
+
+    },
     "Out of date" : {
 
     },
@@ -3728,6 +3837,9 @@
 
     },
     "Owner" : {
+
+    },
+    "Paddle" : {
 
     },
     "Page %lld of 4" : {
@@ -3746,6 +3858,15 @@
 
     },
     "Pasted plan" : {
+
+    },
+    "Paused" : {
+
+    },
+    "Payment issue" : {
+
+    },
+    "Payment problem" : {
 
     },
     "Performed" : {
@@ -3790,6 +3911,9 @@
     "Preparing photo" : {
 
     },
+    "Privacy" : {
+
+    },
     "Problems in your roadmap" : {
 
     },
@@ -3800,6 +3924,12 @@
 
     },
     "Public link" : {
+
+    },
+    "Purchase failed" : {
+
+    },
+    "Purchase received" : {
 
     },
     "RPE %@" : {
@@ -3870,6 +4000,12 @@
 
     },
     "Refresh" : {
+
+    },
+    "Refunded" : {
+
+    },
+    "Refunded %@" : {
 
     },
     "Refused by the log — fix the workout, then retry." : {
@@ -4046,6 +4182,12 @@
     "Renamed · %@" : {
       "comment" : "A Coach receipt: the step's new name"
     },
+    "Renewing" : {
+
+    },
+    "Renews" : {
+
+    },
     "Repetitions" : {
 
     },
@@ -4056,6 +4198,9 @@
 
     },
     "Reps: %@" : {
+
+    },
+    "Request a refund" : {
 
     },
     "Requires" : {
@@ -4098,6 +4243,12 @@
     },
     "Rest" : {
       "comment" : "The rest between sets"
+    },
+    "Restore purchase" : {
+
+    },
+    "Restoring…" : {
+
     },
     "Retry" : {
 
@@ -4216,6 +4367,9 @@
 
     },
     "SIGNED IN WITH EMAIL" : {
+
+    },
+    "Sandbox" : {
 
     },
     "Save" : {
@@ -4633,6 +4787,12 @@
     "Stopped." : {
 
     },
+    "Subscribe" : {
+
+    },
+    "Subscribe again" : {
+
+    },
     "Subtask added · %@" : {
       "comment" : "A Coach receipt: the subtask's words"
     },
@@ -4715,6 +4875,9 @@
 
     },
     "Targets" : {
+
+    },
+    "Terms" : {
 
     },
     "Terracotta" : {
@@ -5128,6 +5291,9 @@
     "URL" : {
 
     },
+    "Unavailable" : {
+
+    },
     "Undo" : {
 
     },
@@ -5172,7 +5338,13 @@
     "Update Windmill to use Talk." : {
 
     },
+    "Update payment" : {
+
+    },
     "Update required" : {
+
+    },
+    "Updating…" : {
 
     },
     "Use %lld characters or fewer." : {
@@ -5224,6 +5396,9 @@
 
     },
     "Wait for the account change to finish." : {
+
+    },
+    "Waiting for approval" : {
 
     },
     "Walked before work. Slept better than the week before." : {
@@ -5316,6 +5491,9 @@
       }
     },
     "Windmill" : {
+
+    },
+    "Windmill One" : {
 
     },
     "Windmill keeps no audio. The service that writes it down keeps it for 30 days." : {

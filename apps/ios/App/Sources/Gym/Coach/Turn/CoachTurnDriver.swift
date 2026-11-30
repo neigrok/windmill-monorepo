@@ -70,13 +70,13 @@ nonisolated enum CoachTurnRefusal: Equatable, Sendable {
   }
 
   // The one door the notice offers: sign-in where the phone's own AI allowance refused the send or its AI access belongs to
-  // an account, the lifter's own agent where Coach's shared capacity is paused, the update, or Send again. Signed in, an
-  // allowance that refused the send offers nothing while paid plans are closed.
-  func recovery(anonymous: Bool) -> CoachRecovery? {
+  // an account, Windmill One when signed in and the App Store line is open for this account, the lifter's own agent where
+  // Coach's shared capacity is paused, the update, or Try again.
+  func recovery(anonymous: Bool, canBuyWindmillOne: Bool = false) -> CoachRecovery? {
     switch self {
     case .offline: .tryAgain
     case .logArriving, .absent, .said, .allowance: nil
-    case .shortfall: anonymous ? .signIn : nil
+    case .shortfall: anonymous ? .signIn : (canBuyWindmillOne ? .windmillOne : nil)
     case .freeMonthExhausted, .rateLimited: .ownAgent
     case .updateRequired: .update
     case .installation: anonymous ? .signIn : nil
@@ -104,12 +104,13 @@ nonisolated enum CoachTurnRefusal: Equatable, Sendable {
 }
 
 nonisolated enum CoachRecovery: Equatable, Sendable {
-  case tryAgain, signIn, ownAgent, update
+  case tryAgain, signIn, windmillOne, ownAgent, update
 
   var title: String {
     switch self {
     case .tryAgain: String(localized: "Try again")
     case .signIn: String(localized: "Sign in")
+    case .windmillOne: String(localized: "Get Windmill One")
     case .ownAgent: String(localized: "Use your own AI agent")
     case .update: String(localized: "Update")
     }
