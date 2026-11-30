@@ -424,7 +424,9 @@ The deployment guard requires exact acknowledgement for any further minimum chan
 Schema 16 drops the gym set's `rpe` (engine.md §2.4). A client of 15 or older would still write it and be refused, so
 the minimum rises to 16 with it: a server at 16 answers a client of 15 or older `426 upgrade-required` at hello, push,
 pull and the live upgrade. It drops a lattice field, so the digest resum runs once the deploy is live
-([below](#resum-the-scope-digests)).
+([below](#resum-the-scope-digests)). The schema drops `gym_sets.rpe`, `rpe_stamp` and `gym_set_revisions.rpe` while the
+old server still runs, and that server's set reads name `rpe`: until the new server replaces it, gym reads answer 500
+and report to Sentry. The burst ends with the swap and is not a regression.
 
 Schema 15 narrows roadmap's `meta.visibility` and `meta.reach` to private and public, and `reach` opens a roadmap at
 public alone (engine.md §2.4, A.1): Share has two states, and no roadmap holds `unlisted`. A rule clients enforce

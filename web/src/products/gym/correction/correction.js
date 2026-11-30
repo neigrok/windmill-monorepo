@@ -39,6 +39,18 @@ export function correctionDraft(session, sets) {
   };
 }
 
+// A kept correction as this bundle saves it again: a draft an older bundle kept may hold the `rpe` a set no longer has.
+export function keptCorrection(kept) {
+  if (!kept) return kept;
+  const facts = ({ rpe, ...set }) => set;
+  const fields = ({ weightKg, reps, note }) => ({ weightKg, reps, note });
+  return {
+    ...kept,
+    sets: kept.sets?.map(facts),
+    draft: kept.draft && { ...kept.draft, sets: kept.draft.sets?.map((set) => ({ ...facts(set), fields: fields(set.fields) })) },
+  };
+}
+
 export function correctionWrite(session, draft, requestId) {
   const minute = new Date(`${draft.date}T${draft.time}`).getTime();
   const sameDate = draft.date === gymMoment(session.startedAt).today.text;

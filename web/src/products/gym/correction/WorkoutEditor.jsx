@@ -8,12 +8,12 @@ import { dayLabel, fmtKg, groupByExercise, loadBasisLabel, movementOf, NO_ROUTIN
 import { KG } from '../units.js';
 import { mintId } from '../mint.js';
 import { workoutTotals } from '../logbook/history.js';
-import { correctionDraft, correctionScheme, correctionWrite } from './correction.js';
+import { correctionDraft, correctionScheme, correctionWrite, keptCorrection } from './correction.js';
 
 export function WorkoutEditor({ session, sets, catalog, log, from, onDelete }) {
   const api = useGymApi();
   const draftKey = `correction:${session.id}`;
-  const [restored] = useState(() => api?.workoutSave(draftKey)?.draft);
+  const [restored] = useState(() => keptCorrection(api?.workoutSave(draftKey)?.draft));
   const original = restored?.session ?? session;
   const originalSets = restored?.sets ?? sets;
   const [draft, setDraft] = useState(() => restored?.draft ?? correctionDraft(original, originalSets));
