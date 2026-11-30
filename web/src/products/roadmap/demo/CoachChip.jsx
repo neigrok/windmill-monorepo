@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DEMO_COPY } from '../copy.js';
 import { COACH_DONE_KEY } from './demoStage.js';
 import { KIND_CSS, DEFAULT_NODE_COLOR, NODE_SIZE, prefersReducedMotion } from '../theme.js';
+import { roomWidth } from '../room/useViewMode.js';
 import { t } from '../i18n/index.js';
 
 const ARRIVAL_SETTLE_MS = 1200;
@@ -64,7 +65,7 @@ export function CoachChip({ scene, nodeId, onMarkDone, completionCount = 0, cove
         // Ease the camera only if the node sits OUTSIDE the central 80% frame.
         const here = scene.nodesById?.get(nodeId);
         const p = here && scene.projectToScreen?.(here.x, here.y);
-        const framed = p && p.x > window.innerWidth * 0.1 && p.x < window.innerWidth * 0.9
+        const framed = p && p.x > roomWidth() * 0.1 && p.x < roomWidth() * 0.9
                          && p.y > window.innerHeight * 0.1 && p.y < window.innerHeight * 0.9;
         if (!framed) { scene.revealNode?.(nodeId); return; } // ease first, judge settle next tick
         // already framed — fall through and mount now (settleProgress reads idle → 1)

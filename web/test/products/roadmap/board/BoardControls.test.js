@@ -82,7 +82,7 @@ window.openBoard = (nodes, completed, breakpoint) => {
     const edge = (label, side) => React.createElement('button', { type: 'button', style: { position: 'fixed', [side]: 0, left: 0 } }, label);
     return React.createElement(React.Fragment, null,
       edge('Before the Board', 'top'),
-      React.createElement(RoadmapIdentity, { band: breakpoint, role: 'reader', view: 'board', title: tree.title,
+      React.createElement(RoadmapIdentity, { band: breakpoint, fullDesktop: window.innerWidth >= 1280, role: 'reader', view: 'board', title: tree.title,
         progress: { done: completed.length, total: tree.nodes.length }, onSwitchView: () => {},
         find: breakpoint === 'phone' ? null : { query, onQuery: setQuery }, onBottom: setTopInset }),
       React.createElement('div', { className: 'st-view-layer--board' + (active ? ' is-active' : ''), style: { height: '100vh' } },

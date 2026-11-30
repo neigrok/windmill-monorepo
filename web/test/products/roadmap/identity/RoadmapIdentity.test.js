@@ -9,11 +9,12 @@ import { DEMO_BYLINE, LABELS, ROADMAP_VERBS } from '../../../../src/products/roa
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '/src/styles/global.css';
 import '/src/products/roadmap/board/board.css';
 import { RoadmapIdentity } from '/src/products/roadmap/identity/RoadmapIdentity.jsx';
+import { useViewMode } from '/src/products/roadmap/room/useViewMode.js';
 import BoardView from '/src/products/roadmap/board/BoardView.jsx';
 import { boardKey } from '/src/products/roadmap/shortcuts/shortcutMap.js';
 import { Board, BoardQuery } from '/src/products/roadmap/board/Board.js';
@@ -35,7 +36,10 @@ const listTrees = () => Promise.resolve([]);
 const sheet = { current: { id: 'sail', title: 'Learn to sail', done: 3, total: 8, dominantKind: 'sky' }, listTrees,
   onPickTree: record('pick'), onNewRoadmap: record('new'), onBrowse: record('browse') };
 const bottom = (value) => { window.bottom = value; };
+// The host plays the room: the row is handed the reading of the width of the box it stands in, as the room hands it.
 function Room({ initial }) {
+  const frame = useRef(null);
+  const { fullDesktop } = useViewMode(frame);
   const [options, setOptions] = useState(initial);
   const [query, setQuery] = useState(() => new BoardQuery());
   const [selectedId, setSelectedId] = useState(null);
@@ -46,7 +50,7 @@ function Room({ initial }) {
   const [completedAt] = useState(() => Object.fromEntries([...completed].map((id, index) => [id, index + 1])));
   window.clearQuery = () => setQuery((current) => current.without('search'));
   window.patch = (change) => setOptions((current) => ({ ...current, ...change }));
-  const props = { band: 'desktop', role: 'owner', view: 'board', title: 'Learn to sail', progress: { done: 3, total: 8 },
+  const props = { band: 'desktop', fullDesktop, role: 'owner', view: 'board', title: 'Learn to sail', progress: { done: 3, total: 8 },
     onSwitchView: (view) => setOptions((current) => ({ ...current, view })),
     find: { query, onQuery: setQuery }, ...callbacks,
     sheet, next: options.view === 'tree' ? { count: cards.length, cards, onOpen: (id) => { window.picked = id; record('next')(); } } : null,
@@ -57,7 +61,7 @@ function Room({ initial }) {
   if (options.noNext) props.next = null;
   if (options.noVerbs) for (const key of Object.keys(callbacks)) props[key] = null;
   if (options.manyNext) props.next = { count: 30, cards: Array.from({ length: 30 }, (_, index) => ({ ...cards[0], id: 'step-' + index })), onOpen: record('next') };
-  return React.createElement('div', { style: { position: 'relative', top: 50, height: 'calc(100vh - 50px)', '--content-safe-area-top': '0px' } },
+  return React.createElement('div', { ref: frame, style: { position: 'relative', top: 50, height: 'calc(100vh - 50px)', '--content-safe-area-top': '0px' } },
     React.createElement(RoadmapIdentity, props),
     options.board && React.createElement('div', { className: 'st-view-layer--board is-active', style: { height: '100%' } },
       React.createElement(BoardView, { tree: options.boardLoading ? null : boardTree, loading: options.boardLoading, completed, completedAt, selectedId, onAnchor: setSelectedId,

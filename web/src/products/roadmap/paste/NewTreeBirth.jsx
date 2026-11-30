@@ -9,7 +9,7 @@ import { parsePlan } from './planGrammar.js';
 import { PasteComposer } from './PasteComposer.jsx';
 import { GhostSkeleton } from './GhostSkeleton.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
-import { useViewMode } from '../room/useViewMode.js';
+import { useWindowBand } from '../room/useViewMode.js';
 import { DOCK_WIDTH } from '../graph/viewport.js';
 import { stampBorn } from '../persistence/ViewPrefs.js';
 import { prefersReducedMotion } from '../theme.js';
@@ -32,7 +32,7 @@ function openBorn(treeId) {
 export function NewTreeBirth({ replica = false } = {}) {
   const { status, holdDeviceLine } = useAuth();
   const copyRefused = useSyncExternalStore(syncSession.subscribe, () => syncSession.getSnapshot().error);
-  const { breakpoint } = useViewMode();
+  const breakpoint = useWindowBand();
   const [name, setName] = useState('');
   const [phase, setPhase] = useState('naming'); // naming | planting | error
   const [draft, setDraft] = useState('');       // the composer's text — survives Esc
