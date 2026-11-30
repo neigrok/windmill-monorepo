@@ -80,12 +80,28 @@ test('useStepAddress — under a page that stands on the room\'s address with a 
   const hook = renderHook(t, () => useStepAddress('link', roomHashOf));
   const underThePage = hook.tree.id;
   await hook.tree.open('wind', 'link');
-  const opened = { id: hook.tree.id, trail: hook.tree.trail, hash: window.location.hash, step: window.history.state.boardStep };
+  const opened = { id: hook.tree.id, trail: hook.tree.trail, fromPage: hook.tree.fromPage, hash: window.location.hash, step: window.history.state.boardStep };
   nativeHash('#/app/t_year/coach');
   const underItAgain = hook.tree.id;
   nativeHash('#/app/t_year?step=sail');
-  assert.deepEqual({ underThePage, opened, underItAgain, back: hook.tree.id }, {
-    underThePage: null, opened: { id: 'wind', trail: ['wind'], hash: '#/app/t_year?step=wind', step: { trail: ['wind'], pushed: 1 } }, underItAgain: null, back: 'sail' });
+  assert.deepEqual({ underThePage, opened, underItAgain, back: { id: hook.tree.id, fromPage: hook.tree.fromPage } }, {
+    underThePage: null,
+    opened: { id: 'wind', trail: ['wind'], fromPage: true, hash: '#/app/t_year?step=wind', step: { trail: ['wind'], pushed: 1, fromPage: true } },
+    underItAgain: null, back: { id: 'sail', fromPage: false } });
+  hook.unmount();
+});
+
+test('useStepAddress — a visit that began on such a page says so through every step of it, and closing it returns to the page with the page\'s own step as it was', async (t) => {
+  const { roomHashOf } = await import('../../../../src/products/roadmap/coach/coachAddress.js');
+  navigationBrowser(t, { href: '/#/app/t_year/coach?step=sail' });
+  const hook = renderHook(t, () => useStepAddress('link', roomHashOf));
+  await hook.tree.open('wind', 'link');
+  await hook.tree.open('dock', 'step');
+  const second = { id: hook.tree.id, trail: hook.tree.trail, fromPage: hook.tree.fromPage, step: window.history.state.boardStep };
+  await hook.tree.close();
+  assert.deepEqual({ second, closed: { id: hook.tree.id, hash: window.location.hash } }, {
+    second: { id: 'dock', trail: ['wind', 'dock'], fromPage: true, step: { trail: ['wind', 'dock'], pushed: 2, fromPage: true } },
+    closed: { id: null, hash: '#/app/t_year/coach?step=sail' } });
   hook.unmount();
 });
 

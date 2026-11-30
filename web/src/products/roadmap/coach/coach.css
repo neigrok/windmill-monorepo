@@ -346,13 +346,6 @@
   padding: 6px 6px 6px var(--space-3);
   border-radius: 22px;
 }
-.st-coach-file {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
 .st-coach-attach {
   flex-shrink: 0;
   display: inline-flex;

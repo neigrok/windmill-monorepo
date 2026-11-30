@@ -467,8 +467,9 @@ export class RoadmapCoach {
   // the Undo of the hold, which answers whether it brought the conversation back; `answering` where its turn runs on this
   // page, which keeps it; `gone` where the device draws no such conversation. A store that failed is reported and thrown.
   async deleteConversation(thread) {
-    if (this.running?.lease.turn.thread.equals(thread)) return { kind: 'answering' };
     const records = this.records();
+    const written = records.read(RoadmapScopes.account, (read) => turnsStillWritten(read).some(({ message }) => message.threadId.equals(thread)));
+    if (written || this.running?.lease.turn.thread.equals(thread)) return { kind: 'answering' };
     let outcome;
     try { outcome = await records.act(new DeleteConversation(thread)); }
     catch (error) {

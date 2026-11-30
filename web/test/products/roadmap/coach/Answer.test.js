@@ -27,10 +27,12 @@ test('a link to a step is a button where the room holds the step and words where
     drawn('See the [scale](https://example.org/scale) and [this](javascript:alert(1)), `F3` or *more*.'),
     drawn('An answer still **arriv'),
     drawn('- one\n- two'),
+    drawn('Try [this one](?step=%E0%A4%A) and [that](?step=%)'),
   ], [
     '<p class="st-coach-bubble st-coach-bubble--coach">Start with <button type="button" class="st-coach-step-link">Read the wind</button>, then <strong><span>Sail solo</span></strong>.</p>',
     '<p class="st-coach-bubble st-coach-bubble--coach">See the <a class="st-coach-web-link" href="https://example.org/scale" target="_blank" rel="noopener noreferrer">scale</a> and <span>this</span>), <code>F3</code> or <em>more</em>.</p>',
     '<p class="st-coach-bubble st-coach-bubble--coach">An answer still **arriv</p>',
     '<ul class="st-coach-bubble st-coach-bubble--coach st-coach-bubble--list"><li>one</li><li>two</li></ul>',
+    '<p class="st-coach-bubble st-coach-bubble--coach">Try <span>this one</span> and <span>that</span></p>',
   ]);
 });

@@ -66,7 +66,7 @@ test('below 744 Coach is a page pushed at the room\'s address plus /coach, from 
     closed: roomEntry,
     aboutStep: { hash: `#/app/${TREE}/coach?step=wind`, scope: 'About Read the wind', steps: 0 },
     backOnStep: `#/app/${TREE}?step=wind`,
-    events: ['roadmap_coach_opened {"entry":"sheet","frame":"page"}', 'roadmap_coach_opened {"entry":"step","frame":"page"}'],
+    events: ['roadmap_coach_opened {"entry":"sheet","frame":"page"}', 'roadmap_coach_opened {"entry":"history","frame":"page"}', 'roadmap_coach_opened {"entry":"step","frame":"page"}'],
     failures: [],
   });
   assert.notEqual(pushed.state.windmillHistory.entryId, roomEntry.state.windmillHistory.entryId);

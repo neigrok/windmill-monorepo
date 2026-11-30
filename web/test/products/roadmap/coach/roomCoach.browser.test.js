@@ -159,7 +159,7 @@ test('an owner asks what to do next and reads the answer as it streams, with Sto
     inPlace: { hash: `#/app/${TREE}?step=wind`, panel: 1, kept: 2 },
     whatCoachRead: { title: 'What Coach read', rows: ['Learn to sail\n8 steps · 3 done'], foot: 'A step read twice counts once.' },
     stopping: 'Stopping…', stopped: 'Stopped. | Read Learn to sail · 8 steps · your progress',
-    events: ['roadmap_coach_opened {"entry":"row","frame":"docked"}', 'roadmap_coach_stopped'], failures: [],
+    events: ['roadmap_coach_opened {"entry":"row","frame":"docked"}', 'roadmap_coach_read_opened', 'roadmap_coach_stopped'], failures: [],
   });
 });
 

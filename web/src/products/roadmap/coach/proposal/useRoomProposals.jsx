@@ -155,7 +155,7 @@ export function useRoomProposals(coach, { scene, engine, leaveStep }) {
     if (marked === null) return;
     const outcome = marked.kind === 'refused' ? undoOutcome(result) : marked.result;
     track('roadmap_proposal_undone', { outcome });
-    latest.current.coach.showToast(outcome === 'undone' ? t('roadmap.coach.receipt.undone') : t('roadmap.coach.band.notUndone'), { act: 'coach' });
+    latest.current.coach.showToast(outcome === 'undone' ? t('roadmap.coach.receipt.undone') : t('roadmap.coach.band.notUndone'), { act: 'coach', waits: true });
   };
 
   // Apply, in the review alone. The act lands whole and the band offers its Undo; out of date, replaced or decided
@@ -178,7 +178,7 @@ export function useRoomProposals(coach, { scene, engine, leaveStep }) {
     }
     decided(outcome.result, 'review');
     if (outcome.result !== 'applied') return;
-    latest.current.coach.showToast(appliedChanges(count), { act: 'coach', action: { label: t('roadmap.common.undo'), run: () => undo(proposal, outcome.receipt) } });
+    latest.current.coach.showToast(appliedChanges(count), { act: 'coach', waits: true, action: { label: t('roadmap.common.undo'), run: () => undo(proposal, outcome.receipt) } });
     await act(new SettleApplying());
   };
 

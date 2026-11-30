@@ -240,7 +240,24 @@ test('two tabs pressing Apply write once: one applies, the other finds it decide
     await tab.getByRole('button', { name: 'Review', exact: true }).click();
     await bar(tab).waitFor();
   }
-  await Promise.all([page, second].map((tab) => bar(tab).getByRole('button', { name: 'Apply', exact: true }).click()));
+  // The first tab's Apply is held on its way to the store until the second tab's has landed, so both are pressed over a
+  // pending proposal whatever the two pages' pace.
+  await page.evaluate(() => {
+    const coach = window.pageCoach();
+    const records = coach.records.bind(coach);
+    coach.records = () => {
+      const held = records();
+      return Object.assign(Object.create(held), { act: async (action) => {
+        if (action.constructor.name === 'ApplyProposal') await new Promise((reach) => { window.applyReaches = reach; });
+        return held.act(action);
+      } });
+    };
+  });
+  await bar(page).getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.waitForFunction(() => typeof window.applyReaches === 'function');
+  await bar(second).getByRole('button', { name: 'Apply', exact: true }).click();
+  await card(second).locator('.st-coach-proposal-outcome', { hasText: 'Applied' }).waitFor();
+  await page.evaluate(() => window.applyReaches());
   for (const tab of [page, second]) {
     await bar(tab).waitFor({ state: 'detached' });
     await card(tab).locator('.st-coach-proposal-outcome', { hasText: 'Applied' }).waitFor();

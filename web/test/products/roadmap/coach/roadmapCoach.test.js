@@ -425,6 +425,8 @@ test('a conversation a turn of this browser still answers is busy in every tab, 
   const elsewhere = await second.coach.send({ question: 'How many roadmaps have I?', about: { treeId: null } });
   await settle(second.coach);
   assert.deepEqual([messageOf(a, elsewhere.coach).state, messageOf(a, turn.coach).state, second.coach.getSnapshot().refusal], ['completed', 'running', null]);
+  assert.deepEqual([await second.coach.deleteConversation(turn.thread), await first.coach.deleteConversation(turn.thread), a.drawn(CoachThread).length],
+    [{ kind: 'answering' }, { kind: 'answering' }, 2], 'and no tab deletes it while it answers');
   finish();
   await settle(first.coach);
   const next = await second.coach.send({ question: 'And then?', thread: turn.thread });

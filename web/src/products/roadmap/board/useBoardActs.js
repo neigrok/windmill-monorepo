@@ -261,7 +261,7 @@ export class BoardActs {
     });
     c.onHeld(held);
     c.showToast(held.message, {
-      surface, act: 'delete', reveal: null, holdMs: 9000, overRefusal: true,
+      surface, act: 'delete', reveal: null, holdMs: 9000, overRefusal: true, holdsDelete: true,
       onLeave: (via) => { if (this.held === held) this.release(via); },
       action: { label: LABELS.undo, run: () => this.cancelHold(held, graph) },
     });

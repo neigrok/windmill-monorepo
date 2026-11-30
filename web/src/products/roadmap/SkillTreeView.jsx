@@ -126,7 +126,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const { coachAllowed, demoCompletions, ctaEcho, noteCompletion } = useDemoCoach({ demo, status, replica });
   // What the history entry said of a tree visit as the room opened: a return to it is a step reached by going back.
   const [arrival] = useState(readTreeVisit);
-  const stepAddress = useStepAddress(arrival.through === null ? 'link' : 'back', COACH_ON ? roomHashOf : undefined);
+  const stepAddress = useStepAddress(arrival.through === null ? 'link' : 'back', roomHashOf);
   const [shareOpen, setShareOpen] = useState(false);
   const [forkOpen, setForkOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -151,7 +151,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
     legend: legendKit, workspace: { hydrateWorkspaces, adoptWorkspaces, pushArcs }, selection, showToast, dismissToast, desktopEditorRef,
     onRemoteProgress: (remote) => {
       const said = progressActs.adoptRemote(remote);
-      if (!said) return;
+      if (!said || coach?.marking()) return;
       if (view.boardActive) showToast(said);
       else sceneRef.current?.announceCeremony(said);
     },
@@ -824,6 +824,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
             address={stepAddress}
             breakpoint={breakpoint}
             roadmapTitle={tree.title}
+            cameFrom={stepAddress.fromPage ? t('roadmap.coach.title') : null}
             editable={owner}
             refusal={refusal}
             landed={detailLanded}

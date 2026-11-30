@@ -1,15 +1,18 @@
 // Coach as the roadmap room shows it: one conversation in the frame the window gives it. Docked, it is the panel beside
 // the room and its Shell (board 07.1), which lay out in the width left; narrower, a bottom sheet over the room; in the
 // phone band, a page over it (08.1). The sheet and the page stand inside the room, under its band, so a receipt's Undo is
-// in reach over them; what they cover is inert. History and What Coach Read take the conversation's place in the same frame.
+// in reach over them; what they cover is inert, and Tab stays in the frame and the band. History and What Coach Read
+// take the conversation's place in the same frame, and focus goes with them.
 
-import React, { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, Clock, X } from 'lucide-react';
 import { ErrorBoundary } from '../../../design-system';
+import { wrapTab } from '../../../design-system/feedback/dialogFocus.js';
 import { HostUnavailable } from '../../../platform/agent/turn.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { useSyncRecords } from '../../../platform/sync/react.js';
+import { track } from '../../../telemetry/beacon.js';
 import { CoachPicture, CoachPictureRow, CoachThread, Conversation as ConversationRecords } from '../domain/conversation.js';
 import { RoadmapScopes } from '../domain/roadmapRules.js';
 import { CoachHistory, turnsStillWritten } from '../domain/turnRecords.js';
@@ -97,7 +100,10 @@ function CoachFrame({ coach, proposals }) {
     const label = stepId === null ? null : labelOf(treeId, stepId);
     return label === null ? titleOf(treeId) : t('roadmap.coach.aboutStep', { step: label });
   };
-  const about = shown ? { treeId: shown.conversation.thread.treeId, stepId: shown.conversation.thread.stepId } : { treeId: coach.treeId, stepId: chat.stepId };
+  // A fresh chat is about the room's roadmap, and about a step only where the room holds it: an address naming any
+  // other asks about the roadmap.
+  const about = shown ? { treeId: shown.conversation.thread.treeId, stepId: shown.conversation.thread.stepId }
+    : { treeId: coach.treeId, stepId: tree.nodesById.has(chat.stepId) ? chat.stepId : null };
   const reader = about.treeId === coach.treeId && !coach.owner;
   const scope = !online ? t('roadmap.coach.scopeOffline', { about: aboutOf(about) })
     : reader ? t('roadmap.coach.scopeReadOnly', { about: aboutOf(about) }) : aboutOf(about);
@@ -107,11 +113,15 @@ function CoachFrame({ coach, proposals }) {
   const nested = view.name !== 'chat';
   const tool = page ? 18 : 16;
 
+  // Focus goes into the view that took the conversation's place, on its Back; the conversation takes it to its field.
+  const back = useRef(null);
+  useEffect(() => { if (nested) back.current?.focus({ preventScroll: true }); }, [view.name]);
+
   return (
     <Frame coach={coach}>
       <header className="st-coach-head">
         {(page || nested) && (
-          <button type="button" className="st-coach-tool st-coach-tool--plain" aria-label={t('roadmap.common.back')} onClick={nested ? toChat : coach.close}>
+          <button ref={back} type="button" className="st-coach-tool st-coach-tool--plain" aria-label={t('roadmap.common.back')} onClick={nested ? toChat : coach.close}>
             <ChevronLeft size={tool} strokeWidth={2} aria-hidden />
           </button>
         )}
@@ -125,7 +135,10 @@ function CoachFrame({ coach, proposals }) {
           ) : <p className="st-coach-scope">{scope}</p>}
         </div>
         {!nested && (
-          <button type="button" className="st-coach-tool" aria-label={t('roadmap.coach.history.title')} onClick={() => setView({ name: 'history' })}>
+          <button type="button" className="st-coach-tool" aria-label={t('roadmap.coach.history.title')} onClick={() => {
+            setView({ name: 'history' });
+            track('roadmap_coach_history_opened');
+          }}>
             <Clock size={tool} strokeWidth={2} aria-hidden />
           </button>
         )}
@@ -136,7 +149,7 @@ function CoachFrame({ coach, proposals }) {
         )}
       </header>
       {view.name === 'history' && history && (
-        <History coach={coach} history={history} only={only} aboutOf={aboutOf} onOpen={(thread) => {
+        <History coach={coach} history={history} only={only} aboutOf={aboutOf} titleOf={titleOf} onOpen={(thread) => {
           coach.show(thread);
           toChat();
         }} />
@@ -144,7 +157,10 @@ function CoachFrame({ coach, proposals }) {
       {answer && <WhatCoachRead calls={answer.calls ?? []} titleOf={titleOf} labelOf={labelOf} />}
       {view.name === 'chat' && (
         <Conversation coach={coach} snapshot={snapshot} shown={shown} about={about} title={titleOf(about.treeId)} titleOf={titleOf} proposals={proposals}
-          onRead={(message) => setView({ name: 'read', message })} />
+          onRead={(message) => {
+            setView({ name: 'read', message });
+            track('roadmap_coach_read_opened');
+          }} />
       )}
     </Frame>
   );
@@ -152,7 +168,7 @@ function CoachFrame({ coach, proposals }) {
 
 // The frame the window gives Coach. Esc closes it. The docked panel is drawn in the room's Shell, beside its head and the
 // room; a sheet or a page inside the room, over everything of it but its band, and what it covers takes no key or pointer
-// while it stands.
+// while it stands: Tab goes round the frame and the band, as it goes round the room's other sheets.
 function Frame({ coach, children }) {
   const { frame } = coach;
   const root = coach.rootRef.current;
@@ -166,7 +182,12 @@ function Frame({ coach, children }) {
     if (frame === 'docked') return undefined;
     const beneath = [...root.children].filter((layer) => !layer.matches('.st-coach-layer, .st-graph-toast') && !layer.inert);
     for (const layer of beneath) layer.inert = true;
-    return () => { for (const layer of beneath) layer.inert = false; };
+    const round = (event) => { if (!event.target.closest('dialog')) wrapTab(event, root); };
+    root.addEventListener('keydown', round);
+    return () => {
+      for (const layer of beneath) layer.inert = false;
+      root.removeEventListener('keydown', round);
+    };
   }, [frame, root]);
 
   if (frame === 'docked') {

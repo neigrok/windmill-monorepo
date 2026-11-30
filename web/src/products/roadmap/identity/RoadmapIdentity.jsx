@@ -344,15 +344,16 @@ export function RoadmapIdentityFallback({ view, phone, onSwitchView, onBottom, g
   );
 }
 
-// `coach` marks the button that opens Coach, with whether Coach shows: where Coach closes, focus returns to the button,
-// and while Coach shows the button, which the docking moves from under the pointer, names itself in no tooltip.
+// `coach` marks the button that opens Coach, with whether Coach shows, which the button says: where Coach closes, focus
+// returns to the button, and while Coach shows the button, which the docking moves from under the pointer, names itself
+// in no tooltip.
 function RowButton({ label, tooltip, icon: Icon, expanded = false, primary = false, brand = false, keycap, coach, onClick }) {
   const classes = [expanded ? 'st-roadmap-chip' : 'st-roadmap-icon'];
   if (primary) classes.push('st-roadmap-fork');
   if (brand) classes.push('st-roadmap-ask');
   return (
     <Tooltip label={label} side="bottom" disabled={!tooltip || coach === true}>
-      <button type="button" className={classes.join(' ')} aria-label={label} data-roadmap-coach={coach === undefined ? undefined : ''} onClick={onClick}>
+      <button type="button" className={classes.join(' ')} aria-label={label} aria-expanded={coach} data-roadmap-coach={coach === undefined ? undefined : ''} onClick={onClick}>
         <Icon size={20} aria-hidden />
         {expanded && <span>{label}</span>}
         {keycap && <kbd className="st-board-keycap" aria-hidden>{keycap}</kbd>}
