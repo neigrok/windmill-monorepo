@@ -190,9 +190,9 @@ test('a mark the mint validated through the roadmap a step owns applies: Apply r
 });
 
 // A roadmap at the steps cap's edge as a device's rows: 9,999 steps, a conversation, and a proposal adding one more, minted
-// over it by the domain; `then` changes the rows after the mint.
-/** @param {(scopes: Record<string, { drawn: any[], stored?: any[] }>) => void} then */
-function atTheCap(then) {
+// over it by the domain; `then` changes the rows after the mint, and `action` is run on the proposal over them.
+/** @param {(scopes: Record<string, { drawn: any[], stored?: any[] }>) => void} then @param {'ApplyProposal' | 'ReviewProposal'} [action] */
+function atTheCap(then, action = 'ApplyProposal') {
   const T = 't_0000000000000001';
   const S0 = '1700000000000:0:r_aaaaaaaaaaaa';
   const LATER = '1700000002000:0:r_bbbbbbbbbbbb';
@@ -223,21 +223,23 @@ function atTheCap(then) {
   const added = row('node', 'v', { label: 'Added since', ord: 'b0' }, LATER);
   tree.drawn.push(added);
   if (tree.stored) tree.stored.push(added);
-  const decided = /** @type {any} */ (runAction(/** @type {any} */ ({ name: 'apply', input: { action: 'ApplyProposal', input: { proposal: 'proposal0003' }, scopes,
+  const decided = /** @type {any} */ (runAction(/** @type {any} */ ({ name: action, input: { action, input: { proposal: 'proposal0003' }, scopes,
     now: 1800000000000, offsetSeconds: 0 } }))).decision;
   if (decided.refuse) return { refuse: decided.refuse };
   return { kind: Object.keys(decided)[0], result: decided.write?.result ?? decided.unchanged?.result };
 }
 
+// The person's delete of the cap's first step, still held or not.
+/** @param {Record<string, { drawn: any[], stored?: any[] }>} scopes @param {boolean} held */
+function deleting(scopes, held) {
+  const tree = /** @type {{ drawn: any[], stored?: any[] }} */ (scopes['tree/t_0000000000000001']);
+  const gone = { ...tree.drawn[1], life: ['dead', '1700000002000:0:r_bbbbbbbbbbbb'] };
+  tree.stored = held ? [...tree.drawn] : [...tree.drawn.slice(0, 1), gone, ...tree.drawn.slice(2)];
+  tree.drawn = [...tree.drawn.slice(0, 1), gone, ...tree.drawn.slice(2)];
+}
+
 test('a cap that only the person\'s held deletes pass refuses Apply and writes nothing; once the hold ends it applies, and a cap filled for good makes it stale', () => {
   const T = 't_0000000000000001';
-  /** @param {Record<string, { drawn: any[], stored?: any[] }>} scopes @param {boolean} held */
-  const deleting = (scopes, held) => {
-    const tree = /** @type {{ drawn: any[], stored?: any[] }} */ (scopes[`tree/${T}`]);
-    const gone = { ...tree.drawn[1], life: ['dead', '1700000002000:0:r_bbbbbbbbbbbb'] };
-    tree.stored = held ? [...tree.drawn] : [...tree.drawn.slice(0, 1), gone, ...tree.drawn.slice(2)];
-    tree.drawn = [...tree.drawn.slice(0, 1), gone, ...tree.drawn.slice(2)];
-  };
   assert.deepEqual({
     held: atTheCap((scopes) => deleting(scopes, true)),
     released: atTheCap((scopes) => deleting(scopes, false)),
@@ -245,6 +247,19 @@ test('a cap that only the person\'s held deletes pass refuses Apply and writes n
   }, {
     held: { refuse: { other: { code: 'roadmap-not-ready', subject: { t: 'tree', id: T }, detail: null, path: 'predicted' } } },
     released: { kind: 'write', result: 'applied' },
+    filled: { kind: 'write', result: 'stale' },
+  });
+});
+
+test('the review opened at a cap only held deletes pass is refused and marks nothing; once the hold ends it leaves the proposal pending, and a cap filled for good makes it stale', () => {
+  const T = 't_0000000000000001';
+  assert.deepEqual({
+    held: atTheCap((scopes) => deleting(scopes, true), 'ReviewProposal'),
+    released: atTheCap((scopes) => deleting(scopes, false), 'ReviewProposal'),
+    filled: atTheCap(() => {}, 'ReviewProposal'),
+  }, {
+    held: { refuse: { other: { code: 'roadmap-not-ready', subject: { t: 'tree', id: T }, detail: null, path: 'predicted' } } },
+    released: { kind: 'unchanged', result: 'pending' },
     filled: { kind: 'write', result: 'stale' },
   });
 });

@@ -35,6 +35,7 @@ struct RoadmapStepPage: View {
   @State private var addingLink = false
   @FocusState private var addingSubtask: Bool
   @ScaledMetric(relativeTo: .body) private var symbolColumn = 24.0
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     let read = roadmap.shown.flatMap { (open: RoadmapModel.OpenRoadmap) -> Read? in open.page(of: step).map { (step: $0, open: open) } }
@@ -136,10 +137,24 @@ struct RoadmapStepPage: View {
         }
       }
       .roadmapFoot(roadmap, away: addingSubtask || addingLink) {
-        if row.completes {
-          Button { roadmap.complete(row, by: .page) } label: { Text("Complete").frame(maxWidth: .infinity) }
-            .buttonStyle(RoomPrimaryStyle(room: .roadmap)).padding(.horizontal, RoomSpace.inset).padding(.vertical, 6)
-            .accessibilityIdentifier("roadmap-complete")
+        // 11.3: with Coach, an Up next page's Complete has the composer minimised to a Coach circle beside it, which opens it
+        // about the step; any other page of the person's own has the composer itself. At the accessibility sizes Complete
+        // takes the foot's width and the circle stands under it (12.2).
+        let coach = roadmap.owns ? roadmap.root.coach : nil
+        if let coach, !coach.sheet, coach.focused || !row.completes {
+          CoachComposer(coach: coach, entry: .step, room: roadmap, step: (row.id, row.step.label))
+            .padding(.horizontal, RoomSpace.inset).padding(.vertical, 6)
+        } else if row.completes {
+          let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: RoomSpace.related))
+            : AnyLayout(HStackLayout(spacing: RoomSpace.related))
+          layout {
+            Button { roadmap.complete(row, by: .page) } label: { Text("Complete").frame(maxWidth: .infinity) }
+              .buttonStyle(RoomPrimaryStyle(room: .roadmap)).accessibilityIdentifier("roadmap-complete")
+            if let coach, !coach.sheet {
+              Button("Ask Coach", systemImage: "bubble.left.and.bubble.right") { coach.open(in: roadmap, about: (row.id, row.step.label), from: .step) }
+                .modifier(GlassCircle()).accessibilityIdentifier("roadmap-coach-circle")
+            }
+          }.padding(.horizontal, RoomSpace.inset).padding(.vertical, 6)
         } else if roadmap.owns, row.card.column == .upNext, let opening = row.opening {
           OpenedPrimary(roadmap: roadmap, row: row, opening: opening)
         }
@@ -158,16 +173,34 @@ struct RoadmapStepPage: View {
     }
   }
 
-  // The status row: the state's symbol in the kind's colour, the state over its second line, and Reset on a Done step.
+  // The status row: the state's symbol in the kind's colour, the state over its second line, and Reset on a Done step. At
+  // the accessibility sizes the symbol leads the state alone and the second line takes the row's full width (12.2).
   func status(_ page: RoadmapModel.OpenStep, in open: RoadmapModel.OpenRoadmap) -> some View {
     let row = page.row
     let detail = Self.detail(of: page, in: open)
+    let symbol = Image(systemName: row.card.column.symbol).imageScale(.large).foregroundStyle(RoadmapPalette.kind(row.step.color))
+      .frame(width: symbolColumn).accessibilityHidden(true)
+    let state = Text(row.card.column.title).fontWeight(.semibold).foregroundStyle(RoadmapPalette.ink)
+    let why = detail.isEmpty ? nil : Text(detail).font(.footnote).foregroundStyle(RoadmapPalette.inkDim)
     return HStack(spacing: 12) {
-      Image(systemName: row.card.column.symbol).imageScale(.large).foregroundStyle(RoadmapPalette.kind(row.step.color))
-        .frame(width: symbolColumn).accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(row.card.column.title).fontWeight(.semibold).foregroundStyle(RoadmapPalette.ink)
-        if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(RoadmapPalette.inkDim) }
+      Group {
+        if typeSize.isAccessibilitySize {
+          VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 12) {
+              symbol
+              state
+            }
+            why
+          }
+        } else {
+          HStack(spacing: 12) {
+            symbol
+            VStack(alignment: .leading, spacing: 2) {
+              state
+              why
+            }
+          }
+        }
       }.frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine).accessibilityIdentifier("roadmap-step-status")
       if row.resets {

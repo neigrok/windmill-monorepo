@@ -222,29 +222,42 @@ struct ApplyTests {
     #expect(times[20]! < .seconds(30))
   }
 
-  @Test func aCapThatOnlyThePersonsHeldDeletesPassRefusesApplyAndWritesNothingOnceTheHoldEndsItAppliesAndACapFilledForGoodMakesItStale() throws {
-    // 9,999 steps and a proposal adding one more; since its mint the person deleted `s00000`, still held or not, and added a step.
+  // 9,999 steps and a proposal adding one more; since its mint the person deleted `s00000`, still held (true) or not (false),
+  // or deleted nothing (nil), and added a step; then `action` runs on the proposal.
+  static func atTheCap(deleting held: Bool?, _ action: String) throws -> JSON {
     let later = "1700000002000:0:r_bbbbbbbbbbbb"
     let added: JSON = ["t": "node", "id": "v", "seq": 1, "born": .string(later), "life": ["alive", .string(later)], "f": ["label": ["Added since", .string(later)]]]
-    func apply(deleting held: Bool?) throws -> JSON {
-      let vector = try Self.copy(9999, beside: 0, changing: { _ in [["op": "add_step", "ref": "new:last", "label": "One more"]] }) { scopes, tree in
-        var rows = (try? scopes["tree/\(tree)"]?.member("drawn").asArray()) ?? []
-        let stored = rows + [added]
-        if let held {
-          let at = rows.firstIndex { $0["id"] == "s00000" } ?? 0
-          guard case .object(var dead) = rows[at] else { return }
-          dead["life"] = ["dead", .string(later)]
-          rows[at] = .object(dead)
-          scopes["tree/\(tree)"] = ["drawn": .array(rows + [added]), "stored": .array(held ? stored : rows + [added])]
-        } else {
-          scopes["tree/\(tree)"] = ["drawn": .array(stored)]
-        }
+    var vector = try Self.copy(9999, beside: 0, changing: { _ in [["op": "add_step", "ref": "new:last", "label": "One more"]] }) { scopes, tree in
+      var rows = (try? scopes["tree/\(tree)"]?.member("drawn").asArray()) ?? []
+      let stored = rows + [added]
+      if let held {
+        let at = rows.firstIndex { $0["id"] == "s00000" } ?? 0
+        guard case .object(var dead) = rows[at] else { return }
+        dead["life"] = ["dead", .string(later)]
+        rows[at] = .object(dead)
+        scopes["tree/\(tree)"] = ["drawn": .array(rows + [added]), "stored": .array(held ? stored : rows + [added])]
+      } else {
+        scopes["tree/\(tree)"] = ["drawn": .array(stored)]
       }
-      return try RoadmapAct.decision(vector).member("decision")
     }
-    #expect(try apply(deleting: true) == ["refuse": ["other": ["code": "roadmap-not-ready", "subject": ["t": "tree", "id": "t_00000000000000bb"], "detail": .null,
-                                                                "path": "predicted"]]])
-    #expect(try apply(deleting: false)["write"]?["result"] == "applied")
-    #expect(try apply(deleting: nil)["write"]?["result"] == "stale")
+    guard case .object(var input) = vector.input else { throw ContractError("a vector's input is an object") }
+    input["action"] = .string(action)
+    vector = Vector(file: vector.file, name: vector.name, input: .object(input), expect: vector.expect)
+    return try RoadmapAct.decision(vector).member("decision")
+  }
+
+  static let heldCapRefusal: JSON = ["refuse": ["other": ["code": "roadmap-not-ready", "subject": ["t": "tree", "id": "t_00000000000000bb"], "detail": .null,
+                                                          "path": "predicted"]]]
+
+  @Test func aCapThatOnlyThePersonsHeldDeletesPassRefusesApplyAndWritesNothingOnceTheHoldEndsItAppliesAndACapFilledForGoodMakesItStale() throws {
+    #expect(try Self.atTheCap(deleting: true, "ApplyProposal") == Self.heldCapRefusal)
+    #expect(try Self.atTheCap(deleting: false, "ApplyProposal")["write"]?["result"] == "applied")
+    #expect(try Self.atTheCap(deleting: nil, "ApplyProposal")["write"]?["result"] == "stale")
+  }
+
+  @Test func theReviewOpenedAtACapOnlyHeldDeletesPassIsRefusedOnceTheHoldEndsItLeavesThePendingProposalAndACapFilledForGoodMakesItStale() throws {
+    #expect(try Self.atTheCap(deleting: true, "ReviewProposal") == Self.heldCapRefusal)
+    #expect(try Self.atTheCap(deleting: false, "ReviewProposal") == ["unchanged": ["result": "pending"]])
+    #expect(try Self.atTheCap(deleting: nil, "ReviewProposal")["write"]?["result"] == "stale")
   }
 }

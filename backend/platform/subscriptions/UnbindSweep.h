@@ -11,7 +11,7 @@ namespace wm::subscriptions {
 // a doubled time, and its account is reported at most once a window while it stays owed. Nothing names the account.
 class UnbindSweep {
 public:
-  UnbindSweep(OwedUnbinds& owed, AccountUnbinder& service, Clock& clock, UnbindPace pace = {});
+  UnbindSweep(OwedUnbinds& owed, AccountUnbinder& service, Clock& clock, OwedPace pace = {});
 
   // Armed a few seconds past boot, then every minute.
   void start();
@@ -26,7 +26,7 @@ public:
 
 private:
   // One `subscription.unbind` line under a request of its own; false when the store failed.
-  bool attempt(const OwedUnbind& owed);
+  bool attempt(const OwedUnbind& unbind);
 
   static constexpr double kFirstTickSeconds = 10;
   static constexpr double kPeriodSeconds = 60;
@@ -35,7 +35,7 @@ private:
   OwedUnbinds& owed_;
   AccountUnbinder& service_;
   Clock& clock_;
-  const UnbindPace pace_;
+  const OwedPace pace_;
   // Last, so it destructs first — the rule Heartbeat asks of its callers.
   Heartbeat heartbeat_{"subscription-unbinds"};
 };

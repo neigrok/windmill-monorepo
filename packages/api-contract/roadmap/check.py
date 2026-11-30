@@ -60,6 +60,9 @@ TRIM = '\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\
 # The context (§5): its cases' file, the fields of a step's line and of a step in full, and the codes it refuses with.
 # Its bounds are limits.json's `context`, held to §5's table.
 CONTEXT = 'abilities/context.json'
+# What a read saw (§5): its cases' file, each a read ability's call or the context's, and the stamps the copy holds of what
+# it answered.
+SEEN = 'abilities/seen.json'
 LINE = ['id', 'label', 'kind', 'state', 'prerequisites', 'unlockCount', 'summary']
 IN_FULL = ['id', 'label', 'kind', 'state', 'prerequisites', 'unlockCount', 'description', 'links', 'opens']
 CONTEXT_CODES = {'roadmap-unavailable', 'unknown-roadmap'}
@@ -257,21 +260,22 @@ class Actions:
                 self.shapes[case['input']['action']] = (required & keys, allowed | keys)
 
 class Contract:
-    def __init__(self, catalog, spec, limits, header, registry, rules, files, context, actions):
+    def __init__(self, catalog, spec, limits, header, registry, rules, files, context, actions, seen):
         self.catalog, self.spec, self.limits, self.header, self.registry, self.rules, self.files, self.context, self.actions = catalog, spec, limits, header, registry, rules, files, context, actions
+        self.seen = seen
 
     @staticmethod
     def read():
         limits = json.loads((ROOT / 'limits.json').read_text())
         return Contract(json.loads((ROOT / 'catalog.json').read_text()), Spec((REPO / SPEC).read_text()), limits, (REPO / limits['backend']).read_text(),
                         json.loads((REPO / limits['registry']).read_text()), (REPO / limits['web']).read_text(),
-                        {path.stem: json.loads(path.read_text()) for path in (ROOT / 'abilities').glob('*.json') if path.name != Path(CONTEXT).name},
-                        json.loads((ROOT / CONTEXT).read_text()), Actions(ROOT / 'domain'))
+                        {path.stem: json.loads(path.read_text()) for path in (ROOT / 'abilities').glob('*.json') if path.name not in (Path(CONTEXT).name, Path(SEEN).name)},
+                        json.loads((ROOT / CONTEXT).read_text()), Actions(ROOT / 'domain'), json.loads((ROOT / SEEN).read_text()))
 
     def check(self):
         self.check_catalog()
         self.check_limits()
-        return self.check_vectors() + self.check_context()
+        return self.check_vectors() + self.check_context() + self.check_seen()
 
     # A bound of the context, as limits.json holds it.
     def bound(self, name):
@@ -434,6 +438,8 @@ class Contract:
         if found and code != 'invalid-input': refuse(where, found)
         if self.over_cap(ability, case['call']['input']) and code not in BEFORE_CAPS | {'over-limit'}: refuse(where, 'an input past a cap of limits.json that is not refused as `over-limit`, nor by a rule §6 checks before the caps')
         if self.unstorable(ability, case['call']['input']) and code not in BEFORE_CAPS: refuse(where, 'a text the domain cannot store that is not refused as `invalid-input`')
+        if isinstance(case['call']['input'], dict) and case['call']['input'].get('treeId') in case['given'].get('proposed', []) and code != 'one-proposal':
+            refuse(where, 'a proposal about a roadmap the turn has proposed about that is not refused `one-proposal`')
         if 'refused' in expect: return self.check_refusal(ability, case, where, found)
         kind = 'proposal' if ability['agent'] == 'proposes' else 'read' if ability['class'] == 'read' else 'write'
         wanted = {'read': [['result']], 'proposal': [['folded', 'proposal', 'result']], 'write': [['result', 'writes']]}[kind]
@@ -458,7 +464,9 @@ class Contract:
         if header and 'title' in header and header['title'] != tree['meta']['title']: refuse(where, 'a header whose title is not the roadmap\'s')
 
     def check_given(self, case, where):
-        members(case['given'], {'trees'}, f'{where} · given', {'held', 'ids', 'subtasks', 'stamps', 'seen'})
+        members(case['given'], {'trees'}, f'{where} · given', {'held', 'ids', 'subtasks', 'stamps', 'seen', 'proposed'})
+        proposed = case['given'].get('proposed', [])
+        if not isinstance(proposed, list) or not all(isinstance(tree, str) for tree in proposed): refuse(where, '`proposed` that is not a list of roadmaps')
         for key in ('stamps', 'seen'):
             stamps = case['given'].get(key, [])
             if not isinstance(stamps, list): refuse(where, f'`{key}` that are not a list')
@@ -554,6 +562,10 @@ class Contract:
         refusal = case['expect']['refused']
         members(refusal, {'code'}, f'{where} · refused', {'at', 'id'})
         code, input, given = refusal['code'], case['call']['input'], case['given']
+        if code == 'one-proposal':
+            if ability['agent'] != 'proposes' or input.get('treeId') not in given.get('proposed', []): refuse(where, '`one-proposal` for a roadmap the turn has not proposed about')
+            if refusal != {'code': code, 'id': input['treeId']}: refuse(where, '`one-proposal` that names no roadmap, or carries an `at`')
+            return
         if code not in self.spec.codes: refuse(where, f'`{code}`, which is no refusal code of §6.1')
         if 'id' in refusal and (not isinstance(refusal['id'], str) or not refusal['id']): refuse(where, 'an `id` that is not an id')
         trees = {tree['id']: tree for tree in given['trees']}
@@ -684,6 +696,22 @@ class Contract:
         return False
 
     # --- the context
+    # §5 What a read saw: a read ability's call or the context's, over the case's roadmaps, and stamps the copy holds.
+    def check_seen(self):
+        if not isinstance(self.seen, list) or not self.seen: refuse(SEEN, 'not a list of cases')
+        reads = {ability['name'] for ability in self.catalog['abilities'] if ability['class'] == 'read'} | {'context'}
+        for case in self.seen:
+            where = f'{SEEN} · {case.get("case") if isinstance(case, dict) else "a case"}'
+            members(case, {'case', 'about', 'given', 'call', 'expect'}, where)
+            self.check_given(case, where)
+            members(case['call'], {'name', 'input'}, f'{where} · call')
+            if case['call']['name'] not in reads: refuse(where, f'`{case["call"]["name"]}`, which is no read')
+            if not isinstance(case['expect'], dict) or sorted(case['expect']) != ['seen'] or not isinstance(case['expect']['seen'], list): refuse(where, 'an expectation that is not what a read saw')
+            held = [json.dumps(record, sort_keys=True) for record in case['given'].get('stamps', [])]
+            for record in case['expect']['seen']:
+                if json.dumps(record, sort_keys=True) not in held: refuse(where, f'stamps of `{record.get("t")}` `{record.get("id")}` the copy does not hold')
+        return len(self.seen)
+
     def check_context(self):
         if not isinstance(self.context, list) or not self.context: refuse(CONTEXT, 'not a list of cases')
         for case in self.context:
@@ -804,4 +832,4 @@ if __name__ == '__main__':
         cases = contract.check()
     except ValueError as error: sys.exit(str(error))
     print(f'{len(contract.catalog["abilities"])} abilities of {VERSION} as §4 lists them, in the shared vocabulary; {len(contract.limits["limits"])} caps as §6, '
-          f'the backend, the registry and the web hold them; {cases} vectors in {len(contract.files) + 1} files well formed, the context\'s among them')
+          f'the backend, the registry and the web hold them; {cases} vectors in {len(contract.files) + 2} files well formed, the context\'s and what a read saw among them')

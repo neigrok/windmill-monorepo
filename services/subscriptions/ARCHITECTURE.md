@@ -14,8 +14,9 @@ the service's own database: it migrates it, keeps what the stores sent, applies 
 transaction each and reads the feed and each account ([Storage](#storage)); `subscriptions`, the server
 binary, opens the ledger before it listens, answers health on both of its listeners, keeps and applies the
 App Store's notifications on its public one, serves the backend the feed, the account read, the claim, the
-refresh and an account's erasure behind a bearer secret on its internal one, applies every minute what the inbox holds unsettled and
-writes the hints claims owe the App Store, logs every request and reports to Sentry ([Server](#server)).
+refresh and an account's erasure behind a bearer secret on its internal one, runs the sweep (every minute for
+unsettled inbox rows and owed store hints, and hourly for due subscriptions, stale-record drift detection and
+notification history replay, watched by a Sentry Cron Monitor), logs every request and reports to Sentry ([Server](#server)).
 In production the public listener answers `GET /health` and the App Store notification door, and 404s
 every other path; no App Store Connect setting sends notifications to the door yet, and no deployment holds
 the in-app purchase key the claim and the refresh need, so both answer 503 there. Backend CI publishes
@@ -412,25 +413,39 @@ Apple's App Store Server Notifications reference, read on 2026-11-14:
 
 ## App Store Server API
 
-`app_store::server_api::ServerApi` calls Apple's App Store Server API with Windmill's in-app purchase key,
-an `ApiKey`: its issuer id, its key id, and its private key, a P-256 key in PKCS#8 as the `.p8` file App
-Store Connect hands out holds it in PEM (`PrivateKey`, whose `Debug` prints `PrivateKey(redacted)`). Each
-request carries a JSON Web Token of its own as its bearer, signed ES256 with that key: the header `alg`
-`ES256`, `kid` the key id and `typ` `JWT`; the claims `iss` the issuer id, `iat` the clock's time in seconds,
-`exp` five minutes later (Apple takes at most an hour), `aud` `appstoreconnect-v1` and `bid`
-`works.windmill.app`, the bundle id the verifier pins.
+`app_store::server_api::AppStoreApi` is the async trait the server's doors call, behind `Arc<dyn AppStoreApi>` so
+tests substitute an in-memory fake with no HTTP. `ServerApi` implements it over HTTPS with Windmill's in-app
+purchase key, an `ApiKey`: its issuer id, its key id, and its private key, a P-256 key in PKCS#8 as the `.p8` file
+App Store Connect hands out holds it in PEM (`PrivateKey`, whose `Debug` prints `PrivateKey(redacted)`). Each
+request carries a JSON Web Token of its own as its bearer, signed ES256 with that key: the header `alg` `ES256`,
+`kid` the key id and `typ` `JWT`; the claims `iss` the issuer id, `iat` the clock's time in seconds, `exp` five
+minutes later (Apple takes at most an hour), `aud` `appstoreconnect-v1` and `bid` `works.windmill.app`, the bundle
+id the verifier pins.
 
 | Call | Request | What it answers |
 |---|---|---|
 | `subscription_status(environment, original_transaction_id)` | Get All Subscription Statuses, `GET /inApps/v1/subscriptions/{originalTransactionId}` | The lineage's entry among every subscription Apple lists for its customer, as a `SignedStatus`: its `status`, and its transaction and renewal info as Apple signed them, unverified |
 | `set_app_account_token(environment, original_transaction_id, token)` | Set App Account Token, `PUT /inApps/v1/transactions/{originalTransactionId}/appAccountToken` with `{"appAccountToken": token}` | Nothing: Apple names the token in the lineage's current transaction and every renewal after it |
+| `transaction_history(environment, transaction_id, revision)` | Get Transaction History v2, `GET /inApps/v2/history/{transactionId}` with optional `?revision=` | A `TransactionHistoryPage`: unverified `signed_transactions`, optional `revision` cursor, and `has_more` |
+| `notification_history(environment, request, pagination_token)` | Get Notification History, `POST /inApps/v1/notifications/history` with optional `?paginationToken=` and JSON `NotificationHistoryRequest` (`startDate`, `endDate`, optional `notificationType`, `notificationSubtype`, `onlyFailures`, `transactionId`) | A `NotificationHistoryPage`: `entries` (each an unverified `signed_payload` and its `send_attempts`), optional `pagination_token`, and `has_more` |
+| `request_test_notification(environment)` / `test_notification_status(environment, token)` | Request a Test Notification (`POST /inApps/v1/notifications/test`) and Get Test Notification Status (`GET /inApps/v1/notifications/test/{testNotificationToken}`) | A `TestNotificationToken` (redacted `Debug`, no `Display`) and a `TestNotificationStatus` holding the unverified `signed_payload` and its `send_attempts` |
+
+Every type that carries a signed payload, transaction id, cursor or test notification token either omits `Debug`
+(`SignedStatus`) or prints redacted (`PrivateKey`, `TransactionHistoryPage`, `NotificationHistoryRequest`,
+`NotificationHistoryEntry`, `NotificationHistoryPage`, `TestNotificationToken`, `TestNotificationStatus`). Each
+delivery attempt's `sendAttemptResult` maps into the closed `SendAttemptResult` enum (`Unknown` for any new Apple
+code), so no arbitrary network string reaches logs.
 
 The environment picks the host, `Hosts::apple()`: `https://api.storekit.apple.com` for production and
 `https://api.storekit-sandbox.apple.com` for sandbox; a test deployment hands both one address of its own
-([Configuration](#configuration)). A request ends within 3 s, connecting included, under the internal
-listener's 5 s; it follows no redirect, and no error message Apple sends is read. An answer that is not a
-success is one `ApiFailure`, whose `code` is all a line carries. Each code starts `api_`, so none reads as the
-verifier's or the ledger's code beside it in a line, a Sentry fingerprint or a throttle's slot:
+([Configuration](#configuration)). Path segments are percent-encoded through `Url::path_segments_mut`, and empty
+or dot path segments (`""`, `"."`, `".."`), empty cursors, or invalid `NotificationHistoryRequest` filter
+combinations (`start_date > end_date`, empty filter strings, `notification_subtype` without `notification_type`, or
+`notification_type` beside `transaction_id`) fail before any request is sent with `ApiFailure::BadRequest`. A
+request ends within 3 s, connecting included, under the internal listener's request bound; it follows no redirect,
+and no error message Apple sends is read. An answer that is not a success is one `ApiFailure`, whose `code` is all
+a line carries. Each code starts `api_`, so none reads as the verifier's or the ledger's code beside it in a line,
+a Sentry fingerprint or a throttle's slot:
 
 | `ApiFailure` | `code` | When | Of the API |
 |---|---|---|---|
@@ -439,19 +454,24 @@ verifier's or the ledger's code beside it in a line, a Sentry fingerprint or a t
 | `RateLimited` | `api_rate_limited` | 429 | yes |
 | `ServerError` | `api_server_error` | A 5xx, or a 404 whose `errorCode` Apple names retryable: 4040002, 4040004 or 4040006 | yes |
 | `NotFound` | `api_not_found` | Any other 404, or a status answer that lists no entry for the lineage | no |
-| `BadRequest` | `api_bad_request` | Any other answer that is not a success, a redirect among them | no |
-| `Malformed` | `api_malformed` | A success whose body is not the shape Apple documents | no |
+| `BadRequest` | `api_bad_request` | Any other answer that is not a success, a redirect among them, or an invalid request input | no |
+| `Malformed` | `api_malformed` | A success whose body is not the shape Apple documents, or `hasMore: true` with no cursor or the same cursor passed in | no |
 
 `of_the_api()` is true of a failure any request would meet now, whatever it asks: the sweep stops writing
 hints at one rather than try each ([The sweep](#the-sweep)). The client verifies nothing it pulls: the door
 hands each entry to `SignedDataVerifier::verify_status` ([above](#app-store-signature-verification)), then
 to `decode_status` ([App Store decoding](#app-store-decoding)). `crates/app_store/tests/server_api.rs` runs
-both calls against an Apple served on a local port: the token's header, claims and signature, each
-environment's host, and the failure each answer comes to.
+all five operations against an Apple served on a local port: the token's header, claims and signature, each
+environment's host, query and path encoding, redacted `Debug`, `Arc<dyn AppStoreApi>`, and the failure each
+answer comes to.
 
-The calls, hosts, token and error codes follow Apple's App Store Server API reference, read on 2026-11-15:
+The calls, hosts, token and error codes follow Apple's App Store Server API reference:
 [Get All Subscription Statuses](https://developer.apple.com/documentation/appstoreserverapi/get-all-subscription-statuses),
 [Set App Account Token](https://developer.apple.com/documentation/appstoreserverapi/set-app-account-token),
+[Get Transaction History](https://developer.apple.com/documentation/appstoreserverapi/get-transaction-history),
+[Get Notification History](https://developer.apple.com/documentation/appstoreserverapi/get-notification-history),
+[Request a Test Notification](https://developer.apple.com/documentation/appstoreserverapi/request-a-test-notification),
+[Get Test Notification Status](https://developer.apple.com/documentation/appstoreserverapi/get-test-notification-status),
 [StatusResponse](https://developer.apple.com/documentation/appstoreserverapi/statusresponse),
 [LastTransactionsItem](https://developer.apple.com/documentation/appstoreserverapi/lasttransactionsitem) and
 [Generating JSON Web Tokens for API requests](https://developer.apple.com/documentation/appstoreserverapi/generating-json-web-tokens-for-api-requests),
@@ -557,6 +577,7 @@ therefore does not start.
 | `0006_store_hints.sql` | `store_hints` |
 | `0007_store_hint_attempts.sql` | `store_hints.attempts`, `next_attempt_at` and `abandoned_at` |
 | `0008_left_with_no_one.sql` | `periods.left_with_no_one`, `events.period_left_with_no_one`, and the index of `periods` by `left_with` |
+| `0009_sweep.sql` | `subscriptions_unended_verified` (partial index on non-terminal rows ordered oldest `verified_at` first), `inbox_by_environment_received`, and `history_watermarks` (per-store, per-environment `synced_through` watermark) |
 
 ### Records
 
@@ -577,6 +598,7 @@ redacted (spec §10).
 | `entitlement_subscriptions` | For each event that names an account, the subscriptions that account's entitlement carries as the transaction left them, each environment's governing one and every other in force: what the event's entitlement folds over. An event keeps at most one ended subscription for each environment, however many its account held, and every one in force, as the feed serves them with it. A copy holding more of the account's subscriptions folds into the same entitlement |
 | `erased_accounts` | The accounts the backend erased (§6.4), each with `erased_at`, when the ledger first recorded it |
 | `store_hints` | The account hints the ledger owes the stores, each with its lineage: written in the transaction that binds a subscription by claim, cleared once the store has taken it, dropped once the subscription is bound to another account, and dropped in the transaction that erases its account (§4, §6.4). `attempts` counts the store's refusals of it, `next_attempt_at` is when it may be written again, and `abandoned_at` is set at the fifth, after which it is never written |
+| `history_watermarks` | One row per `(store, environment)` keeping `synced_through`, the newest instant through which notification history has been cleanly synced across all pages (§7 step 4) |
 
 ### Writing
 
@@ -698,6 +720,11 @@ commits, and such a write changes nothing an entitlement carries (INV-14), so th
 | `subscription(id)` | The subscription the ledger keeps under its own id, if any, as a refresh names it |
 | `entitlement(account)` | The account's entitlement as the ledger holds it now |
 | `account(account)` | An `AccountRecord`, read in one repeatable-read snapshot: each subscription bound to the account, ordered by id, with its periods by start and every event of it in seq order as a `RecordedEvent` (`seq`, `recorded_at`, the domain's `Event`), whichever account the event was told under; and the entitlement folded over those subscriptions |
+| `due_subscriptions(horizon, verified_before, after, limit)` | Up to `limit` `SweepCandidate`s whose `accessUntil` (INV-2) falls within `horizon` or has passed while their state still grants access, or whose state is `on_hold`, excluding rows verified at or after `verified_before`, ordered `(verified_at asc nulls first, id asc)` with keyset pagination `after` (§7 step 2) |
+| `stale_subscriptions(verified_before, after, limit)` | Up to `limit` non-terminal (`state not in ('expired', 'revoked')`) `SweepCandidate`s whose `verified_at` is absent or before `verified_before`, ordered `(verified_at asc nulls first, id asc)` with keyset pagination `after` (§7 step 3) |
+| `newest_inbox_received_at(store, environment)` | The newest `inbox.received_at` kept for `(store, environment)`, if any (§7 step 4 fallback) |
+| `history_synced_through(store, environment)` | The persisted `history_watermarks.synced_through` for `(store, environment)`, if any (§7 step 4) |
+| `seed_history_watermark(store, environment, through)` / `advance_history_watermark(store, environment, through)` | Seeds an initial watermark when none exists (`on conflict do nothing`), or advances it monotonically via `greatest` once a history pass completes cleanly |
 
 ### Failures
 
@@ -726,8 +753,14 @@ repeats it.
 `telemetry`, and the binary `subscriptions`, whose `main.rs` reads the configuration, starts telemetry,
 builds the App Store verifier and, while the in-app purchase key is set, the App Store Server API client,
 opens the ledger, and serves both listeners and runs the sweep until a signal. `store_doors` keeps its
-work through the App Store Server API, the claim, the refresh and the hint writes, in
-`store_doors/server_api.rs`.
+work through the App Store Server API — the claim, the refresh, the hint writes, and the
+`test-notification` CLI runner — in `store_doors/server_api.rs`.
+
+Running `subscriptions test-notification <sandbox|production>` reads only the App Store API key variables
+(`AppStoreApiConfig::from_environment`), without opening the ledger or starting either listener, asks Apple for a
+test notification, polls its delivery status, writes one `store.test_notification` JSON line carrying only
+allowlisted fields (`outcome`, `code`, `send_attempt_result`, `attempts`, `duration_ms`), and exits 0 when Apple
+reports `success` or 1 otherwise. It never prints the token, signed payload, key, or raw Apple error text.
 
 ### Configuration
 
@@ -974,17 +1007,19 @@ transaction, subscription or payload.
 `crates/server/tests/store_doors_server_api.rs` drives both doors through the internal router against an
 Apple served on a local port.
 
-Known limit: a claim records the periods its pull states, the latest transaction's; a claimed transaction
-older than it adds no period of its own until the notification history read (spec §7 step 4) exists.
+Known limit: a claim records the periods its pull states, the latest transaction's; older periods are recovered
+only when their notifications fall inside the hourly notification history window (§7 step 4).
 
 ### The sweep
 
-`sweep::Sweep` is the worker of spec §7: two steps, each passing once at start, so what the last run kept and
-left unsettled is applied first, then a minute after each pass (`sweep::EVERY`, which `main.rs` hands it).
-`InboxSweep`, step 1, and `StoreHintSweep`, the hints claims owe the stores, run on clocks of their own, the
-hint step as a task of its own: the inbox's step reads only the ledger, and never waits on a store's API, however
-slowly it answers or however many hints it refuses. At SIGTERM each step stops between two rows, and the sweep returns
-once both have. Steps 2 to 4 are not built.
+`sweep::Sweep` is the worker of spec §7: three tasks, each passing once at start and on its own clock thereafter:
+
+- `InboxSweep` (step 1) and `StoreHintSweep` (owed store hints), every minute (`sweep::EVERY`).
+- `HourlySweep` (steps 2, 3 and 4 in strict order), every hour (`sweep::HOURLY`).
+
+`StoreHintSweep` and `HourlySweep` each run as tasks of their own, inheriting the active Sentry Hub: the inbox's
+step reads only the ledger and never waits on a store's API, however slowly it answers or however many rows or hints
+the store fails. At SIGTERM each task stops between rows or pages, and `Sweep::run` returns once all three have.
 
 `InboxSweep` reads `Ledger::unsettled` 100
 rows at a time and applies each through the door's own step 4 (`AppStoreDoor::apply_kept`), from the
@@ -1040,6 +1075,47 @@ Each hint written writes one `store.hint` line: `operation`, `store`, `environme
 | `unrecorded` | the `StorageError`'s: the ledger did not record what Apple answered | `error` | yes, the same |
 | `unread` | the `StorageError`'s: the owed hints could not be dropped or read | `error` | yes, the same |
 
+`HourlySweep` runs steps 2, 3 and 4 in strict order on each hourly pass. Without an App Store API key it skips
+cleanly without calling Apple, logging errors or emitting a cron check-in. When the API key is configured, each pass
+is watched by a Sentry Cron Monitor (`subscriptions-hourly-sweep`, 60-minute interval schedule via
+`telemetry::start_monitor_check_in`), emitting `InProgress` on start and `Ok` or `Error` on finish (or `Error` if a
+pass unwinds). Every successful pull through `Ledger::apply` stamps `verified_at = greatest(verified_at, pulled_at)`
+even when no domain field changed, so unchanged subscriptions are not re-pulled until they become due or stale again.
+API-wide failures (`ApiFailure::of_the_api`) are isolated per environment (`api.storekit.apple.com` vs
+`api.storekit-sandbox.apple.com`), so a flaky Sandbox host never aborts Production pulls or history replay; only
+`ApiFailure::Unauthorized` (invalid shared IAP key), `StoreApiUnavailable`, or a ledger outage ends the whole pass.
+
+- **Step 2 (`sweep.due`).** Reads `Ledger::due_subscriptions` 100 rows at a time (up to 100 pages) with keyset
+  pagination on `(verified_at asc nulls first, id asc)` for subscriptions whose `accessUntil` (INV-2, including the
+  24-hour production renewal slack for renewing active subscriptions) falls within the next hour or has passed while
+  their state still grants access, or whose state is `on_hold`, excluding rows already verified at or after the pass's
+  start. Pulls each through `AppStoreDoor::pull_for_sweep` and writes one `sweep.due` line (`store`, `checked`,
+  `updated`, `unchanged`, `failed`, `code`, `sqlstate`, `duration_ms`, `sentry_event_id`).
+- **Step 3 (`sweep.drift`).** Reads `Ledger::stale_subscriptions` 100 rows at a time (up to 100 pages) with keyset
+  pagination for non-terminal (`state not in ('expired', 'revoked')`) subscriptions whose `verified_at` is absent or
+  older than seven days. Pulls each through `AppStoreDoor::pull_for_sweep`. When a pull records one or more events,
+  a notification was missed or the ledger drifted: it logs a `warn` line (`operation = "sweep.drift"`, `store`,
+  `environment`, `outcome = "drift"`, `events`, no identifiers) and reports `drift` to Sentry as a **Warning** under
+  static operation `sweep.drift` (throttled per 10 minutes). Writes one summary `sweep.drift` line (`store`,
+  `checked`, `drifted`, `unchanged`, `failed`, `code`, `sqlstate`, `duration_ms`, `sentry_event_id`); a pass that
+  corrects drift without technical failures still finishes the cron check-in as `Ok`.
+- **Step 4 (`sweep.history`).** For `Production` then `Sandbox` independently, reads `Ledger::history_synced_through`
+  (falling back on first run to `Ledger::newest_inbox_received_at`, or `now - 24h` when empty, seeding
+  `history_watermarks` before paging so a partial first pass cannot advance past missed pages) and queries Apple's
+  `POST /inApps/v1/notifications/history` over `[start_date, now]` with a 5-minute overlap bounded to Apple's
+  retention window (180 days in production, 30 days in sandbox). Paginates with a strict page cap (100 pages) and a
+  seen-cursor guard (`pagination_loop` if a token repeats). Every returned `signed_payload` goes through
+  `AppStoreDoor::ingest_history_notification`: full signature and chain verification against the pinned root and
+  requested environment (without the public door's 8-day age cap, since payloads come directly from Apple's
+  authenticated history endpoint), followed by §5.1 steps 3 and 4 (`Ledger::receive` + apply/settle). Already-settled
+  deliveries are duplicate no-ops. Advances `history_watermarks` to `now` only when all pages complete cleanly
+  (`!truncated && !cancelled && failed == 0 && unread.is_none()`), so live deliveries on startup, partial-page
+  failures, cancellations or truncation never advance past missed notifications. Hitting the page cap logs a warning,
+  reports a throttled Sentry `Warning` under `sweep.history` / `truncated`, and marks the pass not-ok so the Cron
+  Monitor finishes with `Error`. Writes one `sweep.history` line per environment (`store`, `environment`, `pages`,
+  `fetched`, `applied`, `settled`, `duplicates`, `awaiting`, `refused`, `failed`, `truncated`, `code`, `sqlstate`,
+  `duration_ms`, `sentry_event_id`).
+
 ### Internal doors
 
 `internal` holds the backend's reads and an account's erasure (spec §5.2), each over the ledger as
@@ -1086,8 +1162,8 @@ A health check the ledger does not answer also writes `ledger did not answer` at
 `operation` `ledger.check`, the failure's `code` and `sqlstate`, inside the request's span.
 The App Store door writes one `store.notification` line per delivery
 ([above](#the-app-store-notification-door)), one `store.claim` line per claim and one `store.refresh` line
-per refresh ([above](#the-claim-and-refresh-doors)), and the sweep one `store.hint` line per hint it writes
-([The sweep](#the-sweep)). Each read an internal door has the ledger answer writes `feed.read` or
+per refresh ([above](#the-claim-and-refresh-doors)), and the sweep writes `sweep.inbox`, `store.hint`,
+`sweep.due`, `sweep.drift` and `sweep.history` lines ([The sweep](#the-sweep)). Each read an internal door has the ledger answer writes `feed.read` or
 `account.read`, inside the request's span, with `operation`, `outcome` `ok` and its `entries` or
 `subscriptions`; a feed page without entries writes it at `debug`, any other at `info`. A refused read
 writes its request line alone. Each erasure writes one `account.unbind` line inside the request's span, with
@@ -1109,6 +1185,8 @@ reports, each logged with the event's `sentry_event_id` (absent while Sentry is 
   `telemetry::report_failure` reports and writes `<operation> failed` at `error`, for `ledger.open`,
   `feed.read` and `account.read`; an erasure the ledger did not answer is reported under `account.unbind` and
   its code, its own line carrying the event's id.
+- `telemetry::start_monitor_check_in` emits Sentry Cron Monitor check-in envelopes (`InProgress` on start, `Ok` or
+  `Error` on finish or unwind) for the hourly sweep (`subscriptions-hourly-sweep`).
 - A panic after start is reported with its location and stack and without its message, and logged as
   `panic`. The stack ends at
 the panicking frame, and the service's crates are its in-app frames. A panic inside a request also
@@ -1157,7 +1235,7 @@ cargo test --locked
 `check-dependencies.sh` needs `jq` and runs from any directory.
 
 The tests that need Postgres, in `crates/storage/tests/` and `crates/server/tests/` (`contract.rs`,
-`internal.rs`, `store_doors.rs` and `store_doors_server_api.rs`), run only where
+`internal.rs`, `store_doors.rs`, `store_doors_server_api.rs` and `sweep.rs`), run only where
 `SUBSCRIPTIONS_TEST_DATABASE_URL` names a database whose role may create databases; each test creates
 an empty one beside it and drops it after. Without the variable they are compiled as ignored, so the
 summary counts them as not run. Against the local Homebrew Postgres:

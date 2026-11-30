@@ -1,8 +1,9 @@
 name: Web Deploy
 
 # Static Vite build → rsync to the VPS, where the same Caddy that fronts the backend serves
-# ~/windmill/web at $DOMAIN_APP. `npm run build` runs the domain type check and then the test suite, so the web half
-# of the ladder drift gate fires here. Promotion requires compatible live sync metadata; a PR never touches the VPS.
+# ~/windmill/web at $DOMAIN_APP. `check` type-checks the domain and `test` runs the suite, so the web half of the
+# ladder drift gate fires here; `build-and-deploy` bundles what both passed and is the only job that reaches the VPS.
+# Promotion requires compatible live sync metadata; a PR never touches the VPS.
 on:
   push:
     branches: [main]
@@ -37,10 +38,16 @@ on:
       - 'web/emails/README.md'
   workflow_dispatch:
 
-# Only a run that can reach the VPS takes the deploy lock: a waiting run in a group is cancelled by
-# the next one to wait, so a pull request sharing it would hold a deploy back or cancel it.
+permissions:
+  contents: read
+
+# Runs that can reach the VPS go one at a time in the order they began to wait, which for pushes that are not
+# simultaneous is the order they were pushed; a waiting run is replaced by the next to wait, and a later push carries its
+# commits. Nothing holds a re-run of an older run behind a newer release. A pull request's runs only replace each other.
+# The group's name keeps this workflow among those the ops guards read as deploys: ops-roadmap-copy.yml and
+# ops-subtree-inventory.yml look for `deploy-vps` in a top-level concurrency block.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('web-pr-{0}', github.ref) || 'deploy-vps' }}
+  group: ${{ github.event_name == 'pull_request' && format('web-pr-{0}', github.ref) || 'deploy-vps-web' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -48,15 +55,22 @@ defaults:
     working-directory: web
 
 jobs:
-  # A pull request's suite again with roadmap's room reading the device's copy, as production's build reads it, so a
-  # change that breaks the room on fails before it merges. It runs the domain type check and the tests, not the build: a
-  # pull request's build below reaches no host, builds the room off and ships nothing.
-  room-on-tests:
-    if: github.event_name == 'pull_request'
+  # Apart from the suite, so a type error or a broken deploy guard fails without waiting for a shard. The guard also
+  # holds this workflow's own gate, and the two after it are the other tests that read this workflow and package.json.
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+
+      - name: Verify web sync deployment guard
+        run: python3 ../backend/test/deploy/deploy_production_test.py WebCompatibilityTest -v
+
+      - name: Verify the cutover builds the web as this workflow does
+        run: python3 ../backend/test/deploy/roadmap_cutover_test.py WorkflowShapeTest -v
+
+      - name: Verify the roadmap copy's guard reads this workflow as a deploy
+        run: python3 ../backend/test/deploy/ops_roadmap_copy_test.py -v
 
       - uses: actions/setup-node@v5
         with:
@@ -69,22 +83,19 @@ jobs:
       - name: Type-check the domain
         run: npm run check:domain
 
-      - name: Install the browsers' system libraries
-        uses: ./.github/actions/browser-system-libraries
-
-      - name: Test with roadmap's room on
-        env:
-          VITE_ROADMAP_REPLICA_ROOM: on
-        run: npm test
-
-  build-and-deploy:
+  # The suite, dealt over four runners. A pull request is tested under both readings of roadmap's room; a run that can
+  # reach the VPS under on, the one production serves, which build-and-deploy holds its release to.
+  test:
+    name: test (room ${{ matrix.room }}, shard ${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        room: ${{ fromJSON(github.event_name == 'pull_request' && '["on", "off"]' || '["on"]') }}
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v5
-
-      - name: Verify web sync deployment guard
-        run: python3 ../backend/test/deploy/deploy_production_test.py WebCompatibilityTest -v
 
       - uses: actions/setup-node@v5
         with:
@@ -103,10 +114,48 @@ jobs:
       - name: Install the browsers' system libraries
         uses: ./.github/actions/browser-system-libraries
 
+      # The offline search-by-meaning tests skip themselves where the weights are absent.
+      - name: Fetch the self-hosted weights
+        run: node scripts/fetch-model.mjs
+
+      - name: Test
+        env:
+          VITE_ROADMAP_REPLICA_ROOM: ${{ matrix.room }}
+          WM_TEST_SHARD: ${{ matrix.shard }}/4
+        run: npm test
+
+  # Bundles what check and test passed and, off a pull request, promotes it: the only job that reaches the VPS.
+  build-and-deploy:
+    needs: [check, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The deploy lock, held from reading the host's switch to the rsync so the release is built and promoted against one
+    # state of the server. It is named under the condition the job runs under: a job entering a lock to wait cancels the
+    # one waiting there, so a pull request's job and one a red gate skips name a group of their own.
+    concurrency:
+      group: ${{ github.event_name != 'pull_request' && needs.check.result == 'success' && needs.test.result == 'success' && 'deploy-vps' || format('web-no-deploy-{0}', github.run_id) }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+
+      - name: Cache self-hosted embedding model
+        uses: actions/cache@v5
+        with:
+          path: web/public/models
+          key: models-${{ hashFiles('web/scripts/fetch-model.mjs') }}
+
       # The roadmap room reads the device's copy only where the server serves roadmap's scopes, so a build that can
       # reach the host takes the room from the running server (backend/deploy/README.md, "Roadmap's cutover onto the sync
       # engine"); the preflight below holds a release whose room the running server's is not. A pull request's build
-      # reaches no host and builds the room off, and room-on-tests runs its suite with the room on.
+      # reaches no host and builds the room off.
       - name: Read roadmap's switch on the host
         id: roadmap
         if: github.event_name != 'pull_request'
@@ -131,6 +180,16 @@ jobs:
           echo "Roadmap's room: $room"
           echo "room=$room" >> "$GITHUB_OUTPUT"
 
+      - name: Hold a release whose room the suite did not run
+        if: github.event_name != 'pull_request'
+        env:
+          ROADMAP_ROOM: ${{ steps.roadmap.outputs.room }}
+        run: |
+          if [ "$ROADMAP_ROOM" != on ]; then
+            echo "HOLD web deployment: the suite ran with roadmap's room on and the running server's is $ROADMAP_ROOM" >&2
+            exit 1
+          fi
+
       # Single origin: no API host is baked in — apiBase.js resolves the backend as same-origin.
       # Set VITE_API_BASE_URL only for a preview build that must reach a remote backend.
       - name: Build
@@ -142,7 +201,7 @@ jobs:
           # The iPhone app's team, which the association file names (scripts/appSiteAssociation.js); a build given none writes no file.
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           VITE_ROADMAP_REPLICA_ROOM: ${{ steps.roadmap.outputs.room || 'off' }}
-        run: npm run build
+        run: npm run bundle
 
       - name: Prepare pinned web release
         run: |

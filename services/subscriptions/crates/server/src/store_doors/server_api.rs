@@ -4,7 +4,9 @@
 use std::time::{Duration, Instant};
 
 use app_store::decoding::{self, Decoded};
-use app_store::server_api::{ApiFailure, ServerApi};
+use app_store::server_api::{
+    ApiFailure, AppStoreApi, NotificationHistoryPage, NotificationHistoryRequest, SendAttemptResult,
+};
 use app_store::verification::{self, AccountToken};
 use axum::Json;
 use axum::body::Bytes;
@@ -27,6 +29,7 @@ use crate::telemetry::{self, Throttle};
 const CLAIM: &str = "store.claim";
 const REFRESH: &str = "store.refresh";
 const HINT: &str = "store.hint";
+const TEST_NOTIFICATION: &str = "store.test_notification";
 
 // `POST /internal/v1/app-store/claims`, which the backend sends for a person whose phone bought or restored (§5.3).
 #[derive(Deserialize)]
@@ -194,8 +197,10 @@ impl AppStoreDoor {
         let Some(api) = &self.api else {
             return Err(Outcome::StoreApiUnavailable);
         };
-        let (observation, account_token) =
-            self.pull(api, lineage).await.map_err(Outcome::PullFailed)?;
+        let (observation, account_token) = self
+            .pull(api.as_ref(), lineage)
+            .await
+            .map_err(Outcome::PullFailed)?;
         let observed = Observed {
             observation,
             // §4: an appAccountToken that is not a UUID names no account.
@@ -230,7 +235,7 @@ impl AppStoreDoor {
     // not sign, so the signed transaction must name the same one.
     async fn pull(
         &self,
-        api: &ServerApi,
+        api: &dyn AppStoreApi,
         lineage: &Lineage,
     ) -> Result<(Observation, Option<AccountToken>), PullFailure> {
         let signed = api
@@ -254,9 +259,42 @@ impl AppStoreDoor {
         }
     }
 
-    // Whether the sweep has the API to write the hints a claim owes the App Store.
-    pub fn writes_store_hints(&self) -> bool {
+    // Whether the deployment holds an in-app purchase key for the App Store Server API.
+    pub fn has_store_api(&self) -> bool {
         self.api.is_some()
+    }
+
+    // §7 steps 2 and 3: pulls a subscription's current state from Apple and applies it without a claim, advancing
+    // `verifiedAt` even when nothing changed.
+    pub async fn pull_for_sweep(&self, lineage: &Lineage) -> SweepPull {
+        match self.pull_and_apply(lineage, None).await {
+            Ok((events, _)) => SweepPull::Applied { events },
+            Err(Outcome::StoreApiUnavailable) => SweepPull::StoreApiUnavailable,
+            Err(Outcome::PullFailed(failure)) => SweepPull::PullFailed {
+                code: failure.code(),
+                scope: failure.scope(),
+            },
+            Err(Outcome::LedgerFailed { failure, .. }) => SweepPull::LedgerFailed(failure),
+            Err(Outcome::Refused { code, .. }) => SweepPull::Refused(code),
+            Err(Outcome::Applied { .. }) => {
+                unreachable!("pull_and_apply answers Ok when applied")
+            }
+        }
+    }
+
+    // §7 step 4: reads one page of Apple's notification history for `environment`, returning `None` while no API key
+    // is configured.
+    pub async fn notification_history(
+        &self,
+        environment: Environment,
+        request: &NotificationHistoryRequest,
+        pagination_token: Option<&str>,
+    ) -> Option<Result<NotificationHistoryPage, ApiFailure>> {
+        let api = self.api.as_ref()?;
+        Some(
+            api.notification_history(environment, request, pagination_token)
+                .await,
+        )
     }
 
     // §4: the account a claim bound, written to the App Store as the lineage's app account token, then cleared from
@@ -353,6 +391,40 @@ impl PullFailure {
             PullFailure::Unreadable(code) => code,
         }
     }
+
+    fn scope(&self) -> PullScope {
+        match self {
+            PullFailure::Api(ApiFailure::Unauthorized) => PullScope::AllEnvironments,
+            PullFailure::Api(failure) if failure.of_the_api() => PullScope::Environment,
+            _ => PullScope::Subscription,
+        }
+    }
+}
+
+// How wide an impact a pull failure has on the rest of a sweep pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PullScope {
+    // Only this subscription failed: keep pulling other subscriptions.
+    Subscription,
+    // This environment's Apple host failed: skip remaining rows in this environment, keep checking the other.
+    Environment,
+    // The shared in-app purchase key failed (401): stop pulling in both environments.
+    AllEnvironments,
+}
+
+// What one status pull during the hourly sweep (§7 steps 2 and 3) came to.
+#[derive(Debug, PartialEq)]
+pub enum SweepPull {
+    Applied {
+        events: usize,
+    },
+    StoreApiUnavailable,
+    PullFailed {
+        code: &'static str,
+        scope: PullScope,
+    },
+    LedgerFailed(StorageError),
+    Refused(&'static str),
 }
 
 // What one claim or refresh came to: the one line that logs it, and its answer. The line names no account,
@@ -586,6 +658,123 @@ impl HintWritten {
             | HintWritten::Unrecorded(_) => {
                 hint_line!(error)
             }
+        }
+    }
+}
+
+// Requests a TEST notification from Apple and polls its delivery status until Apple records a send attempt or the
+// poll budget runs out. Never exposes the token, signed payload, key, or raw Apple error body.
+pub async fn run_test_notification(
+    api: &dyn AppStoreApi,
+    environment: Environment,
+    max_polls: usize,
+    poll_every: Duration,
+) -> TestNotificationOutcome {
+    let token = match api.request_test_notification(environment).await {
+        Ok(token) => token,
+        Err(failure) => return TestNotificationOutcome::RequestFailed(failure),
+    };
+    let polls = max_polls.max(1);
+    let mut last_server_error = None;
+    for poll in 0..polls {
+        match api.test_notification_status(environment, &token).await {
+            Ok(status) => {
+                last_server_error = None;
+                if let Some(last) = status.send_attempts.last() {
+                    if last.result == Some(SendAttemptResult::Success) {
+                        return TestNotificationOutcome::Delivered {
+                            attempts: status.send_attempts.len(),
+                        };
+                    }
+                    return TestNotificationOutcome::DeliveryFailed {
+                        attempts: status.send_attempts.len(),
+                        result: last.result,
+                    };
+                }
+            }
+            Err(ApiFailure::NotFound) => {
+                last_server_error = None;
+            }
+            Err(ApiFailure::ServerError) => {
+                last_server_error = Some(ApiFailure::ServerError);
+            }
+            Err(failure) => return TestNotificationOutcome::StatusFailed(failure),
+        }
+        if poll + 1 < polls {
+            tokio::time::sleep(poll_every).await;
+        }
+    }
+    match last_server_error {
+        Some(failure) => TestNotificationOutcome::StatusFailed(failure),
+        None => TestNotificationOutcome::Pending,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TestNotificationOutcome {
+    Delivered {
+        attempts: usize,
+    },
+    DeliveryFailed {
+        attempts: usize,
+        result: Option<SendAttemptResult>,
+    },
+    Pending,
+    RequestFailed(ApiFailure),
+    StatusFailed(ApiFailure),
+}
+
+impl TestNotificationOutcome {
+    pub fn succeeded(self) -> bool {
+        matches!(self, TestNotificationOutcome::Delivered { .. })
+    }
+
+    pub fn log(self, environment: Environment, elapsed: Duration) {
+        let store = Store::AppStore.name();
+        let environment = environment.name();
+        let duration_ms = (elapsed.as_secs_f64() * 100_000.0).round() / 100.0;
+        let (outcome, code, send_attempt_result, attempts) = match self {
+            TestNotificationOutcome::Delivered { attempts } => (
+                "delivered",
+                None,
+                Some(SendAttemptResult::Success.code()),
+                Some(attempts),
+            ),
+            TestNotificationOutcome::DeliveryFailed { attempts, result } => (
+                "delivery_failed",
+                None,
+                result.map(SendAttemptResult::code),
+                Some(attempts),
+            ),
+            TestNotificationOutcome::Pending => ("pending", None, None, Some(0)),
+            TestNotificationOutcome::RequestFailed(failure) => {
+                ("request_failed", Some(failure.code()), None, None)
+            }
+            TestNotificationOutcome::StatusFailed(failure) => {
+                ("status_failed", Some(failure.code()), None, None)
+            }
+        };
+        macro_rules! test_notification_line {
+            ($level:ident) => {
+                tracing::$level!(
+                    operation = TEST_NOTIFICATION,
+                    store,
+                    environment,
+                    outcome,
+                    code,
+                    send_attempt_result,
+                    attempts,
+                    duration_ms,
+                    "{TEST_NOTIFICATION}"
+                )
+            };
+        }
+        match self {
+            TestNotificationOutcome::Delivered { .. } => test_notification_line!(info),
+            TestNotificationOutcome::Pending => test_notification_line!(warn),
+            TestNotificationOutcome::DeliveryFailed { .. }
+            | TestNotificationOutcome::RequestFailed(_)
+            | TestNotificationOutcome::StatusFailed(_) => test_notification_line!(error),
         }
     }
 }

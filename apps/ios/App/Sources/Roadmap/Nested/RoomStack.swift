@@ -66,6 +66,49 @@ extension RoadmapModel {
     room.observe()
   }
 
+  // The roadmap a room stands in: the one it was gone into, or the one it shows.
+  var standing: String? {
+    if case .inside(let tree, _) = role { return tree }
+    return shown?.id.description
+  }
+
+  // §10, a Coach proposal's review: the room comes to show the proposal's roadmap on top, as its own navigation reaches it,
+  // its deepest room compared. A root of the person's list is opened, and a subtree gone into from its root down, each through
+  // its parent's step, the rooms already on that way kept and those past them let go. A roadmap the room cannot reach leaves
+  // the room as it stands.
+  func bringUp(_ treeId: String) {
+    let root = self.root
+    guard root.deepest.standing.map({ !$0.utf8.elementsEqual(treeId.utf8) }) ?? true else { return }
+    let tree = { (id: String) in root.account.trees.first { $0.id.utf8.elementsEqual(id.utf8) } }
+    var way: [String] = []
+    var next = tree(treeId)
+    while let each = next, !way.contains(each.id) {
+      way.insert(each.id, at: 0)
+      next = each.parent.flatMap { tree($0.tree) }
+    }
+    guard let first = way.first, root.roadmaps.contains(where: { $0.id.utf8.elementsEqual(first.utf8) }) else { return }
+    if root.shown.map({ !$0.id.description.utf8.elementsEqual(first.utf8) }) ?? true { root.open(first, from: .card) }
+    root.bringing = Array(way.dropFirst())
+    root.goOnBringing()
+  }
+
+  // The way `bringUp` set, gone on with: the rooms past the way let go, and the next roadmap on it gone into from the deepest
+  // room on the way through the step that opens it, once that room has read its roadmap.
+  func goOnBringing() {
+    guard let way = bringing else { return }
+    let rooms = self.rooms
+    var depth = 0
+    while depth < way.count, depth + 1 < rooms.count, rooms[depth + 1].standing.map({ $0.utf8.elementsEqual(way[depth].utf8) }) == true { depth += 1 }
+    let room = rooms[depth]
+    if room.inside != nil, depth == way.count || room.inside?.standing.map({ !$0.utf8.elementsEqual(way[depth].utf8) }) ?? true { room.path = [] }
+    guard depth < way.count else { return bringing = nil }
+    guard let shown = room.shown else { return }
+    guard let row = shown.rows.values.first(where: { $0.opening.map { $0.tree.utf8.elementsEqual(way[depth].utf8) } == true }) else { return bringing = nil }
+    room.goIn(row, by: .card)
+    guard room.inside != nil else { return bringing = nil }
+    goOnBringing()
+  }
+
   // Back from a roadmap gone into, however many rooms it passes: each room leaves with its screens, the deepest first, a
   // note open on one saved and its Back told once. The band is the root's, so it stands on with its Undo for its time; the
   // lines of the roadmap left go with it, and one of the roadmap now on top is offered.

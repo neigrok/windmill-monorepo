@@ -38,6 +38,8 @@ export const AbilityCodes = Object.freeze({
   hueTaken: 'hue-taken',
   roadmapChanged: 'roadmap-changed',
   noChange: 'no-change',
+  // The gate's, which the tool host keeps for a proposal (§8): a turn proposes once about each roadmap.
+  oneProposal: 'one-proposal',
 });
 
 // §6.1 A refusal names, as `id`, what the failing check is about, where that is a step, a ref, a kind or a roadmap; a

@@ -39,7 +39,7 @@ struct RoadmapFoot<Control: View>: ViewModifier {
               .onAppear { if roadmap.seen(line) { UIAccessibility.post(notification: .announcement, argument: band.says.words) } }
           default:
             RoomTransient(message: band.says.words, room: .roadmap, actionTitle: String(localized: "Undo"), actionIdentifier: "roadmap-undo",
-                          action: band.undo == nil ? nil : { roadmap.undo() }, dismiss: { roadmap.endBand() },
+                          action: band.undo == nil && band.coach == nil ? nil : { roadmap.undo() }, dismiss: { roadmap.endBand() },
                           type: .subheadline, actionWeight: .semibold)
               .accessibilityIdentifier("roadmap-band")
           }
@@ -103,6 +103,8 @@ extension RoadmapModel.Band.Says {
       return String(localized: "\(label) checked", comment: "The band after a subtask is checked: the subtask's words")
     case .deletedFromWorkspace(let name):
       return String(localized: "\(name) deleted", comment: "The band while a delete is held: the name of the step or of the roadmap, a subtask's words or a link's title")
+    case .deletedConversation: return String(localized: "Conversation deleted", comment: "The band while History's delete of a Coach conversation is held")
+    case .applied(let changes): return ProposalWords.applied(changes)
     case .planted(let steps, let done):
       if done == 0 { return String(localized: "Roadmap planted · \(steps) steps", locale: .copy, comment: "The band once a roadmap is planted from a plan: how many steps it holds") }
       return String(localized: "Roadmap planted · \(steps) steps · \(done) already done", locale: .copy,
@@ -117,6 +119,8 @@ extension RoadmapModel.Band.Says {
     case .refused(.keepsStartingStep): return String(localized: "A roadmap keeps one starting step")
     case .refused(.full): return String(localized: "This roadmap is at its limit.")
     case .landed(let line): return line.band
+    case .coachWrote(let receipt): return CoachReceiptLine.words(receipt)
+    case .coachUndone: return CoachReceiptLine.undone
     // An Undo that brought nothing back (02.10d, 06.5c): a delete names what could not come back, one thing by its name
     // and several steps by their count, and any other act could not be undone.
     case .unrestored(.deletedSteps(let count)):
@@ -251,6 +255,18 @@ struct DeleteRoadmapQuestion: ViewModifier {
     }
     return String(localized: "Also removes \(openers.steps) steps that open it, in \(names[0]), \(names[1]) and \(names.count - 2) more roadmaps", locale: .copy,
                   comment: "A roadmap's delete question: how many steps open it, the first two roadmaps that hold them, and how many more roadmaps do")
+  }
+}
+
+// A sheet's close (Roadmap · iOS 12.10): the system's close button on iOS 26, and before it the sheet's word, Done, or
+// Close on Coach's sheets.
+struct SheetClose: View {
+  let word: LocalizedStringResource
+  let action: () -> Void
+
+  var body: some View {
+    if #available(iOS 26.0, *) { Button(role: .close, action: action) }
+    else { Button(action: action) { Text(word) } }
   }
 }
 

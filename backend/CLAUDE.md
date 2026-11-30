@@ -14,14 +14,19 @@ funded subscription/owner periods, permanent device binding, concurrency and thr
 `platform/ai_passes/` holds the optional Ed25519 issuer and `POST /v1/ai/passes`; it reads identity and entitlement facts without funding a grant,
 and signs the backend's own server pass, which the door never issues. `platform/ai_service/` is the backend's client of the
 AI service's text door (`AiText`, `AiServiceClient`): an account's background work under a server pass, which Journal
-Echoes' two model calls use ([echoes-on-ai-service.md](../docs/foundation/echoes-on-ai-service.md)). Every other hosted AI
+Echoes' two model calls use ([echoes-on-ai-service.md](../docs/foundation/echoes-on-ai-service.md)); and of its grants
+door under the funding secret (`AiGrants.h`, `AiGrantsClient`). Every other hosted AI
 call the backend makes debits its individual allowance in that mode; [AI_ALLOWANCES.md](AI_ALLOWANCES.md) defines its
 rollout switch and unsupported edges.
 `platform/subscriptions/` follows the Windmill One subscription service's feed into `account_entitlements`, the
 backend's own copy of every account's entitlement ([subscriptions.md](../docs/foundation/subscriptions.md) §6.1): the
 feed's vocabulary and cursor (`Feed.h`), the copy and the seam each entry passes through (`EntitlementCopy.h`), the
 worker (`FeedFollower`), the Postgres copy, the recorder of the feed's lifecycle events into the `/v1/events` store
-(`PgLifecycleEvents`, §10), the AI allowance each paid period funds (`PeriodFunding`, §6.3), the client of the
+(`PgLifecycleEvents`, §10), the AI allowance each paid period funds (`PeriodFunding`, §6.3) and the grant it owes the
+AI service ([ai-service.md](../docs/foundation/ai-service.md) I-7): the row and its rules (`PeriodGrants.h`), recorded
+in the page (`GrantRecorder`, `PgPeriodGrants`) and brought to the service's grants door until it takes it
+(`GrantSweep`), which only reports what waits while `AI_INTERNAL_URL` and `AI_FUNDING_SECRET` are unset, one alone refusing to start; an
+erasure keeps the account's grants without it until the service has taken their Close; the client of the
 service's internal doors, what the service's claim door answers (`AppStoreClaim.h`), an account's hold on Windmill One
 read from its row and what a device is shown of it (`WindmillOne.h`), which `Entitlements::hasWindmillOne` answers
 from, the doors a device calls (`SubscriptionApi`, §5.3): `GET /v1/subscription` and
@@ -29,7 +34,8 @@ from, the doors a device calls (`SubscriptionApi`, §5.3): `GET /v1/subscription
 at a time, and answers from the copy once the follower brings it there, or 202 as the copy stands, and the unbind each
 deleted account owes the service (§6.4): recorded by a trigger on every delete of a `users` row (`db/schema.sql`),
 tried once an erasure commits (`PgOwedUnbinds`, the share `main.cpp` hands `PgAuthRepository`) and every minute until
-the service takes it (`AccountUnbinds.h`, `UnbindSweep`). The follower and the unbind sweep are off while
+the service takes it (`AccountUnbinds.h`, `UnbindSweep`). Both sweeps pace a delivery still owed, its doubling wait
+and its windowed report, by `domain/Owed.h`. The follower and the unbind sweep are off while
 `SUBSCRIPTIONS_INTERNAL_URL` and `SUBSCRIPTIONS_INTERNAL_TOKEN` are unset, and then a claim answers 503; the server
 refuses to start with them set and `AI_ALLOWANCES_ENABLED` off; the copy is read and a deleted account's unbind
 recorded either way.

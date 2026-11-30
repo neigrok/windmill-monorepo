@@ -99,8 +99,9 @@ public struct CoachPicture: ValueObject, Equatable {
 }
 
 // One message: the person's question, or Coach's answer with the state of its turn, `truncated`, the code a turn that could
-// not answer ended with, and the proposal it minted (§7; a message about all roadmaps may mint more than one, and names the
-// last, so a message's proposals are read by their `messageId`). The calls and receipts a turn records are m3's to write.
+// not answer ended with, the proposal it minted (§7; a message about all roadmaps may mint more than one, and names the
+// last, so a message's proposals are read by their `messageId`), and the calls and receipts its turn recorded as it ended
+// (`TurnRecords.swift`), as facts, nil until then, each receipt in its place even where this build does not read it.
 public struct CoachMessage: ProductEntity, Writable, Removable, Equatable {
   public static let type = Roadmap.Types.coachMessage
   public static let scope = Roadmap.scope
@@ -117,10 +118,12 @@ public struct CoachMessage: ProductEntity, Writable, Removable, Equatable {
   public var proposalId: ID<CoachProposal>?
   public var pictures: [CoachPicture]
   public let at: Instant
+  public var calls: [CoachCall]?
+  public var receipts: [HeldReceipt]?
 
   public init(id: ID<CoachMessage>, threadId: ID<CoachThread>, role: String, replica: String? = nil, text: String = "",
               state: CoachMessageState = .running, truncated: Bool = false, refusal: String? = nil, proposalId: ID<CoachProposal>? = nil,
-              pictures: [CoachPicture] = [], at: Instant) {
+              pictures: [CoachPicture] = [], at: Instant, calls: [CoachCall]? = nil, receipts: [HeldReceipt]? = nil) {
     self.id = id
     self.threadId = threadId
     self.role = role
@@ -132,14 +135,18 @@ public struct CoachMessage: ProductEntity, Writable, Removable, Equatable {
     self.proposalId = proposalId
     self.pictures = pictures
     self.at = at
+    self.calls = calls
+    self.receipts = receipts
   }
 
   public init(_ r: Fields) throws(DecodeError) {
     let state = CoachMessageState(rawValue: try r.string("state", default: CoachMessageState.running.rawValue)) ?? .running
+    let listed = { (field: String) -> [JSON]? in if case .array(let items)? = r.json(field) { items } else { nil } }
     self.init(id: ID(r.id), threadId: try r.ref("threadId", CoachThread.self), role: try r.string("role"), replica: try r.optionalString("replica"),
               text: try r.string("text", default: ""), state: state, truncated: try r.bool("truncated", default: false),
               refusal: try r.optionalString("refusal"), proposalId: try r.optionalRef("proposalId", CoachProposal.self),
-              pictures: try r.optionalList("pictures", of: CoachPicture.self) ?? [], at: try r.instant("at"))
+              pictures: try r.optionalList("pictures", of: CoachPicture.self) ?? [], at: try r.instant("at"),
+              calls: listed("calls")?.compactMap { try? CoachCall(json: $0) }, receipts: listed("receipts")?.map(HeldReceipt.init(json:)))
   }
 
   public var isCoach: Bool { role == "coach" }
@@ -155,6 +162,8 @@ public struct CoachMessage: ProductEntity, Writable, Removable, Equatable {
       fields["truncated"] = .bool(truncated)
       fields["refusal"] = .some(refusal.map { .string($0) } ?? .null)
       fields["proposalId"] = proposalId.map(\.json)
+      fields["calls"] = calls.map { .array($0.map(\.json)) }
+      fields["receipts"] = receipts.map { .array($0.map(\.json)) }
     }
     return fields.compactMapValues { $0 }
   }
@@ -253,8 +262,8 @@ public struct CoachProposal: ProductEntity, Writable, Removable, Equatable {
   }
 }
 
-// What became of one receipt's write after its turn ended (§6): undone, or refused by the server with its code. Writing
-// one is m3's.
+// What became of one receipt's write after its turn ended (§6): undone, or refused by the server with its code, written by
+// `RecordWriteFate` (`TurnRecords.swift`).
 public struct CoachWriteFate: ProductEntity, Removable, Equatable {
   public static let type = Roadmap.Types.coachWriteFate
   public static let scope = Roadmap.scope
@@ -278,13 +287,33 @@ public struct CoachWriteFate: ProductEntity, Removable, Equatable {
 // One conversation as the device draws it: none once the conversation is gone, its own delete still held included, so a
 // removed conversation shows no message and no write fate before the server's consequences arrive.
 public struct Conversation: Sendable, Equatable {
+  // A proposal as the device shows it (§7): the state its record holds, but `replaced` where it is pending and not its
+  // roadmap's pending one, and `applied` where this device holds the row of its Apply, whose act landed.
+  public struct Shown: Sendable, Equatable {
+    public let proposal: CoachProposal
+    public let state: CoachProposalState
+
+    public init(_ proposal: CoachProposal, in read: Reader) throws {
+      self.proposal = proposal
+      if try read.device(ApplyingRow.key(proposal.id)) != nil {
+        state = .applied
+      } else if proposal.state == .pending, let treeId = proposal.treeId, try CoachProposal.pending(about: treeId, in: read)?.id != proposal.id {
+        state = .replaced
+      } else {
+        state = proposal.state
+      }
+    }
+  }
+
   public let thread: CoachThread
   // The messages in the order they were said: by moment, the person's before Coach's, then by id.
   public let messages: [CoachMessage]
   // Each message's write fates, in the messages' order, then by receipt and id.
   public let fates: [CoachWriteFate]
+  // The proposals each message minted, in the messages' order, then by birth and id, as the device shows them.
+  public let proposals: [Shown]
 
-  public init(thread: CoachThread, messages: [CoachMessage], fates: [CoachWriteFate]) {
+  public init(thread: CoachThread, messages: [CoachMessage], fates: [CoachWriteFate], proposals: [Shown] = []) {
     self.thread = thread
     self.messages = messages.sorted { a, b in
       if a.at != b.at { return a.at < b.at }
@@ -294,14 +323,28 @@ public struct Conversation: Sendable, Equatable {
     self.fates = self.messages.flatMap { message in
       fates.filter { $0.messageId == message.id }.sorted { $0.receipt != $1.receipt ? $0.receipt < $1.receipt : $0.id < $1.id }
     }
+    self.proposals = self.messages.flatMap { message in proposals.filter { $0.proposal.messageId == message.id } }
   }
 
   public static func read(_ read: Reader, thread: ID<CoachThread>) throws -> Conversation? {
     guard let found = try read.repository(CoachThread.self).find(thread, in: .drawn) else { return nil }
     let messages = try read.repository(CoachMessage.self).children(of: thread, via: "threadId", in: .drawn)
     let fates = try messages.flatMap { try read.repository(CoachWriteFate.self).children(of: $0.id, via: "messageId", in: .drawn) }
-    return Conversation(thread: found, messages: messages, fates: fates)
+    let repository = read.repository(CoachProposal.self)
+    var shown: [Shown] = []
+    for message in messages {
+      var minted: [(born: Stamp, proposal: CoachProposal)] = []
+      for proposal in try repository.children(of: message.id, via: "messageId", in: .drawn) {
+        minted.append((try repository.record(proposal.id, in: .drawn)?.born ?? .unset, proposal))
+      }
+      minted.sort { $0.born != $1.born ? $0.born < $1.born : $0.proposal.id < $1.proposal.id }
+      shown += try minted.map { try Shown($0.proposal, in: read) }
+    }
+    return Conversation(thread: found, messages: messages, fates: fates, proposals: shown)
   }
+
+  // The proposals a message minted, as the device shows them.
+  public func proposals(of message: ID<CoachMessage>) -> [Shown] { proposals.filter { $0.proposal.messageId == message } }
 }
 
 // The mark of one turn (Coach engine D-6, roadmap-coach.md §8): the device row `runningTurn:<turnId>`, keyed by the Coach
@@ -312,7 +355,8 @@ public enum TurnMark {
 }
 
 // §8 and Coach engine §5 step 1: in one write, the person's message, Coach's running message, a new conversation when none
-// is named, about the roadmap `about` names or every roadmap, and the turn's mark. A question keeps gym's bounds.
+// is named, about the roadmap `about` names or every roadmap, what this device keeps of each picture it sends, and the turn's
+// mark. A question keeps gym's bounds.
 public struct OpenTurn: ActAction {
   // The conversation and the two messages a turn writes.
   public struct Turn: Sendable, Equatable {
@@ -342,19 +386,23 @@ public struct OpenTurn: ActAction {
   public let about: About?
   public let question: String
   public let pictures: [CoachPicture]
+  // What this device keeps of each picture it sends, in the picture's device row (§9), by the picture's id.
+  public let kept: [String: JSON]
 
-  public init(thread: ID<CoachThread>, question: String, pictures: [CoachPicture] = []) {
+  public init(thread: ID<CoachThread>, question: String, pictures: [CoachPicture] = [], kept: [String: JSON] = [:]) {
     self.thread = thread
     about = nil
     self.question = question
     self.pictures = pictures
+    self.kept = kept
   }
 
-  public init(about: About, question: String, pictures: [CoachPicture] = []) {
+  public init(about: About, question: String, pictures: [CoachPicture] = [], kept: [String: JSON] = [:]) {
     thread = nil
     self.about = about
     self.question = question
     self.pictures = pictures
+    self.kept = kept
   }
 
   public func load(_ read: ActReader) throws -> (thread: CoachThread?, replica: String, moment: Moment) {
@@ -381,27 +429,36 @@ public struct OpenTurn: ActAction {
     let at = loaded.moment.now
     plan.create(try Valid(CoachMessage(id: turn.person, threadId: threadId, role: "person", text: question, pictures: pictures, at: at), at: loaded.moment))
     plan.create(try Valid(CoachMessage(id: turn.coach, threadId: threadId, role: "coach", replica: loaded.replica, at: at), at: loaded.moment))
+    for picture in pictures where picture.localOnly {
+      if let row = kept[picture.id] { plan.device(CoachPicture.rowKey(picture.id), row) }
+    }
     plan.device(TurnMark.key(turn.coach), TurnMark.opening)
     return .write(plan, in: Roadmap.scope, turn)
   }
 }
 
-// §8 and §9: Coach's message takes its terminal state, its whole text, `truncated` and the code a turn that could not
-// answer ended with, in one write that lets go of the turn's mark. A turn its writer already ended is final.
+// §8 and §9: Coach's message takes its terminal state, its whole text, `truncated`, the code a turn that could not answer
+// ended with, and, where the turn kept them, the facts of its calls and receipts (`TurnRecords.swift`), in one write that
+// lets go of the turn's mark. A turn its writer already ended is final.
 public struct EndTurn: ActAction {
   public let message: ID<CoachMessage>
   public let state: CoachMessageState
   public let text: String?
   public let truncated: Bool
   public let refusal: String?
+  public let calls: [CoachCall]?
+  public let receipts: [CoachReceipt]?
 
-  public init(_ message: ID<CoachMessage>, state: CoachMessageState, text: String? = nil, truncated: Bool = false, refusal: String? = nil) {
+  public init(_ message: ID<CoachMessage>, state: CoachMessageState, text: String? = nil, truncated: Bool = false, refusal: String? = nil,
+              calls: [CoachCall]? = nil, receipts: [CoachReceipt]? = nil) {
     precondition(state.isTerminal, "a turn ends in a terminal state")
     self.message = message
     self.state = state
     self.text = text
     self.truncated = truncated
     self.refusal = refusal
+    self.calls = calls
+    self.receipts = receipts
   }
 
   public func load(_ read: ActReader) throws -> (message: CoachMessage?, marked: Bool, moment: Moment) {
@@ -418,7 +475,15 @@ public struct EndTurn: ActAction {
     if let text { ended.text = text }
     ended.truncated = truncated
     ended.refusal = refusal
-    let written = ["state", "text", "truncated", "refusal"]
+    var written = ["state", "text", "truncated", "refusal"]
+    if let calls {
+      ended.calls = calls
+      written.append("calls")
+    }
+    if let receipts {
+      ended.receipts = receipts.map(HeldReceipt.read)
+      written.append("receipts")
+    }
     var plan = Plan()
     plan.update(try Valid(ended, fields: written, at: loaded.moment), fields: written)
     if loaded.marked { plan.device(TurnMark.key(message), nil) }
@@ -448,11 +513,42 @@ public struct WithdrawTurn: ActAction {
     if withdrawn.isEmpty && !loaded.marked { return .unchanged([]) }
     var plan = Plan()
     for message in withdrawn { plan.remove(message.id) }
-    let pictures = withdrawn.flatMap(\.pictures).filter(\.localOnly).map(\.id)
-    for id in pictures { plan.device(CoachPicture.rowKey(id), nil) }
+    let pictures = plan.forgetPictures(of: withdrawn)
     if loaded.thread != nil && withdrawn.count == loaded.messages.count { plan.remove(turn.thread) }
     if loaded.marked { plan.device(TurnMark.key(turn.coach), nil) }
     return .write(plan, in: Roadmap.scope, pictures)
+  }
+}
+
+extension Plan {
+  // The rows of the pictures these messages kept on this device, forgotten, at once even where the plan is held, as gym's
+  // are: an Undo brings the messages back, not the photos. It answers their ids.
+  @discardableResult
+  mutating func forgetPictures(of messages: [CoachMessage]) -> [String] {
+    let kept = messages.flatMap(\.pictures).filter(\.localOnly).map(\.id)
+    for id in kept { device(CoachPicture.rowKey(id), nil) }
+    return kept
+  }
+}
+
+// The rows of pictures no message on this device names any more, forgotten: those of a conversation deleted on another
+// device, whose messages left by a pull. Coach runs it as it starts. It answers their ids.
+public struct SweepPictures: ActAction {
+  public init() {}
+
+  public func load(_ read: ActReader) throws -> (rows: [String], named: Set<String>) {
+    try read.inScope(Roadmap.scope) { account in
+      (try account.devices(prefix: CoachPicture.rowKey("")).members.map(\.key).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) },
+       Set(try account.repository(CoachMessage.self).all(in: .stored).flatMap { $0.pictures.map { CoachPicture.rowKey($0.id) } }))
+    }
+  }
+
+  public func decide(_ loaded: (rows: [String], named: Set<String>), ids: ActIDSource) -> ActDecision<[String], RoadmapRefusal> {
+    let stray = loaded.rows.filter { !loaded.named.contains($0) }
+    guard !stray.isEmpty else { return .unchanged([]) }
+    var plan = Plan()
+    for key in stray { plan.device(key, nil) }
+    return .write(plan, in: Roadmap.scope, stray.map { String($0.dropFirst(CoachPicture.rowKey("").count)) })
   }
 }
 

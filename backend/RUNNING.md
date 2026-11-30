@@ -66,6 +66,9 @@ funding. An account pass names a presented installation only when it is bound to
 With the seed set, `AI_SERVICE_URL` (the service's public listener, `http://127.0.0.1:8084` locally) arms journal
 echoes: their two model calls go to the service as the writer's background work, under a server pass the backend
 signs for itself. Without either, echoes stay dark.
+`AI_INTERNAL_URL` (the service's internal listener, `http://127.0.0.1:8085` locally) and `AI_FUNDING_SECRET`, the
+service's own, arm the grant sweep: each paid production period the feed records is funded as a grant there
+(`subscription.grant.deliver`). Neither leaves each grant recorded owed in `period_grants`; one alone refuses to start.
 An installation alone must be unbound and anonymous admission enabled. Its pass consumes the same
 durable address bucket as legacy generations, 30/hour by default; installation issuance remains
 10/day. A separate principal token bucket allows 30 passes/minute, with burst 30. The route strictly
@@ -304,8 +307,8 @@ curl -sS "http://127.0.0.1:$WM_ENGINE_PORT/v1/auth/verify-code" \
 
 The code sign-in creates the account on first use. The response's `session` is the bearer secret and
 `user.id` is the engine account. The app stores the secret in its Keychain and sends
-`Authorization: Bearer <session>` with `Sync-Schema: 6`, its registry's version, on hello, push and
-pull; live uses `/v1/sync/live?schema=6`. Existing web and Android callers omit `sessionTransport` and
+`Authorization: Bearer <session>` with `Sync-Schema: <version>`, its registry's version, on hello, push
+and pull; live uses `/v1/sync/live?schema=<version>`. Existing web and Android callers omit `sessionTransport` and
 receive their existing bodies. Read [AUTH.md](AUTH.md) for native Apple configuration and its
 identity-token/nonce exchange.
 

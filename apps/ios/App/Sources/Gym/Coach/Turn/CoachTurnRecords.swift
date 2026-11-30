@@ -6,38 +6,8 @@ import SyncCore
 import SyncSchema
 
 // What a turn keeps and reads on this phone beside the domain's turn writes and the executor: the pictures a message keeps
-// on this phone (Coach §9.3), and the pure reads the driver and the room take over a conversation's messages.
-
-// A picture as this phone keeps it, in the `picture:<id>` device row: the original the lifter chose and the model copy that
-// leaves the phone inside an open request.
-nonisolated struct CoachPictureRow: Equatable, Sendable {
-  let id: String
-  let mediaType: String
-  let width: Int
-  let height: Int
-  let original: Data
-  let model: Data
-
-  var json: JSON {
-    ["mediaType": .string(mediaType), "width": JSON(width), "height": JSON(height),
-     "original": .string(original.base64EncodedString()), "model": .string(model.base64EncodedString())]
-  }
-
-  init(id: String, mediaType: String, width: Int, height: Int, original: Data, model: Data) {
-    self.id = id; self.mediaType = mediaType; self.width = width; self.height = height; self.original = original; self.model = model
-  }
-
-  init?(id: String, json: JSON?) {
-    guard let json, let mediaType = try? json.member("mediaType").asString(), let width = try? json.member("width").asInteger(),
-          let height = try? json.member("height").asInteger(), let original = try? json.member("original").asString(),
-          let model = try? json.member("model").asString(),
-          let originalData = Data(base64Encoded: original), let modelData = Data(base64Encoded: model) else { return nil }
-    self.init(id: id, mediaType: mediaType, width: Int(width), height: Int(height), original: originalData, model: modelData)
-  }
-
-  // The lifter's photo as the composer and the transcript draw it.
-  var attachment: CoachAttachment { CoachAttachment(id: id, mediaType: mediaType, width: width, height: height, bytes: original.count) }
-}
+// on this phone (Coach §9.3, `CoachPictureRow` in Sources/Coach), and the pure reads the driver and the room take over a
+// conversation's messages.
 
 struct KeepPicture: Action {
   let picture: CoachPictureRow
@@ -104,8 +74,8 @@ nonisolated enum CoachTurnBounds {
   static let contextBytes = 24_000
   static let contextPictures = 2
   static let contextReadBytes = 64 * 1024
-  static let modelPictureEdge = 1568
-  static let modelPictureBytes = 1024 * 1024
+  static let modelPictureEdge = CoachPhotoPreparation.modelEdge
+  static let modelPictureBytes = CoachPhotoPreparation.modelBytes
   static let textCoalescing = Duration.milliseconds(250)
   static let contextReads = ["list_sessions", "list_notes", "list_exercises", "list_routines"]
 }

@@ -190,11 +190,52 @@ ones steps wear, none where steps wear one hue alone (`filters`); the hue Add Ki
 each part that alone hides it (`BoardReading.reveal`, the domain's `revealing`, which the web's `BoardQuery.revealing`
 reads too), once the phone's copy holds the step, whether the Board then shows a list or nothing left.
 
+`Coach/` is Roadmap Coach in the room (roadmap-ios.md §8), which exists only where `-roadmap-coach on` launches a
+simulator's Debug build (`AppSettings.roadmapCoach`, `WM_ROADMAP_COACH_ENABLED`, never in Release): `RoadmapCoach` is the
+room's Coach, its composer's words and what they are about (`About`: the roadmap of the room the composer stands in, a
+roadmap gone into among them, or what a conversation's record says, and whether Coach writes there), a turn sent, stopped,
+recovered by its mark and a turn nobody ends ended stale, holding a question in the field while a turn is read back or the
+seat changes, each direct write offered in the room's band with its Undo, which records the receipt's fate, each turn's
+tool host kept while a write of it can still be undone, the conversation, History and its delete, held with the room's
+band, read from the phone's copy, a photo in the draft, and each proposal: its card and review read from the domain's
+`ProposalReview`, read once a revision, the review opened over the proposal's roadmap, which the room brings up first, a
+subtree through its parent's step (`bringUp`), the opening marking a proposal that no longer folds out of date and keeping
+why a roadmap still arriving, held deletes or a roadmap gone stop it, and run again where the copy changes under it, Apply
+as one act with the room's band offering its Undo and then settled, Reject, a row found applying settled and stray photo
+rows swept as Coach starts, and the draft cleared as the seat changes; `RoadmapTurnHost` is the Coach
+engine's tool host over the room's runner and `RoadmapToolHost`, writing the turn's records as roadmap's acts under the
+turn's lease, the text at most once a second, a proposal through the tool host's propose route, and at the end the facts of
+its calls and receipts; `CoachProfile` reads the words the bundle carries from `packages/api-contract/roadmap/coach/` and
+the catalog; `CoachWords` words a receipt and a proposal, as `receipts.json` and `changes.json` hold them; `CoachComposer`
+is the composer, its suggestions, its attach menu and the photo in its draft, the turn's step line with Stop, and the notice
+above it; `CoachSheet` is the conversation sheet with History and What Coach Read, which takes the review's place while a
+proposal is reviewed, and whose close, as the review's, says *Close* before iOS 26 (12.10); `CoachReview` is the card
+and the review sheet, whose Graph seats the review's union on the room's `RoadmapGraph` and draws its marks
+(`GraphMarks`), and whose Apply stands over Reject at the accessibility sizes, as the card's Review over Reject (12.4);
+`Sources/Coach/CoachPhoto.swift` prepares a photo for either room; and
+`PlayedAiService`, Debug alone, is the AI service a launch plays with `-coach-play` (and `-coach-allowance spent` or
+`capacity`), which the flows (`RoadmapCoachFlowTests`, `RoadmapProposalFlowTests`) and captures (`RoadmapCoachCaptures`)
+run their turns on, with `-coach-photo` handing Choose File a photo and `-coach-refuse arriving`, `heldDelete` or `gone`
+refusing every Apply. A board launched with Coach runs the
+phone's clock, and the model server's with it, on from the board's moment (`RunningBoardClock`), so turns asked one after
+another are said in that order; `-board roadmap-signed-out` is a phone never signed in that holds *Learn to sail* with
+three steps done, and `-board roadmap-coach-history` an account whose other phone had five conversations, today, yesterday
+and days before, about *Learn to sail*, its *Read the wind*, every roadmap, *Spanish B1* and *Become a day skipper*, the
+last two answered by a proposal the person rejected and one out of date;
+`-board roadmap-coach-proposal` an account whose other phone asked about *Learn to sail* and got the boards' proposal of
+three changes, and `-changed` and `-deleted` beside it the same, once the launched phone holds the proposal with that phone
+rewriting *Rig the boat*'s description, or with the launched phone deleting the step while the server answers none of what
+it sends, and `-offline` the same, the launched phone losing its connection once it has asked a question of its own.
+`RoadmapCoachIntegrationFlowTests` runs against `tools/coach-e2e/room_stack.py`.
+
 `RoadmapRoom.swift` is the room's one `NavigationStack` over the model's `path`: the room capsule and the account in the bar,
 the roadmap's name and progress, the switch row pinned under the bar, whose *Board | Graph* chooses the roadmap's view,
 whose Find is the Board's and whose one tool is the Board's *Sort and filter* or the Graph's *Fit*, and at the foot the
 band over New step, which raises the step form. New step leaves the foot while Find is up and while several steps are
-selected. While Fit stands the bar, the switch row and the foot are away and the status bar stays. It announces
+selected. While Fit stands the bar, the switch row and the foot are away and the status bar stays. The room capsule, the
+account, the switch row's circles and the foot's circles keep the size the system's bar items keep at every text size, and
+a long press at the accessibility sizes shows each in the Large Content Viewer (`heldAtBarSize`, 12.1), but the foot's +,
+whose long press stays its menu with *Paste Steps*. It announces
 and plays the band's haptic once, whichever screen stands over it. The foot's + is a button whose tap is New step and whose
 context menu, on a long press, offers *New Step* and *Paste Steps* (02.16). Before the phone's copy is first read the room is its
 bar alone, the room capsule and the account, and a large spinner shows once the read has run half a second
@@ -288,8 +329,9 @@ opened; one that opens a roadmap has *Open Roadmap*, *Open Subtree* or, where it
 *Attach a Roadmap* on a step that opens none, and *Delete Step*, which asks on the … button and,
 answered, returns to the Board with the step held; the roadmap's one starting step's menu has no *Delete Step*. After
 *Opens* the page lists the person's workspace of the step, and its foot is away while *Add Subtask* has the keyboard; its
-last row opens the step's *History*. Left out until their screens are built: the menu's *Copy Link* and the Coach circle
-and composer.
+last row opens the step's *History*. At the accessibility sizes the status row's second line runs under its symbol, and
+*Complete* takes the foot's width with the Coach circle under it (12.2). Left out until its screen is built: the menu's
+*Copy Link*.
 
 `Nested/` is a step that opens a roadmap ([Roadmap on iOS](../../../docs/foundation/roadmap-ios.md) §6, boards 04.6 and
 07.1 to 07.12b). `OpenedRoadmap.swift` is what a row holds of the roadmap its step opens (`RoadmapModel.Opened`, from the
@@ -402,10 +444,12 @@ bold and italic alone. What the dialect cannot hold is written plain: bold and i
 or italic words that hold an asterisk lose their marks. The system's menu offers no link and no list, so on the phone a
 list item is a line typed with its dash and a new link is typed with its marks. Before iOS 26 the field edits the
 note's text as it is written.
-`Components/RoadmapStepRow.swift` is the row every list of steps draws and the words a step is said in;
+`Components/RoadmapStepRow.swift` is the row every list of steps draws and the words a step is said in; at the
+accessibility sizes its symbol leads the step's name alone and the lines under the name take the row's width (12.1);
 `Components/RoadmapChrome.swift` is the foot every screen of the room stands on (`roadmapFoot`: the band over the screen's
-own control), the band's words, the delete question a step's Board row, its page and its form ask, and the one both the
-Board's title and a roadmap's row in All Roadmaps ask.
+own control), the band's words, the delete question a step's Board row, its page and its form ask, the one both the
+Board's title and a roadmap's row in All Roadmaps ask, and a sheet's close (`SheetClose`): the system's close button on
+iOS 26, and before it *Done*, or *Close* on Coach's sheets.
 
 `Graph/` is the Graph, the room's one custom part (boards 04.1 to 04.5; [Roadmap on iOS](../../../docs/foundation/roadmap-ios.md)
 §5). `GraphPicture.swift` is a roadmap's picture as `RoadmapLayout` draws it: the steps the domain reads, each with what
@@ -1272,12 +1316,13 @@ and Daylight. `DesignCapture.swift` holds the shared base: launch, capture, the 
 the opt-in skip. XCTest skips every capture unless the test runner sees `WM_DESIGN_CAPTURE=1`; Xcode forwards
 `TEST_RUNNER_`-prefixed variables to the runner without the prefix. Each area keeps its captures in its own file and
 class, a subclass of `DesignCapture`: `ShellCaptures`, `JournalCaptures`, `ChromeCaptures`, `CoachCaptures`,
-`NotesCaptures`, `RoutinesCaptures`, `WorkoutCaptures`, `LogCaptures`, `RecoveryCaptures`, `RoadmapCaptures`, `RoadmapNestedCaptures`
-and `RoadmapSharingCaptures`. The CI shards leave
+`NotesCaptures`, `RoutinesCaptures`, `WorkoutCaptures`, `LogCaptures`, `RecoveryCaptures`, `RoadmapCaptures`, `RoadmapNestedCaptures`,
+`RoadmapSharingCaptures` and `RoadmapCoachCaptures`. The CI shards leave
 the suite out and check that its guard remains.
 
-A capture's name is its screen, then `-375` on a 375 pt phone, `-ax3` at the largest text, and its appearance:
-`gym-log-end-375-ax3-dark`. A screen drawn on a Figma board starts with the board's number, its direction letter included: `02L.1-routines-dark`
+A capture's name is its screen, then the phone's width on a phone narrower than 380 pt (`-375`, `-320`), the
+accessibility text size it is taken at (`-ax3`, `Look.bothAtAX3`, or `-ax5` at the largest text, `Look.bothAtAX5`), and its
+appearance: `gym-log-end-375-ax3-dark`, `12.5-roadmap-board-320-dark`. A screen drawn on a Figma board starts with the board's number, its direction letter included: `02L.1-routines-dark`
 and `02.1-routines-daylight` sit beside board 02.1. Every test takes its captures in both appearances, and
 `captureBoard` takes one board's pair in one call:
 
@@ -1322,6 +1367,14 @@ it launches and answers no query for longer than XCTest waits for one, so the ca
 one PNG per capture named by the capture, `$CAPTURES/02L.1-routines-dark.png`, replacing that capture's PNG from an
 earlier export, and a `capture-manifest.json` linking each PNG to its test and result bundle. Two captures with one
 name in a result fail the export.
+
+Section 12 of the Roadmap · iOS page takes the room at the largest text, on a 320 pt screen and on iOS 18, in the tests
+of `RoadmapCaptures` and `RoadmapCoachCaptures` whose captures start `12.`. They launch with Coach in the room where the
+board draws it, and 12.1 also takes the Board as the room ships, with New step alone at its foot. 12.5 runs on an iPhone
+SE (3rd generation) zoomed to 320 × 568 pt and skips on any other screen. simctl sets no Display Zoom, so it is set in
+the simulator's Settings after each boot: Developer › Display Zoom › View, *Larger Text*, *Set*, then *Use Zoomed*, after
+which SpringBoard restarts zoomed until the simulator shuts down. 12.6 to 12.10 draw iOS 18 and skip on iOS 26 and later.
+12.3 and 12.8 differ from their boards by Coach's composer at the step form's foot, which the form does not have.
 
 ## TestFlight releases
 
