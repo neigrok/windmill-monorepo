@@ -1167,8 +1167,10 @@ write the design's Thursday, Friday and Saturday pages; and give the room's driv
 microphone, so a press of Talk plays the script by its name: `listening`, `words`, `connecting`, `last-minute`, `limit`,
 `midnight`, `microphone-taken`, `microphone-gone`, `capture-failed`, `idle`, `allowance-cut`, `funding-cut`,
 `paused-cut`, `unnamed-cut`, `busy-failed`, `bridge`, `bridge-failed` and `page-full` play a take, and
-`undo-page-changed` plays a take and then changes the page as another device would before its Undo; `offline`, `update`,
-`no-windmill-one`, `unfunded`, `allowance-used`, `microphone-off`, `page-full-press` and `day-end-press` answer the press;
+`undo-page-changed` plays a take and then changes the page as another device would before its Undo; `finishing` plays
+`words` with the service twelve seconds settling the take's end, so a test reads the screen while a take ends;
+`offline`, `update`, `no-windmill-one`, `unfunded`, `allowance-used`, `microphone-off`, `page-full-press` and
+`day-end-press` answer the press;
 `another-request`, `busy`, `off` and `defect` are the door's first failure; `microphone-ask` asks the system for the
 microphone; `signed-out` opens the sign-in door and, signed in, plays `words`. `-DWC` and `-RM` at a board's end draw
 unsettled words as Differentiate Without Colour and Reduce Motion do. The take's clock skips ahead for `last-minute`,
