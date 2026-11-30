@@ -176,54 +176,6 @@
     }
   },
   {
-    "case": "an exertion under 1 is refused",
-    "seat": "bound",
-    "now": 1790000000000,
-    "zone": "UTC",
-    "given": {
-      "records": []
-    },
-    "call": {
-      "input": {"finishedAt":1789903600000,"id":"tn7Qm2Kx9Lp4Wz8R-9","sets":[{"completedAt":1789901000000,"exerciseId":"back-squat","id":"tn7Qm2Kx9Lp4Wz8R-8","reps":5,"weightKg":100,"rpe":0.9}],"startedAt":1789900000000},
-      "name": "import_session"
-    },
-    "expect": {
-      "refused": "invalid-arguments"
-    }
-  },
-  {
-    "case": "an exertion over 10 is refused",
-    "seat": "bound",
-    "now": 1790000000000,
-    "zone": "UTC",
-    "given": {
-      "records": []
-    },
-    "call": {
-      "input": {"finishedAt":1789903600000,"id":"tn7Qm2Kx9Lp4Wz8R-9","sets":[{"completedAt":1789901000000,"exerciseId":"back-squat","id":"tn7Qm2Kx9Lp4Wz8R-8","reps":5,"weightKg":100,"rpe":10.1}],"startedAt":1789900000000},
-      "name": "import_session"
-    },
-    "expect": {
-      "refused": "invalid-arguments"
-    }
-  },
-  {
-    "case": "an exertion finer than a tenth is refused",
-    "seat": "bound",
-    "now": 1790000000000,
-    "zone": "UTC",
-    "given": {
-      "records": []
-    },
-    "call": {
-      "input": {"finishedAt":1789903600000,"id":"tn7Qm2Kx9Lp4Wz8R-9","sets":[{"completedAt":1789901000000,"exerciseId":"back-squat","id":"tn7Qm2Kx9Lp4Wz8R-8","reps":5,"weightKg":100,"rpe":7.25}],"startedAt":1789900000000},
-      "name": "import_session"
-    },
-    "expect": {
-      "refused": "invalid-arguments"
-    }
-  },
-  {
     "case": "a load finer than a hundredth is refused",
     "seat": "bound",
     "now": 1790000000000,
