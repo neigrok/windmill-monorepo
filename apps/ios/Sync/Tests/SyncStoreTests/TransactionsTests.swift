@@ -142,7 +142,7 @@ struct TransactionsTests {
       #"SELECT row FROM set_row WHERE row_set = 1 AND type = '"# + type + #"' AND id = '""# + id + #""'"#
     }
     let touching = { (type: String, id: String) in
-      "SELECT outbox.* FROM outbox_touch JOIN outbox USING (local_id)\n"
+      "SELECT outbox.local_id FROM outbox_touch JOIN outbox USING (local_id)\n"
         + #"WHERE outbox_touch.scope = 'self/probe' AND outbox_touch.type = '"# + type + #"' AND outbox_touch.id = '""# + id
         + #""' AND outbox.replica = 1"#
     }
@@ -154,16 +154,18 @@ struct TransactionsTests {
       return [#"SELECT EXISTS (SELECT 1 FROM outbox WHERE gesture_id = '"# + gestureId + "')",
               #"SELECT id FROM notice WHERE id >= 'notice:"# + gestureId + #"/' AND id < 'notice:"# + gestureId + "0'", journal]
     }
-    let heldGestures = "SELECT gesture.* FROM outbox AS held JOIN outbox AS gesture USING (gesture_id)\n"
+    let heldGestures = "SELECT gesture.local_id FROM outbox AS held JOIN outbox AS gesture USING (gesture_id)\n"
       + "WHERE held.replica = 1 AND held.state = 'held' AND gesture.replica = 1"
     let above = { (count: Int) in "SELECT local_id, commit_order FROM outbox WHERE replica = 1 ORDER BY commit_order DESC LIMIT \(count)" }
+    let entry = { (localId: String) in "SELECT * FROM outbox WHERE local_id = '\(localId)'" }
     let mint: [String] = [
       device, replica, replica, cursors, confirmed, anyRow, spent, above(1), known, deviceRows, active,
       replica, cursors, confirmed, row("lap", "0123456789ABCDEF"), anyRow, spent, touching("lap", "0123456789ABCDEF"), above(1), known,
       deviceRows, active,
     ]
     let result: [String] = [
-      replica, replica, cursors, "SELECT * FROM outbox WHERE replica = 1 AND state = 'sent' AND n = 1", above(2), known, deviceRows, active, handle,
+      replica, replica, cursors, "SELECT local_id FROM outbox WHERE replica = 1 AND state = 'sent' AND n = 1", above(2), entry("s0/0"), known,
+      deviceRows, active, handle,
     ]
     let heldDelete: [String] = [
       device, replica, replica, cursors, confirmed, row("card", "card0001"), anyRow, spent, touching("card", "card0001"),
@@ -171,7 +173,7 @@ struct TransactionsTests {
     ]
     let retiring: [String] = [
       device, replica, replica, cursors, confirmed, row("card", "card0001"), anyRow, spent, touching("card", "card0001"),
-      heldGestures, above(2), known, deviceRows, active,
+      heldGestures, above(2), entry("g2/0"), known, deviceRows, active,
     ]
     let expected: [[String]] = [
       mint + carried("g1") + [handle], result, [replica, replica, cursors, above(1), known, deviceRows, active],
@@ -252,18 +254,18 @@ struct TransactionsTests {
     let touching: (String, String?) -> String = { type, id in
       let record: String = id.map { (id: String) -> String in " AND outbox_touch.id = '\"\(id)\"'" } ?? ""
       return """
-        SELECT outbox.* FROM outbox_touch JOIN outbox USING (local_id)
+        SELECT \(id == nil ? "DISTINCT " : "")outbox.local_id FROM outbox_touch JOIN outbox USING (local_id)
         WHERE outbox_touch.scope = 'self/probe' AND outbox_touch.type = '\(type)'\(record) AND outbox.replica = 1
         """
     }
     let covered: (Int) -> [String] = { seq in
       let unprojected: String = """
-        SELECT * FROM outbox WHERE replica = 1 AND scope = 'self/probe' AND state = 'acked' AND result_epoch = 'ep-1' AND result_seq <= \(seq)
+        SELECT local_id FROM outbox WHERE replica = 1 AND scope = 'self/probe' AND state = 'acked' AND result_epoch = 'ep-1' AND result_seq <= \(seq)
           AND predictions IS NULL
         ORDER BY commit_order LIMIT 33
         """
       let projected: String = """
-        SELECT outbox.* FROM outbox_projection JOIN outbox USING (local_id)
+        SELECT outbox.local_id FROM outbox_projection JOIN outbox USING (local_id)
         WHERE outbox_projection.scope = 'self/probe' AND outbox_projection.covered = 0 AND outbox_projection.result_seq <= \(seq)
           AND outbox.replica = 1 AND outbox.state = 'acked' AND outbox.result_epoch = 'ep-1'
         ORDER BY outbox.commit_order LIMIT 33
@@ -271,9 +273,9 @@ struct TransactionsTests {
       return [unprojected, projected]
     }
     let scope: (String) -> [String] = { scope in
-      let entries: String = "SELECT * FROM outbox WHERE replica = 1 AND scope = '\(scope)'"
+      let entries: String = "SELECT local_id FROM outbox WHERE replica = 1 AND scope = '\(scope)'"
       let projections: String =
-        "SELECT outbox.* FROM outbox_projection JOIN outbox USING (local_id) WHERE outbox_projection.scope = '\(scope)' AND outbox.replica = 1"
+        "SELECT outbox.local_id FROM outbox_projection JOIN outbox USING (local_id) WHERE outbox_projection.scope = '\(scope)' AND outbox.replica = 1"
       return [entries, projections]
     }
     let targets: String = """
@@ -282,11 +284,13 @@ struct TransactionsTests {
       ORDER BY outbox.commit_order, outbox_projection.scope <> outbox.scope, outbox_projection.scope
       """
     let above: (Int) -> String = { count in "SELECT local_id, commit_order FROM outbox WHERE replica = 1 ORDER BY commit_order DESC LIMIT \(count)" }
-    let settling: [String] = [touching("card", "card0009"), touching("board", nil), targets, above(3)] + covered(6)
-    let pastAGap: [String] = [touching("card", "card0010"), touching("board", nil), targets, above(2)] + covered(9)
-    let notFound: [String] = [touching("board", "b_00000001"), touching("board", nil), targets, above(2)]
+    let entry: (String) -> String = { localId in "SELECT * FROM outbox WHERE local_id = '\(localId)'" }
+    let settling: [String] = [touching("card", "card0009"), touching("board", nil), targets, above(3), entry("a/0"), entry("b/0")] + covered(6)
+    let pastAGap: [String] = [touching("card", "card0010"), touching("board", nil), targets, above(2), entry("b/0")] + covered(9)
+    let notFound: [String] = [touching("board", "b_00000001"), touching("board", nil), targets, above(2), entry("b/0")]
       + scope("tree/b_00000001") + scope("self/overlay/b_00000001")
-    let gone: [String] = [touching("board", nil), targets, above(3)] + scope("tree/b_00000002") + scope("self/overlay/b_00000002")
+    let gone: [String] = [touching("board", nil), targets, above(3), entry("b/0"), entry("t/0")] + scope("tree/b_00000002")
+      + scope("self/overlay/b_00000002")
     let expected: [[String]] = [settling, pastAGap, notFound, gone].map { (reads: [String]) -> [String] in reads.sorted() }
     #expect(runs[0].reads == expected)
   }
@@ -465,6 +469,89 @@ struct TransactionsTests {
     #expect(staged == ["made/0", "staged/0"])
     #expect(receipt.retired == ["held"])
     #expect(try store.read { tx in try tx.replica("rp_1")!.outbox.map(\.localId) } == ["made/0", "act/0"])
+  }
+
+  // A transaction holds each entry it decodes, and one it writes it decodes again as written, then holds: a savepoint that
+  // rolls back, by its answer or by a throw, drops what it wrote, so the entry reads as the savepoint found it. A savepoint
+  // inside another drops only its own writes, and an outer one rolled back drops what an inner one kept.
+  @Test func aSavepointRolledBackForgetsTheEntriesWrittenInsideIt() throws {
+    let scope = ScopeRef.product("probe")
+    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+      LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .bound, account: "A"), wholeScopes: true),
+    ]), registry: Self.probe)
+    for (index, day) in ["2026-09-01", "2026-09-02"].enumerated() {
+      _ = try store.commit(Gesture(changes: [.put("day", RecordID(day), present: true, ["score": 1])], gestureId: "g\(index)"), in: scope,
+                           instance: Self.instance(5000 + Int64(index)), identities: try QueuedIdentities([:]))
+    }
+    struct Thrown: Error {}
+    try store.transaction(.commit) { db in
+      let tx = StoreTransaction(db: db, registry: Self.probe)
+      let releaseAt = { (localId: String) throws -> Int64 in try tx.replica("rp_1")!.entry(localId)!.releaseAt }
+      let rewrite = { (localId: String, releaseAt: Int64) throws in
+        var replica = try tx.replica("rp_1")!
+        replica.update(entry: localId) { $0.releaseAt = releaseAt }
+        try BatchWriter(tx).apply(replica.batch)
+      }
+      let first = try releaseAt("g0/0"), second = try releaseAt("g1/0")
+      try tx.inSavepoint {
+        try rewrite("g0/0", 7)
+        #expect(try releaseAt("g0/0") == 7)
+        return .rollback
+      }
+      #expect(try releaseAt("g0/0") == first)
+      #expect(throws: Thrown.self) {
+        try tx.inSavepoint {
+          try rewrite("g0/0", 8)
+          #expect(try releaseAt("g0/0") == 8)
+          throw Thrown()
+        }
+      }
+      #expect(try releaseAt("g0/0") == first)
+      try tx.inSavepoint {
+        try rewrite("g0/0", 9)
+        try tx.inSavepoint {
+          try rewrite("g1/0", 10)
+          #expect(try releaseAt("g1/0") == 10)
+          return .rollback
+        }
+        #expect(try [releaseAt("g0/0"), releaseAt("g1/0")] == [9, second])
+        return .commit
+      }
+      #expect(try [releaseAt("g0/0"), releaseAt("g1/0")] == [9, second])
+      try tx.inSavepoint {
+        try tx.inSavepoint {
+          try rewrite("g1/0", 11)
+          return .commit
+        }
+        #expect(try releaseAt("g1/0") == 11)
+        return .rollback
+      }
+      #expect(try [releaseAt("g0/0"), releaseAt("g1/0")] == [9, second])
+    }
+  }
+
+  // A load reads an entry's row only when its transaction holds no copy: a whole type an entry of many records touches
+  // finds that entry's row once, however many loads read the type, and once more after the transaction writes it.
+  @Test func aTransactionReadsAnEntrysRowOnceUntilItWritesIt() throws {
+    let scope = ScopeRef.product("probe")
+    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+      LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .bound, account: "A"), wholeScopes: true),
+    ]), registry: Self.probe)
+    let days = (1...5).map { Change.put("day", RecordID("2026-09-0\($0)"), present: true, ["score": 1]) }
+    _ = try store.commit(Gesture(changes: days, atomic: true, gestureId: "plant"), in: scope, instance: Self.instance(5000), identities: try QueuedIdentities([:]))
+    let taken = try Self.readsRecorded(by: store)
+    let loaded = try store.transaction(.commit) { db -> [[String]] in
+      let tx = StoreTransaction(db: db, registry: Self.probe)
+      let load = { () throws -> LoadedReplica in try tx.replica("rp_1", reads: [scope: RowSelection(types: ["day"])], entries: EntrySelection())! }
+      var read = try (0..<3).map { _ in try load().entriesTouchingReads.map(\.localId) }
+      var replica = try load()
+      replica.update(entry: "plant/0") { $0.releaseAt = 7 }
+      try BatchWriter(tx).apply(replica.batch)
+      read += try (0..<3).map { _ in try load().entriesTouchingReads.map(\.localId) }
+      return read
+    }
+    #expect(loaded == Array(repeating: ["plant/0"], count: 6))
+    #expect(taken().filter { $0 == "SELECT * FROM outbox WHERE local_id = 'plant/0'" }.count == 2)
   }
 
   // A retire folds every dependent of the removal it ends, as over the whole replica: here a command whose prediction
