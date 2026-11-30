@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import works.windmill.gym.R
 import androidx.compose.material3.MaterialTheme
-import works.windmill.gym.ui.GymFonts
 import works.windmill.gym.ui.gymColors
 import works.windmill.platform.design.LocalWindmillDark
 import works.windmill.platform.design.WindmillColor
@@ -202,14 +201,14 @@ private class GlimpsePainter(
 
     fun text(
         content: String, x: Float, y: Float, size: Int, color: Color,
-        family: FontFamily = GymFonts.inter, weight: FontWeight = FontWeight.Normal,
+        weight: FontWeight = FontWeight.Normal,
         width: Int = 354, lineHeight: Int = size + 4, tracking: Float = 0f,
         centered: Boolean = false, right: Boolean = false,
     ) {
         val layout = measurer.measure(
             AnnotatedString(content),
             TextStyle(
-                fontFamily = family, fontWeight = weight, fontSize = size.sp, lineHeight = lineHeight.sp,
+                fontFamily = FontFamily.Default, fontWeight = weight, fontFeatureSettings = "tnum", fontSize = size.sp, lineHeight = lineHeight.sp,
                 letterSpacing = tracking.sp, platformStyle = PlatformTextStyle(includeFontPadding = false),
             ),
             constraints = Constraints(maxWidth = width),
@@ -219,8 +218,7 @@ private class GlimpsePainter(
             right -> x - layout.size.width
             else -> x
         }
-        val monoInset = if (family == GymFonts.jetBrainsMono) maxOf(0f, (size * 1.32f - lineHeight) / 2f) else 0f
-        draw.drawText(layout, color = color, topLeft = Offset(left, y - monoInset))
+        draw.drawText(layout, color = color, topLeft = Offset(left, y))
     }
 
     fun card(height: Float, color: Color, line: Color, radius: Float = 24f, content: () -> Unit) {
@@ -263,7 +261,7 @@ private class GlimpsePainter(
     }
 
     fun caption(color: Color) {
-        text(resources.getString(R.string.onboarding_glimpse_example), 338f, 14f, 10, color, GymFonts.jetBrainsMono, FontWeight.Medium, tracking = 1.2f, right = true)
+        text(resources.getString(R.string.onboarding_glimpse_example), 338f, 14f, 10, color, FontWeight.Medium, tracking = 1.2f, right = true)
     }
 
     fun roadmap(progress: Float, breath: Float, reduced: Boolean) {
@@ -311,11 +309,11 @@ private class GlimpsePainter(
         card(340f, journal.canvas, journal.line) {
             glow(Offset(177f, 371f), 220f, (if (dark) 0.18f else 0.12f) *
                 if (reduced) progress else easeGlow.transform(progress))
-            text(resources.getString(R.string.onboarding_glimpse_yesterday), 24f, 22f, 10, journal.faint, GymFonts.jetBrainsMono, FontWeight.Medium, tracking = 1.2f)
+            text(resources.getString(R.string.onboarding_glimpse_yesterday), 24f, 22f, 10, journal.faint, FontWeight.Medium, tracking = 1.2f)
             text(resources.getString(R.string.onboarding_glimpse_yesterday_page), 24f, 43f,
                 15, journal.dim, width = 306, lineHeight = 22)
             draw.drawCircle(lamp, 3f, Offset(27f, 125f))
-            text(resources.getString(R.string.onboarding_glimpse_tonight), 38f, 117f, 14, journal.ink, GymFonts.nunito, FontWeight.ExtraBold, lineHeight = 18)
+            text(resources.getString(R.string.onboarding_glimpse_tonight), 38f, 117f, 14, journal.ink, FontWeight.ExtraBold, lineHeight = 18)
             text(resources.getString(R.string.onboarding_glimpse_tonight_page), 24f, 144f,
                 17, journal.ink, width = 306, lineHeight = 25)
             if (caret) draw.drawRoundRect(lamp, Offset(203f, 169f), Size(2f, 22f), CornerRadius(1f))
@@ -326,7 +324,7 @@ private class GlimpsePainter(
                         Offset(85f + dot * 18f, 243f + index * 24f), style = Stroke(0.8f))
                 }
             }
-            text(resources.getString(R.string.onboarding_glimpse_saved), 338f, 310f, 10, journal.faint, GymFonts.jetBrainsMono, tracking = 0.6f, right = true)
+            text(resources.getString(R.string.onboarding_glimpse_saved), 338f, 310f, 10, journal.faint, tracking = 0.6f, right = true)
             caption(journal.faint)
         }
     }
@@ -335,13 +333,13 @@ private class GlimpsePainter(
         val elapsed = progress * 870f
         val done = if (reduced) 1f else easeStandard.transform(((elapsed - 150f) / 320f).coerceIn(0f, 1f))
         card(340f, gym.canvas, gym.line) {
-            text(resources.getString(R.string.onboarding_glimpse_squat), 20f, 18f, 22, gym.ink, GymFonts.nunito, FontWeight.ExtraBold, lineHeight = 28)
+            text(resources.getString(R.string.onboarding_glimpse_squat), 20f, 18f, 22, gym.ink, FontWeight.ExtraBold, lineHeight = 28)
             listOf(workoutClock, sinceSetClock).forEachIndexed { index, icon ->
                 val left = 105f + index * 72f
                 draw.translate(left, 51f) {
                     with(icon) { draw(Size(12f, 12f), colorFilter = ColorFilter.tint(gym.dim)) }
                 }
-                text("0:22", left + 17f, 49f, 11, gym.dim, GymFonts.jetBrainsMono, lineHeight = 16)
+                text("0:22", left + 17f, 49f, 11, gym.dim, lineHeight = 16)
             }
             repeat(3) { index ->
                 val top = 72f + index * 25f
@@ -352,20 +350,19 @@ private class GlimpsePainter(
                 }
                 text(if (current) resources.getString(R.string.onboarding_glimpse_set_3) else "${index + 1}", 32f, top + 5f, 12,
                     if (current) accent else gym.dim,
-                    if (current) GymFonts.nunito else GymFonts.jetBrainsMono,
                     if (current) FontWeight.Bold else FontWeight.Normal, lineHeight = 16)
-                text(resources.getString(R.string.onboarding_glimpse_set_line), 90f, top + 5f, 12, gym.dim, GymFonts.jetBrainsMono, lineHeight = 16)
+                text(resources.getString(R.string.onboarding_glimpse_set_line), 90f, top + 5f, 12, gym.dim, lineHeight = 16)
                 check(Offset(318f, top + 13f), setDone,
                     progress = if (current) done else 1f, alpha = if (current) done else 1f)
             }
-            text("100", 20f, 164f, 64, gym.ink, GymFonts.nunito, FontWeight.ExtraBold, lineHeight = 72, tracking = -1f)
-            text(resources.getString(R.string.onboarding_glimpse_kg_total), 142f, 204f, 16, gym.dim, GymFonts.nunito, lineHeight = 22)
+            text("100", 20f, 164f, 64, gym.ink, FontWeight.ExtraBold, lineHeight = 72, tracking = -1f)
+            text(resources.getString(R.string.onboarding_glimpse_kg_total), 142f, 204f, 16, gym.dim, lineHeight = 22)
             text(resources.getString(R.string.onboarding_glimpse_five_reps), 20f, 242f, 15, gym.ink, weight = FontWeight.Medium, lineHeight = 20)
             val press = if (reduced || elapsed >= 150f) 1f else 1f - 0.03f *
                 (1f - kotlin.math.abs(elapsed - 75f) / 75f)
             draw.scale(press, press, Offset(177f, 298f)) {
                 draw.drawRoundRect(accent, Offset(20f, 276f), Size(314f, 44f), CornerRadius(16f))
-                text(resources.getString(R.string.onboarding_glimpse_log_set), 177f, 288f, 15, onAccent, GymFonts.nunito, FontWeight.ExtraBold,
+                text(resources.getString(R.string.onboarding_glimpse_log_set), 177f, 288f, 15, onAccent, FontWeight.ExtraBold,
                     centered = true, lineHeight = 20)
             }
             caption(gym.faint)
@@ -394,7 +391,7 @@ private class GlimpsePainter(
                     val dot = when (index) { 0 -> terracotta; 1 -> lamp; else -> accent }
                     draw.drawCircle(dot, 3.5f, Offset(24f, 33f))
                     text(resources.getString(listOf(R.string.onboarding_glimpse_roadmap, R.string.onboarding_glimpse_journal, R.string.onboarding_glimpse_gym)[index]), 36f, 22f, 18, palette.ink,
-                        GymFonts.nunito, FontWeight.ExtraBold, lineHeight = 22)
+                        FontWeight.ExtraBold, lineHeight = 22)
                     text(resources.getString(listOf(R.string.onboarding_glimpse_roadmap_line, R.string.onboarding_glimpse_journal_line, R.string.onboarding_glimpse_gym_line)[index]),
                         36f, 50f, 13, palette.dim, lineHeight = 18)
                     when (index) {
@@ -422,9 +419,9 @@ private class GlimpsePainter(
                             draw.drawRoundRect(lamp, Offset(320f, 56f), Size(2f, 14f), CornerRadius(1f))
                         }
                         2 -> {
-                            text("100", 240f, 26f, 30, gym.ink, GymFonts.jetBrainsMono, FontWeight.Medium,
+                            text("100", 240f, 26f, 30, gym.ink, FontWeight.Medium,
                                 lineHeight = 34, tracking = -1f)
-                            text(resources.getString(R.string.onboarding_glimpse_kg_by_five), 240f, 62f, 11, gym.dim, GymFonts.jetBrainsMono)
+                            text(resources.getString(R.string.onboarding_glimpse_kg_by_five), 240f, 62f, 11, gym.dim)
                             draw.drawCircle(accent, 11f, Offset(327f, 50f))
                             check(Offset(327f, 50f), onAccent)
                         }

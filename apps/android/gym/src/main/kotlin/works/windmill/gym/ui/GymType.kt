@@ -8,34 +8,12 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import works.windmill.gym.R
 import works.windmill.platform.design.WindmillFont
-
-// The faces the room bundles. Nunito and JetBrains Mono stand in for the brand's body and readout faces; Inter sets
-// the onboarding glimpses' specimens and Baloo 2 the brand word.
-object GymFonts {
-    val nunito = FontFamily(
-        Font(R.font.nunito_regular, FontWeight.Normal),
-        Font(R.font.nunito_bold, FontWeight.Bold),
-        Font(R.font.nunito_extrabold, FontWeight.ExtraBold),
-    )
-    val jetBrainsMono = FontFamily(
-        Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
-        Font(R.font.jetbrains_mono_medium, FontWeight.Medium),
-    )
-    val inter = FontFamily(
-        Font(R.font.inter_regular, FontWeight.Normal),
-        Font(R.font.inter_medium, FontWeight.Medium),
-        Font(R.font.inter_semibold, FontWeight.SemiBold),
-    )
-    val baloo2 = FontFamily(Font(R.font.baloo2_bold, FontWeight.Bold))
-}
 
 // The Material roles Material's own parts read. Native system faces with tabular figures keep changing weights and
 // clocks steady.
@@ -80,33 +58,30 @@ object GymTextScale {
 // Prose shared with the shell reads `WindmillType`. Every numeral is tabular, or a column of sets shimmers.
 object GymType {
     // The room's chrome: top bar, account seat, navigation, the status line under a screen.
-    val topBarTitle = nunito(22, FontWeight.Bold, leading = 28)
-    val topBarAction = nunito(14, FontWeight.Bold, leading = 20, tracking = .1)
-    val accountInitial = nunito(16, FontWeight.Bold, leading = 20)
-    val navigationLabel = nunito(12, FontWeight.Bold, leading = 16, tracking = .5)
-    val statusLine = TextStyle(fontFamily = GymFonts.jetBrainsMono, fontSize = 12.sp, lineHeight = 16.sp)
+    val topBarTitle = sans(22, FontWeight.Bold, leading = 28)
+    val topBarAction = sans(14, FontWeight.Bold, leading = 20, tracking = .1)
+    val accountInitial = sans(16, FontWeight.Bold, leading = 20)
+    val navigationLabel = sans(12, FontWeight.Bold, leading = 16, tracking = .5)
+    val statusLine = sans(12, leading = 16)
 
-    // Native controls and the rows that sit among them, in Nunito.
-    val button = TextStyle(fontFamily = GymFonts.nunito, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 22.sp)
+    // Native controls and the rows that sit among them.
+    val button = sans(16, FontWeight.Bold, leading = 22)
     val extendedFabLabel = button.copy(lineHeight = 24.sp)
     val nativeRowTitle = button
     val noteTitle = button.copy(fontSize = 15.sp)
-    val nativeBody = TextStyle(fontFamily = GymFonts.nunito, fontSize = 16.sp, lineHeight = 24.sp)
-    val nativeSupporting = TextStyle(fontFamily = GymFonts.nunito, fontSize = 14.sp, lineHeight = 20.sp)
-    val nativeDetail = TextStyle(fontFamily = GymFonts.nunito, fontSize = 13.sp, lineHeight = 18.sp)
+    val nativeBody = sans(16, leading = 24)
+    val nativeSupporting = sans(14, leading = 20)
+    val nativeDetail = sans(13, leading = 18)
     val connectionRow = nativeBody.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = .5.sp)
     val connectionDetail = nativeSupporting.copy(letterSpacing = .25.sp)
     val segmentLabel = nativeSupporting.copy(letterSpacing = .1.sp, fontWeight = FontWeight.Medium)
-    val emptyRoutinesTitle = TextStyle(fontFamily = GymFonts.nunito, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp,
-        lineHeight = 32.sp)
+    val emptyRoutinesTitle = sans(24, FontWeight.ExtraBold, leading = 32)
 
     // The number stepper: its value at display and inline size, its unit, label and refusal. A display value shrinks to
     // fit: beside its unit down to `stepperDisplayBesideUnit` sp, under it down to `stepperDisplayFloor` sp.
-    val stepperDisplay = TextStyle(fontFamily = GymFonts.nunito, fontWeight = FontWeight.ExtraBold, fontSize = 88.sp,
-        lineHeight = 92.sp, fontFeatureSettings = tabular)
-    val stepperInline = TextStyle(fontFamily = GymFonts.jetBrainsMono, fontWeight = FontWeight.Medium, fontSize = 20.sp,
-        lineHeight = 24.sp, fontFeatureSettings = tabular)
-    val stepperUnitDisplay = TextStyle(fontFamily = GymFonts.nunito, fontSize = 22.sp, lineHeight = 28.sp)
+    val stepperDisplay = sans(88, FontWeight.ExtraBold, leading = 92)
+    val stepperInline = sans(20, FontWeight.Medium, leading = 24)
+    val stepperUnitDisplay = sans(22, leading = 28)
     val stepperUnitInline = nativeBody
     val stepperLabel = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.sp, lineHeight = 16.sp)
     val stepperRefusal = nativeSupporting
@@ -115,22 +90,21 @@ object GymType {
     val stepperInlineFloor = 12
     val stockFieldInput = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = .5.sp)
 
-    // Readouts in the system mono.
-    val numeral = numeral(13)
-    val numeralSmall = numeral(12)
-    val numeralTiny = numeral(11)
-    val numeralMedium = numeral(14)
-    val numeralLarge = numeral(16)
-    val numeralDetail = numeral(13).copy(lineHeight = 18.sp)
-    val numeralReadout = numeral(15).copy(lineHeight = 20.sp)
-    val dismiss = numeral(11, FontWeight.Bold)
-    val setPosition = numeral(12).copy(lineHeight = 16.sp)
-    val setLoad = numeral(18, FontWeight.Medium).copy(lineHeight = 24.sp)
+    // Readouts.
+    val numeral = sans(13)
+    val numeralSmall = sans(12)
+    val numeralTiny = sans(11)
+    val numeralMedium = sans(14)
+    val numeralLarge = sans(16)
+    val numeralDetail = sans(13).copy(lineHeight = 18.sp)
+    val numeralReadout = sans(15).copy(lineHeight = 20.sp)
+    val dismiss = sans(11, FontWeight.Bold)
+    val setPosition = sans(12).copy(lineHeight = 16.sp)
+    val setLoad = sans(18, FontWeight.Medium).copy(lineHeight = 24.sp)
     val setLoadFit = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = setLoad.fontSize)
 
     // The workout: the rack's primary, the movement in hand, the band under a stranded set.
-    val logSet = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 16.sp,
-        fontFeatureSettings = tabular)
+    val logSet = sans(16, FontWeight.Bold)
     val movementName = sans(22, FontWeight.Bold)
     val strandedLine = gymTypography.bodySmall.copy(lineHeight = 17.sp)
     val sheetHeadline = sans(28, FontWeight.Bold, leading = 36)
@@ -186,33 +160,32 @@ object GymType {
     val proposalBadge = sans(12, FontWeight.SemiBold)
     val shareTitle = sans(26, FontWeight.ExtraBold)
 
-    // Coach, in Nunito: its answers, choices, sources, access and history.
-    val coachParagraph = nunito(16, leading = 22)
-    val coachListMarker = coachParagraph.copy(fontFeatureSettings = tabular)
-    val coachHeading = nunito(17, FontWeight.Bold, leading = 24)
-    val coachTitle = nunito(16, FontWeight.Bold, leading = 24)
-    val coachDraft = nunito(16, leading = 24)
-    val coachComposer = nunito(16, leading = 24, tracking = .5)
-    val coachSupporting = nunito(14, leading = 20)
-    val coachDetail = nunito(14, leading = 20, tracking = .25)
-    val coachReceiptTitle = nunito(16, FontWeight.Bold, leading = 24, tracking = .5)
-    val coachStrong = nunito(14, FontWeight.Bold, leading = 20)
-    val coachAction = nunito(14, FontWeight.Bold, leading = 20, tracking = .1)
-    val coachLine = nunito(14)
-    val coachNote = nunito(12, leading = 16)
-    val coachBubbleLabel = nunito(12, FontWeight.Bold, leading = 16)
+    // Coach: its answers, choices, sources, access and history.
+    val coachParagraph = sans(16, leading = 22)
+    val coachHeading = sans(17, FontWeight.Bold, leading = 24)
+    val coachTitle = sans(16, FontWeight.Bold, leading = 24)
+    val coachDraft = sans(16, leading = 24)
+    val coachComposer = sans(16, leading = 24, tracking = .5)
+    val coachSupporting = sans(14, leading = 20)
+    val coachDetail = sans(14, leading = 20, tracking = .25)
+    val coachReceiptTitle = sans(16, FontWeight.Bold, leading = 24, tracking = .5)
+    val coachStrong = sans(14, FontWeight.Bold, leading = 20)
+    val coachAction = sans(14, FontWeight.Bold, leading = 20, tracking = .1)
+    val coachLine = sans(14)
+    val coachNote = sans(12, leading = 16)
+    val coachBubbleLabel = sans(12, FontWeight.Bold, leading = 16)
     val coachCode = WindmillFont.mono(15)
-    val coachSourcesTitle = nunito(28, FontWeight.ExtraBold, leading = 36)
-    val coachSheetTitle = nunito(28, FontWeight.Bold, leading = 36)
-    val coachProposalSummary = nunito(20, FontWeight.Bold, leading = 28)
-    val coachCaption = nunito(12, leading = 17)
-    val coachSourceTitle = nunito(15, FontWeight.Bold, leading = 20)
-    val coachSourceLine = nunito(13, leading = 18)
-    val coachAccessTitle = nunito(22, FontWeight.ExtraBold, leading = 28)
-    val coachAccessLine = nunito(16, leading = 23)
-    val coachAccessNote = nunito(18, leading = 26)
-    val coachElsewhere = nunito(15, leading = 23)
-    val coachDeleteTitle = nunito(24, FontWeight.Bold, leading = 32)
+    val coachSourcesTitle = sans(28, FontWeight.ExtraBold, leading = 36)
+    val coachSheetTitle = sans(28, FontWeight.Bold, leading = 36)
+    val coachProposalSummary = sans(20, FontWeight.Bold, leading = 28)
+    val coachCaption = sans(12, leading = 17)
+    val coachSourceTitle = sans(15, FontWeight.Bold, leading = 20)
+    val coachSourceLine = sans(13, leading = 18)
+    val coachAccessTitle = sans(22, FontWeight.ExtraBold, leading = 28)
+    val coachAccessLine = sans(16, leading = 23)
+    val coachAccessNote = sans(18, leading = 26)
+    val coachElsewhere = sans(15, leading = 23)
+    val coachDeleteTitle = sans(24, FontWeight.Bold, leading = 32)
 
     // What a Text sets over the style its container provides, read through `overContainer`: a dialog's title, text and
     // actions take the rest from the dialog, a chip's label from the chip, a text button's glyph from the button.
@@ -223,15 +196,14 @@ object GymType {
     val onboardingBackGlyph = TextStyle(fontSize = 32.sp)
 
     // Onboarding.
-    val wordmark = TextStyle(fontFamily = GymFonts.baloo2, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 36.sp)
-    val onboardingKicker = WindmillFont.mono(11, FontWeight.Medium).copy(lineHeight = 16.sp, letterSpacing = 2.2.sp)
+    val wordmark = sans(30, FontWeight.Bold, leading = 36)
+    val onboardingKicker = sans(11, FontWeight.Medium, leading = 16, tracking = 2.2)
     val onboardingTitle = gymTypography.headlineLarge.copy(lineHeight = 38.sp)
     val onboardingBody = gymTypography.bodyLarge.copy(lineHeight = 24.sp)
     val onboardingChip = gymTypography.labelSmall.copy(lineHeight = 16.sp, letterSpacing = .1.sp)
 
     // The debug native-parts specimen's captions.
-    val specimenCaption = TextStyle(fontFamily = GymFonts.jetBrainsMono, fontWeight = FontWeight.Medium, fontSize = 11.sp,
-        lineHeight = 15.sp, letterSpacing = 0.sp)
+    val specimenCaption = sans(11, FontWeight.Medium, leading = 15, tracking = 0.0)
 }
 
 // A stepper value at `size` sp, its line as far above the type as its role's.
@@ -243,16 +215,9 @@ fun GymType.stepperValue(role: TextStyle, size: Int): TextStyle =
 @ReadOnlyComposable
 fun TextStyle.overContainer(): TextStyle = LocalTextStyle.current.merge(this)
 
-private const val tabular = "tnum"
+private fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
 
-private fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = tabular)
-
-private fun sans(size: Int, weight: FontWeight = FontWeight.Normal, leading: Int? = null): TextStyle =
-    WindmillFont.body(size, weight).let { if (leading == null) it else it.copy(lineHeight = leading.sp) }
-
-private fun nunito(size: Int, weight: FontWeight = FontWeight.Normal, leading: Int? = null, tracking: Double? = null): TextStyle =
-    sans(size, weight, leading).copy(fontFamily = GymFonts.nunito)
+private fun sans(size: Int, weight: FontWeight = FontWeight.Normal, leading: Int? = null, tracking: Double? = null): TextStyle =
+    WindmillFont.body(size, weight).tabular()
+        .let { if (leading == null) it else it.copy(lineHeight = leading.sp) }
         .let { if (tracking == null) it else it.copy(letterSpacing = tracking.sp) }
-
-private fun numeral(size: Int, weight: FontWeight = FontWeight.Normal): TextStyle =
-    TextStyle(fontFamily = FontFamily.Monospace, fontWeight = weight, fontSize = size.sp, fontFeatureSettings = tabular)
