@@ -9,6 +9,7 @@ import { browserLocks, called, coachOver, committed, done, labelOf, marks, messa
 const { lengthIn } = await import('../../../../../packages/api-contract/sync/reference/core/values.js');
 const { Id } = await import('../../../../src/platform/domain-kit/entities.js');
 const { CoachMessage, CoachProposal, CoachThread, CoachWriteFate, EndTurn, OpenTurn, WithdrawTurn } = await import('../../../../src/products/roadmap/domain/conversation.js');
+const { ApplyProposal, ApplyingRow } = await import('../../../../src/products/roadmap/domain/apply.js');
 const { CreateRoadmap } = await import('../../../../src/products/roadmap/domain/roadmaps.js');
 const { RoadmapScopes } = await import('../../../../src/products/roadmap/domain/roadmapRules.js');
 const { BeginRound, DeleteConversation, RecordWriteFate, StreamTurnText } = await import('../../../../src/products/roadmap/domain/turnRecords.js');
@@ -537,4 +538,27 @@ test('the states the builder did not run: a truncated turn, the shared capacity 
   const failed = messageOf(a, broke.turn.coach);
   assert.deepEqual({ state: failed.state, refusal: failed.refusal, text: failed.text, calls: failed.calls.length, snapshot: broke.coach.getSnapshot().refusal, draft: broke.coach.getSnapshot().draft },
     { state: 'failed', refusal: 'provider-failed', text: 'Let me look. ', calls: 2, snapshot: null, draft: '' });
+});
+
+test('a row found applying as Coach starts on a seat is settled: its Apply landed in a tab that closed before it could say so, and the proposal reads applied', async (t) => {
+  const { a, tree, steps } = await sailing(t);
+  const ai = playedAi([
+    async () => ended('tool_calls', [called('propose_roadmap_change', { treeId: tree, changes: [{ op: 'rename', nodeId: steps.dock, label: 'Cast off' }] })]),
+    async ({ onText }) => { await onText('Suggested.'); return ended('completed', [{ text: 'Suggested.' }]); },
+  ]);
+  const { coach } = coachOver(a, ai);
+  coach.enterRoom(await openRoom(t, a, tree));
+  await coach.send({ question: 'Rename the first step', about: { treeId: tree } });
+  await settle(coach);
+  const [proposal] = a.drawn(CoachProposal);
+  // The tab applies and closes before it settles the row.
+  committed(await coach.records().act(new ApplyProposal(proposal.id)));
+  const row = () => a.runner.read(RoadmapScopes.account, (read) => read.device(ApplyingRow.key(proposal.id)) !== null);
+  const left = { state: a.drawn(CoachProposal)[0].state, row: row() };
+
+  const { coach: next, told } = coachOver(a, playedAi([]));
+  next.start();
+  await until(() => !row(), 'the row to be settled');
+  assert.deepEqual({ left, settled: { state: a.drawn(CoachProposal)[0].state, row: row() }, label: labelOf(a, tree, steps.dock), reports: told.reports },
+    { left: { state: 'pending', row: true }, settled: { state: 'applied', row: false }, label: 'Cast off', reports: [] });
 });

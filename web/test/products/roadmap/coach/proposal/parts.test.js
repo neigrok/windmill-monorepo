@@ -77,6 +77,12 @@ test('ProposalCard — decided, it keeps its changes, offers nothing and says it
     '<p class="st-coach-proposal-outcome">[circle-check]Applied</p></article>');
 });
 
+test('ProposalCard — pending on a roadmap the person only reads, it stands with its changes and no button', () => {
+  const html = card('four', { docked: true, offered: false });
+  assert.equal(html.slice(html.indexOf('</ul>') + 5), '<div class="st-coach-proposal-foot"><button type="button" class="st-coach-proposal-more" aria-expanded="false">and 1 more</button></div></article>');
+  assert.ok(card('four', { offered: false }).startsWith(`<article class="st-coach-proposal"><div class="st-coach-proposal-head">${HEAD}</div>`), 'its head opens no review');
+});
+
 test('ChangeList — in the review a section is the step with what happens to it, its facts, a rewritten description and what it costs', () => {
   const { rows, review } = proposals.tidy;
   assert.equal(markup(React.createElement(ChangeList, { rows: [...rows, proposals.three.rows[2]], after: review.after })), [

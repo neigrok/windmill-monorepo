@@ -270,3 +270,64 @@ test('an Apply the store fails reports roadmap-coach-apply once, writes nothing 
     issues: ['roadmap-coach-apply'], bar: 1, card: null, columns: WITH_THE_NEW_STEP[0], decided: [],
   });
 });
+
+test('a card about another roadmap brings that roadmap up first, Coach open on its conversation, then opens its review there', async (t) => {
+  const page = await ownersRoom(t);
+  const other = 't_5a11000000000002';
+  // A second roadmap of the owner's, and a conversation about it made in its own room.
+  await page.evaluate(async (id) => {
+    await window.engine.commit('self/roadmap', [{ op: 'create', t: 'tree', id }]);
+    await window.engine.commit('tree/' + id, [{ op: 'write', t: 'meta', id: 'meta', f: { title: 'Learn to row' } },
+      { op: 'create', t: 'node', id: 'oar', f: { label: 'Hold an oar', color: 'sky', ord: 'a0' } }], { atomic: true });
+    for (let turn = 0; window.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'); turn++) {
+      if (turn === 400) throw new Error('the second roadmap never reached the server');
+      await new Promise((settle) => setTimeout(settle, 50));
+    }
+  }, other);
+  const rowing = await room.open(page.context(), { account: 'u_owner', address: `#/app/${other}` });
+  await proposed(rowing, { treeId: other, changes: [{ op: 'rename', nodeId: 'oar', label: 'Hold both oars' }] }, { answer: 'One oar is half a boat.' });
+  await rowing.close();
+
+  // From the room of Learn to sail the conversation is reached through History; its card names the other roadmap.
+  const sailing = await room.open(page.context(), { account: 'u_owner' });
+  await sailing.locator('[data-roadmap-coach]').click();
+  await sailing.getByRole('button', { name: 'History', exact: true }).click();
+  await sailing.locator('.st-coach-row-open', { hasText: 'Learn to row' }).click();
+  await card(sailing).waitFor();
+  const elsewhere = await cardSays(sailing);
+
+  await sailing.getByRole('button', { name: 'Review', exact: true }).click();
+  await bar(sailing).waitFor();
+  await sailing.locator('.st-board-card.is-proposed-changed').waitFor();
+  assert.deepEqual({
+    elsewhere,
+    there: {
+      hash: await sailing.evaluate(() => location.hash), roadmap: (await sailing.locator('.st-roadmap-context').innerText()).split('\n')[0],
+      scope: await sailing.locator('.st-coach-scope').innerText(), bar: await bar(sailing).locator('p').innerText(),
+      card: await cardSays(sailing), marked: await sailing.locator('.st-board-card.is-proposed-changed .st-board-card-title').innerText(),
+    },
+    events: await proposalEvents(sailing), failures: sailing.failures,
+  }, {
+    elsewhere: { head: ['Learn to row', '1 suggested change'], lines: ['Rename Hold an oar to Hold both oars'], more: null, buttons: ['Reject', 'Review'], outcome: null, thumbnail: 0 },
+    there: { hash: `#/app/${other}`, roadmap: 'Learn to row', scope: 'Learn to row', bar: 'Previewing 1 change',
+      card: { head: ['Learn to row', '1 suggested change'], lines: ['Rename Hold an oar to Hold both oars'], more: null, buttons: ['Reject', 'Reviewing'], outcome: null, thumbnail: 1 },
+      marked: 'Hold both oars' },
+    events: ['roadmap_proposal_review_opened'], failures: [],
+  });
+});
+
+test('while a turn runs, the field\'s step line names what Coach is doing by the ability in flight, in fixed words', async (t) => {
+  const page = await ownersRoom(t);
+  await page.locator('[data-roadmap-coach]').click();
+  await play(page, { calls: [{ name: 'find_nodes', input: { treeId: TREE, query: 'sail' } }] }, { calls: [{ name: 'propose_roadmap_change', input: THREE }], pause: true }, { text: 'Here is a plan.' });
+  await page.locator('.st-coach-input').fill('Is my plan realistic?');
+  await page.keyboard.press('Enter');
+  // The second round waits to be answered: the first round's call is the one the turn last began.
+  await page.waitForFunction(() => window.pageCoach().getSnapshot().calling === 'find_nodes' && typeof window.aiResume === 'function');
+  const searching = await page.locator('.st-coach-input').getAttribute('placeholder');
+  await page.evaluate(() => window.aiResume());
+  await page.waitForFunction(() => window.pageCoach().getSnapshot().calling === 'propose_roadmap_change' || window.pageCoach().getSnapshot().turn === null);
+  await settled(page);
+  assert.deepEqual({ searching, after: await page.locator('.st-coach-input').getAttribute('placeholder'), calling: await page.evaluate(() => window.pageCoach().getSnapshot().calling), failures: page.failures },
+    { searching: 'Searching your roadmap…', after: 'Ask about your roadmap', calling: null, failures: [] });
+});
