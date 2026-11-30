@@ -1125,6 +1125,17 @@ def bridge_stories():
 def recovery_stories():
     T, R, out = NOON, NOON + 60000, []
     before, water, expiry = 'Up early.\n', FIRST + ' Cold water.', NOON + 5800 + RECOVER_FOR
+    # Another hand's edit of the same length while the take's own recovery reads: the mark still fits that page, but it is not the
+    # take's, so the recovery's page lights no passage, and neither the answer nor Undo writes.
+    edited = placed(before, [FIRST + ' Warm water'])
+    s = unsettled_end('recovery-under-another-hands-edit-of-the-same-length')
+    s.step(T + 21100, {'recover': True}, phase='recovering', do=[read(A)], wake=expiry)
+    s.step(T + 21200, {'changed': {'body': edited, 'source': 'spoken'}}, stored=edited)
+    s.step(T + 21300, result(A, message=last('went_away', water)), phase='recovered', marked=False, wake=None)
+    s.recovers(answered=1)
+    s.step(T + 21400, {'undo': True})
+    out.append(s)
+
     s = unsettled_end('recover-after-unsettled-end')
     s.step(T + 21100, {'recover': True}, phase='recovering', do=[read(A)], wake=expiry)
     s.step(T + 21300, result(A, code='conflict'), wake=T + 21300 + RESULT_POLL)
