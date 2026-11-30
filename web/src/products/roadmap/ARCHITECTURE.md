@@ -43,11 +43,25 @@ server lines, the demo tree and the starter quests' content are data and stay as
 
 ## Bands, roles and views
 
-| Band | Width | Board | Graph chrome |
+The room lays out for its own width, not the window's: the width of its root, `.st-root`, which is the window's while
+nothing stands beside the room and what a docked Coach leaves it otherwise. `room/useViewMode.js` is the one place
+that says how wide the room is. Its hook observes the root's box and hands the room its band and `fullDesktop`, the
+row's fold at 1280px, drawing a band a new width brings in the same frame; `roomWidth()` answers the width itself to a
+part that asks it once (the reason an unavailable Graph gives, the step document's rail as it opens, the demo's chip).
+The root is also the container `st-room` (`skilltree.css`), and every style rule that follows the room's width is a
+container query on it. Every width in this document is the room's unless it says the window's.
+
+| Band | Room's width | Board | Graph chrome |
 |---|---|---|---|
 | Phone | below 744px | One column at a time behind tabs in a bottom band | Direct node activation; camera under the row |
 | Tablet | 744–1023px | One side column folds to a rail | Shared step document; retained naming/tools panel; camera pill at the bottom right |
 | Desktop | 1024px and up | Three columns | Step document and selection bar; camera pill |
+
+What leaves the room's box follows the window: the layers on the document's body (the step composer and its picker,
+the guide's note, the phone's roadmap sheet, a draft's recovery and its discard question, Kept here), the draft notice
+in the Shell's notice slot, the pages that are not the room (Your roadmaps, the birth page, the quest shelf, Browse),
+and Coach's docking, which asks whether the window leaves the room 744px. A phone card's swipe reads the window's edge.
+A room in its phone band is as wide as its window, since Coach docks only where the room keeps a tablet's width.
 
 | Role | Who | Can |
 |---|---|---|
@@ -231,12 +245,12 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   the domain's `cannotLand` into a kept change: its reason, its title (its own words, else the name the device last read
   of it in its roadmap) and every word it holds. After them come the records the carry-over set aside in the active
   replica's ledger rows (the domain's `carriedKept`), each named by its own words or by the step or roadmap it belonged to. While the list shows a change, the session offers the shell's account
-  menu `Kept here · N` (flow 49.06, `useAccountRowOffer`), N the list's count. Choosing it opens `kept/KeptList.jsx`: from
-  1024px a dialog, the list beside the change it selected with Copy (49.01); below, a page of the list with its count
+  menu `Kept here · N` (flow 49.06, `useAccountRowOffer`), N the list's count. Choosing it opens `kept/KeptList.jsx`, on the document's body: in a window of
+  1024px and wider a dialog, the list beside the change it selected with Copy (49.01); below, a page of the list with its count
   and Close (49.02), a page of a change with Copy, Copied, or Copy failed and Select text, and Discard (49.03, 49.05,
   49.08), and Discard's one question on a page of its own (49.04). Discard dismisses the notice, or lets the ledger go of
   a carried record (`DiscardKept`); the list closes when it holds nothing. The boards do not draw, so the list does not build: a layout for 744–1023px (the pages show there),
-  Discard and a copy's outcome from 1024px, the empty list, a change with no words of its own (a mark, a pointer, a link
+  Discard and a copy's outcome in a window from 1024px, the empty list, a change with no words of its own (a mark, a pointer, a link
   between steps) and a record the carry-over kept whole past its bound (`pastBound`, §8.2); the last two are neither
   listed nor counted. Each change that cannot land is told once (`roadmap_write_cannot_land`), and a notice no rule lists reports
   `roadmap-kept-unexpected` once, `kept/toldNotices.js` keeping the told ids for the page load and, where the browser
@@ -610,7 +624,7 @@ roadmap the row names no title or progress and offers no Share; after a failed l
 `room/useRowVerbs.js` owns the query handoff, read models and verbs that route to Share, Fork, Ask AI
 and shortcuts.
 
-| Width | Row |
+| Room's width | Row |
 |---|---|
 | 1280px and up | *Find a step* and Ask AI in full |
 | 1024–1279px | Find and Ask AI fold to icons |
@@ -1081,7 +1095,7 @@ Retained-only voluntary sign-out offers Keep draft or Discard; forced account cl
 invalidates the slot. Stale clipboard, return and focus callbacks cannot affect a newer scope or draft.
 
 The composer sits inside its error boundary and portals to `document.body`, covering the viewport
-independently of the shell's containing blocks. At 1440px and wider the picker is anchored beside the form;
+independently of the shell's containing blocks. In a window of 1440px and wider the picker is anchored beside the form;
 below that it replaces the form, as a page in the 600px dialog from 744px and a full-screen page on phones.
 `StepComposer` owns picker selection and query, so resizing keeps them. With zero candidates the Prerequisites
 row stays focusable but cannot open the picker. The draft starts in Sky; Graph roots start in the first legend
@@ -1162,16 +1176,19 @@ holds which conversation shows, and offers each direct write's Undo in the room'
 
 | Window | Frame |
 |---|---|
-| 1440px and up (`DOCKS_FROM`) | The 416px panel, docked in the room's Shell beside its head and the room, which lay out in the width left; the identity row and the guide's seat fold by `docked`, as at 1024–1279px |
-| 744–1439px | A bottom sheet inside the room, over a scrim |
+| 1160px and up (`DOCKS_FROM`) | The 416px panel, docked in the room's Shell beside its head and the room, which lay out in the width left. The room keeps 744px or more and wears the band of that width: its tablet layout in a window under 1440px, its folded desktop from there to 1695px, its full desktop from 1696px |
+| 744–1159px | A bottom sheet inside the room, over a scrim |
 | below 744px | A page inside the room at `#/app/<treeId>/coach` (`coach/coachAddress.js`), `?step=<id>` on it naming the step the conversation is about |
 
 **Doors.** The row's Coach button stands in Ask AI's place, an icon while the row folds and a chip with its ⌘K keycap
-from 1280px. An owner's tablet More and phone roadmap sheet carry it. ⌘K opens it, or returns to its field, over a step
-as over the Board, and waits under a dialog. A step's ⋯ menu asks about that step. A reader has the row's button from
-744px and, on a phone, the step's menu alone. Each tells `roadmap_coach_opened` with its entry. Opening shows a fresh
-chat, about the roadmap or the step, unless the conversation the room holds still has its turn running on this page or a
-proposal waiting. Esc, Close and the page's Back close it, and focus returns to what opened it.
+from 1280px. An owner's tablet More and phone roadmap sheet carry it, so beside a panel docked in a window under 1440px
+an owner's Coach is in More. ⌘K opens it, or returns to its field, over a step as over the Board, and waits under a
+dialog. A step's ⋯ menu asks about that step. A reader has the row's button from 744px and, on a phone, the step's menu
+alone. Each tells `roadmap_coach_opened` with its entry. Opening shows a fresh chat, about the roadmap or the step,
+unless the conversation the room holds still has its turn running on this page or a proposal waiting. Esc, Close and
+the page's Back close it, and focus returns to what opened it, or, where that is gone, to the row's Coach button, its
+More or its title. An owner who opened Coach from the row in a window of 1160 to 1439px gets More: the docked room's
+tablet row holds no Coach button as Coach closes.
 
 **The page's address.** The route table and the room's step address read `…/coach` as the room beneath it
 (`roomHashOf`), so the room stays mounted under the page and reads no step from the page's address. The page is pushed
