@@ -114,6 +114,8 @@ final class ViewHub {
   var liveNotices: [[UInt8]: Weak<NoticesView>] = [:]
   var offersView: UndoOffers?
   var statusView: SyncStatus?
+  // The last read of the status could not read whether a kept replica holds work.
+  var keptWorkUnreadable = false
   var begun: UInt64 = 0
   var applied: UInt64 = 0
   var beginning: [(sequence: UInt64, continuation: CheckedContinuation<Void, Never>)] = []
@@ -190,8 +192,28 @@ final class ViewHub {
       }
     }
     if let statusView, everything || change.outbox || change.status {
-      if let snapshot = try? await load({ [core] tx in try Self.loadStatus(tx, core: core) }) { statusView.apply(snapshot) }
+      if let read = try? await load({ [core] tx in try Self.loadStatus(tx, core: core) }) {
+        statusView.apply(snapshot(read, keptWorkShown: statusView.keptWork))
+      }
     }
+  }
+
+  // The status a read makes, its kept work as the read found it. A kept replica that cannot be read keeps the kept work
+  // the status showed, while the rest of the status moves on, and reports once until a read of it lands again.
+  func snapshot(_ read: StatusRead, keptWorkShown shown: Bool) -> SyncStatus.Snapshot {
+    var snapshot = read.snapshot
+    switch read.keptWork {
+    case .success(let kept):
+      keptWorkUnreadable = false
+      snapshot.keptWork = kept
+    case .failure(let error):
+      if !keptWorkUnreadable {
+        core.telemetry.failure("sync_kept_work", kind: Store.failureKind(error) ?? (error is JSONError ? "decode" : "unexpected"))
+      }
+      keptWorkUnreadable = true
+      snapshot.keptWork = shown
+    }
+    return snapshot
   }
 
   // Every records view owes `change` until a read of it lands. One not yet loaded owes it to its first load, and one
@@ -264,7 +286,7 @@ final class ViewHub {
 
   var status: SyncStatus {
     if let statusView { return statusView }
-    let view = SyncStatus(try? core.storageRead { try Self.loadStatus($0, core: core) })
+    let view = SyncStatus((try? core.storageRead { try Self.loadStatus($0, core: core) }).map { snapshot($0, keptWorkShown: false) })
     statusView = view
     return view
   }
@@ -330,9 +352,16 @@ final class ViewHub {
     return offers
   }
 
+  // The status as one read of the store finds it, and apart from it whether a replica a sign-out kept holds work, which
+  // reads each kept replica and may fail where the rest does not.
+  struct StatusRead: Sendable {
+    let snapshot: SyncStatus.Snapshot
+    let keptWork: Result<Bool, any Error>
+  }
+
   // The active replica's counts come from the outbox's state index, and an entry is read only where its scope's last push
   // failed.
-  nonisolated static func loadStatus(_ tx: StoreTransaction, core: EngineCore) throws -> SyncStatus.Snapshot {
+  nonisolated static func loadStatus(_ tx: StoreTransaction, core: EngineCore) throws -> StatusRead {
     guard let device = try tx.deviceMeta(), let meta = try tx.meta(of: device.active) else { throw StoreError.noDevice }
     let failed = core.failedPushScopes.withLock { $0[Array(meta.replica.utf8)] ?? [:] }
     var failedPushes: [ScopeRef: Set<RecordKey>] = [:]
@@ -348,11 +377,11 @@ final class ViewHub {
       }
     }
     let tally = try tx.outboxTally(of: device.active)
-    return SyncStatus.Snapshot(
+    let snapshot = SyncStatus.Snapshot(
       account: meta.state == .bound ? meta.account : nil, authPaused: meta.authPaused,
       upgradeRequired: core.upgradeRequired, online: core.connectivity.isOnline, pendingSignIn: device.meta.pendingSignIn,
-      ready: tally.ready, sent: tally.sent, failedPushes: failedPushes, unansweredPushes: unansweredPushes,
-      keptWork: try DormantWork.all(in: tx, store: core.store).contains(where: \.keepsWork))
+      ready: tally.ready, sent: tally.sent, failedPushes: failedPushes, unansweredPushes: unansweredPushes)
+    return StatusRead(snapshot: snapshot, keptWork: Result { try DormantWork.all(in: tx, store: core.store).contains(where: \.keepsWork) })
   }
 }
 
