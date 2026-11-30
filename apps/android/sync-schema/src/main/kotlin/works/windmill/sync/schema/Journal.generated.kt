@@ -29,8 +29,8 @@ object Journal {
         listOf(
             "{",
             "  \"registry\": \"journal\",",
-            "  \"version\": 15,",
-            "  \"minVersion\": 15,",
+            "  \"version\": 16,",
+            "  \"minVersion\": 16,",
             "  \"products\": {",
             "    \"journal\": {",
             "      \"surfaces\": [",
