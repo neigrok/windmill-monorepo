@@ -16,7 +16,7 @@ export class Ability {
   constructor(entry) {
     fields(entry, ['name', 'description', 'input', 'result', 'class', 'agent', 'seats', 'phrase', 'ui'], ['declared', 'since', 'strict']);
     if (typeof entry.name !== 'string' || typeof entry.class !== 'string' || !['read', 'add', 'change', 'remove'].includes(entry.class)
-      || typeof entry.agent !== 'string' || !['runs', 'proposes', 'withheld'].includes(entry.agent)
+      || typeof entry.agent !== 'string' || !['runs', 'proposes', 'drafts', 'withheld'].includes(entry.agent)
       || typeof entry.seats !== 'string' || !['any', 'bound'].includes(entry.seats)
       || typeof entry.phrase !== 'string' || (entry.declared !== undefined && typeof entry.declared !== 'boolean')
       || (entry.strict !== undefined && typeof entry.strict !== 'boolean')
