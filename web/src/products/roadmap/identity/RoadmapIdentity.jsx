@@ -14,15 +14,14 @@ import { DEMO_BYLINE, LABELS, ROADMAP_VERBS, backTo, formatCount, nextChip, prog
 import { t } from '../i18n/index.js';
 import './identity.css';
 
-const FULL_DESKTOP_QUERY = '(min-width: 1280px)';
-
 // `back` is the tree this one was gone into from, with the way back to it: a chip in the first slot from 744px, a
-// chevron with that tree as an eyebrow over the title on a phone. `onCoach(entry, { opener, transaction })` opens Coach
-// from the row, the tablet's More and the phone's sheet, where the room has one, in Ask AI's place; `coachOpen` says it
-// shows, and `docked` that it stands beside the room, which then folds as its 1024 to 1279 width does whatever the window's.
+// chevron with that tree as an eyebrow over the title on a phone. `band` and `fullDesktop` are the room's reading of its
+// own width (`room/useViewMode.js`): below `fullDesktop` the row folds Find and Coach to icons. `onCoach(entry, { opener,
+// transaction })` opens Coach from the row, the tablet's More and the phone's sheet, where the room has one, in Ask AI's
+// place; `coachOpen` says it shows.
 export function RoadmapIdentity({
-  band, view, role, title, loading = false, back = null, switcher, recovery = null, progress, onSwitchView, graphUnavailable = false, onGraphUnavailable, guide = null, sheetGuide = null, guideOpen = false, find, next,
-  onAskAI, onCoach = null, coachOpen = false, docked = false, onShare, onNewStep, onExport, onSettings, onShortcuts, onFork, sheet, onBottom, onActivity, activityOpen = false,
+  band, fullDesktop = false, view, role, title, loading = false, back = null, switcher, recovery = null, progress, onSwitchView, graphUnavailable = false, onGraphUnavailable, guide = null, sheetGuide = null, guideOpen = false, find, next,
+  onAskAI, onCoach = null, coachOpen = false, onShare, onNewStep, onExport, onSettings, onShortcuts, onFork, sheet, onBottom, onActivity, activityOpen = false,
 }) {
   const bar = useRef(null);
   const titleButton = useRef(null);
@@ -30,8 +29,6 @@ export function RoadmapIdentity({
   const nextButton = useRef(null);
   const moreBox = useRef(null);
   const nextBox = useRef(null);
-  const [wideWindow, setWideWindow] = useState(() => typeof window !== 'undefined' && window.matchMedia(FULL_DESKTOP_QUERY).matches);
-  const fullDesktop = wideWindow && !docked;
   const [overlay, setOverlay] = useState(null);
   const phone = band === 'phone';
   const owner = role === 'owner';
@@ -54,14 +51,6 @@ export function RoadmapIdentity({
   const moreAvailable = !phone && owner && menuItems.length > 0;
   const available = { more: moreAvailable, next: nextAvailable, sheet: sheetAvailable };
   const open = overlay?.context === context && available[overlay.kind] ? overlay.kind : null;
-
-  useEffect(() => {
-    const media = window.matchMedia(FULL_DESKTOP_QUERY);
-    const change = () => setWideWindow(media.matches);
-    change();
-    media.addEventListener('change', change);
-    return () => media.removeEventListener('change', change);
-  }, []);
 
   useLayoutEffect(() => {
     if (!onBottom) return undefined;

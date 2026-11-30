@@ -389,6 +389,8 @@ The Board is the only path into a roadmap and nothing stands in front of it: eve
 in production for whichever reader and band reach its step. Properties are allowlisted, bounded labels: no title, step or
 roadmap id, kind name, search text, email or server sentence enters them. Two rows are the exceptions, and neither carries
 what a person wrote: `demo_open`'s `treeId` is the one constant the bundle ships, and `birth`'s `quest` is an authored id.
+A room's `band` is the band of the room's own width (`room/useViewMode.js`), which beside a docked Coach is narrower than
+the window's.
 
 `test/products/roadmap/observability.test.mjs` reads the code's syntax tree. It fails when a roadmap event name or Sentry
 operation in the code is missing from these tables or a name in the tables is missing from the code, when an event's props

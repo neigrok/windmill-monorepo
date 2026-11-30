@@ -1,6 +1,9 @@
-/* Skill-tree view — full-viewport GPU canvas with a floating overlay UI. */
+/* Skill-tree view — a GPU canvas filling the room with a floating overlay UI. */
 
+/* The room's root is the container its style sheets query: a rule that follows the room's width asks `st-room`, never the
+   window, so the room lays out for the width it has (`room/useViewMode.js` reads the same box for the script). */
 .st-root {
+  container: st-room / inline-size;
   position: fixed;
   inset: 0;
   background:
@@ -42,7 +45,7 @@
 .st-loading-msg {
   max-width: 34ch;
 }
-@media (max-width: 743px) {
+@container st-room (max-width: 743px) {
   .st-loading { font-size: var(--text-xl); }
   .st-load-error { font-size: var(--text-lg); }
 }
@@ -506,7 +509,7 @@
 }
 
 /* Phone: an answer over the Board moves to the top and fades in place. */
-@media (max-width: 743px) {
+@container st-room (max-width: 743px) {
   .st-toast {
     top: calc(max(env(safe-area-inset-top, 0px), 44px) + 88px);
     bottom: auto;
@@ -906,7 +909,7 @@
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
-@media (max-width: 743px) {
+@container st-room (max-width: 743px) {
   .st-shortcuts-dialog { --st-sc-padding: var(--space-6); }
   .st-sc-grid { column-count: 1; }
 }
@@ -1645,15 +1648,15 @@
   max-height: 70%;
 }
 
-/* Small screens: the minimap retires. */
-@media (max-width: 1023px) {
+/* Below the desktop band the minimap retires. */
+@container st-room (max-width: 1023px) {
   .st-minimap {
     display: none;
   }
 }
 
 /* Phone (<744): full-bleed canvas without the legend. */
-@media (max-width: 743px) {
+@container st-room (max-width: 743px) {
   .st-legend-dock {
     display: none;
   }
@@ -1824,7 +1827,7 @@
   font-weight: 700;
 }
 
-/* iOS zooms the page into any focused input under 16px, so the well and the plant-name field are floored at 16px on a phone; the hidden measuring mirror must match that text exactly. */
+/* iOS zooms the page into any focused input under 16px, so the well and the plant-name field are floored at 16px on a phone; the hidden measuring mirror must match that text exactly. This follows the window, the phone's own width: the composer also stands on the birth page, outside the room. */
 @media (max-width: 743px) {
   .pc-mirror,
   .pc-text,
@@ -2126,7 +2129,7 @@
   max-width: calc(100% - 48px);
 }
 
-@media (max-width: 743px) {
+@container st-room (max-width: 743px) {
   .st-graph-toast.st-graph-toast--phone {
     right: 0;
     left: 0;
@@ -2165,7 +2168,7 @@
   z-index: 41;
 }
 
-@media (min-width: 744px) {
+@container st-room (min-width: 744px) {
   .st-graph-chrome .st-roadmap-device-nudge {
     left: calc(env(safe-area-inset-left, 0px) + 24px);
   }

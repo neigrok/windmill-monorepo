@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../../shell/auth/AuthProvider.jsx';
-import { useViewMode } from '../room/useViewMode.js';
+import { useWindowBand } from '../room/useViewMode.js';
 import { forkTree } from '../persistence/TreeRegistry.js';
 import { GalleryCard, GALLERY_CARD_CSS } from '../share/GalleryCard.jsx';
 import { ForkDoor } from '../share/ForkDoor.jsx';
@@ -23,7 +23,7 @@ function reportReadFailure(error, read) {
 
 export function BrowsePage() {
   const { user, status } = useAuth();
-  const { breakpoint } = useViewMode();
+  const breakpoint = useWindowBand();
   const [index, setIndex] = useState(() => new GalleryIndex());
   const [skeleton, setSkeleton] = useState('hidden'); // hidden | shown | leaving
   const [attempt, setAttempt] = useState(0);

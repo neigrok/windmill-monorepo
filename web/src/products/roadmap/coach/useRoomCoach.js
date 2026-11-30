@@ -16,9 +16,9 @@ import { coachHashOf, onCoachPage, roomHashOf } from './coachAddress.js';
 import { receiptLine } from './receiptLine.js';
 import { roadmapCoachOf } from './roadmapCoach.js';
 
-// The window's width from which Coach docks beside the room; narrower it is a bottom sheet over the room, and in the
-// room's phone band a page.
-export const DOCKS_FROM = 1440;
+// The window's width from which Coach docks beside the room: the room keeps 744px beside the 416px panel, and lays out
+// for the width it has. Narrower, Coach is a bottom sheet over the room, and in the room's phone band a page.
+export const DOCKS_FROM = 1160;
 
 const docking = {
   query: () => window.matchMedia(`(min-width: ${DOCKS_FROM}px)`),
@@ -244,7 +244,6 @@ export function useRoomCoach(room) {
   if (room === null) return null;
   return {
     turns, frame, open, chat, asked, summon, close, openStep, openRoadmap, carried, reading, held: room.held?.ids ?? NO_STEPS,
-    docked: open && frame === 'docked',
     covers: open && frame !== 'docked',
     // Whether this page's Coach is marking a step now: its receipt's band says that mark, so the room says nothing of it.
     marking: () => turns?.getSnapshot().calling === 'set_progress',

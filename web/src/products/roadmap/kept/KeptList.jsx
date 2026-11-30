@@ -20,6 +20,7 @@ import { t } from '../i18n/index.js';
 import { RoadmapNames, keptChanges } from './KeptChanges.js';
 import './kept.css';
 
+// The list stands on the document's body, over the whole window, so it follows the window's width.
 const WIDE = '(min-width: 1024px)';
 const CLIPBOARD_REFUSALS = new Set(['NotAllowedError', 'SecurityError']);
 

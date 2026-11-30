@@ -97,11 +97,11 @@ const leavesWithItsView = (toast) => toast.surface === 'board' || toast.surface 
 export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const openSignInDoor = useSignInDoor();
   const draftHost = useStepDraft();
-  const { breakpoint, shared } = useViewMode();
   const { status, refresh, account, confirmed: accountConfirmed, lapsed: sessionLapsed } = useAuth();
   const [room] = useState(roomHandles);
   const [anchors] = useState(chromeAnchors);
   const [framing] = useState(cameraFraming);
+  const { breakpoint, fullDesktop, shared } = useViewMode(anchors.rootRef);
   const { sceneRef, sessionRef, projectionRef, peersRef } = room;
   const { canvasRef, rootRef, identityRef, boardLayerRef, legendDockRef } = anchors;
   const activationRef = useRef(null);
@@ -509,6 +509,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
         >
           <RoadmapIdentity
             band={breakpoint}
+            fullDesktop={fullDesktop}
             view={boardActive ? 'board' : 'tree'}
             role={who.role}
             title={boardAwaitsRoadmap ? undefined : tree?.title}
@@ -527,7 +528,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
             find={!phone && boardFacts.loaded && !boardFacts.empty ? verbs.identityFind : null}
             next={canvasView && owner && !phone && verbs.graphNext?.count > 0 ? verbs.identityNext : null}
             onAskAI={canTend && owner ? () => setTendOpen(true) : null}
-            onCoach={coach?.summon} coachOpen={coach?.open} docked={coach?.docked}
+            onCoach={coach?.summon} coachOpen={coach?.open}
             onShare={!boardAwaitsRoadmap && tree && !inSubtree ? verbs.shareFromRow : null}
             onNewStep={owner && boardFacts.loaded ? () => newStepFromBoard('verbs') : null}
             onExport={owner && boardFacts.loaded ? verbs.exportFromRow : null}
