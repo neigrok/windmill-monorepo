@@ -499,14 +499,11 @@ TEST(a_domain_admits_a_number_only_on_its_quantum_at_any_depth) {
   CHECK_FALSE(entries.admits(parseJson(R"([{"exerciseId": "dip", "sets": [{"reps": 8, "weightKg": 60.25}, {"weightKg": 60.005}]}])")));
 
   const ArgDef& sets = gym.command("gym.importSession")->args.at("sets");
-  const Json::Value onQuanta = parseJson(R"([{"id": "set00001", "exerciseId": "dip", "weightKg": 60.01, "reps": 8, "rpe": 7.5, "completedAt": 1}])");
+  const Json::Value onQuanta = parseJson(R"([{"id": "set00001", "exerciseId": "dip", "weightKg": 60.01, "reps": 8, "completedAt": 1}])");
   CHECK(gym.admitsArgument(sets, onQuanta));
   Json::Value offWeight = onQuanta;
   offWeight[0]["weightKg"] = 60.004;
   CHECK_FALSE(gym.admitsArgument(sets, offWeight));
-  Json::Value offRpe = onQuanta;
-  offRpe[0]["rpe"] = 7.25;
-  CHECK_FALSE(gym.admitsArgument(sets, offRpe));
 }
 
 TEST(a_string_domain_measures_its_bounds_in_the_unit_it_states) {
@@ -537,8 +534,8 @@ TEST(the_gym_registry_reads_as_declared) {
   std::vector<std::string> deviceRows;
   for (const auto& [name, row] : device) deviceRows.push_back(name);
   CHECK_EQ(deviceRows, (std::vector<std::string>{"movement", "movementOrder", "offer", "picture", "rack", "runningRound", "runningTurn"}));
-  CHECK_EQ(gym.version(), 15);
-  CHECK_EQ(gym.minVersion(), 15);
+  CHECK_EQ(gym.version(), 16);
+  CHECK_EQ(gym.minVersion(), 16);
   CHECK(gym.type("message")->fields.at("threadId").parent);
   CHECK_EQ(gym.type("message")->fields.at("state").kind, FieldKind::ranked);
   CHECK_EQ(gym.type("message")->fields.at("state").rank.at("completed"), 2);
@@ -551,7 +548,6 @@ TEST(the_gym_registry_reads_as_declared) {
   for (const char* row : {"movement", "movementOrder", "offer", "picture", "rack"}) CHECK(device.at(row).keyPattern.matches(std::string(row) + ":session0001"));
   for (const std::string& row : deviceRows) CHECK(gym.type(row) == nullptr);
   CHECK_EQ(gym.type("set")->fields.at("weightKg").domain->quantum->step(), 0.01);
-  CHECK_EQ(gym.type("set")->fields.at("rpe").domain->quantum->step(), 0.1);
   CHECK_EQ(gym.type("weighin")->fields.at("kg").domain->quantum->step(), 0.01);
   CHECK(gym.type("weighin")->wholePut);
   CHECK_FALSE(gym.type("prefs")->wholePut);
@@ -560,7 +556,6 @@ TEST(the_gym_registry_reads_as_declared) {
   for (const char* command : {"gym.importSession", "gym.correctSession"}) {
     const Domain& set = *gym.command(command)->args.at("sets").domain->items;
     CHECK_EQ(propertyOf(set, "weightKg").quantum->step(), 0.01);
-    CHECK_EQ(propertyOf(set, "rpe").quantum->step(), 0.1);
   }
 }
 
@@ -573,8 +568,8 @@ TEST(the_roadmap_registry_reads_as_declared) {
                                                                  "roadmap.captureTree", "roadmap.captureOverlay", "roadmap.restore", "roadmap.restoreTree",
                                                                  "roadmap.restoreOverlay"}));
   CHECK_EQ(roadmap.products().at("roadmap").codes, (std::vector<std::string>{"step-opens-a-tree", "depth-limit", "not-a-root", "turn-final"}));
-  CHECK_EQ(roadmap.version(), 15);
-  CHECK_EQ(roadmap.minVersion(), 15);
+  CHECK_EQ(roadmap.version(), 16);
+  CHECK_EQ(roadmap.minVersion(), 16);
   CHECK_EQ(roadmap.governingType()->name, std::string("tree"));
   CHECK_EQ(roadmap.type("node")->cap, std::optional<std::int64_t>(10'000));
   CHECK_EQ(roadmap.type("edge")->cap, std::optional<std::int64_t>(20'000));
@@ -593,8 +588,8 @@ TEST(the_roadmap_registry_reads_as_declared) {
 TEST(the_deployment_composition_embeds_every_manifest_member_in_order) {
   const Json::Value composition = parseJson(compositionText());
   CHECK_EQ(productRegistry().name(), composition["composition"].asString());
-  CHECK_EQ(productRegistry().version(), 15);
-  CHECK_EQ(productRegistry().minVersion(), 15);
+  CHECK_EQ(productRegistry().version(), 16);
+  CHECK_EQ(productRegistry().minVersion(), 16);
   const std::vector<Registry> registries = productRegistries();
   const auto catalog = productCatalog();
   std::vector<std::string> types, commands;
