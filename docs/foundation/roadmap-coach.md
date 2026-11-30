@@ -823,8 +823,11 @@ Coach goes live, on the web and on the iPhone, only when it works signed out too
   §5 says. Work that changes no roadmap of the device's own joins the account without a question, its
   conversations with it.
 - **A credential to ask with, in the browser.** The AI service admits an installation on a pass the
-  backend signs for an installation credential. The iPhone holds one already; no such credential
-  exists in the browser yet.
+  backend signs for an installation credential. The browser holds one as the iPhone does: issued for
+  the first question asked signed out, kept in the browser's storage through sign-in and sign-out,
+  sent to the pass door alone and with no cookie, and bound to the account at sign-in, after which
+  a question asked signed out in that browser meets the sign-in state
+  (`web/src/platform/ai/README.md`).
 
 ## §12 What retires, and what stays
 

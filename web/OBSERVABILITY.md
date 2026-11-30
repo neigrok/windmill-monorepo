@@ -729,7 +729,15 @@ refused while sign-out is pending does not report an auth failure. Stop during p
 repeated request's headers/error body reports the stopped turn outcome without a technical failure.
 Unexpected host failures report `agent-host` once per turn, with the error the host raised. A seat-barrier write failure
 reports before the barrier rejects, without waiting for an in-flight provider to finish.
-No telemetry includes seat keys, call IDs, credentials, prompts, questions, answers or tool results.
+The browser's installation (`platform/ai/installation.js`) reports under static `ai-installation`, tagged `failure_kind`:
+`issue` for an issue route answering a defect (`invalid_client_address`, `installation_already_present`,
+`invalid_request`) or a credential the browser cannot take; `bind` for a sign-in's bind that did not settle, which the
+next sign-in asks again; `storage` for a stored value that is no credential, or a credential the browser could not write.
+The network's daily limit, signed-out AI switched off and the backend's own accounting failure are outcomes of the
+backend's `ai.installation.issue` line and are quiet here, as are an answer that names no refusal the browser knows and a
+lost connection. A failed issue reaches the person as a turn's access state (`platform/ai/README.md`); a failed bind
+reaches nobody, and the sign-in goes on.
+No telemetry includes seat keys, call IDs, credentials, headers, prompts, questions, answers or tool results.
 
 ## Plan and AI allowance
 

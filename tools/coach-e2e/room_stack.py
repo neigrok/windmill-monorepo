@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-# Roadmap Coach on a local stack for a phone's suite: the backend signing passes and serving roadmap through the sync engine,
-# the AI service, a provider the stack plays and one origin in front, then the suite the command file names. It creates its
+# Roadmap Coach on a local stack for a phone's suite or the web's: the backend signing passes and serving roadmap through the
+# sync engine, the AI service, a provider the stack plays and one origin in front, a built web app on an origin of its own
+# where one is given, then the suite the command file names, or with none it serves until it is stopped. It creates its
 # databases and listeners and removes both when it finishes; it never reads a provider credential or calls one.
 import argparse
 import base64
@@ -14,6 +15,7 @@ from pathlib import Path
 import re
 import secrets
 import signal
+import socket
 import subprocess
 import threading
 import time
@@ -113,7 +115,8 @@ class Provider(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-# The one origin the phone talks to: the AI service's public routes to it, every other route to the backend.
+# The one origin a device talks to: the AI service's public routes to it, every other route to the backend, a socket's
+# upgrade among them. A phone asks it directly; a browser asks the web origin, which sends it every API route.
 class Origin(http.server.BaseHTTPRequestHandler):
 
     protocol_version = "HTTP/1.1"
@@ -136,6 +139,8 @@ class Origin(http.server.BaseHTTPRequestHandler):
     def forward(self):
         stack = self.server.stack
         path = urllib.parse.urlsplit(self.path).path
+        if self.headers.get("Upgrade", "").lower() == "websocket":
+            return self.tunnel()
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         ai = path.startswith(("/v1/calls/", "/v1/pictures/")) or path == "/v1/allowance"
         headers = {key: value for key, value in self.headers.items() if key.lower() not in ("host", "connection", "content-length")}
@@ -168,6 +173,38 @@ class Origin(http.server.BaseHTTPRequestHandler):
         finally:
             upstream.close()
             self.close_connection = True
+
+    # A socket's upgrade is the backend's to answer: the request goes to it as it came, and the bytes pass both ways until
+    # either end closes.
+    def tunnel(self):
+        stack = self.server.stack
+        stack.requests.append("UPGRADE " + urllib.parse.urlsplit(self.path).path)
+        self.close_connection = True
+        try:
+            upstream = socket.create_connection(("127.0.0.1", stack.backend_port), timeout=30)
+        except OSError:
+            return self.send_error(502)
+        upstream.settimeout(None)
+        lines = [self.requestline] + [key + ": " + value for key, value in self.headers.items() if key.lower() != "host"]
+        upstream.sendall(("\r\n".join(lines + ["Host: 127.0.0.1:" + str(stack.backend_port)]) + "\r\n\r\n").encode("latin-1"))
+
+        def pump(source, sink):
+            try:
+                while data := source.recv(65536):
+                    sink.sendall(data)
+            except OSError:
+                pass
+            for end in (source, sink):
+                try:
+                    end.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+        answers = threading.Thread(target=pump, args=(upstream, self.connection), daemon=True)
+        answers.start()
+        pump(self.connection, upstream)
+        answers.join()
+        upstream.close()
 
 
 class Stack:
@@ -224,11 +261,14 @@ class Stack:
         self.serve(Provider, self.provider_port)
         self.serve(Origin, self.origin_port)
         origin = "http://127.0.0.1:" + str(self.origin_port)
+        # A browser's cookie is believed only under its page's origin, so the web origin is the app's and both are allowed.
+        self.web_origin = "http://127.0.0.1:" + str(self.args.web_port) if self.args.web_root else None
         vectors = json.loads((ROOT / "packages/api-contract/ai/passes/vectors.json").read_text())
         common = {"PATH": os.environ["PATH"], "TZ": "UTC"}
-        socket = lambda name: "postgresql:///" + name + "?host=/tmp"
-        self.start_process([str(self.args.backend_binary.resolve())], {**common, "DATABASE_URL": socket(rest), "WM_SYNC_DATABASE_URL": socket(sync),
-            "PORT": str(self.backend_port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_APP_URL": origin, "WINDMILL_ALLOWED_ORIGINS": origin,
+        local = lambda name: "postgresql:///" + name + "?host=/tmp"
+        self.start_process([str(self.args.backend_binary.resolve())], {**common, "DATABASE_URL": local(rest), "WM_SYNC_DATABASE_URL": local(sync),
+            "PORT": str(self.backend_port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_APP_URL": self.web_origin or origin,
+            "WINDMILL_ALLOWED_ORIGINS": ",".join(filter(None, [self.web_origin, origin])),
             "WINDMILL_OWNER_EMAILS": self.owner, "AI_ALLOWANCES_ENABLED": "true", "AI_ALLOWANCE_ALERT_EMAIL": self.owner, "RESEND_API_KEY": "local-fixture",
             "RESEND_FROM": "Windmill <local@example.com>", "AI_INSTALLATIONS_ENABLED": "true", "AI_INSTALLATION_PROXY_MODE": "direct",
             "AI_INSTALLATION_IP_HMAC_KEY": "k" * 40, "AI_PASS_PRIVATE_SEED": vectors["privateSeed"], "AI_PASS_KID": vectors["kid"],
@@ -250,6 +290,10 @@ class Stack:
                                     "WM_COACH_E2E_SESSION": str(self.session_file)}, stdout=log, stderr=subprocess.STDOUT, timeout=150)
         if seeded.returncode != 0:
             raise SystemExit("the browser could not seed the account; see " + str(self.scratch / "seed.log"))
+        if self.web_origin:
+            self.start_process(["node", str(ROOT / "web/scripts/serve-built.mjs"), "--root", str(self.args.web_root.resolve()), "--port", str(self.args.web_port),
+                                "--backend", origin, "--duration", str(self.args.suite_seconds + 600)], common, "web", ROOT)
+            wait_for(lambda: status(self.args.web_port, "/") == 200)
 
     # Once the suite has run, a second browser of the account reads by sync the proposal the phone applied; a read that runs
     # past its time read nothing.
@@ -267,7 +311,8 @@ class Stack:
         command = json.loads(self.args.command_file.read_text())
         env = {**os.environ, "WM_COACH_E2E_SERVER": "http://127.0.0.1:" + str(self.origin_port), "WM_COACH_E2E_SESSION": str(self.session_file),
                "WM_COACH_E2E_EMAIL": self.owner, "TEST_RUNNER_WM_COACH_E2E_SERVER": "http://127.0.0.1:" + str(self.origin_port),
-               "TEST_RUNNER_WM_COACH_E2E_SESSION": str(self.session_file), "TEST_RUNNER_WM_COACH_E2E_EMAIL": self.owner}
+               "TEST_RUNNER_WM_COACH_E2E_SESSION": str(self.session_file), "TEST_RUNNER_WM_COACH_E2E_EMAIL": self.owner,
+               **({"WM_COACH_E2E_WEB": self.web_origin} if self.web_origin else {})}
         with (self.scratch / "suite.log").open("ab") as log:
             suite = subprocess.Popen(command, cwd=self.args.client_cwd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             try:
@@ -275,6 +320,14 @@ class Stack:
             except subprocess.TimeoutExpired:
                 os.killpg(suite.pid, signal.SIGKILL)
                 raise SystemExit("the suite ran past its time; see " + str(self.scratch / "suite.log"))
+
+    # With no suite to run, the stack says where it serves and stays up until it is stopped or its time passes.
+    def hold(self):
+        print("serving", json.dumps({"api": "http://127.0.0.1:" + str(self.origin_port), "web": self.web_origin, "session": str(self.session_file)}), flush=True)
+        try:
+            time.sleep(self.args.suite_seconds)
+        except KeyboardInterrupt:
+            pass
 
     def close(self):
         for process in reversed(self.processes):
@@ -305,21 +358,34 @@ def main():
     parser.add_argument("--backend-binary", type=Path, required=True)
     parser.add_argument("--ai-binary", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, required=True)
-    parser.add_argument("--command-file", type=Path, required=True, help="the suite's command, a JSON argv array")
+    parser.add_argument("--command-file", type=Path, help="the suite's command, a JSON argv array; with none the stack serves until it is stopped")
     parser.add_argument("--client-cwd", type=Path, default=ROOT)
     parser.add_argument("--database-prefix", default="wm_coach_room_")
     parser.add_argument("--ports", type=int, nargs=5, default=[8302, 8303, 8304, 8305, 8306],
                         help="backend, AI service, provider, AI service internal, the phone's origin")
-    parser.add_argument("--suite-seconds", type=int, default=1500)
+    parser.add_argument("--web-root", type=Path, help="a built web app to serve on an origin of its own")
+    parser.add_argument("--web-port", type=int, default=5302, help="the web origin's port")
+    parser.add_argument("--suite-seconds", type=int, default=1500, help="the longest the suite may run, or the stack serve")
     args = parser.parse_args()
     stack = Stack(args)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     read_back = False
     try:
         stack.start()
-        code = stack.run_suite()
-        read_back = stack.read_back()
+        if args.command_file:
+            code = stack.run_suite()
+            read_back = stack.read_back()
+        else:
+            stack.hold()
     finally:
         stack.close()
+    if not args.command_file:
+        served = stack.evidence()
+        (stack.scratch / "evidence.json").write_text(json.dumps(served, indent=1))
+        print("served", json.dumps(served))
+        if served["leaks"] or served["sessionLogged"]:
+            raise SystemExit("the stack's evidence fails: " + json.dumps(served))
+        return
     evidence = {**stack.evidence(), "browserReadsApplied": read_back}
     (stack.scratch / "evidence.json").write_text(json.dumps(evidence, indent=1))
     print("suite exit", code, json.dumps(evidence))

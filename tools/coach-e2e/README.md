@@ -45,25 +45,67 @@ The probe host persists only its visible values, execution identities and recove
 requests, prompts, passes, carries and full tool results stay in memory. Product integration and
 paid-provider acceptance are separate from this library proof.
 
-## Roadmap Coach in the iPhone's room
+## Roadmap Coach on a local stack
 
-`room_stack.py` runs a phone's suite against Roadmap Coach on a local stack: the C++ backend serving roadmap through the
-sync engine (`ROADMAP_ENGINE_ENABLED=1`) and signing passes for `roadmap.coach`, the Rust AI service, a provider it plays
-and one origin in front of both. It creates its databases (`--database-prefix`), signs a throwaway account in, and has
-`room_seed.mjs`, a browser on the web's domain and sync engine, plant *Learn to sail* and begin two conversations about it,
-the second answered by a proposal the web's domain mints, of a new step and a rewritten description. Once the suite has run,
-`room_seed.mjs read-back`, a second browser of the account, reads by sync the proposal applied and its new step. The
-provider answers in words, or for a question "add a subtask: <words>" calls `update_node` and then says nothing. The suite
-reads `WM_COACH_E2E_SERVER` and `WM_COACH_E2E_SESSION` (a file of the account, its session and its email), and the
-`TEST_RUNNER_` copies Xcode forwards; the iPhone's is `RoadmapCoachIntegrationFlowTests`, skipped without them.
+`room_stack.py` runs Roadmap Coach's local stack for a phone's suite or for the web: the C++ backend serving roadmap
+through the sync engine (`ROADMAP_ENGINE_ENABLED=1`), signing passes for `roadmap.coach` and issuing installations, the Rust
+AI service, a provider it plays and one origin in front of both. It creates its databases (`--database-prefix`), signs a
+throwaway account in, and has `room_seed.mjs`, a browser on the web's domain and sync engine, plant *Learn to sail* and begin
+two conversations about it, the second answered by a proposal the web's domain mints, of a new step and a rewritten
+description. The provider answers in words, or for a question "add a subtask: <words>" calls `update_node` and then says
+nothing.
 
 ```sh
 python3 tools/coach-e2e/room_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/windmill-ai \
   --scratch <empty folder> --command-file <argv.json> --ports 8302 8303 8304 8305 8306
 ```
 
+### A phone's suite
+
+The suite the command file names reads `WM_COACH_E2E_SERVER` and `WM_COACH_E2E_SESSION` (a file of the account, its session
+and its email), and the `TEST_RUNNER_` copies Xcode forwards; the iPhone's is `RoadmapCoachIntegrationFlowTests`, skipped
+without them. Once the suite has run, `room_seed.mjs read-back`, a second browser of the account, reads by sync the proposal
+applied and its new step.
+
 `evidence.json` counts the passes the backend signed, the calls through the origin and the Coach and proposal events the
 phone sent to `/v1/events`, says whether the browser read the proposal applied, and fails the run where a backend credential reached the
 AI service, a session reached a log, the browser did not read the proposal applied, or no review opening or decision of a
 proposal arrived. A read-back that runs past its time reads nothing, and the evidence is written all the same. The seed's
 output is in `seed.log`, the suite's in `suite.log`.
+
+### The web
+
+`--web-root <a built web app>` serves it on `--web-port` (5302) with `web/scripts/serve-built.mjs`, which sends every API
+route to the stack's origin. That origin sends the AI service's routes to it and every other route to the backend, a
+socket's upgrade among them, so the page, the pass door, the installation routes and the AI routes answer on one origin, as
+production's do. The backend takes the web origin as the app's (`WINDMILL_APP_URL`) and allows it beside the phone's
+(`WINDMILL_ALLOWED_ORIGINS`): the pass door believes a cookie only under an allow-listed `Origin`. A suite reads the web
+origin in `WM_COACH_E2E_WEB`.
+
+Build the app from `web/` with the room reading the replica and no `VITE_API_BASE_URL`, so every request is the page's own
+origin's:
+
+```sh
+VITE_ROADMAP_REPLICA_ROOM=on node node_modules/vite/bin/vite.js build --outDir <folder> --emptyOutDir
+```
+
+With no `--command-file` the stack runs no suite: it prints `serving` with its two origins and the session file, and stays
+up until it is sent SIGINT or SIGTERM or `--suite-seconds` pass. It then removes what it made, writes `evidence.json`, and
+fails only where a backend credential reached the AI service or a session reached a log.
+
+```sh
+python3 tools/coach-e2e/room_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/windmill-ai \
+  --scratch <empty folder> --web-root <folder> --web-port 5302 --ports 8302 8312 8322 8332 8342
+```
+
+Signed-out AI is on, and the backend reads the client's address from the connection (`AI_INSTALLATION_PROXY_MODE=direct`):
+a request that carries `X-Forwarded-For` is refused, the issue route as `invalid_client_address`, and neither origin adds
+one. A signed-out browser asks as the pass door's refusals table says
+([Coach engine](../../docs/foundation/coach-engine.md) §4.1):
+
+```sh
+curl -X POST <web origin>/v1/ai/installations -H 'Content-Type: application/json' -d '{}'
+curl -X POST <web origin>/v1/ai/passes -H 'Content-Type: application/json' -H 'X-Windmill-Installation: <credential>' \
+  -d '{"client":"web","use":"roadmap.coach","version":1}'
+curl <web origin>/v1/allowance -H 'Authorization: Bearer <pass>'
+```

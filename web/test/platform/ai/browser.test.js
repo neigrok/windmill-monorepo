@@ -64,3 +64,63 @@ test('real browser holds one turn lock, recovers without waiting, omits credenti
     ]);
   } finally { await browser?.close(); await new Promise((resolve) => server.close(resolve)); }
 });
+
+test('real browser: two tabs asking signed out issue one installation under the lock they share, and only an account\'s pass request carries the cookie', async () => {
+  const captured = [];
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const server = createServer(async (request, response) => {
+    const path = new URL(request.url, 'http://localhost').pathname;
+    if (path === '/') { response.setHeader('Content-Type', 'text/html'); response.end('<!doctype html><title>Installation test</title>'); return; }
+    if (path.startsWith('/src/')) {
+      try { response.setHeader('Content-Type', 'text/javascript'); response.end(await readFile(fileURLToPath(new URL(`../../../${path.slice(1)}`, import.meta.url)))); }
+      catch { response.statusCode = 404; response.end(); }
+      return;
+    }
+    captured.push({ path, cookie: request.headers.cookie ?? null, installation: request.headers['x-windmill-installation'] ?? null });
+    response.setHeader('Content-Type', 'application/json');
+    if (path === '/v1/ai/installations') { await held; response.statusCode = 201; response.end(JSON.stringify({ credential: 'A'.repeat(43), bound: false, allowance: {} })); return; }
+    if (path === '/v1/ai/installations/bind') { response.end('{"bound":true,"allowance":{}}'); return; }
+    response.end('{"pass":"synthetic-pass","expiresIn":600000}');
+  });
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const context = await browser.newContext();
+    await context.addCookies([{ name: 'wm_session', value: 'synthetic-session', domain: '127.0.0.1', path: '/' }]);
+    const first = await context.newPage(); const second = await context.newPage();
+    await first.goto(origin); await second.goto(origin);
+    const ask = (page) => page.evaluate(async () => {
+      const { HttpAiTransport } = await import('/src/platform/ai/wire.js');
+      const { Installation } = await import('/src/platform/ai/installation.js');
+      window.installation = new Installation();
+      window.seat = 'anon';
+      window.transport = new HttpAiTransport({ seat: () => window.seat, installation: window.installation.credential });
+      window.asked = window.transport.pass({ client: 'web', use: 'vector.coach', version: 1 }, { asking: true }).then((answer) => answer.status);
+    });
+    await ask(first);
+    await first.waitForFunction(async () => (await navigator.locks.query()).held.some((lock) => lock.name === 'windmill:ai-installation'));
+    await ask(second);
+    await second.waitForFunction(async () => (await navigator.locks.query()).pending.some((lock) => lock.name === 'windmill:ai-installation'));
+    release();
+    const signedOut = [await first.evaluate(() => window.asked), await second.evaluate(() => window.asked)];
+    const signedIn = await second.evaluate(async () => {
+      await window.installation.bind('synthetic-account');
+      window.seat = 'bound';
+      return [(await window.transport.pass({ client: 'web', use: 'vector.coach', version: 1 }, { asking: true })).status, localStorage.getItem('windmill:ai-installation')];
+    });
+    assert.deepEqual({ signedOut, signedIn, captured }, {
+      signedOut: [200, 200],
+      signedIn: [200, 'A'.repeat(43)],
+      captured: [
+        { path: '/v1/ai/installations', cookie: null, installation: null },
+        { path: '/v1/ai/passes', cookie: null, installation: 'A'.repeat(43) },
+        { path: '/v1/ai/passes', cookie: null, installation: 'A'.repeat(43) },
+        { path: '/v1/ai/installations/bind', cookie: 'wm_session=synthetic-session', installation: 'A'.repeat(43) },
+        { path: '/v1/ai/passes', cookie: 'wm_session=synthetic-session', installation: 'A'.repeat(43) },
+      ],
+    });
+  } finally { release(); await browser?.close(); await new Promise((resolve) => server.close(resolve)); }
+});

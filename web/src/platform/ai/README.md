@@ -33,18 +33,86 @@ string `error`, with the matching status. Malformed successful event streams rem
 admission evidence. Recovery `call_unknown` interrupts quietly; the live equivalent is a defect.
 
 Passes are in-memory and cached by use/version with a 60-second refresh margin. A generation fence
-discards late pass responses after a seat change. `HttpAiTransport` sends account cookies and the
-optional `X-Windmill-Installation` credential only to the backend pass door. Service text, result,
-allowance and picture requests use only the Bearer pass, omit cookies, and refuse redirects without
-following them. Picture uploads carry raw PNG/JPEG bytes; requests reference their picture IDs.
-The SSE decoder validates complete event shapes and handles split UTF-8 and CRLF frames.
+discards late pass responses after a seat change, so a caller clears the pass (`clearPass`) whenever
+its seat changes. Service text, result, allowance and picture requests use only the Bearer pass, omit
+cookies, and refuse redirects without following them. Picture uploads carry raw PNG/JPEG bytes;
+requests reference their picture IDs. The SSE decoder validates complete event shapes and handles
+split UTF-8 and CRLF frames.
 
-The default failure reporter uses `telemetry/sentry.js` under static `ai-pass` or `ai-call`.
-Injected telemetry receives that operation and, where one was caught, the error that raised it, for the
-reporter to scrub; it never receives a credential, request, call ID, content or service error text. Expected actionable refusals return to the caller and do not
-produce Issues. Temporary pass unavailability and ambiguous HTTP errors are quiet. Product turn
-events are the runner's telemetry port, not named by this client.
+## Who asks the pass door
+
+`HttpAiTransport` is built with `seat` and `installation`:
+
+```js
+const installation = new Installation({ base: API_BASE, telemetry });
+new HttpAiTransport({ base: API_BASE, seat: () => 'anon' /* or 'bound' */, installation: installation.credential });
+```
+
+- `seat()` answers the seat that asks now, in the engine's words: `bound` for an account, `anon` signed
+  out. With none given every request is an account's.
+- `installation({ issue, signal })` answers the credential the seat presents, or null. With none given
+  the request presents none.
+
+| Seat | The pass request sends |
+|---|---|
+| `bound` | the cookie, and `X-Windmill-Installation` beside it where the browser holds a credential. It is never issued one |
+| `anon` | `X-Windmill-Installation` alone and no cookie. A browser that holds no credential asks no door: the answer is the failure `unauthenticated` |
+
+The cookie and the credential go to the backend's pass door and installation routes, never to the AI
+service. Only a question issues a credential: `text`, before anything of it can have been admitted.
+`allowance` and `result` present what the browser holds. A signed-out browser that has asked nothing
+therefore reads no allowance, and a caller shows nothing from an allowance read that failed.
+
+## The browser's installation
+
+`Installation` (`installation.js`) is the credential the AI service's anonymous allowance belongs to.
+It is the browser's: no account's and no product's, and it stays through every sign-in and sign-out.
+Its storage, fetch, Web Locks, API base and telemetry are constructor collaborators. The shell builds
+one for the sign-in and a room's Coach builds its own: they meet in the browser's storage and lock.
+
+- **Kept** in `localStorage` under `windmill:ai-installation`, which is also the name of the Web Lock
+  every tab issues under, so tabs asking at once issue one. A browser without Web Locks issues
+  without the lock.
+- **Issued** by `POST /v1/ai/installations` with no cookie, once, for a signed-out question.
+- **Never replaced.** A credential the pass door refuses (`invalid_installation`, or `device_bound` once
+  a sign-in has bound it) stays, and so does a stored value that is no credential, which is reported
+  and asks as `invalid_installation`. A browser whose storage cannot be read is issued none and asks
+  as `unauthenticated`. One whose write fails asks with the credential it was issued, holds it while
+  the page stays, and reports the write.
+- **Bound** by `bind(account)`, `POST /v1/ai/installations/bind` with the cookie and the credential,
+  which the shell calls in its sign-in path after the products' seat-change hooks and before the
+  engine signs in. It never rejects. `installation_bound` and `invalid_installation` settle it as a
+  bound answer does, and a settled bind is not asked again while the page stays. Any other answer is
+  reported and asked again the next time the shell signs the device in; a lost connection and a
+  server that keeps no installations are asked again without a report.
+
+A refused issue leaves the seat no credential to ask with. The client gives the engine the pass
+door's code for a seat in that state, so each refusal ends in an access state of
+[Coach engine](../../../../docs/foundation/coach-engine.md) §7:
+
+| The issue route answers | The client's failure code | Access state | Reported |
+|---|---|---|---|
+| 429 `installation_rate_limited` | `unauthenticated` | Sign in | no |
+| 503 `anonymous_ai_unavailable` | `anonymous_ai_unavailable` | Switched off | no |
+| 503 `ai_accounting_unavailable`, 503 `unavailable` | `unavailable` | Did not answer | no |
+| 400 `invalid_client_address`, 409 `installation_already_present`, 400 `invalid_request` | `invalid_request` | Did not answer | yes |
+| 201 with no credential, or one already bound | `invalid-answer` | Did not answer | yes |
+| anything else that answered | none | Did not answer | no |
+| no answer | none, from the transport | Offline | no |
+
+## Reporting
+
+The default failure reporter uses `telemetry/sentry.js` under static `ai-pass`, `ai-call` or
+`ai-installation`. Injected telemetry receives that operation and, where one was caught, the error that
+raised it, for the reporter to scrub; for `ai-installation` it also receives what failed, `issue`, `bind`
+or `storage`, which the default reporter sends as the tag `failure_kind`. It never receives a
+credential, a header, request, call ID, content or service error text. Expected actionable refusals
+return to the caller and do not produce Issues. Temporary pass unavailability and ambiguous HTTP
+errors are quiet. Product turn events are the runner's telemetry port, not named by this client.
 
 Tests replay the shared Coach stories through the real client, check every AI terminal, allowance
-and refusal fixture, exercise clock deadlines without sleeping, and verify cookie isolation and
-lock behavior in Chromium. No CI test calls a provider.
+and refusal fixture, exercise clock deadlines without sleeping, and drive the installation through
+the real client and transport against a played backend: each seat's pass request, every issue
+refusal's access state, and a credential never replaced. Chromium verifies cookie isolation for both
+seats, the turn lock, and that two tabs asking signed out issue one installation under the lock they
+share. No CI test calls a provider.
