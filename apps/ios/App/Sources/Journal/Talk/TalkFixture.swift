@@ -1,11 +1,11 @@
 import Foundation
+import WindmillPlatform
 #if DEBUG && targetEnvironment(simulator)
 import AVFAudio
 import DomainKit
 import JournalDomain
 import SyncCore
 import SyncSchema
-import WindmillPlatform
 #endif
 
 // Talk's boards (journal-talk.md §9: no test calls the service). A simulator board `journal-talk-<script>` writes the
@@ -42,6 +42,28 @@ enum TalkFixture {
     return true
     #else
     return false
+    #endif
+  }
+
+  // Talk's AI service where the app runs on the model server: always played, so no board talks to the service (§9). A
+  // board whose take speaks, launched again over its store (`-restore-board`) after the app was ended during that take,
+  // answers the take's first session with its settled words a moment after launch, so the recovery of its mark is seen
+  // (§5.6).
+  static func transport(for runtime: AppRuntime) -> (any AiTransport)? {
+    #if DEBUG && targetEnvironment(simulator)
+    guard runtime.settings.modelServer else { return nil }
+    let service = PlayedTalkService(allowance: PlayedTake.allowance())
+    guard let board = runtime.settings.board, board.hasPrefix("journal-talk-"), runtime.settings.restoreBoard,
+          case .speaks = PlayedTake.Script(board: board).service else { return service }
+    // The page is seen holding the words as they arrived for 12 s, longer than a test's read of it can take on a runner.
+    Task {
+      try? await Task.sleep(for: .seconds(12))
+      let settled = PlayedTake.ended(PlayedTake.turns[0..<3], stop: "completed", code: nil, allowance: PlayedTake.allowance())
+      service.results.give(.json(settled, status: 200), to: PlayedTake.call(1))
+    }
+    return service
+    #else
+    return nil
     #endif
   }
 }
@@ -148,7 +170,7 @@ enum TalkFixture {
     driver = try TalkDriver(
       runner: runner, access: access,
       capture: MicrophoneCapture(microphone: microphone, foreground: ApplicationForeground(), telemetry: telemetry),
-      handOver: { [weak journal = model.journal] in journal?.handOverToTalk() ?? false },
+      room: model.journal,
       backgroundTime: runtime.background, keepAwake: { ScreenAwake.app.keep($0, for: .talk) }, clock: clock,
       mint: {
         calls += 1

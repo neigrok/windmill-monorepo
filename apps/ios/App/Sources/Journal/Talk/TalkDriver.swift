@@ -11,6 +11,16 @@ import SyncSchema
 import SyncStore
 import WindmillPlatform
 
+// The room a take runs in, as the driver asks it (journal-talk.md §5.3, §5.6, R-16): to hand today's page over at a
+// press, its typing saved and the page held, false where that save failed; to save typing that waits unsaved before a
+// recovery's answer is stepped, with no hold taken and the keyboard left alone, false where that save did not commit;
+// and to read the page into its editor at once, whatever the editor's focus, after a recovery's write committed.
+@MainActor protocol TalkRoom: AnyObject {
+  func handOverToTalk() -> Bool
+  func saveTypingBeforeTalk() -> Bool
+  func readPageTalkWrote()
+}
+
 // A take of Talk, run (journal-talk.md §5). A press saves the room's typing and runs the check of §4; from then on each
 // input goes to the journal domain's `Talk` with the page as the store holds it, and the step it gives is carried out
 // whole before the next input is read: its saves in order until one does not commit, then its frames, then its orders,
@@ -80,15 +90,36 @@ import WindmillPlatform
   }
 
   // What has been told of the take in memory: that it listened, that it ended, what began each bridge, the sessions fed
-  // `started`, how many reads of the store failed, the capture's stop and the allowance the message with its code gave.
+  // `started`, those whose result was once answered gone during the take and those whose result stood unknown or gone
+  // and was reported, how many reads of the store failed, the capture's stop and the allowance the message with its code
+  // gave.
   struct Told {
     var listened = false
     var ended = false
     var bridges: [String] = []
     var started: Set<String> = []
+    var goneOnce: Set<String> = []
+    var gone: Set<String> = []
     var unread = 0
     var stop: CaptureStop?
     var allowance: JSON?
+  }
+
+  // A recovery as the driver counts it for its end (§10): the sessions its mark named, those that answered with their
+  // words, those once answered gone and those whose result stood unknown or gone, its writes of the page that committed;
+  // whether a save of the room's typing before an answer failed and was reported; and whether its end has been told.
+  struct Recovering {
+    var sessions = 0
+    var answered: Set<String> = []
+    var goneOnce: Set<String> = []
+    var gone: Set<String> = []
+    var written = 0
+    var typingUnsaved = false
+    var told = false
+
+    func properties(_ cause: String) -> [String: String] {
+      ["cause": cause, "sessions": String(sessions), "answered": String(answered.count), "gone": String(gone.count), "written": String(written)]
+    }
   }
 
   // A press in flight: its number, and the task that checks and opens.
@@ -146,9 +177,8 @@ import WindmillPlatform
   let runner: ActionRunner
   let access: TalkAccess
   let capture: MicrophoneCapture
-  // The room hands today's page over at a press, its typing saved; false where that save failed and the page stays the
-  // room's.
-  let handOver: () -> Bool
+  // The room Talk runs in, held weakly, as the room holds its driver.
+  weak let room: (any TalkRoom)?
   let backgroundTime: BackgroundActivity
   let keepAwake: (Bool) -> Void
   // A monotonic clock, which times a take, its timer and its background time.
@@ -179,11 +209,23 @@ import WindmillPlatform
   @ObservationIgnored private var told = Told()
   // The system's word that its zone or its clock changed, held for as long as the driver is.
   @ObservationIgnored private var timeChanges: [NotificationWatch] = []
+  // The recovery begun last, as counted for its end; nothing to tell before one has begun.
+  @ObservationIgnored private var counted = Recovering(told: true)
+  // Why a mark stands unrecovered, told once a process a reason, and whether a recovery has begun in this process.
+  @ObservationIgnored private var toldWaiting: Set<String> = []
+  @ObservationIgnored private var recoveredOnce = false
+  // From a change of seat until the app says the seat is settled: nothing begins, neither a press nor a recovery.
+  @ObservationIgnored private(set) var seatChanging = false
+  // Whether a take that ended with its mark standing is recovered at once by the driver itself; the shared stories feed
+  // that `recover` as an input of their own.
+  let recoversEndedTakes: Bool
 
-  init(runner: ActionRunner, access: TalkAccess, capture: MicrophoneCapture, handOver: @escaping () -> Bool,
-       backgroundTime: BackgroundActivity, keepAwake: @escaping (Bool) -> Void, clock: any AiClock, mint: @escaping () -> String) throws {
-    self.runner = runner; self.access = access; self.capture = capture; self.handOver = handOver
+  init(runner: ActionRunner, access: TalkAccess, capture: MicrophoneCapture, room: (any TalkRoom)?,
+       backgroundTime: BackgroundActivity, keepAwake: @escaping (Bool) -> Void, clock: any AiClock, mint: @escaping () -> String,
+       recoversEndedTakes: Bool = true) throws {
+    self.runner = runner; self.access = access; self.capture = capture; self.room = room
     self.backgroundTime = backgroundTime; self.keepAwake = keepAwake; self.clock = clock; self.mint = mint
+    self.recoversEndedTakes = recoversEndedTakes
     zone = try runner.moment().zone
     talk = Talk()
   }
@@ -204,7 +246,7 @@ import WindmillPlatform
   @discardableResult
   func press() -> Task<Void, Never>? {
     if let pressing { return pressing.task }
-    guard !running, handOver() else { return nil }
+    guard !running, !seatChanging, room?.handOverToTalk() == true else { return nil }
     presses += 1
     let number = presses, access = access
     let task = Task { [weak self] in
@@ -233,12 +275,26 @@ import WindmillPlatform
 
   func end() { feed(.end) }
 
-  // The system's zone or its clock changed: a running take, or an ended one whose Undo is offered, is stepped at once by
-  // the offset now, which ends a take that left its day and withdraws an Undo offered outside it.
+  // The system's zone or its clock changed: a running take, an ended one whose Undo is offered, or a recovery under way is
+  // stepped at once by the offset now, which ends a take that left its day, withdraws an Undo offered outside it and
+  // clears a mark of a day gone by.
   func timeChanged() {
-    guard running || talk.offersUndo else { return }
+    guard running || talk.offersUndo || recovering else { return }
     feed(.clock)
   }
+
+  // The room's word that today's page may hold a take's mark (§5.6): the room opened or came back, or the journal's scope
+  // was pulled. Nothing begins while a press is being checked, a take runs or still ends, a recovery reads, or the seat
+  // changes; a recovery begins only over the journal's scope pulled whole and a mark standing, and then only while
+  // signed in with a session the server takes, under whose seat it reads. The session is asked for last, so a word with
+  // no mark to recover reads nothing of the account.
+  func recover() {
+    guard pressing == nil, !running, !recovering, !seatChanging else { return }
+    feed(.recover)
+  }
+
+  // The app's word that the seat a change began with has settled: the change finished, failed or was called off.
+  func seatSettled() { seatChanging = false }
 
   // An Undo while one is offered, told with what it came to: its write committed, the one save of a step that a digest
   // guards being Undo's; the page had changed, so the offer went; or the store did not take it, so the offer stands. One
@@ -264,10 +320,16 @@ import WindmillPlatform
     backgroundTime.run(named: "journal-talk") { await lease.value }
   }
 
-  // The account changes or signs out: the take's end is saved and told, as one the change forgot before it ended, then
-  // everything it holds, a press in flight among them, is let go at once and it is forgotten. A mark left standing is
-  // that account's, for its recovery.
+  // The account changes or signs out: the take's end is saved and told, as one the change forgot before it ended, and a
+  // recovery under way told as one the change forgot, with what it counted; then everything it holds, a press in flight
+  // among them, is let go at once and it is forgotten, and nothing begins until the app says the seat is settled. A mark
+  // left standing is that account's, for its recovery.
   func seatWillChange() {
+    seatChanging = true
+    if recovering, !counted.told {
+      counted.told = true
+      access.telemetry.event("journal_talk_recovered", properties: counted.properties("seat"))
+    }
     if running, let page = stored()?.held ?? held {
       let at = takeNow()
       for save in talk.step(.end, at: at, offsetSeconds: zone.offsetSeconds(at: Instant(ms: at)), held: page, minting: mint).saves { _ = run(save) }
@@ -287,6 +349,8 @@ import WindmillPlatform
 
   private var running: Bool { talk.take.map { $0.phase != .ended } ?? false }
 
+  private var recovering: Bool { talk.recovery?.phase == .recovering }
+
   // One input carried out whole. A press and an Undo read the page, so one whose read fails is not stepped; the store's
   // word on a save, and any other input of a running take, are stepped over the page as last held, which a step's one
   // save that did not commit leaves the store as. A press's step begins what is told of its take. The saves run in order
@@ -295,13 +359,37 @@ import WindmillPlatform
   // clock reads it at, moved. Answers the saves that committed, or nil where the input was not stepped.
   @discardableResult
   private func feed(_ input: TakeInput, frame: AudioFrame? = nil, bridgedBy cause: String? = nil) -> [SaveSpoken]? {
-    let timed = running
+    let timed = running, reading = recovering
     let overLastHeld: Bool = switch input {
     case .press, .undo: false
     case .unsaved: true
     default: timed
     }
-    let read = stored()
+    // A recovery is begun only over the journal's scope pulled whole in this replica, its checkpoint clean as a claim's
+    // reconciliation waits for, and a mark standing, and then under a session the server takes; a mark left standing by
+    // the scope or the session is told once a process a reason, before any recovery has begun, and signed out nothing.
+    let begins = if case .recover = input { true } else { false }
+    let read = stored(askingWhole: begins)
+    if begins {
+      guard let read, let mark = read.held.mark else { return nil }
+      let waiting = { (reason: String) in
+        guard !self.recoveredOnce, self.toldWaiting.insert(reason).inserted else { return }
+        self.access.telemetry.event("journal_talk_recovery_waiting", properties: ["reason": reason])
+      }
+      guard read.whole else {
+        waiting("scope")
+        return nil
+      }
+      guard let session = access.session() else { return nil }
+      guard !session.paused else {
+        waiting("session")
+        return nil
+      }
+      seat = Agent.Seat(kind: .bound, key: session.account)
+      counted = Recovering(sessions: mark.sessions.count)
+      recoveredOnce = true
+      told.unread = 0
+    }
     let at: Int64, held: HeldPage
     switch read {
     case let read? where timed: (at, held) = (takeNow(), read.held)
@@ -324,6 +412,12 @@ import WindmillPlatform
       guard run(save) else { break }
       committed.append(save)
     }
+    // A recovery's own write of the page, an Undo's being the Undo's.
+    let rewrote = switch input {
+    case .undo: false
+    default: (step.phase == .recovering || step.phase == .recovered) && committed.contains { $0.body != nil }
+    }
+    if rewrote { counted.written += 1 }
     for sending in step.send {
       guard let connection = current.flatMap({ doors[$0]?.connection }) else { continue }
       switch sending {
@@ -370,6 +464,17 @@ import WindmillPlatform
       }
     }
     if committed.count < step.saves.count { feed(.unsaved) }
+    // A recovery that ended here, by a press, an Undo or its own last answer and with the store's word on its write
+    // heard, lets its reads go, a take a press began here having none yet, and its end is told: the end it came to. The
+    // page a recovery wrote is read into the room's editor in this same turn. A take that ended here with its mark
+    // standing is recovered at once.
+    if reading, !recovering { letReadsGo() }
+    if !counted.told, !recovering, let end = talk.recovery?.recovered {
+      counted.told = true
+      access.telemetry.event("journal_talk_recovered", properties: counted.properties(end.cause.rawValue))
+    }
+    if rewrote { room?.readPageTalkWrote() }
+    if recoversEndedTakes, timed, !running, committed.last.map({ $0.mark != nil }) ?? (self.held?.mark != nil) { recover() }
     return committed
   }
 
@@ -377,14 +482,18 @@ import WindmillPlatform
 
   // The store's moment and the page and the mark as it holds them now, kept as the page last held, and a running take's
   // clock moved on to that moment where it is later. A read that fails is counted for the take's end, and the first
-  // since a take's press is reported where it threw outside the store's own reports.
-  private func stored() -> (at: Int64, held: HeldPage)? {
+  // since a take's press or a recovery's start is reported where it threw outside the store's own reports; one that would
+  // begin a recovery is the room's to report, its own read made just before.
+  private func stored(askingWhole asked: Bool = false) -> (at: Int64, held: HeldPage, whole: Bool)? {
     do {
-      let read = try runner.read(Journal.scope) { read in (at: read.moment.now.ms, held: try HeldPage(read)) }
+      let read = try runner.read(Journal.scope) { read in
+        (at: read.moment.now.ms, held: try HeldPage(read), whole: try asked && read.checkpoint().cleanSeq != nil)
+      }
       held = read.held
       if running { timing?.reach(read.at, at: clock.nowMs) }
       return read
     } catch {
+      guard !asked else { return nil }
       told.unread += 1
       if told.unread == 1, Store.failureKind(error) == nil { access.telemetry.failure("journal-talk-read", kind: "unexpected", properties: Self.room) }
       return nil
@@ -459,8 +568,19 @@ import WindmillPlatform
     })
   }
 
-  // A lost session's result (§5.5 step 5): its answer is one input; a read the seat change or the take let go is none. A
-  // session fed `started` whose result is unknown to the service was opened under another principal: a defect reported.
+  // Every result read let go.
+  private func letReadsGo() {
+    for read in reads.values { read.cancel() }
+    reads = Sessions()
+  }
+
+  // A lost session's result (§5.5 step 5, §5.6): its answer is one input; a read the seat change, the take or the end of
+  // a recovery let go is none. A result is gone once it is answered gone a second time, as the logic reads a first gone
+  // once more. A session fed `started` in this process whose result stands unknown was opened under another principal,
+  // and one whose result stands gone was lost before the service let it go: each a defect reported, once a session. A
+  // recovery counts the sessions that answered with their words and those whose result stands unknown or gone; before it
+  // steps an answer with words the room saves typing that waits unsaved (R-16), and where that save does not commit the
+  // answer is fed as a read that failed, read again `RESULT_POLL` later, and the save reported once a recovery.
   private func readResult(_ callId: String) {
     guard let seat else { return }
     let client = access.client
@@ -478,10 +598,34 @@ import WindmillPlatform
       }
       guard !Task.isCancelled, let self else { return }
       self.reads[callId] = nil
-      if answer == .callUnknown, self.told.started.contains(callId) {
-        self.access.telemetry.failure("journal-talk-recover", kind: "refusal", properties: Self.room.merging(["code": "call_unknown"]) { $1 })
+      // An unknown result stands at once; a gone one the second time it is answered so, within a take or a recovery, as
+      // the logic reads it.
+      let stands: Bool = switch answer {
+      case .callUnknown: true
+      case .resultGone where self.recovering: !self.counted.goneOnce.insert(callId).inserted
+      case .resultGone: !self.told.goneOnce.insert(callId).inserted
+      case .message, .conflict, .unread: false
       }
-      self.feed(.result(callId: callId, answer))
+      if stands, self.told.started.contains(callId), self.told.gone.insert(callId).inserted {
+        let code = answer == .callUnknown ? "call_unknown" : "result_gone"
+        self.access.telemetry.failure("journal-talk-recover", kind: "refusal", properties: Self.room.merging(["code": code]) { $1 })
+      }
+      var stepped = answer
+      if self.recovering {
+        if stands { self.counted.gone.insert(callId) }
+        if case .message = answer {
+          if self.room?.saveTypingBeforeTalk() == false {
+            stepped = .unread
+            if !self.counted.typingUnsaved {
+              self.counted.typingUnsaved = true
+              self.access.telemetry.failure("journal-talk-recover", kind: "unsaved", properties: Self.room)
+            }
+          } else {
+            self.counted.answered.insert(callId)
+          }
+        }
+      }
+      self.feed(.result(callId: callId, stepped))
     }
   }
 
@@ -566,9 +710,8 @@ import WindmillPlatform
     pressing?.task.cancel()
     pressing = nil
     for door in doors.values { door.close() }
-    for read in reads.values { read.cancel() }
     doors = Sessions()
-    reads = Sessions()
+    letReadsGo()
     current = nil
     listening?.cancel()
     listening = nil
@@ -680,18 +823,20 @@ extension TalkRefusal {
 }
 
 extension TalkDriver {
-  // Talk as the app composes it: the check and the live door on the runtime's origin, or on `transport` where a played
-  // service is given; the system's microphone in the foreground; the runtime's background time; the app's one hold on the
-  // screen's sleep; the system's monotonic clock; callIds of 128 random bits; and the system's word that its zone or its
-  // clock changed. The runtime's runner dates saves by the system's zone as it is now.
-  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, handOver: @escaping () -> Bool,
+  // Talk as the app composes it in `room`: the check and the live door on the runtime's origin, or on `transport` where a
+  // played service is given, or on the fixture's played one where the app runs on the model server; the system's
+  // microphone in the foreground; the runtime's background time; the app's one hold on the screen's sleep; the system's
+  // monotonic clock; callIds of 128 random bits; and the system's word that its zone or its clock changed. The runtime's
+  // runner dates saves by the system's zone as it is now.
+  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, room: any TalkRoom,
                    transport: (any AiTransport)? = nil) throws -> TalkDriver {
     let microphone = SystemMicrophone()
-    let access = try TalkAccess.make(runtime: runtime, telemetry: telemetry, microphone: microphone, transport: transport)
+    let access = try TalkAccess.make(runtime: runtime, telemetry: telemetry, microphone: microphone,
+                                     transport: transport ?? TalkFixture.transport(for: runtime))
     let driver = try TalkDriver(
       runner: runtime.runner, access: access,
       capture: MicrophoneCapture(microphone: microphone, foreground: ApplicationForeground(), telemetry: access.telemetry),
-      handOver: handOver, backgroundTime: runtime.background, keepAwake: { ScreenAwake.app.keep($0, for: .talk) },
+      room: room, backgroundTime: runtime.background, keepAwake: { ScreenAwake.app.keep($0, for: .talk) },
       clock: AiSystemClock(),
       mint: {
         Data((0..<16).map { _ in UInt8.random(in: .min ... .max) }).base64EncodedString()

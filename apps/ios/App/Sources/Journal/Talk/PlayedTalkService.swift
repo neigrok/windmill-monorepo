@@ -1,5 +1,6 @@
 #if DEBUG && targetEnvironment(simulator)
 import Foundation
+import Synchronization
 import SyncCore
 import WindmillPlatform
 
@@ -80,15 +81,25 @@ import WindmillPlatform
   var given: [String: [Answer]] = [:]
   var waiting: [String: [(request: Int, continuation: CheckedContinuation<Answer?, Never>)]] = [:]
   var requests = 0
+  // The requests let go, known at once, while their waits end a turn of the main actor later.
+  nonisolated let cancelled = Mutex<Set<Int>>([])
 
   func give(_ answer: Answer, to key: String) {
+    let gone = cancelled.withLock { $0 }
+    while let waiter = waiting[key]?.first, gone.contains(waiter.request) {
+      waiting[key]?.removeFirst()
+      waiter.continuation.resume(returning: nil)
+    }
     guard let waiter = waiting[key]?.first else { return given[key, default: []].append(answer) }
     waiting[key]?.removeFirst()
     waiter.continuation.resume(returning: answer)
   }
 
-  // How many requests for the key wait for their answer.
-  func waiters(for key: String) -> Int { waiting[key]?.count ?? 0 }
+  // How many requests for the key wait for their answer, none of them one let go.
+  func waiters(for key: String) -> Int {
+    let gone = cancelled.withLock { $0 }
+    return waiting[key]?.filter { !gone.contains($0.request) }.count ?? 0
+  }
 
   func next(for key: String) async -> Answer? {
     if let answer = given[key]?.first {
@@ -100,6 +111,7 @@ import WindmillPlatform
     return await withTaskCancellationHandler {
       await withCheckedContinuation { waiting[key, default: []].append((request, $0)) }
     } onCancel: {
+      self.cancelled.withLock { _ = $0.insert(request) }
       Task { @MainActor in
         guard let index = self.waiting[key]?.firstIndex(where: { $0.request == request }) else { return }
         self.waiting[key]?.remove(at: index).continuation.resume(returning: nil)
