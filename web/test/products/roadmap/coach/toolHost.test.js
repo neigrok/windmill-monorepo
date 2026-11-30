@@ -65,7 +65,7 @@ function standingOf(reading) {
 function coachOver({ session, reading }, about, collaborators = {}) {
   const told = [];
   const rows = [];
-  const tools = new RoadmapToolHost({ session, standing: () => standingOf(reading), about, track: (name, props) => told.push([name, props]),
+  const tools = new RoadmapToolHost({ session: () => session, standing: () => standingOf(reading), about, track: (name, props) => told.push([name, props]),
     activity: (row, options) => rows.push([row, options]), mintProposalIds: (type) => `${type}0001`, ...collaborators });
   return { tools, told, rows };
 }
@@ -115,7 +115,7 @@ test('each direct write lands through the room\'s own door, as the person\'s wou
     const minted = created.answer.result.nodeId;
     assert.match(minted, /^[0-9a-z]{16}$/);
     assert.deepEqual(created, { answer: { result: { nodeId: minted } },
-      receipt: new WriteReceipt({ ability: 'create_node', treeId: tree, nodeId: minted, room: room.session.undoStack[0] }) });
+      receipt: new WriteReceipt({ ability: 'create_node', treeId: tree, nodeId: minted, room: room.session.undoStack[0], session: room.session }) });
     const runs = [
       await tools.run('update_node', { treeId: tree, nodeId: steps.knot, label: 'Tie a cleat hitch' }),
       await tools.run('update_node', { treeId: tree, nodeId: steps.knot, description: 'Round the post.', links: [{ url: 'https://example.org/cleat' }] }),
@@ -124,8 +124,8 @@ test('each direct write lands through the room\'s own door, as the person\'s wou
     ];
     assert.deepEqual(runs, [
       ...[['update_node', steps.knot], ['update_node', steps.knot], ['connect', minted]].map(([ability, nodeId], index) => ({ answer: { result: {} },
-        receipt: new WriteReceipt({ ability, treeId: tree, nodeId, room: room.session.undoStack[index + 1] }) })),
-      { answer: { result: {} }, receipt: new WriteReceipt({ ability: 'set_progress', treeId: tree, nodeId: steps.dock, room: room.session.kept[0] }) },
+        receipt: new WriteReceipt({ ability, treeId: tree, nodeId, room: room.session.undoStack[index + 1], session: room.session }) })),
+      { answer: { result: {} }, receipt: new WriteReceipt({ ability: 'set_progress', treeId: tree, nodeId: steps.dock, room: room.session.kept[0], session: room.session }) },
     ]);
     assert.deepEqual(drawn(room.reading), {
       'Leave the dock': { color: 'terracotta', description: '', links: [], after: [], done: true },
@@ -384,14 +384,14 @@ async function turnOver(tools, name, input) {
 test('the turn\'s engine tells each call once and reports a throw once, the ability\'s or the room\'s door\'s; the host tells and reports nothing of a call', async () => {
   const roadmap = { id: 't_0000000000000001', own: true, meta: { title: 'Learn to sail' }, nodes: [{ id: 'a', label: 'Leave the dock' }] };
   const told = [];
-  const host = (collaborators) => new RoadmapToolHost({ session: { treeId: roadmap.id }, standing: () => ({ trees: [roadmap] }), about: roadmap.id,
+  const host = (collaborators) => new RoadmapToolHost({ session: () => ({ treeId: roadmap.id }), standing: () => ({ trees: [roadmap] }), about: roadmap.id,
     track: (name, props) => told.push([name, props]), activity: (row) => told.push(['activity', row]), mintProposalIds: (type) => `${type}0001`, ...collaborators });
   const thrown = new TypeError('an input the host should never send');
   const broken = new TypeError('the door broke');
 
   const refused = await turnOver(host({}), 'update_node', { treeId: roadmap.id, nodeId: 'a', label: 'Leave the dock' });
   const throwing = await turnOver(host({ abilities: { update_node: () => { throw thrown; } } }), 'update_node', { treeId: roadmap.id, nodeId: 'a', label: 'Cast off' });
-  const door = await turnOver(host({ session: { treeId: roadmap.id, dispatch: () => { throw broken; } } }), 'update_node', { treeId: roadmap.id, nodeId: 'a', label: 'Cast off' });
+  const door = await turnOver(host({ session: () => ({ treeId: roadmap.id, dispatch: () => { throw broken; } }) }), 'update_node', { treeId: roadmap.id, nodeId: 'a', label: 'Cast off' });
   assert.deepEqual([refused, throwing, door].map(({ end, told: engine, reported }) => ({ state: end.state, code: end.code, engine, reported })), [
     { state: 'completed', code: null, engine: [['ability', { name: 'update_node', outcome: 'refused', code: 'no-change' }]], reported: [] },
     { state: 'failed', code: 'host-fault', engine: [], reported: [['agent-host', thrown]] },
@@ -406,7 +406,7 @@ test('a turn proposes through its host: what its reads saw is checked against th
   let standing = given;
   const minted = [];
   let drawn = 0;
-  const host = (mint) => new RoadmapToolHost({ session: { treeId }, standing: () => standing, about: treeId, activity: () => {}, track: () => {},
+  const host = (mint) => new RoadmapToolHost({ session: () => ({ treeId }), standing: () => standing, about: treeId, activity: () => {}, track: () => {},
     records: { mint: async (record) => { minted.push(record); return mint; } }, mintProposalIds: (type) => `${type}${(drawn += 1)}` });
   const rename = (label) => ({ treeId, changes: [{ op: 'rename', nodeId: 'c', label }] });
   const tools = host(true);
@@ -445,6 +445,6 @@ test('a proposal over a field the turn wrote itself folds: what the turn wrote i
 });
 
 test('a tool host is built only with the source of a proposal\'s ids', () => {
-  assert.throws(() => new RoadmapToolHost({ session: { treeId: 't_0000000000000001' }, standing: () => ({ trees: [] }), about: null, activity: () => {}, track: () => {} }),
+  assert.throws(() => new RoadmapToolHost({ session: () => ({ treeId: 't_0000000000000001' }), standing: () => ({ trees: [] }), about: null, activity: () => {}, track: () => {} }),
     /the source of a proposal's ids/);
 });

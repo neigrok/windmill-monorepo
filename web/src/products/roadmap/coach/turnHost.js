@@ -15,14 +15,19 @@ import { StandingRoadmaps } from '../domain/abilities/standing.js';
 import { CoachMessage, CoachPicture, CoachPictureRow, CoachProposal, CoachThread, Conversation, EndTurn, MintProposal, WithdrawTurn } from '../domain/conversation.js';
 import { Roadmap } from '../domain/roadmaps.js';
 import { RoadmapScopes } from '../domain/roadmapRules.js';
-import { BeginRound, CoachCall, CoachReceipt, ForgetRunningTurn, RecordWriteFate, RecoverMark, RunningMark, StreamTurnText, writersOwn } from '../domain/turnRecords.js';
+import { BeginRound, CoachCall, CoachReceipt, ForgetRunningTurn, RecordWriteFate, RecoverMark, RunningMark, StreamTurnText, turnsStillWritten, writersOwn }
+  from '../domain/turnRecords.js';
 
 // The ability a turn's own opening read is recorded as (§9).
 const CONTEXT = 'context';
 // The proposal's ability, which the tool host mints rather than runs.
 const PROPOSE = 'propose_roadmap_change';
-// The engine's own refusals a host answers for an ability the catalog does not hold.
+// The engine's own refusal of an ability the conversation is not offered, and the name such a call is recorded under: the
+// engine hands the host no call it refused so.
 const NOT_OFFERED = 'not-offered';
+const UNOFFERED = 'unoffered';
+// The fields of a step `update_node` writes.
+const STEP_FIELDS = Object.freeze(['description', 'label', 'links']);
 
 // A refusal of the turn's own record that is neither its record gone nor its turn ended: a fault of this browser's turn,
 // which the engine reports once, with this error, and ends `host-fault`.
@@ -85,22 +90,26 @@ export class CoachWrite {
 }
 
 // One turn's records and the seat it opened on: the engine's lease. `about` is the roadmap the conversation is about,
-// null for all of the person's, `step` the step it started from, `writes` whether the person may write that roadmap, and
-// `tools` the tool host of its abilities, none for a turn read back after its page went away. The turn keeps the facts of
-// its calls and receipts until its end writes them.
+// null for all of the person's, `step` the step it started from, `writes` whether the person may write that roadmap as
+// the turn opens, which decides what it is offered, `room` reads the room open on that roadmap now, null once it has left
+// and for a conversation about all roadmaps, and `tools` is the tool host of its abilities, none for a turn read back
+// after its page went away. The turn keeps the calls the engine asked the host of and the facts of its calls and receipts
+// until its end writes them.
 export class RoadmapTurn {
   /**
    * @param {{ turn: import('../domain/conversation.js').Turn, about?: string | null, step?: string | null, writes?: boolean, binding: string,
-   *   tools?: import('./toolHost.js').RoadmapToolHost | null }} opened
+   *   room?: () => { owner: boolean } | null, tools?: import('./toolHost.js').RoadmapToolHost | null }} opened
    */
-  constructor({ turn, about = null, step = null, writes = false, binding, tools = null }) {
+  constructor({ turn, about = null, step = null, writes = false, binding, room = () => null, tools = null }) {
     this.turn = turn;
     this.turnId = String(turn.coach.record);
     this.about = about;
     this.step = step;
     this.writes = writes;
     this.binding = binding;
+    this.room = room;
     this.tools = tools;
+    this.asked = new Map();
     this.calls = tools === null ? null : [];
     this.receipts = tools === null ? null : [];
     this.opened = false;
@@ -118,6 +127,8 @@ export class RoadmapTurnHost {
   constructor({ engine, catalog, profile, telemetry, zone, newPictureId, now = () => performance.now(), timers = globalThis, textEvery = 1000 }) {
     Object.assign(this, { engine, catalog, profile, telemetry, zone, newPictureId, now, timers, textEvery });
     this.next = null;
+    // The turn the engine runs now, which a call it refuses at its gate is recorded on.
+    this.current = null;
     this.live = null;
     // How the turn the engine last ran ended, for what its telemetry says of it; none where it never reached its end.
     this.lastEnd = null;
@@ -162,6 +173,7 @@ export class RoadmapTurnHost {
     this.lastEnd = null;
     if (lease === null) throw new HostUnavailable('gone');
     lease.hold();
+    this.current = lease;
     this.answering({ message: lease.turn.coach, text: '' });
     const records = this.records(lease.binding);
     const told = lease.tools.context(lease.step);
@@ -247,27 +259,49 @@ export class RoadmapTurnHost {
   }
 
   // The gate's rules the engine asks of the host (Coach engine §6, Roadmap Coach §8). Seat: every ability of catalog
-  // roadmap/1 admits both seats. Shape: the input against the ability's schema. Product: Owner, an ability that writes or
-  // proposes needs the roadmap's owner, so in a conversation about a roadmap the person may not write it is refused; and
-  // Scope, a direct write names the conversation's roadmap. A roadmap the person's list does not hold is the ability's to
-  // answer, as unknown, still arriving or another's (§6.1).
+  // roadmap/1 admits both seats. Shape: the input against the ability's schema. Product: a conversation about a roadmap
+  // whose room has left takes no call; Owner, an ability that writes or proposes needs the roadmap's owner, as the room
+  // open on it says now; and Scope, a direct write names the conversation's roadmap. A roadmap the person's list does not
+  // hold is the ability's to answer, as unknown, still arriving or another's (§6.1).
   async check(lease, rule, call) {
+    lease.asked.set(call.id, call);
     const ability = this.catalog.ability(call.name);
     if (ability === null) return NOT_OFFERED;
     if (rule === 'seat') return null;
     if (rule === 'shape') return new JsonSchema(ability.input).fault(call.input) === null ? null : AbilityCodes.invalidInput;
+    const room = lease.room();
+    if (lease.about !== null && room === null) return AbilityCodes.roadmapNotReady;
     if (ability.kind === 'read') return null;
-    if (lease.about !== null && !lease.writes) return AbilityCodes.notOwner;
+    if (lease.about !== null && room.owner !== true) return AbilityCodes.notOwner;
     const named = call.input.treeId;
     if (ability.agent !== 'runs' || lease.about === null || named === lease.about) return null;
     const listed = this.records(lease.binding).read(RoadmapScopes.account, (read) => read.repository(Roadmap).find(new Id(named, Roadmap), 'drawn'));
     return listed === null ? null : AbilityCodes.outOfScope;
   }
 
+  // A call the engine's gate refused, as the turn records it (§9): the call with the code it was refused with. One for an
+  // ability the conversation is not offered never reached the host, so it is recorded without its name.
+  refused({ id, code }) {
+    const lease = this.current;
+    if (!lease?.calls) return;
+    const call = lease.asked.get(id);
+    lease.calls.push(call ? RoadmapTurnHost.callOf(call, code, null) : new CoachCall({ ability: UNOFFERED, outcome: code }));
+  }
+
   // One admitted call, run on the device's copy through the tool host, or minted for a proposal, and recorded as a fact:
-  // the ability, its roadmap and how it came out; of a write that landed, its receipt, which the page is told of.
+  // the ability, its roadmap and how it came out; of a write that landed, its receipt, which the page is told of. Before
+  // the call's own synchronous task begins, the turn must still be its writer's, this device's mark naming a message
+  // nobody ended, or it ends here, as a sign-out begun in another tab leaves it; and a conversation about a roadmap whose
+  // room has left runs nothing more.
   async execute(lease, identity, call) {
     if (this.engine.activeBinding() !== lease.binding) throw new HostUnavailable('seat');
+    const written = this.records(lease.binding).read(RoadmapScopes.account, (read) => turnsStillWritten(read).some(({ mark }) => mark.message.equals(lease.turn.coach)));
+    if (!written) throw new HostUnavailable('ended');
+    if (lease.about !== null && lease.room() === null) {
+      lease.calls.push(RoadmapTurnHost.callOf(call, AbilityCodes.roadmapNotReady, null));
+      return { ok: false, code: AbilityCodes.roadmapNotReady };
+    }
+    const before = call.name === 'update_node' ? RoadmapTurnHost.stepFields(lease.tools.standing(), call.input) : null;
     const { answer, receipt } = call.name === PROPOSE
       ? { ...await lease.tools.propose(call.input, { thread: lease.turn.thread, message: lease.turn.coach }), receipt: null }
       : await lease.tools.run(call.name, call.input);
@@ -277,29 +311,40 @@ export class RoadmapTurnHost {
     }
     lease.calls.push(RoadmapTurnHost.callOf(call, 'ok', call.name === PROPOSE ? null : answer.result));
     if (receipt !== null && lease.receipts.length <= RecordWriteFate.receipts.last) {
-      const facts = RoadmapTurnHost.factsOf(call, receipt, lease.tools.standing());
+      const facts = RoadmapTurnHost.factsOf(call, receipt, before, lease.tools.standing());
       lease.receipts.push(facts);
       this.wrote(new CoachWrite({ message: lease.turn.coach, index: lease.receipts.length - 1, facts, receipt, tools: lease.tools }));
     }
     return { ok: true, content: jcs(answer.result) };
   }
 
+  // A step's label, description and web links as the standing roadmap shows them, in canonical form, by field; none
+  // where it shows no such step.
+  static stepFields(standing, { treeId, nodeId }) {
+    const opened = StandingRoadmaps.of(standing).open(treeId, treeId);
+    if (!('roadmap' in opened) || opened.roadmap.shown(nodeId) === undefined) return null;
+    const step = opened.roadmap.step(nodeId, STEP_FIELDS);
+    return Object.fromEntries(STEP_FIELDS.map((field) => [field, jcs(step[field])]));
+  }
+
   // One call as the turn records it (§9): of a read, how many steps, completions or rows it answered, of a roadmap's read
   // that answered each step's state how many are done, the steps it named and the fields it asked for; nothing of what it
   // answered.
   static callOf(call, outcome, answer) {
-    const names = (key) => (Array.isArray(call.input[key]) ? call.input[key] : null);
+    // A call the gate refused for its shape may carry anything as its input, nothing among them.
+    const input = call.input !== null && typeof call.input === 'object' ? call.input : {};
+    const names = (key) => (Array.isArray(input[key]) && input[key].every((name) => typeof name === 'string') ? input[key] : null);
     const answered = ['steps', 'completed', 'trees'].map((list) => answer?.[list]).find(Array.isArray) ?? null;
     const states = call.name === 'get_tree' && Array.isArray(answer?.steps) ? answer.steps.map((step) => step.state ?? null) : null;
-    return new CoachCall({ ability: call.name, treeId: typeof call.input.treeId === 'string' ? call.input.treeId : null, outcome,
+    return new CoachCall({ ability: call.name, treeId: typeof input.treeId === 'string' ? input.treeId : null, outcome,
       steps: answered === null ? null : answered.length,
       done: states === null || states.includes(null) ? null : states.filter((state) => state === 'complete').length,
       nodeIds: names('nodeIds')?.slice(0, CoachCall.nodeIds) ?? null, fields: names('fields') });
   }
 
   // D-4: the facts of a write that landed, read over the standing roadmap as the write left it: the step's label, and
-  // what changed.
-  static factsOf(call, receipt, standing) {
+  // what changed; of a step's fields, those whose value differs from what the step held before the write (`before`).
+  static factsOf(call, receipt, before, standing) {
     const opened = StandingRoadmaps.of(standing).open(receipt.treeId, receipt.treeId);
     const label = (id) => ('roadmap' in opened ? opened.roadmap.shown(id)?.label : undefined) ?? '';
     const { input } = call;
@@ -307,8 +352,8 @@ export class RoadmapTurnHost {
     if (receipt.ability === 'set_progress') return new CoachReceipt({ ...written, change: input.status === 'complete' ? 'completed' : 'reset' });
     if (receipt.ability === 'create_node') return new CoachReceipt({ ...written, change: 'created', prerequisites: (input.prerequisites ?? []).map(label) });
     if (receipt.ability === 'connect') return new CoachReceipt({ ...written, change: 'linked', prerequisites: [label(input.prerequisiteId)] });
-    return new CoachReceipt({ ...written, change: 'changed', fields: ['description', 'label', 'links'].filter((field) => input[field] !== undefined),
-      items: input.subtasks ?? [] });
+    const after = RoadmapTurnHost.stepFields(standing, input);
+    return new CoachReceipt({ ...written, change: 'changed', fields: STEP_FIELDS.filter((field) => before?.[field] !== after?.[field]), items: input.subtasks ?? [] });
   }
 
   // §7 A proposal minted in the person's records under `binding`, as Coach's message of the turn naming it; false where
@@ -332,6 +377,7 @@ export class RoadmapTurnHost {
         calls: lease.calls?.map((call) => call.json) ?? null, receipts: lease.receipts?.map((receipt) => receipt.json) ?? null }));
       this.lastEnd = end;
     } finally {
+      if (this.current === lease) this.current = null;
       if (this.live?.message.equals(lease.turn.coach)) this.answering(null);
     }
   }
@@ -346,6 +392,7 @@ export class RoadmapTurnHost {
       if (outcome.kind === 'refused') throw new TurnRecordRefused(outcome.refusal.kind);
       lease.threadStands = records.read(RoadmapScopes.account, (read) => read.repository(CoachThread).find(lease.turn.thread, 'drawn') !== null);
     } finally {
+      if (this.current === lease) this.current = null;
       if (this.live?.message.equals(lease.turn.coach)) this.answering(null);
     }
   }
