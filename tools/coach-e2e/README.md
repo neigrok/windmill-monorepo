@@ -68,10 +68,12 @@ without them. Once the suite has run, `room_seed.mjs read-back`, a second browse
 applied and its new step.
 
 `evidence.json` counts the passes the backend signed, the calls through the origin and the Coach and proposal events the
-phone sent to `/v1/events`, says whether the browser read the proposal applied, and fails the run where a backend credential reached the
-AI service, a session reached a log, the browser did not read the proposal applied, or no review opening or decision of a
-proposal arrived. A read-back that runs past its time reads nothing, and the evidence is written all the same. The seed's
-output is in `seed.log`, the suite's in `suite.log`.
+phone sent to `/v1/events`, says whether the browser read the proposal applied, and fails the run where a backend credential
+reached the AI service, the browser did not read the proposal applied, no review opening or decision of a proposal arrived,
+or a log holds what it must not. Every log the stack writes (`backend.log`, `ai.log`, `web.log`, `seed.log`, `suite.log`,
+`stack.log`) is searched for the session, for each pass signed through the origin and for each installation credential
+issued through it. A read-back that runs past its time reads nothing, and the evidence is written all the same. The seed's
+output is in `seed.log`, the suite's in `suite.log`. The session file is removed when the stack closes.
 
 ### The web
 
@@ -90,8 +92,9 @@ VITE_ROADMAP_REPLICA_ROOM=on node node_modules/vite/bin/vite.js build --outDir <
 ```
 
 With no `--command-file` the stack runs no suite: it prints `serving` with its two origins and the session file, and stays
-up until it is sent SIGINT or SIGTERM or `--suite-seconds` pass. It then removes what it made, writes `evidence.json`, and
-fails only where a backend credential reached the AI service or a session reached a log.
+up until it is sent SIGINT or SIGTERM or `--suite-seconds` pass. It then removes what it made, the session file with it,
+writes `evidence.json`, and fails only where a backend credential reached the AI service or a log holds the session, a pass
+or an installation credential.
 
 ```sh
 python3 tools/coach-e2e/room_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/windmill-ai \
