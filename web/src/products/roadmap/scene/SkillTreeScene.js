@@ -34,6 +34,7 @@ const AUTO_FRAME_IDLE_S = 2;
 const AUTO_FRAME_EXPIRY_S = 10;
 const AUTO_FRAME_MAX_ZOOM_OUT = 0.82;
 const AUTO_FRAME_PAD = NODE_SIZE * 2; // world units
+const PREVIEW_AIR = NODE_SIZE * 2; // world units a marked step keeps from the view's edge under a preview
 
 function hexRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -634,9 +635,11 @@ export class SkillTreeScene {
     this.input.setTool(new PreviewTool(this.toolContext));
     for (const chrome of [this.affordanceLayer, this.edgeChrome]) if (chrome) chrome.container.style.visibility = 'hidden';
 
+    // A marked step stands in view with the room its caption takes, or the whole picture is fitted.
     const view = this.camera.visibleViewport();
     const marked = [...preview.marks.keys(), ...preview.links.flatMap((link) => [link.from, link.to])].map((id) => this.nodesById.get(id));
-    if (marked.some((node) => node && (node.x < view.minX || node.x > view.maxX || node.y < view.minY || node.y > view.maxY))) this.fitToView();
+    if (marked.some((node) => node && (node.x < view.minX + PREVIEW_AIR || node.x > view.maxX - PREVIEW_AIR || node.y < view.minY + PREVIEW_AIR || node.y > view.maxY - PREVIEW_AIR))) this.fitToView();
+    this.proposalMarks.update(this.camera);
     this.overlaysDirty = true;
   }
 
@@ -648,6 +651,7 @@ export class SkillTreeScene {
     this.endPreview();
     this.redraw(model);
     this.paintStates(states);
+    this.nodeStates = new Map(states);
     this.pendingFrame = null;
     this.arrivalChevron.clear();
     this.restoreViewpoint(viewpoint);
