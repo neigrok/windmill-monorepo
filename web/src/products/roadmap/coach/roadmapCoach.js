@@ -75,7 +75,6 @@ export class RoadmapCoach {
     this.engine = engine;
     this.runtime = runtime;
     this.profile = profile;
-    this.zone = zone;
     this.timers = timers;
     this.online = online;
     this.now = now;
