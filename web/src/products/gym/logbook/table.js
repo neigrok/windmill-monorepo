@@ -1,19 +1,31 @@
 import { compareText } from '../../../platform/domain-kit/entities.js';
 import { Instant, LocalDay } from '../../../platform/domain-kit/time.js';
 import { roundToQuantum } from '../../../../../packages/api-contract/sync/reference/core/values.js';
-import { WeighInRules } from '../domain/bodyweight.js';
+import { Bodyweight, WeighInRules } from '../domain/bodyweight.js';
 import { closedOnItsOwn, groupByExercise, sameSet } from '../log.js';
 import { movementRead, progressSnapshot } from '../progress/progress.js';
 import { BODYWEIGHT_ONLY } from './history.js';
 
 // The log as a paper table, newest first: a band per finished workout holding one row per movement with its sets across,
-// and a band per weigh-in on a day with no workout. `sessions` and `next` are a history
+// and a band per weigh-in on a day with no workout; under the Bodyweight filter, every weigh-in with the routine trained
+// that day and a gap row where more than a week passed without one. `sessions` and `next` are a history
 // page, `weighIns` the bodyweight entries, `catalog` the movements, `progress` the progress read, `filters` the history
 // query, `notes` the ids of sets holding a note (the shared log passes none) and `zone` the zone that makes a day local.
 export function logTable({ sessions, next = null, weighIns = [], catalog = [], progress = null, filters = {}, notes = new Set(),
   zone, now = Date.now() }) {
   const days = weighInDays(weighIns, filters);
-  if (filters.only === BODYWEIGHT_ONLY) return days.map((entry) => ({ kind: 'weigh-in', ...entry }));
+  if (filters.only === BODYWEIGHT_ONLY) {
+    const trained = new Map();
+    for (const session of sessions) {
+      const day = LocalDay.in(new Instant(session.startedAt), zone).text;
+      if (!trained.has(day)) trained.set(day, session.routineName || null);
+    }
+    return days.flatMap((entry) => {
+      const band = { kind: 'weigh-in', ...entry, routineName: trained.get(entry.day) ?? null };
+      if (entry.sinceDays === null || entry.sinceDays <= Bodyweight.gapDays) return [band];
+      return [band, { kind: 'gap', from: LocalDay.parse(entry.day).adding(-entry.sinceDays).text, to: entry.day }];
+    });
+  }
 
   const estimates = movementEstimates(progress, catalog, now);
   const weighed = new Map(days.map((entry) => [entry.day, entry]));
@@ -52,15 +64,18 @@ export function logTable({ sessions, next = null, weighIns = [], catalog = [], p
   return [...workouts, ...restDays].sort((a, b) => compareText(b.day, a.day));
 }
 
-// Every weigh-in in the Date filter's year or month, newest first, with its change from the weigh-in before it.
+// Every weigh-in in the Date filter's year or month, newest first, with its change from the weigh-in before it and the days
+// between the two.
 function weighInDays(weighIns, filters) {
   const month = filters.month ? `-${String(filters.month).padStart(2, '0')}` : '';
   const scope = filters.year ? `${filters.year}${month}` : '';
   const ascending = [...weighIns].sort((a, b) => compareText(a.dateLocal, b.dateLocal));
-  return ascending.map((entry, index) => ({
-    day: entry.dateLocal, weightKg: entry.weightKg,
-    changeKg: index === 0 ? null : roundToQuantum(entry.weightKg - ascending[index - 1].weightKg, WeighInRules.kg.quantum),
-  })).filter((entry) => entry.day.startsWith(scope)).reverse();
+  return ascending.map((entry, index) => {
+    const before = ascending[index - 1];
+    return { day: entry.dateLocal, weightKg: entry.weightKg,
+      changeKg: before ? roundToQuantum(entry.weightKg - before.weightKg, WeighInRules.kg.quantum) : null,
+      sinceDays: before ? LocalDay.parse(before.dateLocal).daysUntil(LocalDay.parse(entry.dateLocal)) : null };
+  }).filter((entry) => entry.day.startsWith(scope)).reverse();
 }
 
 // A barbell's load is the whole bar and says nothing; a pair of dumbbells reads each, a bodyweight movement what is added.

@@ -126,3 +126,15 @@ export function recordProgress(snapshot, exerciseId, equipment) {
     records: read.records.map(estimate).reverse(),
   };
 }
+
+// Best by reps: the heaviest load done for each rep count among the sets given, from `since` on, fewest reps first; a load
+// matched again keeps its latest day. `sets` are `{ weightKg, reps, at }`, `at` the workout's start; no load is no record.
+export function bestByReps(sets, since = 0) {
+  const best = new Map();
+  for (const set of sets) {
+    if (set.at < since || set.weightKg <= 0) continue;
+    const held = best.get(set.reps);
+    if (!held || set.weightKg > held.weightKg || (set.weightKg === held.weightKg && set.at > held.at)) best.set(set.reps, set);
+  }
+  return [...best.values()].sort((a, b) => a.reps - b.reps).map(({ reps, weightKg, at }) => ({ reps, weightKg, at }));
+}

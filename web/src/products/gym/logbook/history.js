@@ -6,6 +6,18 @@ import { GymVolume, VolumePart } from '../domain/training.js';
 // The `only` filter's one value: the log lists weigh-ins and nothing else.
 export const BODYWEIGHT_ONLY = 'bodyweight';
 
+export const MONTHS_SHORT = [
+  t('gym.log.months.jan'), t('gym.log.months.feb'), t('gym.log.months.mar'), t('gym.log.months.apr'),
+  t('gym.log.months.may'), t('gym.log.months.jun'), t('gym.log.months.jul'), t('gym.log.months.aug'),
+  t('gym.log.months.sep'), t('gym.log.months.oct'), t('gym.log.months.nov'), t('gym.log.months.dec'),
+];
+const MONTH_WORDS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+// `November 2026`: a month row's words, and a month's name wherever the log says one in full.
+export function monthLabel(year, month) {
+  return t('gym.logbook.monthYear', { month: MONTH_WORDS[month - 1], year: String(year) });
+}
+
 // `only=bodyweight` lists weigh-ins alone, so it reads no movement or routine.
 export function historyQuery(hash) {
   const query = new URLSearchParams((hash ?? '').split('?')[1] ?? '');

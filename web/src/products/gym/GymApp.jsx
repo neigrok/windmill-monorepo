@@ -1,14 +1,14 @@
 import React from 'react';
-import { Toast } from '../../design-system/index.js';
+import { Button, Menu, Toast, Tooltip } from '../../design-system/index.js';
 import { useAppearance } from '../../shell/useAppearance.js';
 import { ProductSwitcher } from '../../shell/ProductSwitcher.jsx';
 import { navigate } from '../../shell/navigation.js';
 import { useSyncReplica } from '../../platform/sync/react.js';
+import { useRoomActions } from '../../shell/roomActions.js';
 import { useAuth } from '../../shell/auth/AuthProvider.jsx';
 import { AccountSeat } from '../../shell/auth/AccountSeat.jsx';
 import { useSignInDoor, useSignInDoorHost } from '../../shell/auth/SignInDoor.jsx';
 import { Backfill } from './backfill/Backfill.jsx';
-import { BodyweightScreen } from './bodyweight/Bodyweight.jsx';
 import { CoachDoor, CoachRoom } from './coach/CoachRoom.jsx';
 import { HistoryPage } from './coach/History.jsx';
 import { forgetRetiredCoach } from './coach/retiredCoach.js';
@@ -53,7 +53,8 @@ function screenIn(hash, { signedIn, anonymous }, status) {
 
 function columnClass(screen) {
   if (screen === 'coach' || screen === 'thread') return ' has-coach';
-  if (['backfill', 'log', 'session', 'routine', 'record', 'share-log', 'notes', 'workout'].includes(screen)) return ' has-desk';
+  if (['log', 'session', 'bodyweight'].includes(screen)) return ' has-log';
+  if (['backfill', 'routine', 'record', 'share-log', 'notes', 'workout'].includes(screen)) return ' has-desk';
   return '';
 }
 
@@ -91,11 +92,15 @@ export function GymApp({ hash, inShell = false }) {
   );
 }
 
+// Standalone, the room draws its own head: the room's actions (the log's verbs while it shows) before the account seat, as
+// the shell bar draws them in the shell — under 760 one ⋯ holds them all.
 function Chrome({ inShell, user, status, onSignIn, onSignOut }) {
+  const actions = useRoomActions();
   if (inShell) return null;
   return (
     <>
-      <header className="gym-own-header"><div className="gym-own-seat">
+      <header className="gym-own-header">
+      <div className="gym-own-seat">
         <AccountSeat
           user={user}
           display="label"
@@ -106,6 +111,13 @@ function Chrome({ inShell, user, status, onSignIn, onSignOut }) {
           onConnect={() => { window.location.hash = '#/connect'; }}
         />
       </div>
+      {actions.length > 0 && <div className="gym-own-actions">
+        <span className="gym-own-actions-wide">{actions.map(({ id, label, icon: ActionIcon, labelled, onSelect }) => (labelled
+          ? <Button key={id} variant="secondary" size="sm" icon={<ActionIcon size={16} aria-hidden="true" />} onClick={onSelect}>{label}</Button>
+          : <Tooltip key={id} label={label} side="bottom"><button type="button" className="gym-own-action" aria-label={label} onClick={onSelect}><ActionIcon size={16} aria-hidden="true" /></button></Tooltip>))}</span>
+        <span className="gym-own-actions-narrow"><Menu label={t('gym.app.roomActions')} items={[...actions].sort((a, b) => Number(b.labelled) - Number(a.labelled))
+          .map(({ label, icon: ActionIcon, onSelect }) => ({ label, run: onSelect, icon: <ActionIcon size={16} aria-hidden="true" /> }))} /></span>
+      </div>}
       <div className="gym-own-switch">
         <ProductSwitcher current="gym" />
       </div></header>
@@ -129,8 +141,6 @@ function TrainingRoom({ hash, inShell, user, status, onSignIn, onSignOut }) {
   const screen = screenIn(hash, seat, status);
   const waitsForAccount = !signedIn && (COACH_SCREENS.has(screen) || screen === 'share-log');
   const door = waitsForAccount && status === 'ghost';
-  const historyPositions = React.useRef(new Map());
-  const pagePositions = React.useRef(new Map());
   const content = React.useRef(null);
   const pageKey = screen === 'log' ? historyHref(historyQuery(hash), { selected: null }) : hash.split('?')[0];
   React.useLayoutEffect(() => {
@@ -145,8 +155,8 @@ function TrainingRoom({ hash, inShell, user, status, onSignIn, onSignOut }) {
       <div ref={content} className="gym-scroll">
         <main className={`gym-column${door ? ' has-door' : columnClass(screen)}`}>
           {(screen === 'routines' || screen === 'proposal') && <RoutinesList log={log} reviewing={screen === 'proposal' ? proposalIdOf(hash) : null} anonymous={anonymous} />}
-          {(screen === 'log' || screen === 'session') && <LogList log={log} signedIn={signedIn} anonymous={anonymous} positions={historyPositions.current} pagePositions={pagePositions.current} hash={screen === 'log' ? hash : new URLSearchParams(hash.split('?').slice(1).join('?')).get('from') ?? '#/gym/log'} sessionId={screen === 'session' ? sessionIdOf(hash) : null} fixSetId={fixSetIdOf(hash)} edit={/^#\/gym\/session\/[^/?]+\/edit(?:\?|$)/.test(hash)} />}
-          {screen === 'bodyweight' && <BodyweightScreen log={log} />}
+          {(screen === 'log' || screen === 'session') && <LogList log={log} signedIn={signedIn} anonymous={anonymous} hash={screen === 'log' ? hash : new URLSearchParams(hash.split('?').slice(1).join('?')).get('from') ?? '#/gym/log'} sessionId={screen === 'session' ? sessionIdOf(hash) : null} fixSetId={fixSetIdOf(hash)} edit={/^#\/gym\/session\/[^/?]+\/edit(?:\?|$)/.test(hash)} />}
+          {screen === 'bodyweight' && <LogList log={log} signedIn={signedIn} anonymous={anonymous} hash="#/gym/log?only=bodyweight" />}
           {screen === 'record' && <MovementRecord id={movementIdOf(hash)} from={recordFromOf(hash)} log={log} />}
           {screen === 'routine' && <RoutineEditor key={routineIdOf(hash)} id={routineIdOf(hash)} log={log} />}
           {screen === 'finish' && <FinishScreen id={finishIdOf(hash)} log={log} signedIn={signedIn} />}

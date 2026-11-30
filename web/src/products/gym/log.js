@@ -112,7 +112,7 @@ export function threadHref(id) {
 
 export const NOTES_HREF = '#/gym/notes';
 
-// The chart screen; the log's head reads the number and the reach band writes it.
+// The weight history's own address: it opens the log under its Bodyweight filter.
 export const BODYWEIGHT_HREF = '#/gym/bodyweight';
 
 // The id is minted by whoever wrote the proposal, so the parse takes the whole charset the wire

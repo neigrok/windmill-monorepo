@@ -1,19 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Button } from '../../../design-system/index.js';
+import { Button, useMediaQuery } from '../../../design-system/index.js';
 import { Back } from '../Back.jsx';
 import { failureReason } from '../errors.js';
 import { t } from '../i18n/index.js';
-import { HistoryFilter, HistoryIndex } from '../Log.jsx';
-import { groupByExercise } from '../log.js';
-import { historyQuery, historyTotals } from '../logbook/history.js';
+import { historyQuery, historyTotals, monthLabel } from '../logbook/history.js';
 import { useHistory, useHistoryDates } from '../logbook/useHistory.js';
-import { DateJump } from '../logbook/DateJump.jsx';
+import { DateList, FilterControl, MovementList, RoutineList } from '../logbook/Filters.jsx';
+import { LogTable } from '../logbook/LogTable.jsx';
+import { logTable } from '../logbook/table.js';
 import { mintId } from '../mint.js';
-import { ProgressCards } from '../progress/Progress.jsx';
+import { CompactCards, ProgressCards } from '../progress/Progress.jsx';
 import { consistencyLine } from '../progress/progress.js';
 import { useGymRead } from '../useGymRead.js';
-import { useGymApi } from '../gymRuntime.js';
-import { logShareDescription, logShareRequest, publicLogHref, shareHistoryScope, sharedSetScheme, shareDateLabel } from './logShare.js';
+import { deviceZone, useGymApi } from '../gymRuntime.js';
+import { logShareDescription, logShareRequest, publicLogHref, shareHistoryScope, shareDateLabel } from './logShare.js';
 import { gymApi } from '../gymApi.js';
 import './logShare.css';
 
@@ -147,13 +147,15 @@ export function SharedLogScreen({ token, hash = globalThis.location?.hash ?? '' 
   </section>;
 }
 
+// A log another person reads (WL, read-only): the same table, filtered from the same heads, with no weigh-in, no set note, no
+// verb in the shell bar and no cell that opens. A preview reads the owner's log in the scope the link would carry, its filters
+// kept in the page rather than the address.
 export function ReadOnlyLog({ token = null, preview = null, hash = '', onReady = null }) {
   const localApi = useGymApi();
-  const [olderFor, setOlderFor] = useState(null);
-  const initialSelection = useRef(false);
-  const [localFilters, setLocalFilters] = useState({ year: null, month: null, exercise: '', routine: '', density: 'comfortable', selected: null });
-  const filters = preview ? localFilters : historyQuery(hash);
-  const wide = globalThis.window?.matchMedia?.('(min-width: 800px)')?.matches === true;
+  const [localFilters, setLocalFilters] = useState({ year: null, month: null, exercise: '', routine: '', only: '', density: 'comfortable', selected: null });
+  const filters = { ...(preview ? localFilters : historyQuery(hash)), only: '' };
+  const narrow = useMediaQuery('(width < 760px)');
+  const railFits = useMediaQuery('(min-width: 1360px)', true);
   const api = useMemo(() => ({ history: (query) => {
     if (!preview) return gymApi.sharedLog(token, query);
     const scope = shareHistoryScope(preview, query);
@@ -163,95 +165,56 @@ export function ReadOnlyLog({ token = null, preview = null, hash = '', onReady =
   const history = useHistory(filters, api);
   const dates = useHistoryDates(filters, api);
   useEffect(() => { onReady?.(history.phase === 'ready'); }, [history.phase, onReady]);
-  useEffect(() => {
-    if (preview && history.phase === 'ready' && !initialSelection.current && wide) {
-      initialSelection.current = true;
-      setLocalFilters((current) => ({ ...current, selected: history.data?.sessions[0]?.id ?? null }));
-    }
-  }, [preview, history.phase, wide]);
-  const sessions = history.data?.sessions ?? [];
-  const selectedId = filters.selected ?? (wide && (filters.year || filters.exercise || filters.routine) ? sessions[0]?.id : null);
-  const selected = sessions.find((session) => session.id === selectedId);
+  const catalog = history.data?.exercises ?? [];
+  const bands = useMemo(() => logTable({ sessions: history.data?.sessions ?? [], next: history.data?.next ?? null, catalog,
+    progress: history.data?.progress ?? null, filters, zone: deviceZone }), [history.data, hash, localFilters]);
   const share = preview ?? history.data?.share;
   const move = (change) => {
-    const next = { ...filters, ...change };
+    const next = { ...filters, ...change, selected: null };
     if (preview) setLocalFilters(next);
     else window.location.hash = publicLogHref(token, next);
   };
   useEffect(() => {
-    if (history.phase !== 'ready' || history.more !== 'idle') return;
-    if (filters.selected && !selected && history.data?.next) history.load();
-    if (olderFor) {
-      const index = sessions.findIndex((session) => session.id === olderFor);
-      if (index >= 0 && sessions[index + 1]) { move({ selected: sessions[index + 1].id }); setOlderFor(null); }
-      else if (history.data?.next) history.load();
-      else setOlderFor(null);
-    }
-  }, [filters.selected, selected, history.phase, history.more, history.data, olderFor]);
+    if (filters.selected && history.phase === 'ready' && history.more === 'idle' && history.data?.next && !bands.some((band) => band.sessionId === filters.selected)) history.load();
+  }, [filters.selected, history.phase, history.more, history.data]);
   if (history.failure) return <div className="gym-share-unavailable"><h1 className="gym-title">{t('gym.share.logUnavailable')}</h1><p>{t('gym.share.logUnavailableBody')}</p><Button variant="secondary" onClick={history.retry}>{t('gym.common.retry')}</Button></div>;
   const consistency = consistencyLine(history.data?.progress);
-  const progressLog = { progress: { phase: 'ready', data: history.data?.progress }, catalog: history.data?.exercises ?? [] };
-  return <div className={`gym-read-only-log${selected ? ' has-session' : ''}`}>
+  const progressLog = { progress: { phase: 'ready', data: history.data?.progress }, catalog };
+  const exerciseName = catalog.find((exercise) => exercise.id === filters.exercise)?.name ?? null;
+  const routineName = (history.data?.routines ?? []).find((routine) => routine.id === filters.routine)?.name ?? null;
+  const dateValue = filters.year ? (filters.month ? monthLabel(filters.year, filters.month) : String(filters.year)) : null;
+  const controls = {
+    date: <FilterControl kind="date" label={t('gym.logbook.date')} value={dateValue} narrow={narrow} onClear={() => move({ year: null, month: null })}
+      list={(close) => <DateList months={dates.months} year={filters.year} month={filters.month} failure={dates.failure} onRetry={dates.retry}
+        onPick={(change) => { close(false); move(change); }} />} />,
+    routine: <FilterControl kind="routine" label={t('gym.log.filterRoutine')} value={routineName} narrow={narrow} onClear={() => move({ routine: '' })}
+      list={(close) => <RoutineList options={history.data?.routines ?? []} value={filters.routine} total={filters.routine ? null : history.data?.summary?.sessions ?? null}
+        onPick={(routine) => { close(false); move({ routine }); }} />} />,
+    movement: <FilterControl kind="movement" label={t('gym.log.filterMovement')} value={exerciseName} narrow={narrow} onClear={() => move({ exercise: '' })}
+      list={(close) => <MovementList options={catalog} value={filters.exercise} onPick={(exercise) => { close(false); move({ exercise }); }} />} />,
+  };
+  const ready = history.phase === 'ready';
+  const rail = railFits
+    ? <><div className="gym-progress-head"><h2 className="gym-section-title">{t('gym.share.progress')}</h2>{consistency && <p className="gym-consistency">{consistency}</p>}</div>
+      <ProgressCards log={progressLog} readOnly unit="kg" /></>
+    : <CompactCards log={progressLog} readOnly unit="kg" />;
+  return <div className="gym-read-only-log">
     {share && <p className="gym-public-scope">{share.mode === 'snapshot' && share.createdAt
       ? t('gym.share.scopeThrough', { scope: logShareDescription(share), day: shareDateLabel(share.createdAt) })
       : logShareDescription(share)}</p>}
     <h1 className="gym-title">{t('gym.share.trainingLog')}</h1>
-    <div className="gym-history-filters">
-      <DateJump year={filters.year} month={filters.month} months={dates.months} failure={dates.failure} onRetry={dates.retry} onChange={(change) => move({ ...change, selected: null })} />
-      <HistoryFilter kind="exercise" value={filters.exercise} options={history.data?.exercises ?? []} onChange={(exercise) => move({ exercise, selected: null })} />
-      <HistoryFilter kind="routine" value={filters.routine} options={history.data?.routines ?? []} onChange={(routine) => move({ routine, selected: null })} />
-    </div>
-    <p className="gym-log-count">{historyTotals(history.data?.summary, 'kg')}</p>
-    {history.phase === 'loading' && !history.data && <p className="gym-quiet">{t('gym.share.openingLog')}</p>}
-    {history.phase === 'ready' && sessions.length === 0 && <section className="gym-history-empty"><p>{t('gym.logbook.noMatches')}</p><Button onClick={() => move({ year: null, month: null, exercise: '', routine: '', selected: null })}>{t('gym.share.clearFilters')}</Button></section>}
-    {!selected && consistency && <p className="gym-public-consistency">{consistency}</p>}
-    {sessions.length > 0 && <div className="gym-history-workspace">
-      <aside className={`gym-history-index is-${filters.density}`} aria-label={t('gym.share.historyLabel')} onClick={preview ? (event) => {
-        const anchor = event.target.closest('a[data-session], a[href]');
-        if (!anchor) return;
-        event.preventDefault(); setLocalFilters(historyQuery(anchor.getAttribute('href')));
-      } : undefined}>
-        <HistoryIndex unit="kg" dense={history.data?.summary?.sessions > 50 || filters.density === 'compact'} sessions={sessions} selected={selected?.id} hrefOf={(session) => publicLogHref(token ?? 'preview', { ...filters, selected: session.id })} />
-        {history.data?.next ? <button type="button" className="gym-older" disabled={history.more === 'loading'} onClick={history.load}>{history.more === 'loading' ? t('gym.share.loading') : history.more === 'failed' ? t('gym.share.retryOlder') : t('gym.share.loadOlder')}</button> : sessions.length > 0 && <p className="gym-share-meta">{t('gym.share.endOfHistory')}</p>}
-      </aside>
-      <div className="gym-history-detail">
-        {filters.selected && !selected ? <p className="gym-quiet">{history.data?.next ? t('gym.share.openingSelected') : t('gym.share.notInHistory')}</p> : selected ? <SharedWorkoutReader catalog={history.data?.exercises ?? []} session={selected} previous={sessions[sessions.indexOf(selected) + 1]} next={sessions[sessions.indexOf(selected) - 1]} onSelect={(id) => move({ selected: id })} onBack={() => move({ selected: null })} hasOlder={Boolean(history.data?.next)} onOlder={() => setOlderFor(selected.id)} olderBusy={Boolean(olderFor)} /> : <><div className="gym-progress-head"><h2 className="gym-section-title">{t('gym.share.progress')}</h2>{consistency && <p className="gym-consistency">{consistency}</p>}</div><ProgressCards log={progressLog} readOnly unit="kg" /></>}
+    <section className={`gym-log is-${filters.exercise ? 'folded' : 'days'}${narrow ? ' is-narrow' : ''}${railFits ? ' has-rail' : ''}`}>
+      <div className="gym-log-main">
+        {narrow && <div className="gym-log-chips">{controls.date}{controls.routine}{controls.movement}</div>}
+        {!railFits && rail}
+        <div className="gym-log-caption"><span className="gym-log-count">{history.data?.summary ? historyTotals(history.data.summary, 'kg') : t('gym.share.openingLog')}</span></div>
+        <LogTable bands={bands} view={filters.exercise ? 'folded' : 'days'} heads={narrow ? null : controls} narrow={narrow} density={filters.density} unit="kg"
+          highlight={filters.selected} foot={ready && bands.length ? { state: history.data?.next ? ({ idle: 'more', loading: 'loading', failed: 'failed' }[history.more]) : 'end', onLoad: history.load } : null} />
+        {ready && bands.length === 0 && <section className="gym-log-state gym-log-empty"><p>{t('gym.logbook.noMatches')}</p>
+          <Button variant="secondary" size="sm" onClick={() => move({ year: null, month: null, exercise: '', routine: '' })}>{t('gym.share.clearFilters')}</Button></section>}
       </div>
-    </div>}
+      {railFits && <aside className="gym-log-rail" aria-label={t('gym.share.progress')}>{rail}</aside>}
+    </section>
     {!preview && <p className="gym-public-private">{t('gym.share.coachNotShared')}</p>}
   </div>;
-}
-
-export function SharedWorkoutReader({ catalog = [], session, previous, next, onSelect, onBack, hasOlder, onOlder, olderBusy }) {
-  const [expanded, setExpanded] = useState(() => new Set());
-  const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-  const date = new Date(session.startedAt).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-  const clock = (at) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  return <article className="gym-shared-reader">
-    <nav className="gym-reader-neighbors">
-      <button className="gym-shared-back" type="button" onClick={onBack}>{t('gym.share.readerBack')}</button>
-      <button type="button" disabled={olderBusy || (!previous && !hasOlder)} onClick={() => previous ? onSelect(previous.id) : onOlder()}>{olderBusy ? t('gym.share.loading') : t('gym.share.previous', { workout: <span className="gym-reader-nav-long">{t('gym.share.navWorkout')}</span> })}</button>
-      <button type="button" disabled={!next} onClick={() => onSelect(next.id)}>{t('gym.share.next', { workout: <span className="gym-reader-nav-long">{t('gym.share.navWorkout')}</span> })}</button>
-    </nav>
-    <h2 className="gym-title">{session.routineName || t('gym.share.freeSession')}</h2>
-    <p className="gym-detail-when">{date} · {clock(session.startedAt)}–{clock(session.finishedAt)}</p>
-    <dl className="gym-reader-totals"><div><dt>{t('gym.share.totalSets')}</dt><dd>{session.workingSetCount ?? session.setCount}</dd></div><div><dt>{t('gym.share.totalReps')}</dt><dd>{session.reps}</dd></div><div><dt>{t('gym.share.totalExternal')}</dt><dd>{session.tonnageKg === null ? '—' : number.format(session.tonnageKg)}</dd></div></dl>
-    {groupByExercise(session.sets ?? []).map(([exerciseId, sets]) => {
-      const scheme = sharedSetScheme(sets);
-      const collapsed = scheme && !expanded.has(exerciseId);
-      const totals = session.movements?.find((movement) => movement.exerciseId === exerciseId);
-      const bodyweight = catalog.find((movement) => movement.id === exerciseId)?.equipment === 'bodyweight';
-      return <section className="gym-share-movement" key={exerciseId}>
-        <header>
-          <h3>{sets[0].exercise}</h3>
-          {scheme ? <button type="button" className="gym-movement-expand" aria-label={collapsed ? t('gym.share.expandMovement', { movement: sets[0].exercise }) : t('gym.share.collapseMovement', { movement: sets[0].exercise })} aria-expanded={!collapsed} onClick={() => setExpanded((current) => { const next = new Set(current); if (next.has(exerciseId)) next.delete(exerciseId); else next.add(exerciseId); return next; })}><img src={collapsed ? new URL('../logbook/assets/expand.svg', import.meta.url).href : new URL('../logbook/assets/collapse.svg', import.meta.url).href} width="12" height="12" alt="" /></button> : <span className="gym-movement-state" aria-hidden="true"><img src={new URL('../logbook/assets/collapse.svg', import.meta.url).href} width="12" height="12" alt="" /></span>}
-          {totals && <p>{bodyweight && totals.tonnageKg === 0
-            ? t('gym.share.movementBodyweight', { reps: totals.reps })
-            : t('gym.share.movementLoad', { reps: totals.reps, load: totals.tonnageKg === null ? '—' : number.format(totals.tonnageKg) })}</p>}
-        </header>
-        {collapsed ? <button type="button" className="gym-share-scheme" aria-expanded="false" aria-label={t('gym.share.showEverySet', { movement: sets[0].exercise })} onClick={() => setExpanded((current) => new Set([...current, exerciseId]))}><span className="gym-share-ticks" aria-hidden="true">{sets.map((set) => <i key={set.id} />)}</span>{scheme}</button> : <ul className="gym-share-sets">{sets.map((set) => <li key={set.id}><i aria-hidden="true" /><span className="gym-share-set-line"><span>{set.weightKg === 0 ? t('gym.share.bodyweight') : number.format(set.weightKg)}</span><span className="gym-share-set-times">×</span><span>{set.reps}</span></span>{set.rpe != null && <span>{t('gym.share.rpeUpper', { rpe: set.rpe })}</span>}</li>)}</ul>}
-      </section>;
-    })}
-    {(session.sets ?? []).length === 0 && <p>{t('gym.share.noSetsInWorkout')}</p>}
-  </article>;
 }

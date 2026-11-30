@@ -109,6 +109,21 @@ export function workoutStep(name, props) {
   try { track(name, props); } catch { /* reporting cannot stop a workout */ }
 }
 
+// The log's steps on the web, each property one of a closed set of labels: a filter applied or cleared, a cell's edit
+// committed or cancelled, a set added or removed, and the shell bar's Weigh in under the iPhone's `gym_action` for it.
+// Never a movement's or a routine's name, an id, a load, reps or a note.
+const LOG_LABELS = Object.freeze({
+  gym_log_filter: { filter: ['date', 'movement', 'routine', 'bodyweight'], action: ['apply', 'clear'] },
+  gym_log_cell: { action: ['commit', 'cancel'], outcome: ['ok', 'unchanged', 'refused', 'failed'], code: ['not-writable', 'domain'] },
+  gym_log_set: { action: ['add', 'remove'], outcome: ['ok', 'refused', 'failed'], code: ['not-writable', 'domain'] },
+  gym_action: { screen: ['log'], action: ['open'], item: ['weigh_in'] },
+});
+export function logStep(name, props) {
+  const labels = LOG_LABELS[name];
+  if (!labels || Object.entries(props).some(([key, value]) => !labels[key]?.includes(value))) return;
+  try { track(name, props); } catch { /* reporting cannot stop the log */ }
+}
+
 // Coach's steps (WD7) under the iPhone's names and values (docs/IOS_OBSERVABILITY.md), each property one of a closed set of
 // labels: never a name or an id of a workout, a routine, a movement or a proposal, and never Coach's words. `gym_action` is
 // Coach opened over the workout on a fresh chat; `gym_proposal_outcome` is how a decision on a proposal ended
