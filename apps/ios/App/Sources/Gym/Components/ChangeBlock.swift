@@ -115,7 +115,7 @@ struct DiffField: View {
       Text(field.label).foregroundStyle(GymPalette.inkDim)
         .frame(width: typeSize.isAccessibilitySize ? nil : labelWidth, alignment: .leading)
       field.value(dimmed: dimmed).frame(maxWidth: .infinity, alignment: .leading)
-    }.font(.body).monospacedDigit()
+    }.font(.body)
       .accessibilityElement(children: .ignore).accessibilityLabel(field.spoken)
   }
 }
@@ -153,7 +153,6 @@ struct ProposalField: View {
   var dimmed = false
   var body: some View {
     LabeledContent { field.value(dimmed: dimmed) } label: { dimmed ? Text(field.label).foregroundStyle(GymPalette.inkDim) : Text(field.label) }
-      .monospacedDigit()
       .accessibilityElement(children: .ignore).accessibilityLabel(field.spoken)
   }
 }

@@ -137,6 +137,8 @@ struct GymRoom: View {
     .onChange(of: app.routinesRequested, initial: true) { _, requested in
       if requested { setupChecked = gym.account; app.routinesRequested = false; routinesPath = NavigationPath(); tab = .routines }
     }
+    // Every number in the room, its sheets and the workout's cover takes the system face's monospaced digits.
+    .monospacedDigit()
   }
 
   // A stack whose front screen hides the tab bar takes the accessory away with it.
@@ -273,11 +275,11 @@ struct HiddenWorkoutAccessory: View {
         HStack(spacing: RoomSpace.related) {
           Image(systemName: "dumbbell.fill").foregroundStyle(GymPalette.accent)
           if placement == .inline {
-            Text(clock).monospacedDigit().foregroundStyle(GymPalette.inkDim)
+            Text(clock).foregroundStyle(GymPalette.inkDim)
           } else {
             HStack(spacing: 0) {
               Text(name).fontWeight(.semibold).foregroundStyle(GymPalette.ink).lineLimit(1).truncationMode(.tail)
-              Text(" · \(clock)").monospacedDigit().foregroundStyle(GymPalette.inkDim).fixedSize()
+              Text(" · \(clock)").foregroundStyle(GymPalette.inkDim).fixedSize()
             }
           }
         }.font(.subheadline).padding(.horizontal, RoomSpace.inset).frame(maxWidth: .infinity, alignment: .leading)

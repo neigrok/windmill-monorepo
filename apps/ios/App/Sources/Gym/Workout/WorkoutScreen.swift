@@ -437,7 +437,7 @@ struct WorkoutLedgerRow: View {
         .foregroundStyle(mark.colour).opacity(row.place == .planned ? 0 : 1)
         .contentTransition(RoomMotion.symbol(reduceMotion: reduceMotion))
         .accessibilityHidden(true).accessibilityRemoveTraits(.isSelected)
-    }.font(.body.monospacedDigit())
+    }.font(.body)
       .roomMotion(row).roomMotion(unsent)
       .accessibilityElement(children: row.place == .planned ? .ignore : .combine)
       .accessibilityLabel(spoken)
@@ -515,7 +515,7 @@ struct WorkoutFacts: View {
             }.accessibilityElement(children: .ignore)
               .accessibilityLabel("Since last set").accessibilityValue(Self.spokenRest(sinceMs: since, target: target))
           }
-        }.font(.subheadline.monospacedDigit()).foregroundStyle(GymPalette.inkDim)
+        }.font(.subheadline).foregroundStyle(GymPalette.inkDim)
           .onChange(of: reached) { (_: Bool, now: Bool) in if now, exerciseId == workout.selected { workout.reachRest() } }
       }
     }
@@ -603,7 +603,7 @@ struct WorkoutRack: View {
           Text(labels[index]).frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
         }.accessibilityLabel("\(labels[index]) \(basis.unit)").accessibilityIdentifier("workout-weight-step-\(index)")
       }
-    }.buttonStyle(GymInstrumentButtonStyle()).font(.body.monospacedDigit())
+    }.buttonStyle(GymInstrumentButtonStyle()).font(.body)
   }
 
   var reps: some View {
@@ -612,7 +612,7 @@ struct WorkoutRack: View {
         Image(systemName: "minus").frame(width: 56, height: 56).contentShape(Rectangle())
       }.accessibilityLabel("Fewer reps").accessibilityIdentifier("workout-reps-minus").disabled(workout.reps <= SetRules.loggedReps.lowerBound)
       Button(action: editReps) {
-        Text(GymCount.of(workout.reps, .rep)).font(.title3.monospacedDigit())
+        Text(GymCount.of(workout.reps, .rep)).font(.title3)
           .contentTransition(RoomMotion.numeral(reduceMotion: reduceMotion, value: Double(workout.reps)))
           .roomMotion(workout.reps).frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
       }.buttonStyle(.plain).foregroundStyle(GymPalette.ink).accessibilityHint("Opens the reps wheel.")

@@ -185,7 +185,7 @@ struct NoteEditor: View {
               Text("This note runs past 500 bytes. Shorten it to save.").font(.caption).foregroundStyle(GymPalette.alarm)
                 .accessibilityIdentifier("coach-note-refusal")
             } else if bytes >= 400 {
-              Text("\(bytes) of 500 bytes").font(.caption.monospacedDigit()).foregroundStyle(GymPalette.inkDim)
+              Text("\(bytes) of 500 bytes").font(.caption).foregroundStyle(GymPalette.inkDim)
             }
           }.listRowBackground(GymPalette.card)
           if !identity.isNew {
