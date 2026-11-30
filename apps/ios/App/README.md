@@ -1169,7 +1169,7 @@ still ends. The driver gives it itself after a step that ended a take with its m
 which the shared stories' replay turns off, as they feed `recover` themselves). It begins a recovery only signed in
 with a session the server takes, with no press, take or recovery under way, over the journal's scope pulled whole in
 this replica, its checkpoint clean (`Reader.checkpoint().cleanSeq`, as a claim's reconciliation waits for), and a mark
-standing, so a launch with no mark tells nothing; it reads under the signed-in account's seat. A recovery's steps are
+standing, so a launch with no mark tells nothing; the account is asked for last, and the recovery reads under its seat. A recovery's steps are
 carried out as a take's are: its result reads, its saves with the store's word after one that did not commit, its timer
 for `RESULT_POLL` and `RECOVER_FOR`, the store zone's offset, and `timeChanged()`. It opens no door and no microphone,
 keeps the screen awake for nothing and asks for no background time; the app leaving changes nothing of it, a read in

@@ -90,7 +90,7 @@ import XCTest
     XCTAssertTrue(editor.waitForExistence(timeout: 30))
     XCTAssertTrue(editor.waitForValue(Self.settled, timeout: 30),
                   "The page holds \((editor.value as? String)?.count ?? 0) characters after the relaunch")
-    XCTAssertTrue(editor.waitForValue(Self.taken, timeout: 20),
+    XCTAssertTrue(editor.waitForValue(Self.taken, timeout: 45),
                   "The page holds \((editor.value as? String)?.count ?? 0) characters once the take is recovered")
     XCTAssertFalse(app.buttons["talk-stop"].exists, "No take runs after the relaunch")
     XCTAssertFalse(app.descendants(matching: .any)["talk-line"].exists)

@@ -1,11 +1,11 @@
 import Foundation
+import WindmillPlatform
 #if DEBUG && targetEnvironment(simulator)
 import AVFAudio
 import DomainKit
 import JournalDomain
 import SyncCore
 import SyncSchema
-import WindmillPlatform
 #endif
 
 // Talk's boards (journal-talk.md §9: no test calls the service). A simulator board `journal-talk-<script>` writes the
@@ -55,8 +55,9 @@ enum TalkFixture {
     let service = PlayedTalkService(allowance: PlayedTake.allowance())
     guard let board = runtime.settings.board, board.hasPrefix("journal-talk-"), runtime.settings.restoreBoard,
           case .speaks = PlayedTake.Script(board: board).service else { return service }
+    // The page is seen holding the words as they arrived for 12 s, longer than a test's read of it can take on a runner.
     Task {
-      try? await Task.sleep(for: .seconds(4))
+      try? await Task.sleep(for: .seconds(12))
       let settled = PlayedTake.ended(PlayedTake.turns[0..<3], stop: "completed", code: nil, allowance: PlayedTake.allowance())
       service.results.give(.json(settled, status: 200), to: PlayedTake.call(1))
     }

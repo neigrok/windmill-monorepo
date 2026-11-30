@@ -253,12 +253,12 @@ import WindmillPlatform
   }
 
   // The room's word that today's page may hold a take's mark (§5.6): the room opened or came back, or the journal's scope
-  // was pulled. A recovery begins only while signed in with a session the server takes, with nothing under way, a press
-  // being checked, a take running or still ending or a recovery reading; its step, only over the journal's scope pulled
-  // whole and a mark standing. It reads under the signed-in account's seat.
+  // was pulled. Nothing begins while a press is being checked, a take runs or still ends, or a recovery reads; a recovery
+  // begins only over the journal's scope pulled whole and a mark standing, and then only while signed in with a session
+  // the server takes, under whose seat it reads. The session is asked for last, so a word with no mark to recover reads
+  // nothing of the account.
   func recover() {
-    guard pressing == nil, !running, !recovering, let session = access.session(), !session.paused else { return }
-    seat = Agent.Seat(kind: .bound, key: session.account)
+    guard pressing == nil, !running, !recovering else { return }
     feed(.recover)
   }
 
@@ -331,7 +331,8 @@ import WindmillPlatform
     let begins = if case .recover = input { true } else { false }
     let read = stored(askingWhole: begins)
     if begins {
-      guard let read, read.whole, read.held.mark != nil else { return nil }
+      guard let read, read.whole, read.held.mark != nil, let session = access.session(), !session.paused else { return nil }
+      seat = Agent.Seat(kind: .bound, key: session.account)
       toldRecovered = false
     }
     let at: Int64, held: HeldPage

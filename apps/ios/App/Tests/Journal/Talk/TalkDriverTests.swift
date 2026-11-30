@@ -1749,13 +1749,20 @@ extension Contract {
     #expect(rig.driver.phase == .connecting && recovered.count == 1, "a recovery's end is told once, not at every step after")
   }
 
-  // Signed out, or a session the server refused, a recovery reads nothing: the mark is the replica's, its seat's.
+  // Signed out, or a session the server refused, a recovery begins nothing and reads no result: the mark is the
+  // replica's, its seat's. With no mark standing the account is not asked for at all.
   @Test(arguments: [false, true]) func signedOutARecoveryDoesNothing(_ paused: Bool) async throws {
     let rig = try marked()
     if paused { rig.room.paused = true } else { rig.room.signedInFor = 0 }
-    let fed = rig.fed
+    let asked = rig.room.sessionReads
     rig.driver.recover()
-    #expect(try rig.stored().mark != nil && rig.fed == fed && rig.driver.phase == nil && rig.telemetry.all.isEmpty)
+    #expect(try rig.stored().mark != nil && rig.driver.phase == nil && rig.telemetry.all.isEmpty && rig.room.sessionReads == asked + 1)
+    #expect(rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0 && rig.service.paths.isEmpty)
+    let unmarked = try self.rig()
+    unmarked.engine.sync()
+    let before = unmarked.room.sessionReads
+    unmarked.driver.recover()
+    #expect(unmarked.room.sessionReads == before && unmarked.driver.phase == nil)
   }
 
   // A mark of another day is cleared and nothing is written; a recover with no mark standing does nothing and tells nothing.
