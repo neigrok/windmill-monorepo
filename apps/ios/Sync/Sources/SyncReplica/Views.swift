@@ -98,7 +98,7 @@ public struct ScopeView: Sendable {
   // the view's. A field or text the registry does not declare, which a write queued under an older registry may hold, is
   // never drawn, so it never meets the one a confirmed row keeps.
   public mutating func fold(_ written: Delta) throws {
-    let delta = registry.conformed(written)
+    let delta = registry.declared(written)
     let current = loaded[delta.key] ?? ViewRecord(key: delta.key)
     var next = current
     next.lattice = try Join.record(registry.type(delta.key.type), current.lattice, delta.lattice)
