@@ -35,7 +35,11 @@ and receipts among them, and History's read are built on both domains (`turnReco
 behind a build switch off in Release, runs on the Coach engine's Swift libraries with roadmap's profile over the phone's
 copy, with its composer, a photo, conversation, receipts and Undo, History and What Coach Read, and proposals: the card, the
 review drawing the changes on the Graph and listing them, and Apply as one act with Undo (`apps/ios/App/Sources/Roadmap/Coach/`).
-No turn runs on the web yet. The roadmap's AI today is tending: a server-side agent that edits a
+On the web a turn runs behind a switch that is off for people (`web/src/products/roadmap/coach/coachSwitch.js`): the page's
+Coach (`coach/roadmapCoach.js`) runs it on the Coach engine with roadmap's profile and host over the room's standing roadmap,
+each direct write through the room's doors with its receipt and its Undo's fate, each proposal minted, a turn a closed tab
+left read back or ended, and a running turn ended before the seat changes (`coach/README.md`). It has no screen yet, and a
+signed-out browser has no credential to ask with (§11). The roadmap's AI today is tending: a server-side agent that edits a
 roadmap at once from one sentence (`backend/products/roadmap`, `TendingApi`). What a person
 sees of Coach is ruled in the [design canon](../design/roadmap-coach.md); this document says how it
 is built. The build order lives in the Roadmap Coach roadmap tree, which the dogfood tree
@@ -882,7 +886,9 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
   iPhone, where the tool host throws it to its caller, by the wiring that calls it, as `roadmap_write`
   with the write `coachUndo`.
 - The backend logs nothing of a turn but the pass it signed.
-- The iPhone's are listed in its observability document (`docs/IOS_OBSERVABILITY.md`); the web's will be in its notes when built.
+- The iPhone's are listed in its observability document (`docs/IOS_OBSERVABILITY.md`), the web's in `web/OBSERVABILITY.md`:
+  what a turn tells there (`roadmap_coach_turn`, `roadmap_coach_ability`, `roadmap_coach_ask_refused`, `roadmap_coach_stopped`,
+  `roadmap_coach_write_undone`) and the operation `roadmap-coach-turn`; the events of the screens are not built.
 
 ## §14 What must be built beneath Coach
 

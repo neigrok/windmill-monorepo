@@ -204,7 +204,8 @@ export class RoadmapCoach {
   // Coach engine §5, the process ends: each turn the device marks is settled, one at a time. A mark naming a message its
   // writer ended lets go of it, and so does one naming a message gone from a replica caught up with its log; a turn this
   // replica has not ended is read back where its last round's answer can still be read, and ended `interrupted`
-  // otherwise, as the engine decides. One whose lock another tab holds is that tab's.
+  // otherwise, as the engine decides. One whose lock another tab holds is that tab's. With none left to read back, the
+  // pictures no message names any more leave the device.
   async settleLeft() {
     return this.runtime.withLock(OPENING, { ifAvailable: false }, async () => {
       if (this.running) return;
@@ -226,6 +227,9 @@ export class RoadmapCoach {
         await lease.held;
         return;
       }
+      // A replica behind its log cannot tell a message gone from one not yet arrived, so it sweeps no picture.
+      const caughtUp = records.read(RoadmapScopes.account, (read) => read.isAnonymous || (read.firstPullComplete() && read.checkpoint().cleanSeq !== null));
+      if (!caughtUp) return;
       const swept = await records.act(new SweepPictures());
       if (swept.kind === 'refused') this.tells.fault('sweep', new Error('the picture sweep was refused'));
     });
@@ -376,7 +380,7 @@ export class RoadmapCoach {
 
   // Coach engine §5: Stop takes effect before the next round or the next call; the round in flight is read to its end.
   stop() {
-    if (!this.running) return;
+    if (!this.running || this.snapshot.stopping) return;
     this.runner.stop();
     this.tells.stopped();
     this.publish({ stopping: true });
