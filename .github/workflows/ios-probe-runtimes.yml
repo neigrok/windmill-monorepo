@@ -143,7 +143,8 @@ jobs:
           xcrun simctl launch "$SIMULATOR" works.windmill.app
           sleep 20
           xcrun simctl io "$SIMULATOR" screenshot "$ROOM_OUT/release-launch.png" || true
-          if xcrun simctl spawn "$SIMULATOR" launchctl list | grep -q "UIKitApplication:works.windmill.app"; then
+          xcrun simctl spawn "$SIMULATOR" launchctl list > "$ROOM_OUT/launchctl.txt"
+          if grep -q "UIKitApplication:works.windmill.app" "$ROOM_OUT/launchctl.txt"; then
             outcome="running 20 s after launch"
           else
             outcome="NOT running 20 s after launch"
