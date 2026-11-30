@@ -224,7 +224,8 @@
         "reps": { "kind": "lww", "writer": "client", "domain": { "type": "number", "integer": true, "min": 1, "max": 500 } },
         "note": { "kind": "lww", "writer": "client", "unit": "bytes", "max": 4000, "domain": { "type": "string" } },
         "completedAt": { "kind": "lww", "writer": "client", "domain": { "type": "number", "integer": true, "min": 0 } }
-      }
+      },
+      "retired": ["rpe"]
     },
     {
       "type": "note",
@@ -545,7 +546,8 @@
                 "note": { "type": "string", "unit": "bytes", "max": 4000 },
                 "completedAt": { "type": "number", "integer": true, "min": 0 }
               },
-              "required": ["id", "exerciseId", "weightKg", "reps", "completedAt"]
+              "required": ["id", "exerciseId", "weightKg", "reps", "completedAt"],
+              "retired": ["rpe"]
             }
           }
         }
@@ -580,7 +582,8 @@
                 "note": { "type": "string", "unit": "bytes", "max": 4000 },
                 "completedAt": { "type": "number", "integer": true, "min": 0 }
               },
-              "required": ["id", "exerciseId", "setNumber", "weightKg", "reps", "completedAt"]
+              "required": ["id", "exerciseId", "setNumber", "weightKg", "reps", "completedAt"],
+              "retired": ["rpe"]
             }
           }
         }

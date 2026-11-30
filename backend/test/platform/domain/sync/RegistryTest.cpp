@@ -372,6 +372,25 @@ TEST(a_registry_refuses_a_field_its_kind_cannot_hold) {
            std::string("registry.types.item.fields.memo is text without a \"unit\" and a \"max\""));
 }
 
+// §2.4: a type retires the field and text names it once declared, an object domain the property names; a name is
+// declared or retired, never both.
+TEST(a_registry_retires_names_it_no_longer_declares_and_refuses_one_it_declares) {
+  CHECK_EQ(refusalOf([](Json::Value& r) {
+             r["types"][0]["retired"] = parseJson(R"(["rating"])");
+             r["types"][0]["fields"]["shape"] = parseJson(R"({"kind":"lww","writer":"client","domain":{"type":"object","properties":{"w":{"type":"number"}},"retired":["h"]}})");
+           }),
+           std::string("(admitted)"));
+  CHECK_EQ(refusalOf([](Json::Value& r) { r["types"][0]["retired"] = parseJson(R"(["title"])"); }),
+           std::string("registry.types.item both declares and retires the field \"title\""));
+  CHECK_EQ(refusalOf([](Json::Value& r) {
+             r["types"][0]["fields"]["shape"] = parseJson(R"({"kind":"lww","writer":"client","domain":{"type":"object","properties":{"w":{"type":"number"}},"retired":["w"]}})");
+           }),
+           std::string("registry.types.item.fields.shape.domain both declares and retires the property \"w\""));
+  CHECK_EQ(refusalOf([](Json::Value& r) { r["types"][0]["retired"] = parseJson(R"([])"); }),
+           std::string("registry.types.item has a \"retired\" that is not a non-empty array"));
+  CHECK_EQ(wm::gym::engine::registry().type("set")->field("rpe"), nullptr);
+}
+
 TEST(a_quantum_belongs_to_a_number_domain_at_any_depth_and_never_to_a_field) {
   CHECK_EQ(refusalOf([](Json::Value& r) {
              r["types"][0]["fields"]["size"] = parseJson(R"({"kind":"lww","writer":"client","domain":{"type":"number"},"quantum":0.01})");
