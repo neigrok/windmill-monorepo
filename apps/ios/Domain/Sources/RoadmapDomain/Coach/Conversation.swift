@@ -313,6 +313,9 @@ public struct Conversation: Sendable, Equatable {
   // The proposals each message minted, in the messages' order, then by birth and id, as the device shows them.
   public let proposals: [Shown]
 
+  // The form the conversation was asked from, none for one asked in the room (board 05.15).
+  public var form: CoachForm? { CoachForm(asked: messages) }
+
   public init(thread: CoachThread, messages: [CoachMessage], fates: [CoachWriteFate], proposals: [Shown] = []) {
     self.thread = thread
     self.messages = messages.sorted { a, b in

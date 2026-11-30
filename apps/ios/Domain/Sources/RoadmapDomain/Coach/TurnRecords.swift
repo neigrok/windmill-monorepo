@@ -12,11 +12,12 @@ import SyncSchema
 public let turnStaleMs: Int64 = 1_800_000
 
 // One call a turn made, as its Coach message records it (§9, INV-5): the ability, or `context` for what the turn was told
-// before it asked anything; the roadmap it read or wrote; `ok` or the refusal code; and of a read, how many steps it
-// answered and how many of them were done, the steps it named by id (at most 50) and the fields it asked for. Nothing of
-// what it answered.
+// before it asked anything, and `draft` beside it for the draft a turn asked from the New step form was told (§8); the
+// roadmap it read or wrote; `ok` or the refusal code; and of a read, how many steps it answered and how many of them were
+// done, the steps it named by id (at most 50) and the fields it asked for. Nothing of what it answered.
 public struct CoachCall: Sendable, Equatable {
   public static let context = "context"
+  public static let draft = "draft"
   public static let nodeIdCap = 50
 
   public let ability: String
@@ -406,10 +407,22 @@ public struct DeleteConversation: ActAction {
   }
 }
 
+// The form a conversation was asked from, where it was: the New step form, whose turns were told its draft (§8, board 05.15).
+public enum CoachForm: String, Sendable {
+  case newStep
+
+  // The form these messages were asked from, read from the calls their turns recorded: a turn asked from the New step form was
+  // told its draft. A turn that recorded no calls, ended by another device, says nothing of its form.
+  public init?(asked messages: some Sequence<CoachMessage>) {
+    guard messages.contains(where: { $0.calls?.contains { $0.ability == CoachCall.draft } == true }) else { return nil }
+    self = .newStep
+  }
+}
+
 // §9, board 11.7: every conversation the device draws, those about `current` first and then the rest, each newest first by
 // the moment of its latest message, then by id; a conversation with no message last. Each row carries what it is about, its
-// title, that moment, and the proposal it minted last, by birth, with the changes a person counts in it, its review's rows
-// (§7), and the state the device shows it in.
+// title, that moment, the form it was asked from, and the proposal it minted last, by birth, with the changes a person counts
+// in it, its review's rows (§7), and the state the device shows it in.
 public struct CoachHistory: Sendable, Equatable {
   public struct Row: Sendable, Equatable, Identifiable {
     public struct Proposal: Sendable, Equatable {
@@ -421,6 +434,7 @@ public struct CoachHistory: Sendable, Equatable {
 
     public let thread: CoachThread
     public let at: Instant?
+    public let form: CoachForm?
     public let proposal: Proposal?
 
     public var id: ID<CoachThread> { thread.id }
@@ -434,6 +448,7 @@ public struct CoachHistory: Sendable, Equatable {
     let proposals = read.repository(CoachProposal.self)
     var latest: [ID<CoachThread>: Instant] = [:]
     for message in messages { latest[message.threadId] = max(latest[message.threadId] ?? message.at, message.at) }
+    let asked = Dictionary(grouping: messages, by: \.threadId).compactMapValues { CoachForm(asked: $0) }
     var minted: [ID<CoachThread>: (proposal: CoachProposal, born: Stamp)] = [:]
     for proposal in try proposals.all(in: .drawn) {
       let born = try proposals.record(proposal.id, in: .drawn)?.born ?? .unset
@@ -441,7 +456,7 @@ public struct CoachHistory: Sendable, Equatable {
       if born > held.born || (born == held.born && held.proposal.id < proposal.id) { minted[proposal.threadId] = (proposal, born) }
     }
     let rows = try read.repository(CoachThread.self).all(in: .drawn).map { thread in
-      Row(thread: thread, at: latest[thread.id], proposal: try minted[thread.id].map {
+      Row(thread: thread, at: latest[thread.id], form: asked[thread.id], proposal: try minted[thread.id].map {
         Row.Proposal(id: $0.proposal.id, changes: ProposalReview.count($0.proposal.changes), state: try Conversation.Shown($0.proposal, in: read).state,
                      undone: $0.proposal.undone)
       })

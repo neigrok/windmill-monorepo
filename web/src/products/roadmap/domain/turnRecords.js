@@ -361,8 +361,10 @@ export class DeleteConversation {
 
 // §9, board 11.7: every conversation the device draws, those about `current` first and then the rest, each newest first
 // by the moment of its latest message, then by id; a conversation with no message last. Each row carries what it is about,
-// its title, that moment, and the proposal it minted last, by birth, with the changes a person counts in it, its review's
-// rows (§7), and the state the device shows it in.
+// its title, that moment, the form it was asked from, and the proposal it minted last, by birth, with the changes a person
+// counts in it, its review's rows (§7), and the state the device shows it in. A conversation asked from the New step form
+// is told by the draft its turns were told (§8, board 05.15); one whose turns recorded no calls, ended by another device,
+// says nothing of its form.
 export class CoachHistory {
   /**
    * @param {Reader} read
@@ -374,11 +376,13 @@ export class CoachHistory {
     /** @param {CoachProposalValue} proposal */
     const born = (proposal) => proposals.record(proposal.id.record, 'drawn')?.born ?? Stamp.UNSET;
     const rows = read.repository(CoachThread).all('drawn').map((thread) => {
-      const said = messages.filter((message) => message.threadId.equals(thread.id)).map((message) => message.at.ms);
+      const own = messages.filter((message) => message.threadId.equals(thread.id));
+      const said = own.map((message) => message.at.ms);
+      const drafted = own.some((message) => message.calls?.some((call) => /** @type {{ ability?: unknown }} */ (call)?.ability === 'draft') === true);
       const minted = proposals.all('drawn').filter((proposal) => proposal.threadId.equals(thread.id))
         .sort((a, b) => Stamp.compare(born(b), born(a)) || compareText(String(b.id.record), String(a.id.record)))[0] ?? null;
       return { thread: thread.id.json, treeId: thread.treeId, stepId: thread.stepId, title: thread.title, at: said.length ? Math.max(...said) : null,
-        proposal: minted === null ? null : { id: minted.id.json, changes: changesCounted(minted.changes), state: shownProposal(read, minted).state, undone: minted.undone } };
+        form: drafted ? 'newStep' : null, proposal: minted === null ? null : { id: minted.id.json, changes: changesCounted(minted.changes), state: shownProposal(read, minted).state, undone: minted.undone } };
     });
     /** @param {typeof rows[number]} a @param {typeof rows[number]} b */
     const newest = (a, b) => (b.at ?? -1) - (a.at ?? -1) || compareText(String(a.thread), String(b.thread));

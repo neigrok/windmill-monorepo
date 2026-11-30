@@ -797,8 +797,10 @@ what a call answered (INV-5):
 - `calls`: each call the turn made, in order, the context first as the ability `context`: `{ability, treeId, outcome,
   steps?, done?, nodeIds?, fields?}`, `treeId` null for a call about all roadmaps, `outcome` `ok` or the refusal code, and of
   a read how many steps it answered, `done` how many of them were done where the read answered it (the context, and a
-  `get_tree` that asked each step's state), the steps it named by id (at most 50) and the fields it asked for. What Coach
-  Read (board 11.8) and the line under an answer are made from them, and say no done count where a call recorded none.
+  `get_tree` that asked each step's state), the steps it named by id (at most 50) and the fields it asked for. A turn asked
+  from the New step form records the draft it was told right after the context, as the ability `draft`, `{ability, treeId,
+  outcome}` (§8). What Coach Read (board 11.8) and the line under an answer are made from them, and say no done count where
+  a call recorded none.
 - `receipts`: each direct write that landed (D-4), at most `MAX_WRITES`: `{ability, treeId, nodeId, label, change,
   fields?, items?, prerequisites?}`, `label` the step's label after the write, the person's own roadmap data in their own
   records, and `change` one of `completed`, `reset`, `changed` (with the `fields` changed, of `label`, `description` and
@@ -816,7 +818,9 @@ What a turn writes beyond its opening and end, and History's read, are proven by
   `interrupted`. Once a turn has ended, its message's text, calls and receipts are final.
 - History is one list of every conversation, each tagged with its roadmap or with "All roadmaps",
   the current roadmap's first, filtered by roadmap from the title. A conversation's proposal is tagged with the changes a
-  person counts in it and the state the device shows it in (§7).
+  person counts in it and the state the device shows it in (§7). A conversation asked from the New step form is tagged as
+  the form's (board 05.15), which History reads from the `draft` its turns were told; one whose turns recorded no calls,
+  ended by another device, is tagged as a room's.
 - Deleting a roadmap deletes the conversations and proposals about it and about every subtree under
   it, in the same gesture, on the device that deletes it. The server removes them, with their
   messages and write fates, whatever deleted the roadmap: a device, the backend's door or an Undo
