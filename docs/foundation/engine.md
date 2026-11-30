@@ -17,7 +17,7 @@ names roadmap (A.1), whose rules the JS reference model server and the C++ bindi
 roadmap and withholds its scopes (§9.2) unless its deployment serves them, as production's does. Production's roadmaps
 were adopted by [Roadmap on the sync engine](roadmap-on-the-engine.md) §8.1.
 
-**Registry contract:** The composed source registry is version 15 with minimum version 15. Gym's
+**Registry contract:** The composed source registry is version 16 with minimum version 16. Gym's
 finite normalized loads have no fixed kg bounds; exact zero is a load and an absent target remains
 last time. Derived volume and estimates are explicit null when unavailable. Older clients must
 upgrade. The explicit `other` equipment value remains supported. All legacy
