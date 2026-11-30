@@ -34,7 +34,7 @@ export function Avatar({ name, src, size = 36 }) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        fontFamily: 'var(--font-display)',
+        fontFamily: 'var(--font-text)',
         fontWeight: 600,
         fontSize: size * 0.4,
         border: '2px solid var(--surface-card)',

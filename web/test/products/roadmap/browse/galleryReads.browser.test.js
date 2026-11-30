@@ -37,7 +37,6 @@ export function fetchGallery(options) {
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 import { BrowsePage } from '/src/products/roadmap/browse/BrowsePage.jsx';
 const actualFetch = window.fetch;

@@ -8,7 +8,6 @@ const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 import '/src/products/roadmap/skilltree.css';
 import { StepDetail } from '/src/products/roadmap/step/StepDetail.jsx';
@@ -436,14 +435,14 @@ test('Enter in a nested formatted link splits its source without exposing or dup
   } finally { await page.close(); }
 });
 
-test('phone History heading uses the display token', async () => {
+test('phone History heading wears the one text face', async () => {
   const page = await open(390);
   try {
     await page.locator('.st-step-section-links').getByRole('button', { name: /history/i }).click();
     const heading = page.locator('.st-step-history-section > h3');
     assert.equal(await heading.evaluate((element) => {
       const sample = document.createElement('span');
-      sample.style.fontFamily = 'var(--font-display)';
+      sample.style.fontFamily = 'var(--font-text)';
       element.append(sample);
       const matches = getComputedStyle(element).fontFamily === getComputedStyle(sample).fontFamily;
       sample.remove();

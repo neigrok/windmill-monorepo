@@ -8,7 +8,6 @@ const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
 import React, { startTransition, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 import BoardView from '/src/products/roadmap/board/BoardView.jsx';
 import { StepDetail } from '/src/products/roadmap/step/StepDetail.jsx';

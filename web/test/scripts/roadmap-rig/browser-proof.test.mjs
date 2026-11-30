@@ -85,7 +85,7 @@ async function fixture(t) {
   const bodies = [];
   const peers = [];
   const connections = new Set();
-  const font = await readFile(new URL('../../../node_modules/@fontsource/nunito/files/nunito-latin-700-italic.woff2', import.meta.url));
+  const font = await readFile(new URL('../../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-italic.woff2', import.meta.url));
   let releaseFont;
   const fontGate = new Promise((resolve) => { releaseFont = resolve; });
   const script = 'window.analyticsScriptExecuted = true;';

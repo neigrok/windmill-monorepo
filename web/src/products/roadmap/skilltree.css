@@ -8,7 +8,7 @@
     var(--surface-canvas);
   overflow: hidden;
   overscroll-behavior: none;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
 }
 
 .st-canvas {
@@ -33,7 +33,7 @@
   pointer-events: none;
   padding: 0 var(--space-6);
   text-align: center;
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-size: var(--text-2xl);
   color: var(--text-secondary);
   background: color-mix(in srgb, var(--surface-canvas) 55%, transparent);
@@ -60,7 +60,7 @@
   pointer-events: auto;
   padding: 0 var(--space-6);
   text-align: center;
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-size: var(--text-xl);
   color: var(--text-secondary);
   background: color-mix(in srgb, var(--surface-canvas) 55%, transparent);
@@ -72,7 +72,7 @@
   gap: var(--space-3);
 }
 .st-load-error-link {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-sm);
   font-weight: 700;
   color: var(--text-secondary);
@@ -110,7 +110,7 @@
   border-radius: var(--radius-full);
   background: transparent;
   color: var(--text-primary);
-  font: 700 13px var(--font-body);
+  font: 700 13px var(--font-text);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -205,7 +205,7 @@
   width: 100%;
   margin: 0 0 2px -7px;
   padding: 1px 6px;
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: var(--text-xl);
   line-height: 1.25;
@@ -298,7 +298,7 @@
   padding: 3px 0;
   border: none;
   background: none;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 12.5px;
   line-height: 18px;
@@ -345,7 +345,7 @@
   /* fixed 14/20 px, never scaled by zoom; width and position come from the placer */
   box-sizing: border-box;
   padding: 0 4px;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 14px;
   line-height: 20px;
@@ -441,7 +441,7 @@
   align-items: stretch;
   gap: 7px;
   padding: 9px 14px;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--neutral-50);
@@ -569,7 +569,7 @@
 .st-connect-tip {
   transform: translate(-50%, 0);
   padding: 4px 9px;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-xs);
   font-weight: 600;
   white-space: nowrap;
@@ -706,7 +706,7 @@
   align-items: center;
   gap: var(--space-4);
   padding: var(--space-2) var(--space-3) var(--space-2) var(--space-5);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text-primary);
@@ -724,7 +724,7 @@
 }
 .st-selection-done {
   padding: var(--space-2) var(--space-3);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-sm);
   font-weight: 700;
   color: var(--color-bark);
@@ -770,7 +770,7 @@
   position: relative;
   min-width: 44px;
   padding: 4px 12px;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-xs);
   font-weight: 700;
   line-height: 18px;
@@ -817,7 +817,7 @@
 }
 .st-sc-heading {
   margin: 0 0 var(--space-2);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-xs);
   font-weight: 800;
   letter-spacing: var(--tracking-wide);
@@ -844,7 +844,7 @@
 }
 .st-sc-label {
   min-width: 0;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-sm);
   color: var(--text-secondary);
 }
@@ -869,7 +869,7 @@
   white-space: nowrap;
 }
 .st-sc-or {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-xs);
   color: var(--text-tertiary);
 }
@@ -880,7 +880,7 @@
   min-width: 22px;
   height: 24px;
   padding: 0 7px;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1;
@@ -895,7 +895,7 @@
   align-items: center;
   height: 24px;
   padding: 0 10px;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1;
@@ -940,7 +940,8 @@
   color: var(--text-tertiary);
 }
 .st-activity-count {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
+  font-variant-numeric: tabular-nums;
   font-size: 10px;
   letter-spacing: 0;
   color: var(--neutral-600);
@@ -991,7 +992,7 @@
   border-radius: var(--radius-md);
   background: none;
   text-align: left;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard);
 }
@@ -1066,7 +1067,8 @@
 .st-event-time {
   flex: none;
   margin-top: 3px;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
+  font-variant-numeric: tabular-nums;
   font-size: 10px;
   color: var(--text-tertiary);
 }
@@ -1306,7 +1308,8 @@
   margin-bottom: 0;
 }
 .st-check-count {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
+  font-variant-numeric: tabular-nums;
   font-size: 10px;
   color: var(--text-tertiary);
 }
@@ -1493,7 +1496,7 @@
   background: var(--surface-card);
   box-shadow: var(--focus-ring);
   resize: vertical;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-xs);
   line-height: 1.55;
   color: var(--text-primary);
@@ -1551,7 +1554,7 @@
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
   color: var(--text-secondary);
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-weight: 800;
   font-size: var(--text-sm);
 }
@@ -1706,7 +1709,7 @@
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
   overflow: hidden;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   animation: wm-fade-in-up var(--duration-base) var(--ease-soft);
 }
 
@@ -1718,7 +1721,7 @@
   padding: var(--space-4) var(--space-4) var(--space-2);
 }
 .pc-title {
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-weight: 800;
   font-size: var(--text-base);
   color: var(--text-primary);
@@ -1750,7 +1753,7 @@
 }
 .pc-mirror,
 .pc-text {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-sm);
   line-height: 22px;
   padding: 10px 12px 18px 30px;
@@ -1787,7 +1790,7 @@
   width: 18px;
   text-align: center;
   pointer-events: auto;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 12px;
   line-height: 22px;
   color: var(--text-tertiary);
@@ -1816,7 +1819,7 @@
   border-radius: var(--radius-sm);
   background: var(--surface-card);
   color: var(--text-primary);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-sm);
   font-weight: 700;
 }
@@ -1868,7 +1871,7 @@
   border: none;
   background: none;
   padding: 2px 4px;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-xs);
   font-weight: 700;
   color: var(--text-tertiary);
@@ -1913,7 +1916,7 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: var(--text-sm);
   font-weight: 800;
   padding: 10px 20px;
@@ -1933,7 +1936,7 @@
   gap: var(--space-2);
 }
 .pc-kbd {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 10px;
   opacity: 0.75;
 }
@@ -2085,7 +2088,7 @@
 .st-graph-camera .st-graph-camera-action {
   flex: 1;
   padding: 0 14px;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: 14px;
   font-weight: 700;
   line-height: 20px;
@@ -2190,7 +2193,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
 }
 
@@ -2245,7 +2248,7 @@ button.st-graph-step-title {
   background: var(--color-brand);
   color: var(--text-on-accent);
   box-shadow: var(--shadow-sm);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: 18px;
   font-weight: 700;
   line-height: 27px;
@@ -2287,7 +2290,7 @@ button.st-graph-step-title {
 
 .st-roadmap-activity-header h2 {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-size: 20px;
   font-weight: 700;
   color: var(--text-primary);
@@ -2346,7 +2349,7 @@ button.st-graph-step-title {
   background: var(--surface-sunken) !important;
   box-shadow: none !important;
   color: var(--text-secondary) !important;
-  font-family: var(--font-body) !important;
+  font-family: var(--font-text) !important;
   font-size: 10px !important;
   font-weight: 700 !important;
 }

@@ -29,7 +29,7 @@ export default Section;
 
 const wrap = { borderTop: '1px solid var(--border-subtle)', paddingTop: 16, marginTop: 16 };
 const heading = {
-  fontFamily: 'var(--font-display)', fontSize: '13px', fontWeight: 800, letterSpacing: '.01em',
+  fontFamily: 'var(--font-text)', fontSize: '13px', fontWeight: 800, letterSpacing: '.01em',
   color: 'var(--text-primary)', margin: '0 0 10px',
 };
 
@@ -58,7 +58,7 @@ export const styles = {
     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, width: '100%',
     padding: '10px', marginTop: 8, boxSizing: 'border-box',
     border: '1px dashed var(--border-strong)', borderRadius: 'var(--radius-md)', background: 'transparent',
-    fontFamily: 'var(--font-body)', fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--text-secondary)',
+    fontFamily: 'var(--font-text)', fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--text-secondary)',
     textDecoration: 'none', cursor: 'pointer',
   },
 };

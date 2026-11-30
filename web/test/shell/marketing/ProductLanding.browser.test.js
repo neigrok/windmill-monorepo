@@ -16,7 +16,6 @@ import { ProductLanding } from '/src/shell/marketing/ProductLanding.jsx';
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';
 import { DocumentDataScope } from '/src/shell/auth/accountChange.js';
 import { PRODUCTS } from '/src/shell/products.js';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 const scope = new DocumentDataScope();
 scope.reconcile({ device: { meta: {}, activeReplica: { meta: { state: 'anon' } } } });

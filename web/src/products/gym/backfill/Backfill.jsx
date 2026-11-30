@@ -591,7 +591,7 @@ function Source({ movement, name, edited }) {
       {movement.target && (
         <p className="gym-past-target">
           <span>{t('gym.backfill.target')}</span>
-          <span className="gym-past-mono">{targetLine(movement)}</span>
+          <span className="gym-past-target">{targetLine(movement)}</span>
         </p>
       )}
       {movement.lastTime && (

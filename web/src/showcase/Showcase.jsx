@@ -100,11 +100,11 @@ const NEUTRAL_SWATCHES = [
   { name: 'ink 900', hex: '#211B13', var: '--neutral-900' },
 ];
 const TYPE_SPECIMENS = [
-  { tag: 'display 4xl', size: 'var(--text-4xl)', font: 'var(--font-display)', weight: 800, text: 'Any goal, as a skill tree' },
-  { tag: 'display 2xl', size: 'var(--text-2xl)', font: 'var(--font-display)', weight: 700, text: 'Unlock the next step' },
-  { tag: 'body lg', size: 'var(--text-lg)', font: 'var(--font-body)', weight: 400, text: 'Finishing one step unlocks whatever comes next.' },
-  { tag: 'body base', size: 'var(--text-base)', font: 'var(--font-body)', weight: 400, text: 'A calm, capable tool first — a game second.' },
-  { tag: 'mono sm', size: 'var(--text-sm)', font: 'var(--font-mono)', weight: 500, text: 'XP 1,240 · STEP-04F' },
+  { tag: 'title 4xl', size: 'var(--text-4xl)', weight: 800, numeric: 'normal', text: 'Any goal, as a skill tree' },
+  { tag: 'title 2xl', size: 'var(--text-2xl)', weight: 700, numeric: 'normal', text: 'Unlock the next step' },
+  { tag: 'body lg', size: 'var(--text-lg)', weight: 400, numeric: 'normal', text: 'Finishing one step unlocks whatever comes next.' },
+  { tag: 'body base', size: 'var(--text-base)', weight: 400, numeric: 'normal', text: 'A calm, capable tool first — a game second.' },
+  { tag: 'figures sm', size: 'var(--text-sm)', weight: 500, numeric: 'tabular-nums', text: 'XP 1,240 · 3 / 5 steps' },
 ];
 
 /* ---- Share identity demo (X2) — one fake RenderModel, reused across cards ---- */
@@ -217,7 +217,7 @@ export default function Showcase() {
               <div className="wm-row" style={{ justifyContent: 'space-between', marginBottom: 'var(--space-4)' }}>
                 <div className="wm-row wm-row-tight">
                   <Badge tone="brand" dot>Living room</Badge>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)' }}>
+                  <span style={{ fontFamily: 'var(--font-text)', fontVariantNumeric: 'tabular-nums', fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)' }}>
                     3 / 5 steps
                   </span>
                 </div>
@@ -311,7 +311,7 @@ export default function Showcase() {
             <Card hoverable>
               <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', marginBottom: 'var(--space-3)' }}>
                 <span style={{ color: 'var(--color-success)' }}><Icon name="sprout" size={22} /></span>
-                <strong style={{ fontFamily: 'var(--font-display)' }}>Grow anything</strong>
+                <strong style={{ fontFamily: 'var(--font-text)' }}>Grow anything</strong>
               </div>
               <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-sm)', lineHeight: 'var(--leading-sm)' }}>
                 A roadmap can be personal growth, learning a skill, or a daily project. Hover me — I lift 2px.
@@ -320,7 +320,7 @@ export default function Showcase() {
             <Card hoverable>
               <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', marginBottom: 'var(--space-3)' }}>
                 <span style={{ color: 'var(--color-brand)' }}><Icon name="users" size={22} /></span>
-                <strong style={{ fontFamily: 'var(--font-display)' }}>Solo or shared</strong>
+                <strong style={{ fontFamily: 'var(--font-text)' }}>Solo or shared</strong>
               </div>
               <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-sm)', lineHeight: 'var(--leading-sm)' }}>
                 Track a tree on your own or invite others to climb it with you.
@@ -329,7 +329,7 @@ export default function Showcase() {
             <Card hoverable>
               <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', marginBottom: 'var(--space-3)' }}>
                 <span style={{ color: 'var(--accent-gold-600)' }}><Icon name="zap" size={22} /></span>
-                <strong style={{ fontFamily: 'var(--font-display)' }}>Earn XP</strong>
+                <strong style={{ fontFamily: 'var(--font-text)' }}>Earn XP</strong>
               </div>
               <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-sm)', lineHeight: 'var(--leading-sm)' }}>
                 Every finished step ripens a fruit and lights up the branch ahead.
@@ -466,7 +466,7 @@ export default function Showcase() {
                 {TYPE_SPECIMENS.map((t) => (
                   <div className="wm-type-row" key={t.tag}>
                     <span className="wm-type-tag">{t.tag}</span>
-                    <span style={{ fontFamily: t.font, fontSize: t.size, fontWeight: t.weight, color: 'var(--text-primary)' }}>
+                    <span style={{ fontSize: t.size, fontWeight: t.weight, fontVariantNumeric: t.numeric, color: 'var(--text-primary)' }}>
                       {t.text}
                     </span>
                   </div>

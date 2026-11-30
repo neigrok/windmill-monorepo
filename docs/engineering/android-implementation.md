@@ -369,7 +369,7 @@ Ten Dark/Daylight images verify the routine menu, editor and detail-set swipe gr
 routine deletion and weight Undo. Eight unchanged surface images use candidate APK `fb35d03f`;
 the two final band images and final lifecycle/write/failure checks use `7f3b8c4e`. Exact hashes and
 per-image provenance are in `/private/tmp/windmill-android-task05/final-band`. The band uses the
-approved 16 dp horizontal margin, native 14/20 message/action type and 12/16 monospace note line.
+approved 16 dp horizontal margin, native 14/20 message/action type and 12/16 system-sans note line.
 Its one-line weight Undo form differs intentionally from the general two-line specimen. Later
 03/17 chrome/FAB, 18 editor geometry and 23 Session copy are outside this bounded comparison.
 
@@ -431,9 +431,9 @@ logger settings callback while grouping shared type styles beside the bar.
 
 The Routines screen uses the shared 56 dp native FAB with a fixed New routine accessibility label,
 16 dp margins and 88 dp list clearance. Content has a 16 dp horizontal inset; routine rows use
-12 dp leading / 0 trailing padding, 8 dp icon and 2 dp copy gaps, and Nunito 16/22 plus 13/18 type.
+12 dp leading / 0 trailing padding, 8 dp icon and 2 dp copy gaps, and system-sans 16/22 plus 13/18 type.
 Rows retain their 68 dp minimum and grow with content. The empty title follows the approved
-Nunito ExtraBold 24/32 scale and 8 dp content inset. The signed-out suggestion and unused account/sign-in arguments
+system-sans ExtraBold 24/32 scale and 8 dp content inset. The signed-out suggestion and unused account/sign-in arguments
 are removed. The current proposal card, secondary chip and Review route remain unchanged by user
 instruction; the illustrated waiting-row replacement is deferred. Immediate deletion stays on 05's
 application-owned receipt path. The simplification pass removes the one-caller swipe wrapper.
@@ -964,7 +964,7 @@ detail change does not claim to correct them.
 The gym example retains the Shell card, reading band, caption, pager and surrounding copy. Its
 three headerless rows carry the set number, inline load basis and reps, with logged checks and an
 accent current row. The existing workout/since-set glyphs supply the clock context. The load uses
-the rack's Nunito treatment; reps and the full-width Log action keep the existing Shell positions.
+the rack's tabular system-sans treatment; reps and the full-width Log action keep the existing Shell positions.
 The animation retains the press and lands its check in row 3. Reduced motion draws the completed
 row immediately, including at zero platform animator scale. There is no separate saved line,
 old set counter, column header, last-time line or single-movement position marker.
@@ -1064,7 +1064,7 @@ empty root or behind How when opened from a connected root. The five disclosure 
 on their own page; Back returns to the same root. The copy names ChatGPT or Claude and includes
 saving notes at the Write level. Tool rows retain their credential kind, scope and since date.
 The existing signed-out Notes implementation has the approved single head and sign-in door; only
-its account sentence adopts the existing Nunito 16 sp/24 sp role. Signed-in production is unchanged.
+its account sentence adopts the existing system-sans 16 sp/24 sp role. Signed-in production is unchanged.
 
 The read adapter publishes both credential lists together. Owner, active replica and request
 generation reject responses from an earlier connection context, including an owner round trip or
@@ -1076,7 +1076,7 @@ failure boundaries stay `gym.refreshConnectedLog` and `gym.openConnections`. Exi
 `gym_screen_viewed` events retain `screen=connections|notes`; the task adds no event name.
 
 All eight linked frames are marked In production on the canonical Android page. Supporting text uses the
-Nunito 14 sp/20 sp roles, the connected heading is bold and the empty heading regular. Row title/support
+system-sans 14 sp/20 sp roles, the connected heading is bold and the empty heading regular. Row title/support
 lines have no extra gap; the caption uses 8 dp above and 16 dp below. The forward icon is the
 existing 20 dp asset. The How chevron reuses the existing note chevron at 20 dp: its normalized
 path matches the approved SVG within 0.000034 dp export precision. Paired native rendered comparison passes with the physical status-bar inset accounted for.

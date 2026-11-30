@@ -1,4 +1,4 @@
-// Ink — what an opened echo is made of, wherever it opens: a mono date in the margin, the older words in
+// Ink — what an opened echo is made of, wherever it opens: a stamped date in the margin, the older words in
 // lamp ink. The reader's answer lives on the server.
 
 import React, { useCallback, useEffect, useState } from 'react';

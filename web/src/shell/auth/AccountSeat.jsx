@@ -96,7 +96,7 @@ export function AccountSeat({ user, status, size = 36, onSignIn, onSignOut, onSe
           transition: 'transform var(--duration-fast) var(--ease-standard)',
         }}
       >
-        {display === 'label' ? <span style={{ color: 'var(--text-primary)', font: '700 13px/18px var(--font-body)' }}>{t('shell.account.label')}</span> : <>
+        {display === 'label' ? <span style={{ color: 'var(--text-primary)', font: '700 13px/18px var(--font-text)' }}>{t('shell.account.label')}</span> : <>
         <span
           style={{
             position: 'absolute',
@@ -157,7 +157,7 @@ export function AccountSeat({ user, status, size = 36, onSignIn, onSignOut, onSe
             borderRadius: 'var(--radius-lg)',
             boxShadow: 'var(--shadow-lg)',
             zIndex: 40,
-            fontFamily: 'var(--font-body)',
+            fontFamily: 'var(--font-text)',
             fontSize: 'var(--text-sm)',
             animation: reduced ? 'none' : 'wm-fade-in-up var(--duration-fast) var(--ease-soft)',
           }}
@@ -256,7 +256,7 @@ function MenuRow({ label, detail = null, onSelect }) {
     >
       {label}
       {detail != null && (
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)' }}>{detail}</span>
+        <span style={{ fontFamily: 'var(--font-text)', fontVariantNumeric: 'tabular-nums', fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)' }}>{detail}</span>
       )}
     </button>
   );

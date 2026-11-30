@@ -23,7 +23,7 @@ export function Input({
   const errorId = `${fieldId}-refusal`;
   const described = [error ? errorId : null, describedBy].filter((each) => each != null).join(' ');
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontFamily: 'var(--font-body)' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontFamily: 'var(--font-text)' }}>
       {label && (
         <label htmlFor={fieldId} style={{ fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-primary)' }}>
           {label}

@@ -118,7 +118,7 @@
 /* ---- A landing line under its step's card (flow 48, 🧩 Migration / Landing note): quiet, the run's full width. ---- */
 .st-board-landed {
   margin: 0;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 400;
   font-size: 14px;
   line-height: 20px;
@@ -139,7 +139,7 @@
   border: 0;
   border-radius: var(--radius-md);
   background: var(--surface-sunken);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 800;
   font-size: 14px;
   line-height: 20px;
@@ -230,7 +230,7 @@
   overflow: hidden;
 }
 .st-board-card-title {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 16px;
   line-height: 24px;
@@ -241,13 +241,13 @@
   color: var(--text-secondary);
 }
 .st-board-card-reason {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 12px;
   line-height: 18px;
 }
 .st-board-card-excerpt {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 400;
   font-size: 13px;
   line-height: 20px;
@@ -267,7 +267,7 @@
   padding: 0 6px 0 7px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-full);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 12px;
   line-height: 16px;
@@ -380,7 +380,7 @@
   border-radius: var(--radius-lg);
   background: var(--color-brand);
   color: var(--text-on-accent);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: var(--font-weight-extrabold);
   font-size: var(--text-xs);
   line-height: normal;
@@ -434,7 +434,7 @@
   background: transparent;
   color: inherit;
   text-align: left;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: var(--font-weight-semibold);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
@@ -450,7 +450,7 @@ button.st-board-toast-message {
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--color-brand);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: var(--font-weight-extrabold);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
