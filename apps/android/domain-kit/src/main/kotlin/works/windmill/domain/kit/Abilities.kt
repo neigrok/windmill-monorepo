@@ -5,7 +5,9 @@ import works.windmill.sync.core.JsonError
 import works.windmill.sync.core.MeasureUnit
 
 enum class AbilityClass { read, add, change, remove }
-enum class AgentRule { runs, proposes, withheld }
+// What a call of an ability does: it runs at once, mints a proposal the person reviews, fills the draft of a form the person
+// has open and reviews there, or is never offered.
+enum class AgentRule { runs, proposes, drafts, withheld }
 enum class AbilitySeats { any, bound }
 
 // Whose store a turn runs against.
