@@ -43,13 +43,14 @@ import { t } from './i18n/entry/index.js';
 import { FULL_LINE } from './notes/notes.js';
 import { loadFloorLine, NAME_IT_TO_SAVE_IT } from './routines.js';
 import { fromDisplayUnit, weightUnit } from './units.js';
+import { mintId } from './mint.js';
 
 const SCOPE = 'self/gym';
 const OPERATIONS = new Set(['routine-create', 'routine-save', 'exercise-create', 'exercise-rename',
   'preferences-save', 'note-save', 'note-reorder', 'bodyweight-save', 'set-correct', 'delete', 'undo',
   'session-import', 'session-correct', 'proposal-apply', 'proposal-dismiss', 'workout-adopt', 'workout-recover', 'refusal',
   'workout-start', 'rack-settle', 'rack-turn', 'set-log', 'plan-revise', 'workout-finish', 'pop-out',
-  'workout-proposal-apply', 'workout-proposal-dismiss', 'rest-save']);
+  'workout-proposal-apply', 'workout-proposal-dismiss', 'rest-save', 'shared-log']);
 const OUTCOMES = new Set(['saved-local', 'unchanged', 'failed', 'held', 'undone', 'closed', 'refused']);
 // What refused a write: the replica moved under the room, or the gym's rules, this device's or the server's.
 const REFUSED_BY = new Set(['not-writable', 'domain']);
@@ -503,6 +504,24 @@ export function createGymApi(engine, { event = gymStep, recovered = gymRecovery,
     return { ...result, error };
   });
   // A form checks the transaction's current log and keeps its exact draft beside the queued command.
+  // The sets of a workout a delete's window holds: the store keeps them while the drawn log has let them go. A correction
+  // names each as the store holds it, numbered after its movement's other sets and moved with the workout's start, so the
+  // hold, not the correction, decides whether it goes.
+  const heldSetsOf = (reader, record, input) => {
+    const session = reader.repository(Session).find(new Id(record, Session), 'stored');
+    const drawn = new Set(reader.repository(TrainingSet).all('drawn').map((set) => set.id.record));
+    const held = reader.repository(TrainingSet).all('stored')
+      .filter((set) => set.sessionId.record === record && !drawn.has(set.id.record) && !input.sets.some((each) => each.id === set.id.record));
+    const shift = session ? input.startedAt - session.startedAt.ms : 0;
+    const numbers = new Map();
+    for (const set of input.sets) numbers.set(set.exerciseId, Math.max(numbers.get(set.exerciseId) ?? 0, set.setNumber));
+    return held.map((set) => {
+      const setNumber = (numbers.get(set.exerciseId.record) ?? 0) + 1;
+      numbers.set(set.exerciseId.record, setNumber);
+      return { id: set.id.record, exerciseId: set.exerciseId.record, setNumber, weightKg: set.weightKg, reps: set.reps, note: set.note,
+        completedAt: Math.min(input.finishedAt, Math.max(input.startedAt, set.completedAt.ms + shift)), ...(set.rpe === null ? {} : { rpe: set.rpe }) };
+    });
+  };
   const savingWorkout = (action, input, record, { draftKey, draft } = {}) => ({ ...action,
     load: (reader) => {
       const sets = reader.repository(TrainingSet).all('stored');
@@ -798,13 +817,41 @@ export function createGymApi(engine, { event = gymStep, recovered = gymRecovery,
       return read((reader) => new TrainingHistory(reader).session(input.id));
     }),
     correctSession: (record, input, draft) => boundary('session-correct', async () => {
+      const sets = [...input.sets, ...read((reader) => heldSetsOf(reader, record, input))];
       const outcome = await runner.run(savingWorkout(CorrectSession({ ...input, id: new Id(record, Session),
         startedAt: new Instant(input.startedAt), finishedAt: new Instant(input.finishedAt),
-        sets: input.sets.map((set) => new CorrectedSet({ ...set, id: new Id(set.id, TrainingSet), exerciseId: new Id(set.exerciseId, Exercise),
+        sets: sets.map((set) => new CorrectedSet({ ...set, id: new Id(set.id, TrainingSet), exerciseId: new Id(set.exerciseId, Exercise),
           completedAt: new Instant(set.completedAt), rpeNamed: Object.hasOwn(set, 'rpe') })) }), input, record, draft));
       if (outcome.kind === 'refused') throw gymRefusalError(outcome.refusal);
       event('session-correct', outcome.kind === 'committed' ? 'saved-local' : 'unchanged');
       return read((reader) => new TrainingHistory(reader).session(record));
+    }),
+    // A set added to a finished workout, after its movement's last: a correction naming the new set alone, so every other
+    // set stays as the store holds it, one a delete's window holds included, and that delete still releases or undoes.
+    addSet: (sessionId, exerciseId, { weightKg, reps }) => boundary('session-correct', async () => {
+      const id = new Id(sessionId, Session);
+      const added = { id: new Id(mintId('set_'), TrainingSet), requestId: mintId('fix_') };
+      const outcome = await runner.run({ scope: SCOPE, refusals: GymRefusals,
+        load: (reader) => {
+          const session = reader.repository(Session).find(id, 'drawn');
+          if (session === null) return null;
+          const movement = reader.repository(TrainingSet).all('stored').filter((set) => set.sessionId.equals(id) && set.exerciseId.record === exerciseId);
+          const completedAt = Math.max(session.startedAt.ms, ...movement.map((set) => set.completedAt.ms)) + 1;
+          const action = CorrectSession({ id, requestId: added.requestId, startedAt: session.startedAt,
+            finishedAt: new Instant(Math.max(session.finishedAt?.ms ?? completedAt, completedAt)), routineName: session.name ?? '',
+            sets: [new CorrectedSet({ id: added.id, exerciseId: new Id(exerciseId, Exercise), weightKg, reps, note: '', completedAt: new Instant(completedAt),
+              setNumber: Math.max(movement.length, ...movement.map((set) => set.setNumber ?? 0)) + 1 })], preserveOtherSets: true });
+          return { open: session.finishedAt === null, action, loaded: action.load(reader) };
+        },
+        decide: (loaded) => {
+          if (loaded === null) throw new GymRefusal('unknown-record', { sentence: t('gym.runtime.setNoWorkout') });
+          if (loaded.open) throw new GymRefusal('session-open', { sentence: t('gym.runtime.workoutRunning') });
+          return loaded.action.decide(loaded.loaded);
+        },
+      });
+      if (outcome.kind === 'refused') throw gymRefusalError(outcome.refusal);
+      event('session-correct', outcome.kind === 'committed' ? 'saved-local' : 'unchanged');
+      return added.id.record;
     }),
     fixSet: (sessionId, record, fix) => boundary('set-correct', async () => {
       const id = new Id(record, TrainingSet);

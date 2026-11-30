@@ -45,7 +45,7 @@
 }
 .gym-log-clear { border: 0; background: transparent; color: var(--text-link, var(--color-brand)); font: 500 14px/20px var(--font-text); cursor: pointer; padding: 8px 0; }
 .gym-log-filters + .gym-log-count::before { content: '·'; margin-right: 12px; color: var(--gym-ink-faint); }
-.gym-log-count { margin: 0; flex: 1; color: var(--gym-ink-dim); font: 400 14px/21px var(--font-text); font-variant-numeric: tabular-nums; }
+.gym-log-count { margin: 0; flex: 1; color: var(--gym-ink-dim); font: 400 13px/20px var(--font-text); font-variant-numeric: tabular-nums; }
 .gym-log-density {
   width: 32px; height: 32px; display: inline-grid; place-items: center; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: var(--gym-ink-dim); cursor: pointer;
@@ -59,7 +59,7 @@
 .gym-log-table.is-compact { --log-row: 32px; }
 .gym-log-table [role='row'] { display: grid; grid-template-columns: var(--log-cols); align-items: center; position: relative; }
 .gym-log-columns { position: sticky; top: 0; z-index: 3; background: var(--gym-canvas); }
-.gym-log-columns [role='row'] { height: 44px; border-bottom: 1px solid var(--gym-line); color: var(--gym-ink-dim); font: 400 13px/18px var(--font-text); }
+.gym-log-columns [role='row'] { height: 44px; border-bottom: 1px solid var(--gym-line); color: var(--gym-ink-dim); font: 500 12px/16px var(--font-text); }
 .gym-log-columns .gym-col-date, .gym-log-columns .gym-col-routine, .gym-log-columns .gym-col-movement { position: relative; }
 .gym-log-columns :is(.gym-col-routine, .gym-col-movement) > .gym-filter { margin-left: -8px; }
 .gym-col-set, .gym-col-e1rm { text-align: right; padding-right: 12px; font-variant-numeric: tabular-nums; }
@@ -73,24 +73,24 @@
   height: 36px;
   border-radius: 8px;
   background: var(--gym-surface);
-  font: 500 14px/20px var(--font-text);
+  font: 500 13px/20px var(--font-text);
 }
 .gym-day-band .gym-col-date { padding-left: 12px; white-space: nowrap; }
-.gym-day-facts { grid-column: 3 / 10; display: flex; align-items: center; gap: 16px; color: var(--gym-ink-dim); font: 400 14px/20px var(--font-text); font-variant-numeric: tabular-nums; }
+.gym-day-facts { grid-column: 3 / 10; display: flex; align-items: center; gap: 16px; color: var(--gym-ink-dim); font: 400 13px/20px var(--font-text); font-variant-numeric: tabular-nums; }
 .gym-fact { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .gym-fact.is-door { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .gym-fact.is-door::after { content: ''; position: absolute; inset: 0; border-radius: 8px; }
 .gym-day.is-weigh-in .gym-day-band { background: transparent; border: 1px solid var(--gym-line-strong); }
 .gym-day.is-weigh-in .gym-day-facts { grid-column: 2 / 10; padding-left: 108px; }
 
-.gym-move { min-height: var(--log-row); border-bottom: 1px solid var(--gym-line); font: 400 15px/20px var(--font-text); }
+.gym-move { min-height: var(--log-row); border-bottom: 1px solid var(--gym-line); font: 400 14px/20px var(--font-text); }
 .gym-move-name { grid-column: 3; align-self: start; display: flex; align-items: baseline; gap: 8px; min-width: 0; line-height: var(--log-row); }
-.gym-move-name :is(a, span) { color: var(--gym-ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gym-move-name :is(a, span) { color: var(--gym-ink); font-weight: 500; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gym-move-name a:hover { text-decoration: underline; }
 .gym-move-name small { color: var(--gym-ink-faint); font: 400 12px/16px var(--font-text); }
 .gym-move-name.is-narrow-name { display: none; }
 .gym-move-sets { grid-column: 4 / 9; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-self: stretch; align-items: center; }
-.gym-move .gym-col-e1rm { align-self: start; line-height: var(--log-row); color: var(--gym-ink-dim); font-size: 14px; }
+.gym-move .gym-col-e1rm { align-self: start; line-height: var(--log-row); color: var(--gym-ink-dim); font-size: 13px; }
 .gym-col-e1rm.is-best { color: var(--pr-ink); }
 .gym-best-dot { display: inline-block; width: 5px; height: 5px; margin-right: 6px; border-radius: 50%; background: var(--pr-ink); vertical-align: middle; }
 .gym-move .gym-col-menu { align-self: start; height: var(--log-row); align-items: center; }
@@ -99,10 +99,11 @@
 .gym-day.is-folded { margin-top: 0; }
 .gym-day.is-folded .gym-move > :is(.gym-col-date, .gym-col-routine, .gym-col-movement) { align-self: start; line-height: var(--log-row); }
 .gym-day.is-folded .gym-move .gym-col-date { padding-left: 12px; white-space: nowrap; }
-.gym-day.is-folded .gym-move > :is(.gym-col-date, .gym-col-routine), .gym-weight-row > :is(.gym-col-date, .gym-col-routine) { font-size: 14px; padding-right: 8px; overflow: hidden; text-overflow: ellipsis; }
+.gym-day.is-folded .gym-move > :is(.gym-col-date, .gym-col-routine), .gym-weight-row > :is(.gym-col-date, .gym-col-routine) { font-size: 13px; padding-right: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gym-day.is-folded .gym-move > .gym-col-date, .gym-weight-row > .gym-col-date { font-weight: 500; }
 .gym-day.is-folded .gym-move:hover { background: var(--gym-surface); }
 .gym-col-routine { color: var(--gym-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.gym-folded-totals { color: var(--gym-ink-dim); font-size: 14px; font-variant-numeric: tabular-nums; }
+.gym-folded-totals { color: var(--gym-ink-dim); font-size: 13px; font-variant-numeric: tabular-nums; }
 
 /* One set. */
 .gym-cell {
@@ -195,7 +196,7 @@
 .gym-menu-list.is-share { min-width: 300px; padding: 12px; }
 
 /* Bodyweight's rows. */
-.gym-weight-row { min-height: var(--log-row); border-bottom: 1px solid var(--gym-line); font: 400 15px/20px var(--font-text); font-variant-numeric: tabular-nums; }
+.gym-weight-row { min-height: var(--log-row); border-bottom: 1px solid var(--gym-line); font: 400 14px/20px var(--font-text); font-variant-numeric: tabular-nums; }
 .gym-weight-row:hover { background: var(--gym-surface); }
 .gym-weight-row .gym-col-date { padding-left: 12px; white-space: nowrap; }
 .gym-weight-row .gym-col-routine { color: var(--gym-ink-faint); }
@@ -211,7 +212,7 @@
 .gym-log-month [role='rowheader'], .gym-log-month > span { grid-column: 1 / -1; padding: 22px 12px 8px; color: var(--gym-ink-dim); font: 600 13px/18px var(--font-text); }
 .gym-log-gap [role='gridcell'] { grid-column: 1 / -1; padding: 6px 0; border-bottom: 1px solid var(--gym-line); color: var(--gym-ink-faint); font: 400 12px/18px var(--font-text); text-align: center; }
 .gym-log-notice [role='gridcell'] { grid-column: 1 / -1; margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--gym-surface); color: var(--gym-ink-dim); font: 400 14px/20px var(--font-text); }
-.gym-log-notice a { color: var(--text-link, var(--color-brand)); }
+.gym-log-notice-clear { border: 0; padding: 0; background: transparent; color: var(--text-link, var(--color-brand)); font: inherit; text-decoration: underline; cursor: pointer; }
 .gym-log-foot [role='row'] { padding: 20px 0 24px; }
 .gym-log-foot [role='gridcell'] { grid-column: 1 / -1; padding-left: 12px; }
 .gym-foot-retry { border: 0; padding: 0; background: transparent; color: var(--alarm-ink); font: 400 14px/20px var(--font-text); cursor: pointer; }
@@ -235,7 +236,7 @@
 .gym-filter { position: relative; display: inline-flex; align-items: center; }
 .gym-filter-open {
   height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: 6px;
-  background: transparent; color: var(--gym-ink-dim); font: 400 13px/18px var(--font-text); cursor: pointer; white-space: nowrap;
+  background: transparent; color: var(--gym-ink-dim); font: 500 12px/16px var(--font-text); cursor: pointer; white-space: nowrap;
 }
 .gym-filter-open:hover, .gym-filter-open[aria-expanded='true'] { background: var(--gym-surface); color: var(--gym-ink); }
 .gym-filter.is-active .gym-filter-open { color: var(--color-brand); }

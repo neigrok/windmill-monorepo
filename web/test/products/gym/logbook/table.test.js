@@ -91,7 +91,7 @@ test('two workouts on one day: the later carries the day\'s weigh-in, and a rest
   const page = history.history({});
 
   const bands = logTable({ sessions: page.sessions, next: page.next, weighIns: history.bodyweight().entries, catalog: history.exercises(),
-    progress: history.log.progress, filters: historyQuery('#/gym'), zone, now });
+    progress: history.log.progress, filters: historyQuery('#/gym'), marksClosed: true, zone, now });
 
   assert.deepEqual(bands, [
     { kind: 'weigh-in', day: '2026-11-27', weightKg: 81.4, changeKg: -0.2, sinceDays: 1 },
@@ -274,14 +274,14 @@ test('an empty history is an empty table, and weigh-ins alone are still listed',
     filters: historyQuery('#/gym'), zone, now }), [{ kind: 'weigh-in', day: '2026-11-29', weightKg: 81, changeKg: null, sinceDays: null }]);
 });
 
-test('the shared log\'s read, which carries no notes and no weigh-ins, marks no set as noted and lists no weigh-in', () => {
+test('the shared log\'s read, which carries no notes, no weigh-ins and no closing mark, marks no set as noted, lists no weigh-in and marks no workout closed on its own', () => {
   const zone = new FixedZone(0);
   const now = Date.UTC(2026, 10, 30, 12);
   const at = (hour, minute) => Date.UTC(2026, 10, 28, hour, minute);
   const rows = [
     confirmed('session', 'ses_a', { startedAt: at(17, 0), finishedAt: at(18, 0) }),
     confirmed('set', 'set_1', { sessionId: 'ses_a', exerciseId: 'bench-press', weightKg: 80, reps: 5, note: 'left shoulder', completedAt: at(17, 1) }),
-    confirmed('set', 'set_2', { sessionId: 'ses_a', exerciseId: 'bench-press', weightKg: 80, reps: 5, note: 'easy', completedAt: at(17, 2) }),
+    confirmed('set', 'set_2', { sessionId: 'ses_a', exerciseId: 'bench-press', weightKg: 80, reps: 5, note: 'easy', completedAt: at(18, 0) }),
     confirmed('weighin', '2026-11-27', { kg: 81.4, recordedAt: at(7, 0) }),
     confirmed('weighin', '2026-11-28', { kg: 81.6, recordedAt: at(7, 0) }),
   ];

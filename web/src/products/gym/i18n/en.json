@@ -119,7 +119,6 @@
   "gym.log.sessionCount": "{count, plural, one {# session} other {# sessions}}",
   "gym.finish.opening": "Opening the review…",
   "gym.finish.sessionAbsent": "That session isn’t in your log.",
-  "gym.finish.sessionDetail": "Session detail",
   "gym.finish.readFailed": "The session is saved, but this didn’t load.",
   "gym.finish.shortLine": "Keep it in the log, or drop it?",
   "gym.finish.keepIt": "Keep it",
@@ -765,5 +764,8 @@
   "gym.progress.reps": "Reps",
   "gym.progress.repsFigure": "{reps} reps",
   "gym.logbook.loadField": "{movement} set {ordinal} load in {basis}",
-  "gym.logbook.repsCell": "{movement} set {ordinal} reps"
+  "gym.logbook.repsCell": "{movement} set {ordinal} reps",
+  "gym.logbook.setNotAddedPlain": "That set wasn’t added.",
+  "gym.logbook.noWeighInsIn": "No weigh-ins in {date}.",
+  "gym.finish.backToLog": "The log"
 }

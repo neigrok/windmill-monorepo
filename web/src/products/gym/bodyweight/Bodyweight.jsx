@@ -55,7 +55,7 @@ export function WeighInSheet({ entry = null, fixedDate = null, onSave, onDelete 
     // A setting change only respells the input; saving keeps the amount the person typed.
     const write = weighInInput(field.text, date, undefined, field.unit);
     if (write.refusal) {
-      gymStep('bodyweight-save', 'refused');
+      gymStep('bodyweight-save', 'refused', 'domain');
       setRefusal(write.refusal);
       return;
     }

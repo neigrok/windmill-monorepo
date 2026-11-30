@@ -141,6 +141,7 @@ function TrainingRoom({ hash, inShell, user, status, onSignIn, onSignOut }) {
   const screen = screenIn(hash, seat, status);
   const waitsForAccount = !signedIn && (COACH_SCREENS.has(screen) || screen === 'share-log');
   const door = waitsForAccount && status === 'ghost';
+  const pagePositions = React.useRef(new Map());
   const content = React.useRef(null);
   const pageKey = screen === 'log' ? historyHref(historyQuery(hash), { selected: null }) : hash.split('?')[0];
   React.useLayoutEffect(() => {
@@ -155,8 +156,8 @@ function TrainingRoom({ hash, inShell, user, status, onSignIn, onSignOut }) {
       <div ref={content} className="gym-scroll">
         <main className={`gym-column${door ? ' has-door' : columnClass(screen)}`}>
           {(screen === 'routines' || screen === 'proposal') && <RoutinesList log={log} reviewing={screen === 'proposal' ? proposalIdOf(hash) : null} anonymous={anonymous} />}
-          {(screen === 'log' || screen === 'session') && <LogList log={log} signedIn={signedIn} anonymous={anonymous} hash={screen === 'log' ? hash : new URLSearchParams(hash.split('?').slice(1).join('?')).get('from') ?? '#/gym/log'} sessionId={screen === 'session' ? sessionIdOf(hash) : null} fixSetId={fixSetIdOf(hash)} edit={/^#\/gym\/session\/[^/?]+\/edit(?:\?|$)/.test(hash)} />}
-          {screen === 'bodyweight' && <LogList log={log} signedIn={signedIn} anonymous={anonymous} hash="#/gym/log?only=bodyweight" />}
+          {(screen === 'log' || screen === 'session') && <LogList log={log} signedIn={signedIn} anonymous={anonymous} pagePositions={pagePositions.current} hash={screen === 'log' ? hash : new URLSearchParams(hash.split('?').slice(1).join('?')).get('from') ?? '#/gym/log'} sessionId={screen === 'session' ? sessionIdOf(hash) : null} fixSetId={fixSetIdOf(hash)} edit={/^#\/gym\/session\/[^/?]+\/edit(?:\?|$)/.test(hash)} />}
+          {screen === 'bodyweight' && <LogList log={log} signedIn={signedIn} anonymous={anonymous} pagePositions={pagePositions.current} hash="#/gym/log?only=bodyweight" />}
           {screen === 'record' && <MovementRecord id={movementIdOf(hash)} from={recordFromOf(hash)} log={log} />}
           {screen === 'routine' && <RoutineEditor key={routineIdOf(hash)} id={routineIdOf(hash)} log={log} />}
           {screen === 'finish' && <FinishScreen id={finishIdOf(hash)} log={log} signedIn={signedIn} />}

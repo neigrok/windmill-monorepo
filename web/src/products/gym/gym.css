@@ -14,7 +14,6 @@
 
 .gym-room {
   --gym-bottom-panel-height: calc(64px + env(safe-area-inset-bottom, 0px));
-  --gym-log-footer-height: 86px;
   --content-safe-area-bottom: 0px;
   height: 100%;
   display: flex;

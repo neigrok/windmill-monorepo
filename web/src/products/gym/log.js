@@ -29,10 +29,6 @@ export function fixSetIdOf(hash) {
   return /^#\/gym\/session\/[A-Za-z0-9_-]+\/set\/([A-Za-z0-9_-]+)\/edit(?:\?|$)/.exec(hash || '')?.[1] ?? null;
 }
 
-export function fixSetHref(sessionId, setId, from = '#/gym/log') {
-  return `${sessionHref(sessionId)}/set/${setId}/edit?from=${encodeURIComponent(from)}`;
-}
-
 export function sessionHref(id) {
   return `#/gym/session/${id}`;
 }

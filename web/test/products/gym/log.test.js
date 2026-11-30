@@ -5,7 +5,7 @@ import {
   agoLabel, alsoReadsLabel, arrivedLabel, BACKFILL_HREF, backfillFromOf, backfillHref, backfillTargetOf, COACH_HREF, clockOf, CLOSED_ITSELF_NOTE,
   closedOnItsOwn,
   dayLabel,
-  durLabel, e1rmLabel, entryLabel, finishHref, finishIdOf, fixSetHref, fixSetIdOf, fmt, fmtKg,
+  durLabel, e1rmLabel, entryLabel, finishHref, finishIdOf, fixSetIdOf, fmt, fmtKg,
   groupByExercise,
   FREE_SESSION, FROM_PICK, FROM_ROUTINE_MENU, isFinished, isFirstSession, isNameOverCap, isNeverTrained, lastTrainedDayLabel,
   logWhenLabel, NEVER_TRAINED_ALONE,
@@ -664,9 +664,8 @@ test('loadBasisLabel — a load says whether it is each of a pair of dumbbells, 
   assert.equal(setLoadLabel({ weightKg: 0, reps: 9 }, 'kg', loadBasisLabel({ equipment: 'bodyweight' }, 0, 'kg')), 'bodyweight × 9');
 });
 
-test('focused set correction preserves the filtered history origin in its dedicated route', () => {
-  const href = fixSetHref('ses_1', 'set_2', '#/gym/log?year=2024&exercise=bench&selected=ses_1');
-  assert.equal(href, '#/gym/session/ses_1/set/set_2/edit?from=%23%2Fgym%2Flog%3Fyear%3D2024%26exercise%3Dbench%26selected%3Dses_1');
+test('an old address of a set still reads its workout and its set, with the log it came from', () => {
+  const href = '#/gym/session/ses_1/set/set_2/edit?from=%23%2Fgym%2Flog%3Fyear%3D2024%26exercise%3Dbench%26selected%3Dses_1';
   assert.equal(fixSetIdOf(href), 'set_2');
   assert.equal(sessionIdOf(href), 'ses_1');
   assert.equal(screenOf(href), 'session');

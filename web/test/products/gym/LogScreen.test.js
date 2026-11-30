@@ -49,7 +49,7 @@ test('a fix under a barbell’s load floor keeps the stored load and names it, w
   const room = await logInARoom(t);
   const fix = (setId, changes) => { const { band, row, cell } = room.cellOf(setId); return room.table().editor.fix(band, row, cell, changes); };
 
-  assert.equal(await fix('set0000001', { weightKg: -10 }), 'Enter 0 or more, or cancel to keep 100');
+  assert.deepEqual(await fix('set0000001', { weightKg: -10 }), { refusal: 'Enter 0 or more, or cancel to keep 100' });
   await settle();
   assert.deepEqual(gym.owed(), [], 'the refused load is never written');
   assert.equal(await fix('set0000002', { weightKg: -10 }), null);
@@ -210,4 +210,73 @@ test('a workout’s rows name the basis each load is read in, and only each and 
     { name: 'Back Squat', basis: null }, { name: 'Leg Press', basis: null }]);
   const { cellLoad } = await loadScreen('products/gym/logbook/LogTable.jsx');
   assert.deepEqual([cellLoad(16, 'each'), cellLoad(-10, 'added'), cellLoad(10, 'added'), cellLoad(0, 'added'), cellLoad(100, null)], ['16', '−10', '+10', 'bw', '100']);
+});
+
+test('a set removed and then a set added to the same workout: Undo still brings the removed set back', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
+  browserWith();
+  const gym = await gymAccount(t, [...sessionWithASet({ finishedAt: 1_755_003_600_000 }),
+    confirmed('set', 'set0000002', { sessionId: 'session0001', exerciseId: 'back-squat', setNumber: 2, weightKg: 100, reps: 5, note: '', completedAt: 1_755_000_700_000 })]);
+  const room = await logInARoom(t);
+  removeTheFirstSet(room);
+  await settle();
+  const { band, row } = room.cellOf('set0000002');
+  const added = await room.table().editor.add(band, row, { weightKg: 105, reps: 3 });
+  await settle();
+  room.view.redraw();
+  assert.equal(typeof added.setId, 'string');
+  assert.equal(room.transient().action.label, 'Undo');
+  room.transient().action.run();
+  await settle();
+  room.view.redraw();
+  assert.deepEqual(room.cellOf('set0000001').cell, { setId: 'set0000001', weightKg: 100, reps: 5, hasNote: false, same: false });
+  assert.deepEqual(room.cellOf(added.setId).cell, { setId: added.setId, weightKg: 105, reps: 3, hasNote: false, same: false });
+  t.mock.timers.tick(UNDO_MS * 2);
+  await settle();
+  assert.equal(gym.owed().some((line) => line.includes('delete set set0000001')), false, 'the removed set was never deleted');
+});
+
+test('a workout’s correction saved while one of its sets is held keeps that set for its Undo', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
+  browserWith();
+  await gymAccount(t, [...sessionWithASet(), confirmed('set', 'set0000002', { sessionId: 'session0001', exerciseId: 'back-squat', setNumber: 2,
+    weightKg: 110, reps: 3, note: '', completedAt: 1_755_000_700_000 })]);
+  const room = await logInARoom(t);
+  removeTheFirstSet(room);
+  await settle();
+  const { useGymApi } = await loadScreen('products/gym/gymRuntime.js');
+  const api = renderHook(t, () => useGymApi()).tree;
+  await api.correctSession('session0001', { requestId: 'fix_correction1', startedAt: 1_755_000_000_000, finishedAt: 1_755_003_600_000, routineName: 'Legs',
+    sets: [{ id: 'set0000002', exerciseId: 'back-squat', setNumber: 1, weightKg: 112.5, reps: 3, note: '', completedAt: 1_755_000_700_000 }] });
+  await settle();
+  room.transient().action.run();
+  await settle();
+  room.view.redraw();
+  assert.deepEqual(room.table().bands[0].rows[0].cells.map(({ setId, weightKg }) => ({ setId, weightKg })),
+    [{ setId: 'set0000001', weightKg: 100 }, { setId: 'set0000002', weightKg: 112.5 }]);
+});
+
+test('a set added after a workout that closed on its last set lands after that set, whatever the ids', async (t) => {
+  browserWith();
+  await gymAccount(t, sessionWithASet({ finishedAt: 1_755_000_600_000 }));
+  const room = await logInARoom(t);
+  for (let added = 0; added < 6; added += 1) {
+    const { band, row } = room.cellOf('set0000001');
+    const answer = await room.table().editor.add(band, row, { weightKg: 100 + added, reps: 5 });
+    assert.equal(typeof answer.setId, 'string', JSON.stringify(answer));
+    await settle();
+    room.view.redraw();
+    assert.equal(room.table().bands[0].rows[0].cells.at(-1).setId, answer.setId, `added set ${added + 1} is the row's last`);
+  }
+  assert.deepEqual(room.table().bands[0].rows[0].cells.map((cell) => cell.weightKg), [100, 100, 101, 102, 103, 104, 105]);
+});
+
+test('Bodyweight under a month with no weigh-in counts none and says so, naming the month', async (t) => {
+  browserWith();
+  await gymAccount(t, [...sessionWithASet(), confirmed('weighin', '2025-08-08', { kg: 80, recordedAt: 1 })]);
+  const { LogList } = await loadScreen('products/gym/Log.jsx');
+  const view = renderHook(t, () => { const screen = LogList({ log: roomLog(), hash: '#/gym/log?year=2025&month=07&only=bodyweight' }); return screen.type(screen.props); }, { live: true });
+  await settle();
+  assert.deepEqual(findByClass(view.tree, 'gym-log-count').map(textOf), ['0 weigh-ins · weights in kg']);
+  assert.deepEqual(findByClass(view.tree, 'gym-log-empty').map((block) => textOf(elementsOf(block).find((each) => each.type === 'p'))), ['No weigh-ins in July 2025.']);
 });

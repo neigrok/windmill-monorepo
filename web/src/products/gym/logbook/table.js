@@ -10,9 +10,10 @@ import { BODYWEIGHT_ONLY } from './history.js';
 // and a band per weigh-in on a day with no workout; under the Bodyweight filter, every weigh-in with the routine trained
 // that day and a gap row where more than a week passed without one. `sessions` and `next` are a history
 // page, `weighIns` the bodyweight entries, `catalog` the movements, `progress` the progress read, `filters` the history
-// query, `notes` the ids of sets holding a note (the shared log passes none) and `zone` the zone that makes a day local.
+// query, `notes` the ids of sets holding a note and `marksClosed` whether a workout that closed on its own is marked — the
+// owner's log asks both, a shared log neither — and `zone` the zone that makes a day local.
 export function logTable({ sessions, next = null, weighIns = [], catalog = [], progress = null, filters = {}, notes = new Set(),
-  zone, now = Date.now() }) {
+  marksClosed = false, zone, now = Date.now() }) {
   const days = weighInDays(weighIns, filters);
   if (filters.only === BODYWEIGHT_ONLY) {
     const trained = new Map();
@@ -36,7 +37,7 @@ export function logTable({ sessions, next = null, weighIns = [], catalog = [], p
     weighed.delete(day);
     return {
       kind: 'workout', sessionId: session.id, day, startedAt: session.startedAt, finishedAt: session.finishedAt,
-      routineId: session.routineId ?? null, routineName: session.routineName || null, closedItself: closedOnItsOwn(session, session.sets),
+      routineId: session.routineId ?? null, routineName: session.routineName || null, closedItself: marksClosed && closedOnItsOwn(session, session.sets),
       workingSets: session.workingSetCount, tonnageKg: session.tonnageKg, weighIn,
       rows: groupByExercise(session.sets).filter(([exerciseId]) => !filters.exercise || exerciseId === filters.exercise)
         .map(([exerciseId, sets]) => {

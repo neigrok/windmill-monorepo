@@ -12,7 +12,7 @@ import { mintId } from '../mint.js';
 import { CompactCards, ProgressCards } from '../progress/Progress.jsx';
 import { consistencyLine } from '../progress/progress.js';
 import { useGymRead } from '../useGymRead.js';
-import { deviceZone, useGymApi } from '../gymRuntime.js';
+import { deviceZone, gymFailure, useGymApi } from '../gymRuntime.js';
 import { logShareDescription, logShareRequest, publicLogHref, shareHistoryScope, shareDateLabel } from './logShare.js';
 import { gymApi } from '../gymApi.js';
 import './logShare.css';
@@ -157,7 +157,13 @@ export function ReadOnlyLog({ token = null, preview = null, hash = '', onReady =
   const narrow = useMediaQuery('(width < 760px)');
   const railFits = useMediaQuery('(min-width: 1360px)', true);
   const api = useMemo(() => ({ history: (query) => {
-    if (!preview) return gymApi.sharedLog(token, query);
+    // A shared log that answered 5xx or did not answer is reported; an unknown, revoked or expired link (4xx) is expected.
+    if (!preview) {
+      return gymApi.sharedLog(token, query).catch((error) => {
+        if (!(error?.status >= 400 && error.status < 500)) gymFailure('shared-log', error);
+        throw error;
+      });
+    }
     const scope = shareHistoryScope(preview, query);
     if (scope.from >= scope.until) return Promise.resolve({ sessions: [], summary: { sessions: 0, sets: 0, reps: 0, tonnageKg: 0 }, months: [], exercises: [], routines: [], next: null });
     return localApi.history({ ...scope, projection: 'progress' });

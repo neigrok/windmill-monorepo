@@ -202,5 +202,6 @@
   "gym.landingHead.description": "A workout log for lifters on a program. Each set opens with your target or last session’s numbers, and a Coach answers from your log.",
   "gym.landingHead.operatingSystem": "Web browser",
   "gym.routines.movementsHeading": "Movements",
-  "gym.routines.addMovement": "Add movement"
+  "gym.routines.addMovement": "Add movement",
+  "gym.runtime.setNoWorkout": "That workout isn’t in the log any more, so the set wasn’t added."
 }

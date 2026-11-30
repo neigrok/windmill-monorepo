@@ -56,6 +56,13 @@ export function LogTable({ bands, view = 'days', heads = null, narrow = false, d
   const [editing, setEditing] = useState(null);
   const [done, setDone] = useState(null);
   const [outlined, setOutlined] = useState(null);
+  // Where focus goes as an open cell closes: back to that set's cell, once the table draws it.
+  const [focusAfter, setFocusAfter] = useState(null);
+  useEffect(() => {
+    if (!focusAfter) return;
+    const button = grid.current?.querySelector(`[data-set="${CSS.escape(focusAfter)}"]`);
+    if (button) { button.focus(); setFocusAfter(null); }
+  }, [focusAfter, bands]);
   useEffect(() => {
     if (!highlight) return undefined;
     const band = grid.current?.querySelector(`[data-session="${CSS.escape(highlight)}"]`);
@@ -71,7 +78,7 @@ export function LogTable({ bands, view = 'days', heads = null, narrow = false, d
     const timer = setTimeout(() => setDone(null), DONE_MS);
     return () => clearTimeout(timer);
   }, [done]);
-  const cells = { editor, narrow, unit, editing, setEditing, done, setDone, grid };
+  const cells = { editor, narrow, unit, editing, setEditing, done, setDone, setFocusAfter, grid };
   const setHeads = view === 'bodyweight'
     ? [t('gym.logbook.weight'), t('gym.logbook.change'), t('gym.logbook.since')]
     : Array.from({ length: SETS_SHOWN }, (_, index) => String(index + 1));
@@ -218,24 +225,17 @@ function SetCell({ band, row, cell, index, name, basis, cells }) {
     </span>;
   }
   const move = (event) => {
-    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-    const rows = [...(grid.current?.querySelectorAll('[data-cells]') ?? [])];
-    const here = rows.findIndex((each) => each.contains(event.currentTarget));
-    if (step) {
-      event.preventDefault();
-      rows[here]?.querySelectorAll('[data-set]')[index + step]?.focus();
-    }
+    const across = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
     const down = { ArrowUp: -1, ArrowDown: 1 }[event.key];
-    if (down) {
+    if (across || down) {
       event.preventDefault();
-      const cellsThere = rows[here + down]?.querySelectorAll('[data-set]') ?? [];
-      (cellsThere[Math.min(index, cellsThere.length - 1)])?.focus();
+      focusCell(grid.current, event.currentTarget, across ?? 0, down ?? 0);
     }
     if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); editor.remove(band, row, cell); }
   };
   return (
     <span role="gridcell" className={`${className} is-editable`} title={note || undefined}>
-      <button type="button" data-set={cell.setId} aria-label={label} onKeyDown={move}
+      <button type="button" data-set={cell.setId} data-index={index} aria-label={label} onKeyDown={move}
         onClick={() => (narrow ? editor.openSheet(band, row, cell, index) : setEditing({ sessionId: band.sessionId, exerciseId: row.exerciseId, setId: cell.setId }))}>
         {ordinal}<span aria-hidden="true">{reading}</span>{cell.hasNote && <i className="gym-cell-note" aria-hidden="true" />}
       </button>
@@ -246,45 +246,62 @@ function SetCell({ band, row, cell, index, name, basis, cells }) {
 }
 
 // The open cell: load and reps as two fields, the clicked one selected, the load typed in kilograms as every gym field is.
-// Tab runs load → reps → the next set's load. Under it, one button opens the set's details: its note and Remove set.
+// Tab runs load → reps → the next set's load. Under it, one button opens the set's details: its note and Remove set. Enter
+// saves load, reps and note together, and so does leaving the cell; Escape restores them. A new set is added by Enter alone.
+// Whatever lands after the cell has moved on acts on this cell only: the open cell is `editing`'s to name.
 function EditingCell({ band, row, cell, index, name, cells }) {
-  const { editor, setEditing, setDone, grid } = cells;
+  const { editor, setEditing, setDone, setFocusAfter, grid } = cells;
   const shownLoad = fmtKg(cell.weightKg);
+  const storedNote = cell.setId ? editor.noteOf(cell.setId) ?? '' : '';
   const [load, setLoad] = useState(shownLoad);
   const [reps, setReps] = useState(String(cell.reps));
+  const [note, setNote] = useState(storedNote);
   const [refusal, setRefusal] = useState(null);
   const [details, setDetails] = useState(false);
   const [hint] = useState(() => firstEdits());
   const box = useRef(null);
   const saving = useRef(false);
   const fresh = cell.setId === null;
-  const close = () => setEditing(null);
-  const cancel = () => { editor.cancelled(); close(); };
-  const commit = async (then = null) => {
+  const mine = (current) => current && current.sessionId === band.sessionId && current.exerciseId === row.exerciseId && current.setId === cell.setId;
+  const close = (focus) => {
+    setEditing((current) => (mine(current) ? null : current));
+    if (focus) setFocusAfter(focus);
+  };
+  const refuse = (sentence) => {
+    setRefusal(sentence);
+    setEditing((current) => (mine(current) ? { ...current, refusal: sentence } : current));
+  };
+  const cancel = () => { editor.cancelled(); close(cell.setId ?? lastSetOf(row)); };
+  const commit = async ({ focus = true, then = null } = {}) => {
     if (saving.current) return;
-    const parsed = readSetFields({ weightKg: load, reps, rpe: '', note: '' });
-    if (parsed.reason) { setRefusal(parsed.reason); setEditing((current) => current && { ...current, refusal: parsed.reason }); return; }
+    const parsed = readSetFields({ weightKg: load, reps, rpe: '', note });
+    if (parsed.reason) { editor.inputRefused(); refuse(parsed.reason); return; }
     const weightKg = load === shownLoad ? cell.weightKg : parsed.value.weightKg;
-    const changes = { ...(weightKg !== cell.weightKg || fresh ? { weightKg } : {}), ...(parsed.value.reps !== cell.reps || fresh ? { reps: parsed.value.reps } : {}) };
+    const changes = { ...(weightKg !== cell.weightKg || fresh ? { weightKg } : {}), ...(parsed.value.reps !== cell.reps || fresh ? { reps: parsed.value.reps } : {}),
+      ...(!fresh && note !== storedNote ? { note } : {}) };
     saving.current = true;
-    const refused = fresh ? await editor.add(band, row, changes) : await editor.fix(band, row, cell, changes);
+    const answer = fresh ? await editor.add(band, row, changes) : await editor.fix(band, row, cell, changes);
     saving.current = false;
-    if (refused) { setRefusal(refused); setEditing((current) => current && { ...current, refusal: refused }); return; }
+    if (answer?.refusal) { refuse(answer.refusal); return; }
     if (!fresh) setDone(cell.setId);
     noteEdit();
-    if (then) then(); else close();
+    if (then) then();
+    else close(focus ? answer?.setId ?? cell.setId : null);
   };
-  const nextCell = (step) => () => {
-    const rows = [...(grid.current?.querySelectorAll('[data-cells]') ?? [])];
-    const here = rows.findIndex((each) => each.contains(box.current));
-    const target = rows[here]?.querySelectorAll('[data-set]')[index + step - (step > 0 ? 1 : 0)];
-    const setId = target?.getAttribute('data-set');
-    setEditing(setId ? { sessionId: band.sessionId, exerciseId: row.exerciseId, setId } : null);
+  // Leaving the cell saves it; a new set nobody confirmed with Enter is let go.
+  const leave = (event) => {
+    if (box.current?.contains(event.relatedTarget)) return;
+    if (fresh) { cancel(); return; }
+    commit({ focus: false });
+  };
+  const step = (direction) => () => {
+    const target = nextEditable(grid.current, box.current, index, direction);
+    setEditing((current) => (mine(current) ? (target ? { sessionId: band.sessionId, exerciseId: row.exerciseId, setId: target } : null) : current));
   };
   return (
-    <span role="gridcell" ref={box} className={`gym-cell is-open${refusal ? ' is-refused' : ''}`}
-      onBlur={(event) => { if (!box.current?.contains(event.relatedTarget) && !details) commit(); }}
+    <span role="gridcell" ref={box} className={`gym-cell is-open${refusal ? ' is-refused' : ''}`} onBlur={leave}
       onKeyDown={(event) => {
+        if (event.target.closest?.('.gym-set-details')) return;
         if (event.key === 'Enter') { event.preventDefault(); commit(); }
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); }
       }}>
@@ -292,51 +309,65 @@ function EditingCell({ band, row, cell, index, name, cells }) {
       <input className="gym-cell-load" inputMode="decimal" autoFocus value={load} aria-label={t('gym.logbook.loadField', { movement: name, ordinal: index + 1, basis: editor.basisOf(row.exerciseId) })}
         aria-invalid={Boolean(refusal)} onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => { setRefusal(null); setLoad(event.target.value); }}
-        onKeyDown={(event) => { if (event.key === 'Tab' && event.shiftKey && index > 0) { event.preventDefault(); commit(nextCell(-1)); } }} />
+        onKeyDown={(event) => { if (event.key === 'Tab' && event.shiftKey && !fresh && index > 0) { event.preventDefault(); commit({ then: step(-1) }); } }} />
       <span className="gym-cell-times" aria-hidden="true">×</span>
       <input className="gym-cell-reps" inputMode="numeric" value={reps} aria-label={t('gym.logbook.repsCell', { movement: name, ordinal: index + 1 })}
         aria-invalid={Boolean(refusal)} onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => { setRefusal(null); setReps(event.target.value); }}
-        onKeyDown={(event) => { if (event.key === 'Tab' && !event.shiftKey && !fresh) { event.preventDefault(); commit(nextCell(1)); } }} />
+        onKeyDown={(event) => { if (event.key === 'Tab' && !event.shiftKey && !fresh) { event.preventDefault(); commit({ then: step(1) }); } }} />
       {!fresh && <button type="button" className="gym-cell-details" aria-haspopup="dialog" aria-expanded={details}
         aria-label={t('gym.logbook.setDetails', { ordinal: index + 1, movement: name })} onClick={() => setDetails((shown) => !shown)}>
         <MessageSquare size={14} aria-hidden="true" />
       </button>}
-      {details && <SetDetails cell={cell} index={index} name={name} note={editor.noteOf(cell.setId) ?? ''}
-        onNote={(text) => editor.fix(band, row, cell, { note: text })}
-        onRemove={() => { setDetails(false); close(); editor.remove(band, row, cell); }}
+      {details && <SetDetails index={index} name={name} note={note} onNote={(text) => { setRefusal(null); setNote(text); }} onSave={() => commit()}
+        onRemove={() => { setDetails(false); close(null); editor.remove(band, row, cell); }}
         onClose={() => { setDetails(false); box.current?.querySelector('input')?.focus(); }} />}
     </span>
   );
 }
 
-// The set's details from the open cell: its note (a record of the set, never an instruction) and Remove set. The note lands
-// as the cell does, on Enter or on leaving it.
-function SetDetails({ cell, index, name, note, onNote, onRemove, onClose }) {
-  const [text, setText] = useState(note);
-  const [refusal, setRefusal] = useState(null);
-  const save = async () => {
-    if (text === note) return;
-    const parsed = readSetFields({ weightKg: '0', reps: '1', rpe: '', note: text });
-    if (parsed.field === 'note') { setRefusal(parsed.reason); return; }
-    const refused = await onNote(text);
-    if (refused) setRefusal(refused);
-  };
+// The set's details from the open cell: its note (a record of the set, never an instruction) and Remove set. The note is the
+// open cell's to keep: it lands with the cell, on Enter or as the cell is left.
+function SetDetails({ index, name, note, onNote, onSave, onRemove, onClose }) {
   return (
     <form className="gym-set-details" role="dialog" aria-label={t('gym.logbook.setNamed', { ordinal: index + 1, movement: name })}
-      onSubmit={(event) => { event.preventDefault(); save(); }}
+      onSubmit={(event) => { event.preventDefault(); onSave(); }}
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
       <p className="gym-set-details-name">{t('gym.logbook.setNamed', { ordinal: index + 1, movement: name })}</p>
       <label>
         <span>{t('gym.logbook.note')}</span>
-        <input autoFocus value={text} placeholder={t('gym.logbook.addNote')} aria-invalid={Boolean(refusal)}
-          onChange={(event) => { setRefusal(null); setText(event.target.value); }} onBlur={save} />
+        <input autoFocus value={note} placeholder={t('gym.logbook.addNote')} onChange={(event) => onNote(event.target.value)} />
       </label>
-      {refusal && <p className="gym-set-details-refusal" role="alert">{refusal}</p>}
       <button type="button" className="gym-set-details-remove" onClick={onRemove}>{t('gym.logbook.removeSet')}</button>
     </form>
   );
 }
+
+// The set cells a person can open, in the grid's rows: the next one across (`across`) or the nearest in the row above or
+// below (`down`), skipping a set its delete holds, which opens nothing.
+function focusCell(grid, from, across, down) {
+  const rows = [...(grid?.querySelectorAll('[data-cells]') ?? [])];
+  const here = rows.findIndex((each) => each.contains(from));
+  const index = Number(from.getAttribute('data-index'));
+  if (across) {
+    const cellsHere = [...rows[here].querySelectorAll('[data-set]')];
+    cellsHere[cellsHere.indexOf(from) + across]?.focus();
+    return;
+  }
+  const there = [...(rows[here + down]?.querySelectorAll('[data-set]') ?? [])];
+  there.sort((a, b) => Math.abs(Number(a.getAttribute('data-index')) - index) - Math.abs(Number(b.getAttribute('data-index')) - index))[0]?.focus();
+}
+
+// The set Tab moves the open cell to: the next or previous set of the row a person can open.
+function nextEditable(grid, from, index, direction) {
+  const row = [...(grid?.querySelectorAll('[data-cells]') ?? [])].find((each) => each.contains(from));
+  const candidates = [...(row?.querySelectorAll('[data-set]') ?? [])].map((each) => ({ setId: each.getAttribute('data-set'), index: Number(each.getAttribute('data-index')) }))
+    .filter((each) => (direction > 0 ? each.index > index : each.index < index))
+    .sort((a, b) => (direction > 0 ? a.index - b.index : b.index - a.index));
+  return candidates[0]?.setId ?? null;
+}
+
+const lastSetOf = (row) => row.cells.at(-1)?.setId ?? null;
 
 // The day's menu, from its band and from a row of it: Edit workout, Share workout, Session review, then Discard workout in
 // alarm ink, and the plan snapshot line under them. Which acts a day offers is the editor's to say.

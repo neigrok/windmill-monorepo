@@ -295,7 +295,7 @@ test('every log filter names its kind, and each control spells its own label and
 test('every set the owner reads is a door onto its fix: in place on a wide page, the Fix set sheet on a phone', () => {
   const table = read('logbook/LogTable.jsx');
   assert.equal(table.includes("onClick={() => (narrow ? editor.openSheet(band, row, cell, index) : setEditing({ sessionId: band.sessionId, exerciseId: row.exerciseId, setId: cell.setId }))}>"), true);
-  assert.equal(table.includes('<button type="button" data-set={cell.setId} aria-label={label} onKeyDown={move}'), true);
+  assert.equal(table.includes('<button type="button" data-set={cell.setId} data-index={index} aria-label={label} onKeyDown={move}'), true);
   assert.equal(catalog['gym.logbook.cellLabel'], 'Set {ordinal} of {movement}: {reading}{noted, select, yes {, with a note} other {}}');
 });
 
@@ -593,8 +593,9 @@ test('the finish screen has one way out, at the head of the ready state and of t
   // way back is the room's own, through the component, above the title. Its POSITION is the pin —
   // the failed read carried these same bytes before this screen had a head back at all, so the
   // substring alone proves nothing about the state that lost its foot.
-  const back = "<Back href={sessionHref(id)}>{t('gym.finish.sessionDetail')}</Back>";
-  assert.equal(catalog['gym.finish.sessionDetail'], 'Session detail');
+  // The way back opens the log at the workout's day, so it says the log.
+  const back = "<Back href={sessionHref(id)}>{t('gym.finish.backToLog')}</Back>";
+  assert.equal(catalog['gym.finish.backToLog'], 'The log');
   assert.equal((source.match(new RegExp(back.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) ?? []).length, 2);
   const ready = source.slice(source.indexOf('<section className="gym-finish-screen">'));
   assert.equal(ready.startsWith(`<section className="gym-finish-screen">\n      ${back}\n      <h1`), true, 'the ready state');
@@ -913,7 +914,7 @@ test('bodyweight: Weigh in stands in the shell bar, one sheet takes it, and the 
   assert.equal(/Keypad|LADDER|ladder|gym-rungs|record-bar/.test(screen), false, 'no ladder, no keypad, no bar chart');
   assert.equal(screen.includes('inputMode="decimal"'), true);
   assert.equal(screen.includes('type="date"'), true);
-  assert.equal(read('GymApp.jsx').includes(`{screen === 'bodyweight' && <LogList log={log} signedIn={signedIn} anonymous={anonymous} hash="#/gym/log?only=bodyweight" />}`), true);
+  assert.equal(read('GymApp.jsx').includes(`{screen === 'bodyweight' && <LogList log={log} signedIn={signedIn} anonymous={anonymous} pagePositions={pagePositions.current} hash="#/gym/log?only=bodyweight" />}`), true);
   assert.equal(screen.includes('new Bodyweight(read)'), true);
   assert.equal(log.includes("weights.weights?.stance === 'empty'"), true);
   assert.equal(screen.includes("weights.weights?.chart(windowId === 'all' ? 'all' : 'recent')"), true);
