@@ -18,13 +18,11 @@ import { RoadmapScopes } from '../../domain/roadmapRules.js';
 import { t } from '../../i18n/index.js';
 import { reportRoadmapFailure } from '../../reportFailure.js';
 import { appliedChanges } from '../changeLine.js';
-import { roomStanding } from '../roomStanding.js';
+import { NO_STANDING, roomStanding } from '../roomStanding.js';
 import { ProposalCard } from './ProposalCard.jsx';
 import { ProposalPreview } from './ProposalPreview.js';
 import { ReviewBar, ReviewSheet } from './Review.jsx';
 
-// What a proposal about a roadmap the room does not hold is read over: none.
-const NO_ROADMAP = Object.freeze({ trees: [], listRead: false });
 // The refusals of an Apply or a review's opening a moment may lift; any other reads as the roadmap gone.
 const WAITS = [AbilityCodes.roadmapUnavailable, AbilityCodes.roadmapNotReady];
 
@@ -46,7 +44,7 @@ export function useRoomProposals(coach, { scene, engine, leaveStep }) {
   const standing = useMemo(() => {
     let read = null;
     return () => {
-      if (!coach?.reading) return NO_ROADMAP;
+      if (!coach?.reading) return NO_STANDING;
       read ??= roomStanding(coach.reading, { held: coach.held, marks: coach.owner ? null : coach.progress });
       return read;
     };

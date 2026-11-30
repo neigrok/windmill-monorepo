@@ -6,6 +6,9 @@ import { readStanding } from '../domain/abilities/standing.js';
 import { RoadmapStep } from '../domain/steps.js';
 import { HeldRoadmap } from '../room/ReplicaRoadmap.js';
 
+// What stands where no room is open on a roadmap: none the device can answer of.
+export const NO_STANDING = Object.freeze({ trees: [], listRead: false });
+
 // `reading` is a reading of the device's copy (`ReplicaReading`): the room's (its `replicaRef.current`), or one of every
 // roadmap of the person's. `held` are the steps of the roadmap `heldIn`, the reading's own unless named, under the
 // Board's delete while its Undo stands (`HeldDelete.ids`): the Board writes that delete only when its hold ends, so the

@@ -23,7 +23,7 @@ import { DeleteConversation, ForgetRunningTurn, InterruptStaleTurn, RecordWriteF
 import { reportRoadmapFailure } from '../reportFailure.js';
 import { DEVICE_ZONE, ReplicaReading } from '../room/ReplicaReading.js';
 import { RoadmapProfile } from './profile.js';
-import { roomStanding } from './roomStanding.js';
+import { NO_STANDING, roomStanding } from './roomStanding.js';
 import { RoadmapToolHost } from './toolHost.js';
 import { RoadmapTurn, RoadmapTurnHost, SeatRecords } from './turnHost.js';
 import { RoadmapTurnTelemetry } from './turnTelemetry.js';
@@ -34,8 +34,6 @@ const OPENING = 'roadmap.coach.opening';
 const SEAT_REFUSALS = new Set(['off', 'update', 'sign-in']);
 const EMPTY = Object.freeze({ draft: '', turn: null, stopping: false, calling: null, refusal: null, fault: null, withdrawn: null, allowance: null, live: null,
   writes: Object.freeze([]) });
-// What a turn about a roadmap reads once no room is open on it: no roadmap the device can answer of.
-const NO_ROOM = Object.freeze({ trees: [], listRead: false });
 
 // A file the browser cannot read as a picture, or cannot fit within a copy's bounds: the person's to choose again, no fault.
 export class PictureRefused extends Error {
@@ -62,6 +60,9 @@ function openAlone(open) {
     decide: (loaded, ids) => (loaded.busy ? ActDecision.refuse({ kind: 'busy' }) : open.decide(loaded.open, ids)),
   };
 }
+
+// A replica caught up with its log: one behind it cannot tell a message gone from one not yet arrived.
+const caughtUp = (read) => read.isAnonymous || (read.firstPullComplete() && read.checkpoint().cleanSeq !== null);
 
 // Every turn the device marks, ended as its record holds it: `interrupted`, in the write that lets go of its mark, and
 // the mark of a turn whose message is gone let go of. A sign-out runs it for the turns no page here is running.
@@ -169,7 +170,7 @@ export class RoadmapCoach {
   leaveSeat() {
     this.seatHeld = this.binding;
     this.ai.clearPass();
-    this.leaving = this.runner.seatWillChange().catch((error) => { if (!(error instanceof HostUnavailable)) this.tells.fault('storage', error); });
+    this.leaving = this.runner.seatWillChange().catch((error) => this.storageFault(error));
     this.running = null;
     this.drafts.clear();
     this.everyRoadmap?.reading.close();
@@ -246,8 +247,7 @@ export class RoadmapCoach {
         const id = new Id(row.message, CoachMessage);
         const named = records.read(RoadmapScopes.account, (read) => {
           const message = read.repository(CoachMessage).find(id, 'drawn');
-          return { message, own: message !== null && writersOwn(message, read.replica, true),
-            caughtUp: read.isAnonymous || (read.firstPullComplete() && read.checkpoint().cleanSeq !== null) };
+          return { message, own: message !== null && writersOwn(message, read.replica, true), caughtUp: caughtUp(read) };
         });
         if (named.message === null ? named.caughtUp : !named.own) await records.act(new ForgetRunningTurn(id));
         if (!named.own || tried.has(row.message)) continue;
@@ -259,9 +259,8 @@ export class RoadmapCoach {
         await lease.held;
         return;
       }
-      // A replica behind its log cannot tell a message gone from one not yet arrived, so it sweeps no picture.
-      const caughtUp = records.read(RoadmapScopes.account, (read) => read.isAnonymous || (read.firstPullComplete() && read.checkpoint().cleanSeq !== null));
-      if (!caughtUp) return;
+      // A replica behind its log sweeps no picture.
+      if (!records.read(RoadmapScopes.account, caughtUp)) return;
       const swept = await records.act(new SweepPictures());
       if (swept.kind === 'refused') this.tells.fault('sweep', new Error('the picture sweep was refused'));
     });
@@ -326,7 +325,7 @@ export class RoadmapCoach {
         activity: (row, options) => room()?.activity(row, options),
         standing: () => {
           const beneath = scope.treeId === null ? this.room : room();
-          if (scope.treeId !== null && beneath === null) return NO_ROOM;
+          if (scope.treeId !== null && beneath === null) return NO_STANDING;
           return roomStanding(scope.treeId === null ? everyRoadmap : beneath.reading,
             { ...(beneath ? { held: beneath.held(), heldIn: beneath.treeId } : {}), ...(scope.treeId === null ? {} : { marks: beneath.marks() }) });
         },
@@ -436,7 +435,7 @@ export class RoadmapCoach {
         this.setDraft(live.question);
         this.publish({ withdrawn: this.withdrawnOf(live) });
       } catch (withdrawing) {
-        if (!(withdrawing instanceof HostUnavailable)) this.tells.fault('storage', withdrawing);
+        this.storageFault(withdrawing);
       }
     }
     this.publish({ fault: 'no-answer' });
