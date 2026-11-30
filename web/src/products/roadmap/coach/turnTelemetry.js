@@ -10,7 +10,7 @@ const ROUTE = '/app/roadmap';
 const ASK_REFUSALS = Object.freeze({ offline: 'offline', busy: 'busy', allowance: 'allowanceUsed', capacity: 'capacityUsed', 'sign-in': 'signIn',
   update: 'update', off: 'switchedOff', 'did-not-answer': 'didNotAnswer', 'too-long': 'tooLong', unsaved: 'unsaved',
   'account-changing': 'accountChanging', 'no-room': 'noRoom', gone: 'conversationGone' });
-const FAULTS = new Set(['storage', 'refusal', 'settle', 'sweep']);
+const FAULTS = new Set(['storage', 'settle', 'sweep']);
 
 // What a roadmap turn tells (Roadmap Coach §13), from the engine's telemetry port, the AI client's diagnostics and the
 // page's Coach: every value is a catalog name, a known code, a closed label or a number, so no question, answer, step,

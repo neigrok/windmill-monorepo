@@ -199,20 +199,18 @@ export class RoadmapTurnHost {
     if (lease === null) return null;
     lease.hold();
     const records = this.records(lease.binding);
-    const read = await records.act(new RecoverMark());
-    const mark = read.kind === 'refused' ? null : read.result.map((row) => RunningMark.of(RunningMark.prefix + row.message, { callId: row.callId, bytesBefore: row.bytesBefore }))
-      .find((each) => each !== null && String(each.message.record) === turnId) ?? null;
-    if (mark === null) return null;
+    await records.act(new RecoverMark());
     const found = records.read(RoadmapScopes.account, (reader) => {
-      const message = reader.repository(CoachMessage).find(mark.message, 'drawn');
-      return message && { message, own: writersOwn(message, reader.replica, true) };
+      const mark = RunningMark.all(reader).find((each) => String(each.message.record) === turnId) ?? null;
+      const message = mark && reader.repository(CoachMessage).find(mark.message, 'drawn');
+      return message && { mark, message, own: writersOwn(message, reader.replica, true) };
     });
     if (!found) return null;
     lease.opened = true;
     lease.committedText = found.message.text;
     const state = found.own ? 'running' : found.message.state;
     if (state === 'running') this.answering({ message: found.message.id, text: found.message.text });
-    return { lease, state, text: found.message.text, mark: { turnId, callId: mark.callId, textBytesBeforeRound: mark.bytesBefore } };
+    return { lease, state, text: found.message.text, mark: { turnId, callId: found.mark.callId, textBytesBeforeRound: found.mark.bytesBefore } };
   }
 
   // Coach engine §5 step 3.2: the text so far and the round's mark, in one write.
