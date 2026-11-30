@@ -136,8 +136,10 @@
 }
 .gym-cell.is-editable:hover .gym-cell-remove { display: grid; }
 .gym-cell-remove:hover { color: var(--alarm-ink); }
-.gym-cell.is-ghost { display: none; justify-content: center; border: 1px dashed var(--gym-line-strong); }
-.gym-move:hover .gym-cell.is-ghost, .gym-move:focus-within .gym-cell.is-ghost { display: flex; }
+/* The add-cell after a row's last set: shown on the row's hover or its own focus, and otherwise reachable by Tab yet taking no
+   room, so a row never grows or shrinks under a pointer because focus moved elsewhere. */
+.gym-cell.is-ghost { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; justify-content: center; border: 1px dashed var(--gym-line-strong); }
+.gym-move:hover .gym-cell.is-ghost, .gym-cell.is-ghost:focus-within { position: relative; width: auto; height: calc(var(--log-row) - 6px); overflow: visible; opacity: 1; }
 .gym-move.is-editing .gym-cell.is-ghost { display: none; }
 .gym-cell.is-ghost button { width: 100%; height: 100%; display: grid; place-items: center; border: 0; background: transparent; color: var(--gym-ink-dim); cursor: pointer; }
 .gym-move .gym-menu.is-quiet { visibility: hidden; }

@@ -94,7 +94,8 @@ test('Chromium 1440: a cell edits in place, Escape cancels, a refused load stays
     await page.getByRole('alert').waitFor();
     assert.equal(await page.locator('.gym-cell.is-open.is-refused').count(), 1, 'a refused load stays open and says why');
     await page.keyboard.press('Escape');
-    assert.deepEqual(await steps(page, 'gym_log_cell'), [{ action: 'commit', outcome: 'ok' }, { action: 'cancel' }, { action: 'cancel' }]);
+    assert.deepEqual(await steps(page, 'gym_log_cell'), [{ action: 'commit', outcome: 'ok' }, { action: 'cancel' }, { action: 'commit', outcome: 'refused', code: 'domain' },
+      { action: 'cancel' }]);
 
     const row = page.locator('[data-session="ses_upper"] .gym-move').nth(1);
     await row.hover();
@@ -145,8 +146,8 @@ test('Chromium 1440: the Movement head searches and folds each day into a row, B
     assert.deepEqual(await page.locator('.gym-weight-row .is-change').allTextContents(), ['+0.2', '−0.5', '']);
     await page.getByRole('button', { name: 'Clear all', exact: true }).click();
     await page.waitForFunction(() => window.location.hash === '#/gym/log');
-    assert.deepEqual(await steps(page, 'gym_log_filter'), [{ filter: 'movement', action: 'apply' }, { filter: 'bodyweight', action: 'apply' },
-      { filter: 'bodyweight', action: 'clear' }]);
+    assert.deepEqual(await steps(page, 'gym_log_filter'), [{ filter: 'movement', action: 'apply' }, { filter: 'movement', action: 'clear' },
+      { filter: 'bodyweight', action: 'apply' }, { filter: 'bodyweight', action: 'clear' }], 'choosing Bodyweight drops the movement, and says so');
 
     assert.equal(await page.evaluate(async () => {
       const { logStep } = await import('/src/products/gym/gymRuntime.js');
@@ -229,3 +230,124 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     });
   });
 }
+
+// What lands where as a person works the cells, read from the store itself.
+const stored = (page, id) => page.evaluate((wanted) => {
+  const record = window.drawnSets().find((each) => each.id === wanted);
+  return record ? { weightKg: record.f.weightKg[0], reps: record.f.reps[0], note: record.f.note[0] } : null;
+}, id);
+const benchCell = (page, index) => page.locator('[data-session="ses_upper"] .gym-move').first().locator('.gym-cell').nth(index);
+
+test('Chromium 1440: a note lands on Enter, a load and a note typed together land as the cell is left, and focus comes back to the cell', async (t) => {
+  const { tab } = await browserWith(t, { width: 1440, height: 900, rows: week(), colorScheme: 'dark' });
+  const page = await tab('#/gym');
+  await withBrowserErrors(page, async () => {
+    await benchCell(page, 1).locator('button').first().click();
+    await page.getByRole('button', { name: 'Details of set 2, Bench Press', exact: true }).click();
+    await page.locator('.gym-set-details input').fill('felt easy');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.gym-cell.is-open'));
+    assert.deepEqual(await stored(page, 'set_ses_upper_2'), { weightKg: 80, reps: 5, note: 'felt easy' });
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-set') === 'set_ses_upper_2', undefined, { timeout: 3000 });
+
+    await benchCell(page, 2).locator('button').first().click();
+    await page.getByLabel('Bench Press set 3 load in kg total', { exact: true }).fill('85');
+    await page.getByRole('button', { name: 'Details of set 3, Bench Press', exact: true }).click();
+    await page.locator('.gym-set-details input').fill('paused');
+    await page.locator('.gym-log-caption').click();
+    await page.waitForFunction(() => !document.querySelector('.gym-cell.is-open'));
+    assert.deepEqual(await stored(page, 'set_ses_upper_3'), { weightKg: 85, reps: 5, note: 'paused' });
+
+    await benchCell(page, 3).locator('button').first().click();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-set') === 'set_ses_upper_4', undefined, { timeout: 3000 });
+  });
+});
+
+test('Chromium 1440: clicking from an open cell onto another keeps the second open, and a new set nobody confirmed is not added', async (t) => {
+  const { tab } = await browserWith(t, { width: 1440, height: 900, rows: week(), colorScheme: 'dark' });
+  const page = await tab('#/gym');
+  await withBrowserErrors(page, async () => {
+    await benchCell(page, 0).locator('button').first().click();
+    await page.getByLabel('Bench Press set 1 load in kg total', { exact: true }).fill('81');
+    await benchCell(page, 1).locator('button').first().click();
+    await page.waitForFunction(() => document.querySelector('.gym-cell.is-open input')?.getAttribute('aria-label') === 'Bench Press set 2 load in kg total');
+    await page.waitForTimeout(400);
+    assert.equal(await page.getByLabel('Bench Press set 2 load in kg total', { exact: true }).count(), 1, 'the second cell stays open as the first saves');
+    assert.deepEqual(await stored(page, 'set_ses_upper_1'), { weightKg: 81, reps: 5, note: '' });
+    await page.keyboard.press('Escape');
+
+    const row = page.locator('[data-session="ses_upper"] .gym-move').nth(1);
+    const before = await page.evaluate(() => window.drawnSets().length);
+    await row.hover();
+    await row.getByRole('button', { name: 'Add a set to Barbell Row', exact: true }).click();
+    await page.getByLabel('Barbell Row set 5 reps', { exact: true }).waitFor();
+    await page.locator('.gym-log-caption').click();
+    await page.waitForFunction(() => !document.querySelector('.gym-cell.is-open'));
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => window.drawnSets().length), before, 'leaving a new set adds nothing');
+  });
+});
+
+test('Chromium 1440: the arrows step over a set its delete holds, and a removal is told once its hold lands', async (t) => {
+  const { tab } = await browserWith(t, { width: 1440, height: 900, rows: week(), colorScheme: 'dark' });
+  const page = await tab('#/gym');
+  await withBrowserErrors(page, async () => {
+    const cell = benchCell(page, 1);
+    await cell.hover();
+    await cell.getByRole('button', { name: 'Remove set 2 of Bench Press', exact: true }).click();
+    await page.getByRole('button', { name: 'Undo', exact: true }).waitFor();
+    await page.waitForFunction(() => document.querySelector('[data-session="ses_upper"] .gym-move .gym-cell.is-held'));
+    assert.deepEqual(await steps(page, 'gym_log_set'), [{ action: 'remove', outcome: 'ok' }]);
+    await benchCell(page, 2).locator('button').first().focus();
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-set')), 'set_ses_upper_1');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-set')), 'set_ses_upper_3');
+  });
+});
+
+test('Chromium 1440: a weigh-in opened from the table and a refused weigh-in are told, and an old address of a set the workout lost says so', async (t) => {
+  const { tab } = await browserWith(t, { width: 1440, height: 900, rows: week(), colorScheme: 'dark' });
+  const page = await tab('#/gym');
+  await withBrowserErrors(page, async () => {
+    await page.locator('.gym-day.is-weigh-in .gym-fact.is-door').click();
+    const sheet = page.getByRole('dialog', { name: 'Weigh in' });
+    await sheet.waitFor();
+    await sheet.getByRole('textbox').fill('1000');
+    await sheet.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.locator('.gym-weigh-refusal').waitFor();
+    assert.deepEqual(await steps(page, 'gym_action'), [{ screen: 'log', action: 'fix', item: 'weigh_in' }, { operation: 'bodyweight-save', outcome: 'refused', code: 'domain' }]);
+    await sheet.getByRole('button', { name: 'Close' }).click();
+
+    await page.evaluate(() => { window.location.hash = '#/gym/session/ses_upper/set/set_gone_0001/edit'; });
+    await page.locator('.gym-log-notice').filter({ hasText: 'That set isn’t in this workout any more.' }).waitFor();
+  });
+});
+
+test('Chromium 1440: coming back from a movement’s record keeps the person’s place in a long log', async (t) => {
+  const many = [];
+  const start = new Date(); start.setHours(17, 0, 0, 0);
+  for (let day = 1; day <= 70; day += 1) {
+    const startedAt = start.getTime() - day * 86400000;
+    const row = (type, id, fields) => ({ t: type, id, born: stamp, life: ['alive', stamp], f: Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, [value, stamp]])) });
+    many.push(row('session', `ses_day_${day}`, { startedAt, finishedAt: startedAt + 3600000 }),
+      row('set', `set_day_${day}`, { sessionId: `ses_day_${day}`, exerciseId: 'bench-press', weightKg: 60 + day / 2, reps: 5, note: '', completedAt: startedAt + 60000 }));
+  }
+  const { tab } = await browserWith(t, { width: 1440, height: 900, rows: many, colorScheme: 'dark' });
+  const page = await tab('#/gym');
+  await withBrowserErrors(page, async () => {
+    await page.locator('[data-session="ses_day_1"]').waitFor();
+    await page.evaluate(() => document.querySelector('.gym-scroll').scrollTo(0, 1e7));
+    await page.locator('[data-session="ses_day_55"]').waitFor();
+    await page.locator('[data-session="ses_day_55"]').scrollIntoViewIfNeeded();
+    const scroll = () => page.evaluate(() => document.querySelector('.gym-scroll').scrollTop);
+    const left = await scroll();
+    assert.ok(left > 2000, `deep in the log (${left})`);
+    await page.locator('[data-session="ses_day_55"] .gym-move-name a').click();
+    await page.waitForFunction(() => window.location.hash.startsWith('#/gym/movement/'));
+    await page.goBack();
+    await page.locator('[data-session="ses_day_55"]').waitFor();
+    await page.waitForFunction((at) => Math.abs(document.querySelector('.gym-scroll').scrollTop - at) < 4, left, { timeout: 8000 });
+  });
+});

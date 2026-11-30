@@ -111,13 +111,14 @@ export function workoutStep(name, props) {
 }
 
 // The log's steps on the web, each property one of a closed set of labels: a filter applied or cleared, a cell's edit
-// committed or cancelled, a set added or removed, and the shell bar's Weigh in under the iPhone's `gym_action` for it.
+// committed or cancelled, a set added or removed, and under the iPhone's `gym_action` the shell bar's Weigh in (`open`) and a
+// weigh-in opened from the table (`fix`).
 // Never a movement's or a routine's name, an id, a load, reps or a note.
 const LOG_LABELS = Object.freeze({
   gym_log_filter: { filter: ['date', 'movement', 'routine', 'bodyweight'], action: ['apply', 'clear'] },
   gym_log_cell: { action: ['commit', 'cancel'], outcome: ['ok', 'unchanged', 'refused', 'failed'], code: ['not-writable', 'domain'] },
   gym_log_set: { action: ['add', 'remove'], outcome: ['ok', 'refused', 'failed'], code: ['not-writable', 'domain'] },
-  gym_action: { screen: ['log'], action: ['open'], item: ['weigh_in'] },
+  gym_action: { screen: ['log'], action: ['open', 'fix'], item: ['weigh_in'] },
 });
 export function logStep(name, props) {
   const labels = LOG_LABELS[name];
