@@ -49,7 +49,9 @@ paid-provider acceptance are separate from this library proof.
 
 `room_stack.py` runs a phone's suite against Roadmap Coach on a local stack: the C++ backend serving roadmap through the
 sync engine (`ROADMAP_ENGINE_ENABLED=1`) and signing passes for `roadmap.coach`, the Rust AI service, a provider it plays
-and one origin in front of both. It creates its databases (`--database-prefix`), signs a throwaway account in, and has
+and one origin in front of both, its databases, listeners and processes those of
+[`tools/local-stack`](../local-stack/local_stack.py), which Talk's stack shares. It creates its databases
+(`--database-prefix`), signs a throwaway account in, and has
 `room_seed.mjs`, a browser on the web's domain and sync engine, plant *Learn to sail* and begin two conversations about it,
 the second answered by a proposal the web's domain mints, of a new step and a rewritten description. Once the suite has run,
 `room_seed.mjs read-back`, a second browser of the account, reads by sync the proposal applied and its new step. The

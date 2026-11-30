@@ -272,7 +272,8 @@ class TalkStack(LocalStack):
             raise ValueError
         if name in self.cases:
             self.cases[name].retried = True
-            self.cases[name + " attempt " + str(sum(1 for key in self.cases if key.startswith(name)))] = self.cases.pop(name)
+            attempt = name + " attempt " + str(sum(1 for key in self.cases if key == name or key.startswith(name + " attempt ")))
+            self.cases[attempt] = self.cases.pop(name)
         self.network.reset()
         account = Account(self.owners.pop(0))
         self.sign_in(account)
