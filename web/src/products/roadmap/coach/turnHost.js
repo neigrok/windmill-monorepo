@@ -78,7 +78,7 @@ export class SeatRecords {
 // One direct write of a turn, as the room's band offers its Undo and the conversation shows its receipt: Coach's message,
 // the receipt's place among the message's receipts, its facts (D-4), and the tool host's receipt through which its Undo
 // goes, with the tool host that holds it.
-export class CoachWrite {
+class CoachWrite {
   constructor({ message, index, facts, receipt, tools }) {
     this.message = message;
     this.index = index;

@@ -12,7 +12,7 @@ export const CODES = new Set(['subject_exhausted', 'free_day_exhausted', 'free_m
 
 // The kinds of error a report may name, as the beacon's are, and the names a store's failure carries: those the
 // browser's storage, its locks and IndexedDB raise, and the sync engine's own. Anything else reads `other`.
-export const ERROR_KINDS = new Set(['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError',
+const ERROR_KINDS = new Set(['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError',
   'DOMException', 'HostUnavailable', 'TurnRecordRefused', 'TransportFailure', 'TimeoutError', 'AbortError',
   'QuotaExceededError', 'SecurityError', 'InvalidStateError', 'InvalidAccessError', 'NotFoundError', 'NotSupportedError', 'NotReadableError',
   'TransactionInactiveError', 'ReadOnlyError', 'DataError', 'DataCloneError', 'ConstraintError', 'VersionError', 'UnknownError', 'ReplicaChanged']);

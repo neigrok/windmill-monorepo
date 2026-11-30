@@ -18,7 +18,7 @@ import { roadmapCoachOf } from './roadmapCoach.js';
 
 // The window's width from which Coach docks beside the room: the room keeps 744px beside the 416px panel, and lays out
 // for the width it has. Narrower, Coach is a bottom sheet over the room, and in the room's phone band a page.
-export const DOCKS_FROM = 1160;
+const DOCKS_FROM = 1160;
 
 const docking = {
   query: () => window.matchMedia(`(min-width: ${DOCKS_FROM}px)`),
