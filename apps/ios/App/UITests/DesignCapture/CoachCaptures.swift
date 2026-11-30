@@ -141,7 +141,7 @@ final class CoachCaptures: DesignCapture {
 
   func testProposalPending() {
     captureBoard("08.2-coach-proposal-pending") { look in askBoard("change", "Is Push A still doing anything?", look) }
-    captureBoard("08.3-coach-proposal-expanded", in: Look.both + Look.bothAtLargestText) { look in
+    captureBoard("08.3-coach-proposal-expanded", in: Look.both + Look.bothAtAX3) { look in
       let app = askBoard("change", "Is Push A still doing anything?", look)
       expandCard(app)
       return app
@@ -264,7 +264,7 @@ final class CoachCaptures: DesignCapture {
     captureBoard("08.24-coach-proposal-rest") { look in askBoard("rest", "Dips have no target.", look) }
   }
   func testLongFailureRetry() {
-    captureBoard("08.27-coach-proposal-long", in: Look.both + Look.bothAtLargestText) { look in
+    captureBoard("08.27-coach-proposal-long", in: Look.both + Look.bothAtAX3) { look in
       let app = askBoard("long", "Rebuild Push A for strength", look)
       expandCard(app)
       return app

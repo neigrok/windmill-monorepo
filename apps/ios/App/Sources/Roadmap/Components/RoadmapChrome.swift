@@ -258,6 +258,18 @@ struct DeleteRoadmapQuestion: ViewModifier {
   }
 }
 
+// A sheet's close (Roadmap · iOS 12.10): the system's close button on iOS 26, and before it the sheet's word, Done, or
+// Close on Coach's sheets.
+struct SheetClose: View {
+  let word: LocalizedStringResource
+  let action: () -> Void
+
+  var body: some View {
+    if #available(iOS 26.0, *) { Button(role: .close, action: action) }
+    else { Button(action: action) { Text(word) } }
+  }
+}
+
 extension View {
   func roadmapFoot(_ roadmap: RoadmapModel, away: Bool = false, inSheet: Bool = false, @ViewBuilder _ control: () -> some View) -> some View {
     modifier(RoadmapFoot(roadmap: roadmap, away: away, inSheet: inSheet, control: control()))

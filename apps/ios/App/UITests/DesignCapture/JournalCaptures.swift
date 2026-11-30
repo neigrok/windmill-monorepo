@@ -18,12 +18,12 @@ final class JournalCaptures: DesignCapture {
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
   }
   func testToday() { for look in Look.both { today(look) } }
-  // Journal · iOS 05.5P: the same room at the largest text.
-  func testTodayLargestText() { for look in Look.bothAtLargestText { today(look) } }
+  // Journal · iOS 05.5P: the same room at AX3.
+  func testTodayAtAX3() { for look in Look.bothAtAX3 { today(look) } }
 
   // Journal · iOS 01.5P: a refused save keeps the writing, says so under it in ink, and offers Try again.
   func testRefusedSave() {
-    for look in Look.both + Look.bothAtLargestText {
+    for look in Look.both + Look.bothAtAX3 {
       let app = launch("journal-history-refused", look)
       XCTAssertTrue(app.buttons["journal-try-again"].waitForExistence(timeout: 10))
       capture("journal-01.5-save-refused", look, app, settle: 1.5)
@@ -31,7 +31,7 @@ final class JournalCaptures: DesignCapture {
     }
   }
 
-  // Journal · iOS 02.3P–02.5P: the count's sheet at .medium (.large at the largest text), raised by year, lowered over a passage.
+  // Journal · iOS 02.3P–02.5P: the count's sheet at .medium (.large at AX3), raised by year, lowered over a passage.
   func echoes(_ look: Look) {
     let app = launch("journal-echoes", look)
     let count = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journal-echo-")).firstMatch
@@ -39,7 +39,7 @@ final class JournalCaptures: DesignCapture {
     reach(count, app).tap()
     let sheet = app.descendants(matching: .any)["echo-sheet"]
     XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-    if look.largestText {
+    if look.text != nil {
       capture("journal-02.4-echoes-large", look, app, settle: 1.5)
     } else {
       capture("journal-02.3-echoes-medium", look, app, settle: 1.5)
@@ -53,7 +53,7 @@ final class JournalCaptures: DesignCapture {
     capture("journal-02.5-echo-opened", look, app, settle: 3.2)
   }
   func testEchoes() { for look in Look.both { echoes(look) } }
-  func testEchoesLargestText() { for look in Look.bothAtLargestText { echoes(look) } }
+  func testEchoesAtAX3() { for look in Look.bothAtAX3 { echoes(look) } }
 
   // The first echo ever says what echoes are once, at the head of its sheet.
   func testFirstEcho() {

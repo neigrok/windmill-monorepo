@@ -163,8 +163,7 @@ struct RoadmapShare: View {
         .navigationTitle("Share").navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
-            if #available(iOS 26.0, *) { Button(role: .close) { share.room.share = nil }.accessibilityIdentifier("roadmap-share-close") }
-            else { Button("Done") { share.room.share = nil }.accessibilityIdentifier("roadmap-share-close") }
+            SheetClose(word: "Done") { share.room.share = nil }.accessibilityIdentifier("roadmap-share-close")
           }
         }.roomBar(.roadmap)
         .modifier(SignInFoot(share: share, app: app))
