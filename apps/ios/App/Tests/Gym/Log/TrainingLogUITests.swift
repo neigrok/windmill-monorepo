@@ -16,12 +16,12 @@ import SyncTesting
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     return (harness, GymModel(runner: harness.runner))
   }
-  func session(_ gym: GymModel, daysAgo: Int, kg: Double = 60, reps: Int = 5, rpe: Double? = nil) throws -> Session {
+  func session(_ gym: GymModel, daysAgo: Int, kg: Double = 60, reps: Int = 5) throws -> Session {
     let now = try #require(gym.log?.moment.now)
     let start = Instant(ms: now.ms - Int64(daysAgo) * 86_400_000 - 3_600_000)
     let id = gym.runner.mint(Session.self), exercise = SeedExercises.all.first!
     let set = ImportedSet(id: gym.runner.mint(TrainingSet.self), exerciseId: exercise.id, weightKg: kg, reps: reps,
-                          completedAt: Instant(ms: start.ms + 600_000), rpe: rpe)
+                          completedAt: Instant(ms: start.ms + 600_000))
     let outcome = try #require(gym.run(ImportSession(id: id, startedAt: start, finishedAt: Instant(ms: start.ms + 2_000_000), sets: [set])))
     #expect(outcome.refusal == nil)
     return try #require(gym.sessions.first { $0.id == id })
@@ -328,15 +328,17 @@ import SyncTesting
     #expect([-maximum, 0, maximum].map { symmetric.y($0, height: 176) } == [170, 88, 6])
   }
 
+  // A set earns an estimate at a positive load for 1–10 reps: eleven reps at 200 kg and an empty bar earn none, though the
+  // 200 kg still stands as the heaviest.
   @Test func recordQualificationWindowGapsAndStandingProgression() throws {
     let (_, gym) = fixture()
     for (days, kg) in [(100, 50.0), (60, 60), (30, 65), (1, 70)] { _ = try session(gym, daysAgo: days, kg: kg) }
     _ = try session(gym, daysAgo: 2, kg: 200, reps: 11)
-    _ = try session(gym, daysAgo: 3, kg: 300, reps: 5, rpe: 6.5)
+    _ = try session(gym, daysAgo: 3, kg: 0, reps: 5)
     let progress = gym.log!.progress.movement(SeedExercises.all.first!.id)
     #expect(progress.estimates.count == 4 && progress.records.count == 4)
     #expect(progress.best?.fact.estimate?.e1rm == GymEstimate.value(weightKg: 70, reps: 5))
-    #expect(progress.heaviest?.fact.heaviest.weightKg == 300)
+    #expect(progress.heaviest?.fact.heaviest.weightKg == 200)
     #expect(progress.hasChart(in: gym.log!.moment.zone))
     #expect(progress.gaps(in: gym.log!.moment.zone).count == 3)
     #expect(progress.window(now: gym.log!.moment.now, zone: gym.log!.moment.zone).estimates.count == 3)

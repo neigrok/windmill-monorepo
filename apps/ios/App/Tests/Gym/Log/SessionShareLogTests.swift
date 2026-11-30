@@ -33,7 +33,7 @@ import SyncModelServer
 
   @Test func offerAndExpiryNameExactlyWhatIsShared() {
     #expect(SessionShareState.closed().title == "Share this workout")
-    #expect(SessionShareState.closed().body() == "Anyone with the link can read this workout.\nIncludes set notes and effort.\nLinks last 30 days. End sharing anytime.")
+    #expect(SessionShareState.closed().body() == "Anyone with the link can read this workout.\nIncludes set notes.\nLinks last 30 days. End sharing anytime.")
     #expect(SessionShareState.closed().action == "Get a link")
     #expect(SessionShareState.working.action == "…")
     #expect(SessionShareState.live(share).body(expiry: "4 Sep") == "Anyone who has this link can read this one workout. It stops working on 4 Sep, and revoking it kills it immediately.")

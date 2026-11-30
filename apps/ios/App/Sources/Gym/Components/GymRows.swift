@@ -187,9 +187,9 @@ struct OrderedMovementRow<Label: View>: View {
   }
 }
 
-// One set read back: its place, its numbers and, when present, a trailing caption and a second line of the time, the
-// effort and the note. Inline it reads *1 · 80 × 5*; in columns, as workout detail draws it, the place stands in its own
-// column and the numbers take the monospaced face.
+// One set read back: its place, its numbers and, when present, a trailing caption and a second line of the time and the
+// note. Inline it reads *1 · 80 × 5*; in columns, as workout detail draws it, the place stands in its own column and the
+// numbers take the monospaced face.
 struct SetRow: View {
   enum Reading { case inline, columns }
   let marker: String
@@ -201,8 +201,8 @@ struct SetRow: View {
   @ScaledMetric(relativeTo: .body) private var markerColumn = 28.0
 
   var effort: String { Readout.effort(weightKg: set.weightKg, reps: set.reps) }
-  var second: [String] { [time, set.rpe.map { String(localized: "RPE \(Readout.weight($0))") }, set.note.isEmpty ? nil : set.note].compactMap { $0 } }
-  // VoiceOver reads the row in one line whatever its reading: *1 · 90 × 5, +30 over plan, RPE 8 · Smooth last set.*
+  var second: [String] { [time, set.note.isEmpty ? nil : set.note].compactMap { $0 } }
+  // VoiceOver reads the row in one line whatever its reading: *1 · 90 × 5, +30 over plan, Smooth last set.*
   var spoken: String {
     (["\(marker) · \(effort)", caption].compactMap { $0 } + (second.isEmpty ? [] : [second.joined(separator: " · ")])).joined(separator: ", ")
   }
