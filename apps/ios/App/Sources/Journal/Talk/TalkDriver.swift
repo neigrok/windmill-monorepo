@@ -352,26 +352,29 @@ import WindmillPlatform
   private var recovering: Bool { talk.recovery?.phase == .recovering }
 
   // One input carried out whole. A press and an Undo read the page, so one whose read fails is not stepped; the store's
-  // word on a save, and any other input of a running take, are stepped over the page as last held, which a step's one
-  // save that did not commit leaves the store as. A press's step begins what is told of its take. The saves run in order
+  // word on a save, any other input of a running take, and a recovery's answer or wake, are stepped over the page as last
+  // held, which a step's one save that did not commit leaves the store as. A press's step begins what is told of its take. The saves run in order
   // until one does not commit, the rest being not taken, and then the store's word is fed: `unsaved`, over the page and
   // the mark as the store now holds them. The timer is armed again whenever the wake, or the monotonic instant the take's
   // clock reads it at, moved. Answers the saves that committed, or nil where the input was not stepped.
   @discardableResult
-  private func feed(_ input: TakeInput, frame: AudioFrame? = nil, bridgedBy cause: String? = nil) -> [SaveSpoken]? {
+  private func feed(_ given: TakeInput, frame: AudioFrame? = nil, bridgedBy cause: String? = nil) -> [SaveSpoken]? {
     let timed = running, reading = recovering
+    var input = given
     let overLastHeld: Bool = switch input {
     case .press, .undo: false
     case .unsaved: true
+    case .result, .clock: timed || reading
     default: timed
     }
     // A recovery is begun only over the journal's scope pulled whole in this replica, its checkpoint clean as a claim's
     // reconciliation waits for, and a mark standing, and then under a session the server takes; a mark left standing by
-    // the scope or the session is told once a process a reason, before any recovery has begun, and signed out nothing.
+    // the scope or the session is told once a process a reason, before any recovery has begun, and only signed in. The
+    // session is asked for once a mark stands, so a word with no mark to recover reads nothing of the account.
     let begins = if case .recover = input { true } else { false }
     let read = stored(askingWhole: begins)
     if begins {
-      guard let read, let mark = read.held.mark else { return nil }
+      guard let read, let mark = read.held.mark, let session = access.session() else { return nil }
       let waiting = { (reason: String) in
         guard !self.recoveredOnce, self.toldWaiting.insert(reason).inserted else { return }
         self.access.telemetry.event("journal_talk_recovery_waiting", properties: ["reason": reason])
@@ -380,7 +383,6 @@ import WindmillPlatform
         waiting("scope")
         return nil
       }
-      guard let session = access.session() else { return nil }
       guard !session.paused else {
         waiting("session")
         return nil
@@ -397,6 +399,9 @@ import WindmillPlatform
     case nil where overLastHeld:
       guard let last = self.held else { return nil }
       (at, held) = (now(), last)
+      // A recovery's answer whose read of the store failed is stepped as a read that failed: it writes nothing, so the
+      // page last held serves, and the result is read again `RESULT_POLL` later.
+      if reading, !timed, case .result(let callId, _) = input { input = .result(callId: callId, .unread) }
     case nil: return nil
     }
     if case .press = input {
@@ -406,6 +411,7 @@ import WindmillPlatform
     }
     let numbered = talk.take?.captured
     let step = talk.step(input, at: at, offsetSeconds: zone.offsetSeconds(at: Instant(ms: at)), held: held, minting: mint)
+    if reading, case .result(let callId, .message) = input { counted.answered.insert(callId) }
     if let frame, let take = talk.take, take.captured != numbered { unsent.hold(frame.bytes, as: take.captured) }
     var committed: [SaveSpoken] = []
     for save in step.saves {
@@ -620,8 +626,6 @@ import WindmillPlatform
               self.counted.typingUnsaved = true
               self.access.telemetry.failure("journal-talk-recover", kind: "unsaved", properties: Self.room)
             }
-          } else {
-            self.counted.answered.insert(callId)
           }
         }
       }
