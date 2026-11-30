@@ -1,5 +1,5 @@
 import { waitFor } from '../agent/runtime.js';
-import { validateEvent, validateAllowance, validateRefusal, validatePassRefusal, TransportFailure } from './wire.js';
+import { validateEvent, validateAllowance, validateRefusal, validatePassRefusal, PassRefusal, TransportFailure } from './wire.js';
 import { captureError } from '../../telemetry/sentry.js';
 
 const TRANSIENT = new Set(['busy', 'paused', 'rate_limited', 'concurrency_exhausted', 'accounting_unavailable', 'provider_unavailable']);
@@ -41,20 +41,22 @@ export class AiClient {
 
   clearPass() { this.generation++; this.pass = null; this.passTask = null; this.uploads.clear(); }
 
-  async credential(use, version, generation, force = false, signal) {
+  // `asking` says the pass is for a question not yet sent, the one request a signed-out seat's installation is issued for.
+  async credential(use, version, generation, force = false, signal, asking = false) {
     if (generation !== this.generation) throw new TransportFailure('seat-changed');
     if (signal?.aborted) throw new TransportFailure('stopped');
     if (!force && this.pass?.use === use && this.pass?.version === version && this.pass.until - this.now() >= 60_000) return this.pass.value;
-    const key = `${generation}:${use}:${version}`;
+    const key = `${generation}:${use}:${version}:${asking}`;
     if (!force && this.passTask?.key === key && this.passTask.signal === signal) return this.passTask.promise;
     const promise = (async () => {
       let response;
-      try { response = await this.transport.pass({ client: this.client, use, version }, { signal }); }
+      try { response = await this.transport.pass({ client: this.client, use, version }, { signal, asking }); }
       catch (error) {
         if (generation !== this.generation) throw new TransportFailure('seat-changed');
         if (signal?.aborted || error?.code === 'stopped') throw new TransportFailure('stopped');
         if (error instanceof TransportFailure && ['offline', 'lost'].includes(error.code))
           return { failure: { source: 'transport', code: null, admission: 'none', allowance: null } };
+        if (error instanceof PassRefusal) return { failure: { source: 'pass', code: error.code, admission: 'none', allowance: null } };
         this.telemetry.failure('ai-pass', error);
         return { failure: { source: 'pass', code: null, admission: 'none', allowance: null } };
       }
@@ -141,7 +143,7 @@ export class AiClient {
       let preparation = true;
       let response;
       try {
-        const pass = await untilStopped(signal, () => this.credential(use, version, generation, forcePass, signal));
+        const pass = await untilStopped(signal, () => this.credential(use, version, generation, forcePass, signal, !recover && admission === 'none'));
         const expired = deadlineFailure();
         if (expired) return expired;
         if (pass.failure) {
