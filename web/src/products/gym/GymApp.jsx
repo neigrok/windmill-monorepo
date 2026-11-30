@@ -195,8 +195,8 @@ export function Transient({ transient }) {
 function TabBar({ screen }) {
   return <nav className="gym-tabs" aria-label={t('gym.app.tabs')}>
     {[
-      { label: t('gym.app.tabRoutines'), href: ROUTINES_HREF, screen: 'routines' },
       { label: t('gym.app.tabLog'), href: '#/gym/log', screen: 'log' },
+      { label: t('gym.app.tabRoutines'), href: ROUTINES_HREF, screen: 'routines' },
       { label: t('gym.app.tabCoach'), href: COACH_HREF, screen: 'coach' },
     ].map((tab) => <a key={tab.screen} href={tab.href} aria-current={screen === tab.screen ? 'page' : undefined}>{tab.label}</a>)}
   </nav>;

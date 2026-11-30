@@ -267,7 +267,7 @@ async function run() {
         }
       });
       const goto = (hash) => page.goto(`${origin}/app/gym${hash}`);
-      await goto('#/gym');
+      await goto('#/gym/routines');
       await page.getByRole('link', { name: 'Fixture Lower', exact: false }).first().waitFor();
       await page.waitForFunction(async () => {
         const { syncSession } = await import('/src/platform/sync/session.js');

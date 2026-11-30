@@ -153,7 +153,7 @@ export async function browserWith(t, { width = 1440, height = 1000, pushes = nul
       f: { name: ['Upper A', stamp], position: [0, stamp], entries: [entries, stamp] } }, ...rows],
   });
   await first.close();
-  const tab = async (hash = '#/gym') => {
+  const tab = async (hash = '#/gym/routines') => {
     const page = await context.newPage();
     await page.goto(`${origin}/gym-live${hash}`);
     await page.waitForFunction(() => window.entryReady);

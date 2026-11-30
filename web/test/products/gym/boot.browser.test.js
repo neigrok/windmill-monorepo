@@ -50,7 +50,7 @@ function Seat() {
   return React.createElement('output', { id: 'auth-state' }, status);
 }
 
-window.mount = (hash = '#/gym') => {
+window.mount = (hash = '#/gym/routines') => {
   window.mountedAt = performance.now();
   const drew = new MutationObserver(() => {
     if (!document.querySelector('.gym-routine-name')) return;
@@ -111,7 +111,7 @@ function visit(page, account, { signOutFirst = false } = {}) {
 // One visit of account A's, then a fresh document at `hash` whose `/v1/me` is `me`: held (never answered), `nobody`,
 // answering that no one is signed in, or `A`, answering A and its sync hello. A logout answers 204, as the server's always
 // does; every other `/v1` request is held.
-async function boot(t, { seeded, me, hash = '#/gym' }) {
+async function boot(t, { seeded, me, hash = '#/gym/routines' }) {
   await ready;
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   context.setDefaultTimeout(20000);
