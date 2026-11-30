@@ -96,12 +96,23 @@ import Testing
     var response: SubscriptionResponse
     var allowance: AiAllowance?
     var allowanceError: (any Error)?
+    var claimOutcome: AppStoreClaimOutcome?
 
-    init(response: SubscriptionResponse, allowance: AiAllowance? = nil, allowanceError: (any Error)? = nil) {
+    init(
+      response: SubscriptionResponse,
+      allowance: AiAllowance? = nil,
+      allowanceError: (any Error)? = nil,
+      claimOutcome: AppStoreClaimOutcome? = nil
+    ) {
       self.response = response
       self.allowance = allowance
       self.allowanceError = allowanceError
+      self.claimOutcome = claimOutcome
     }
+
+    func setResponse(_ next: SubscriptionResponse) { response = next }
+    func setAllowanceError(_ next: (any Error)?) { allowanceError = next }
+    func setClaimOutcome(_ next: AppStoreClaimOutcome?) { claimOutcome = next }
 
     func fetchSubscription(token: SessionToken) async throws -> SubscriptionResponse { response }
 
@@ -112,29 +123,56 @@ import Testing
     }
 
     func claimAppStoreTransaction(_ request: AppStoreClaimRequest, token: SessionToken) async throws -> AppStoreClaimOutcome {
-      .accepted(response)
+      claimOutcome ?? .accepted(response)
     }
   }
 
   private actor StubStore: SubscriptionStore {
     let sandbox: Bool?
     let latestTx: UInt64?
+    var purchaseResult: StorePurchaseResult = .userCancelled
+    private let updatesContinuation: AsyncStream<StoreVerifiedTransaction>.Continuation
+    nonisolated let updatesStream: AsyncStream<StoreVerifiedTransaction>
 
-    init(sandbox: Bool? = false, latestTx: UInt64? = nil) {
+    init(sandbox: Bool? = false, latestTx: UInt64? = nil, purchaseResult: StorePurchaseResult = .userCancelled) {
       self.sandbox = sandbox
       self.latestTx = latestTx
+      self.purchaseResult = purchaseResult
+      var continuation: AsyncStream<StoreVerifiedTransaction>.Continuation!
+      self.updatesStream = AsyncStream { continuation = $0 }
+      self.updatesContinuation = continuation
     }
+
+    func yieldUpdate(_ tx: StoreVerifiedTransaction) { updatesContinuation.yield(tx) }
+    func finishUpdates() { updatesContinuation.finish() }
 
     func isSandboxBuild() async -> Bool? { sandbox }
     func loadProduct(id: String) async throws -> StoreProduct {
       StoreProduct(id: id, displayName: "Windmill One", displayPrice: "$12.00", subscriptionPeriod: .init(unit: .month, value: 1))
     }
-    func purchase(productID: String, appAccountToken: UUID) async throws -> StorePurchaseResult { .userCancelled }
+    func purchase(productID: String, appAccountToken: UUID) async throws -> StorePurchaseResult { purchaseResult }
     func syncAppStore() async throws {}
     func currentEntitlements() async -> [StoreVerifiedTransaction] { [] }
     func unfinishedTransactions() async -> [StoreVerifiedTransaction] { [] }
-    nonisolated func transactionUpdates() -> AsyncStream<StoreVerifiedTransaction> { AsyncStream { $0.finish() } }
+    nonisolated func transactionUpdates() -> AsyncStream<StoreVerifiedTransaction> { updatesStream }
     func latestTransactionID(for productID: String) async -> UInt64? { latestTx }
+  }
+
+  private final class SpyTelemetry: Telemetry, @unchecked Sendable {
+    struct Event { let name: String; let properties: [String: String] }
+    struct Failure { let operation: String; let kind: String; let properties: [String: String] }
+    var events: [Event] = []
+    var failures: [Failure] = []
+
+    func event(_ name: String, properties: [String: String], durationMs: Int64?) {
+      events.append(Event(name: name, properties: properties))
+    }
+
+    func failure(_ operation: String, kind: String, properties: [String: String], durationMs: Int64?) {
+      failures.append(Failure(operation: operation, kind: kind, properties: properties))
+    }
+
+    func setAccount(_ account: String?) {}
   }
 
   private func makeModel(
@@ -309,5 +347,167 @@ import Testing
     #expect(shortfall.recovery(anonymous: false, canBuyWindmillOne: true) == .windmillOne)
     #expect(CoachRecovery.windmillOne.title == "Get Windmill One")
     #expect(CoachRecovery.windmillOne.identifier == "coach-windmill-one")
+  }
+
+  @Test func autoRenewingTargetPicksRenewingStoreAndValidatesManageStore() async {
+    // Governing is cancelled App Store; others holds renewing Google Play with matching manage URL.
+    let playManage = SubscriptionManage(store: "play_store", url: "https://play.google.com/store/account/subscriptions")
+    let modelPlay = await makeModel(response: makeResponse(
+      windmillOne: true,
+      environment: "production",
+      governing: makeRecord(id: "sub_1", store: "app_store", state: .active, autoRenew: false),
+      others: [makeRecord(id: "sub_2", store: "play_store", state: .active, autoRenew: true)],
+      manage: playManage
+    ))
+    let targetPlay = modelPlay.autoRenewingProductionSubscription
+    #expect(targetPlay?.store == "play_store")
+    #expect(targetPlay?.manageURL == URL(string: playManage.url))
+    #expect(targetPlay?.canManage == true)
+
+    // Renewing Google Play with no matching manage URL cannot show a dead manage button.
+    let modelPlayNoURL = await makeModel(response: makeResponse(
+      windmillOne: true,
+      environment: "production",
+      governing: makeRecord(id: "sub_1", store: "play_store", state: .active, autoRenew: true),
+      manage: SubscriptionManage(store: "app_store", url: "https://apps.apple.com/account/subscriptions")
+    ))
+    let targetNoURL = modelPlayNoURL.autoRenewingProductionSubscription
+    #expect(targetNoURL?.store == "play_store")
+    #expect(targetNoURL?.manageURL == nil)
+    #expect(targetNoURL?.canManage == false)
+    #expect(modelPlayNoURL.manageURL(for: "play_store") == nil)
+    #expect(modelPlayNoURL.manageURL(for: "app_store") != nil)
+  }
+
+  @Test func allowanceReadFailureReportsTelemetryAndSentryByErrorKind() async {
+    let accountId = UUID().uuidString.lowercased()
+    let transport = StubTransport(response: makeResponse(windmillOne: true), allowanceError: SubscriptionTransportError.offline)
+    let telemetry = SpyTelemetry()
+    let model = SubscriptionModel(
+      store: StubStore(sandbox: false),
+      transport: transport,
+      telemetry: telemetry,
+      session: { SubscriptionSession(accountId: accountId, token: SessionToken("tok-1")) }
+    )
+
+    // Offline and 429 emit api_request_failed on /v1/ai without Sentry issues.
+    await model.refreshAllowance()
+    #expect(telemetry.failures.isEmpty)
+    #expect(telemetry.events.contains {
+      $0.name == "api_request_failed"
+        && $0.properties["operation"] == "subscription.read"
+        && $0.properties["route"] == "/v1/ai"
+        && $0.properties["failure_kind"] == "offline"
+    })
+
+    await transport.setAllowanceError(SubscriptionTransportError.http(status: 429))
+    await model.refreshAllowance()
+    #expect(telemetry.failures.isEmpty)
+    #expect(telemetry.events.contains {
+      $0.name == "api_request_failed"
+        && $0.properties["route"] == "/v1/ai"
+        && $0.properties["status"] == "429"
+    })
+
+    // Unexpected 503 reports to Sentry under subscription.read on /v1/ai.
+    await transport.setAllowanceError(SubscriptionTransportError.http(status: 503))
+    await model.refreshAllowance()
+    #expect(telemetry.failures.count == 1)
+    #expect(telemetry.failures[0].operation == "subscription.read")
+    #expect(telemetry.failures[0].properties["route"] == "/v1/ai")
+    #expect(telemetry.failures[0].properties["status"] == "503")
+
+    // Unconfigured transport stays silent.
+    await transport.setAllowanceError(SubscriptionTransportError.unconfigured)
+    let beforeEvents = telemetry.events.count
+    let beforeFailures = telemetry.failures.count
+    await model.refreshAllowance()
+    #expect(telemetry.events.count == beforeEvents)
+    #expect(telemetry.failures.count == beforeFailures)
+  }
+
+  @Test func acceptedClaimClearsStaleFreeAllowanceAndPendingCompletesInBackground() async {
+    let accountUUID = UUID()
+    let tx = StoreVerifiedTransaction(
+      id: 99,
+      originalID: 99,
+      productID: SubscriptionWire.productID,
+      environment: "production",
+      appAccountToken: accountUUID,
+      jwsRepresentation: "header.payload.sig",
+      finish: {}
+    )
+    let activeResp = makeResponse(windmillOne: true, governing: makeRecord(state: .active, autoRenew: true, accessUntil: dec14Ms, nextChargeAt: dec14Ms))
+    let freeResp = makeResponse(windmillOne: false, purchasable: ["app_store"])
+    let transport = StubTransport(response: freeResp, allowance: makeAllowance(tier: "logged_in"), claimOutcome: .accepted(activeResp))
+    let store = StubStore(sandbox: false, purchaseResult: .verified(tx))
+    let model = SubscriptionModel(
+      store: store,
+      transport: transport,
+      session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("tok-1")) }
+    )
+    await model.refresh()
+    await model.refreshAllowance()
+    #expect(model.allowance?.tier == "logged_in")
+
+    await model.buy()
+    #expect(model.activityState == .bought)
+    #expect(model.windmillOne == true)
+    #expect(model.allowance == nil)
+    #expect(
+      PlanPagePresentation.resolve(readState: model.readState, activityState: model.activityState, allowance: model.allowance, canBuyAppStore: model.canBuyAppStore, nowMs: nov14Ms)
+        == .activeRenewing(renewsOn: dec14Ms, nextCharge: activeResp.governing?.nextCharge, store: "app_store", sandbox: false, renewalSlack: false)
+    )
+
+    // Ask to Buy .pending transitions to .bought when Transaction.updates delivers accepted claim.
+    let pendingStore = StubStore(sandbox: false, purchaseResult: .pending)
+    let pendingTransport = StubTransport(response: freeResp, claimOutcome: .accepted(activeResp))
+    let pendingModel = SubscriptionModel(
+      store: pendingStore,
+      transport: pendingTransport,
+      session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("tok-1")) }
+    )
+    pendingModel.start()
+    await pendingModel.refresh()
+    await pendingModel.buy()
+    #expect(pendingModel.activityState == .pending)
+    await pendingStore.yieldUpdate(tx)
+    await pendingStore.finishUpdates()
+    await pendingModel.updatesTask?.value
+    #expect(pendingModel.activityState == .bought)
+    #expect(pendingModel.windmillOne == true)
+  }
+
+  @Test func claimUnavailableBlocksBuySurvivesClearAndResolvesToConfirming() async {
+    let accountUUID = UUID()
+    let tx = StoreVerifiedTransaction(
+      id: 101,
+      originalID: 101,
+      productID: SubscriptionWire.productID,
+      environment: "production",
+      appAccountToken: accountUUID,
+      jwsRepresentation: "header.payload.sig",
+      finish: {}
+    )
+    let freeResp = makeResponse(windmillOne: false, purchasable: ["app_store"])
+    let transport = StubTransport(response: freeResp, claimOutcome: .unavailable)
+    let store = StubStore(sandbox: false, purchaseResult: .verified(tx))
+    let model = SubscriptionModel(
+      store: store,
+      transport: transport,
+      session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("tok-1")) }
+    )
+    await model.refresh()
+    await model.buy()
+    #expect(model.activityState == .claimUnavailable)
+    #expect(!model.canBuyAppStore)
+    #expect(model.youPlanRowValue(locale: usLocale) == "Confirming")
+    #expect(
+      PlanPagePresentation.resolve(readState: model.readState, activityState: model.activityState, allowance: nil, canBuyAppStore: model.canBuyAppStore, nowMs: nov14Ms)
+        == .confirming
+    )
+    model.clearActivityState()
+    #expect(model.activityState == .claimUnavailable)
+    #expect(!model.canBuyAppStore)
   }
 }

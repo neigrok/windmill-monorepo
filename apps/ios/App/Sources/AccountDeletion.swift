@@ -151,25 +151,23 @@ struct DeleteAccountScreen: View {
     .onDisappear { model.cancelAccountDeletion() }
     .onChange(of: model.deletion) { _, deletion in if deletion == nil { dismiss() } }
     .task {
-      if model.subscription.readState == .idle, model.account != nil, !model.authPaused {
+      if (model.subscription.readState == .idle || model.subscription.readState == .unavailable),
+         model.account != nil, !model.authPaused {
         await model.subscription.refresh()
       }
     }
   }
 
   var confirmation: some View {
-    Form {
-      if model.subscription.hasAutoRenewingSubscription {
-        let store = model.subscription.subscription?.governing?.store
-          ?? model.subscription.liveOtherSubscriptions.first(where: { $0.autoRenew })?.store
-          ?? SubscriptionWire.appStore
-        let manageURL = model.subscription.subscription?.manage.flatMap { URL(string: $0.url) }
+    let manageTarget = model.subscription.autoRenewingProductionSubscription.flatMap { $0.canManage ? $0 : nil }
+    return Form {
+      if let target = manageTarget {
         Section {
           Button {
             Task {
               await StoreKitActions.manageSubscriptions(
-                store: store,
-                manageURL: manageURL,
+                store: target.store,
+                manageURL: target.manageURL,
                 subscription: model.subscription,
                 openURL: openURL
               )
@@ -200,7 +198,7 @@ struct DeleteAccountScreen: View {
         fact("square.and.arrow.up", Text("To keep a copy, export it first at windmill.works."))
         if let unconfirmed = AccountDeletion.unconfirmedLine(model.unsentChanges) { fact("icloud.slash", Text(unconfirmed)) }
       } header: {
-        if !model.subscription.hasAutoRenewingSubscription {
+        if manageTarget == nil {
           Text("Delete your account?").font(.title.weight(.bold)).foregroundStyle(ShellPalette.ink).textCase(nil)
             .padding(.leading, -RoomSpace.inset).padding(.bottom, 8)
         }

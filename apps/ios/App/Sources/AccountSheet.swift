@@ -85,11 +85,15 @@ struct AccountSheet: View {
       }
       .task(id: model.sheet) {
         if model.sheet == .you {
-          await model.loadSignInMethods()
+          async let methods: Void = model.loadSignInMethods()
           if model.account != nil, !model.authPaused {
             await model.subscription.refresh()
           }
+          await methods
         }
+      }
+      .onChange(of: model.account == nil || model.authPaused) { _, blocked in
+        if blocked { buyWindmillOne = false }
       }
       .onChange(of: model.signOutSession.map(ObjectIdentifier.init)) { _, session in confirmSignOut = session != nil }
       .alert("Sign out?", isPresented: $confirmSignOut) {

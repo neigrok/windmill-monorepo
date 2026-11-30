@@ -103,6 +103,7 @@ struct WorkoutScreen: View {
       case .coach:
         NavigationStack { coachRoom }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
           .environment(\.coachOpenAccount, { leave(for: .you) })
+          .environment(\.coachOpenWindmillOne, { leave(for: .windmillOne) })
           .environment(\.coachKeepRoutines, { leave(for: .keepRoutines) })
           .environment(\.coachOpenRoutine, { id in leave(for: .routine(ID(RecordID(id)))) })
       }

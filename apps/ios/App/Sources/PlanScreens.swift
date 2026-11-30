@@ -116,7 +116,7 @@ enum PlanPagePresentation: Equatable {
     canBuyAppStore: Bool,
     nowMs: Int64
   ) -> PlanPagePresentation {
-    if activityState == .confirming || activityState == .confirmingDelayed {
+    if activityState == .confirming || activityState == .confirmingDelayed || activityState == .claimUnavailable {
       return .confirming
     }
     switch readState {
@@ -184,16 +184,17 @@ enum StoreKitActions {
     subscription: SubscriptionModel,
     openURL: OpenURLAction
   ) async {
-    subscription.recordManageOpened(store: store)
     if store == SubscriptionWire.appStore, let scene = activeWindowScene {
       do {
         try await AppStore.showManageSubscriptions(in: scene)
+        subscription.recordManageOpened(store: store)
         return
       } catch {
         // Fall through to Apple's subscriptions URL if the in-app sheet fails to present.
       }
     }
     if let url = manageURL ?? (store == SubscriptionWire.appStore ? PlanFormat.appStoreManageURL : nil) {
+      subscription.recordManageOpened(store: store)
       openURL(url)
     }
   }
@@ -214,8 +215,21 @@ enum StoreKitActions {
 // 31a–31j, 32a–32c: Buy and restore Windmill One in the App Store.
 struct WindmillOneBuySheet: View {
   @Bindable var subscription: SubscriptionModel
+  @State private var recordedBuyShown = false
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
+
+  private var isSignedIn: Bool {
+    subscription.sessionProvider()?.token != nil && subscription.activityState != .signedOut
+  }
+
+  private var showingBuyControl: Bool {
+    guard isSignedIn, case .loaded = subscription.productState, subscription.canBuyAppStore else { return false }
+    switch subscription.activityState {
+    case .idle, .cancelled, .storeUnavailable, .restoreNothingFound: return true
+    default: return false
+    }
+  }
 
   var body: some View {
     NavigationStack {
@@ -239,8 +253,17 @@ struct WindmillOneBuySheet: View {
     .presentationDetents([.large])
     .presentationBackground(ShellPalette.canvas)
     .interactiveDismissDisabled(subscription.isBusy)
+    .onChange(of: isSignedIn, initial: true) { _, signedIn in
+      if !signedIn { dismiss() }
+    }
+    .onChange(of: showingBuyControl, initial: true) { _, showing in
+      if showing, !recordedBuyShown {
+        recordedBuyShown = true
+        subscription.recordBuyControlShown()
+      }
+    }
     .task {
-      subscription.recordBuyControlShown()
+      guard isSignedIn else { return }
       if subscription.product == nil {
         if subscription.subscription == nil {
           await subscription.refresh()
@@ -345,13 +368,15 @@ struct WindmillOneBuySheet: View {
           .accessibilityIdentifier("buy-sheet-retry")
         }
 
-        Button("Restore purchase") {
-          Task { await subscription.restore() }
+        if isSignedIn {
+          Button("Restore purchase") {
+            Task { await subscription.restore() }
+          }
+          .font(ShellType.secondaryAction)
+          .foregroundStyle(ShellPalette.brand)
+          .frame(minHeight: RoomSpace.minimumTarget)
+          .accessibilityIdentifier("buy-sheet-restore")
         }
-        .font(ShellType.secondaryAction)
-        .foregroundStyle(ShellPalette.brand)
-        .frame(minHeight: RoomSpace.minimumTarget)
-        .accessibilityIdentifier("buy-sheet-restore")
 
         HStack(spacing: 24) {
           Link("Terms", destination: PlanFormat.termsURL)
@@ -508,6 +533,10 @@ struct PlanScreen: View {
     .task {
       await reload()
     }
+    .onChange(of: subscription.windmillOne) { oldValue, newValue in
+      guard oldValue != newValue, newValue != nil else { return }
+      Task { await subscription.refreshAllowance() }
+    }
   }
 
   @ViewBuilder
@@ -653,7 +682,7 @@ struct PlanScreen: View {
 
   @ViewBuilder
   private func manageSection(store: String, showRefund: Bool) -> some View {
-    let manageURL = subscription.subscription?.manage.flatMap { URL(string: $0.url) }
+    let manageURL = subscription.manageURL(for: store)
     let hasManage = store == SubscriptionWire.appStore || manageURL != nil
     if hasManage || showRefund {
       Section {
@@ -692,7 +721,7 @@ struct PlanScreen: View {
   private var bottomAction: some View {
     switch presentation {
     case .grace(_, let store, _), .onHold(let store, _):
-      let manageURL = subscription.subscription?.manage.flatMap { URL(string: $0.url) }
+      let manageURL = subscription.manageURL(for: store)
       if store == SubscriptionWire.appStore || manageURL != nil {
         primaryFooter(title: String(localized: "Update payment"), identifier: "plan-update-payment") {
           Task { await openManage(store: store, url: manageURL) }
