@@ -127,7 +127,9 @@ export function useRoomCoach(room) {
     });
   }, [turns]);
 
-  // Where Coach closes, focus returns to what opened it, or to the row's Coach button, its More or its title.
+  // Where Coach closes, focus returns to what opened it, or to the row's Coach button, its More or its title. The return
+  // waits for the room to have measured itself again: a panel that leaves gives the room its width back, and with it the
+  // band whose row holds the button the panel's docking had folded into More.
   const wasOpen = useRef(false);
   useEffect(() => {
     if (open === wasOpen.current) return undefined;
@@ -136,14 +138,17 @@ export function useRoomCoach(room) {
     if (open && paged && !told.current) track('roadmap_coach_opened', { entry: arrived.current ? 'link' : 'history', frame });
     arrived.current = false;
     told.current = false;
-    if (open) return undefined;
-    const frameId = requestAnimationFrame(() => {
+    const root = latest.current?.rootRef.current;
+    if (open || !root) return undefined;
+    const measured = new ResizeObserver(() => {
+      measured.disconnect();
       const from = opener.current;
-      const row = latest.current?.rootRef.current?.querySelector('[data-roadmap-coach], [data-roadmap-more], .st-roadmap-title-button');
+      const row = root.querySelector('[data-roadmap-coach], [data-roadmap-more], .st-roadmap-title-button');
       const target = from?.isConnected && !from.closest('[inert]') ? from : row;
       target?.focus({ preventScroll: true });
     });
-    return () => cancelAnimationFrame(frameId);
+    measured.observe(root);
+    return () => measured.disconnect();
   }, [open]);
 
   // The page takes its address over the room's, about `stepId` where its conversation is about a step; a room with no

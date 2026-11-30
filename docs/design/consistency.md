@@ -1068,8 +1068,10 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 - **Roadmap Coach on the web · Preview on the Board (07 NOTE).** No board draws it; it is built from the NOTE's sentence.
   A step the proposal adds is a dashed card in its column, one it removes is struck at 60 per cent where it stood, and one
   it changes, or whose links change, wears a dot; each says its mark under its title, *New step*, *Remove step* or
-  *Changed*. The column counts and the row's progress read the roadmap as the proposal would leave it. To draw: the
-  Board under Preview, at 1440.
+  *Changed*. The column counts and the row's progress read the roadmap as the proposal would leave it. In a window of
+  1160 to 1439 the docked panel leaves the room its tablet layout, two columns and a rail: a change in the railed column
+  shows only once its Show stands the column up, and the rail wears no mark of it. To draw: the Board under Preview, at
+  1440 and at 1280, and whether a rail says it holds a change.
 - **Roadmap Coach on the web · the review sheet's Changes (08.2).** 08.2 draws the Graph tab alone. Changes is built on
   the iPhone's 11.11 in the web's parts: a section a row, the step or kind with its symbol and what happens to it at the
   line's end, its facts, a rewritten description with the old words struck over the new, and its footer. To draw: 08.2's
@@ -1079,9 +1081,15 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   under 7 px, so the Graph is built at one fixed scale, 40 px discs and 11 px names, in a box that scrolls both ways and
   opens on the steps the proposal touches. It does not pinch. To draw or rule: the Graph scrolling, or another way to
   keep a wide roadmap's names readable in the sheet.
-- **Roadmap Coach on the web · the bottom sheet from 744 to 1439.** Section 07 draws the docked panel at 1440 and
-  section 08 the phone's page; no board draws the widths between. Built as section 07's panel in a bottom sheet over the
-  room, at most 640 wide and 720 tall, 24 px top corners over a scrim. To draw: Coach at 744 and at 1024.
+- **Roadmap Coach on the web · the widths between the phone and 1440.** Section 07 draws the docked panel at 1440 and
+  section 08 the phone's page; no board draws the widths between. From 1160 the panel docks beside a room that wears
+  the layout of the width it keeps, its tablet layout below 1440. From 744 to 1159 Coach is section 07's panel in a
+  bottom sheet over the room, at most 640 wide and 720 tall, 24 px top corners over a scrim. To draw: Coach at 744, at
+  1024 and docked at 1280.
+- **Roadmap Coach on the web · the review bar in a room narrower than 1024 (07.2).** 07.2 draws the bar at the foot of a
+  1024 room, beside the Graph's camera controls. In the narrower room a docked panel leaves in a 1160 to 1439 window the
+  two would overlap, so the bar sits one row higher, above the controls, over the Board as over the Graph. To draw: 07.2
+  at 1280.
 - **Roadmap Coach on the web · History.** No web board draws History; it is built from the iPhone's 11.7 and 11.7b in the
   panel and on the page. Each row has a trash button, shown on hover or focus where the device hovers and always on
   touch, where the iPhone swipes; the roadmap filter is a native select under the History title, where the iPhone's

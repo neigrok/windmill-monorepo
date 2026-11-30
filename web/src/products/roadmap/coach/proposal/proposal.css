@@ -355,6 +355,12 @@ button.st-coach-proposal-head {
 .st-coach-review-seat > .st-coach-review-bar {
   pointer-events: auto;
 }
+/* In a room narrower than its desktop the bar would reach the Graph's camera controls, so it sits above their row. */
+@container st-room (max-width: 1023px) {
+  .st-coach-review-seat {
+    bottom: calc(var(--space-6) + 50px + var(--space-3));
+  }
+}
 
 .st-coach-review-bar {
   box-sizing: border-box;

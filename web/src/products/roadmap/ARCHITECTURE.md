@@ -1189,10 +1189,11 @@ alone. Each tells `roadmap_coach_opened` with its entry, and so does an opening 
 `link` for a link to it, `history` for the browser's Back or Forward onto it. The row's button says whether Coach is
 open (`aria-expanded`). Opening shows a fresh chat, about the roadmap or the step, unless the conversation the room
 holds still has its turn running on this page or a proposal waiting. Esc, Close and the page's Back close it, and
-focus returns to what opened it, or, where that is gone, to the row's Coach button, its More or its title. An owner
-who opened Coach from the row in a window of 1160 to 1439px gets More: the docked room's tablet row holds no Coach
-button as Coach closes. Focus goes into History and What Coach Read as each takes the conversation's place, and stays
-in History's list as a row is deleted, so Esc closes Coach from there too.
+focus returns to what opened it, or, where that is gone, to the row's Coach button, its More or its title. The return
+waits for the room to have measured itself again, so an owner who opened Coach from the row in a window of 1160 to
+1439px gets the Coach button back, which the docked room's tablet row had folded into More. Focus goes into History
+and What Coach Read as each takes the conversation's place, and stays in History's list as a row is deleted, so Esc
+closes Coach from there too.
 
 **The page's address.** The route table and the room's step address read `…/coach` as the room beneath it
 (`roomHashOf`), whatever the switch says, so the room stays mounted under the page and reads no step from the page's
@@ -1255,7 +1256,9 @@ conversation and the proposal in the entry's state, and the room that mounts the
 the review. Opening runs `ReviewProposal`, which marks out of date a proposal that no longer folds, and runs again where
 the copy changes under an open review. Beside a docked Coach the review is Preview: the hook hands the Board
 `preview.board` and the scene `preview.scene`, in whichever view shows and across a switch of views, with `ReviewBar`
-seated at the room's foot; a step open over the room closes first. While it stands, `previewing` makes the room's keys
+seated at the room's foot; a step open over the room closes first. In a room narrower than 1024px, as a panel docked
+in a window under 1440px leaves it, the bar sits above the Graph's camera controls, and a change in the Board's railed
+column shows once its Show stands the column up. While it stands, `previewing` makes the room's keys
 that open or change a step (Enter, Delete, ⌘Z, ⌘A, a pasted plan) and New step do nothing. Below the docking width the
 review is `ReviewSheet`. A proposal that does not fold draws nothing on the room. Esc, the bar's exit and the card's
 pressed Reviewing end a preview, and so does Coach closing.
