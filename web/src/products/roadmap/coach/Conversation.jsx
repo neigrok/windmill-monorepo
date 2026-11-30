@@ -22,6 +22,22 @@ const DAY = new Intl.DateTimeFormat(APP_LOCALE, { day: 'numeric', month: 'long' 
 const TIME = new Intl.DateTimeFormat(APP_LOCALE, { hour: 'numeric', minute: '2-digit' });
 const CONNECT_HREF = '/app/connect';
 
+// A running turn's step line (Roadmap · iOS 11.2): what Coach is doing, by the ability it runs now, in fixed words, a
+// reader's naming the roadmap as not theirs. A turn reading the roadmap, or between calls, says so in the conversation's
+// own.
+const STEP_LINES = {
+  get_nodes: () => t('roadmap.coach.line.steps'),
+  find_nodes: (reader) => (reader ? t('roadmap.coach.line.searchingReader') : t('roadmap.coach.line.searching')),
+  get_progress: () => t('roadmap.coach.line.progress'),
+  get_diagnostics: (reader) => (reader ? t('roadmap.coach.line.checkingReader') : t('roadmap.coach.line.checking')),
+  list_trees: () => t('roadmap.coach.readingAll'),
+  set_progress: () => t('roadmap.coach.line.marking'),
+  update_node: () => t('roadmap.coach.line.changing'),
+  create_node: () => t('roadmap.coach.line.adding'),
+  connect: () => t('roadmap.coach.line.linking'),
+  propose_roadmap_change: () => t('roadmap.coach.line.proposing'),
+};
+
 const END_WORDS = {
   declined: () => t('roadmap.coach.end.declined'),
   failed: () => t('roadmap.coach.end.failed'),
@@ -30,8 +46,9 @@ const END_WORDS = {
 };
 
 // `shown` is the conversation as the device draws it, `{ conversation, writing, pictures }`, or null in a fresh chat;
-// `about` what it is about, `{ treeId, stepId }`; `proposals` the slot a message's proposals stand in after its answer.
-export function Conversation({ coach, snapshot, shown, about, title, proposals, onRead }) {
+// `about` what it is about, `{ treeId, stepId }`; `proposals` the slot a message's proposals stand in after its answer,
+// which names each one's roadmap with `titleOf`.
+export function Conversation({ coach, snapshot, shown, about, title, titleOf, proposals, onRead }) {
   const { turns, chat, tree } = coach;
   const scroller = useRef(null);
   const messages = shown?.conversation.messages ?? [];
@@ -59,7 +76,7 @@ export function Conversation({ coach, snapshot, shown, about, title, proposals, 
     setPicture(null);
     setPhotoFault(null);
     const turn = await turns.send({ question, picture: sent,
-      ...(chat.thread === null ? { about: { treeId: coach.treeId, stepId: chat.stepId } } : { thread: new Id(chat.thread, CoachThread) }) });
+      ...(chat.thread === null ? { about: { treeId: coach.treeId, stepId: stepOfChat } } : { thread: new Id(chat.thread, CoachThread) }) });
     if (turn === null) setPicture(sent);
     else if (chat.thread === null) coach.show(turn.thread.record);
   };
@@ -72,26 +89,29 @@ export function Conversation({ coach, snapshot, shown, about, title, proposals, 
   return (
     <>
       <div ref={scroller} className="st-coach-scroll">
-        <ol className="st-coach-log" role="log" aria-live="polite">
+        <ol className="st-coach-log" role="log" aria-live="polite" aria-busy={running}>
           {messages.length === 0 && !elsewhere && <Greeting coach={coach} title={title} stepId={stepOfChat} reader={reader} all={about.treeId === null} />}
           {messages.map((message) => (message.isCoach
-            ? <CoachMessage key={message.id.record} message={message} snapshot={snapshot} shown={shown} coach={coach} title={title} owner={here && coach.owner}
+            ? <CoachMessage key={message.id.record} message={message} snapshot={snapshot} shown={shown} coach={coach} title={title} titleOf={titleOf} owner={here && coach.owner}
               step={step} proposals={proposals} onRead={onRead} />
             : <PersonMessage key={message.id.record} message={message} pictures={shown.pictures} />))}
         </ol>
         {messages.length === 0 && !elsewhere && (
           <div className="st-coach-suggestions">
-            {(stepOfChat === null
-              ? [t('roadmap.coach.ask.next'), t('roadmap.coach.ask.realistic'), t('roadmap.coach.ask.missing')]
-              : [t('roadmap.coach.ask.stepStart'), t('roadmap.coach.ask.stepSplit'), t('roadmap.coach.ask.stepUnlocks')]
+            {(stepOfChat === null ? [t('roadmap.coach.ask.next'), t('roadmap.coach.ask.realistic'), t('roadmap.coach.ask.missing')]
+              : reader ? [t('roadmap.coach.ask.stepStart'), t('roadmap.coach.ask.stepUnlocks')]
+                : [t('roadmap.coach.ask.stepStart'), t('roadmap.coach.ask.stepSplit'), t('roadmap.coach.ask.stepUnlocks')]
             ).map((question) => <button key={question} type="button" className="st-coach-suggestion" onClick={() => ask(question, null)}>{question}</button>)}
           </div>
         )}
-        <Notice snapshot={snapshot} elsewhere={elsewhere} photoFault={photoFault} signedIn={snapshot.seat !== null && turns.seat.kind === 'bound'}
-          onRetry={() => ask(snapshot.draft.trim())} onSignIn={coach.signIn} />
+        <div className="st-coach-notices" role="status">
+          <Notice snapshot={snapshot} elsewhere={elsewhere} photoFault={photoFault} signedIn={snapshot.seat !== null && turns.seat.kind === 'bound'}
+            onRetry={() => ask(snapshot.draft.trim())} onSignIn={coach.signIn} />
+        </div>
       </div>
       <Composer coach={coach} snapshot={snapshot} picture={picture} running={running} closed={elsewhere}
-        placeholder={running ? (snapshot.stopping ? t('roadmap.coach.stopping') : about.treeId === null ? t('roadmap.coach.readingAll') : t('roadmap.coach.reading'))
+        placeholder={running ? (snapshot.stopping ? t('roadmap.coach.stopping') : STEP_LINES[snapshot.calling]?.(reader)
+          ?? (about.treeId === null ? t('roadmap.coach.readingAll') : reader ? t('roadmap.coach.readingReader') : t('roadmap.coach.reading')))
           : stepOfChat !== null ? t('roadmap.coach.placeholderStep') : reader ? t('roadmap.coach.placeholderReader') : t('roadmap.coach.placeholder')}
         onAsk={ask} onPicture={setPicture} onPhotoFault={setPhotoFault} />
     </>
@@ -135,7 +155,7 @@ function PersonMessage({ message, pictures }) {
 
 // Coach's answer: its words as they arrive, the receipt of each direct write, how its turn ended where it did not
 // complete, the line of what Coach read, and the proposals it made, in their slot.
-function CoachMessage({ message, snapshot, shown, coach, title, owner, step, proposals, onRead }) {
+function CoachMessage({ message, snapshot, shown, coach, title, titleOf, owner, step, proposals, onRead }) {
   const mine = snapshot.turn?.coach.equals(message.id) === true;
   const text = snapshot.live?.message.equals(message.id) ? snapshot.live.text : message.text;
   const running = message.state === 'running';
@@ -163,7 +183,7 @@ function CoachMessage({ message, snapshot, shown, coach, title, owner, step, pro
           <BookOpen size={12} strokeWidth={2} aria-hidden />{read}
         </button>
       )}
-      {proposals({ message, proposals: shown.conversation.proposals.filter((each) => each.proposal.messageId.equals(message.id)), frame: coach.frame })}
+      {proposals({ message, proposals: shown.conversation.proposals.filter((each) => each.proposal.messageId.equals(message.id)), frame: coach.frame, titleOf })}
     </li>
   );
 }
@@ -176,11 +196,12 @@ function questionHoldsPicture(conversation, answer) {
 }
 
 // What stands between the person and a question (Coach engine §7), said once above the field in gym Coach's words. The
-// field stays open under it: the next question is what asks again, and what heals a refusal that stood.
+// field stays open under it: the next question is what asks again, and what heals a refusal that stood. It stands in a
+// status that is empty until there is something to say, so what appears there is announced.
 function Notice({ snapshot, elsewhere, photoFault, signedIn, onRetry, onSignIn }) {
   const { refusal, fault } = snapshot;
   const said = (words, act = null, detail = null) => (
-    <div className="st-coach-notice" role="status">
+    <div className="st-coach-notice">
       <p>{words}</p>
       {detail && <p>{detail}</p>}
       {act}
@@ -214,7 +235,8 @@ function Notice({ snapshot, elsewhere, photoFault, signedIn, onRetry, onSignIn }
 }
 
 // The field (07.1, 08.1): attach one picture, ask with Enter and break a line with Shift-Enter, Stop in Send's place
-// while this conversation's turn runs here, with the turn's step line in the field's. The draft is the page's Coach's.
+// while this conversation's turn runs here, with the turn's step line in the field's. The Enter that commits an input
+// method's composition asks nothing. The draft is the page's Coach's.
 function Composer({ coach, snapshot, picture, running, closed, placeholder, onAsk, onPicture, onPhotoFault }) {
   const { turns, frame } = coach;
   const field = useRef(null);
@@ -259,14 +281,14 @@ function Composer({ coach, snapshot, picture, running, closed, placeholder, onAs
             }}><X size={12} strokeWidth={2.5} aria-hidden /></button>
           </div>
         )}
-        <input ref={picker} className="st-coach-file" type="file" accept="image/*" tabIndex={-1} aria-label={t('roadmap.coach.photo.choose')} onChange={attach} />
+        <input ref={picker} className="st-coach-file" type="file" accept="image/*" hidden onChange={attach} />
         <button type="button" className="st-coach-attach" aria-label={t('roadmap.coach.photo.add')} disabled={closed || running || preparing || picture !== null}
           onClick={() => picker.current.click()}><Plus size={16} strokeWidth={2} aria-hidden /></button>
         <textarea ref={field} className="st-coach-input" rows={1} value={running ? '' : draft} placeholder={placeholder} aria-label={placeholder}
           readOnly={running} disabled={closed}
           onChange={(event) => turns.setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
             event.preventDefault();
             if (!running) onAsk(draft.trim());
           }} />

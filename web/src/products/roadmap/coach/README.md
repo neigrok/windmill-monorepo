@@ -19,10 +19,10 @@ plugin, as tests pin `replicaRoom.js`.
 | `roadmapCoach.js` | `RoadmapCoach`, the page's one Coach, and `roadmapCoachOf(engine)` |
 | `turnTelemetry.js` | `RoadmapTurnTelemetry`: the turn's events and failures ([observability](../../../../OBSERVABILITY.md)) |
 | `receiptLine.js`, `changeLine.js` | a receipt's and a proposal's words, made from their facts |
-| `useRoomCoach.js`, `RoomCoach.jsx` | Coach in the room: the room handed to the page's Coach, its doors, the frame the window gives it (the docked panel, the bottom sheet, the phone's page) and a direct write's Undo in the room's band; and the mount that draws it ([the room's architecture](../ARCHITECTURE.md#roadmap-coach-in-the-room)) |
+| `useRoomCoach.js`, `RoomCoach.jsx` | Coach in the room: the room handed to the page's Coach, its doors, the frame the window gives it (the docked panel, the bottom sheet, the phone's page) kept in step with the page's address, and the Undo of a turn's direct writes in the room's band; and the mount that draws it ([the room's architecture](../ARCHITECTURE.md#roadmap-coach-in-the-room)) |
 | `Conversation.jsx`, `Answer.jsx`, `WhatCoachRead.jsx`, `History.jsx`, `coach.css` | the conversation with its composer and notices, an answer's Markdown, the line of what Coach read and its list, and History |
 | `coachAddress.js` | the phone page's address on its room's: `#/app/<treeId>/coach` |
-| `proposal/` | a proposal's card, its list of changes, Preview's review bar and the review sheet, as parts |
+| `proposal/` | a proposal in the room: `useRoomProposals`, which fills the conversation's slot with the card, holds the review and runs the person's decisions as the domain's acts; and its parts, the card, the list of changes, Preview's review bar and the review sheet ([the room's architecture](../ARCHITECTURE.md#roadmap-coachs-proposals)) |
 
 ## The page's Coach
 
@@ -34,8 +34,9 @@ installation credential (`installationOf(API_BASE)`, `platform/ai/installation.j
 pass on. A test gives `roadmapCoachOf(engine, { installation })` another.
 
 A screen subscribes with `useSyncExternalStore(coach.listen, coach.getSnapshot)` and calls `coach.start()` once for each
-seat it sees (`snapshot.seat`): start reads back or ends the turns a closed tab left, sweeps the pictures no message
-names and reads the allowance; each minute after it settles the turns a tab has left by closing since, and ends a turn no
+seat it sees (`snapshot.seat`): start settles a row found `applying` (`SettleApplying`, §7: its Apply landed in a tab that
+closed since), reads back or ends the turns a closed tab left, sweeps the pictures no message names and reads the
+allowance; each minute after it settles the turns a tab has left by closing since, and ends a turn no
 write has reached for thirty minutes of server time.
 
 ### The room hands itself over
@@ -79,7 +80,7 @@ over meanwhile, and goes once that session has closed.
 | `forget(kind)` | Clears `refusal`, `fault` or `withdrawn` once the screen has shown it |
 | `undo(write)` | The room's Undo of one direct write: `undone`, `skipped` (a later write stood in its way) or `unavailable` (the session that took it no longer holds it); an `undone` write records its receipt's fate, so the receipt reads *Undone* on every device. Asked while its turn still answers, the write is taken back at once and its fate is recorded as the turn ends, once the receipt is on its message; a turn that ends with no end written records none. A write the page offers no more, one already asked among them, answers `null` and asks nothing |
 | `release(write)` | The band of a write left with its Undo unasked |
-| `deleteConversation(thread)` | History's delete, held nine seconds: `{ kind: 'deleted', undo }` with `undo()` answering whether it brought the conversation back, `{ kind: 'answering' }` where its turn runs on this page, `{ kind: 'gone' }` |
+| `deleteConversation(thread)` | History's delete, held nine seconds: `{ kind: 'deleted', undo }` with `undo()` answering whether it brought the conversation back, `{ kind: 'answering' }` where a turn of this browser still writes it, on this page or in another tab, `{ kind: 'gone' }`. A delete the store fails reports `roadmap-coach-turn` and throws |
 | `records()` | The person's records under the seat the page draws: `read(scope, body)`, `act(action)`, `undo(handle)`, `cancelHeld(gestureId)`. Every act lands only while that seat stands and throws `HostUnavailable` once it has changed |
 | `seatWillChange()` | Ends the turn running here `interrupted`; the shell's hooks call it |
 | `prepareCoachPicture(file)` (module export) | A chosen file as `send`'s `picture`, `{ original, model }` within gym's bounds; throws `PictureRefused` for a file that is no picture the browser reads |
@@ -92,6 +93,7 @@ over meanwhile, and goes once that session has closed.
 | `draft` | The field's words |
 | `turn` | The turn running on this page, `{ thread, person, coach }`, or `null` |
 | `stopping` | Stop was pressed, or the room open on the turn's roadmap left, and the round in flight is being read to its end |
+| `calling` | The ability the running turn runs now, by its catalog name, from the moment a call begins until the turn's end; null before its first call. The field's step line reads it (`Conversation.jsx`) |
 | `live` | `{ message, text }`: the running answer's words at every delta, ahead of its record, which takes them at most once a second |
 | `refusal` | Why the last question could not go, a `TurnRefusal` (`platform/agent/access.js`): `{ state, period?, resetsAt? }` |
 | `fault` | A fault of this browser's: see below |
@@ -126,8 +128,8 @@ An allowance read never replaces a refusal that answered one question: that one 
 | `unsaved` | The store did not take the question, or the domain refused it (blank with no picture, a text it cannot store) |
 | `no-answer` | The turn's host failed; the engine reported it once as `agent-host` |
 
-A question that could not be asked is told as `roadmap_coach_ask_refused`; the screens tell `roadmap_coach_opened`, the
-picture events and the proposal events themselves.
+A question that could not be asked is told as `roadmap_coach_ask_refused`; the screens tell `roadmap_coach_opened` and the
+picture events, and `proposal/useRoomProposals.jsx` the proposal's.
 
 ## Reading a conversation and History
 
@@ -154,8 +156,9 @@ const answering = records.read(RoadmapScopes.account, turnsStillWritten);
   draws it.
 
 A proposal's Apply, Reject and review, and the Undo of an Apply, are the domain's acts (`domain/apply.js`) run on
-`coach.records()`: `records.act(new ApplyProposal(id))`, and `records.undo(receipt.undo)` for the Undo of the act an
-Apply's receipt names. No tool and no turn applies or rejects a proposal.
+`coach.records()` by `proposal/useRoomProposals.jsx`: `records.act(new ApplyProposal(id))`, and
+`records.undo(receipt.undo)` for the Undo of the act an Apply's receipt names. No tool and no turn applies or rejects a
+proposal.
 
 ## What a turn does
 

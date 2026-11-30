@@ -77,6 +77,12 @@ test('ProposalCard — decided, it keeps its changes, offers nothing and says it
     '<p class="st-coach-proposal-outcome">[circle-check]Applied</p></article>');
 });
 
+test('ProposalCard — pending on a roadmap the person only reads, it stands with its changes and no button', () => {
+  const html = card('four', { docked: true, offered: false });
+  assert.equal(html.slice(html.indexOf('</ul>') + 5), '<div class="st-coach-proposal-foot"><button type="button" class="st-coach-proposal-more" aria-expanded="false">and 1 more</button></div></article>');
+  assert.ok(card('four', { offered: false }).startsWith(`<article class="st-coach-proposal"><div class="st-coach-proposal-head">${HEAD}</div>`), 'its head opens no review');
+});
+
 test('ChangeList — in the review a section is the step with what happens to it, its facts, a rewritten description and what it costs', () => {
   const { rows, review } = proposals.tidy;
   assert.equal(markup(React.createElement(ChangeList, { rows: [...rows, proposals.three.rows[2]], after: review.after })), [
@@ -181,7 +187,7 @@ test('ReviewBar — an Apply that wrote nothing says why with Apply still offere
     heldDelete: bar('stale', { refused: AbilityCodes.roadmapNotReady }),
     gone: bar('three', { refused: 'gone' }),
   }, {
-    arriving: `${BAR}<p class="st-coach-review-line" role="status">Your roadmap is still arriving on this phone. Apply again in a moment.</p>${DECISION}</div>`,
+    arriving: `${BAR}<p class="st-coach-review-line" role="status">Your roadmap is still arriving on this browser. Apply again in a moment.</p>${DECISION}</div>`,
     heldDelete: `${BAR}<p class="st-coach-review-line" role="status">There’s room for these changes once your delete is final. Apply again in a moment.</p>${DECISION}</div>`,
     gone: `${BAR}<p class="st-coach-review-line" role="status">The roadmap was deleted elsewhere. Nothing was applied.</p><button type="button" class="st-coach-button">Reject</button><button type="button" class="st-coach-button st-coach-button--fill" disabled="">Apply</button></div>`,
   });

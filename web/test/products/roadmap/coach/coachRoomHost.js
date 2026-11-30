@@ -149,10 +149,11 @@ export class AiClient {
 }
 `;
 
-const plugin = { name: 'roadmap-coach-room-host', enforce: 'pre',
+// `realScene` keeps the room's own WebGL scene in place of the recording stand-in.
+const pluginFor = (realScene) => ({ name: 'roadmap-coach-room-host', enforce: 'pre',
   resolveId(id) {
     if (id === '/coach-room-entry.js') return '\0coach-room-entry';
-    if (id.endsWith('/scene/SkillTreeScene.js')) return '\0coach-room-scene';
+    if (!realScene && id.endsWith('/scene/SkillTreeScene.js')) return '\0coach-room-scene';
     if (id.endsWith('/shell/auth/AuthProvider.jsx')) return '\0coach-room-auth';
     if (id.endsWith('/shell/auth/SignInDoor.jsx')) return '\0coach-room-signin';
     if (id.endsWith('/telemetry/beacon.js')) return '\0coach-room-events';
@@ -172,11 +173,12 @@ const plugin = { name: 'roadmap-coach-room-host', enforce: 'pre',
     if (id === '\0coach-room-replica') return 'export const ROOM_READS_REPLICA = true;';
     if (id === '\0coach-room-switch') return "export const COACH_ON = new URLSearchParams(location.search).get('coach') !== 'off';";
   },
-};
+});
 
-// One build of the host, the model server over it and one headless Chromium; `stop()` ends them.
-export async function startCoachRoom() {
-  const { output } = await build({ configFile: false, root, logLevel: 'silent', mode: 'development', plugins: [plugin],
+// One build of the host, the model server over it and one headless Chromium; `stop()` ends them. With `realScene` the
+// Graph is the room's own, drawn by SwiftShader where headless Chromium has no GPU.
+export async function startCoachRoom({ realScene = false } = {}) {
+  const { output } = await build({ configFile: false, root, logLevel: 'silent', mode: 'development', plugins: [pluginFor(realScene)],
     build: { write: false, minify: false, sourcemap: false, cssCodeSplit: false, modulePreload: false, target: 'es2022',
       rollupOptions: { input: '/coach-room-entry.js', output: { entryFileNames: 'host-entry.js' } } } });
   const files = new Map(output.map((file) => ['/' + file.fileName, file.type === 'chunk' ? file.code : file.source]));
@@ -225,7 +227,7 @@ export async function startCoachRoom() {
   });
   await new Promise((listening) => http.listen(0, '127.0.0.1', listening));
   const origin = `http://127.0.0.1:${http.address().port}`;
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, args: realScene ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : [] });
   return {
     origin, browser, host,
     serverRows: (part) => rows(part),

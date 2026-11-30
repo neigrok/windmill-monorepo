@@ -22,15 +22,16 @@ export function routeOf(location = readNavigation()) {
   return `${location.pathname}${hashRoute === '#' ? '' : hashRoute}`;
 }
 
-// The open step and how the reader reached it: `trail` lists the steps of this visit, oldest first, and `door` says
-// whether it arrived from a card, from another step, from a link or by going back. A view reads steps only on its own
-// route: while the shell is still swapping roadmaps, a step on the next roadmap's URL is none of its business.
+// The open step and how the reader reached it: `trail` lists the steps of this visit, oldest first, `door` says whether
+// it arrived from a card, from another step, from a link or by going back, and `fromPage` whether the visit began on a
+// page standing over the room, which its first Back returns to. A view reads steps only on its own route: while the
+// shell is still swapping roadmaps, a step on the next roadmap's URL is none of its business.
 function readAddress(door, route) {
   const id = routeOf() === route ? stepOf(readNavigation().hash) : null;
-  if (id === null) return { id: null, trail: [], pushed: 0, door };
+  if (id === null) return { id: null, trail: [], pushed: 0, fromPage: false, door };
   const held = readNavigation().state?.boardStep;
-  if (held && held.trail[held.trail.length - 1] === id) return { id, trail: held.trail, pushed: held.pushed, door };
-  return { id, trail: [id], pushed: 0, door };
+  if (held && held.trail[held.trail.length - 1] === id) return { id, trail: held.trail, pushed: held.pushed, fromPage: held.fromPage === true, door };
+  return { id, trail: [id], pushed: 0, fromPage: false, door };
 }
 
 // Stale steps leave the URL only after this route loads its roadmap.
@@ -40,7 +41,7 @@ export function stepIsStale({ loading, tree, treeId, stepId }) {
 
 // `arrivedBy` is how the room reached a step its URL already holds: by a link, or by going back to its entry. `roomHashOf`
 // answers the room's own hash under a page that stands on the room's address with a segment of its own, as Coach's does:
-// the room reads no step from that page's address, and opens one on its own.
+// the room reads no step from that page's address, opens one on its own, and leaves the page's own step as it was.
 export function useStepAddress(arrivedBy = 'link', roomHashOf = (hash) => hash) {
   const [route] = useState(() => routeOf({ ...readNavigation(), hash: roomHashOf(readNavigation().hash) }));
   const [address, setAddress] = useState(() => readAddress(arrivedBy, route));
@@ -64,13 +65,14 @@ export function useStepAddress(arrivedBy = 'link', roomHashOf = (hash) => hash) 
     const run = (tx) => {
       const current = readAddress('back', route);
       if (current.id === id) return;
-      const boardStep = current.id === null
+      const location = tx.read();
+      const fromPage = current.id === null ? roomHashOf(location.hash) !== location.hash : current.fromPage;
+      const visit = current.id === null
         ? { trail: [id], pushed: 1 }
         : { trail: [...current.trail, id], pushed: current.pushed + 1 };
-      const location = tx.read();
       const hash = hashWithStep(roomHashOf(location.hash), id);
-      tx.pushEntry(`${location.pathname}${location.search}${hash}`, { ...location.state, boardStep });
-      setAddress({ id, ...boardStep, door });
+      tx.pushEntry(`${location.pathname}${location.search}${hash}`, { ...location.state, boardStep: fromPage ? { ...visit, fromPage } : visit });
+      setAddress({ id, ...visit, fromPage, door });
     };
     if (transaction?.traverse) return run(transaction);
     return requestNavigation({ key: `step:open:${id}`, run });
@@ -81,7 +83,8 @@ export function useStepAddress(arrivedBy = 'link', roomHashOf = (hash) => hash) 
       const current = readAddress('back', route);
       if (current.id === null) return;
       if (current.pushed > 0 && !await tx.traverse(-current.pushed)) return false;
-      if (stepOf(tx.read().hash) !== null) dropStep(tx);
+      const { hash } = tx.read();
+      if (roomHashOf(hash) === hash && stepOf(hash) !== null) dropStep(tx);
     };
     if (transaction?.traverse) return run(transaction);
     return requestNavigation({ key: 'step:close', run });

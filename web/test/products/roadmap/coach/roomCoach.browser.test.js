@@ -124,7 +124,7 @@ test('from 744 to 1159 Coach is a bottom sheet over the room, opened from the ta
   });
 });
 
-test('Coach docks in a window of 1160 or wider and the room lays out for the width it keeps: 864 and its tablet layout at 1280, 744 and tablet at 1160, 1024 and the folded desktop at 1440, 1280 and the full desktop at 1696; at 1159 Coach is the bottom sheet over the whole room, and closed the room has its window back', async (t) => {
+test('Coach docks in a window of 1160 or wider and the room lays out for the width it keeps: 864 and its tablet layout at 1280, 744 and tablet at 1160, 1024 and the folded desktop at 1440, 1280 and the full desktop at 1696; at 1159 Coach is the bottom sheet over the whole room, and closed the room has its window back and focus is on the row\'s Coach button', async (t) => {
   const page = await ownersRoom(t, { ...DESK, viewport: { width: 1280, height: 900 } });
   // What the room measures and wears: its script's band on the row and the Board's columns, and its style sheets' on the minimap.
   const laidOut = async (width) => {
@@ -156,6 +156,7 @@ test('Coach docks in a window of 1160 or wider and the room lays out for the wid
   await page.locator('.st-coach-input').focus();
   await page.keyboard.press('Escape');
   await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement.hasAttribute('data-roadmap-coach'));
   assert.deepEqual({ alone, board, graph, boardAgain, closed: await laidOut(), events: await coachEvents(page), failures: page.failures }, {
     alone: { room: 1280, band: 'desktop', folded: false, columns: 3, rails: 0, minimap: null, coach: null },
     board: {
@@ -210,7 +211,7 @@ test('an owner asks what to do next and reads the answer as it streams, with Sto
     inPlace: { hash: `#/app/${TREE}?step=wind`, panel: 1, kept: 2 },
     whatCoachRead: { title: 'What Coach read', rows: ['Learn to sail\n8 steps · 3 done'], foot: 'A step read twice counts once.' },
     stopping: 'Stopping…', stopped: 'Stopped. | Read Learn to sail · 8 steps · your progress',
-    events: ['roadmap_coach_opened {"entry":"row","frame":"docked"}', 'roadmap_coach_stopped'], failures: [],
+    events: ['roadmap_coach_opened {"entry":"row","frame":"docked"}', 'roadmap_coach_read_opened', 'roadmap_coach_stopped'], failures: [],
   });
 });
 

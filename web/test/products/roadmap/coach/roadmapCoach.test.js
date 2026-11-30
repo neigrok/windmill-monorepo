@@ -37,7 +37,7 @@ test('an owner asks a question and reads an answer: the turn is told the roadmap
   const [first] = ai.requests;
   assert.deepEqual({ state: answer.state, text: answer.text, calls: answer.calls, receipts: answer.receipts, refusal: answer.refusal, snapshot: coach.getSnapshot() }, {
     state: 'completed', text: 'Read the wind.', calls: [{ ability: 'context', treeId: tree, outcome: 'ok', steps: 3, done: 0 }], receipts: [], refusal: null,
-    snapshot: { draft: '', turn: null, stopping: false, refusal: null, fault: null, withdrawn: null, allowance: null, live: null, writes: [], seat: a.engine.activeBinding() },
+    snapshot: { draft: '', turn: null, stopping: false, calling: null, refusal: null, fault: null, withdrawn: null, allowance: null, live: null, writes: [], seat: a.engine.activeBinding() },
   });
   assert.deepEqual({ tools: offered(first.request), counted: first.request.tools.some((tool) => 'countsAsWrite' in tool), label: first.label, use: first.use, version: first.version,
     parts: first.request.messages[0].parts.map((part) => part.text.split('\n')[0]), system: first.request.system },
@@ -324,7 +324,7 @@ test('a sign-out ends the running turn interrupted while the account\'s replica 
   assert.deepEqual({ before: before.map((key) => key.split(':')[0]).sort(), begun, forget: forget.map((key) => key.split(':')[0]), complete: result.complete, after: deviceRows(a),
     snapshot: coach.getSnapshot(), moved: a.engine.activeBinding() !== seat, told: told.events.map(([name, props]) => [name, props.state]) }, {
     before: ['picture', 'runningTurn'], begun: { state: 'interrupted', text: 'That is a ', marks: [], seat }, forget: ['picture'], complete: true, after: [],
-    snapshot: { draft: '', turn: null, stopping: false, refusal: null, fault: null, withdrawn: null, allowance: null, live: null, writes: [], seat: a.engine.activeBinding() }, moved: true,
+    snapshot: { draft: '', turn: null, stopping: false, calling: null, refusal: null, fault: null, withdrawn: null, allowance: null, live: null, writes: [], seat: a.engine.activeBinding() }, moved: true,
     told: [['roadmap_coach_turn', 'interrupted']] });
 });
 
@@ -375,7 +375,7 @@ test('a page has one Coach for its engine, composed on the browser\'s locks and 
   const coach = roadmapCoachOf(a.engine, { installation: () => 'the installation credential' });
   assert.equal(roadmapCoachOf(a.engine), coach);
   assert.deepEqual({ snapshot: coach.getSnapshot(), installation: coach.ai.client.transport.installation(), seat: coach.seat }, {
-    snapshot: { draft: '', turn: null, stopping: false, refusal: null, fault: null, withdrawn: null, allowance: null, live: null, writes: [], seat: a.engine.activeBinding() },
+    snapshot: { draft: '', turn: null, stopping: false, calling: null, refusal: null, fault: null, withdrawn: null, allowance: null, live: null, writes: [], seat: a.engine.activeBinding() },
     installation: 'the installation credential', seat: { kind: 'bound', key: a.engine.activeBinding() } });
 });
 
@@ -425,6 +425,8 @@ test('a conversation a turn of this browser still answers is busy in every tab, 
   const elsewhere = await second.coach.send({ question: 'How many roadmaps have I?', about: { treeId: null } });
   await settle(second.coach);
   assert.deepEqual([messageOf(a, elsewhere.coach).state, messageOf(a, turn.coach).state, second.coach.getSnapshot().refusal], ['completed', 'running', null]);
+  assert.deepEqual([await second.coach.deleteConversation(turn.thread), await first.coach.deleteConversation(turn.thread), a.drawn(CoachThread).length],
+    [{ kind: 'answering' }, { kind: 'answering' }, 2], 'and no tab deletes it while it answers');
   finish();
   await settle(first.coach);
   const next = await second.coach.send({ question: 'And then?', thread: turn.thread });

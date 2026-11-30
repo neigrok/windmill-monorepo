@@ -27,8 +27,8 @@ conversations, in `web/src/products/roadmap/domain/conversation.js` and
 `packages/api-contract/roadmap/domain/conversation-actions.json`; and a proposal decided, applied as the person's own act
 and settled, rejected, and marked undone once its Undo took something back (§7), in
 `web/src/products/roadmap/domain/apply.js` and `apps/ios/Domain/Sources/RoadmapDomain/Coach/Apply.swift`, proven by
-`packages/api-contract/roadmap/domain/apply-actions.json` and the `Roadmap Coach §7` scenes of `undo.json`; the iPhone offers
-Apply and Reject, the web not yet. Signed out, the records reach the account at sign-in with the roadmaps they name, and the sign-in
+`packages/api-contract/roadmap/domain/apply-actions.json` and the `Roadmap Coach §7` scenes of `undo.json`; the iPhone and the
+web offer Apply and Reject. Signed out, the records reach the account at sign-in with the roadmaps they name, and the sign-in
 question on the web and the iPhone counts the conversations (§11). What a turn writes beyond its opening and end, its calls
 and receipts among them, and History's read are built on both domains (`turnRecords.js`, `TurnRecords.swift`, proven by
 `turn-records-actions.json`), and the iPhone claims the context's vectors too. On the iPhone a turn runs: Coach in the room,
@@ -42,8 +42,12 @@ left read back or ended, and a running turn ended before the seat changes (`coac
 room draws it (`coach/useRoomCoach.js`, `coach/RoomCoach.jsx`): the panel docked beside the room in a window of 1160px or wider, where
 the room keeps 744px and lays out for the width it has, a bottom sheet from 744px and a page on a phone, opened from the row, ⌘K, the roadmap sheet and a step's menu, with the conversation, a
 photo, receipts and Undo in the room's band, History and What Coach Read, for an owner and for a reader, and a signed-out
-browser asks on its installation credential (§11). A proposal's card and its review are built as parts
-(`coach/proposal/`) and stand in no conversation yet. The roadmap's AI today is tending: a server-side agent that edits a
+browser asks on its installation credential (§11). The direct writes of one turn stand there as one band, whose Undo
+takes back every one of them, and Coach's band waits for a band that holds a delete. A proposal stands as a card in its conversation
+(`coach/proposal/useRoomProposals.jsx`): Review draws it on the Board or the Graph beside a docked Coach, with Apply in
+the review bar, and opens the review sheet below the docking width; Apply, Reject, the review's opening and the Undo
+of an Apply are the domain's acts on the device's copy, and a row found `applying` is settled as Coach starts. The
+roadmap's AI today is tending: a server-side agent that edits a
 roadmap at once from one sentence (`backend/products/roadmap`, `TendingApi`). What a person
 sees of Coach is ruled in the [design canon](../design/roadmap-coach.md); this document says how it
 is built. The build order lives in the Roadmap Coach roadmap tree, which the dogfood tree
@@ -897,9 +901,11 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
 - The iPhone's are listed in its observability document (`docs/IOS_OBSERVABILITY.md`), the web's in `web/OBSERVABILITY.md`:
   what a turn tells there (`roadmap_coach_turn`, `roadmap_coach_ability`, `roadmap_coach_ask_refused`, `roadmap_coach_stopped`,
   `roadmap_coach_write_undone`), what its screens tell (`roadmap_coach_opened`, whose `entry` on the web is `row`, `key`,
-  `more`, `sheet`, `step` or `link`, with the `frame` it showed in; `roadmap_coach_picture_added`, `roadmap_coach_picture_failed`
-  and `roadmap_coach_picture_removed`, whose one `source` on the web is `file`) and the operations `roadmap-coach-turn` and
-  `roadmap-coach-screen`; the proposal's events are not built on the web.
+  `more`, `sheet`, `step`, `link` or `history`, with the `frame` it showed in; `roadmap_coach_history_opened`,
+  `roadmap_coach_read_opened` and `roadmap_coach_conversation_deleted` with its `outcome`; `roadmap_coach_picture_added`,
+  `roadmap_coach_picture_failed` and `roadmap_coach_picture_removed`, whose one `source` on the web is `file`; `roadmap_proposal_review_opened`,
+  `roadmap_proposal_decided` and `roadmap_proposal_undone`) and the operations `roadmap-coach-turn`, `roadmap-coach-screen` and
+  `roadmap-coach-apply`.
 
 ## §14 What must be built beneath Coach
 

@@ -1,6 +1,6 @@
 // Coach in the roadmap room: the room hands itself to the page's Coach while it stands, every door of the room opens one
-// conversation in the frame the window gives it, and each direct write Coach lands is offered its Undo in the room's band.
-// `RoomCoach.jsx` draws what this holds.
+// conversation in the frame the window gives it, and the direct writes a turn lands are offered their Undo in the room's
+// band. `RoomCoach.jsx` draws what this holds.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { HostUnavailable } from '../../../platform/agent/turn.js';
@@ -30,6 +30,7 @@ const docking = {
   docks: () => docking.query().matches,
 };
 const address = { subscribe: subscribeNavigation, hash: () => readNavigation().hash };
+const NO_STEPS = Object.freeze([]);
 
 // `room` is the room as it stands, or null where the room has no Coach: `{ treeId, tree, progress, owner, ready, band,
 // handles, rootRef, held, emit, showToast, openStep, listTrees, signIn }`, `ready` once the room has read its roadmap,
@@ -45,18 +46,28 @@ export function useRoomCoach(room) {
   const docks = useSyncExternalStore(docking.subscribe, docking.docks, () => false);
   const hash = useSyncExternalStore(address.subscribe, address.hash, address.hash);
   const paged = room !== null && onCoachPage(hash);
-  const [held, setHeld] = useState(false);
-  const [chat, setChat] = useState(() => ({ thread: null, stepId: paged ? stepOf(hash) : null }));
+  // What the room of another roadmap handed this one as it brought it up: the conversation to show and the proposal to
+  // review (§10).
+  const carried = useRef(readNavigation().state?.roadmapCoach ?? null).current;
+  const [held, setHeld] = useState(() => Boolean(carried?.thread));
+  const [chat, setChat] = useState(() => ({ thread: carried?.thread ?? null, stepId: paged ? stepOf(hash) : null }));
   const [asked, setAsked] = useState(0);
   const opener = useRef(null);
-  // The page's address as the room mounted: a link to it, told as opened once the page shows.
+  // The page's address as the room mounted: a link to it, told as opened once the page shows. `told` holds while a door
+  // of the room has told the opening it asked for.
   const arrived = useRef(paged);
+  const told = useRef(false);
   const frame = room?.band === 'phone' ? 'page' : docks ? 'docked' : 'sheet';
   const open = room !== null && room.ready && turns !== null && (held || paged);
 
   // A conversation is a seat's: the one held goes with the seat that left.
   const binding = replica?.binding ?? null;
-  useEffect(() => { setChat((shown) => (shown.thread === null ? shown : { thread: null, stepId: null })); }, [binding]);
+  const seat = useRef(binding);
+  useEffect(() => {
+    if (seat.current === binding) return;
+    seat.current = binding;
+    setChat((shown) => (shown.thread === null ? shown : { thread: null, stepId: null }));
+  }, [binding]);
 
   // The room hands itself over while it stands on a roadmap it has read, and takes itself back as it leaves.
   const reading = room?.ready ? room.handles.replicaRef.current : null;
@@ -73,46 +84,94 @@ export function useRoomCoach(room) {
     });
   }, [turns, reading, treeId, owner]);
 
-  // The band (W-10): each direct write Coach lands on this page says its receipt in the room's one toast slot with its
-  // Undo, wherever the person stands, and lets go of the Undo as the line leaves.
+  // The band (W-10): the direct writes a turn lands on this page stand as one line in the room's one toast slot, wherever
+  // the person stands: one write's receipt, or how many changes the turn has made, its six seconds starting again as
+  // each lands. Its Undo takes every one of them back, the latest first, and as the line leaves the Undo is let go. It
+  // never takes the slot from a band that holds a delete.
   useEffect(() => {
     if (!turns) return undefined;
     let offered = turns.getSnapshot().writes;
-    const undo = async (write) => {
-      let outcome;
-      try { outcome = await turns.undo(write); }
-      catch { outcome = 'unavailable'; }
-      if (outcome === null) return;
-      latest.current?.showToast(outcome === 'undone' ? t('roadmap.coach.receipt.undone') : t('roadmap.coach.band.notUndone'), { act: 'coach' });
+    // The band standing for each turn's writes, by its Coach message.
+    const bands = new Map();
+    const undo = async (turn, made) => {
+      bands.delete(turn);
+      const outcomes = [];
+      for (const write of [...made].reverse()) {
+        try { outcomes.push(await turns.undo(write)); }
+        catch { outcomes.push('unavailable'); }
+      }
+      const asked = outcomes.filter((outcome) => outcome !== null);
+      if (asked.length === 0) return;
+      const undone = asked.filter((outcome) => outcome === 'undone').length;
+      const said = undone === asked.length ? t('roadmap.coach.receipt.undone')
+        : undone === 0 ? t('roadmap.coach.band.notUndone') : t('roadmap.coach.band.partlyUndone', { undone, count: asked.length });
+      latest.current?.showToast(said, { act: 'coach', waits: true });
     };
     return turns.listen(() => {
       const { writes } = turns.getSnapshot();
       if (writes === offered) return;
       const landed = writes.filter((write) => !offered.includes(write));
       offered = writes;
-      for (const write of landed) {
-        latest.current?.showToast(receiptLine(write.facts.json), { act: 'coach',
-          action: { label: t('roadmap.common.undo'), run: () => undo(write) }, onLeave: () => turns.release(write) });
+      for (const turn of new Set(landed.map((write) => write.message.record))) {
+        const made = writes.filter((write) => write.message.record === turn);
+        const band = {};
+        bands.set(turn, band);
+        latest.current?.showToast(made.length === 1 ? receiptLine(made[0].facts.json) : t('roadmap.coach.band.changes', { count: made.length }), { act: 'coach', waits: true,
+          action: { label: t('roadmap.common.undo'), run: () => undo(turn, made) },
+          onLeave: () => {
+            if (bands.get(turn) !== band) return;
+            bands.delete(turn);
+            for (const write of made) turns.release(write);
+          } });
       }
     });
   }, [turns]);
 
-  // Where Coach closes, focus returns to what opened it, or to the row's Coach button, its More or its title.
+  // Where Coach closes, focus returns to what opened it, or to the row's Coach button, its More or its title. The return
+  // waits for the room to have measured itself again: a panel that leaves gives the room its width back, and with it the
+  // band whose row holds the button the panel's docking had folded into More.
   const wasOpen = useRef(false);
   useEffect(() => {
     if (open === wasOpen.current) return undefined;
     wasOpen.current = open;
-    if (open && arrived.current) track('roadmap_coach_opened', { entry: 'link', frame });
+    // An opening no door of the room asked for came by the page's address: a link to it, or the browser's Back or Forward.
+    if (open && paged && !told.current) track('roadmap_coach_opened', { entry: arrived.current ? 'link' : 'history', frame });
     arrived.current = false;
-    if (open) return undefined;
-    const frameId = requestAnimationFrame(() => {
+    told.current = false;
+    const root = latest.current?.rootRef.current;
+    if (open || !root) return undefined;
+    const measured = new ResizeObserver(() => {
+      measured.disconnect();
       const from = opener.current;
-      const row = latest.current?.rootRef.current?.querySelector('[data-roadmap-coach], [data-roadmap-more], .st-roadmap-title-button');
+      const row = root.querySelector('[data-roadmap-coach], [data-roadmap-more], .st-roadmap-title-button');
       const target = from?.isConnected && !from.closest('[inert]') ? from : row;
       target?.focus({ preventScroll: true });
     });
-    return () => cancelAnimationFrame(frameId);
+    measured.observe(root);
+    return () => measured.disconnect();
   }, [open]);
+
+  // The page takes its address over the room's, about `stepId` where its conversation is about a step; a room with no
+  // hash of its own to stand on, as a share opened by its path has none, holds the page in state.
+  const pushPage = (tx, stepId) => {
+    const location = tx.read();
+    if (onCoachPage(location.hash)) return undefined;
+    const page = coachHashOf(location.hash);
+    if (page === null) return setHeld(true);
+    const { boardStep, ...state } = location.state ?? {};
+    return tx.pushEntry(`${location.pathname}${location.search}${hashWithStep(page, stepId)}`, { ...state, roadmapCoach: { pushed: true } });
+  };
+  // The page's address gives way to the room's, by the entry that pushed it where one did.
+  const leavePage = () => {
+    if (!onCoachPage(readNavigation().hash)) return;
+    requestNavigation({ key: 'coach:close', run: (tx) => {
+      const location = tx.read();
+      if (!onCoachPage(location.hash)) return undefined;
+      if (location.state?.roadmapCoach?.pushed) return tx.traverse(-1);
+      const { roadmapCoach, ...state } = location.state ?? {};
+      return tx.replaceEntry(`${location.pathname}${location.search}${roomHashOf(location.hash)}`, state);
+    } });
+  };
 
   // Whether the conversation held still asks something of the person: its turn runs on this page, or a change it
   // proposed waits on them. Any other gives way to a fresh chat as Coach opens.
@@ -135,36 +194,41 @@ export function useRoomCoach(room) {
     if (!now?.ready || !turns) return;
     if (!open) {
       opener.current = from;
+      told.current = true;
       track('roadmap_coach_opened', { entry, frame });
     }
     if (stepId !== null) setChat((shown) => (shown.thread === null && shown.stepId === stepId ? shown : { thread: null, stepId }));
     else if (!open) setChat((shown) => (continues(shown) ? shown : { thread: null, stepId: null }));
     setAsked((count) => count + 1);
-    const push = (tx) => {
-      const location = tx.read();
-      if (onCoachPage(location.hash)) return undefined;
-      const page = coachHashOf(location.hash);
-      if (page === null) return setHeld(true);
-      const { boardStep, ...state } = location.state ?? {};
-      return tx.pushEntry(`${location.pathname}${location.search}${hashWithStep(page, stepId)}`, { ...state, roadmapCoach: { pushed: true } });
-    };
     if (frame !== 'page') setHeld(true);
-    else if (transaction?.pushEntry) push(transaction);
-    else requestNavigation({ key: 'coach:open', run: push });
+    else if (transaction?.pushEntry) pushPage(transaction, stepId);
+    else requestNavigation({ key: 'coach:open', run: (tx) => pushPage(tx, stepId) });
   }, [turns, open, frame, continues]);
 
-  // Close, Esc and the page's Back: the page leaves its address, by the entry that pushed it where one did.
+  // Close, Esc and the page's Back: the page leaves its address with them.
   const close = useCallback(() => {
     setHeld(false);
-    if (!onCoachPage(readNavigation().hash)) return;
-    requestNavigation({ key: 'coach:close', run: (tx) => {
-      const location = tx.read();
-      if (!onCoachPage(location.hash)) return undefined;
-      if (location.state?.roadmapCoach?.pushed) return tx.traverse(-1);
-      const { roadmapCoach, ...state } = location.state ?? {};
-      return tx.replaceEntry(`${location.pathname}${location.search}${roomHashOf(location.hash)}`, state);
-    } });
+    leavePage();
   }, []);
+
+  // The frame and the address keep step under an open Coach. A panel and a sheet stand on no address: one that shows on
+  // the page's, a link opened in a wide window or a window widened over the page, is held and leaves it. A page stands
+  // on its address: a window narrowed under a panel or a sheet pushes it, and where the address leaves the page, by the
+  // browser's Back as by a step's link, the page closes.
+  const wasPaged = useRef(paged);
+  useEffect(() => {
+    const left = wasPaged.current && !paged;
+    wasPaged.current = paged;
+    if (!open) return;
+    if (frame !== 'page') {
+      if (!paged) return;
+      setHeld(true);
+      leavePage();
+    } else if (!paged) {
+      if (left) setHeld(false);
+      else requestNavigation({ key: 'coach:page', run: (tx) => pushPage(tx, chat.stepId) });
+    }
+  }, [frame, paged, open]);
 
   // A step an answer names opens in the room in place: beside a docked Coach, and from under a sheet or a page, which
   // give way to it.
@@ -173,10 +237,21 @@ export function useRoomCoach(room) {
     latest.current.openStep(id);
   }, [frame]);
 
+  // A proposal about another roadmap brings that roadmap's room up, Coach open on the conversation it carries (§10).
+  const openRoadmap = useCallback((id, handed) => {
+    requestNavigation({ key: 'coach:roadmap', run: (tx) => {
+      const location = tx.read();
+      const there = `#/app/${id}`;
+      return tx.pushEntry(`${location.pathname}${location.search}${frame === 'page' ? coachHashOf(there) : there}`, { roadmapCoach: { ...handed, pushed: frame === 'page' } });
+    } });
+  }, [frame]);
+
   if (room === null) return null;
   return {
-    turns, frame, open, chat, asked, summon, close, openStep,
+    turns, frame, open, chat, asked, summon, close, openStep, openRoadmap, carried, reading, held: room.held?.ids ?? NO_STEPS,
     covers: open && frame !== 'docked',
+    // Whether this page's Coach is marking a step now: its receipt's band says that mark, so the room says nothing of it.
+    marking: () => turns?.getSnapshot().calling === 'set_progress',
     underDialog: () => document.querySelector('[aria-modal="true"]:not(.st-coach)') !== null,
     show: (thread) => setChat({ thread, stepId: null }),
     treeId: room.treeId, tree: room.tree, progress: room.progress, owner: room.owner, listTrees: room.listTrees, showToast: room.showToast,

@@ -41,9 +41,10 @@ function landingAfterSignIn(forkedTree) {
   return `#/app/${forkedTree}`;
 }
 
-// Where Coach is on, its page on a phone stands on its room's address with one more segment, and names the same roadmap.
-export function appTarget(hash, { coach = COACH_ON } = {}) {
-  const path = (coach ? roomHashOf(hash) : hash).split('?')[0];
+// Coach's page on a phone stands on its room's address with one more segment, and names the same roadmap: where Coach is
+// off, its address opens the room.
+export function appTarget(hash) {
+  const path = roomHashOf(hash).split('?')[0];
   if (path.startsWith('#/demo')) return { treeId: DEMO_TREE_ID, birth: false, start: false, demo: true };
   if (path.startsWith('#/t/')) return { treeId: path.slice('#/t/'.length) || null, birth: false, start: false, demo: false };
   if (path === '#/app/new') return { treeId: null, birth: true, start: false, demo: false };

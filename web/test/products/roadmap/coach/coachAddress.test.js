@@ -20,12 +20,12 @@ test('Coach\'s page stands on its room\'s hash with one more segment, and the ro
   ]);
 });
 
-test('the route table names the room\'s roadmap under a Coach page where Coach is on, and reads the segment as part of the id where it is off', () => {
+test('the route table names the room\'s roadmap under a Coach page, whatever the switch says', () => {
   assert.deepEqual([
-    appTarget('#/app/t_sail/coach?step=wind', { coach: true }).treeId,
-    appTarget('#/t/t_sail/coach', { coach: true }).treeId,
-    appTarget('#/app/t_sail', { coach: true }).treeId,
-    appTarget('#/app/t_sail/coach', { coach: false }).treeId,
+    appTarget('#/app/t_sail/coach?step=wind').treeId,
+    appTarget('#/t/t_sail/coach').treeId,
+    appTarget('#/app/t_sail').treeId,
     appTarget('#/app/t_sail/coach').treeId,
-  ], ['t_sail', 't_sail', 't_sail', 't_sail/coach', 't_sail/coach']);
+    appTarget('#/app/t_sail/coaching').treeId,
+  ], ['t_sail', 't_sail', 't_sail', 't_sail', 't_sail/coaching']);
 });

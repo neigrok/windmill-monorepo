@@ -16,12 +16,13 @@ const SHOWN = 3;
 
 // `rows` and `after` are the review's, or the record's own rows with no `after` where its changes no longer fold;
 // `preview` is the proposal's `ProposalPreview`, null while the roadmap is not at hand; `outcome` is null while pending,
-// else what `outcomeLine` words.
-export function ProposalCard({ title, rows, after = null, preview = null, outcome = null, reviewing = false, docked = false, onReject, onReview, onExit }) {
+// else what `outcomeLine` words. `offered` is false where the person may not decide it here, a roadmap they only read:
+// the card then stands pending with no button.
+export function ProposalCard({ title, rows, after = null, preview = null, outcome = null, offered = true, reviewing = false, docked = false, onReject, onReview, onExit }) {
   const [unfolded, setUnfolded] = useState(false);
   const list = useRef(null);
   const more = unfolded ? 0 : Math.max(0, rows.length - SHOWN);
-  const pending = outcome === null;
+  const pending = outcome === null && offered;
   const names = (
     <>
       <span className="st-coach-proposal-thumb" aria-hidden>{preview && <DiffDrawing picture={preview.picture} />}</span>
@@ -56,7 +57,7 @@ export function ProposalCard({ title, rows, after = null, preview = null, outcom
           )}
         </div>
       )}
-      {!pending && (
+      {outcome !== null && (
         <p className="st-coach-proposal-outcome">
           {outcome === 'applied' && <CheckCircle2 size={14} strokeWidth={2} absoluteStrokeWidth aria-hidden />}
           {outcome === 'undone' && <Undo2 size={14} strokeWidth={2} absoluteStrokeWidth aria-hidden />}

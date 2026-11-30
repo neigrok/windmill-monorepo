@@ -39,7 +39,8 @@ const CoachGlyph = () => <MessagesSquare size={20} strokeWidth={1.5} aria-hidden
 
 // Only the owner receives a workspace and write actions. Readers share the description, relationships and history.
 // `onAskCoach(id, opener)` is the room's Coach asked about this step, first in the ⋯ menu; where the room has one, the
-// document draws no Coach rail of its own.
+// document draws no Coach rail of its own. `cameFrom` names the page a visit began on, which its first Back returns to
+// in the roadmap's place.
 export function StepDetail({
   tree,
   completed,
@@ -47,6 +48,7 @@ export function StepDetail({
   address,
   breakpoint,
   roadmapTitle,
+  cameFrom = null,
   editable = false,
   refusal = null,
   landed = null,
@@ -518,7 +520,7 @@ export function StepDetail({
   }, [activeField, viewport.keyboardVisible, viewport.style?.top, viewport.style?.bottom, refusalShown]);
   const fieldTrigger = (field, children, className = '') => <InlineFieldTrigger editor={editable ? inlineEditor : null} step={facts.step} field={field} className={className}>{children}</InlineFieldTrigger>;
   const previous = trail.length > 1 ? tree.nodesById.get(trail[trail.length - 2]) : null;
-  const backLabel = previous ? titleOf(previous) : roadmapTitle;
+  const backLabel = previous ? titleOf(previous) : cameFrom ?? roadmapTitle;
   const liveChecked = checked && phone && workspace?.subtasks?.some((item) => item.id === checked.id && item.done);
   const description = facts.step.description?.trim() ?? '';
   const links = (facts.step.links ?? []).filter((link) => SAFE_URL.test(link.url));
@@ -944,7 +946,8 @@ function SubtaskOffer({ onComplete, disabled }) {
   );
 }
 
-// The ⋯ popover: it closes on a choice, on Escape (focus back on ⋯) and on a pointer landing outside it.
+// The ⋯ popover: it closes on a choice, on Escape (focus back on ⋯), on a pointer landing outside it and on focus landing
+// apart from it, as when a key of the room opens Coach.
 function StepMenu({ items, confirm }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
@@ -954,8 +957,14 @@ function StepMenu({ items, confirm }) {
     if (!open) return undefined;
     box.current.querySelector('[role="menuitem"]')?.focus();
     const away = (event) => { if (!box.current?.contains(event.target)) setOpen(false); };
+    // WebKit moves focus to what holds the menu as an item is pressed, which is no leaving.
+    const apart = (event) => { if (!box.current?.contains(event.target) && !event.target.contains?.(box.current)) setOpen(false); };
     window.addEventListener('pointerdown', away);
-    return () => window.removeEventListener('pointerdown', away);
+    window.addEventListener('focusin', apart);
+    return () => {
+      window.removeEventListener('pointerdown', away);
+      window.removeEventListener('focusin', apart);
+    };
   }, [open]);
 
   const onKeyDown = (event) => handleMenuKey(event, {

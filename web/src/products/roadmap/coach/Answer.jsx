@@ -27,6 +27,12 @@ export function answerBlocks(text) {
   });
 }
 
+// A step link's id as it was written, or null where its percent-escapes do not decode: such a link names no step.
+function stepIdOf(escaped) {
+  try { return decodeURIComponent(escaped); }
+  catch { return null; }
+}
+
 // One line's words as nodes. `step` answers a step link: `canOpen(id)` whether the room holds the step, `open(id)` opens it.
 function inline(text, step, path = '') {
   const nodes = [];
@@ -36,8 +42,8 @@ function inline(text, step, path = '') {
     if (match.index > from) nodes.push(text.slice(from, match.index));
     const key = `${path}${match.index}`;
     if (label !== undefined && address.startsWith(STEP_LINK)) {
-      const id = decodeURIComponent(address.slice(STEP_LINK.length));
-      nodes.push(step.canOpen(id)
+      const id = stepIdOf(address.slice(STEP_LINK.length));
+      nodes.push(id !== null && step.canOpen(id)
         ? <button key={key} type="button" className="st-coach-step-link" onClick={() => step.open(id)}>{label}</button>
         : <span key={key}>{label}</span>);
     } else if (label !== undefined) {

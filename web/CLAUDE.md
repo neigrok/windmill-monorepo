@@ -93,7 +93,9 @@ node --test --test-concurrency=1 --test-timeout=120000 \
   test/products/roadmap/SkillTreeView.stepRead.browser.test.js \
   test/products/roadmap/SkillTreeView.stepRecovery.browser.test.js \
   test/products/roadmap/step/StepDraftRecovery.browser.test.js \
-  test/products/roadmap/coach/coachPage.browser.test.js
+  test/products/roadmap/coach/coachPage.browser.test.js \
+  test/products/roadmap/coach/roomCoach.corners.browser.test.js \
+  test/products/roadmap/coach/roomProposals.browser.test.js
 ```
 
 Keep this consumer list current when another hook, rendered door or browser host starts executing the
