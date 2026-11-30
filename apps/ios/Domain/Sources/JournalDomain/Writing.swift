@@ -260,7 +260,10 @@ public struct ReconcileClaim: Action {
       document.body = pending.touched.contains("body") ? JournalWriting.reconcileBody(joined, base: pending.base.body, latest: pending.latest.body) : joined
       if !pending.touched.contains("mood") { document.mood = row.values["mood"].flatMap { try? Int($0.asInteger()) } }
       if !pending.touched.contains("energy") { document.energy = row.values["energy"].flatMap { try? Int($0.asInteger()) } }
-      if !pending.touched.contains("source") { document.source = (try? row.values["source"]?.asString()) ?? "typed" }
+      // A confirmed spoken page stays spoken, and a reconciliation that empties the page saves the emptied page.
+      let confirmedSource = (try? row.values["source"]?.asString()) ?? "typed"
+      if !pending.touched.contains("source") || confirmedSource == "spoken" { document.source = confirmedSource }
+      if !document.hasText { document = PageDocument() }
       try JournalRules.check(document)
       let stamp = try JournalWriting.stamp(loaded, observed: row.values["documentStamp"])
       plan = try Plan(running: SavePageCommand(day: day, document: document, stamp: stamp), predicting: [JournalWriting.prediction(day: day, document: document, stamp: stamp)])

@@ -124,8 +124,15 @@ object JournalCorpus {
             }
             at(relative)
             val stamp = ContentClock.next(deviceRows()["contentClock"], row.member("f").member("documentStamp").arr()[0], engine.physNow(), engine.actor)
-            val args = Json.Obj(listOf("day" to Json.of(day), "body" to Json.of(body), "stamp" to stamp) +
-                listOf("mood", "energy", "source").map { it to if (it in touched) latest.member(it) else row.member("f").member(it).arr()[0] })
+            // A confirmed spoken page stays spoken, and a reconciliation that empties the page saves the emptied page.
+            val emptied = TextWhitespace.isBlank(body); val spoken = row.member("f").member("source").arr()[0] == Json.of("spoken")
+            val args = Json.Obj(listOf("day" to Json.of(day), "body" to Json.of(if (emptied) "" else body), "stamp" to stamp) +
+                listOf("mood", "energy", "source").map { it to when {
+                    emptied -> if (it == "source") Json.of("typed") else Json.Null
+                    it == "source" && spoken -> Json.of("spoken")
+                    it in touched -> latest.member(it)
+                    else -> row.member("f").member(it).arr()[0]
+                } })
             val gesture = Gesture(changes, command = Command("journal.savePage", args), predict = prediction(args), local = listOf(DeviceWrite(key, null), DeviceWrite("contentClock", ContentClock.pair(stamp))))
             if (fail) restart(1)
             val answer = commit(gesture, relative)

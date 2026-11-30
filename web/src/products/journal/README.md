@@ -38,7 +38,8 @@ receipt-protected contribution claim. Anonymous replacements retain cumulative r
 Binding and terminal refusals retain edits under the original receipt; they cannot enqueue a new
 claim. Reconciliation requires both the result and a same-epoch, digest-checked covering pull; one a sign-in or a sign-out
 overtakes is refused (`ReplicaChanged`), reports nothing and runs again for the next seat.
-A reconciled save commits its complete prediction, content clock, retirements and pending removal
+A reconciled save keeps a page the account holds as `spoken` spoken, and one that empties the page saves it emptied and
+typed. A reconciled save commits its complete prediction, content clock, retirements and pending removal
 in one transaction. Invalid writing stays in an editor draft; failed transactions retain the last
 durable state and the editor keeps newer input available for retry. Pending text takes precedence
 over older refusal notices; a save dismisses its day's earlier notices in one write through the

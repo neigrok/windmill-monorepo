@@ -126,7 +126,8 @@ the `source` a save hands it: keeping a spoken page spoken under typing is the c
 the account at sign-in, keeping A.3's account-first concatenation: the account's text, a blank line,
 then the signed-out text. When either is blank the other stands, and when the signed-out text already
 contains the account's trimmed text it stands alone. An unanswered score falls back to the account's.
-A blank legacy contribution retains the account's scores and source as well as its writing. The page is stamped from the account's content clock with actor `srv`. The `claimId` (1–128
+The joined page is spoken when the signed-out page is spoken, or the account's page holds text and
+is spoken. A blank legacy contribution retains the account's scores and source as well as its writing. The page is stamped from the account's content clock with actor `srv`. The `claimId` (1–128
 bytes) receipt makes retries idempotent; a changed raw payload under that claim id is
 `claim-conflict`. A joined body over the cap is `too-large`. Both commands refuse a day that is not a
 calendar day `invalid`.

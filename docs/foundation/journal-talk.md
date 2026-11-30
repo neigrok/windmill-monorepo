@@ -199,7 +199,9 @@ The room keeps the screen awake while a take runs, so Auto-Lock does not end it.
   as unsettled, or not at all once it has ended, and its next save writes the whole passage again
   from the head it found, also when another hand changed the page meanwhile. A take that has saved
   no page yet takes its head again from the page the store holds, as at its press.
-- A page Talk has written into has `source` `spoken`, and typing keeps it.
+- A page Talk has written into has `source` `spoken`. Typing keeps it, and so does joining a page written
+  signed out into it at sign-in (engine A.3 `claimPage`); only emptying the page, or Undo removing a take's
+  passage (§5.4), makes it `typed` again.
 - While a take runs, the page takes no typing on that device, and in a browser no other tab types
   on it.
 - A take stops at the last whole turn that fits the page's size limit, and says the page is full: a
