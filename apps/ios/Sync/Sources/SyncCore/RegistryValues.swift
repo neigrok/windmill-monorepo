@@ -1,6 +1,7 @@
 // §2.4 values against the registry: ids, field values and command arguments in their units and domains, every number on
-// its domain's quantum at any depth (§6.1 step 2); and §7.1 step 4's rounding of every number to its domain's quantum.
-// Every integer is a safe integer (§9.1), as `asInteger` reads one.
+// its domain's quantum at any depth (§6.1 step 2); §7.1 step 4's rounding of every number to its domain's quantum; §7.4
+// conformance, a pending write without the names the registry retires; and §7.6's pending delta as a view draws it. Every
+// integer is a safe integer (§9.1), as `asInteger` reads one.
 
 extension Registry {
   // A tree or overlay reference names an id of the governing type.
@@ -76,6 +77,39 @@ extension Registry {
     return Command(name: command.name, args: .object(JSON.Object(uniqueKeysWithValues: rounded)))
   }
 
+  // §7.4 conformance: a pending write as it is sent, whatever registry it was committed under. A delta sheds the fields and
+  // texts its type retires, and goes once it holds neither a life nor a field or text; a guard on a retired field goes; and
+  // inside a command's json arguments, at any depth, an object sheds the properties its domain retires. Everything else
+  // stays as committed, for admission: a name the registry never declared, a type or command it does not declare, and an
+  // engine command. Pure and idempotent.
+  public func conformed(_ intent: Intent) -> Intent {
+    var sent = intent
+    sent.deltas = intent.deltas.map { delta in
+      let retired = type(delta.key.type)?.retired ?? []
+      var kept = delta
+      kept.lattice.fields = delta.lattice.fields.filter { !retired.contains($0.key) }
+      kept.texts = delta.texts.filter { !retired.contains($0.key) }
+      return kept
+    }.filter { $0.lattice.life != nil || !$0.lattice.fields.isEmpty || !$0.texts.isEmpty }
+    sent.guards = intent.guards.filter { guarded in !(type(guarded.key.type)?.retired.contains(guarded.field) ?? false) }
+    guard let command = intent.command, let definition = self.command(command.name), definition.engine == nil,
+          case .object(let args) = command.args else { return sent }
+    sent.command = Command(name: command.name, args: .object(JSON.Object(uniqueKeysWithValues: args.members.map { name, value in
+      (name, definition.args.first { $0.name.utf8.elementsEqual(name.utf8) }?.domain?.conformed(value) ?? value)
+    })))
+    return sent
+  }
+
+  // §7.6 a pending delta as a view draws it: the fields and texts its type declares, so one a write queued under another
+  // registry holds never meets the one a confirmed row keeps. A type the registry does not declare draws as written.
+  public func declared(_ delta: Delta) -> Delta {
+    guard let definition = type(delta.key.type) else { return delta }
+    var drawn = delta
+    drawn.lattice.fields = delta.lattice.fields.filter { definition.field($0.key) != nil }
+    drawn.texts = delta.texts.filter { definition.field($0.key) != nil }
+    return drawn
+  }
+
   static func isEpochMs(_ value: JSON) -> Bool {
     (try? value.asInteger(atLeast: 0)) != nil
   }
@@ -134,6 +168,22 @@ extension Domain {
         }
       }
       return required.allSatisfy { object[$0] != nil }
+    }
+  }
+
+  // §7.4: the value without the object properties its domain retires, at any depth, through array items and nested
+  // objects. A value off the domain's shape, and a property the domain never declared, are left as they are.
+  public func conformed(_ value: JSON) -> JSON {
+    switch (shape, value) {
+    case (.array(let items, _), .array(let elements)):
+      return .array(elements.map(items.conformed))
+    case (.object(let properties, _), .object(let object)):
+      return .object(JSON.Object(uniqueKeysWithValues: object.members.compactMap { name, member in
+        if retired.contains(name) { return nil }
+        return (name, properties.first { $0.name.utf8.elementsEqual(name.utf8) }?.domain.conformed(member) ?? member)
+      }))
+    default:
+      return value
     }
   }
 
