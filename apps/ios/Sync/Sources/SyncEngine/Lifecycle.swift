@@ -183,11 +183,8 @@ extension SyncEngine {
 
   // What accounts left on this device at sign-out with Keep, each with its unsent entries and pending device work.
   public func dormantReplicas() throws -> [DormantReplica] {
-    try core.storageRead { try $0.device() }.replicas.compactMap { replica in
-      guard replica.meta.state == .dormant, let account = replica.meta.account else { return nil }
-      return DormantReplica(
-        account: account, ready: replica.outbox.filter { $0.state == .ready }.count,
-        sent: replica.outbox.filter { $0.state == .sent }.count, pending: core.store.pendingWork(in: replica).count)
+    try core.storageRead { [core] tx in try DormantWork.all(in: tx, store: core.store) }.map {
+      DormantReplica(account: $0.account, ready: $0.tally.ready, sent: $0.tally.sent, pending: $0.pending)
     }
   }
 
@@ -195,6 +192,25 @@ extension SyncEngine {
   @discardableResult
   public func discardDormant(account: String) throws -> Bool {
     try core.write { store, _ in try store.discardDormant(account: account) }
+  }
+}
+
+// A replica a sign-out with Keep left on the device, and the work it keeps, read with no entry decoded: its outbox as the
+// state index counts it, in every state, and its products' pending device work, from its device rows alone.
+struct DormantWork {
+  let account: String
+  let tally: OutboxTally
+  let pending: Int
+
+  var keepsWork: Bool { !tally.isEmpty || pending > 0 }
+
+  // Every dormant replica's, in the store's order of replicas.
+  static func all(in tx: StoreTransaction, store: Store) throws -> [DormantWork] {
+    try tx.replicaIDs().compactMap { id in
+      guard let meta = try tx.meta(of: id), meta.state == .dormant, let account = meta.account,
+            let rows = try tx.replica(id, entries: EntrySelection(), journal: .unread) else { return nil }
+      return DormantWork(account: account, tally: try tx.outboxTally(of: id), pending: store.pendingWork(in: rows).count)
+    }
   }
 }
 

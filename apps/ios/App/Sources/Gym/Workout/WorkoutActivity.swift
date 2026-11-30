@@ -8,6 +8,7 @@ import SyncCore
 import SyncAPI
 import SyncEngine
 import SyncSchema
+import SyncStore
 
 nonisolated struct WorkoutActivityRecord: Equatable, Sendable {
   var ownerID: String
@@ -93,7 +94,12 @@ struct RestoreWorkoutActivity: Action {
 extension WorkoutState {
   var activityIdentityResolved: Bool {
     guard let runtime = gym.runtime else { return true }
-    do { return try runtime.storageRead { try $0.device().meta.pendingSignIn == nil } }
+    do {
+      return try runtime.storageRead { tx in
+        guard let device = try tx.deviceMeta() else { throw StoreError.noDevice }
+        return device.meta.pendingSignIn == nil
+      }
+    }
     catch { gym.report("gym_activity_update", error); return false }
   }
   func activityRecord() throws -> WorkoutActivityRecord? {
@@ -273,7 +279,7 @@ extension WorkoutState {
   // The workout's start, last set and four-hour stale point on this phone's wall clock, the server offset subtracted.
   func clocks(_ session: Session) throws -> (startedAt: Date, lastSetAt: Date?, staleAt: Date) {
     guard let gym else { throw AppFailure(message: String(localized: "Workout is unavailable.")) }
-    let correction = Double(try gym.runtime?.storageRead { try $0.device().activeReplica.meta.serverOffsetMs } ?? 0)
+    let correction = Double(try gym.runtime?.storageRead { tx in try tx.meta(of: tx.activeReplica())?.serverOffsetMs ?? 0 } ?? 0)
     let date = { (ms: Int64) in Date(timeIntervalSince1970: (Double(ms) - correction) / 1000) }
     let latest = gym.workout.sets.map(\.completedAt).max()
     return (date(session.startedAt.ms), latest.map { date($0.ms) }, date((latest ?? session.startedAt).ms + SessionRules.staleAfterMs))
