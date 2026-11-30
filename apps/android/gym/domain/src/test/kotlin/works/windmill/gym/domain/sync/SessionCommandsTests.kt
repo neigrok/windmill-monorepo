@@ -4,7 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 import works.windmill.domain.kit.*
 import works.windmill.sync.api.Change
+import works.windmill.sync.core.Command
+import works.windmill.sync.core.Delta
+import works.windmill.sync.core.Guard
+import works.windmill.sync.core.Intent
 import works.windmill.sync.core.Json
+import works.windmill.sync.core.Lattice
+import works.windmill.sync.core.Life
+import works.windmill.sync.core.RecordKey
+import works.windmill.sync.core.Register
+import works.windmill.sync.core.Stamp
 import works.windmill.sync.schema.Gym
 import works.windmill.sync.schema.SyncSchema
 
@@ -109,6 +118,27 @@ class SessionCommandsTests {
         assertEquals(Json.Null, result.plan.command!!.args.member("routineName"))
         assertEquals(Json.objectOf("id" to setId.json, "exerciseId" to squat.json, "setNumber" to Json.of(3L), "weightKg" to Json.of(80.125), "reps" to Json.of(5),
             "completedAt" to Json.of(imported.completedAt.ms), "note" to Json.of("")), result.plan.command!!.args.member("sets").arr().single())
+    }
+
+    // An older build queued its sets and imports with rpe: the registry retires the name, so each is pushed without it and with all
+    // else as committed (engine §7.4).
+    @Test fun aSetOrSessionAnOlderBuildQueuedWithRpeIsPushedWithoutIt() {
+        val stamp = Stamp("1800000000000:0:phone")
+        val rpe = "rpe" to Json.of(8.5)
+        fun queued(fields: Map<String, Json>) = Delta(RecordKey(TrainingSet.type, setId.record), Lattice(Life("alive", stamp), stamp, fields.mapValues { Register(it.value, stamp) }))
+        val set = imported.value(sessionId).fields()
+        val written = Intent(TrainingSet.scope, deltas = listOf(queued(set + rpe)), guards = listOf(Guard(RecordKey(TrainingSet.type, setId.record), "rpe", stamp)))
+        assertEquals(Intent(TrainingSet.scope, deltas = listOf(queued(set))).json, written.conformed(SyncSchema.registry).json)
+        val argument = Json.objectOf("id" to setId.json, "exerciseId" to squat.json, "weightKg" to Json.of(80.125), "reps" to Json.of(5), "completedAt" to Json.of(1L))
+        for ((name, args) in listOf(
+            Gym.Commands.importSession to Json.objectOf("id" to sessionId.json, "startedAt" to Json.of(1L), "finishedAt" to Json.of(2L)),
+            Gym.Commands.correctSession to Json.objectOf("sessionId" to sessionId.json, "requestId" to Json.of("request1"), "startedAt" to Json.of(1L),
+                "finishedAt" to Json.of(2L), "routineName" to Json.Null),
+        )) {
+            val row = if (name == Gym.Commands.correctSession) argument.with("setNumber" to Json.of(1)) else argument
+            fun session(row: Json) = Intent(Session.scope, command = Command(name, args.with("sets" to Json.array(row))))
+            assertEquals(name, session(row).json, session(row.with(rpe)).conformed(SyncSchema.registry).json)
+        }
     }
 
     @Test fun correctChecksRequestIdsCountsUniqueMovementNumbersAndInterval() {
