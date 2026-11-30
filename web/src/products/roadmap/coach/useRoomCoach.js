@@ -135,7 +135,7 @@ export function useRoomCoach(room) {
     if (open === wasOpen.current) return undefined;
     wasOpen.current = open;
     // An opening no door of the room asked for came by the page's address: a link to it, or the browser's Back or Forward.
-    if (open && paged && !told.current) track('roadmap_coach_opened', { entry: arrived.current ? 'link' : 'history', frame });
+    if (open && paged && !told.current) track('roadmap_coach_opened', { entry: arrived.current ? 'link' : 'traverse', frame });
     arrived.current = false;
     told.current = false;
     const root = latest.current?.rootRef.current;

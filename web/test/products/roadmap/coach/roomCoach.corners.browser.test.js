@@ -331,7 +331,7 @@ test('on a phone the browser\'s Forward onto the page tells it opened; a step op
   assert.deepEqual({ back, returned, closed, events: await told(page, 'roadmap_coach_opened'), failures: [page.failures, about.failures] }, {
     back: { label: 'Back to Coach', words: 'Coach' }, returned: `#/app/${TREE}/coach`,
     closed: { hash: `#/app/${TREE}/coach?step=wind`, scope: 'About Read the wind' },
-    events: ['roadmap_coach_opened {"entry":"sheet","frame":"page"}', 'roadmap_coach_opened {"entry":"history","frame":"page"}', 'roadmap_coach_opened {"entry":"history","frame":"page"}'],
+    events: ['roadmap_coach_opened {"entry":"sheet","frame":"page"}', 'roadmap_coach_opened {"entry":"traverse","frame":"page"}', 'roadmap_coach_opened {"entry":"traverse","frame":"page"}'],
     failures: [[], []],
   });
 });
