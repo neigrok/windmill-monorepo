@@ -7,6 +7,7 @@
 // and only where its Undo applied.
 
 import { Clock } from '../core/clock.js';
+import { conformDelta } from '../core/conform.js';
 import { jcs, sameJson } from '../core/jcs.js';
 import { moveEntry } from '../core/machines.js';
 import { compareSlots, creatableFault, inverseOutcomes, recipeFault, recordValues, restorableSlotFault, REVIVAL_VALUES_SCHEMA, revivalValues, revivesKeyed, sameRecord, sameSlot, valueIn, versionIn } from '../core/restore.js';
@@ -30,6 +31,20 @@ function slotOf(replica, entry) {
 }
 
 const addressOf = (op) => (op.kind === 'field' ? op.target : op.record);
+
+// A slot recipe naming only what the replica's registry declares, whatever registry its act, request or cancellation
+// was kept under (§7.3 Materialize): an operation on a field or text its type does not declare goes, a created record's
+// values keep their declared fields and texts, and a product slot's evidence owns only declared fields.
+function declaredRecipe(registry, recipe) {
+  const declared = ({ t, slot }) => !['field', 'text'].includes(slot.kind) || registry.type(t)?.field(slot.name) !== undefined;
+  if (recipe.kind === 'command') return { ...recipe, evidence: { ...recipe.evidence, ownedFields: recipe.evidence.ownedFields.filter(declared) } };
+  if (recipe.kind !== 'restore') return recipe;
+  return { ...recipe, operations: recipe.operations.filter((op) => op.kind !== 'field' || declared(op.target)).map((op) => {
+    if (op.kind !== 'createRecord') return op;
+    const { f, x } = conformDelta({ t: op.record.t, ...op.values }, registry);
+    return { ...op, values: { ...(f && { f }), ...(x && { x }) } };
+  }) };
+}
 
 // A slot's planned recipe, from the act's own recipes: one restore slot a source entry for its generic recipes,
 // a target restored once from its first preimage, a revived life with the record that preimage read, and one slot
@@ -187,9 +202,11 @@ export function requestInverse(replica, ctx, sourceActId, replacement) {
     return { kind: 'unavailable', requestId: null, reason: 'product-redo-required' };
   }
 
-  const planned = act ? plannedSlots(sourcesOf(registry, act.sourceEntries, replacement))
+  const planned = (act ? plannedSlots(sourcesOf(registry, act.sourceEntries, replacement))
     : replacement ? plannedSlots(sourcesOf(registry, cancellation.sourceEntries.map((source) => ({ ...source, preimages: [] })), replacement))
-      : redoSlots(registry, cancellation);
+      : redoSlots(registry, cancellation))
+    .map(({ scope, recipe }) => ({ scope, recipe: declaredRecipe(registry, recipe) }))
+    .filter(({ recipe }) => recipe.kind !== 'restore' || recipe.operations.length > 0);
   const inverseActId = ctx.nextGestureId();
   const requestId = ctx.nextGestureId();
   const physNow = ctx.deviceNow + replica.meta.serverOffsetMs;
@@ -527,6 +544,7 @@ export function materialize(replica, ctx, request) {
       settleSlot(replica, slot, null, 'refused');
       continue;
     }
+    slot.recipe = declaredRecipe(ctx.registry, slot.recipe);
     const { recipe } = slot;
     let args = null;
     const recorded = slot.skipped ?? [];

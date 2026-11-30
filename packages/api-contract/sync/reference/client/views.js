@@ -2,6 +2,7 @@
 // held entries, `stored` does not. Texts are plain strings; command predictions may overlay serials.
 // `except` leaves out the deltas a commit retires or folds with a retire (§7.1 step 4).
 
+import { conformDelta } from '../core/conform.js';
 import { joinRecord } from '../core/merge.js';
 import { isVisible, latticeOf, recordKey } from '../core/rows.js';
 import { effectsOf } from './projections.js';
@@ -26,8 +27,11 @@ export function viewRecord(row) {
   return record;
 }
 
-// One delta folded into a view's records: the lattice join, and its text replacing the view's.
-export function foldDelta(records, registry, delta) {
+// One delta folded into a view's records, as conformance leaves it (§7.4): the lattice join, and its text replacing
+// the view's. A field or text the registry does not declare, which a write queued under an older registry may hold,
+// is never drawn, so it never meets the one a confirmed row keeps.
+export function foldDelta(records, registry, written) {
+  const delta = conformDelta(written, registry);
   const key = recordKey(delta.t, delta.id);
   const current = records.get(key) ?? { t: delta.t, id: delta.id };
   const next = { t: delta.t, id: delta.id, ...joinRecord(registry.type(delta.t), latticeOf(current), latticeOf(delta)) };
