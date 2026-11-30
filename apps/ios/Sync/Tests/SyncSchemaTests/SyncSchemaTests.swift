@@ -15,7 +15,7 @@ struct SyncSchemaTests {
     let types: [JSON] = try registries.flatMap { (registry: JSON.Object) throws -> [JSON] in try registry.member("types").asArray() }
     let commands: [JSON] = try registries.flatMap { (registry: JSON.Object) throws -> [JSON] in try registry.member("commands").asArray() }
     let expected: JSON = [
-      "registry": "windmill", "version": 15, "minVersion": 15, "products": .object(JSON.Object(uniqueKeysWithValues: products)),
+      "registry": "windmill", "version": 16, "minVersion": 16, "products": .object(JSON.Object(uniqueKeysWithValues: products)),
       "types": .array(types), "commands": .array(commands),
     ]
     #expect(SyncSchema.registry.json == expected)
@@ -26,7 +26,7 @@ struct SyncSchemaTests {
   }
 
   @Test func theVersionIsTheRegistrys() {
-    #expect([SyncSchema.version, SyncSchema.registry.version, SyncSchema.registry.minVersion] == [15, 15, 15])
+    #expect([SyncSchema.version, SyncSchema.registry.version, SyncSchema.registry.minVersion] == [16, 16, 16])
   }
 
   @Test func everyTypeAndCommandHasItsName() {

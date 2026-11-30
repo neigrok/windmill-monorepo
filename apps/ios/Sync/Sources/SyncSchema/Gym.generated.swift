@@ -101,7 +101,6 @@ public enum Gym {
                   "id": ["pattern": "^[A-Za-z0-9_-]{8,64}$", "type": "string"],
                   "note": ["max": 4000, "type": "string", "unit": "bytes"],
                   "reps": ["integer": true, "max": 500, "min": 1, "type": "number"],
-                  "rpe": ["max": 10, "min": 1, "nullable": true, "quantum": 0.1, "type": "number"],
                   "weightKg": ["quantum": 0.01, "type": "number"],
                 ],
                 "required": ["id", "exerciseId", "weightKg", "reps", "completedAt"],
@@ -136,7 +135,6 @@ public enum Gym {
                   "id": ["pattern": "^[A-Za-z0-9_-]{8,64}$", "type": "string"],
                   "note": ["max": 4000, "type": "string", "unit": "bytes"],
                   "reps": ["integer": true, "max": 500, "min": 1, "type": "number"],
-                  "rpe": ["max": 10, "min": 1, "nullable": true, "quantum": 0.1, "type": "number"],
                   "setNumber": ["integer": true, "max": 2147483647, "min": 1, "type": "number"],
                   "weightKg": ["quantum": 0.01, "type": "number"],
                 ],
@@ -205,7 +203,7 @@ public enum Gym {
         "serverInternal": true,
       ],
     ],
-    "minVersion": 15,
+    "minVersion": 16,
     "products": [
       "gym": [
         "codes": [
@@ -528,11 +526,6 @@ public enum Gym {
           "note": ["domain": ["type": "string"], "kind": "lww", "max": 4000, "unit": "bytes", "writer": "client"],
           "reps": [
             "domain": ["integer": true, "max": 500, "min": 1, "type": "number"],
-            "kind": "lww",
-            "writer": "client",
-          ],
-          "rpe": [
-            "domain": ["max": 10, "min": 1, "nullable": true, "quantum": 0.1, "type": "number"],
             "kind": "lww",
             "writer": "client",
           ],
@@ -938,6 +931,6 @@ public enum Gym {
         "type": "message",
       ],
     ],
-    "version": 15,
+    "version": 16,
   ]
 }

@@ -14,20 +14,20 @@ struct RegistryValuesTests {
     return Command(name: "gym.importSession", args: .object(args))
   }
 
-  static func set(weightKg: JSON, rpe: JSON) -> JSON {
-    ["id": "set00001", "exerciseId": "dip", "weightKg": weightKg, "reps": 5, "rpe": rpe, "completedAt": 1_500]
+  static func set(weightKg: JSON) -> JSON {
+    ["id": "set00001", "exerciseId": "dip", "weightKg": weightKg, "reps": 5, "completedAt": 1_500]
   }
 
   @Test func aCommandsArgumentsRoundToTheirDomainsQuantaAtAnyDepth() {
-    let rounded = Self.gym.rounded(Self.importing([Self.set(weightKg: 60.004, rpe: 7.25), Self.set(weightKg: -0.005, rpe: .null)]))
-    #expect(rounded == Self.importing([Self.set(weightKg: 60, rpe: 7.3), Self.set(weightKg: -0.01, rpe: .null)]))
+    let rounded = Self.gym.rounded(Self.importing([Self.set(weightKg: 60.004), Self.set(weightKg: 72.495), Self.set(weightKg: -0.005)]))
+    #expect(rounded == Self.importing([Self.set(weightKg: 60), Self.set(weightKg: 72.5), Self.set(weightKg: -0.01)]))
   }
 
   // What the registry does not declare is left for admission to refuse: an unknown argument, an argument of another
   // shape, and a command the registry holds no such name of.
   @Test func whatTheRegistryDoesNotDeclareIsLeftAsItIs() {
-    let unknown = Self.importing([Self.set(weightKg: 60.004, rpe: 7.25)], extra: ["extra": 1.005])
-    #expect(Self.gym.rounded(unknown) == Self.importing([Self.set(weightKg: 60, rpe: 7.3)], extra: ["extra": 1.005]))
+    let unknown = Self.importing([Self.set(weightKg: 60.004)], extra: ["extra": 1.005])
+    #expect(Self.gym.rounded(unknown) == Self.importing([Self.set(weightKg: 60)], extra: ["extra": 1.005]))
     #expect(Self.gym.rounded(Self.importing(["weightKg": 60.004])) == Self.importing(["weightKg": 60.004]))
     let stranger = Command(name: "gym.lift", args: ["weightKg": 60.004])
     #expect(Self.gym.rounded(stranger) == stranger)
@@ -35,9 +35,9 @@ struct RegistryValuesTests {
 
   @Test func aNestedNumberIsAdmittedOnlyOnItsQuantum() throws {
     let sets = try #require(Self.gym.command("gym.importSession")?.args.first { $0.name == "sets" })
-    #expect(Self.gym.admits([Self.set(weightKg: 60.01, rpe: 7.3)], for: sets))
-    #expect(!Self.gym.admits([Self.set(weightKg: 60.004, rpe: 7.3)], for: sets))
-    #expect(!Self.gym.admits([Self.set(weightKg: 60, rpe: 7.25)], for: sets))
+    #expect(Self.gym.admits([Self.set(weightKg: 60.01)], for: sets))
+    #expect(!Self.gym.admits([Self.set(weightKg: 60.004)], for: sets))
+    #expect(!Self.gym.admits([Self.set(weightKg: 60.01), Self.set(weightKg: 72.495)], for: sets))
   }
 
   // A number too large to round in doubles stays as it is, and its domain refuses it.
