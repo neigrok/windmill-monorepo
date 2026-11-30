@@ -381,7 +381,11 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
     person set since. A write that landed tells the room's Activity, which the host takes as a collaborator, the row the
     Board tells of the same change, silently: a new name alone, as the room tells none of a step's words, a new step, a
     link or a subtask, and a mark's rows come as the room adopts the copy's marks. It emits none of the room's gesture
-    events. No turn runs the host yet.
+    events. The page's Coach (`coach/roadmapCoach.js`) builds one host for each turn it runs, over the room that handed
+    itself to it (`enterRoom`): the room's reading, the steps under its Board's held delete, which the copy still draws
+    until the hold ends, and a reader's marks make the standing roadmap the host reads (`coach/roomStanding.js`), and its
+    session takes the writes. `coach/README.md` says how a turn runs and what the page's Coach offers a screen. Coach
+    stands behind `COACH_ON` (`coach/coachSwitch.js`), and no screen reaches it yet.
   - Such a room draws no presence and hands its session neither to a reconnect nor to a claim of the device's trees: the
     engine reconnects, and its lineage rule takes what the device holds at sign-in.
 - **Export.** The row's Export writes the room's picture (below), here `ReplicaRoadmap.seed` and the owner's marks.

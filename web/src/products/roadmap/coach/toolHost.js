@@ -162,6 +162,12 @@ export class RoadmapToolHost {
     this.track('roadmap_coach_write_undone', { ability: receipt.ability, outcome });
     return outcome;
   }
+
+  // The room's band of a receipt left with its Undo unasked: a write kept out of the room's stack lets go of its act,
+  // which nothing else reaches; a structure act stays on the stack, where the person's ⌘Z still reaches it.
+  release(receipt) {
+    if (this.session.kept.includes(receipt.room)) this.session.forget(receipt.room);
+  }
 }
 
 // What the door wrote of a receipt's act: `written`, `unchanged` where the domain found nothing to change, or `refused`

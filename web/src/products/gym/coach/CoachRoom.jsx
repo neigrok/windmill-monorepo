@@ -2,6 +2,7 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState, u
 import { ArrowUpRight, BookOpen, ChevronRight, CircleCheck, History as HistoryIcon, ImageOff, ImagePlus, Plus, Smartphone, Square, WifiOff, X } from 'lucide-react';
 import { Button, Dialog, Menu, useMediaQuery } from '../../../design-system/index.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
+import { pictureSource } from '../../../platform/agent/pictures.js';
 import { useSyncEngine } from '../../../platform/sync/react.js';
 import { CoachThread } from '../domain/coach/conversation.js';
 import { Note } from '../domain/notes.js';
@@ -14,7 +15,7 @@ import { coachTurnsOf } from './coachTurns.js';
 import { conversationView, holdsUndecidedChange } from './conversations.js';
 import { CoachProposalCard, WorkoutProposalCard } from './CoachProposal.jsx';
 import { dayWords, deleteConversation, HistoryList, useHistoryRows } from './History.jsx';
-import { pictureSource, prepareCoachPicture } from './pictures.js';
+import { prepareCoachPicture } from './pictures.js';
 import './coach.css';
 
 const CONNECT_HREF = '/app/connect';
