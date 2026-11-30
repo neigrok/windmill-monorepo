@@ -718,6 +718,46 @@ class WorkoutImportsTests {
         }
     }
 
+    // An older build submitted an owed fix whose only change the registry now retires. The sender ends its entry, waiting or already sent,
+    // with nothing to send, and the item that waits on its gesture resolves: the account holds everything of the fix the registry keeps.
+    @Test fun anOwedFixWhoseOnlyChangeTheRegistryRetiresResolvesWhenItsEntryEndsEmpty() = runBlocking {
+        for (sent in listOf(false, true)) {
+            val server = EngineRoomFixture.server()
+            val submitted = engine().use { local ->
+                val gym = EngineTraining(local)
+                gym.startSession(SessionStart("session01", 1_000))
+                gym.appendSet("session01", SetWrite("set00001", "back-squat", 60.0, 5, 2_000))
+                gym.fixSet("session01", "set00001", SetFix(note = "Original"))
+                gym.prepareAdoption()
+                signIn(local, server); pull(local, server); push(local, server)
+                gym.reconcileImports()
+                if (sent) assertNotNull(local.nextPush())
+                local.snapshot()
+            }
+            val gesture = sources(engine(submitted)).single { it["kind"] == Json.of("operation") }.member("submissionGesture").str()
+            val older = submitted.with("replicas" to Json.Arr(submitted.member("replicas").arr().map { replica ->
+                replica.with("outbox" to Json.Arr(replica.member("outbox").arr().map { entry ->
+                    if (entry.member("gestureId").str() != gesture) entry else {
+                        val delta = entry.member("intent").member("d").arr().single()
+                        val update = Json.objectOf("t" to delta.member("t"), "id" to delta.member("id")).with("born" to delta["born"],
+                            "f" to Json.objectOf("rpe" to Json.array(Json.of(8.5), entry.member("stamp"))))
+                        entry.with("intent" to entry.member("intent").with("d" to Json.array(update)))
+                    }
+                }))
+            }))
+            engine(older).use { upgraded ->
+                val gym = EngineTraining(upgraded)
+                push(upgraded, server); gym.reconcileImports()
+                assertEquals(Json.of("resolved"), sources(upgraded).single { it["kind"] == Json.of("operation") }["state"])
+                assertFalse(gym.imports.hasOwedSets("session01"))
+                assertEquals(emptyList<ImportRecovery>(), gym.imports.reviewWorkouts())
+                assertEquals(emptyList<ImportRefusal>(), gym.imports.refusals())
+                assertTrue(upgraded.notices("gym").notices.value.isEmpty())
+                assertTrue(outbox(upgraded).isEmpty())
+            }
+        }
+    }
+
     @Test fun anOlderAppsDismissedSetRefusalIsRecoveredOnceWithItsCompleteSavedSource() = runBlocking {
         val server = EngineRoomFixture.server()
         lateinit var original: TrainingSet
