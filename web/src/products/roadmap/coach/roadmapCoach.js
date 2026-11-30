@@ -246,6 +246,8 @@ export class RoadmapCoach {
         if (named.message === null ? named.caughtUp : !named.own) await records.act(new ForgetRunningTurn(id));
         if (!named.own || tried.has(row.message)) continue;
         tried.add(row.message);
+        // A turn whose own lock a tab holds is being answered there: this page neither takes it up nor shows it as its own.
+        if (!await this.runtime.withLock(row.message, { ifAvailable: true }, (free) => free)) continue;
         const lease = new RoadmapTurn({ turn: { thread: named.message.threadId, person: id, coach: id }, binding });
         this.launch({ lease, question: '', picture: null, tried }, true);
         await lease.held;

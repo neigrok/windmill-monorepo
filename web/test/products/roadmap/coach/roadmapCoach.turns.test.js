@@ -156,11 +156,14 @@ test('a turn whose tab closed after another tab looked at it is read back by the
   second.coach.enterRoom(room);
   const turn = await first.coach.send({ question: 'Where do I start?', about: { treeId: tree } });
   await until(() => messageOf(a, turn.coach).text === 'Read ', 'the first words');
-  // The other tab opens Coach while the first answers: it looks at the mark, finds the turn's lock held, and leaves it.
+  // The other tab opens Coach while the first answers: it looks at the mark, finds the turn's lock held, and leaves it,
+  // never showing the turn as its own.
+  const shown = [];
+  second.coach.listen(() => shown.push(second.coach.getSnapshot().turn));
   second.coach.start();
   await wait(50);
   await a.sync();
-  const whileAnswering = { state: messageOf(a, turn.coach).state, marks: marks(a).length };
+  const whileAnswering = { state: messageOf(a, turn.coach).state, marks: marks(a).length, shownAsItsOwn: shown.filter((running) => running !== null).length };
   // The first tab is closed mid-answer: the browser lets go of its locks.
   locks.kill('A');
   await wait(50);
@@ -175,7 +178,7 @@ test('a turn whose tab closed after another tab looked at it is read back by the
   await settle(second.coach);
   assert.deepEqual({ whileAnswering, locksHeld: locks.held(), state: messageOf(a, turn.coach).state, marks: marks(a).length, stillAnswering,
     next: next === null ? second.coach.getSnapshot().refusal : 'asked' },
-  { whileAnswering: { state: 'running', marks: 1 }, locksHeld: [], state: messageOf(a, turn.coach).state === 'running' ? 'ended' : messageOf(a, turn.coach).state,
+  { whileAnswering: { state: 'running', marks: 1, shownAsItsOwn: 0 }, locksHeld: [], state: messageOf(a, turn.coach).state === 'running' ? 'ended' : messageOf(a, turn.coach).state,
     marks: 0, stillAnswering: 0, next: 'asked' });
 });
 

@@ -118,7 +118,6 @@ An allowance read never replaces a refusal that answered one question: that one 
 | `no-room` | No room is open on the conversation's roadmap; bring that roadmap up, then ask |
 | `gone` | The conversation is no longer on this device; start a new one |
 | `unsaved` | The store did not take the question, or the domain refused it (blank with no picture, a text it cannot store) |
-| `account-changing` | The seat changed as the question was opened |
 | `no-answer` | The turn's host failed; the engine reported it once as `agent-host` |
 
 A question that could not be asked is told as `roadmap_coach_ask_refused`; the screens tell `roadmap_coach_opened`, the
