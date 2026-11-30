@@ -120,15 +120,16 @@ class Words:
             return spoken
 
 
-# OpenAI's realtime transcription session as the service's adapter speaks it (services/ai/crates/providers/src/realtime.rs):
-# the session configured, audio appended, a turn finished by a commit. A turn whose audio holds speech is a sentence: its
-# words arrive as deltas while its speech does, the last after the commit, then its final transcript with the audio's
-# duration as usage; a turn of silence is an empty transcript, and a commit of nothing is the provider's error.
+# The provider's listener, which takes its address again at once, so a run right after another on the same ports starts.
 class ProviderServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
 
+# OpenAI's realtime transcription session as the service's adapter speaks it (services/ai/crates/providers/src/realtime.rs):
+# the session configured, audio appended, a turn finished by a commit. A turn whose audio holds speech is a sentence: its
+# words arrive as deltas while its speech does, the last after the commit, then its final transcript with the audio's
+# duration as usage; a turn of silence is an empty transcript, and a commit of nothing is the provider's error.
 class Provider(socketserver.BaseRequestHandler):
     def handle(self):
         stack = self.server.stack
