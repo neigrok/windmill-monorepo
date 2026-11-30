@@ -2,75 +2,19 @@
 // each turn run by the platform's `TurnRunner` with a played AI service, through the room's own doors.
 
 import assert from 'node:assert/strict';
-import { register } from 'node:module';
 import test from 'node:test';
+import { called, coachOver, committed, done, messageOf, openRoom, roadmapRegistry, sailing, settle } from './coachRig.js';
 
-register('../../../jsxLoader.mjs', import.meta.url);
-
-const { RoadmapProduct } = await import('../../../../../packages/api-contract/sync/reference/roadmap/product.js');
 const { Id } = await import('../../../../src/platform/domain-kit/entities.js');
-const { RoadmapProfile } = await import('../../../../src/products/roadmap/coach/profile.js');
-const { RoadmapCoach, coachRowsToForget, coachSeatWillChange, coachSignOutBegins, roadmapCoachOf } = await import('../../../../src/products/roadmap/coach/roadmapCoach.js');
+const { coachRowsToForget, coachSeatWillChange, coachSignOutBegins, roadmapCoachOf } = await import('../../../../src/products/roadmap/coach/roadmapCoach.js');
 const { RoadmapTurn } = await import('../../../../src/products/roadmap/coach/turnHost.js');
-const { RoadmapTurnTelemetry } = await import('../../../../src/products/roadmap/coach/turnTelemetry.js');
-const { CoachMessage, CoachPicture, CoachProposal, CoachThread, CoachWriteFate, Conversation, OpenTurn } = await import('../../../../src/products/roadmap/domain/conversation.js');
-const { StepMark } = await import('../../../../src/products/roadmap/domain/progress.js');
+const { CoachMessage, CoachProposal, CoachThread, CoachWriteFate, Conversation, OpenTurn } = await import('../../../../src/products/roadmap/domain/conversation.js');
 const { CreateRoadmap } = await import('../../../../src/products/roadmap/domain/roadmaps.js');
 const { RoadmapScopes } = await import('../../../../src/products/roadmap/domain/roadmapRules.js');
 const { BeginRound } = await import('../../../../src/products/roadmap/domain/turnRecords.js');
 const { HeldRoadmap, ReplicaRoadmap } = await import('../../../../src/products/roadmap/room/ReplicaRoadmap.js');
-const { ReplicaReading } = await import('../../../../src/products/roadmap/room/ReplicaReading.js');
-const { Harness } = await import('../../../platform/domain-kit/harness.js');
-const { ended, okAllowance, playedAi, runtime } = await import('../../../platform/agent/playedAi.js');
-const { roadmapRegistry } = await import('../domain/vectors.js');
+const { ended, okAllowance, playedAi } = await import('../../../platform/agent/playedAi.js');
 
-const quietTimers = { setInterval: () => null, clearInterval() {}, setTimeout, clearTimeout };
-const committed = (outcome) => {
-  assert.equal(outcome.kind, 'committed', JSON.stringify(outcome));
-  return outcome.result;
-};
-
-// The person's roadmap, synced: `dock` and `knot` lead to `sail`.
-async function sailing(t, options = {}) {
-  const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account, ...options });
-  t.after(() => a.close());
-  const { tree, steps } = committed(await a.runner.runAct(new CreateRoadmap('Learn to sail', { steps: [
-    { key: 'dock', label: 'Leave the dock' }, { key: 'knot', label: 'Tie a bowline' }, { key: 'sail', label: 'Sail with an instructor' },
-  ], links: [['dock', 'sail'], ['knot', 'sail']] })));
-  for (const scope of [RoadmapScopes.tree(tree), RoadmapScopes.overlay(tree)]) a.observe(scope);
-  if (!options.anonymous) await a.sync();
-  return { a, tree, steps };
-}
-
-// The room open on the device's copy of `treeId`, as it hands itself to Coach: its reading, its session, its Activity.
-async function openRoom(t, a, treeId, { owner = true } = {}) {
-  const handles = { sessionRef: { current: null } };
-  const snapshot = { engine: a.engine, ready: true, online: true, error: false, signedIn: true };
-  const reading = new ReplicaReading({ treeId, room: handles, say() {}, timers: a.env.timers, session: { getSnapshot: () => snapshot, subscribe: () => () => {} },
-    repository: { loadProgress: async () => assert.fail('an owner reads their own marks'), loadActivity: async () => [] } });
-  assert.notEqual(await reading.read({ signal: new AbortController().signal }), null);
-  reading.follow({ onTree() {}, onProgress() {}, onWorkspace() {}, onGuides() {}, onLanding() {}, onActivity() {} });
-  t.after(() => reading.close());
-  const rows = [];
-  return { treeId, owner, reading, session: () => handles.sessionRef.current, held: () => [], marks: () => null, activity: (row, options) => rows.push([row, options]), rows };
-}
-
-// The page's Coach over the phone's engine, with what it tells and reports kept.
-function coachOver(a, ai, options = {}) {
-  const told = { events: [], reports: [] };
-  const profile = new RoadmapProfile();
-  const track = (name, props) => told.events.push([name, props]);
-  let coach = null;
-  const telemetry = new RoadmapTurnTelemetry({ catalog: profile.catalog, outcomes: Object.keys(profile.words.refusals), truncated: () => coach.host.lastEnd?.truncated === true,
-    event: track, capture: (...args) => told.reports.push(args) });
-  coach = new RoadmapCoach({ engine: a.engine, ai, runtime: runtime(), profile, telemetry, online: () => true, now: () => 0, textEvery: 0, timers: quietTimers, track, ...options });
-  return { coach, told, profile };
-}
-
-const settle = async (coach) => { while (coach.running) await coach.running.done; };
-const messageOf = (a, id) => a.drawn(CoachMessage).find((message) => message.id.equals(id));
-const called = (name, input, id = 'c1') => ({ toolCall: { id, name, input } });
-const done = (a, tree, step) => a.drawn(StepMark, RoadmapScopes.overlay(tree)).some((mark) => mark.id.record === step && mark.status === 'complete');
 const offered = (request) => request.tools.map((tool) => tool.name);
 const READS = ['get_tree', 'get_nodes', 'find_nodes', 'get_progress', 'get_diagnostics'];
 const WRITES = ['set_progress', 'update_node', 'create_node', 'connect'];
@@ -206,18 +150,21 @@ test('a reader\'s turn is offered the reads alone, and a write the model asks fo
   await settle(coach);
   const answer = messageOf(a, turn.coach);
   assert.deepEqual({ tools: offered(ai.requests[0].request), state: answer.state, calls: answer.calls, receipts: answer.receipts, done: done(a, tree, steps.knot) }, {
-    tools: READS, state: 'completed', calls: [{ ability: 'context', treeId: tree, outcome: 'ok', steps: 3, done: 1 }, { ability: 'get_progress', treeId: tree, outcome: 'ok', steps: 1 }],
+    tools: READS, state: 'completed', calls: [{ ability: 'context', treeId: tree, outcome: 'ok', steps: 3, done: 1 }, { ability: 'unoffered', treeId: null, outcome: 'not-offered' },
+      { ability: 'get_progress', treeId: tree, outcome: 'ok', steps: 1 }],
     receipts: [], done: false });
   assert.deepEqual(told.events.slice(0, 2), [['roadmap_coach_ability', { name: 'other', outcome: 'not-offered' }], ['roadmap_coach_ability', { name: 'get_progress', outcome: 'ok' }]]);
 
-  // The host's own rules, were the engine to ask them of such a call: Owner for a reader, Scope for an owner's direct write.
-  const lease = (writes) => new RoadmapTurn({ turn, about: tree, writes, binding: a.engine.activeBinding() });
+  // The host's own rules, were the engine to ask them of such a call: Owner as the room open on the roadmap says now, Scope
+  // for an owner's direct write, and no call at all once that room has left.
+  const lease = (owner) => new RoadmapTurn({ turn, about: tree, writes: owner === true, binding: a.engine.activeBinding(), room: () => (owner === null ? null : { owner }) });
   const other = committed(await a.runner.runAct(new CreateRoadmap('Learn to row'))).tree;
-  const product = (writes, name, treeId) => coach.host.check(lease(writes), 'product', { id: 'c', name, input: { treeId } });
+  const product = (owner, name, treeId) => coach.host.check(lease(owner), 'product', { id: 'c', name, input: { treeId } });
   assert.deepEqual([await product(false, 'set_progress', tree), await product(false, 'propose_roadmap_change', tree), await product(false, 'get_tree', tree),
     await product(true, 'set_progress', tree), await product(true, 'set_progress', other), await product(true, 'propose_roadmap_change', other),
-    await product(true, 'set_progress', 't_00000000000000ff'), await coach.host.check(lease(true), 'shape', { id: 'c', name: 'set_progress', input: { treeId: tree } })],
-  ['not-owner', 'not-owner', null, null, 'out-of-scope', null, null, 'invalid-input']);
+    await product(true, 'set_progress', 't_00000000000000ff'), await coach.host.check(lease(true), 'shape', { id: 'c', name: 'set_progress', input: { treeId: tree } }),
+    await product(null, 'get_tree', tree), await product(null, 'set_progress', tree)],
+  ['not-owner', 'not-owner', null, null, 'out-of-scope', null, null, 'invalid-input', 'roadmap-not-ready', 'roadmap-not-ready']);
 });
 
 test('a conversation about all roadmaps needs no room: it is offered the reads, list_trees and the proposal, and no direct write; one about a roadmap is refused where no room is open on it', async (t) => {
@@ -246,7 +193,8 @@ test('a conversation about all roadmaps needs no room: it is offered the reads, 
   assert.deepEqual({ fault: coach.getSnapshot().fault, tools: offered(ai.requests[0].request), lead: ai.requests[0].request.messages[0].parts[0].text.split('\n')[0],
     state: answer.state, calls: answer.calls, done: done(a, tree, steps.dock), about: a.drawn(CoachThread).map((thread) => thread.treeId) }, {
     fault: null, tools: [...READS, 'list_trees', 'propose_roadmap_change'], lead: profile.words.firstContent.contextLeads.allRoadmaps, state: 'completed',
-    calls: [{ ability: 'context', treeId: null, outcome: 'ok', steps: 1 }, { ability: 'list_trees', treeId: null, outcome: 'ok', steps: 1 }], done: false, about: [null] });
+    calls: [{ ability: 'context', treeId: null, outcome: 'ok', steps: 1 }, { ability: 'list_trees', treeId: null, outcome: 'ok', steps: 1 },
+      { ability: 'unoffered', treeId: null, outcome: 'not-offered' }], done: false, about: [null] });
 
   // The room beneath holds a Board delete of the knot: a conversation about all roadmaps reads that roadmap without it too.
   coach.enterRoom({ ...await openRoom(t, a, tree), held: () => [steps.knot] });
@@ -429,7 +377,7 @@ test('a page has one Coach for its engine, composed on the browser\'s locks and 
     installation: 'the installation credential', seat: { kind: 'bound', key: a.engine.activeBinding() } });
 });
 
-test('a conversation a turn of this browser still answers is busy in every tab, while another tab asks in another conversation; signed out with no credential to ask with, the question comes back in the sign-in state, which stands', async (t) => {
+test('a conversation a turn of this browser still answers is busy in every tab, while another tab asks in another conversation; signed out with no credential to ask with, the question comes back in the sign-in state, which stands while the pass door answers so', async (t) => {
   const { a, tree } = await sailing(t);
   let finish;
   const answering = new Promise((resolve) => { finish = resolve; });
@@ -454,7 +402,7 @@ test('a conversation a turn of this browser still answers is busy in every tab, 
 
   const out = await sailing(t, { anonymous: true });
   const refused = { failure: { source: 'pass', code: 'unauthenticated', status: 401, admission: 'none', allowance: null } };
-  const { coach, told } = coachOver(out.a, playedAi([async () => refused]));
+  const { coach, told } = coachOver(out.a, { ...playedAi([async () => refused]), allowance: async () => refused });
   coach.enterRoom(await openRoom(t, out.a, out.tree));
   await coach.send({ question: 'Where do I start?', about: { treeId: out.tree } });
   await settle(coach);

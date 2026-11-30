@@ -73,7 +73,7 @@ test('a step under a Board delete the person can still undo is drawn by the copy
     const standing = () => roomStanding(reading, { held: held?.ids ?? [] });
     assert.deepEqual({ told: told(standing(), tree), held: standing().held },
       { told: { 'Leave the dock': [], 'Sail with an instructor': ['Leave the dock'] }, held: [{ tree, step: steps.knot }] });
-    const tools = new RoadmapToolHost({ session, standing, about: tree, activity() {}, track() {}, mintProposalIds: (type) => `${type}0001` });
+    const tools = new RoadmapToolHost({ session: () => session, standing, about: tree, activity() {}, track() {}, mintProposalIds: (type) => `${type}0001` });
     assert.deepEqual([
       (await tools.run('get_nodes', { treeId: tree, nodeIds: [steps.knot] })).answer,
       (await tools.run('update_node', { treeId: tree, nodeId: steps.knot, label: 'Tie a cleat hitch' })).answer,

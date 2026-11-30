@@ -31,6 +31,8 @@ const OPENING = 'roadmap.coach.opening';
 const SEAT_REFUSALS = new Set(['off', 'update', 'sign-in']);
 const EMPTY = Object.freeze({ draft: '', turn: null, stopping: false, refusal: null, fault: null, withdrawn: null, allowance: null, live: null,
   writes: Object.freeze([]) });
+// What a turn about a roadmap reads once no room is open on it: no roadmap the device can answer of.
+const NO_ROOM = Object.freeze({ trees: [], listRead: false });
 
 // A file the browser cannot read as a picture, or cannot fit within a copy's bounds: the person's to choose again, no fault.
 export class PictureRefused extends Error {
@@ -77,7 +79,6 @@ export class RoadmapCoach {
     this.profile = profile;
     this.timers = timers;
     this.online = online;
-    this.now = now;
     this.track = track;
     this.tells = telemetry;
     // The field's words while the page stays, by the seat they were typed under: nothing of an unsent question is
@@ -88,11 +89,12 @@ export class RoadmapCoach {
     this.runner = new TurnRunner({ host: this.host, ai: this.ai, telemetry, runtime });
     this.room = null;
     this.everyRoadmap = null;
+    // The turn the seat this page draws runs here; a seat that left takes its turn with it.
     this.running = null;
+    // The end of the turn a seat that left was running, which the seat that came waits for before it runs one of its own.
+    this.leaving = Promise.resolve();
     this.started = false;
     this.sweep = null;
-    // The turns this page tried to read back since it started, so one another tab runs is asked for once.
-    this.recovered = new Set();
     this.listeners = new Set();
     this.seatHeld = this.binding;
     this.snapshot = Object.freeze({ ...EMPTY, seat: this.seatHeld });
@@ -128,16 +130,32 @@ export class RoadmapCoach {
 
   // The room open on a roadmap hands itself over, and takes itself back as it leaves or changes: `{ treeId, owner,
   // reading, session, held, marks, activity }`, the roadmap it shows, whether the person may write it there, its reading
-  // of the device's copy, and, each read as a turn needs it, its session, the steps under its Board's held delete and the
-  // marks it shows a reader; and its Activity. A turn about one roadmap runs only while the room is open on it.
+  // of the device's copy, and, each read as a call needs it, its session, the steps under its Board's held delete and the
+  // marks it shows a reader; and its Activity. A turn about one roadmap reads the room open on it at each call, and runs
+  // only while one is. A room that hands itself over again in the same task, one of its values having changed, never
+  // left: what its leaving means is read once that task has ended.
   enterRoom(room) {
     this.room = room;
     return () => {
       if (this.room !== room) return;
       this.room = null;
-      // The session that held their Undo closed with the room.
-      if (this.snapshot.writes.length > 0) this.publish({ writes: EMPTY.writes });
+      queueMicrotask(() => this.roomLeft());
     };
+  }
+
+  // The room open on `treeId` now, null where none is.
+  roomOn(treeId) { return treeId !== null && this.room?.treeId === treeId ? this.room : null; }
+
+  // A room took itself back: the Undo of a write whose session closed with it is offered no more, and a turn about a
+  // roadmap no room is open on any longer is stopped, keeping its words so far.
+  roomLeft() {
+    const held = this.snapshot.writes.filter((write) => !write.receipt.session.closed);
+    if (held.length !== this.snapshot.writes.length) this.publish({ writes: Object.freeze(held) });
+    const live = this.running;
+    if (!live || live.lease.about === null || live.lease.tools === null || this.roomOn(live.lease.about) !== null) return;
+    live.roomLeft = true;
+    this.runner.stop();
+    this.publish({ stopping: true });
   }
 
   // The account in this page changed under Coach: a sign-out or a sign-in in this tab or another, or a session that ended
@@ -147,9 +165,9 @@ export class RoadmapCoach {
   leaveSeat() {
     this.seatHeld = this.binding;
     this.ai.clearPass();
-    this.runner.seatWillChange().catch((error) => { if (!(error instanceof HostUnavailable)) this.tells.fault('storage', error); });
+    this.leaving = this.runner.seatWillChange().catch((error) => { if (!(error instanceof HostUnavailable)) this.tells.fault('storage', error); });
+    this.running = null;
     this.drafts.clear();
-    this.recovered.clear();
     this.everyRoadmap?.reading.close();
     this.everyRoadmap = null;
     this.started = false;
@@ -159,9 +177,9 @@ export class RoadmapCoach {
     for (const listener of this.listeners) listener();
   }
 
-  // When Coach first opens on this page, once a seat: a turn a closed tab left in its last round is recovered, the
-  // pictures no message names go, the allowance says whether a question could be asked, and each minute a turn nobody
-  // ends is ended.
+  // When Coach first opens on this page, once a seat: each turn a closed tab left is read back or ended, the pictures no
+  // message names go, the allowance says whether a question could be asked, and each minute the turns a tab has left
+  // since and a turn nobody ends are settled.
   start() {
     if (this.started) return;
     this.started = true;
@@ -173,9 +191,12 @@ export class RoadmapCoach {
     this.sweep?.unref?.();
   }
 
-  // A turn nobody ends (Coach engine §5): a running Coach message no write has reached for thirty minutes, by the
-  // server's clock as the live sync connection measures it, ends `interrupted`. A device whose sync is not live ends none.
+  // The minute's sweep (Coach engine §5). The process ends: a turn this browser marks whose tab has closed since is read
+  // back or ended, asking the browser's opening lock without waiting. A turn nobody ends: a running Coach message no
+  // write has reached for thirty minutes, by the server's clock as the live sync connection measures it, ends
+  // `interrupted`; a device whose sync is not live ends none.
   async endStale() {
+    await this.settleLeft({ wait: false });
     const { syncLive, serverNow } = this.engine.freshness(RoadmapScopes.account);
     if (!syncLive || !Number.isFinite(serverNow)) return;
     const records = this.records();
@@ -187,27 +208,31 @@ export class RoadmapCoach {
     }
   }
 
-  // Coach engine §7: before a question is sent, the allowance says whether one could be asked.
+  // Coach engine §7: before a question is sent, the allowance says whether one could be asked. What it says replaces the
+  // seat's own standing refusal, or none; a refusal that answered one question stays as it was shown until the next.
   async readAllowance() {
     const seat = this.seatHeld;
     const allowance = await this.ai.allowance({ use: RoadmapProfile.name, version: RoadmapProfile.version });
     if (allowance?.failure || seat !== this.seatHeld) return;
-    this.publish({ allowance, refusal: allowance.code === 'ok' ? this.standing() : refusalOf({ code: allowance.code, allowance }) });
+    const shown = this.snapshot.refusal;
+    if (shown !== null && !SEAT_REFUSALS.has(shown.state)) return this.publish({ allowance });
+    return this.publish({ allowance, refusal: allowance.code === 'ok' ? null : refusalOf({ code: allowance.code, allowance }) });
   }
 
-  // What still stands between the person and a question once a new one is asked, the allowance reads open or a turn
-  // answers: the seat's own state. A refusal that answered one question (busy, offline, too long, no answer) or a cap the
-  // allowance has since lifted stands no longer.
+  // What still stands between the person and a question once a new one is asked or a turn answers: the seat's own state
+  // (Coach switched off, an update, a sign-in), until the allowance reads open again, which the next question asks. A
+  // refusal that answered one question (busy, offline, too long, no answer) or a cap stands no longer.
   standing() { return SEAT_REFUSALS.has(this.snapshot.refusal?.state) ? this.snapshot.refusal : null; }
 
   // Coach engine §5, the process ends: each turn the device marks is settled, one at a time. A mark naming a message its
   // writer ended lets go of it, and so does one naming a message gone from a replica caught up with its log; a turn this
   // replica has not ended is read back where its last round's answer can still be read, and ended `interrupted`
-  // otherwise, as the engine decides. One whose lock another tab holds is that tab's. With none left to read back, the
-  // pictures no message names any more leave the device.
-  async settleLeft() {
-    return this.runtime.withLock(OPENING, { ifAvailable: false }, async () => {
-      if (this.running) return;
+  // otherwise, as the engine decides. One whose lock another tab holds is that tab's for as long as it holds it: `tried`
+  // names the turns this pass asked for, and no pass remembers them for the next. With none left to read back, the
+  // pictures no message names any more leave the device. `wait` false asks the opening lock without waiting.
+  async settleLeft({ wait = true, tried = new Set() } = {}) {
+    return this.runtime.withLock(OPENING, { ifAvailable: !wait }, async (acquired) => {
+      if (!acquired || this.running) return;
       const binding = this.binding;
       const records = this.host.records(binding);
       const marked = await records.act(new RecoverMark());
@@ -219,10 +244,12 @@ export class RoadmapCoach {
             caughtUp: read.isAnonymous || (read.firstPullComplete() && read.checkpoint().cleanSeq !== null) };
         });
         if (named.message === null ? named.caughtUp : !named.own) await records.act(new ForgetRunningTurn(id));
-        if (!named.own || this.recovered.has(row.message)) continue;
-        this.recovered.add(row.message);
+        if (!named.own || tried.has(row.message)) continue;
+        tried.add(row.message);
+        // A turn whose own lock a tab holds is being answered there: this page neither takes it up nor shows it as its own.
+        if (!await this.runtime.withLock(row.message, { ifAvailable: true }, (free) => free)) continue;
         const lease = new RoadmapTurn({ turn: { thread: named.message.threadId, person: id, coach: id }, binding });
-        this.launch({ lease, question: '', picture: null }, true);
+        this.launch({ lease, question: '', picture: null, tried }, true);
         await lease.held;
         return;
       }
@@ -236,36 +263,49 @@ export class RoadmapCoach {
 
   // A question asked (§8), in order: the turn it opened, or null with the reason in the snapshot and the question kept
   // in the field. `thread` continues a conversation; `about` starts one, `{ treeId, stepId }`, `treeId` null for all of
-  // the person's roadmaps. A picture is `{ original, model }` as `prepareCoachPicture` gives it.
+  // the person's roadmaps. A picture is `{ original, model }` as `prepareCoachPicture` gives it. The question is the
+  // seat's it was asked under: where that seat has left by the time the browser's opening lock comes, nothing is opened,
+  // kept or sent, and the seat that came is told nothing of it. A standing refusal of the seat's own heals here: the
+  // allowance is read again first, and the question goes on where it now reads open.
   async send({ question, picture = null, thread = null, about = null }) {
     precondition((thread === null) !== (about === null), 'a question names its conversation, or what a new one is about');
+    const binding = this.binding;
+    if (this.standing() !== null) await this.readAllowance();
+    if (this.binding !== binding) return this.seatLeft();
     this.publish({ refusal: this.standing(), fault: null, withdrawn: null });
     if (this.running) return this.refusing({ state: 'busy' });
     if (this.snapshot.refusal) return this.refusing(this.snapshot.refusal);
     if (lengthIn('bytes', question) > RoadmapLimits.questionBytes) return this.refusing({ state: 'too-long' });
     if (!this.online()) return this.refusing({ state: 'offline' });
-    return this.runtime.withLock(OPENING, { ifAvailable: false }, () => this.open(question, picture, thread, about));
-  }
-
-  // A browser opens its turns one at a time: the open's write and the engine taking the turn's own lock happen under one
-  // lock, so another tab's recovery never meets a fresh turn before its lock is held.
-  async open(question, picture, thread, about) {
-    if (this.running) return this.refusing({ state: 'busy' });
-    const binding = this.binding;
-    const records = this.host.records(binding);
-    let lease;
+    let scope;
+    let everyRoadmap = null;
     try {
-      const scope = thread === null ? about : records.read(RoadmapScopes.account, (read) => {
+      scope = thread === null ? about : this.host.records(binding).read(RoadmapScopes.account, (read) => {
         const found = read.repository(CoachThread).find(thread, 'drawn');
         return found && { treeId: found.treeId, stepId: found.stepId };
       });
       if (scope === null) return this.faulted('gone');
-      // The room open beneath Coach, whatever the conversation is about, and that room where it is open on its roadmap.
-      const beneath = this.room;
-      const room = scope.treeId !== null && beneath?.treeId === scope.treeId ? beneath : null;
-      if (scope.treeId !== null && room === null) return this.faulted('no-room');
-      const reading = room?.reading ?? await this.readingOfEveryRoadmap(binding);
-      const session = room?.session() ?? null;
+      if (scope.treeId !== null && this.roomOn(scope.treeId) === null) return this.faulted('no-room');
+      // A roadmap still arriving is waited for here, never under the browser's one opening lock.
+      if (scope.treeId === null) everyRoadmap = await this.readingOfEveryRoadmap(binding);
+    } catch (error) {
+      if (error instanceof HostUnavailable) return this.seatLeft();
+      throw error;
+    }
+    return this.runtime.withLock(OPENING, { ifAvailable: false }, () => this.open({ question, picture, thread, scope, binding, everyRoadmap }));
+  }
+
+  // A browser opens its turns one at a time: the open's write and the engine taking the turn's own lock happen under one
+  // lock, so another tab's recovery never meets a fresh turn before its lock is held. The turn reads the room at each
+  // call: the room open on its roadmap now, for its reading, its session, its held steps and a reader's marks, and for a
+  // conversation about all roadmaps the held steps of whatever room is open beneath it.
+  async open({ question, picture, thread, scope, binding, everyRoadmap }) {
+    if (this.binding !== binding) return this.seatLeft();
+    if (this.running) return this.refusing({ state: 'busy' });
+    if (scope.treeId !== null && this.roomOn(scope.treeId) === null) return this.faulted('no-room');
+    const records = this.host.records(binding);
+    let lease;
+    try {
       const row = picture && CoachPictureRow.of(this.runtime.newId(), picture.original, picture.model);
       const opened = await records.act(openAlone(new OpenTurn({ thread, about: thread === null ? { treeId: scope.treeId, stepId: scope.stepId ?? null } : null,
         question, pictures: row ? [row.picture] : [], kept: row ? { [row.id]: row.json } : {} })));
@@ -275,12 +315,19 @@ export class RoadmapCoach {
       }
       const turn = { thread: new Id(opened.result.thread, CoachThread), person: new Id(opened.result.person, CoachMessage),
         coach: new Id(opened.result.coach, CoachMessage) };
-      const tools = new RoadmapToolHost({ session, about: scope.treeId, catalog: this.profile.catalog, activity: room?.activity ?? (() => {}),
-        standing: () => roomStanding(reading, { ...(beneath ? { held: beneath.held(), heldIn: beneath.treeId } : {}), ...(room ? { marks: room.marks() } : {}) }),
+      const room = () => this.roomOn(scope.treeId);
+      const tools = new RoadmapToolHost({ about: scope.treeId, catalog: this.profile.catalog, session: () => room()?.session() ?? null,
+        activity: (row, options) => room()?.activity(row, options),
+        standing: () => {
+          const beneath = scope.treeId === null ? this.room : room();
+          if (scope.treeId !== null && beneath === null) return NO_ROOM;
+          return roomStanding(scope.treeId === null ? everyRoadmap : beneath.reading,
+            { ...(beneath ? { held: beneath.held(), heldIn: beneath.treeId } : {}), ...(scope.treeId === null ? {} : { marks: beneath.marks() }) });
+        },
         mintProposalIds: (type) => records.mintId(type), records: { mint: (minted) => this.host.mint(binding, minted) }, ...(this.track ? { track: this.track } : {}) });
-      lease = new RoadmapTurn({ turn, about: scope.treeId, step: scope.stepId ?? null, writes: room !== null && room.owner === true && session !== null, binding, tools });
+      lease = new RoadmapTurn({ turn, about: scope.treeId, step: scope.stepId ?? null, writes: room()?.owner === true, binding, room, tools });
     } catch (error) {
-      if (error instanceof HostUnavailable) return this.faulted('account-changing');
+      if (error instanceof HostUnavailable) return this.seatLeft();
       this.tells.fault('storage', error);
       return this.faulted('unsaved');
     }
@@ -288,6 +335,12 @@ export class RoadmapCoach {
     this.launch({ lease, question, picture }, false);
     await lease.held;
     return lease.turn;
+  }
+
+  // The seat a question was asked under has left: it is told as refused, and nothing of it is shown to the seat that came.
+  seatLeft() {
+    this.tells.askRefused('account-changing');
+    return null;
   }
 
   // The device's copy of every roadmap of the person's, for a conversation about all of them, read once a seat and
@@ -305,34 +358,43 @@ export class RoadmapCoach {
   }
 
   launch(live, recover) {
-    live.started = this.now();
-    live.seat = this.seatHeld;
     this.running = live;
     this.host.prepare(live.lease);
     this.publish({ turn: live.lease.turn, stopping: false });
     const { lease } = live;
     const input = { turnId: lease.turnId, seat: this.seat, question: TextSpec.isBlank(live.question) ? '' : live.question };
-    const run = Promise.resolve().then(() => this.runner.run(input, this.profile.of({ seat: input.seat.kind, about: lease.about, writes: lease.writes }), { recover }));
+    // The fates of this turn's receipts asked for while it still answers, written once its end has put them on its message.
+    live.fates = [];
+    const run = this.leaving.then(() => {
+      const running = this.runner.run(input, this.profile.of({ seat: input.seat.kind, about: lease.about, writes: lease.writes }), { recover });
+      // A room that left before the engine took the turn stops it as it starts.
+      if (live.roomLeft) this.runner.stop();
+      return running;
+    });
     // A run that ends before the engine took the lease lets the open's lock go all the same.
     run.then(lease.hold, lease.hold);
     live.done = run
       .then((end) => this.settled(end, live), (error) => this.broke(error, live))
       .catch((error) => this.tells.fault('settle', error))
       .finally(() => {
-        if (this.running === live) this.running = null;
-        this.publish({ turn: this.running?.lease.turn ?? null, stopping: false });
+        // A turn whose seat left settles nothing here: the page is the seat's that came.
+        if (this.running !== live) return;
+        this.running = null;
+        this.publish({ turn: null, stopping: false });
         // The next turn a closed tab left is read back once this one is settled.
-        if (recover && live.seat === this.seatHeld) this.settleLeft().catch((error) => this.storageFault(error));
+        if (recover) this.settleLeft({ tried: live.tried }).catch((error) => this.storageFault(error));
       });
   }
 
   // How the engine's run came back, as a screen will say it: a turn withdrawn returns to the field with what refused it; a
   // failed end says what failed it. A run that wrote no end is the seat change's, or the record's that went, to settle.
   async settled(end, live) {
+    if (this.running !== live) return;
     const failure = this.ai.failure;
     this.ai.failure = null;
-    if (end === null || live.seat !== this.seatHeld) return;
+    if (end === null) return;
     const { lease } = live;
+    for (const receipt of live.fates) await this.recordFate(this.host.records(lease.binding), lease.turn.coach, receipt);
     if (lease.withdrawn) {
       const refusal = failure ? refusalOf(failure) : { state: 'offline' };
       this.tells.askRefused(refusal.state);
@@ -360,7 +422,7 @@ export class RoadmapCoach {
   // A run that rejected: the engine reported the host's fault once. A turn whose record the host opened and never handed
   // the engine is taken back, so no record stays running and the question returns to the field.
   async broke(error, live) {
-    if (live.seat !== this.seatHeld) return;
+    if (this.running !== live) return;
     const { lease } = live;
     if (!lease.opened && !lease.withdrawn && lease.tools !== null) {
       try {
@@ -413,16 +475,25 @@ export class RoadmapCoach {
 
   // The room's Undo of one direct write (§6): the tool host takes it back and tells what it came to, and a write taken
   // back is its receipt's fate, so the receipt reads Undone on every device. It answers `undone`, `skipped` where a
-  // later write stood in its way, or `unavailable` where the room no longer holds the write; a write this page offers no
-  // more, one already asked among them, is asked of nothing and answers null.
+  // later write stood in its way, or `unavailable` where the session that took the write no longer holds it; a write
+  // this page offers no more, one already asked among them, is asked of nothing and answers null.
   async undo(write) {
     if (!this.snapshot.writes.includes(write)) return null;
     this.publish({ writes: Object.freeze(this.snapshot.writes.filter((each) => each !== write)) });
+    const records = this.records();
     const outcome = await write.tools.undo(write.receipt);
     if (outcome !== 'undone') return outcome;
-    try { await this.records().act(new RecordWriteFate(write.message, { receipt: write.index, fate: 'undone' })); }
-    catch (error) { this.storageFault(error); }
+    // A receipt is on its message once its turn has ended: a fate asked while the turn still answers waits for that end,
+    // and a turn that ends with no end written records none.
+    if (this.running?.lease.turn.coach.equals(write.message)) this.running.fates.push(write.index);
+    else await this.recordFate(records, write.message, write.index);
     return outcome;
+  }
+
+  // What became of a receipt's write, on its message under the seat the write was made under.
+  async recordFate(records, message, receipt) {
+    try { await records.act(new RecordWriteFate(message, { receipt, fate: 'undone' })); }
+    catch (error) { this.storageFault(error); }
   }
 
   // The room's band of a write left with its Undo unasked: the page offers it no more.
