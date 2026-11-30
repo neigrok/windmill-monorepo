@@ -8,7 +8,7 @@ export function BrandWordmark({ size = 28, className, style }) {
   return (
     <span className={className} style={{
       display: 'inline-flex', alignItems: 'center', gap: '0.35em', verticalAlign: 'middle',
-      whiteSpace: 'nowrap', fontFamily: 'var(--font-display)', fontWeight: 700, ...style,
+      whiteSpace: 'nowrap', fontFamily: 'var(--font-text)', fontWeight: 700, ...style,
     }}>
       <BrandMark size={size} />
       <span>Windmill</span>

@@ -57,7 +57,7 @@ export function SkillNode({
   const circ = 2 * Math.PI * arcR;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, fontFamily: 'var(--font-body)', width: size + 40 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, fontFamily: 'var(--font-text)', width: size + 40 }}>
       <div style={{ position: 'relative', width: size, height: size }}>
         {showArc && (
           <svg

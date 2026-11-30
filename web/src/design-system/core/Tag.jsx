@@ -25,7 +25,7 @@ export function Tag({ children, onRemove, selected = false, size = 'md' }) {
         background: selected ? 'var(--color-brand-soft)' : hover ? 'var(--surface-hover)' : 'var(--surface-sunken)',
         border: selected ? '1px solid var(--chip-selected-edge)' : '1px solid var(--border-subtle)',
         color: selected ? 'var(--color-brand-hover)' : 'var(--text-secondary)',
-        fontFamily: 'var(--font-body)',
+        fontFamily: 'var(--font-text)',
         fontSize: s.fontSize,
         fontWeight: 600,
         transition: 'background var(--duration-fast) var(--ease-standard)',

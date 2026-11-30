@@ -38,7 +38,7 @@
   border: 0;
   outline: none;
   background: none;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 400;
   font-size: 14px;
   line-height: 20px;
@@ -78,7 +78,7 @@
   border: 1px solid var(--border-default);
   border-radius: 6px;
   background: var(--surface-sunken);
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-weight: 500;
   font-size: 11px;
   line-height: 16px;
@@ -168,7 +168,7 @@
   background: var(--st-board-swatch-dot);
 }
 .st-board-swatch-label {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 12.5px;
   line-height: 18px;
@@ -199,7 +199,7 @@
   border: 1px solid var(--border-default);
   border-radius: var(--radius-full);
   background: var(--surface-card);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 12.5px;
   line-height: 18px;
@@ -279,7 +279,7 @@
   gap: 2px;
 }
 .st-board-sort-option-label {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 400;
   font-size: 15px;
   line-height: 22px;
@@ -289,7 +289,7 @@
   font-weight: 700;
 }
 .st-board-sort-option-detail {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 400;
   font-size: 12px;
   line-height: 18px;
@@ -301,7 +301,7 @@
 }
 .st-board-sort-group {
   padding: var(--space-2) var(--space-3) 2px;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 12px;
   line-height: 18px;
@@ -347,7 +347,7 @@
   flex-direction: column;
 }
 .st-board-branch-kicker {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 400;
   font-size: 12px;
   line-height: 18px;
@@ -357,7 +357,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 14px;
   line-height: 20px;
@@ -392,7 +392,7 @@
 }
 .st-board-column-empty-title {
   margin: 0;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 400;
   font-size: 14px;
   line-height: 20px;
@@ -405,7 +405,7 @@
   padding: 0;
   border: 0;
   background: none;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 800;
   font-size: 14px;
   line-height: 20px;
@@ -443,7 +443,7 @@
 }
 .st-board-pane-empty-title {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 24px;
   line-height: 32px;
@@ -488,7 +488,7 @@
   background: var(--color-brand-soft);
 }
 .st-board-chip-label {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 13px;
   line-height: normal;
@@ -638,7 +638,7 @@
   padding: 0 var(--space-2) 0 var(--space-5);
 }
 .st-board-sheet--sort .st-board-sheet-title {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 17px;
   line-height: 24px;
@@ -655,7 +655,7 @@
   margin-bottom: var(--space-1);
 }
 .st-board-sheet--filter .st-board-sheet-title {
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 20px;
   line-height: 28px;
@@ -678,7 +678,7 @@
   border-radius: var(--radius-md);
   background: var(--color-brand);
   color: var(--text-on-accent);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 16px;
   line-height: 24px;
@@ -739,7 +739,7 @@
   background: none;
   cursor: pointer;
   color: var(--text-secondary);
-  font: 700 12.5px/18px var(--font-body);
+  font: 700 12.5px/18px var(--font-text);
   border-radius: 999px;
 }
 
@@ -782,7 +782,7 @@
   border-top: 1px solid var(--border-subtle);
   background: var(--surface-canvas);
   color: var(--text-primary);
-  font: 700 14px/20px var(--font-body);
+  font: 700 14px/20px var(--font-text);
 }
 
 .st-board-bulk-summary {
@@ -802,7 +802,7 @@
 .st-board-bulk-reason {
   margin: 0;
   color: var(--text-secondary);
-  font: 600 12px/16px var(--font-body);
+  font: 600 12px/16px var(--font-text);
 }
 
 .st-board-bulk-done {
@@ -818,7 +818,7 @@
 
 .st-board-bulk.is-delete-refused .st-board-bulk-heading,
 .st-board-bulk.is-delete-refused .st-board-bulk-done {
-  font: 800 15px/20px var(--font-body);
+  font: 800 15px/20px var(--font-text);
 }
 
 .st-board-bulk-kinds {
@@ -978,7 +978,7 @@
 .st-board-sheet--roadmap .st-board-sheet-title,
 .st-roadmap-sheet-name {
   margin: 0;
-  font: 700 20px/28px var(--font-display);
+  font: 700 20px/28px var(--font-text);
   color: var(--text-primary);
 }
 
@@ -988,7 +988,7 @@
 
 .st-roadmap-sheet-progress {
   margin: 0;
-  font: 400 14px/20px var(--font-body);
+  font: 400 14px/20px var(--font-text);
   color: var(--text-secondary);
 }
 
@@ -1010,14 +1010,14 @@
   border-radius: var(--radius-lg);
   background: var(--surface-sunken);
   color: var(--text-primary);
-  font: 700 15px/20px var(--font-body);
+  font: 700 15px/20px var(--font-text);
   cursor: pointer;
 }
 
 .st-roadmap-sheet-label {
   margin: 0;
   color: var(--text-secondary);
-  font: 700 15px/20px var(--font-body);
+  font: 700 15px/20px var(--font-text);
 }
 
 .st-roadmap-sheet-trees {
@@ -1039,7 +1039,7 @@
   background: none;
   text-align: left;
   color: var(--text-primary);
-  font: 700 15px/20px var(--font-body);
+  font: 700 15px/20px var(--font-text);
   cursor: pointer;
 }
 
@@ -1064,7 +1064,7 @@
 
 .st-roadmap-sheet-count {
   flex-shrink: 0;
-  font: 400 13px/20px var(--font-body);
+  font: 400 13px/20px var(--font-text);
   color: var(--text-secondary);
 }
 

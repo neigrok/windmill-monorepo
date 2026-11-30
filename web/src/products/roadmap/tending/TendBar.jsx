@@ -119,11 +119,11 @@ const shell = {
 const mark = { flex: 'none', display: 'inline-flex', color: 'var(--color-brand)' };
 const field = {
   flex: 1, minWidth: 0, height: '100%', border: 'none', outline: 'none', background: 'transparent',
-  fontFamily: 'var(--font-body)', fontSize: 'var(--text-base)', color: 'var(--text-primary)',
+  fontFamily: 'var(--font-text)', fontSize: 'var(--text-base)', color: 'var(--text-primary)',
 };
 const thinking = {
   flex: 1, display: 'inline-flex', alignItems: 'center', gap: 9,
-  fontFamily: 'var(--font-body)', fontSize: 'var(--text-base)', fontWeight: 600, color: 'var(--text-secondary)',
+  fontFamily: 'var(--font-text)', fontSize: 'var(--text-base)', fontWeight: 600, color: 'var(--text-secondary)',
 };
 const dot = {
   width: 9, height: 9, borderRadius: 'var(--radius-full)', background: 'var(--kind-gold, #C99A2E)',
@@ -147,6 +147,6 @@ const exampleChip = {
   display: 'inline-flex', alignItems: 'center', height: 30, padding: '0 12px',
   border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-full)',
   background: 'var(--surface-card)', boxShadow: 'var(--shadow-sm)',
-  fontFamily: 'var(--font-body)', fontSize: 'var(--text-sm)', fontWeight: 600,
+  fontFamily: 'var(--font-text)', fontSize: 'var(--text-sm)', fontWeight: 600,
   color: 'var(--text-secondary)', cursor: 'pointer', whiteSpace: 'nowrap',
 };

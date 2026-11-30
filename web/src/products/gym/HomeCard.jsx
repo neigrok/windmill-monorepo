@@ -26,10 +26,10 @@ const CSS = `
             transition:box-shadow 150ms var(--ease-standard), transform 150ms var(--ease-standard); }
   .wm-ghc:hover { box-shadow:var(--shadow-md); }
   .wm-ghc:active { transform:scale(0.97); }
-  .wm-ghc-head { display:flex; align-items:center; gap:9px; font-family:var(--font-display);
+  .wm-ghc-head { display:flex; align-items:center; gap:9px; font-family:var(--font-text);
                  font-weight:700; font-size:17px; color:var(--text-primary); }
   .wm-ghc-dot { width:10px; height:10px; border-radius:50%; flex:none; background:var(--kind-sky, #5F8494); }
-  .wm-ghc-body { font-family:var(--font-body); font-size:14px; line-height:1.5; color:var(--text-secondary); }
+  .wm-ghc-body { font-family:var(--font-text); font-size:14px; line-height:1.5; color:var(--text-secondary); }
   .wm-ghc-link { font-weight:700; font-size:13.5px; color:var(--text-link); }
 
   @media (prefers-reduced-motion: reduce) { .wm-ghc { transition:none; } .wm-ghc:active { transform:none; } }

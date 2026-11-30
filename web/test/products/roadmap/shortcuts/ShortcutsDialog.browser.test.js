@@ -11,7 +11,6 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { ShortcutsDialog } from '/src/products/roadmap/shortcuts/ShortcutsDialog.jsx';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 import '/src/products/roadmap/skilltree.css';
 const root = createRoot(document.getElementById('root'));

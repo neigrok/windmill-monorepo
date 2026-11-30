@@ -36,7 +36,6 @@ import { StepDraftProvider, StepDraftNotice } from '/src/products/roadmap/step/S
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';
 import { DocumentDataScope } from '/src/shell/auth/accountChange.js';
 import { stepDraftSession } from '/src/products/roadmap/step/StepDraftSession.js';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 Object.assign(window, { ceremonies: [], revealed: [], revealFrames: [], cameraCalls: [] });
 const start = SyncSession.prototype.start;

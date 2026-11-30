@@ -18,7 +18,7 @@ const verbBase = {
   minHeight: 44,
   padding: '0 var(--space-3)',
   borderRadius: 'var(--radius-md)',
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-sm)',
   fontWeight: 700,
   cursor: 'pointer',
@@ -161,7 +161,7 @@ export function TabletEditor({ node, state, prerequisites = [], unlocks = [], co
       {deletable && (
         <button
           type="button"
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-2)', width: '100%', minHeight: 44, padding: '0 var(--space-3)', border: 0, borderRadius: 'var(--radius-md)', background: 'none', fontFamily: 'var(--font-body)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--color-bark)', cursor: 'pointer' }}
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-2)', width: '100%', minHeight: 44, padding: '0 var(--space-3)', border: 0, borderRadius: 'var(--radius-md)', background: 'none', fontFamily: 'var(--font-text)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--color-bark)', cursor: 'pointer' }}
           onClick={() => onDelete(node.id)}
         >
           <Icon name="trash-2" size={16} color="var(--color-bark)" />

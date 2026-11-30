@@ -52,7 +52,7 @@ test('the rail has no fourth slot, and paints in roles rather than in one produc
   const drawn = source.replace(/^\/\/.*$/gm, '');
   assert.equal(/avatar|AccountSeat/i.test(drawn), false, 'a rail has as many slots as it has rooms');
   assert.equal(drawn.includes('items.map'), true, 'and it draws exactly the items it was given');
-  for (const role of ['var(--color-brand)', 'var(--text-tertiary)', 'var(--surface-canvas)', 'var(--font-body)']) {
+  for (const role of ['var(--color-brand)', 'var(--text-tertiary)', 'var(--surface-canvas)', 'var(--font-text)']) {
     assert.equal(source.includes(role), true, role);
   }
   assert.equal(/#[0-9a-fA-F]{3,6}\b/.test(source), false, 'no hard-coded colour');

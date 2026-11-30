@@ -2,7 +2,7 @@ import React from 'react';
 
 export function Radio({ label, checked, onChange }) {
   return (
-    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontFamily: 'var(--font-body)' }}>
+    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontFamily: 'var(--font-text)' }}>
       <span
         onClick={() => onChange?.()}
         style={{

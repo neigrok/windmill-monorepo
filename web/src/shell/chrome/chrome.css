@@ -1,7 +1,7 @@
 /* The /app shell chrome. Tokens only: the scope swap on .wm-shell re-points every colour. */
 
 .wm-shell {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   background: var(--surface-canvas);
   color: var(--text-primary);
   height: 100vh;
@@ -117,7 +117,7 @@ a.wm-switch-btn:hover {
   border: 0;
   background: transparent;
   color: var(--text-primary);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: 14px;
   font-weight: 700;
   white-space: nowrap;
@@ -364,14 +364,15 @@ a.wm-switch-btn:hover {
 }
 
 .wm-home-cell-name {
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 17px;
   color: var(--text-primary);
 }
 
 .wm-home-cell-tag {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
+  font-variant-numeric: tabular-nums;
   font-size: 10.5px;
   color: var(--text-tertiary);
 }

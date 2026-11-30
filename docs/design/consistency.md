@@ -10,8 +10,10 @@ matching the container does not establish that its inherited text is current.
 
 ## Shared system
 
-- **F7 / F29 · Mono weights.** `web/src/styles/fonts.js` loads JetBrains Mono 400/500/600.
-  Gym and journal CSS request heavier mono weights. Normalize the uses or supply the faces.
+- **One typeface (owner ruling, 2026-11-30).** Every surface sets its text in one face: Inter on web, the system face
+  on iOS and Android, with tabular figures for gym's numerals; code and keys keep a system mono and the journal keeps
+  Caveat (`brand-foundations.md`, Type). The Figma boards and the Design System's text styles still draw Nunito, Baloo 2
+  and JetBrains Mono. Redraw them in Inter, numerals tabular; until then a board's face is not the build's.
 - **F8 · Unused numeral tokens.** `gymTokens.css` declares `--weight-size`, `--weight-leading`
   and `--reps-size`; no web rule consumes them. Remove them or give them a real consumer.
 - **4j · Text scaling.** Check iOS layout reflow against the shared Dynamic Type ramp and
@@ -2355,7 +2357,7 @@ Android. It and the product differ in these places.
   until its mode is set; the Toast has no Neutral tone, which the web's `Toast tone="neutral"` has.
 - **The sign-in question's dialog.** WD9 draws the shell's question 480 px wide with a 17 px Nunito title and medium
   answers, and its answers start at the left. Roadmap Coach 10.4 draws it 460 px wide with compact answers. The web
-  builds flow 50's `AccountDecision` for every product (540 px, the 28 px display title, large answers at the right,
+  builds flow 50's `AccountDecision` for every product (540 px, the 28 px title, large answers at the right,
   Cancel sign-in at the left). The drawings should agree on one.
 - **A list in the sign-in question.** WD9 writes *1 workout, 2 routines and 3 weigh-ins*; the web joins the kinds with
   the locale's list rule, as roadmap's landing lines do, and English's rule writes *1 workout, 2 routines, and 3
@@ -2366,7 +2368,7 @@ Android. It and the product differ in these places.
   local. The Shell file's ✅ section *Where to start? · the Roadmap door* (`326:7899`) holds boards named 🔨 In dev
   (`326:7900`, `326:7971`).
 - **The Design System's Select** (`294:129`) draws rows about 100 px tall and no compact variant, where `forms/Select.jsx`
-  is a combobox with compact rows and a `compact` variant (a mono value, the listbox under the trigger's right edge) that
+  is a combobox with compact rows and a `compact` variant (a value in tabular figures, the listbox under the trigger's right edge) that
   WD3.2 and WD10 draw as a local part.
 - **The home door's gym accent.** The Design System's `Brand:light/shell/home/gym/accent` is `#137A6C` in the file, as gym's
   day is verdigris (owner, 2026-11-26); its subscribers see iris until the owner publishes the library.

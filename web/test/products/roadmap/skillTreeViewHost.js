@@ -42,7 +42,6 @@ import { stepDraftSession } from '/src/products/roadmap/step/StepDraftSession.js
 import { requestNavigation, navigate, readNavigation, subscribeNavigation } from '/src/shell/navigation.js';
 import { ErrorBoundary } from '/src/design-system/feedback/ErrorBoundary.jsx';
 import { getRoomStatus } from '/src/shell/roomStatus.js';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 const params = new URLSearchParams(location.search);
 window.fixture = ${JSON.stringify(treeData)};

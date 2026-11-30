@@ -98,7 +98,7 @@ export default FeedbackDialog;
 const column = { display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' };
 
 const lede = {
-  fontFamily: 'var(--font-body)', fontSize: 'var(--text-sm)', lineHeight: 'var(--leading-sm)',
+  fontFamily: 'var(--font-text)', fontSize: 'var(--text-sm)', lineHeight: 'var(--leading-sm)',
   color: 'var(--text-secondary)', margin: 0,
 };
 
@@ -114,7 +114,7 @@ const textarea = {
   borderColor: 'var(--border-default)',
   background: 'var(--surface-card)',
   color: 'var(--text-primary)',
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-base)',
   lineHeight: 'var(--leading-sm)',
   outline: 'none',
@@ -124,17 +124,17 @@ const textarea = {
 const textareaFocus = { borderColor: 'var(--accent-terracotta-400)', boxShadow: 'var(--focus-ring)' };
 
 const counter = {
-  fontFamily: 'var(--font-body)', fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)',
+  fontFamily: 'var(--font-text)', fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)',
   textAlign: 'right', marginTop: 4,
 };
 
 const errorLine = {
-  fontFamily: 'var(--font-body)', fontSize: 'var(--text-xs)', lineHeight: 'var(--leading-sm)',
+  fontFamily: 'var(--font-text)', fontSize: 'var(--text-xs)', lineHeight: 'var(--leading-sm)',
   color: 'var(--color-danger)', margin: 0,
 };
 
 const thanks = {
-  fontFamily: 'var(--font-body)', fontSize: 'var(--text-base)', lineHeight: 'var(--leading-sm)',
+  fontFamily: 'var(--font-text)', fontSize: 'var(--text-base)', lineHeight: 'var(--leading-sm)',
   color: 'var(--text-secondary)', margin: 0,
 };
 

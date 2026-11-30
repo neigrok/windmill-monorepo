@@ -10,7 +10,6 @@ test('gallery explains publication in its app and linked page', async (t) => {
   const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 import '/src/products/roadmap/skilltree.css';
 import { BrowsePage } from '/src/products/roadmap/browse/BrowsePage.jsx';

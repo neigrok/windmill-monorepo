@@ -38,10 +38,10 @@ const CSS = `
             transition:box-shadow 150ms var(--ease-standard), transform 150ms var(--ease-standard); }
   .wm-jhc:hover { box-shadow:var(--shadow-md); }
   .wm-jhc:active { transform:scale(0.97); }
-  .wm-jhc-head { display:flex; align-items:center; gap:9px; font-family:var(--font-display);
+  .wm-jhc-head { display:flex; align-items:center; gap:9px; font-family:var(--font-text);
                  font-weight:700; font-size:17px; color:var(--text-primary); }
   .wm-jhc-dot { width:10px; height:10px; border-radius:50%; flex:none; background:var(--lamp-500, #C29A4E); }
-  .wm-jhc-body { font-family:var(--font-body); font-size:14px; line-height:1.5; color:var(--text-secondary); }
+  .wm-jhc-body { font-family:var(--font-text); font-size:14px; line-height:1.5; color:var(--text-secondary); }
   .wm-jhc-link { font-weight:700; font-size:13.5px; color:var(--text-link); }
 
   @media (prefers-reduced-motion: reduce) { .wm-jhc { transition:none; } .wm-jhc:active { transform:none; } }

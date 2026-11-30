@@ -84,7 +84,6 @@ const entry = `
 import React, { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 import BoardView from '/src/products/roadmap/board/BoardView.jsx';
 import { coverBeneath } from '/src/products/roadmap/step/composerFocus.js';

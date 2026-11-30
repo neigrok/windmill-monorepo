@@ -49,7 +49,7 @@ function stage(t, { charPx = 8 } = {}) {
   const fonts = { listeners: new Set(), addEventListener: (type, fn) => fonts.listeners.add(fn), removeEventListener: (type, fn) => fonts.listeners.delete(fn) };
   const saved = { document: globalThis.document, getComputedStyle: globalThis.getComputedStyle };
   globalThis.document = { createElement: (tag) => new Element(tag), fonts };
-  globalThis.getComputedStyle = () => ({ fontFamily: 'Nunito, sans-serif' });
+  globalThis.getComputedStyle = () => ({ fontFamily: "'Inter Variable', sans-serif" });
   const mounted = [];
   t.after(() => {
     mounted.forEach((overlay) => overlay.dispose());
@@ -99,7 +99,7 @@ test('LabelOverlay — a caption is measured, wrapped and seated; it fades in af
     { id: 'a', label: 'Build a daily habit and reflect', x: 0, y: 0 },
     { id: 'blank', label: '', x: 300, y: 0 },
   ])));
-  assert.equal(overlay.ruler.font, '700 14px Nunito, sans-serif');
+  assert.equal(overlay.ruler.font, "700 14px 'Inter Variable', sans-serif");
 
   overlay.update(camera(), 1000);
   assert.deepEqual(assigned(overlay).map((element) => element.dataset.nodeId), ['a']);

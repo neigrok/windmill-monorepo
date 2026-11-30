@@ -41,7 +41,6 @@ import AuthProvider from '/src/shell/auth/AuthProvider.jsx';
 import { SignInDoorProvider } from '/src/shell/auth/SignInDoor.jsx';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
 import { syncSession } from '/src/platform/sync/session.js';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 
 let root = null;
