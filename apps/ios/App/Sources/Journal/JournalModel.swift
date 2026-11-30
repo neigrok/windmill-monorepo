@@ -143,13 +143,14 @@ final class JournalModel {
     }
   }
 
-  // The editor's page saved; `reporting` false tells nothing of a save that did not commit, which the caller reports.
+  // The editor's page saved; `reporting` false tells nothing of a save that did not commit, on any path, which the caller
+  // reports.
   @discardableResult func save(retiring: [String] = [], reporting: Bool = true) -> Bool {
     saveTask?.cancel()
     do {
       _ = try transitionDay()
       if document.hasText && document.body.utf8.count > 131_072 {
-        telemetry.event("journal_save_refused", properties: ["reason": "too_large"])
+        if reporting { telemetry.event("journal_save_refused", properties: ["reason": "too_large"]) }
         error = String(localized: "Your draft is kept on this phone. Shorten this page before it can be backed up."); dirty = true; return false
       }
       let previousBody = room?.days.first(where: { $0.day == editorDay })?.document.body ?? ""
@@ -251,11 +252,12 @@ final class JournalModel {
   func stopTalk() { talk?.end() }
 
   // The room opened, came back to the foreground or found its scope pulled: a take's mark standing on today's page is
-  // recovered (§5.6), never while a press is being checked or a take runs or still ends. The driver begins it only once the
-  // scope is whole and a mark stands; a recovery takes no hold of the page and puts nothing in the band, and before it
-  // steps each answer the room saves its typing (R-16).
+  // recovered (§5.6), never while a press is being checked or a take runs or still ends, nor while the room is held
+  // (`editorReadOnly`), as for an account change or a discard owed, the hold a press answers to as well. The driver
+  // begins it only once the scope is whole and a mark stands; a recovery takes no hold of the page and puts nothing in
+  // the band, and before it steps each answer the room saves its typing (R-16).
   func recoverTalk() {
-    guard let talk, !talkRuns else { return }
+    guard let talk, !talkRuns, !editorReadOnly else { return }
     talk.recover()
   }
 

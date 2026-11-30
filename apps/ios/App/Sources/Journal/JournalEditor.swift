@@ -178,16 +178,21 @@ struct JournalBodyText: UIViewRepresentable {
     }
 
     // A selection kept in its place through a text replaced under it (R-16): the change is what the two texts do not
-    // share at their start and their end, and each end of the selection before the change stays, from the change's first
+    // share at their start and their end, counted in whole characters of the same code points, so both its edges stand on
+    // character edges of both texts; each end of the selection before the change stays, from the change's first
     // character to its last goes to the change's end, and from the change's old end on moves by the change's length.
     static func keptSelection(_ selection: NSRange, from old: String, to new: String) -> NSRange {
-      let before = Array(old.utf16), after = Array(new.utf16)
+      let before = Array(old), after = Array(new)
+      let same = { (one: Character, other: Character) in one.unicodeScalars.elementsEqual(other.unicodeScalars) }
       var start = 0
-      while start < before.count, start < after.count, before[start] == after[start] { start += 1 }
+      while start < before.count, start < after.count, same(before[start], after[start]) { start += 1 }
       var shared = 0
-      while shared < before.count - start, shared < after.count - start, before[before.count - 1 - shared] == after[after.count - 1 - shared] { shared += 1 }
-      let (oldEnd, newEnd) = (before.count - shared, after.count - shared)
-      let kept = { (offset: Int) -> Int in offset < start ? offset : offset > oldEnd ? offset + after.count - before.count : newEnd }
+      while shared < before.count - start, shared < after.count - start,
+            same(before[before.count - 1 - shared], after[after.count - 1 - shared]) { shared += 1 }
+      let units = { (characters: ArraySlice<Character>) in characters.reduce(0) { $0 + $1.utf16.count } }
+      let changeStart = units(before[..<start])
+      let (oldEnd, newEnd) = (old.utf16.count - units(before[(before.count - shared)...]), new.utf16.count - units(after[(after.count - shared)...]))
+      let kept = { (offset: Int) -> Int in offset < changeStart ? offset : offset > oldEnd ? offset + newEnd - oldEnd : newEnd }
       let location = kept(selection.location), end = kept(NSMaxRange(selection))
       return NSRange(location: location, length: max(0, end - location))
     }

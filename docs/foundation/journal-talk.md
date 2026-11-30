@@ -299,7 +299,7 @@ refused one.
 When the journal room opens or returns to the foreground with no take in memory, or a take ends
 with its mark standing, and a mark exists, the device recovers it, once it has pulled the journal's
 scope whole. A recovery never starts while a take is in memory and has not ended, nor while one is under way, nor while
-the phone's account is changing.
+the phone's account is changing or the room is held for it, a discard of a closed account owed among them.
 
 - A mark whose day is no longer today, by the phone's offset at that step, or that names no session,
   is cleared and nothing is written, at the recovery's start and at any answer after the day has
@@ -314,7 +314,11 @@ the phone's account is changing.
 - A session's answer is stepped over the page as the editor has it saved (R-16): typing that waits
   unsaved is saved first, taking no hold and leaving the keyboard alone, so typing wins. Where that
   save does not commit, the answer is read again after `RESULT_POLL`. A write of the page is read
-  into the editor at once, whatever its focus, the caret keeping its place in the text.
+  into the editor at once, whatever its focus, the caret keeping its place in the text, on a
+  character's edge.
+- An answer whose step cannot read the store is a read that failed: it writes nothing, and the
+  result is read again after `RESULT_POLL`. A wake whose read fails is stepped over the page last
+  read, so a store unreadable until `RECOVER_FOR` has passed gives the session up as above.
 - It clears the mark once every session has answered or `RECOVER_FOR` has passed for it.
 - When the store says a write of its own or an Undo's did not commit, it is as it was before that
   write, and reads that session's result again. It reads only by the mark the store holds: when
@@ -397,10 +401,10 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
     what began each bridge;
   - `journal_talk_undone`;
   - `journal_talk_recovered`, once the store has said whether it took the last step's saves, with how the recovery
-    ended and, as counts, the mark's sessions, those that answered with their words, those whose result was gone or
-    unknown, and its writes of the page;
-  - `journal_talk_recovery_waiting`, once a process a reason, while a mark stands and no recovery has begun: the
-    journal's scope not yet whole, or no session the server takes.
+    ended and, as counts, the mark's sessions, those whose words were stepped, those whose result was gone or unknown,
+    and its writes of the page;
+  - `journal_talk_recovery_waiting`, once a process a reason, while a mark stands, the device is signed in and no
+    recovery has begun: the journal's scope not yet whole, or a session the server does not take.
 - The web's present `journal_talk_take` and `journal_talk_retry` retire with its held recording.
 - Sentry, under static names: `ai-pass`, `ai-call` and, for the live door, `ai-live`, as the AI
   client reports them; `subscription_read` for a subscription read that failed as no one expects;

@@ -879,6 +879,53 @@ import SyncSchema
     #expect(try rig.stored().mark != nil)
   }
 
+  // N2: a room held for a discard owed (`editorReadOnly`) begins no recovery and takes no press, so nothing of Talk's is
+  // under way for the discard's retry to forget: no read, no wake, no press, no page held.
+  @Test func aRoomHeldForAnOwedDiscardIsNotWrittenByARecovery() async throws {
+    let room = try marked(inApp: true)
+    let app = try #require(room.app)
+    app.discardOwed = OwedDiscard(account: "acct-1", closingOn: nil)
+    #expect(room.model.editorReadOnly)
+    room.model.openJournal()
+    app.poll()
+    room.model.pressTalk()
+    #expect(room.driver.phase == nil && room.driver.reads.isEmpty && room.driver.timer == nil && !room.driver.checking && !room.model.talkHolds)
+    #expect(room.rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0 && room.model.talkAnswers == 0)
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to", "the page the process left")
+  }
+
+  // A sign-out refused after the change began settles the seat: the same account's mark is recovered at the next poll.
+  @Test func aSignOutRefusedSettlesTheSeat() async throws {
+    let room = try marked(inApp: true)
+    let app = try #require(room.app)
+    app.beforeAccountChange()
+    app.poll()
+    #expect(room.driver.phase == nil)
+    await app.refuseSignOut("x")
+    app.poll()
+    #expect(room.driver.phase == .recovering)
+  }
+
+  // N4: a page too large to save before a recovery's answer is told once, as Talk's `unsaved`, and never as the room's
+  // refused save, at each of its retries.
+  @Test func aPageTooLargeIsNotToldAtEachRetry() async throws {
+    let room = try marked()
+    room.model.openJournal()
+    try await TalkDriverTests.waitUntil { room.rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
+    room.model.editing = true
+    room.model.type(room.model.document.body + "\n\n" + String(repeating: "Zebra kite. ", count: 11_000))
+    room.model.saveTask?.cancel()
+    let before = room.told.all.count
+    for _ in 0..<3 {
+      try await Self.answer(room, "Walked to the river.")
+      try await TalkDriverTests.waitUntil { room.driver.timer?.at == room.rig.now + 5_000 }
+      try await room.rig.moveOn(5_000)
+    }
+    #expect(!room.told.all.dropFirst(before).contains { if case .event("journal_save_refused", _) = $0 { true } else { false } })
+    let unsaved = room.rig.telemetry.all.filter { if case .failure("journal-talk-recover", "unsaved", _) = $0 { true } else { false } }
+    #expect(try room.rig.stored().mark != nil && unsaved.count == 1 && room.model.dirty)
+  }
+
   // A4: a poll's read of the store that fails, with no take and no recovery under way, is the room's to report, never a
   // take's failed read.
   @Test func aPollsFailedReadIsNoTakesFailedRead() async throws {
