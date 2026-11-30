@@ -1744,6 +1744,9 @@ extension Contract {
     #expect(rig.room.awake == [] && rig.lent.begun == [] && !rig.driver.offersUndo)
     #expect(rig.telemetry.all == [Self.recovered("recovered", answered: 1)])
     Self.leavesWhole(rig)
+    await rig.driver.press()?.value
+    let recovered = rig.telemetry.all.filter { if case .event("journal_talk_recovered", _) = $0 { true } else { false } }
+    #expect(rig.driver.phase == .connecting && recovered.count == 1, "a recovery's end is told once, not at every step after")
   }
 
   // Signed out, or a session the server refused, a recovery reads nothing: the mark is the replica's, its seat's.
