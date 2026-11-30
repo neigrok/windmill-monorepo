@@ -85,7 +85,7 @@ final class AppModel {
         return
       }
       let acts = try? runtime?.store.read { (store: StoreTransaction) throws -> Int in
-        try store.outboxTally(of: store.activeReplica()).unsentGestures
+        try store.unsentGestures(of: store.activeReplica())
       }
       signOutChanges = (acts ?? signOutSession.ready + signOutSession.sent) + signOutSession.pending
     }
