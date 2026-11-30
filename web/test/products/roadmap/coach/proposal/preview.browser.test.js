@@ -97,6 +97,15 @@ test('Chromium: Review draws the proposal on the Graph at the layout\'s seats; t
     assert.deepEqual((await calls(page)).slice(2), ['pick wind', 'activate wind']);
     assert.equal(await page.evaluate(() => window.scene.toolContext.onLongPress('wind')), true);
     assert.deepEqual((await calls(page)).slice(4), ['hold wind']);
+
+    // The card's pressed Reviewing ends the preview too.
+    await page.evaluate(() => { window.scene.select(null); window.calls.length = 0; });
+    await page.getByRole('button', { name: 'Review', exact: true }).click();
+    await previewOn(page);
+    await page.getByRole('button', { name: 'Reviewing' }).click();
+    await previewOff(page);
+    assert.deepEqual(await calls(page), ['review', 'exit']);
+    assert.deepEqual(await graph(page), before);
   });
 });
 
