@@ -64,17 +64,6 @@ function openAlone(open) {
 // A replica caught up with its log: one behind it cannot tell a message gone from one not yet arrived.
 const caughtUp = (read) => read.isAnonymous || (read.firstPullComplete() && read.checkpoint().cleanSeq !== null);
 
-// Every turn the device marks, ended as its record holds it: `interrupted`, in the write that lets go of its mark, and
-// the mark of a turn whose message is gone let go of. A sign-out runs it for the turns no page here is running.
-async function endMarkedTurns(records) {
-  const marked = await records.act(new RecoverMark());
-  for (const { message } of marked.result) {
-    const id = new Id(message, CoachMessage);
-    const ended = await records.act(new EndTurn(id, { state: 'interrupted' }));
-    if (ended.kind === 'refused') await records.act(new ForgetRunningTurn(id));
-  }
-}
-
 export class RoadmapCoach {
   constructor({ engine, ai, telemetry, runtime = browserRuntime(), profile = new RoadmapProfile(), zone = DEVICE_ZONE,
     online = () => globalThis.navigator?.onLine !== false, now = () => performance.now(), textEvery = 1000, timers = globalThis, track }) {
@@ -85,9 +74,6 @@ export class RoadmapCoach {
     this.online = online;
     this.track = track;
     this.tells = telemetry;
-    // The field's words while the page stays, by the seat they were typed under: nothing of an unsent question is
-    // written to the browser's storage, so a sign-out leaves none behind.
-    this.drafts = new Map();
     this.host = new RoadmapTurnHost({ engine, catalog: profile.catalog, profile, telemetry, zone, newPictureId: () => runtime.newId(), now, timers, textEvery });
     this.ai = new Witnessed(ai);
     this.runner = new TurnRunner({ host: this.host, ai: this.ai, telemetry, runtime });
@@ -125,13 +111,9 @@ export class RoadmapCoach {
     for (const listener of this.listeners) listener();
   }
 
-  draft() { return this.drafts.get(this.binding) ?? ''; }
-
-  setDraft(text) {
-    if (text) this.drafts.set(this.binding, text);
-    else this.drafts.delete(this.binding);
-    this.publish({ draft: text });
-  }
+  // The field's words, in the snapshot alone: nothing of an unsent question is written to the browser's storage, and the
+  // seat that leaves takes them with it.
+  setDraft(text) { this.publish({ draft: text }); }
 
   // The room open on a roadmap hands itself over, and takes itself back as it leaves or changes: `{ treeId, owner,
   // reading, session, held, marks, activity }`, the roadmap it shows, whether the person may write it there, its reading
@@ -172,7 +154,6 @@ export class RoadmapCoach {
     this.ai.clearPass();
     this.leaving = this.runner.seatWillChange().catch((error) => this.storageFault(error));
     this.running = null;
-    this.drafts.clear();
     this.everyRoadmap?.reading.close();
     this.everyRoadmap = null;
     this.started = false;
@@ -509,8 +490,6 @@ export class RoadmapCoach {
     write.tools.release(write.receipt);
   }
 
-  forget(kind) { this.publish({ [kind]: null }); }
-
   refusing(refusal) {
     this.tells.askRefused(refusal.state);
     this.publish({ refusal });
@@ -542,10 +521,17 @@ export function roadmapCoachOf(engine, { installation = installationOf(API_BASE)
 }
 
 // A sign-out begins: the page's Coach ends the turn it runs, and every other turn the device marks, another tab's or a
-// closed one's, ends as its record holds it, while the account's replica still takes the write.
+// closed one's, ends as its record holds it, while the account's replica still takes the write: `interrupted`, in the
+// write that lets go of its mark, and the mark of a turn whose message is gone let go of.
 export async function coachSignOutBegins(engine, coach = pages.get(engine)) {
   if (coach?.running) await coach.seatWillChange();
-  await endMarkedTurns(new SeatRecords(engine, engine.activeBinding(), DEVICE_ZONE));
+  const records = new SeatRecords(engine, engine.activeBinding(), DEVICE_ZONE);
+  const marked = await records.act(new RecoverMark());
+  for (const { message } of marked.result) {
+    const id = new Id(message, CoachMessage);
+    const ended = await records.act(new EndTurn(id, { state: 'interrupted' }));
+    if (ended.kind === 'refused') await records.act(new ForgetRunningTurn(id));
+  }
 }
 
 // A sign-out is decided: the rows Coach keeps on the account's replica that the finished sign-out takes with it.

@@ -108,7 +108,6 @@ test('a question taken back as the seat leaves reaches no other seat\'s field', 
     await wait(30);
     await settle(coach);
     assert.deepEqual(newSeat(second.a, coach), nothingThere(second.a), `awaited ${awaited}`);
-    assert.equal(coach.draft(), '');
   }
 });
 
