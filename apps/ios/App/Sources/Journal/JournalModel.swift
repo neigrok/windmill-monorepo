@@ -74,6 +74,7 @@ final class JournalModel {
     if app == nil { choose("open_journal", screen: "welcome") }
     preferences.set(true, forKey: "journalOpened")
     refresh(); automaticallyShowInk()
+    recoverTalk()
   }
 
   func automaticallyShowInk() {
@@ -91,7 +92,10 @@ final class JournalModel {
     inkVisible = false
   }
 
-  func refresh() {
+  // The room's read of the store. Where the editor holds no typing unsaved and Talk holds the page or the editor is not
+  // editing, it takes today's page; `throughEditing` takes it while the editor is editing too, the caret keeping its place
+  // in the text, as after a recovery's write (R-16).
+  func refresh(throughEditing: Bool = false) {
     do {
       if try transitionDay() { _ = save(); return }
       if !dirty {
@@ -105,7 +109,7 @@ final class JournalModel {
       let journalIsOpen = !welcome && (app == nil || app?.selectedRoom == .journal)
       if hasHistory || journalIsOpen, !preferences.bool(forKey: "journalOpened") { preferences.set(true, forKey: "journalOpened") }
       if readFailed { error = nil; readFailed = false }
-      if !dirty && (talkHolds || !editing) { document = value.days.first(where: { $0.day == editorDay })?.document ?? PageDocument() }
+      if !dirty && (talkHolds || !editing || throughEditing) { document = value.days.first(where: { $0.day == editorDay })?.document ?? PageDocument() }
       if talkHolds && !talkRuns { pageHold = nil }
       if value.days.contains(where: { if case .refused = $0.backup { return true }; return false }) {
         error = String(localized: "Your writing is still on this phone. This page hasn't been backed up.")
@@ -139,7 +143,8 @@ final class JournalModel {
     }
   }
 
-  @discardableResult func save(retiring: [String] = []) -> Bool {
+  // The editor's page saved; `reporting` false tells nothing of a save that did not commit, which the caller reports.
+  @discardableResult func save(retiring: [String] = [], reporting: Bool = true) -> Bool {
     saveTask?.cancel()
     do {
       _ = try transitionDay()
@@ -157,11 +162,11 @@ final class JournalModel {
         if wasFirst && document.isWritten { firstKept = true }
         refresh(); return true
       case .refused(let refusal):
-        telemetry.event("journal_save_refused", properties: ["reason": Self.reason(refusal)])
+        if reporting { telemetry.event("journal_save_refused", properties: ["reason": Self.reason(refusal)]) }
         error = String(localized: "This page couldn't be saved. Your writing stays in the editor."); dirty = true; return false
       }
     } catch {
-      reportBoundary("journal_save", error: error)
+      if reporting { reportBoundary("journal_save", error: error) }
       self.error = String(localized: "Couldn't save on this phone. Your writing stays in the editor. Try again."); dirty = true; return false
     }
   }
@@ -245,6 +250,15 @@ final class JournalModel {
 
   func stopTalk() { talk?.end() }
 
+  // The room opened, came back to the foreground or found its scope pulled: a take's mark standing on today's page is
+  // recovered (§5.6), never while a press is being checked or a take runs or still ends. The driver begins it only once the
+  // scope is whole and a mark stands; a recovery takes no hold of the page and puts nothing in the band, and before it
+  // steps each answer the room saves its typing (R-16).
+  func recoverTalk() {
+    guard let talk, !talkRuns else { return }
+    talk.recover()
+  }
+
   // Undo of the take the band offers it for, and the page read again. One that wrote takes its band with it; one a change
   // made elsewhere refused leaves the band saying so (03.34P), and one the store did not take leaves Undo offered.
   func undoTalk() {
@@ -272,11 +286,22 @@ final class JournalModel {
   }
 
   // The account changes or signs out: the take's end is saved and Talk forgets it, and the room reads the page at once,
-  // before the account changes, which gives the editor the page back holding the take's words.
+  // before the account changes, which gives the editor the page back holding the take's words. Talk begins nothing again
+  // until the app says the seat is settled: the change finished, failed or was called off.
   func talkSeatWillChange() {
     talk?.seatWillChange()
     refresh()
   }
+
+  func talkSeatSettled() { talk?.seatSettled() }
+
+  // Before a recovery's answer is stepped (R-16): typing that waits unsaved is saved as at a press, with no hold taken, the
+  // keyboard left alone and the band untouched, so saved typing wins over the answer; false where that save did not commit,
+  // which Talk reports once a recovery, so the room tells nothing of it at each retry.
+  func saveTypingBeforeTalk() -> Bool { !dirty || save(reporting: false) }
+
+  // A recovery's write of the page committed: the room reads it into the editor in the same turn, whatever its focus.
+  func readPageTalkWrote() { refresh(throughEditing: true) }
 
   // Today's page is kept from the editor by Talk, from a press until its take has ended, and then by the room's read of
   // the page Talk left, which gives it back only once it succeeded: nothing can be typed meanwhile, so the read takes the
@@ -372,6 +397,8 @@ final class JournalModel {
     }
   }
 }
+
+extension JournalModel: TalkRoom {}
 
 // Today's page as a part draws it: its text, each run of words not yet settled, and the passage lit, as ranges of the
 // text's UTF-16. Printed, it shows its lengths alone.

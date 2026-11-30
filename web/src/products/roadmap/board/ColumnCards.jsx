@@ -18,12 +18,12 @@ const FIRST_RUN = { gap: 8, width: 360 };
 const NOTHING_ARRIVED = new Set();
 
 // A card's frame (padding and border above and below its text), the width its sides take (padding, border, the kind rail
-// and its gap), a tree pill's height, and each clamped line's height with a Nunito glyph's average advance.
+// and its gap), a tree pill's height, and each clamped line's height with an Inter glyph's average advance at its size and weight.
 const CARD = { frame: 26, sides: 46, gap: 4, pill: 26 };
 const LINES = {
   title: { height: 24, advance: 7.6 },
-  reason: { height: 18, advance: 5.8 },
-  excerpt: { height: 20, advance: 5.6 },
+  reason: { height: 18, advance: 5.7 },
+  excerpt: { height: 20, advance: 6.0 },
   landed: { height: 20, advance: 6.4 },
 };
 

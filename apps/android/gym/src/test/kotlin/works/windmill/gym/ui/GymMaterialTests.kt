@@ -1,6 +1,8 @@
 package works.windmill.gym.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -108,5 +110,16 @@ class GymMaterialTests {
         assertTrue(roles.all { it.fontFeatureSettings == "tnum" && it.fontSize.value > 0f })
         assertEquals(24f, gymTypography.titleLarge.fontSize.value)
         assertEquals(16f, gymTypography.labelLarge.fontSize.value)
+    }
+
+    @Test
+    fun everyGymRoleIsTheSystemFaceAndOnlyCodeIsMonospace() {
+        val roles = GymType::class.java.declaredFields.filter { it.type == TextStyle::class.java }
+            .associate { field -> field.isAccessible = true; field.name to field.get(GymType) as TextStyle }
+        val native = setOf(FontFamily.SansSerif, FontFamily.Default, null)
+        assertEquals(mapOf("coachCode" to FontFamily.Monospace), roles.filterValues { it.fontFamily !in native }.mapValues { it.value.fontFamily })
+        val numbers = listOf("numeral", "setLoad", "stepperDisplay", "stepperInline", "logSet", "sessionVolume", "recordTile",
+            "statValue", "finishStat", "finishStatFloor", "chartAxis", "coachParagraph")
+        assertEquals(numbers.associateWith { "tnum" }, numbers.associateWith { roles.getValue(it).fontFeatureSettings })
     }
 }

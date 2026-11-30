@@ -282,7 +282,7 @@ function Card({ children }) {
 
 const mark = { fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-secondary)' };
 
-const title = { fontFamily: 'var(--font-display)', fontSize: '24px', fontWeight: 500, lineHeight: 1.35, letterSpacing: '-0.02em', margin: '16px 0 0', overflowWrap: 'anywhere' };
+const title = { fontFamily: 'var(--font-text)', fontSize: '24px', fontWeight: 500, lineHeight: 1.35, letterSpacing: '-0.02em', margin: '16px 0 0', overflowWrap: 'anywhere' };
 
 const acct = {
   display: 'flex',
@@ -324,7 +324,7 @@ const foot = { fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', lineH
 
 const CONSENT_CSS = `
   .wm-oc-shell { position:fixed; inset:0; display:flex; overflow-y:auto; box-sizing:border-box;
-    padding:32px 16px; background:var(--surface-canvas); font-family:var(--font-body); color:var(--text-primary); }
+    padding:32px 16px; background:var(--surface-canvas); font-family:var(--font-text); color:var(--text-primary); }
   .wm-oc-card { width:440px; max-width:100%; flex:none; box-sizing:border-box; margin:auto;
     padding:32px; background:var(--surface-card); border:1px solid var(--border-subtle);
     border-radius:24px; box-shadow:var(--shadow-sm); }
@@ -336,7 +336,7 @@ const CONSENT_CSS = `
   .wm-oc-wake { animation:wm-oc-wake 480ms var(--ease-soft) 1; }
   @keyframes wm-oc-wake { 0% { transform:scale(.82); opacity:0; } 55% { transform:scale(1.04); opacity:1; } 100% { transform:scale(1); } }
   .wm-oc-btn { flex:1; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;
-    min-height:44px; box-sizing:border-box; font-family:var(--font-body); font-size:var(--text-sm); font-weight:500;
+    min-height:44px; box-sizing:border-box; font-family:var(--font-text); font-size:var(--text-sm); font-weight:500;
     padding:12px 16px; border-radius:var(--radius-full); border:1px solid var(--border-subtle);
     background:transparent; color:var(--text-primary);
     transition:background var(--duration-fast) var(--ease-standard); }

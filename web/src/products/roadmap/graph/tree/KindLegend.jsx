@@ -108,7 +108,7 @@ export function KindLegend({
   if (!editable && inUse.length < 2) return null;
 
   const card = {
-    fontFamily: 'var(--font-body)',
+    fontFamily: 'var(--font-text)',
     fontSize: 'var(--text-sm)',
     background: 'var(--surface-card)',
     border: '1px solid var(--border-subtle)',

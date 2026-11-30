@@ -165,7 +165,7 @@ export function Dialog({ open, onClose, title, labelledBy, header, children, foo
           </button>
         )}
         {title && (
-          <div id={titleId} style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 'var(--text-xl)', marginBottom: 12, paddingRight: 28 }}>
+          <div id={titleId} style={{ fontFamily: 'var(--font-text)', fontWeight: 700, fontSize: 'var(--text-xl)', marginBottom: 12, paddingRight: 28 }}>
             {title}
           </div>
         )}
@@ -179,7 +179,7 @@ export function Dialog({ open, onClose, title, labelledBy, header, children, foo
           aria-labelledby={focusableBody ? labelledBy ?? (title ? titleId : undefined) : undefined}
           tabIndex={focusableBody && bodyOverflows ? 0 : -1}
           onScroll={gated ? measure : undefined}
-          style={{ fontFamily: 'var(--font-body)', fontSize: 'var(--text-base)', color: 'var(--text-secondary)', flex: '1 1 auto', minHeight: 0, overflowY: 'auto', margin: `calc(-1 * var(--space-1)) calc(-1 * ${padding})`, padding: `var(--space-1) ${padding}` }}
+          style={{ fontFamily: 'var(--font-text)', fontSize: 'var(--text-base)', color: 'var(--text-secondary)', flex: '1 1 auto', minHeight: 0, overflowY: 'auto', margin: `calc(-1 * var(--space-1)) calc(-1 * ${padding})`, padding: `var(--space-1) ${padding}` }}
         >
           <div ref={contentRef}>{children}</div>
         </div>

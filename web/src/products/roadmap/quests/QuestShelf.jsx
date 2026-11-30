@@ -180,7 +180,7 @@ export default QuestShelf;
 
 const CSS = `
   .quest-shelf { position:fixed; inset:0; overflow-y:auto; background:var(--surface-canvas);
-                 font-family:var(--font-body); color:var(--text-primary); }
+                 font-family:var(--font-text); color:var(--text-primary); }
   .quest-shelf-plaque { position:sticky; top:var(--space-6); margin-left:var(--space-6); z-index:5;
                         display:inline-flex; align-items:center; gap:var(--space-2);
                         padding:var(--space-2) var(--space-3);
@@ -190,9 +190,9 @@ const CSS = `
   .quest-shelf-glyph { display:inline-flex; align-items:center; justify-content:center;
                        width:26px; height:26px; border-radius:50%;
                        background:var(--color-brand-soft); color:var(--color-brand-hover); }
-  .quest-shelf-wordmark { font-family:var(--font-display); font-weight:800; font-size:var(--text-base); }
+  .quest-shelf-wordmark { font-family:var(--font-text); font-weight:800; font-size:var(--text-base); }
   .quest-shelf-main { max-width:1080px; margin:0 auto; padding:var(--space-8) var(--space-6) var(--space-10); }
-  .quest-shelf-title { font-family:var(--font-display); font-weight:700; font-size:clamp(26px, 3.4vw, 34px);
+  .quest-shelf-title { font-family:var(--font-text); font-weight:700; font-size:clamp(26px, 3.4vw, 34px);
                        margin:var(--space-6) 0 var(--space-2); }
   .quest-shelf-sub { font-size:var(--text-base); color:var(--text-secondary); margin:0 0 var(--space-2); }
   .quest-shelf-error { font-size:var(--text-sm); color:var(--text-tertiary); margin:0; }
@@ -214,9 +214,9 @@ const CSS = `
   .quest-card-rule { height:3px; border-radius:var(--radius-xl) var(--radius-xl) 0 0; }
   .quest-thumb-wrap { display:block; height:148px; margin:8px 14px 0; }
   .quest-thumb { display:block; width:100%; height:100%; }
-  .quest-card-title { font-family:var(--font-display); font-weight:700; font-size:var(--text-base);
+  .quest-card-title { font-family:var(--font-text); font-weight:700; font-size:var(--text-base);
                       padding:0 14px; }
-  .quest-card-readout { font-family:var(--font-mono); font-size:11px; color:var(--text-tertiary);
+  .quest-card-readout { font-family:var(--font-text); font-variant-numeric: tabular-nums; font-size:11px; color:var(--text-tertiary);
                         padding:0 14px 14px; }
   .quest-card-dots { position:absolute; right:14px; bottom:14px; display:flex; gap:4px; }
   .quest-card-dots span { width:7px; height:7px; border-radius:50%; }
@@ -246,7 +246,7 @@ const CSS = `
                      border:2px dashed var(--accent-terracotta-400); background:var(--color-brand-soft); }
   .quest-ghost-door { display:inline-flex; align-items:center; justify-content:center;
                       min-height:44px; border:none; background:none; padding:10px 16px; cursor:pointer;
-                      font-family:var(--font-display); font-weight:700; font-size:var(--text-base);
+                      font-family:var(--font-text); font-weight:700; font-size:var(--text-base);
                       color:var(--text-secondary); border-radius:var(--radius-md);
                       transition:color 150ms var(--ease-standard), background 150ms var(--ease-standard); }
   .quest-ghost-door:hover { color:var(--text-primary); }

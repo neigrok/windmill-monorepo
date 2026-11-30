@@ -122,7 +122,7 @@ export const ARRIVAL_MIN_STEPS = 2;
 export const MIN_BODY_PX = 6;
 export const MIN_ROOT_BODY_PX = 9;
 
-// Captions are fixed-size DOM text under the disc, never scaled by zoom: 14 px Nunito 700 on a 20 px line, at most two
+// Captions are fixed-size DOM text under the disc, never scaled by zoom: 14 px Inter 700 on a 20 px line, at most two
 // lines inside 168 px, 8 px below the rim. model/footprint.js reserves the same box, so a caption and its seat agree.
 export const CAPTION = { fontPx: 14, linePx: 20, maxWidthPx: 168, padPx: 4, gapPx: 8, maxLines: 2, charPx: 6.65 };
 

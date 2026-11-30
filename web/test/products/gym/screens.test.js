@@ -970,12 +970,12 @@ test('the past workout takes its day in one tap, keeps the native field for any 
   assert.equal(read('gym.css').includes('gym-save-cancel'), false);
 });
 
-test('a room’s title and a record’s name wear the family’s display title, one step smaller at the shell’s narrow width', () => {
+test('a room’s title and a record’s name wear the room’s title size, one step smaller at the shell’s narrow width', () => {
   const css = read('gym.css');
   assert.equal(css.includes(`.gym-title,
 .gym-record-name {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-size: 32px;
   font-weight: 700;
   line-height: 40px;

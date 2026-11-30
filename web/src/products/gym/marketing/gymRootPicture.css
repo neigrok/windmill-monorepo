@@ -2,10 +2,10 @@
 
 /* Gym's picture on the brand root (RootPicture.jsx), in the room's measures (coach/coach.css) and its own tokens (.gym-skin). */
 .gyPicture { display: flex; justify-content: center; padding: 48px 16px; background: var(--gym-canvas); color: var(--gym-ink);
-             font-family: var(--font-body); text-align: left; }
+             font-family: var(--font-text); text-align: left; }
 .gyPicture-thread { display: flex; flex-direction: column; gap: 16px; width: 520px; }
 :where(.gyPicture p) { margin: 0; }
-.gyPicture-figure { font-family: var(--font-mono); }
+.gyPicture-figure { font-family: var(--font-text); }
 .gyPicture-question { align-self: flex-end; padding: 12px 16px; border-radius: var(--radius-lg); background: var(--gym-raised);
                       font-size: 15px; line-height: 22px; }
 .gyPicture-receipt { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: 13px; line-height: 18px; color: var(--gym-ink-dim); }

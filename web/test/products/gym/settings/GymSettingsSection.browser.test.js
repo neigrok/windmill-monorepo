@@ -39,7 +39,6 @@ import { SettingsPage } from '/src/shell/settings/SettingsPage.jsx';
 import { syncSession } from '/src/platform/sync/session.js';
 import { GymSettingsSection } from '/src/products/gym/settings/GymSettingsSection.jsx';
 import { weightUnit } from '/src/products/gym/units.js';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 
 function BrowsersOwn() {

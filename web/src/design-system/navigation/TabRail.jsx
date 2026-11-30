@@ -28,7 +28,7 @@ export function TabRail({ items, width = 402, label = t('ds.tabRail.label') }) {
           display: 'grid',
           gridTemplateColumns: `repeat(${items.length}, 1fr)`,
           padding: '0 14px 22px',
-          fontFamily: 'var(--font-body)',
+          fontFamily: 'var(--font-text)',
           background: 'linear-gradient(to bottom, transparent, var(--surface-canvas) 40%)',
         }}
       >

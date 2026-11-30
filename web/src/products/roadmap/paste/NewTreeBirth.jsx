@@ -217,7 +217,7 @@ export function NewTreeBirth({ replica = false } = {}) {
           <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, borderRadius: '50%', background: 'var(--color-brand-soft)', color: 'var(--color-brand-hover)' }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M12 20v-8" /><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z" /><path d="M12 14c0-2.5-1.7-4-5-4 0 2.5 1.7 4 5 4z" /></svg>
           </span>
-          <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>Windmill</span>
+          <span style={{ fontFamily: 'var(--font-text)', fontWeight: 800, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>Windmill</span>
           <span style={{ fontSize: 'var(--text-xs)', color: name.trim() ? 'var(--text-secondary)' : 'var(--text-tertiary)', marginLeft: 4, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{plaqueName}</span>
         </a>
       </div>
@@ -295,15 +295,15 @@ async function plantImportedLocally(plan) {
   return treeId;
 }
 
-const shell = { position: 'fixed', inset: 0, background: 'var(--surface-canvas)', fontFamily: 'var(--font-body)', color: 'var(--text-primary)' };
+const shell = { position: 'fixed', inset: 0, background: 'var(--surface-canvas)', fontFamily: 'var(--font-text)', color: 'var(--text-primary)' };
 const plaque = { position: 'absolute', top: 'var(--space-6)', left: 'var(--space-6)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-2) var(--space-3)', background: 'color-mix(in srgb, var(--surface-card) 88%, transparent)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-full)', boxShadow: 'var(--shadow-sm)' };
 const plaqueLink = { display: 'flex', alignItems: 'center', gap: 'var(--space-2)', textDecoration: 'none', color: 'inherit' };
 const stage = { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', padding: 'var(--space-6)' };
-const title = { fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 'var(--text-xl)' };
+const title = { fontFamily: 'var(--font-text)', fontWeight: 700, fontSize: 'var(--text-xl)' };
 const sub = { fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', margin: 0 };
-const nameInput = { width: 'min(420px, 80vw)', textAlign: 'center', border: 'none', outline: 'none', background: 'transparent', fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '26px', color: 'var(--text-primary)' };
+const nameInput = { width: 'min(420px, 80vw)', textAlign: 'center', border: 'none', outline: 'none', background: 'transparent', fontFamily: 'var(--font-text)', fontWeight: 700, fontSize: '26px', color: 'var(--text-primary)' };
 const hint = { fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', gap: 6 };
-const kbd = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 18, height: 18, padding: '0 5px', border: '1px solid var(--border-default)', borderBottomWidth: 2, borderRadius: 5, background: 'var(--surface-card)', fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--text-primary)' };
+const kbd = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 18, height: 18, padding: '0 5px', border: '1px solid var(--border-default)', borderBottomWidth: 2, borderRadius: 5, background: 'var(--surface-card)', fontFamily: 'var(--font-text)', fontSize: 10, color: 'var(--text-primary)' };
 
 const CSS = `
   .birth-bud { width:46px; height:46px; border-radius:50%; box-sizing:border-box;

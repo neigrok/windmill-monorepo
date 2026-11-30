@@ -15,7 +15,6 @@ const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 import '/src/shell/chrome/chrome.css';
 import { StepComposer } from '/src/products/roadmap/step/StepComposer.jsx';

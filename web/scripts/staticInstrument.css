@@ -1,14 +1,14 @@
 /* The instrument look's chrome for the plain-HTML pages in public/ that wear it (<html data-look="instrument">): the
    front page's header and footer, its arrow link and its Auto · Light · Dark switch, at the boards' measures
-   (src/shell/marketing/brandLanding.css draws the same parts for the brand root). Inter and the look's --look-* tokens,
-   by day and by night, arrive ahead of this in /instrument.css (scripts/staticPageAssets.js). */
+   (src/shell/marketing/brandLanding.css draws the same parts for the brand root). Inter arrives on /fonts.css and
+   the look's --look-* tokens, by day and by night, ahead of this in /instrument.css (scripts/staticPageAssets.js). */
 
 [data-look="instrument"] { --surface-canvas: var(--look-ground); --site-gutter: clamp(24px, 4.445vw, 64px); }
 /* /boot.js hands the ground over as a custom property so the page paints in its theme before this sheet lands. */
 html[data-wm-boot] { background: var(--surface-canvas, var(--wm-boot-ground)); }
 
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--look-ground); color: var(--look-ink-1); font-family: var(--look-font);
+body { margin: 0; background: var(--look-ground); color: var(--look-ink-1); font-family: var(--font-text);
        -webkit-font-smoothing: antialiased; }
 a { color: inherit; text-decoration: none; }
 :where(h1, h2, h3, p, ul, ol, dl, dd, table) { margin: 0; }

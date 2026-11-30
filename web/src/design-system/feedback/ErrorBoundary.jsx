@@ -49,12 +49,12 @@ const wrap = {
   gap: 'var(--space-4)',
   background: 'var(--surface-canvas)',
   color: 'var(--text-secondary)',
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   textAlign: 'center',
   padding: 'var(--space-6)',
 };
 const mark = {
-  fontFamily: 'var(--font-display)',
+  fontFamily: 'var(--font-text)',
   fontWeight: 800,
   fontSize: 'var(--text-xl)',
   letterSpacing: 'var(--tracking-wide)',
@@ -68,7 +68,7 @@ const button = {
   border: 'none',
   background: 'var(--color-brand)',
   color: 'var(--text-on-accent)',
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-sm)',
   fontWeight: 700,
   cursor: 'pointer',

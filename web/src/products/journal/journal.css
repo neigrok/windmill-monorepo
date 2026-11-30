@@ -188,7 +188,7 @@
   overflow: hidden;
   background: var(--surface-canvas);
   color: var(--journal-ink);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
 }
 
 .journal-lamp {
@@ -225,7 +225,7 @@
 }
 
 .journal-month {
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 20px;
   line-height: 26px;
@@ -256,7 +256,8 @@
 }
 
 .journal-meta {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   line-height: 16px;
   letter-spacing: 0.04em;
@@ -317,7 +318,7 @@
 .journal-tick-bar.is-on { background: var(--journal-energy); }
 
 .journal-prose {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 400;
   font-size: 16px;
   line-height: 28px;
@@ -328,7 +329,7 @@
 }
 
 .journal-gap {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: 13px;
   line-height: 20px;
   color: var(--journal-ink);
@@ -353,7 +354,7 @@
 }
 
 .journal-unread {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: 13px;
   line-height: 20px;
   color: var(--journal-ink);
@@ -363,7 +364,7 @@
 
 /* The floor — the top of the canvas, which is the oldest end of the journal. */
 .journal-floor-end {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: 13px;
   line-height: 20px;
   color: var(--journal-ink);
@@ -388,7 +389,7 @@
   margin: 0;
   padding: 0;
   border: 0;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 400;
   font-size: 16px;
   line-height: 28px;
@@ -434,7 +435,7 @@ a.journal-link:focus-visible {
 }
 
 .journal-privacy {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: 13px;
   line-height: 20px;
   color: var(--journal-ink);
@@ -443,7 +444,7 @@ a.journal-link:focus-visible {
 }
 
 /* ─── the two scales ──────────────────────────────────────────────────────────────────────────────
-   Two labelled rows, [label][track][numeral]. Identity is carried three times: the mono word, the hue,
+   Two labelled rows, [label][track][numeral]. Identity is carried three times: the label word, the hue,
    and the head shape (mood a circle, energy a capsule — the same two shapes the day glyphs draw).
    The track is a snapping scrubber with eleven stops; the 44px thumb rule is honoured by the ROW.
    The scales' honesty rules are Journal's in docs/design/brand-foundations.md. */
@@ -469,7 +470,8 @@ a.journal-link:focus-visible {
 .journal-scale-label {
   position: relative;
   z-index: 1;
-  font: 400 10px/24px var(--font-mono), ui-monospace, monospace;
+  font: 400 10px/24px var(--font-text);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--journal-ink-dim);
@@ -711,7 +713,7 @@ a.journal-link:focus-visible {
   border: 0;
   background: none;
   text-align: right;
-  font: 400 11px/1 var(--font-mono), ui-monospace, monospace;
+  font: 400 11px/1 var(--font-text);
   font-variant-numeric: tabular-nums;
   color: var(--lamp-400);
   cursor: pointer;
@@ -723,7 +725,7 @@ a.journal-link:focus-visible {
 
 .journal-scale-why {
   margin: 8px 0 0;
-  font: 400 12px/19px var(--font-body), sans-serif;
+  font: 400 12px/19px var(--font-text);
   color: var(--journal-ink);
   opacity: 0.55;
 }
@@ -1118,7 +1120,7 @@ a.journal-link:focus-visible {
   border: none;
   background: transparent;
   color: var(--text-primary);
-  font: 400 18px/1.4 var(--font-body), 'Nunito', system-ui, sans-serif;
+  font: 400 18px/1.4 var(--font-text);
   outline: none;
 }
 .journal-search-input::placeholder { color: color-mix(in srgb, var(--journal-ink-dim) 70%, transparent); }
@@ -1140,14 +1142,15 @@ a.journal-link:focus-visible {
 }
 .journal-search-hit:hover { background: color-mix(in srgb, var(--lamp-400) 8%, transparent); }
 .journal-search-quote {
-  font: 400 15px/1.5 var(--font-body), 'Nunito', system-ui, sans-serif;
+  font: 400 15px/1.5 var(--font-text);
   color: var(--text-primary);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .journal-search-line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .journal-search-why,
 .journal-search-date {
-  font: 400 11px/1.4 var(--font-mono), 'JetBrains Mono', ui-monospace, monospace;
+  font: 400 11px/1.4 var(--font-text);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
 }
 .journal-search-why { color: var(--lamp-400); }
@@ -1156,13 +1159,13 @@ a.journal-link:focus-visible {
   padding: 22px 20px;
   margin: 0;
   color: var(--journal-ink-dim);
-  font: 400 15px/1.4 var(--font-body), 'Nunito', system-ui, sans-serif;
+  font: 400 15px/1.4 var(--font-text);
 }
 .journal-search-unread {
   margin: 0;
   padding: 0 20px 10px;
   color: var(--journal-ink-dim);
-  font: 400 12px/1.5 var(--font-body), 'Nunito', system-ui, sans-serif;
+  font: 400 12px/1.5 var(--font-text);
 }
 
 .journal-search-foot {
@@ -1170,7 +1173,8 @@ a.journal-link:focus-visible {
   padding: 12px 20px;
   border-top: 1px solid color-mix(in srgb, var(--neutral-300) 22%, transparent);
   color: color-mix(in srgb, var(--journal-ink-dim) 88%, transparent);
-  font: 400 11px/1.5 var(--font-mono), 'JetBrains Mono', ui-monospace, monospace;
+  font: 400 11px/1.5 var(--font-text);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.03em;
 }
 /* The footer breathes while the meaning model loads and re-embeds. */
@@ -1203,7 +1207,7 @@ a.journal-link:focus-visible {
 }
 
 /* ── Echoes ─────────────────────────────────────────────────────────────── */
-/* An echo is a lamp-tinted tab at rest; opened it is ink — a mono date and the older words, no card.
+/* An echo is a lamp-tinted tab at rest; opened it is ink — a stamped date and the older words, no card.
    Terracotta is allowed on the One sheet only; never brick. */
 
 /* The tab's lane is reserved on every page, echo or none — held for the whole mount, the way the
@@ -1248,7 +1252,8 @@ a.journal-link:focus-visible {
   border-radius: 8px 0 0 8px;
   background: var(--je-tab-fill);
   color: var(--je-tab-ink);
-  font: 700 9px/1 var(--font-mono), ui-monospace, monospace;
+  font: 700 9px/1 var(--font-text);
+  font-variant-numeric: tabular-nums;
 }
 .je-tab-aged .je-tab-face {
   border-color: var(--je-tab-aged-line);
@@ -1374,7 +1379,8 @@ a.journal-link:focus-visible {
   flex-direction: column;
   width: 46px;
   padding-top: 5px;
-  font: 400 9px/15px var(--font-mono), ui-monospace, monospace;
+  font: 400 9px/15px var(--font-text);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.05em;
   color: var(--lamp-400);
 }
@@ -1384,19 +1390,20 @@ a.journal-link:focus-visible {
 .je-ink-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
 .je-ink-passage {
-  font: 400 15.5px/28px var(--font-body), sans-serif;
+  font: 400 15.5px/28px var(--font-text);
   color: var(--lamp-200);
 }
 .je-ink-note {
   margin-top: 6px;
-  font: 400 11px/1.4 var(--font-body), sans-serif;
+  font: 400 11px/1.4 var(--font-text);
   color: var(--text-tertiary);
 }
 
 .je-ink-run {
   flex: 1;
   min-width: 0;
-  font: 400 10px/21px var(--font-mono), ui-monospace, monospace;
+  font: 400 10px/21px var(--font-text);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.07em;
   color: var(--text-secondary);
 }
@@ -1416,7 +1423,7 @@ a.journal-link:focus-visible {
   border: 0;
   background: none;
   color: var(--text-tertiary);
-  font: 400 12px/1 var(--font-body), sans-serif;
+  font: 400 12px/1 var(--font-text);
   cursor: pointer;
 }
 .je-verdict-held { color: var(--lamp-400); font-weight: 700; }
@@ -1437,7 +1444,8 @@ a.journal-link:focus-visible {
   pointer-events: none;
 }
 .je-ink-more {
-  font: 400 10px/1 var(--font-mono), ui-monospace, monospace;
+  font: 400 10px/1 var(--font-text);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.09em;
   color: var(--text-tertiary);
 }
@@ -1446,7 +1454,7 @@ a.journal-link:focus-visible {
   border: 0;
   background: none;
   color: var(--text-tertiary);
-  font: 700 12px/1 var(--font-body), sans-serif;
+  font: 700 12px/1 var(--font-text);
   cursor: pointer;
   pointer-events: auto;
 }
@@ -1462,12 +1470,12 @@ a.journal-link:focus-visible {
 }
 .je-first-lead {
   margin: 0;
-  font: 400 15px/25px var(--font-body), sans-serif;
+  font: 400 15px/25px var(--font-text);
   color: var(--text-primary);
 }
 .je-first-note {
   margin: 6px 0 0;
-  font: 400 12.5px/20px var(--font-body), sans-serif;
+  font: 400 12.5px/20px var(--font-text);
   color: var(--text-secondary);
 }
 .je-first .je-ink-row { margin-top: 16px; gap: 12px; }
@@ -1625,7 +1633,8 @@ a.journal-link:focus-visible {
   border: 0;
   background: none;
   color: var(--je-addressed);
-  font: 400 12px/16px var(--font-mono), ui-monospace, monospace;
+  font: 400 12px/16px var(--font-text);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
   cursor: pointer;
 }
@@ -1638,7 +1647,7 @@ a.journal-link:focus-visible {
   border: 0;
   background: none;
   color: var(--text-tertiary);
-  font: 700 11.5px/1 var(--font-body), sans-serif;
+  font: 700 11.5px/1 var(--font-text);
   cursor: pointer;
 }
 
@@ -1659,7 +1668,7 @@ a.journal-link:focus-visible {
 .je-margin-body.is-arrival { animation: journal-fade-in var(--je-kindle-in) var(--ease-glow) both; }
 .je-margin-rest {
   margin: 0;
-  font: 400 12px/19px var(--font-body), sans-serif;
+  font: 400 12px/19px var(--font-text);
   color: var(--text-tertiary);
 }
 /* When news lands on the very page the panel was resting on, the rest line leaves from under the
@@ -1680,7 +1689,7 @@ a.journal-link:focus-visible {
 .je-margin-foot {
   margin: auto 0 0;
   padding-top: 16px;
-  font: 400 11.5px/18px var(--font-body), sans-serif;
+  font: 400 11.5px/18px var(--font-text);
   color: var(--text-tertiary);
 }
 
@@ -1739,7 +1748,8 @@ a.journal-link:focus-visible {
 }
 .je-trail-label {
   margin: 0;
-  font: 800 9.5px/1 var(--font-mono), ui-monospace, monospace;
+  font: 800 9.5px/1 var(--font-text);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.1em;
   color: var(--text-tertiary);
 }
@@ -1757,7 +1767,8 @@ a.journal-link:focus-visible {
   border-radius: 7px;
   background: var(--je-trail-fill);
   color: var(--text-secondary);
-  font: 400 10px/1 var(--font-mono), ui-monospace, monospace;
+  font: 400 10px/1 var(--font-text);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.06em;
   cursor: pointer;
 }
@@ -1769,7 +1780,8 @@ a.journal-link:focus-visible {
 .je-link { display: inline-flex; align-items: center; gap: 4px; }
 .je-link-rule { width: 14px; height: 1.5px; background: var(--lamp-400); opacity: 0.45; }
 .je-link-label {
-  font: 400 8.5px/1 var(--font-mono), ui-monospace, monospace;
+  font: 400 8.5px/1 var(--font-text);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.06em;
   color: var(--lamp-400);
   opacity: 0.75;
@@ -1790,7 +1802,7 @@ a.journal-link:focus-visible {
   background: var(--surface-card);
   box-shadow: var(--shadow-md);
   color: var(--text-secondary);
-  font: 700 12.5px/1 var(--font-body), sans-serif;
+  font: 700 12.5px/1 var(--font-text);
   cursor: pointer;
 }
 
@@ -1817,7 +1829,8 @@ a.journal-link:focus-visible {
 .journal-nudge-lead {
   margin: 0 0 18px;
   color: var(--lamp-400);
-  font: 400 11px/1.5 var(--font-mono), ui-monospace, monospace;
+  font: 400 11px/1.5 var(--font-text);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
@@ -1831,7 +1844,7 @@ a.journal-link:focus-visible {
   background: none;
   cursor: pointer;
   color: var(--journal-ink);
-  font: 500 16px/1.2 var(--font-body), sans-serif;
+  font: 500 16px/1.2 var(--font-text);
 }
 .journal-nudge-knob {
   position: relative;
@@ -1858,13 +1871,13 @@ a.journal-link:focus-visible {
 .journal-nudge-when {
   margin: 14px 0 0;
   color: var(--lamp-400);
-  font: 400 13px/1.5 var(--font-body), sans-serif;
+  font: 400 13px/1.5 var(--font-text);
 }
 .journal-nudge-suppressed .journal-nudge-when { margin-top: 0; color: var(--journal-ink); font-size: 14px; }
 .journal-nudge-note {
   margin: 10px 0 0;
   color: var(--journal-ink-dim);
-  font: 400 13px/1.5 var(--font-body), sans-serif;
+  font: 400 13px/1.5 var(--font-text);
 }
 .journal-nudge-channel { display: flex; gap: 8px; margin-top: 18px; }
 .journal-nudge-chip {
@@ -1873,7 +1886,7 @@ a.journal-link:focus-visible {
   border: 1px solid color-mix(in srgb, var(--journal-ink-dim) 30%, transparent);
   background: none;
   color: var(--journal-ink-dim);
-  font: 500 13px/1 var(--font-body), sans-serif;
+  font: 500 13px/1 var(--font-text);
   cursor: pointer;
   transition: border-color var(--duration-fast, 150ms) var(--ease-standard), color var(--duration-fast, 150ms) var(--ease-standard);
 }
@@ -1885,7 +1898,7 @@ a.journal-link:focus-visible {
   border: 0;
   background: none;
   color: var(--journal-ink-dim);
-  font: 400 13px/1 var(--font-body), sans-serif;
+  font: 400 13px/1 var(--font-text);
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -1898,7 +1911,8 @@ a.journal-link:focus-visible {
   padding-top: 16px;
   border-top: 1px solid color-mix(in srgb, var(--neutral-300) 22%, transparent);
   color: color-mix(in srgb, var(--journal-ink-dim) 88%, transparent);
-  font: 400 11px/1.6 var(--font-mono), ui-monospace, monospace;
+  font: 400 11px/1.6 var(--font-text);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1925,13 +1939,14 @@ a.journal-link:focus-visible {
 }
 .journal-zoom-title {
   color: var(--journal-ink);
-  font: 700 22px/1.2 var(--font-display, 'Baloo 2'), sans-serif;
+  font: 700 22px/1.2 var(--font-text);
 }
 .journal-zoom-close {
   border: 0;
   background: none;
   color: var(--lamp-400);
-  font: 400 12px/1 var(--font-mono), ui-monospace, monospace;
+  font: 400 12px/1 var(--font-text);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.06em;
   cursor: pointer;
 }
@@ -1947,7 +1962,8 @@ a.journal-link:focus-visible {
 }
 .journal-week-count {
   color: var(--journal-ink-dim);
-  font: 400 13px/1 var(--font-mono), ui-monospace, monospace;
+  font: 400 13px/1 var(--font-text);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
   margin-bottom: 16px;
 }
@@ -1974,21 +1990,22 @@ a.journal-link:focus-visible {
 }
 .journal-week-bar { width: 3px; height: 100%; border-radius: 1px; background: color-mix(in srgb, var(--journal-ink-dim) 26%, transparent); }
 .journal-week-bar.is-on { background: var(--journal-energy); }
-.journal-week-dow { color: var(--journal-ink-dim); font: 400 10px/1 var(--font-mono), ui-monospace, monospace; }
+.journal-week-dow { color: var(--journal-ink-dim); font: 400 10px/1 var(--font-text); font-variant-numeric: tabular-nums; }
 
 .journal-zoom-grid { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
 .journal-zoom-unread {
   max-width: 760px;
   margin: 0 auto 14px;
   color: var(--journal-ink-dim);
-  font: 400 13px/1.5 var(--font-body), 'Nunito', system-ui, sans-serif;
+  font: 400 13px/1.5 var(--font-text);
 }
 .journal-zoom-month { display: flex; align-items: center; gap: 14px; }
 .journal-zoom-mlabel {
   flex: none;
   width: 52px;
   color: var(--journal-ink-dim);
-  font: 400 11px/1 var(--font-mono), ui-monospace, monospace;
+  font: 400 11px/1 var(--font-text);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
 }
 .journal-zoom-days { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -2064,12 +2081,12 @@ a.journal-link:focus-visible {
 }
 .journal-talk-state {
   margin: 0;
-  font: 600 13.5px/20px var(--font-body), sans-serif;
+  font: 600 13.5px/20px var(--font-text);
   color: var(--journal-ink);
 }
 .journal-talk-detail {
   margin: 6px 0 0;
-  font: 400 12px/19px var(--font-body), sans-serif;
+  font: 400 12px/19px var(--font-text);
   color: var(--journal-ink);
   opacity: 0.62;
 }
@@ -2083,7 +2100,7 @@ a.journal-link:focus-visible {
   border: 0;
   background: none;
   color: var(--lamp-400);
-  font: 600 12.5px/1 var(--font-body), sans-serif;
+  font: 600 12.5px/1 var(--font-text);
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
@@ -2094,7 +2111,8 @@ a.journal-link:focus-visible {
 .journal-talk-note {
   margin: 10px 0 0;
   color: var(--journal-ink-dim);
-  font: 400 11px/16px var(--font-mono), ui-monospace, monospace;
+  font: 400 11px/16px var(--font-text);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Figma Journal · Web · `Talk sheet · refused`. The refusal takes the state line's place in a cross-fade; the take
@@ -2155,7 +2173,8 @@ a.journal-link:focus-visible {
 .journal-talk-kept,
 .journal-talk-undo {
   color: var(--journal-ink-dim);
-  font: 400 11px/16px var(--font-mono), ui-monospace, monospace;
+  font: 400 11px/16px var(--font-text);
+  font-variant-numeric: tabular-nums;
 }
 .journal-talk-length { flex: none; white-space: nowrap; }
 .journal-talk-kept { margin: 0; }

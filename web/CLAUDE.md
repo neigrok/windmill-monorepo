@@ -272,9 +272,10 @@ and all, when that code cannot load (`shell/arrival.jsx`). Shelf pages live in `
 
 The build generates `sitemap.xml` from canonical URLs, excluding `noindex` pages; there is no
 source sitemap to edit. `staticPageAssets.js` checks canonical, Open Graph and Twitter metadata
-and supplies shared fonts, chrome, boot and appearance assets. A page in `public/` names its look on
-`<html data-look>`: with none it wears the family look (`/fonts.css`, `/chrome.css`); `instrument`,
-the pricing page's, links `/instrument.css`, which holds Inter, the brand root's look tokens resolved from
+and supplies shared fonts, chrome, boot and appearance assets. Every dressed page links `/fonts.css`, the app's
+`styles/tokens/fonts.css` with its Inter faces served under `/fonts/`. A page in `public/` names its look on
+`<html data-look>`: with none it wears the family look (`/chrome.css`); `instrument`,
+the pricing page's, links `/instrument.css`, which holds the brand root's look tokens resolved from
 `styles/tokens/looks.css` and `scripts/staticInstrument.css`, and `/events.js` (`scripts/staticEvents.js`), which tells
 the site's events under the page it names on `<html data-page>` ([observability](OBSERVABILITY.md)). The support page, in the
 family look, links `/events.js` too. The build fails a page that misses its look's links or the box `/appearance.js`
@@ -383,7 +384,7 @@ The worker stages the shell and room dependencies listed by `offline-assets.json
 cache generation before promoting it; a failed update retains the previous complete shell. The build
 enforces a 4 MiB precache budget. Neural search loads its worker and WASM runtime on first search use; the worker
 keeps the runtime in its asset cache and the weights in `windmill-models-v1` after that use, neither in the shell.
-Inter stays out of the precache, so only the pages in the Instrument look fetch it.
+The app's Inter faces are precached with the shell.
 Outside a staged generation the worker keeps for good only content-hashed files under `/assets/` and fonts: any other
 script or style (`/appearance.js`, `/chrome.css`) is asked of the network each time and answers from its last copy only
 with no connection.

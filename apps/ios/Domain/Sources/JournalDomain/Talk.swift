@@ -161,7 +161,7 @@ public struct TakeEnd: Sendable, Equatable {
 }
 
 public struct RecoveryEnd: Sendable, Equatable {
-  public enum Cause: String, Sendable { case recovered, dropped, press, undo }
+  public enum Cause: String, Sendable, CaseIterable { case recovered, dropped, press, undo }
   public let cause: Cause
   public let answered: Int
 }
@@ -288,7 +288,7 @@ public struct Talk: Sendable, LengthsOnly {
     ledger = effects.ledger
     let (phase, page, wakeAt): (TakePhase?, ShownPage?, Int64?) = switch acting {
     case .take?: (take?.phase, take?.shown, take?.wakeAt)
-    case .recovery?: (recovery?.phase, recovery?.shown(effects.held), recovery?.wakeAt)
+    case .recovery?: (recovery?.phase, recovery?.shown(effects.held, lit: lightsPassage(on: effects.held)), recovery?.wakeAt)
     case nil: (nil, nil, nil)
     }
     return TakeStep(phase: phase, do: effects.listed, send: effects.sent, page: page, saves: effects.saves, wakeAt: wakeAt)
@@ -341,6 +341,12 @@ public struct Talk: Sendable, LengthsOnly {
     let today = LocalDay(Instant(ms: at), offsetSeconds: offsetSeconds)
     if let offer = undoOffer, offer.day != today { undoOffer = nil }
     if let take, take.day != today { self.take?.leaveDay(at, in: today, showing: effects.held.text, &effects) }
+  }
+
+  // A recovery lights the take's passage while it is the take's own, the take's Undo is offered, and the page is as the take or that recovery last saved it.
+  func lightsPassage(on held: HeldPage) -> Bool {
+    guard let offer = undoOffer, let recovery, offer.offered, offer.isRecovered(by: recovery) else { return false }
+    return held.text.utf8.elementsEqual(offer.saved.utf8)
   }
 
   // An ended take hands the room its Undo.

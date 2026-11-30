@@ -177,7 +177,7 @@ const column = {
 };
 
 const title = {
-  fontFamily: 'var(--font-display)',
+  fontFamily: 'var(--font-text)',
   fontWeight: 'var(--font-weight-bold)',
   fontSize: 'var(--text-2xl)',
   letterSpacing: 'var(--tracking-tight)',
@@ -185,7 +185,7 @@ const title = {
 };
 
 const oneDoor = {
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-sm)',
   lineHeight: 'var(--leading-sm)',
   color: 'var(--text-secondary)',
@@ -200,7 +200,7 @@ const field = {
 const GOLD_RING = '0 0 0 3px rgba(196, 151, 47, 0.40)';
 
 const typoLine = {
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-xs)',
   color: 'var(--color-warning)',
   marginTop: 'calc(-1 * var(--space-1))',
@@ -212,7 +212,7 @@ const sending = {
   justifyContent: 'center',
   gap: 'var(--space-2)',
   padding: '11px 20px',
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   fontWeight: 'var(--font-weight-bold)',
   fontSize: 'var(--text-base)',
   color: 'var(--text-secondary)',
@@ -228,7 +228,7 @@ const goldDot = {
 };
 
 const reassurance = {
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-xs)',
   lineHeight: 'var(--leading-sm)',
   color: 'var(--text-tertiary)',
@@ -237,14 +237,14 @@ const reassurance = {
 };
 
 const panelTitle = {
-  fontFamily: 'var(--font-display)',
+  fontFamily: 'var(--font-text)',
   fontWeight: 'var(--font-weight-bold)',
   fontSize: 'var(--text-lg)',
   color: 'var(--text-primary)',
 };
 
 const panelBody = {
-  fontFamily: 'var(--font-body)',
+  fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-sm)',
   lineHeight: 'var(--leading-sm)',
   color: 'var(--text-secondary)',
@@ -264,7 +264,7 @@ const brickHead = {
 };
 
 const brickTitle = {
-  fontFamily: 'var(--font-display)',
+  fontFamily: 'var(--font-text)',
   fontWeight: 'var(--font-weight-bold)',
   fontSize: 'var(--text-lg)',
   color: 'var(--color-danger)',

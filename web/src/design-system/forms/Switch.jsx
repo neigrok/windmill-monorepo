@@ -7,7 +7,7 @@ export function Switch({ checked, onChange, label, labelledBy }) {
   const [ring, setRing] = useState(false); // keyboard focus only — a pointer press draws no ring
 
   return (
-    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontFamily: 'var(--font-body)' }}>
+    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontFamily: 'var(--font-text)' }}>
       <input
         type="checkbox"
         role="switch"

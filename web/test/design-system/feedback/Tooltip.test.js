@@ -23,7 +23,7 @@ test('Tooltip controlled opening uses the shared bubble and end-aligned bottom p
   const markup = renderToStaticMarkup(React.createElement(Tooltip, {
     label: 'More detail', open: true, side: 'bottom', align: 'end',
   }, child));
-  assert.equal(markup, '<span style="position:relative;display:inline-flex"><button type="button">More</button><span role="tooltip" style="position:absolute;top:100%;right:0;margin-top:8px;padding:6px 10px;background:var(--surface-inverse);color:var(--neutral-0);font-family:var(--font-body);font-size:var(--text-xs);font-weight:600;border-radius:var(--radius-md);white-space:nowrap;box-shadow:var(--shadow-md);animation:wm-fade-in-up var(--duration-fast) var(--ease-soft);z-index:20">More detail</span></span>');
+  assert.equal(markup, '<span style="position:relative;display:inline-flex"><button type="button">More</button><span role="tooltip" style="position:absolute;top:100%;right:0;margin-top:8px;padding:6px 10px;background:var(--surface-inverse);color:var(--neutral-0);font-family:var(--font-text);font-size:var(--text-xs);font-weight:600;border-radius:var(--radius-md);white-space:nowrap;box-shadow:var(--shadow-md);animation:wm-fade-in-up var(--duration-fast) var(--ease-soft);z-index:20">More detail</span></span>');
   for (const props of [{ open: false }, { open: true, disabled: true }]) {
     assert.equal(renderToStaticMarkup(React.createElement(Tooltip, { label: 'More detail', ...props }, child)),
       '<span style="position:relative;display:inline-flex"><button type="button">More</button></span>');

@@ -22,7 +22,7 @@ python3 packages/api-contract/journal/talk/check.py --self-test
 |---|---|---|
 | `pauses.json` | 6 frames and their energies, 22 sequences and their commits | `PauseRule` |
 | `saves.json` | 14 scenes | `SaveSpoken` |
-| `takes/<name>.json` | 151 stories, 1,057 steps | `Talk`, `Take`, `TakeRecovery` |
+| `takes/<name>.json` | 152 stories, 1,070 steps | `Talk`, `Take`, `TakeRecovery` |
 
 `pauses.json` and `saves.json` are the kit's arrays of `{name, input, expect}`, compared by JCS
 ([kit forms](../../domain-kit/README.md)). A file of `takes/` is one story in the form `journal-take/v1`, a
@@ -202,11 +202,13 @@ Each write of a step, other than a `changed` step's, is one `SaveSpoken`, and a 
 deadline's and an input's of one instant are two. A step's frames are sent before its orders are carried out, so an
 `end` reaches its connection before an order closes it.
 
-Beside `page`, an implementation gives the passage's range in its text, in UTF-16 offsets as `unsettled` is: from the
-end of the head and its blank line to the end of the text, the take's words settled and not, or nothing where the
-part shows no passage or shows a page that is not the take's own as it last saved it; a runner checks it at every
-step against the head of the take's mark's `bytesBefore` bytes in the shown text and the page the take's last landed
-save wrote.
+Beside `page`, an implementation gives the passage's range in its text, in UTF-16 offsets as `unsettled` is: from
+the end of the head and its blank line to the end of the text, the take's words settled and not, or nothing where
+the part shows no passage or shows a page that is not the take's own as the take or its own recovery last saved it.
+A recovery's page carries the take's passage, as the mark's head and lengths place it, before and after each of its
+writes, while every session it reads is the take's and the take's Undo is offered; any other recovery shows none. A
+runner checks it at every step against the head of the mark's `bytesBefore` bytes in the shown text and the page the
+take's or its own recovery's last landed save wrote.
 
 `end` is `{cause, code, heard, turns, commits, bridges}`:
 
@@ -450,7 +452,7 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `recover-day-passed`, `recover-no-session`, `recover-no-mark`, `recover-result-after-midnight`, `recover-zone-leaves-the-marks-day` | §5.6: a mark that is none to recover |
 | `recover-result-replaces`, `recover-nothing-saved`, `recover-two-sessions`, `recover-after-unsettled-end`, `recover-result-empty` | §5.6: a result replaces its part |
 | `recover-gone-keeps`, `recover-unknown-keeps` | §5.6: a result gone or unknown |
-| `recover-page-changed`, `recover-same-length-edit`, `recover-changed-meanwhile` | §5.6: writes only while the page has the digest |
+| `recover-page-changed`, `recover-same-length-edit`, `recover-changed-meanwhile`, `recovery-under-another-hands-edit-of-the-same-length` | §5.6: writes only while the page has the digest |
 | `recover-still-open`, `recover-expired` | §5.6: reads repeat, and `RECOVER_FOR` |
 | `recover-during-recovery`, `recover-at-a-due-poll`, `undo-after-recovery-and-room-returned` | §5.6: a `recover` while a recovery reads, and after one |
 | `recover-mark-cuts-a-character`, `recover-mark-past-the-page`, `recover-mark-that-stops-short`, `recover-mark-whose-space-is-a-newline` | §5.6: a mark that does not fit its page |

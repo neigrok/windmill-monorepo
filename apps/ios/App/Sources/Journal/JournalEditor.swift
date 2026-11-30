@@ -151,7 +151,8 @@ struct JournalBodyText: UIViewRepresentable {
       guard textChanged || styling != self.styling else { return }
       let settling = fades && (self.styling?.unsettled ?? []).contains { run in !styling.unsettled.contains { $0.location == run.location } }
       self.styling = styling
-      let selection = initialized ? view.selectedRange : NSRange(location: text.utf16.count, length: 0)
+      let selection = !initialized ? NSRange(location: text.utf16.count, length: 0)
+        : textChanged ? Self.keptSelection(view.selectedRange, from: view.text ?? "", to: text) : view.selectedRange
       let set = {
         if textChanged { view.text = text }
         let attributes = JournalBodyText.attributes(fontSize: styling.fontSize)
@@ -174,6 +175,21 @@ struct JournalBodyText: UIViewRepresentable {
       let selectionStart = min(selection.location, view.textStorage.length)
       view.selectedRange = NSRange(location: selectionStart, length: min(selection.length, view.textStorage.length - selectionStart))
       initialized = true
+    }
+
+    // A selection kept in its place through a text replaced under it (R-16): the change is what the two texts do not
+    // share at their start and their end, and each end of the selection before the change stays, from the change's first
+    // character to its last goes to the change's end, and from the change's old end on moves by the change's length.
+    static func keptSelection(_ selection: NSRange, from old: String, to new: String) -> NSRange {
+      let before = Array(old.utf16), after = Array(new.utf16)
+      var start = 0
+      while start < before.count, start < after.count, before[start] == after[start] { start += 1 }
+      var shared = 0
+      while shared < before.count - start, shared < after.count - start, before[before.count - 1 - shared] == after[after.count - 1 - shared] { shared += 1 }
+      let (oldEnd, newEnd) = (before.count - shared, after.count - shared)
+      let kept = { (offset: Int) -> Int in offset < start ? offset : offset > oldEnd ? offset + after.count - before.count : newEnd }
+      let location = kept(selection.location), end = kept(NSMaxRange(selection))
+      return NSRange(location: location, length: max(0, end - location))
     }
 
     func updateHighlight(_ view: UITextView, range: NSRange?) {

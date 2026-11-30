@@ -20,7 +20,6 @@ function withoutWind(nodes) {
 const entry = `
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 import { StepComposer } from '/src/products/roadmap/step/StepComposer.jsx';
 import { SkillTree } from '/src/products/roadmap/model/SkillTree.js';

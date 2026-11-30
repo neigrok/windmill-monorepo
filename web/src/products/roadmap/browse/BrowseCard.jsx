@@ -48,19 +48,19 @@ export const BROWSE_CARD_CSS = `
   @keyframes wm-br-arrive { from { opacity:0; } to { opacity:1; } }
 
   .wm-br-lineage { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-                   font-family:var(--font-body); font-size:11px; font-weight:600; color:var(--text-tertiary); }
+                   font-family:var(--font-text); font-size:11px; font-weight:600; color:var(--text-tertiary); }
   .wm-br-fork { margin-left:auto; flex:none; opacity:0; transition:opacity 150ms var(--ease-standard); }
   .wm-br-card:hover .wm-br-fork, .wm-br-card:focus-within .wm-br-fork { opacity:1; }
   /* No hover to reveal it: below 1024 and on any touch pointer the fork is simply there. */
   @media (max-width: 1023px), (hover: none) { .wm-br-fork { opacity:1; } }
 
-  .wm-br-forkbtn { position:relative; font-family:var(--font-body); font-size:11.5px; font-weight:800;
+  .wm-br-forkbtn { position:relative; font-family:var(--font-text); font-size:11.5px; font-weight:800;
                    color:var(--text-on-accent); background:var(--color-brand); border:none;
                    border-radius:var(--radius-full); padding:6px 14px; cursor:pointer;
                    transition:background 150ms var(--ease-standard); }
   .wm-br-forkbtn:hover { background:var(--color-brand-hover); }
   .wm-br-forkbtn:disabled { background:var(--neutral-300); cursor:default; }
-  .wm-br-open { position:relative; font-family:var(--font-body); font-size:11.5px; font-weight:800;
+  .wm-br-open { position:relative; font-family:var(--font-text); font-size:11.5px; font-weight:800;
                 color:var(--text-link); text-decoration:none; padding:6px 2px; }
   .wm-br-open:hover { color:var(--text-link-hover); }
 

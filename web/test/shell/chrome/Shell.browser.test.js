@@ -14,7 +14,6 @@ import { createRoot } from 'react-dom/client';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
 import { registerRoomStatus } from '/src/shell/roomStatus.js';
 import { PRODUCTS } from '/src/shell/products.js';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 window.publish = (status) => {
   window.statusLease ??= registerRoomStatus();

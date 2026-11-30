@@ -10,7 +10,6 @@ const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 import { TendBar } from '/src/products/roadmap/tending/TendBar.jsx';
 import { ASK_AI_PLACEHOLDER } from '/src/products/roadmap/copy.js';

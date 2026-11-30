@@ -49,7 +49,6 @@ import { FixedZone } from '/src/platform/domain-kit/time.js';
 import { ChangeStep, CreateStep } from '/src/products/roadmap/domain/steps.js';
 import { CreateSubtree } from '/src/products/roadmap/domain/roadmaps.js';
 import { Complete } from '/src/products/roadmap/domain/progress.js';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 const params = new URLSearchParams(location.search);
 const account = params.get('account');
