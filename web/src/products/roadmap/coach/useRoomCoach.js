@@ -67,6 +67,9 @@ export function useRoomCoach(room) {
     setChat((shown) => (shown.thread === null ? shown : { thread: null, stepId: null }));
   }, [binding]);
 
+  // The room mounts on a seat: a row found `applying` names an Apply that landed in a tab that closed, and is settled now.
+  useEffect(() => { turns?.settleApplying(); }, [turns, binding]);
+
   // The room hands itself over while it stands on a roadmap it has read, and takes itself back as it leaves.
   const reading = room?.ready ? room.handles.replicaRef.current : null;
   const treeId = room?.treeId ?? null;
@@ -179,10 +182,14 @@ export function useRoomCoach(room) {
   }, [turns]);
 
   // A door of the room opens Coach: the row, ⌘K, the tablet's More, the phone's sheet (`entry`), or a step's menu with
-  // the step to ask about. Open already, it returns to the field. On a phone the page takes an address of its own.
+  // the step to ask about. Open already, it returns to the field. On a phone the page takes an address of its own. A
+  // press in the room's first moment, before it has read its roadmap, is kept and answered once it has.
+  const early = useRef(null);
   const summon = useCallback((entry, { stepId = null, opener: from = document.activeElement, transaction = null } = {}) => {
-    const now = latest.current;
-    if (!now?.ready || !turns) return;
+    if (!latest.current?.ready || !turns) {
+      early.current = { entry, options: { stepId, opener: from } };
+      return;
+    }
     if (!open) {
       opener.current = from;
       told.current = true;
@@ -195,6 +202,13 @@ export function useRoomCoach(room) {
     else if (transaction?.pushEntry) pushPage(transaction, stepId);
     else requestNavigation({ key: 'coach:open', run: (tx) => pushPage(tx, stepId) });
   }, [turns, open, frame, continues]);
+  const answers = room?.ready === true && turns !== null;
+  useEffect(() => {
+    if (!answers || early.current === null) return;
+    const { entry, options } = early.current;
+    early.current = null;
+    summon(entry, options);
+  }, [answers]);
 
   // Close, Esc and the page's Back: the page leaves its address with them.
   const close = useCallback(() => {
@@ -241,8 +255,9 @@ export function useRoomCoach(room) {
   return {
     turns, frame, open, chat, asked, summon, close, openStep, openRoadmap, carried, reading, held: room.held?.ids ?? NO_STEPS,
     covers: open && frame !== 'docked',
-    // Whether this page's Coach is marking a step now: its receipt's band says that mark, so the room says nothing of it.
-    marking: () => turns?.getSnapshot().calling === 'set_progress',
+    // The mark this page's Coach is writing now, `{ treeId, nodeId, status }`, else null: its receipt's band says it, so
+    // the room says nothing of that mark.
+    marking: () => turns?.marking() ?? null,
     underDialog: () => document.querySelector('[aria-modal="true"]:not(.st-coach)') !== null,
     show: (thread) => setChat({ thread, stepId: null }),
     treeId: room.treeId, tree: room.tree, progress: room.progress, owner: room.owner, listTrees: room.listTrees, showToast: room.showToast,

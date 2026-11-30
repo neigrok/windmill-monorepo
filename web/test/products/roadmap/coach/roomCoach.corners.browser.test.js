@@ -453,3 +453,56 @@ test('a reader\'s Coach about a step offers no question that asks for a change, 
     scope: 'About Read the wind · Read-only', questions: ['How do I start?', 'What does it unlock?'], lines: ['Reading this roadmap…', 'Searching this roadmap…', 'Checking this roadmap…'], failures: [],
   });
 });
+
+test('a press of the room\'s Coach button before the room has read its roadmap, on a fresh load, opens Coach once it has, told once', async (t) => {
+  const owners = await room.ownersRoom(t);
+  await owners.waitForFunction(() => !window.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'), null, { timeout: 20000 });
+  // A browser that holds nothing of the account's: its first pull is slow, so the room's row stands before its roadmap.
+  const context = await room.browser.newContext(DESK);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.failures = [];
+  page.on('pageerror', (error) => page.failures.push(error.message));
+  await page.route('**/v1/sync/pull', async (route) => {
+    await new Promise((later) => setTimeout(later, 2500));
+    await route.continue();
+  });
+  await page.goto(`${room.origin}/room?account=u_owner&theme=dark#/app/${TREE}`);
+  await page.locator('[data-roadmap-coach]').waitFor();
+  const pressed = await page.evaluate(() => document.querySelectorAll('.st-board-card').length);
+  await page.locator('[data-roadmap-coach]').click();
+  await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor();
+  assert.deepEqual({ pressed, cards: await page.locator('.st-board-card').count(), expanded: await page.locator('[data-roadmap-coach]').getAttribute('aria-expanded'),
+    events: await told(page, 'roadmap_coach_opened'), failures: page.failures }, {
+    pressed: 0, cards: 8, expanded: 'true', events: ['roadmap_coach_opened {"entry":"row","frame":"docked"}'], failures: [],
+  });
+});
+
+test('while this page\'s Coach marks a step, the room says nothing of that mark as it arrives, and still says a mark another device made', async (t) => {
+  const page = await room.ownersRoom(t);
+  const context = await room.browser.newContext(DESK);
+  t.after(() => context.close());
+  const second = await room.open(context, { account: 'u_owner' });
+  await page.locator('[data-roadmap-coach]').click();
+  await play(page, { calls: [mark('wind')] }, { chunks: ['Marked. ', 'And more words.'], pause: true });
+  await ask(page, 'Mark the wind step done');
+  await page.waitForFunction(() => window.pageCoach().getSnapshot().calling === 'set_progress' && typeof window.aiResume === 'function');
+  await band(page, 'Marked done').waitFor();
+  const own = await page.locator('.st-board-toast').allInnerTexts();
+  // The receipt's band leaves; the turn still answers when another device marks a step.
+  await band(page, 'Marked done').waitFor({ state: 'detached', timeout: 15000 });
+  await second.evaluate((tree) => window.engine.commit('self/overlay/' + tree, [{ op: 'write', t: 'progress', id: 'bowline', f: { mark: { status: 'complete', outOfOrder: false } } }]), TREE);
+  await second.waitForFunction(() => !window.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'), null, { timeout: 20000 });
+  await page.waitForFunction(() => {
+    window.engine.kickPull();
+    return document.querySelector('.st-board-toast') !== null;
+  }, null, { polling: 500 });
+  const elsewhere = { bands: await page.locator('.st-board-toast').allInnerTexts(), calling: await page.evaluate(() => window.pageCoach().getSnapshot().calling), done: await done(page) };
+  await page.evaluate(() => window.aiResume());
+  await settled(page);
+  assert.deepEqual({ own, elsewhere, failures: page.failures }, {
+    own: ['Marked done · Read the wind\nUndo'],
+    elsewhere: { bands: ['Tie a bowline done'], calling: 'set_progress', done: 'done: Tie a bowline, Read the wind, Choose a sailing course, Name the boat parts, Rig the boat' },
+    failures: [],
+  });
+});

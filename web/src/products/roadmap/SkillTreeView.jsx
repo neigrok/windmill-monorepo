@@ -150,8 +150,9 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
     treeId, accountId: account?.id ?? null, demo, shared, demotion, replica, breakpoint, placeKept, room, scene, framing, structure, progressActs, activity,
     legend: legendKit, workspace: { hydrateWorkspaces, adoptWorkspaces, pushArcs }, selection, showToast, dismissToast, desktopEditorRef,
     onRemoteProgress: (remote) => {
-      const said = progressActs.adoptRemote(remote);
-      if (!said || coach?.marking()) return;
+      const marking = coach?.marking() ?? null;
+      const said = progressActs.adoptRemote(remote, marking?.treeId === treeId ? marking : null);
+      if (!said) return;
       if (view.boardActive) showToast(said);
       else sceneRef.current?.announceCeremony(said);
     },

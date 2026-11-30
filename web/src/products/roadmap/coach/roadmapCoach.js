@@ -85,11 +85,15 @@ export class RoadmapCoach {
     this.started = false;
     this.sweep = null;
     this.listeners = new Set();
+    this.called = null;
     this.seatHeld = this.binding;
     this.snapshot = Object.freeze({ ...EMPTY, seat: this.seatHeld });
     this.host.subscribe(() => this.publish({ live: this.host.live }));
     this.host.wrote = (write) => this.publish({ writes: Object.freeze([...this.snapshot.writes, write]) });
-    this.host.calling = (ability) => this.publish({ calling: ability });
+    this.host.calling = (call) => {
+      this.called = call;
+      this.publish({ calling: call.name });
+    };
     engine.observeEngine?.(() => { if (this.binding !== this.seatHeld) this.leaveSeat(); });
   }
 
@@ -171,14 +175,23 @@ export class RoadmapCoach {
     for (const listener of this.listeners) listener();
   }
 
+  // As the room mounts on a seat (§7, W-19): a row found `applying` names an Apply that landed in a tab that closed or
+  // crashed, and its proposal is settled applied.
+  settleApplying() {
+    return this.records().act(new SettleApplying())
+      .catch((error) => { if (!(error instanceof HostUnavailable)) reportRoadmapFailure('roadmap-coach-apply', error); });
+  }
+
+  // The mark this page's Coach is writing now, the input of its running `set_progress` call (`{ treeId, nodeId, status }`),
+  // else null: its receipt's band says that mark, so the room says nothing of it as it arrives.
+  marking() { return this.snapshot.calling === 'set_progress' ? this.called.input : null; }
+
   // When Coach first opens on this page, once a seat: each turn a closed tab left is read back or ended, the pictures no
   // message names go, the allowance says whether a question could be asked, and each minute the turns a tab has left
   // since and a turn nobody ends are settled.
   start() {
     if (this.started) return;
     this.started = true;
-    // §7: a row found `applying` names an act that landed, in a tab that closed or crashed; its proposal is settled applied.
-    this.records().act(new SettleApplying()).catch((error) => { if (!(error instanceof HostUnavailable)) reportRoadmapFailure('roadmap-coach-apply', error); });
     this.settleLeft().catch((error) => this.storageFault(error));
     this.readAllowance();
     const sweep = () => this.endStale().catch((error) => this.storageFault(error));

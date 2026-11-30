@@ -539,7 +539,7 @@ test('the states the builder did not run: a truncated turn, the shared capacity 
     { state: 'failed', refusal: 'provider-failed', text: 'Let me look. ', calls: 2, snapshot: null, draft: '' });
 });
 
-test('a row found applying as Coach starts on a seat is settled: its Apply landed in a tab that closed before it could say so, and the proposal reads applied', async (t) => {
+test('a row found applying is settled as the room mounts on a seat: its Apply landed in a tab that closed before it could say so, and the proposal reads applied', async (t) => {
   const { a, tree, steps } = await sailing(t);
   const ai = playedAi([
     async () => ended('tool_calls', [called('propose_roadmap_change', { treeId: tree, changes: [{ op: 'rename', nodeId: steps.dock, label: 'Cast off' }] })]),
@@ -556,8 +556,7 @@ test('a row found applying as Coach starts on a seat is settled: its Apply lande
   const left = { state: a.drawn(CoachProposal)[0].state, row: row() };
 
   const { coach: next, told } = coachOver(a, playedAi([]));
-  next.start();
-  await until(() => !row(), 'the row to be settled');
+  await next.settleApplying();
   assert.deepEqual({ left, settled: { state: a.drawn(CoachProposal)[0].state, row: row() }, label: labelOf(a, tree, steps.dock), reports: told.reports },
     { left: { state: 'pending', row: true }, settled: { state: 'applied', row: false }, label: 'Cast off', reports: [] });
 });

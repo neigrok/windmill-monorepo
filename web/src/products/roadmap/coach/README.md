@@ -33,11 +33,12 @@ the engine's `bound` or `anon`, so a signed-out page's pass request sends no coo
 installation credential (`installationOf(API_BASE)`, `platform/ai/installation.js`), which a signed-out seat asks its
 pass on. A test gives `roadmapCoachOf(engine, { installation })` another.
 
-A screen subscribes with `useSyncExternalStore(coach.listen, coach.getSnapshot)` and calls `coach.start()` once for each
-seat it sees (`snapshot.seat`): start settles a row found `applying` (`SettleApplying`, §7: its Apply landed in a tab that
-closed since), reads back or ends the turns a closed tab left, sweeps the pictures no message names and reads the
-allowance; each minute after it settles the turns a tab has left by closing since, and ends a turn no
-write has reached for thirty minutes of server time.
+The room calls `coach.settleApplying()` as it mounts on a seat, which settles a row found `applying` (`SettleApplying`,
+§7: its Apply landed in a tab that closed since). A screen subscribes with
+`useSyncExternalStore(coach.listen, coach.getSnapshot)` and calls `coach.start()` once for each seat it sees
+(`snapshot.seat`): start reads back or ends the turns a closed tab left, sweeps the pictures no message names and reads
+the allowance; each minute after it settles the turns a tab has left by closing since, and ends a turn no write has
+reached for thirty minutes of server time.
 
 ### The room hands itself over
 
@@ -74,6 +75,8 @@ over meanwhile, and goes once that session has closed.
 | Method | What it does |
 |---|---|
 | `start()` | Starts Coach for the seat in hand; a second call for the same seat does nothing |
+| `settleApplying()` | Settles every row found `applying` under the seat in hand, its proposal `applied`; a failure the store reports `roadmap-coach-apply` |
+| `marking()` | The mark the running turn writes now, the input of its `set_progress` call (`{ treeId, nodeId, status }`), else `null`: the room leaves that mark out of what it says of marks arriving |
 | `send({ question, picture?, thread? \| about? })` | Asks. `thread` (an `Id` of `CoachThread`) continues a conversation; `about: { treeId, stepId? }` starts one, `treeId: null` for all roadmaps. Answers the turn `{ thread, person, coach }` (ids) once the engine holds it, or `null` with the reason in the snapshot and the question kept. The question is the seat's it was asked under: where that seat has left before the turn could open, nothing is opened or sent, and the snapshot of the seat that came says nothing of it |
 | `stop()` | Stop: the turn ends `stopped` before its next round or call; the round in flight is read to its end |
 | `setDraft(text)` | The field's words, which `snapshot.draft` holds and nothing else keeps |

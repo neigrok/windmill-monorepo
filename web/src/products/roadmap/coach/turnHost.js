@@ -134,7 +134,7 @@ export class RoadmapTurnHost {
     this.lastEnd = null;
     this.listeners = new Set();
     this.wrote = () => {};
-    // The ability a turn runs now, told as each call begins and null once the turn has ended, for the field's step line.
+    // The call a turn runs now, `{ name, input }`, told as each call begins, for the field's step line and the mark Coach writes.
     this.calling = () => {};
   }
 
@@ -303,7 +303,7 @@ export class RoadmapTurnHost {
       lease.calls.push(RoadmapTurnHost.callOf(call, AbilityCodes.roadmapNotReady, null));
       return { ok: false, code: AbilityCodes.roadmapNotReady };
     }
-    this.calling(call.name);
+    this.calling(call);
     const before = call.name === 'update_node' ? RoadmapTurnHost.stepFields(lease.tools.standing(), call.input) : null;
     const { answer, receipt } = call.name === PROPOSE
       ? { ...await lease.tools.propose(call.input, { thread: lease.turn.thread, message: lease.turn.coach }), receipt: null }

@@ -46,7 +46,7 @@ browser asks on its installation credential (§11). The direct writes of one tur
 takes back every one of them, and Coach's band waits for a band that holds a delete. A proposal stands as a card in its conversation
 (`coach/proposal/useRoomProposals.jsx`): Review draws it on the Board or the Graph beside a docked Coach, with Apply in
 the review bar, and opens the review sheet below the docking width; Apply, Reject, the review's opening and the Undo
-of an Apply are the domain's acts on the device's copy, and a row found `applying` is settled as Coach starts. The
+of an Apply are the domain's acts on the device's copy, and a row found `applying` is settled as the room mounts on a seat. The
 roadmap's AI today is tending: a server-side agent that edits a
 roadmap at once from one sentence (`backend/products/roadmap`, `TendingApi`). What a person
 sees of Coach is ruled in the [design canon](../design/roadmap-coach.md); this document says how it
