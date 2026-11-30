@@ -3,25 +3,13 @@
 
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { TREE, log, play, startCoachRoom } from './coachRoomHost.js';
+import { PHONE, TREE, log, play, startCoachRoom, told } from './coachRoomHost.js';
 
 const room = await startCoachRoom();
 after(() => room.stop());
 
-const PHONE = { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', hasTouch: true, timezoneId: 'UTC' };
-
-// A context of the test's with the owner's room open in it, the roadmap planted.
-async function ownersRoom(t) {
-  room.reset();
-  const context = await room.browser.newContext(PHONE);
-  t.after(() => context.close());
-  return room.open(context, { account: 'u_owner', seed: true });
-}
-
-const coachEvents = (page) => page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_coach_opened').map(({ name, props }) => `${name} ${JSON.stringify(props)}`));
-
 test('below 744 Coach is a page pushed at the room\'s address plus /coach, from the roadmap sheet and from a step\'s menu; the room stays mounted beneath, a step an answer names opens in place, and Back returns to where each was opened', async (t) => {
-  const page = await ownersRoom(t);
+  const page = await room.ownersRoom(t, PHONE);
   const at = () => page.evaluate(() => ({ hash: location.hash, state: history.state }));
   const roomEntry = await at();
   await page.locator('.st-roadmap-title-button').click();
@@ -55,7 +43,7 @@ test('below 744 Coach is a page pushed at the room\'s address plus /coach, from 
   await coachPage.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
 
-  assert.deepEqual({ pushed, beneath, onStep, returned, closed, aboutStep, backOnStep: (await at()).hash, events: await coachEvents(page), failures: page.failures }, {
+  assert.deepEqual({ pushed, beneath, onStep, returned, closed, aboutStep, backOnStep: (await at()).hash, events: await told(page, 'roadmap_coach_opened'), failures: page.failures }, {
     pushed: { hash: `#/app/${TREE}/coach`, state: { ...roomEntry.state, windmillHistory: { chain: roomEntry.state.windmillHistory.chain, position: 1, entryId: pushed.state.windmillHistory.entryId },
       roadmapCoach: { pushed: true } } },
     beneath: { mounted: 1, inert: true, hint: 0, scope: 'Learn to sail' },
@@ -71,7 +59,7 @@ test('below 744 Coach is a page pushed at the room\'s address plus /coach, from 
 });
 
 test('a link to a Coach page about a step opens the page over its room, and its Back leaves the address for the step it is about', async (t) => {
-  const first = await ownersRoom(t);
+  const first = await room.ownersRoom(t, PHONE);
   await first.close();
   const page = await room.open(first.context(), { account: 'u_owner', address: `#/app/${TREE}/coach?step=wind` });
   const coachPage = page.locator('.st-coach--page');
@@ -81,7 +69,7 @@ test('a link to a Coach page about a step opens the page over its room, and its 
   await coachPage.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
   assert.deepEqual({ linked, left: await page.evaluate(() => ({ hash: location.hash, coach: history.state.roadmapCoach ?? null, entries: history.length })),
-    events: await coachEvents(page), failures: page.failures }, {
+    events: await told(page, 'roadmap_coach_opened'), failures: page.failures }, {
     linked: { scope: 'About Read the wind', questions: ['How do I start?', 'Split this step', 'What does it unlock?'], steps: 0 },
     left: { hash: `#/app/${TREE}?step=wind`, coach: null, entries: await page.evaluate(() => history.length) },
     events: ['roadmap_coach_opened {"entry":"link","frame":"page"}'], failures: [],

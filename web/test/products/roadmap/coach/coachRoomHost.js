@@ -158,6 +158,12 @@ export const ask = async (page, question) => {
 };
 export const log = (page) => page.locator('.st-coach-log > li').evaluateAll((messages) => messages.map((message) => message.innerText.replace(/\n+/g, ' | ')));
 export const settled = (page) => page.waitForFunction(() => window.pageCoach().getSnapshot().turn === null);
+// The events a page told whose names start with `prefix`, each with its properties.
+export const told = (page, prefix) => page.evaluate((start) => window.events.filter(({ name }) => name.startsWith(start))
+  .map(({ name, props }) => (props ? `${name} ${JSON.stringify(props)}` : name)), prefix);
+
+export const DESK = { viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce', timezoneId: 'UTC' };
+export const PHONE = { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', hasTouch: true, timezoneId: 'UTC' };
 
 // `realScene` keeps the room's own WebGL scene in place of the recording stand-in.
 const pluginFor = (realScene) => ({ name: 'roadmap-coach-room-host', enforce: 'pre',
@@ -238,13 +244,20 @@ export async function startCoachRoom({ realScene = false } = {}) {
   await new Promise((listening) => http.listen(0, '127.0.0.1', listening));
   const origin = `http://127.0.0.1:${http.address().port}`;
   const browser = await chromium.launch({ headless: true, args: realScene ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : [] });
-  return {
+  const room = {
     origin, browser, host,
     serverRows: (part) => rows(part),
     // A server that holds nothing, as each test begins.
     reset() {
       host.state = ServerState.empty({ epoch: 'ep-coach', accounts: { u_owner: { name: 'Owner' }, u_reader: { name: 'Reader' } } });
       host.aiDoors = [];
+    },
+    // A context of the test's on a server that holds nothing, with the owner's room open in it, the roadmap planted.
+    async ownersRoom(t, options = DESK, open = {}) {
+      room.reset();
+      const context = await browser.newContext(options);
+      t.after(() => context.close());
+      return room.open(context, { account: 'u_owner', seed: true, ...open });
     },
     // The room in a context of its own, once its roadmap shows; every page error and console error is kept in `failures`.
     async open(context, { account = '', address = `#/app/${TREE}`, seed = false, coach = true, theme = 'dark', offline = false } = {}) {
@@ -268,4 +281,5 @@ export async function startCoachRoom({ realScene = false } = {}) {
       await new Promise((closed) => http.close(closed));
     },
   };
+  return room;
 }

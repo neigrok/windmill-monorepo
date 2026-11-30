@@ -6,24 +6,13 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { boardColumns } from '../browserFixture.js';
-import { TREE, ask, log, play, settled, startCoachRoom } from './coachRoomHost.js';
+import { DESK, PHONE, TREE, ask, log, play, settled, startCoachRoom, told } from './coachRoomHost.js';
 
 const room = await startCoachRoom();
 after(() => room.stop());
 
-const DESK = { viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce', timezoneId: 'UTC' };
 const TABLET = { viewport: { width: 800, height: 900 }, reducedMotion: 'reduce', timezoneId: 'UTC' };
-const PHONE = { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', hasTouch: true, timezoneId: 'UTC' };
 
-async function ownersRoom(t, options = DESK, open = {}) {
-  room.reset();
-  const context = await room.browser.newContext(options);
-  t.after(() => context.close());
-  return room.open(context, { account: 'u_owner', seed: true, ...open });
-}
-
-const told = (page, prefix) => page.evaluate((start) => window.events.filter(({ name }) => name.startsWith(start))
-  .map(({ name, props }) => (props ? `${name} ${JSON.stringify(props)}` : name)), prefix);
 const answered = (page, words) => page.locator('.st-coach-bubble--coach', { hasText: words }).first().waitFor();
 const mark = (nodeId) => ({ name: 'set_progress', input: { treeId: TREE, nodeId, status: 'complete' } });
 const done = async (page) => (await boardColumns(page)).find((column) => column.startsWith('done'));
@@ -38,7 +27,7 @@ const focus = (page) => page.evaluate(() => {
 });
 
 test('a turn that writes twice stands as one band that counts its changes, and its Undo takes back every one, each receipt then reading Undone', async (t) => {
-  const page = await ownersRoom(t);
+  const page = await room.ownersRoom(t);
   await page.locator('[data-roadmap-coach]').click();
   await play(page, { calls: [mark('bowline'), mark('wind')] }, { text: 'Both marked.' });
   await ask(page, 'mark two steps done');
@@ -61,7 +50,7 @@ test('a turn that writes twice stands as one band that counts its changes, and i
 });
 
 test('one band counts a turn\'s writes of every kind, a mark, a rename and a new step, and its Undo takes all three back', async (t) => {
-  const page = await ownersRoom(t);
+  const page = await room.ownersRoom(t);
   await page.locator('[data-roadmap-coach]').click();
   await play(page, { calls: [mark('bowline'), { name: 'update_node', input: { treeId: TREE, nodeId: 'wind', label: 'Read the breeze' } },
     { name: 'create_node', input: { treeId: TREE, label: 'Reef the main', prerequisites: ['dock'] } }] }, { text: 'All three done.' });
@@ -84,7 +73,7 @@ test('one band counts a turn\'s writes of every kind, a mark, a rename and a new
 });
 
 test('Coach\'s band waits for a band that holds a delete: the delete keeps its Undo while a write lands, and Coach\'s band stands with its own once that one has left', async (t) => {
-  const page = await ownersRoom(t);
+  const page = await room.ownersRoom(t);
   await page.locator('[data-roadmap-coach]').click();
   await play(page, { calls: [mark('bowline')], pause: true }, { text: 'Marked.' });
   await ask(page, 'mark Tie a bowline done');
@@ -115,7 +104,7 @@ test('Coach\'s band waits for a band that holds a delete: the delete keeps its U
 test('focus goes into History and into What Coach Read as each takes the conversation\'s place, stays in the list as a row is deleted, and Esc closes Coach from each, docked and as a sheet', async (t) => {
   const seen = {};
   for (const [name, options] of [['docked', DESK], ['sheet', TABLET]]) {
-    const page = await ownersRoom(t, options);
+    const page = await room.ownersRoom(t, options);
     const coach = page.locator('.st-coach');
     const open = async () => {
       await page.keyboard.press('Meta+k');
@@ -157,7 +146,7 @@ test('focus goes into History and into What Coach Read as each takes the convers
 });
 
 test('the log is busy while a turn runs and still once it ends; the Coach button says whether Coach is open; one control chooses a photo; a notice appears inside a status that stood before it', async (t) => {
-  const page = await ownersRoom(t);
+  const page = await room.ownersRoom(t);
   const button = page.locator('[data-roadmap-coach]');
   const closed = await button.getAttribute('aria-expanded');
   await button.click();
@@ -185,7 +174,7 @@ test('the log is busy while a turn runs and still once it ends; the Coach button
 });
 
 test('the Enter that commits an input method\'s composition asks nothing, in the shape WebKit gives it, and the next Enter asks', async (t) => {
-  const page = await ownersRoom(t);
+  const page = await room.ownersRoom(t);
   await page.locator('[data-roadmap-coach]').click();
   const field = page.locator('.st-coach-input');
   await field.fill('日本語');
@@ -203,7 +192,7 @@ test('the Enter that commits an input method\'s composition asks nothing, in the
 });
 
 test('⌘K with a step\'s menu open closes the menu as it opens Coach', async (t) => {
-  const page = await ownersRoom(t);
+  const page = await room.ownersRoom(t);
   await page.locator('.st-board-card-title', { hasText: 'Read the wind' }).click();
   await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
   await page.locator('.st-board-step-menu > button').click();
@@ -216,7 +205,7 @@ test('⌘K with a step\'s menu open closes the menu as it opens Coach', async (t
 });
 
 test('over a sheet Tab goes round Coach and the band, reaching the band\'s Undo and nothing of the room or its Shell', async (t) => {
-  const page = await ownersRoom(t, TABLET);
+  const page = await room.ownersRoom(t, TABLET);
   await page.evaluate(() => {
     const stand = document.createElement('button');
     stand.textContent = 'Shell head';
@@ -250,7 +239,7 @@ test('over a sheet Tab goes round Coach and the band, reaching the band\'s Undo 
 });
 
 test('the frame and the address keep step as the window changes: a sheet narrowed to a page takes the page\'s address and leaves by the browser\'s Back; a page widened to a panel leaves it, and a step link then opens beside Coach', async (t) => {
-  const page = await ownersRoom(t, TABLET);
+  const page = await room.ownersRoom(t, TABLET);
   await page.keyboard.press('Meta+k');
   await page.locator('.st-coach--sheet').waitFor();
   const sheet = await at(page);
@@ -262,7 +251,7 @@ test('the frame and the address keep step as the window changes: a sheet narrowe
   await page.locator('.st-coach').waitFor({ state: 'detached' });
   const left = { ...await at(page), frames: await page.locator('.st-coach').count() };
 
-  const phone = await ownersRoom(t, PHONE);
+  const phone = await room.ownersRoom(t, PHONE);
   await phone.locator('.st-roadmap-title-button').click();
   await phone.getByRole('dialog').getByRole('button', { name: 'Coach', exact: true }).click();
   await phone.locator('.st-coach--page').waitFor();
@@ -287,7 +276,7 @@ test('the frame and the address keep step as the window changes: a sheet narrowe
 });
 
 test('on a phone the browser\'s Forward onto the page tells it opened; a step opened from the page labels its Back for Coach, which returns to the page; and closing a step opened from a page about a step leaves that page\'s step as it was', async (t) => {
-  const page = await ownersRoom(t, PHONE);
+  const page = await room.ownersRoom(t, PHONE);
   const coachPage = page.locator('.st-coach--page');
   await page.locator('.st-roadmap-title-button').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Coach', exact: true }).click();
@@ -330,7 +319,7 @@ test('on a phone the browser\'s Forward onto the page tells it opened; a step op
 });
 
 test('a link to a Coach page about a step the room does not hold asks about the roadmap; opened in a wide window it docks and leaves the page\'s address; with the switch off it opens the room', async (t) => {
-  const first = await ownersRoom(t, PHONE);
+  const first = await room.ownersRoom(t, PHONE);
   await first.close();
   const page = await room.open(first.context(), { account: 'u_owner', address: `#/app/${TREE}/coach?step=nowhere` });
   const coachPage = page.locator('.st-coach--page');
@@ -362,7 +351,7 @@ test('a link to a Coach page about a step the room does not hold asks about the 
 });
 
 test('History says a filter left nothing, refuses in every tab the delete of a conversation still answering, says a delete the store failed, and tells each of them, its opening and What Coach Read\'s', async (t) => {
-  const page = await ownersRoom(t);
+  const page = await room.ownersRoom(t);
   await page.locator('[data-roadmap-coach]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await panel.waitFor();
@@ -427,7 +416,7 @@ test('History says a filter left nothing, refuses in every tab the delete of a c
 });
 
 test('a reader\'s Coach about a step offers no question that asks for a change, and its running line names the roadmap as not theirs', async (t) => {
-  const owners = await ownersRoom(t);
+  const owners = await room.ownersRoom(t);
   await owners.close();
   const context = await room.browser.newContext(DESK);
   t.after(() => context.close());

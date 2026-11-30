@@ -7,24 +7,14 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { boardColumns } from '../browserFixture.js';
-import { TREE, ask, log, play, settled, startCoachRoom } from './coachRoomHost.js';
+import { DESK, TREE, ask, log, play, settled, startCoachRoom, told } from './coachRoomHost.js';
 
 const room = await startCoachRoom();
 after(() => room.stop());
 
-const DESK = { viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce', timezoneId: 'UTC' };
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
-// A context of the test's with the owner's room open in it, the roadmap planted.
-async function ownersRoom(t, options = DESK, open = {}) {
-  room.reset();
-  const context = await room.browser.newContext(options);
-  t.after(() => context.close());
-  return room.open(context, { account: 'u_owner', seed: true, ...open });
-}
-
-const coachEvents = (page) => page.evaluate(() => window.events.filter(({ name }) => name.startsWith('roadmap_coach') && name !== 'roadmap_coach_turn' && name !== 'roadmap_coach_ability')
-  .map(({ name, props }) => (props ? `${name} ${JSON.stringify(props)}` : name)));
+const coachEvents = async (page) => (await told(page, 'roadmap_coach')).filter((event) => !/^roadmap_coach_(turn|ability)\b/.test(event));
 const focused = (page) => page.evaluate(() => {
   const element = document.activeElement;
   return element.hasAttribute('data-roadmap-coach') ? 'the Coach button' : element.hasAttribute('data-roadmap-more') ? 'More' : element.getAttribute('aria-label') ?? element.className;
@@ -32,7 +22,7 @@ const focused = (page) => page.evaluate(() => {
 const answered = (page, words) => page.locator('.st-coach-bubble--coach', { hasText: words }).waitFor();
 
 test('with the switch off nothing of Coach is in the room: no door, no key, and the step document keeps its empty rail', async (t) => {
-  const page = await ownersRoom(t, DESK, { coach: false });
+  const page = await room.ownersRoom(t, DESK, { coach: false });
   await page.keyboard.press('Meta+k');
   await page.locator('.st-board-card-title', { hasText: 'Read the wind' }).click();
   await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
@@ -46,7 +36,7 @@ test('with the switch off nothing of Coach is in the room: no door, no key, and 
 });
 
 test('in a 1440 window the row\'s Coach button, ⌘K and a step\'s menu each open the panel docked beside the room, which lays out in the 1024 left; Esc and Close close it and focus returns to what opened it', async (t) => {
-  const page = await ownersRoom(t);
+  const page = await room.ownersRoom(t);
   const width = () => page.locator('.wm-room').evaluate((element) => element.getBoundingClientRect().width);
   const before = { room: await width(), folded: await page.locator('.st-roadmap-identity--folded').count(), askAI: await page.getByRole('button', { name: 'Ask AI' }).count() };
 
@@ -93,7 +83,7 @@ test('in a 1440 window the row\'s Coach button, ⌘K and a step\'s menu each ope
 });
 
 test('from 744 to 1159 Coach is a bottom sheet over the room, opened from the tablet\'s More too, with the room beneath inert; the frame follows the window', async (t) => {
-  const page = await ownersRoom(t, { ...DESK, viewport: { width: 800, height: 900 } });
+  const page = await room.ownersRoom(t, { ...DESK, viewport: { width: 800, height: 900 } });
   await page.locator('[data-roadmap-more]').click();
   await page.getByRole('menuitem', { name: 'Coach', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Coach', exact: true });
@@ -118,7 +108,7 @@ test('from 744 to 1159 Coach is a bottom sheet over the room, opened from the ta
 });
 
 test('Coach docks in a window of 1160 or wider and the room lays out for the width it keeps: 864 and its tablet layout at 1280, 744 and tablet at 1160, 1024 and the folded desktop at 1440, 1280 and the full desktop at 1696; at 1159 Coach is the bottom sheet over the whole room, and closed the room has its window back and focus is on the row\'s Coach button', async (t) => {
-  const page = await ownersRoom(t, { ...DESK, viewport: { width: 1280, height: 900 } });
+  const page = await room.ownersRoom(t, { ...DESK, viewport: { width: 1280, height: 900 } });
   // What the room measures and wears: its script's band on the row and the Board's columns, and its style sheets' on the minimap.
   const laidOut = async (width) => {
     if (width) await page.setViewportSize({ width, height: 900 });
@@ -170,7 +160,7 @@ test('Coach docks in a window of 1160 or wider and the room lays out for the wid
 });
 
 test('an owner asks what to do next and reads the answer as it streams, with Stop while it runs, the line of what Coach read under it, and its step link opening the step in place beside the conversation', async (t) => {
-  const page = await ownersRoom(t);
+  const page = await room.ownersRoom(t);
   await page.locator('[data-roadmap-coach]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await play(page, { chunks: ['Start with [Read the wind](?step=wind). ', 'It unlocks **Leave the dock**.'], pause: true });
@@ -209,7 +199,7 @@ test('an owner asks what to do next and reads the answer as it streams, with Sto
 });
 
 test('"mark Tie a bowline done" marks it: the conversation shows the receipt, the room\'s band offers Undo over the Board, Undo takes it back and the receipt reads Undone, and nothing is left to press twice', async (t) => {
-  const page = await ownersRoom(t);
+  const page = await room.ownersRoom(t);
   await page.locator('[data-roadmap-coach]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await play(page, { calls: [{ name: 'set_progress', input: { treeId: TREE, nodeId: 'bowline', status: 'complete' } }] }, { text: 'Marked.' });
@@ -234,7 +224,7 @@ test('"mark Tie a bowline done" marks it: the conversation shows the receipt, th
 });
 
 test('a reader\'s Coach reads "Read-only", asks about this roadmap, is offered the reads alone, and a change it is asked for leaves no receipt and no band', async (t) => {
-  const owners = await ownersRoom(t);
+  const owners = await room.ownersRoom(t);
   await owners.close();
   const context = await room.browser.newContext(DESK);
   t.after(() => context.close());
@@ -282,7 +272,7 @@ test('a signed-out browser asks on its installation credential, minting nothing 
 });
 
 test('a fresh chat greets and offers three questions; a question asked with no connection stays in the field under the offline notice; and each access state and each fault says its sentence, the field open under it for the question that asks again', async (t) => {
-  const page = await ownersRoom(t);
+  const page = await room.ownersRoom(t);
   await page.locator('[data-roadmap-coach]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await panel.waitFor();
@@ -343,7 +333,7 @@ test('a fresh chat greets and offers three questions; a question asked with no c
 });
 
 test('History lists every conversation tagged with its roadmap, About its step or All roadmaps, the current roadmap\'s first; it filters by roadmap from its title, opens one, and deletes one with Undo in the band', async (t) => {
-  const page = await ownersRoom(t);
+  const page = await room.ownersRoom(t);
   await page.locator('[data-roadmap-coach]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await play(page, { text: 'Read the wind.' }, { text: 'Watch the telltales first.' }, { text: 'This one.' });
@@ -393,7 +383,7 @@ test('History lists every conversation tagged with its roadmap, About its step o
 });
 
 test('one picture is attached to a question, removed, refused where it is no picture, and sent with the question; each is told with no word of it', async (t) => {
-  const page = await ownersRoom(t);
+  const page = await room.ownersRoom(t);
   await page.locator('[data-roadmap-coach]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await panel.waitFor();
