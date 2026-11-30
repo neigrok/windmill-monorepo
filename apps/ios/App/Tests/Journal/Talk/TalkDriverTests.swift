@@ -2006,6 +2006,50 @@ extension Contract {
     #expect(rig.driver.phase == .recovered && !rig.telemetry.all.contains { if case .event("journal_talk_recovery_waiting", _) = $0 { true } else { false } })
   }
 
+  // Signed out, a mark over a scope not yet whole tells nothing: the waiting event is told only with a session.
+  @Test func aMarkWaitingSignedOutTellsNothing() async throws {
+    let rig = try marked(whole: false)
+    rig.room.signedInFor = 0
+    for _ in 0..<3 { rig.driver.recover() }
+    #expect(rig.telemetry.all.isEmpty && rig.driver.phase == nil)
+  }
+
+  // N3: an answer whose step finds the store unreadable is stepped as a read that failed: nothing is written, the mark
+  // stands, nothing is told of the end, and the result is read again `RESULT_POLL` later, whose answer is written once.
+  @Test func aStoreReadFailingAsTheAnswerArrivesIsReadAgain() async throws {
+    let rig = try marked()
+    try await rig.fed { rig.driver.recover() }
+    try await Self.waitUntil { rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
+    rig.replica.failing.withLock { $0 = 1 }
+    try await rig.fed { rig.service.results.give(.json(try Contract.last("completed", "Walked to the river."), status: 200), to: "AAAAAAAAAAAAAAAAAAAAAA") }
+    #expect(try rig.stored().mark != nil && rig.driver.phase == .recovering && rig.driver.timer?.at == rig.now + 5_000)
+    #expect(Self.recoveredEvents(rig.telemetry).isEmpty && rig.room.pagesRead == 0)
+    try await rig.moveOn(5_000)
+    try await Self.answer(rig, "Walked to the river.")
+    Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river.", "the part replaced by the read after")
+    #expect(try rig.stored().mark == nil && rig.room.pagesRead == 1)
+    #expect(Self.recoveredEvents(rig.telemetry) == [Self.recovered("recovered", answered: 1, written: 1)])
+  }
+
+  // N3, §5.6: a store that cannot be read until `RECOVER_FOR` has passed: each wake is stepped over the page last held,
+  // and the last gives the session up, clearing the mark with the words as they arrived; no answer was stepped.
+  @Test func aStoreUnreadableUntilRecoverForGivesTheSessionUp() async throws {
+    let rig = try marked()
+    try await rig.fed { rig.driver.recover() }
+    try await Self.waitUntil { rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
+    rig.replica.failing.withLock { $0 = 1_000 }
+    try await rig.fed { rig.service.results.give(.json(try Contract.last("completed", "Walked to the river."), status: 200), to: "AAAAAAAAAAAAAAAAAAAAAA") }
+    try await rig.moveOn(5_000)
+    try await Self.waitUntil("the poll's read, asked over the page last held") { rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
+    #expect(rig.driver.phase == .recovering)
+    #expect(rig.driver.timer?.at == 1_790_856_600_000, "the wake left is the session's RECOVER_FOR, its read in flight")
+    try await rig.move(to: 1_790_856_600_001)
+    rig.replica.failing.withLock { $0 = 0 }
+    #expect(try rig.stored().mark == nil && rig.driver.phase == .recovered && rig.room.pagesRead == 0)
+    Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to", "the words as they arrived")
+    #expect(Self.recoveredEvents(rig.telemetry) == [Self.recovered("recovered")])
+  }
+
   // A read of the store that fails at the word to recover, with nothing under way, is the room's to report, not a take's.
   @Test func aFailedReadAtTheWordToRecoverReportsNothingOfTalks() async throws {
     let rig = try marked()
@@ -2270,7 +2314,8 @@ extension Contract {
         else if let callId = order["read"] { carried = { rig.service.results.waiters(for: (try? callId.asString()) ?? "") > 0 } }
         else { continue }
         if let named, let callId = try order["read"]?.asString(), !named.contains(callId) {
-          #expect(rig.service.results.waiters(for: callId) == 0, "\(place): a read of a session the stored mark does not name")
+          let asked = await Self.held { rig.service.results.waiters(for: callId) > 0 }
+          #expect(!asked, "\(place): a read of a session the stored mark does not name")
         } else {
           try await Self.waitUntil(place, carried)
         }

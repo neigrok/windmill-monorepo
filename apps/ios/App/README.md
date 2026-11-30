@@ -1170,7 +1170,8 @@ A mark a take left standing, by an app ended during it or a take that ended with
 is recovered (§5.6) through the driver's `recover()`. The room gives that word (`JournalModel.recoverTalk`) when it
 opens and at every poll of the app's (`AppModel.poll`), which runs at launch, at each return to the foreground and at
 each change the sync engine reports, a pull landing among them; never while a press is being checked or a take runs or
-still ends. The driver gives it itself after a step that ended a take with its mark standing (`recoversEndedTakes`,
+still ends, nor while the room is held (`editorReadOnly`, as for an account change or an owed discard), the hold a press
+answers to as well. The driver gives it itself after a step that ended a take with its mark standing (`recoversEndedTakes`,
 which the shared stories' replay turns off, as they feed `recover` themselves). It begins a recovery only signed in
 with a session the server takes, with no press, take or recovery under way, over the journal's scope pulled whole in
 this replica, its checkpoint clean (`Reader.checkpoint().cleanSeq`, as a claim's reconciliation waits for), and a mark
@@ -1182,9 +1183,10 @@ flight answering or failing on the return. A press or an Undo that ends it lets 
 takes no hold of the page, and a session's answer is stepped over the page as the editor has it saved (R-16): before it,
 the room saves typing that waits unsaved (`JournalModel.saveTypingBeforeTalk`), as at a press but taking no hold and
 leaving the keyboard alone, so typing wins; where that save does not commit the answer is fed as a read that failed and
-read again `RESULT_POLL` later. Each of its writes of the page that committed is read into the editor in the same turn
-(`JournalModel.readPageTalkWrote`), whatever the editor's focus, and the editor keeps the caret's place in the text
-(`JournalBodyText.Coordinator.keptSelection`). Nothing is said of a recovery: no band, no line, no haptic.
+read again `RESULT_POLL` later, as is an answer whose step could not read the store, a wake whose read failed being
+stepped over the page last read. Each of its writes of the page that committed is read into the editor in the same turn
+(`JournalModel.readPageTalkWrote`), whatever the editor's focus, and the editor keeps the caret's place in the text,
+on a character's edge (`JournalBodyText.Coordinator.keptSelection`). Nothing is said of a recovery: no band, no line, no haptic.
 
 The `journal-talk-<script>` boards (`TalkFixture`, Debug simulator) sign in on the model server, all but `signed-out`;
 write the design's Thursday, Friday and Saturday pages; and give the room's driver the played AI service, subscription and

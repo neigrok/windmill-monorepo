@@ -400,6 +400,36 @@ nonisolated final class ClockCountingReplica: Replica {
     #expect(view.selectedRange == kept)
   }
 
+  // N5: texts that differ inside a surrogate pair or a composed character, where the code units shared at the end begin
+  // between its halves: the kept caret stands on a character's edge of the new text.
+  @Test(arguments: [("\u{1F600}", "\u{1F200}", 0), ("ve\u{301}", "va\u{301}", 1)])
+  func aCaretKeptThroughAChangeInsideACharacterStandsOnItsEdge(_ old: String, _ new: String, _ caret: Int) {
+    let kept = JournalBodyText.Coordinator.keptSelection(NSRange(location: caret, length: 0), from: old, to: new)
+    let edges = Set(new.indices.map { $0.utf16Offset(in: new) } + [new.utf16.count])
+    #expect(edges.contains(kept.location) && kept.length == 0)
+  }
+
+  struct Kept: Sendable, CustomTestStringConvertible {
+    let old: String, new: String, before: NSRange, after: NSRange, label: String
+    var testDescription: String { label }
+  }
+
+  // R-16, as a reviewer found it: each edge of a change, a selection across it, an insertion at the caret and a deletion.
+  @Test(arguments: [
+    Kept(old: "abcXdef", new: "abcYYdef", before: NSRange(location: 1, length: 0), after: NSRange(location: 1, length: 0), label: "before"),
+    Kept(old: "abcXdef", new: "abcYYdef", before: NSRange(location: 3, length: 0), after: NSRange(location: 5, length: 0), label: "start edge"),
+    Kept(old: "abcXdef", new: "abcYYdef", before: NSRange(location: 4, length: 0), after: NSRange(location: 5, length: 0), label: "old end edge"),
+    Kept(old: "abcXdef", new: "abcYYdef", before: NSRange(location: 6, length: 0), after: NSRange(location: 7, length: 0), label: "after"),
+    Kept(old: "abcXdef", new: "abcYYdef", before: NSRange(location: 2, length: 3), after: NSRange(location: 2, length: 4), label: "spans"),
+    Kept(old: "abcXdef", new: "abcYYdef", before: NSRange(location: 3, length: 1), after: NSRange(location: 5, length: 0), label: "inside"),
+    Kept(old: "Walked to", new: "Walked to the river.", before: NSRange(location: 9, length: 0), after: NSRange(location: 20, length: 0), label: "insertion at the caret"),
+    Kept(old: "abcdef", new: "abef", before: NSRange(location: 3, length: 0), after: NSRange(location: 2, length: 0), label: "deletion, inside"),
+    Kept(old: "abcdef", new: "abef", before: NSRange(location: 5, length: 0), after: NSRange(location: 3, length: 0), label: "deletion, after"),
+  ])
+  func aSelectionKeepsItsPlace(_ kept: Kept) {
+    #expect(JournalBodyText.Coordinator.keptSelection(kept.before, from: kept.old, to: kept.new) == kept.after)
+  }
+
   @Test func equivalentSourceEditsRefreshNativeBytesAndHighlightTheCurrentRange() throws {
     let initial = "An e\u{301} before. I remembered the cafe\u{301} by the river."
     let revised = initial.precomposedStringWithCanonicalMapping
