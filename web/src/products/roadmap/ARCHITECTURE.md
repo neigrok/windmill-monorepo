@@ -1221,7 +1221,7 @@ where the room holds the step, words where it does not or its id does not decode
 `SAFE_URL`; each receipt from `receiptLine`, *Undone*
 by its fate; how a turn ended where it did not complete; the line of what Coach read, which opens What Coach Read
 (`coach/WhatCoachRead.jsx`), both made from the calls the message records; and
-`proposals({ message, proposals, frame, titleOf })`, the slot a message's proposals stand in after its answer, which
+`proposals({ proposals, titleOf })`, the slot a message's proposals stand in after its answer, which
 `useRoomProposals` fills with their cards ([Roadmap Coach's proposals](#roadmap-coachs-proposals)). While this
 conversation's turn runs on the page the field reads its step line, what Coach is doing by the ability it runs now
 (`snapshot.calling`) in fixed words, *Reading your roadmap…* before its first call, a reader's naming *this roadmap*,

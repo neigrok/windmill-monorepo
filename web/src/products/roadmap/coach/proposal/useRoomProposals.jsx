@@ -30,9 +30,10 @@ const WAITS = [AbilityCodes.roadmapUnavailable, AbilityCodes.roadmapNotReady];
 const outcomeOf = ({ proposal, state }) => (state === 'pending' ? null : state === 'applied' && proposal.undone ? 'undone' : state);
 
 // `coach` is `useRoomCoach`'s, null where the room has none. `scene` is the room's Graph scene, `engine` its layout
-// engine and `leaveStep` closes a step open over the room. It answers `slot`, what `RoomCoach` draws a message's proposals with; `board`,
-// what the Board draws while Preview stands, `{ tree, completed, marks }`, else null; `previewing`, while the room is a
-// picture of a suggestion and takes no edit; and `chrome`, the review bar or the review sheet.
+// engine and `leaveStep` closes a step open over the room. It answers `slot`, what `RoomCoach` draws a message's
+// proposals with; `board`, what the Board draws while Preview stands, `{ tree, completed, marks }`, else null;
+// `previewing`, while the room is a picture of a suggestion and takes no edit; and `chrome`, the review bar or the review
+// sheet.
 export function useRoomProposals(coach, { scene, engine, leaveStep }) {
   const records = useSyncRecords(RoadmapScopes.account);
   const [reviewing, setReviewing] = useState(null);
@@ -202,12 +203,12 @@ export function useRoomProposals(coach, { scene, engine, leaveStep }) {
   return {
     board: drawn?.board ?? null,
     previewing: drawn !== null,
-    slot: ({ proposals, frame, titleOf }) => proposals.map((each) => {
+    slot: ({ proposals, titleOf }) => proposals.map((each) => {
       const read = readOf(each.proposal);
       const here = each.proposal.treeId === coach.treeId;
       return (
         <ProposalCard key={each.proposal.id.record} title={titleOf(each.proposal.treeId)} rows={read.rows} after={read.after} preview={read.preview}
-          outcome={outcomeOf(each)} offered={!here || coach.owner} reviewing={reviewing?.id === each.proposal.id.record} docked={frame === 'docked'}
+          outcome={outcomeOf(each)} offered={!here || coach.owner} reviewing={reviewing?.id === each.proposal.id.record} docked={coach.frame === 'docked'}
           onReject={() => reject(each.proposal.id, 'card')} onReview={() => review(each.proposal)} onExit={() => setReviewing(null)} />
       );
     }),

@@ -183,7 +183,7 @@ function CoachMessage({ message, snapshot, shown, coach, title, titleOf, owner, 
           <BookOpen size={12} strokeWidth={2} aria-hidden />{read}
         </button>
       )}
-      {proposals({ message, proposals: shown.conversation.proposals.filter((each) => each.proposal.messageId.equals(message.id)), frame: coach.frame, titleOf })}
+      {proposals({ proposals: shown.conversation.proposals.filter((each) => each.proposal.messageId.equals(message.id)), titleOf })}
     </li>
   );
 }

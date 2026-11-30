@@ -35,10 +35,10 @@ const connection = {
   online: () => navigator.onLine !== false,
 };
 
-// `coach` is `useRoomCoach`'s, null where the room has none. `proposals({ message, proposals, frame, titleOf })` is the
-// slot a Coach message's proposals stand in, after its answer: `proposals` each `{ proposal, state }` as the device shows
-// it, `titleOf(treeId)` a roadmap's title.
-export function RoomCoach({ coach, proposals = () => null }) {
+// `coach` is `useRoomCoach`'s, null where the room has none. `proposals({ proposals, titleOf })` is the slot a Coach
+// message's proposals stand in, after its answer: `proposals` each `{ proposal, state }` as the device shows it,
+// `titleOf(treeId)` a roadmap's title.
+export function RoomCoach({ coach, proposals }) {
   if (!coach?.open) return null;
   return (
     <ErrorBoundary fallback={null} onCrash={(error) => {
