@@ -192,6 +192,21 @@ import SyncSchema
     #expect(kept, "after one typed character the store holds \(after.utf8.count) bytes")
   }
 
+  // The read that gives the page back takes it whatever the editor says, nothing having been typed while Talk held it:
+  // an editor set editing meanwhile, as its focus would set it, is given the take's words.
+  @Test func theReadThatGivesThePageBackTakesItWhateverTheEditorSays() async throws {
+    let room = try room()
+    let socket = try await listening(room)
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text)?.hasSuffix("Walked to the river.") == true }
+    room.model.editing = true
+    room.driver.end()
+    socket.say(try Contract.last("completed", "Walked to the river."))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    #expect(room.model.editing && !room.model.dirty)
+    Self.same(room.model.document.body, "Up early.\n\nWalked to the river.", "the editor's page once given back")
+  }
+
   // The poll reads while the take still ends: the page stays Talk's until the take has ended.
   @Test func theEditorIsNotGivenBackWhileTheTakeStillEnds() async throws {
     let room = try room()
