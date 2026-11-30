@@ -59,6 +59,9 @@ import '/src/shell/chrome/chrome.css';
 const params = new URLSearchParams(location.search);
 const account = params.get('account');
 const theme = params.get('theme') ?? 'dark';
+// The app's boot stamps the theme on the document, which a sheet hosted on its body wears.
+document.documentElement.dataset.theme = theme;
+document.documentElement.dataset.brand = 'roadmap';
 const tree = ${JSON.stringify(TREE)};
 Object.assign(window, { events: [], issues: [], syncFailures: [], signIns: 0, aiRounds: [], aiAsked: [] });
 let online = !params.has('offline');

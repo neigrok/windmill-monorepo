@@ -61,7 +61,7 @@ test('from 1440 the row\'s Coach button, ⌘K and a step\'s menu each open the p
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await panel.waitFor();
   const docked = { room: await width(), panel: (await panel.boundingBox()).width, folded: await page.locator('.st-roadmap-identity--folded').count(), focus: await focused(page),
-    scope: await panel.locator('.st-coach-scope').innerText(), expanded: await page.locator('[data-roadmap-coach]').getAttribute('aria-expanded') };
+    scope: await panel.locator('.st-coach-scope').innerText(), tooltips: await page.locator('.st-roadmap-identity').getByText('Coach', { exact: true }).count() };
   await page.keyboard.press('Escape');
   await panel.waitFor({ state: 'detached' });
   await page.waitForFunction(() => document.activeElement.hasAttribute('data-roadmap-coach'));
@@ -90,7 +90,7 @@ test('from 1440 the row\'s Coach button, ⌘K and a step\'s menu each open the p
 
   assert.deepEqual({ before, docked, afterEsc, aboutStep, events: await coachEvents(page), failures: page.failures }, {
     before: { room: 1440, folded: 0, askAI: 0 },
-    docked: { room: 1024, panel: 416, folded: 1, focus: 'Ask about your roadmap', scope: 'Learn to sail', expanded: 'true' },
+    docked: { room: 1024, panel: 416, folded: 1, focus: 'Ask about your roadmap', scope: 'Learn to sail', tooltips: 0 },
     afterEsc: { room: 1440, focus: 'the Coach button' },
     aboutStep: { scope: 'About Read the wind', placeholder: 'Ask about this step', greeting: ['Read the wind is up next. Leave the dock waits on it.'],
       questions: ['How do I start?', 'Split this step', 'What does it unlock?'], rail: 0, step: 1 },
