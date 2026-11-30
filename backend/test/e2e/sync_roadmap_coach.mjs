@@ -137,7 +137,7 @@ async function browser(name, account) {
 }
 
 const hello = await (await fetch(`${base}/v1/sync/hello`, { headers: { 'Sync-Schema': String(registry.version) }, signal: AbortSignal.timeout(REQUEST_MS) })).json();
-check(registry.version === 15 && hello.schema === 15 && hello.minSchema === 15, 'the clients speak schema 15, the registry\'s, and hello answers 15 / minimum 15',
+check(registry.version === 16 && hello.schema === 16 && hello.minSchema === 16, 'the clients speak schema 16, the registry\'s, and hello answers 16 / minimum 16',
   `client ${registry.version}, server ${hello.schema}/${hello.minSchema}`);
 
 const first = await browser('coach-first', ACCOUNT);

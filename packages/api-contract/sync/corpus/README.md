@@ -226,7 +226,7 @@ outside every scope. A proposal's unset `state` reads as `pending`, the registry
      `session-overlap`.
   4. The session takes `startedAt`, `finishedAt`, `closedBy: finish` and `displayName := routineName`.
      A named set standing in the session keeps its movement (another → `invalid`), takes
-     `weightKg`, `reps`, `completedAt` and `setNumber`, and `rpe` and `note` only when named. A new one
+     `weightKg`, `reps`, `completedAt` and `setNumber`, and `note` only when named. A new one
      is created with its `setNumber`. Every standing set left out dies
      unless optional `preserveOtherSets` is true. That mode leaves unnamed rows unchanged; their
      numbers must not collide with named sets, and their times must remain within the interval.
