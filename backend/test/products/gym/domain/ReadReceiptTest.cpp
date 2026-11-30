@@ -91,7 +91,7 @@ TEST(workout_evidence_counts_every_row_and_only_positive_load) {
   int number = 0;
   for (const double kg : {20.0, 82.5, 0.0, -10.0, 60.0, 100.0})
     sets.emplace_back(SetId{"set_evidence" + std::to_string(++number)}, session.id,
-                      ExerciseId{"bench-press"}, number, kg, 5, std::nullopt, "", 2000);
+                      ExerciseId{"bench-press"}, number, kg, 5, "", 2000);
 
   const std::vector<Exercise> catalog{
       Exercise{ExerciseId{"bench-press"}, "Bench press", Pattern::press, Equipment::barbell, 2.5, false}};

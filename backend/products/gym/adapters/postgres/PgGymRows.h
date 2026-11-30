@@ -14,7 +14,7 @@
 namespace wm::gym {
 
 // Instants cross through epoch casts so no timestamptz or calendar parsing happens in C++: the pqxx
-// date/time readers differ between the macOS and CI Linux builds. weight/rpe/step cross as float8.
+// date/time readers differ between the macOS and CI Linux builds. weight and step cross as float8.
 // Read as a signed bigint and clamped into the band the domain accepts.
 template <typename Field>
 std::uint64_t instantFrom(const Field& field) {

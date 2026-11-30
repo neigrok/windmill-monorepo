@@ -19,8 +19,8 @@ namespace {
 
 const std::uint64_t kWeek = 604'800'000;
 
-// The one e1RM rule's estimate of an unrated set (domain/Progress.h), at full precision.
-std::optional<double> e1rm(double weightKg, int reps) { return Estimate::of(weightKg, reps, std::nullopt)->e1rm; }
+// The one e1RM rule's estimate of a set (domain/Progress.h), at full precision.
+std::optional<double> e1rm(double weightKg, int reps) { return Estimate::of(weightKg, reps)->e1rm; }
 
 // A set together with the estimate the rule gives it.
 EstimatedFact estimated(const PerformedFact& set) { return EstimatedFact{set, *set.estimate()}; }
@@ -59,8 +59,7 @@ struct Harness : wm::gym::doortest::Harness {
   }
 
   SetWrite bench(std::string id, double weightKg, std::uint64_t completedAtMs) {
-    return SetWrite{setId(std::move(id)), ExerciseId{"bench-press"}, weightKg, 8,
-                    std::nullopt, "", completedAtMs};
+    return SetWrite{setId(std::move(id)), ExerciseId{"bench-press"}, weightKg, 8, "", completedAtMs};
   }
 
   // A workout's squats, one a minute from its start, under set ids its session's id names.
@@ -69,8 +68,7 @@ struct Harness : wm::gym::doortest::Harness {
     std::vector<SetWrite> written;
     for (int number = 1; number <= sets; ++number)
       written.push_back(SetWrite{setId("set_" + session.substr(4) + std::to_string(number)),
-                                 ExerciseId{"back-squat"}, weightKg, reps,
-                                 std::nullopt, "",
+                                 ExerciseId{"back-squat"}, weightKg, reps, "",
                                  startedAtMs + static_cast<std::uint64_t>(number) * 60'000});
     return written;
   }
@@ -114,7 +112,7 @@ struct Harness : wm::gym::doortest::Harness {
   }
 
   // A finished workout a phone corrected: the whole workout as it should stand, pushed as its command. A set
-  // names its rpe only when it holds one, and never its note.
+  // never names its note.
   void correct(const SessionId& session, const std::string& requestId, std::uint64_t startedAtMs,
                std::uint64_t finishedAtMs, const std::vector<Set>& sets) {
     Json::Value args(Json::objectValue);
@@ -166,17 +164,13 @@ struct Harness : wm::gym::doortest::Harness {
     pqxx::read_transaction sql{*lease};
     std::vector<Kept> rows;
     for (const auto& row : sql.exec(
-             "select set_id, session_id, exercise_id, set_number, weight_kg::float8, reps, rpe::float8, "
+             "select set_id, session_id, exercise_id, set_number, weight_kg::float8, reps, "
              "note, (extract(epoch from completed_at) * 1000)::bigint, deleted "
-             "from gym_set_revisions order by revision_id")) {
-      std::optional<double> rpe;
-      if (!row[6].is_null()) rpe = row[6].as<double>();
+             "from gym_set_revisions order by revision_id"))
       rows.push_back(Kept{Set{SetId{row[0].as<std::string>()}, SessionId{row[1].as<std::string>()},
                               ExerciseId{row[2].as<std::string>()}, row[3].as<int>(), row[4].as<double>(),
-                              row[5].as<int>(), rpe,
-                              row[7].as<std::string>(), row[8].as<std::uint64_t>()},
-                          row[9].as<bool>()});
-    }
+                              row[5].as<int>(), row[6].as<std::string>(), row[7].as<std::uint64_t>()},
+                          row[8].as<bool>()});
     return rows;
   }
 
@@ -420,12 +414,9 @@ TEST(append_of_owed_sets_reopens_a_stale_close_and_moves_the_finish_forward) {
   CHECK(third.error == AppendError::none);
   CHECK(tomorrow.error == AppendError::finished);
   CHECK_EQ(h.sets(), (std::vector<Set>{
-      Set(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 80.0, 8,
-          std::nullopt, "", lastNight + 60'000),
-      Set(setId("set_00000002"), sid(), ExerciseId{"bench-press"}, 2, 82.5, 8,
-          std::nullopt, "", lastNight + 120'000),
-      Set(setId("set_00000003"), sid(), ExerciseId{"bench-press"}, 3, 85.0, 8,
-          std::nullopt, "", lastNight + 180'000)}));
+      Set(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 80.0, 8, "", lastNight + 60'000),
+      Set(setId("set_00000002"), sid(), ExerciseId{"bench-press"}, 2, 82.5, 8, "", lastNight + 120'000),
+      Set(setId("set_00000003"), sid(), ExerciseId{"bench-press"}, 3, 85.0, 8, "", lastNight + 180'000)}));
   // The finish followed the last owed set, and is still the log's word, still revisable.
   CHECK_EQ(h.repo.log.session(h.user, sid()),
            std::optional<Session>(Session(sid(), h.user, lastNight, lastNight + 180'000, std::nullopt,
@@ -453,7 +444,7 @@ TEST(finish_upgrades_a_stale_close_so_the_lifters_word_ends_the_workout) {
                                                             std::nullopt, std::nullopt, ClosedBy::finish)));
   CHECK(after.error == AppendError::finished);
   CHECK_EQ(h.sets(), std::vector<Set>{Set(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 80.0,
-                                          8, std::nullopt, "", t0 + 600'000)});
+                                          8, "", t0 + 600'000)});
   // A finish EARLIER than the stale close's last set is refused; one at that set becomes the lifter's word.
   const std::uint64_t t1 = h.clock.now;
   h.startAt(t1, "ses_00000002");
@@ -488,7 +479,7 @@ TEST(append_after_the_lifters_own_finish_never_lands_however_close) {
 
   CHECK(late.error == AppendError::finished);
   CHECK_EQ(h.sets(), std::vector<Set>{Set(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 80.0,
-                                          8, std::nullopt, "", h.clock.now + 60'000)});
+                                          8, "", h.clock.now + 60'000)});
   CHECK_EQ(h.sessions(), std::vector<Session>{Session(sid(), h.user, h.clock.now, h.clock.now + 120'000,
                                                       std::nullopt, std::nullopt, ClosedBy::finish)});
 }
@@ -504,8 +495,7 @@ TEST(append_replays_an_already_stored_set_across_the_finish_boundary) {
   AppendOutcome replayed =
       h.door.append(h.user, sid(), h.bench("set_00000001", 80.0, h.clock.now + 1));
 
-  const Set stored(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 80.0, 8,
-                   std::nullopt, "", h.clock.now + 1);
+  const Set stored(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 80.0, 8, "", h.clock.now + 1);
   CHECK(replayed.error == AppendError::none);
   CHECK_EQ(landed.set, std::optional<Set>(stored));
   CHECK_EQ(replayed.set, std::optional<Set>(stored));
@@ -518,7 +508,7 @@ TEST(append_refuses_a_set_id_minted_by_another_account) {
   h.door.start(h.other, SessionStart{sid("ses_00000002"), h.clock.now});
   h.door.append(h.other, sid("ses_00000002"),
                     SetWrite{setId("set_00000001"), ExerciseId{"bench-press"}, 142.5, 3,
-                             std::optional<double>(9.5), "knee felt off, deload next week", h.clock.now});
+                             "knee felt off, deload next week", h.clock.now});
   h.startAt(h.clock.now);
 
   AppendOutcome outcome =
@@ -527,8 +517,7 @@ TEST(append_refuses_a_set_id_minted_by_another_account) {
   CHECK(outcome.error == AppendError::idTaken);
   CHECK_FALSE(outcome.set.has_value());   // never the stranger's row, not even to say it exists
   CHECK_EQ(h.sets(), std::vector<Set>{Set(setId("set_00000001"), sid("ses_00000002"),
-                                          ExerciseId{"bench-press"}, 1, 142.5, 3,
-                                          std::optional<double>(9.5), "knee felt off, deload next week",
+                                          ExerciseId{"bench-press"}, 1, 142.5, 3, "knee felt off, deload next week",
                                           h.clock.now)});
   CHECK_EQ(h.training.detail(h.user, sid()),
            std::optional<SessionDetail>(SessionDetail{Session(sid(), h.user, h.clock.now), {}}));
@@ -544,14 +533,12 @@ TEST(append_refuses_a_set_id_the_same_lifter_spent_in_another_session) {
 
   AppendOutcome outcome = h.door.append(
       h.user, sid("ses_00000002"),
-      SetWrite{setId("set_00000001"), ExerciseId{"back-squat"}, 222.5, 9,
-               std::nullopt, "", h.clock.now + 4});
+      SetWrite{setId("set_00000001"), ExerciseId{"back-squat"}, 222.5, 9, "", h.clock.now + 4});
 
   CHECK(outcome.error == AppendError::idTaken);
   CHECK_FALSE(outcome.set.has_value());   // the old row is NOT reported as this write's result
   CHECK_EQ(h.sets(), std::vector<Set>{Set(setId("set_00000001"), sid("ses_00000001"),
-                                          ExerciseId{"bench-press"}, 1, 80.0, 8,
-                                          std::nullopt, "", h.clock.now + 1)});
+                                          ExerciseId{"bench-press"}, 1, 80.0, 8, "", h.clock.now + 1)});
   CHECK_EQ(h.training.detail(h.user, sid("ses_00000002")),
            std::optional<SessionDetail>(SessionDetail{Session(sid("ses_00000002"), h.user, h.clock.now + 3), {}}));
 }
@@ -563,8 +550,7 @@ TEST(append_of_a_movement_no_catalog_holds_is_unknown_exercise) {
 
   AppendOutcome outcome = h.door.append(
       h.user, sid(),
-      SetWrite{setId("set_00000001"), ExerciseId{"zercher-squat"}, 100.0, 5,
-               std::nullopt, "", h.clock.now + 1});
+      SetWrite{setId("set_00000001"), ExerciseId{"zercher-squat"}, 100.0, 5, "", h.clock.now + 1});
 
   CHECK(outcome.error == AppendError::unknownExercise);
   CHECK_FALSE(outcome.set.has_value());
@@ -582,8 +568,7 @@ TEST(append_naming_another_accounts_private_movement_is_unknown_exercise) {
 
   AppendOutcome refused = h.door.append(
       h.user, sid(),
-      SetWrite{setId("set_00000001"), ExerciseId{"ex_22222222"}, 100.0, 5,
-               std::nullopt, "", h.clock.now + 1});
+      SetWrite{setId("set_00000001"), ExerciseId{"ex_22222222"}, 100.0, 5, "", h.clock.now + 1});
 
   CHECK(refused.error == AppendError::unknownExercise);
   CHECK_FALSE(refused.set.has_value());
@@ -592,12 +577,10 @@ TEST(append_naming_another_accounts_private_movement_is_unknown_exercise) {
   h.door.start(h.other, SessionStart{sid("ses_00000002"), h.clock.now});
   AppendOutcome mine = h.door.append(
       h.other, sid("ses_00000002"),
-      SetWrite{setId("set_00000002"), ExerciseId{"ex_22222222"}, 100.0, 5,
-               std::nullopt, "", h.clock.now + 2});
+      SetWrite{setId("set_00000002"), ExerciseId{"ex_22222222"}, 100.0, 5, "", h.clock.now + 2});
   CHECK(mine.error == AppendError::none);
   CHECK_EQ(mine.set, std::optional<Set>(Set(setId("set_00000002"), sid("ses_00000002"),
-                                            ExerciseId{"ex_22222222"}, 1, 100.0, 5,
-                                            std::nullopt, "", h.clock.now + 2)));
+                                            ExerciseId{"ex_22222222"}, 1, 100.0, 5, "", h.clock.now + 2)));
 }
 
 // Admission re-checks the finish under the scope lock and refuses a phone's set into a finished workout.
@@ -628,8 +611,7 @@ TEST(append_numbers_max_plus_one_per_exercise_across_interleaving) {
   if (!std::getenv("WM_PG_TEST")) SKIP("set WM_PG_TEST=1 for Postgres");
   Harness h;
   h.startAt(h.clock.now);
-  SetWrite squat{setId("set_00000002"), ExerciseId{"back-squat"}, 100.0, 5,
-                 std::nullopt, "", h.clock.now + 2};
+  SetWrite squat{setId("set_00000002"), ExerciseId{"back-squat"}, 100.0, 5, "", h.clock.now + 2};
 
   AppendOutcome bench1 = h.door.append(h.user, sid(), h.bench("set_00000001", 80.0, h.clock.now + 1));
   AppendOutcome squat1 = h.door.append(h.user, sid(), squat);
@@ -653,8 +635,7 @@ TEST(append_replay_returns_the_stored_row_byte_for_byte) {
   AppendOutcome replayed =
       h.door.append(h.user, sid(), h.bench("set_00000001", 90.0, h.clock.now + 99));
 
-  const Set stored(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 80.0, 8,
-                   std::nullopt, "", h.clock.now + 1);
+  const Set stored(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 80.0, 8, "", h.clock.now + 1);
   CHECK(replayed.error == AppendError::none);
   CHECK_EQ(first.set, std::optional<Set>(stored));
   CHECK_EQ(replayed.set, std::optional<Set>(stored));
@@ -743,8 +724,7 @@ TEST(log_lists_newest_first_with_counts_and_sorted_names) {
   h.startAt(h.clock.now, "ses_00000001");
   h.door.append(h.user, sid(), h.bench("set_00000001", 80.0, h.clock.now + 1));
   h.door.append(h.user, sid(),
-                    SetWrite{setId("set_00000002"), ExerciseId{"back-squat"}, 100.0, 5,
-                             std::nullopt, "", h.clock.now + 2});
+                    SetWrite{setId("set_00000002"), ExerciseId{"back-squat"}, 100.0, 5, "", h.clock.now + 2});
   h.door.finish(h.user, sid(), h.clock.now + 3);
   h.clock.now += 10'000;
   h.startAt(h.clock.now, "ses_00000002");
@@ -769,14 +749,11 @@ TEST(log_carries_the_top_set_of_each_session) {
   h.startAt(h.clock.now, "ses_00000001");
   h.door.append(h.user, sid(), h.bench("set_00000001", 80.0, h.clock.now + 1));
   h.door.append(h.user, sid(),
-                    SetWrite{setId("set_00000002"), ExerciseId{"back-squat"}, 100.0, 5,
-                             std::nullopt, "", h.clock.now + 2});
+                    SetWrite{setId("set_00000002"), ExerciseId{"back-squat"}, 100.0, 5, "", h.clock.now + 2});
   h.door.append(h.user, sid(),
-                    SetWrite{setId("set_00000003"), ExerciseId{"back-squat"}, 100.0, 8,
-                             std::nullopt, "", h.clock.now + 3});
+                    SetWrite{setId("set_00000003"), ExerciseId{"back-squat"}, 100.0, 8, "", h.clock.now + 3});
   h.door.append(h.user, sid(),
-                    SetWrite{setId("set_00000004"), ExerciseId{"back-squat"}, 140.0, 1,
-                             std::nullopt, "", h.clock.now + 4});
+                    SetWrite{setId("set_00000004"), ExerciseId{"back-squat"}, 140.0, 1, "", h.clock.now + 4});
   h.door.finish(h.user, sid(), h.clock.now + 5);
   h.clock.now += 10'000;
   const std::uint64_t second = h.clock.now;
@@ -784,8 +761,8 @@ TEST(log_carries_the_top_set_of_each_session) {
 
   std::vector<LogRow> listed = h.logBefore(h.clock.now + 1);
 
-  const PerformedFact bench{setId("set_00000001"), 80.0, 8, std::nullopt};
-  const PerformedFact single{setId("set_00000004"), 140.0, 1, std::nullopt};
+  const PerformedFact bench{setId("set_00000001"), 80.0, 8};
+  const PerformedFact single{setId("set_00000004"), 140.0, 1};
   const MovementSessionFact squats{ExerciseId{"back-squat"}, 3, single, estimated(single), std::nullopt};
   REQUIRE_EQ(listed.size(), static_cast<std::size_t>(2));
   CHECK_EQ(listed[0].progress, (ProgressSession{sid("ses_00000002"), second, {}}));
@@ -800,14 +777,11 @@ TEST(log_counts_every_set_and_sums_what_they_moved) {
   Harness h;
   h.startAt(h.clock.now, "ses_00000001");
   h.door.append(h.user, sid(),
-                    SetWrite{setId("set_00000001"), ExerciseId{"back-squat"}, 60.0, 10,
-                             std::nullopt, "", h.clock.now + 1});
+                    SetWrite{setId("set_00000001"), ExerciseId{"back-squat"}, 60.0, 10, "", h.clock.now + 1});
   h.door.append(h.user, sid(),
-                    SetWrite{setId("set_00000002"), ExerciseId{"back-squat"}, 100.0, 5,
-                             std::nullopt, "", h.clock.now + 2});
+                    SetWrite{setId("set_00000002"), ExerciseId{"back-squat"}, 100.0, 5, "", h.clock.now + 2});
   h.door.append(h.user, sid(),
-                    SetWrite{setId("set_00000003"), ExerciseId{"back-squat"}, 100.0, 5,
-                             std::nullopt, "", h.clock.now + 3});
+                    SetWrite{setId("set_00000003"), ExerciseId{"back-squat"}, 100.0, 5, "", h.clock.now + 3});
   h.door.append(h.user, sid(), h.bench("set_00000004", 82.5, h.clock.now + 4));   // 82.5 × 8
   h.door.finish(h.user, sid(), h.clock.now + 5);
 
@@ -825,17 +799,14 @@ TEST(log_gives_an_assisted_or_bodyweight_set_no_tonnage_rather_than_letting_it_s
   Harness h;
   h.startAt(h.clock.now, "ses_00000001");
   h.door.append(h.user, sid(),
-                    SetWrite{setId("set_00000001"), ExerciseId{"back-squat"}, 100.0, 5,
-                             std::nullopt, "", h.clock.now + 1});
+                    SetWrite{setId("set_00000001"), ExerciseId{"back-squat"}, 100.0, 5, "", h.clock.now + 1});
   h.door.append(h.user, sid(),
-                    SetWrite{setId("set_00000002"), ExerciseId{"pull-up"}, -20.0, 10,
-                             std::nullopt, "", h.clock.now + 2});
+                    SetWrite{setId("set_00000002"), ExerciseId{"pull-up"}, -20.0, 10, "", h.clock.now + 2});
   h.door.finish(h.user, sid(), h.clock.now + 3);
   h.clock.now += 10'000;
   h.startAt(h.clock.now, "ses_00000002");
   h.door.append(h.user, sid("ses_00000002"),
-                    SetWrite{setId("set_00000003"), ExerciseId{"pull-up"}, 0.0, 9,
-                             std::nullopt, "", h.clock.now + 1});
+                    SetWrite{setId("set_00000003"), ExerciseId{"pull-up"}, 0.0, 9, "", h.clock.now + 1});
   h.door.finish(h.user, sid("ses_00000002"), h.clock.now + 2);
 
   std::vector<LogRow> listed = h.logBefore(h.clock.now + 10);
@@ -853,27 +824,24 @@ TEST(log_puts_the_domains_estimate_on_the_row_and_omits_it_where_there_is_no_est
   Harness h;
   h.startAt(h.clock.now, "ses_00000001");
   h.door.append(h.user, sid(),
-                    SetWrite{setId("set_00000001"), ExerciseId{"back-squat"}, 100.0, 5,
-                             std::nullopt, "", h.clock.now + 1});
+                    SetWrite{setId("set_00000001"), ExerciseId{"back-squat"}, 100.0, 5, "", h.clock.now + 1});
   h.door.finish(h.user, sid(), h.clock.now + 2);
   h.clock.now += 10'000;
   h.startAt(h.clock.now, "ses_00000002");
   h.door.append(h.user, sid("ses_00000002"),
-                    SetWrite{setId("set_00000002"), ExerciseId{"bench-press"}, 0.0, 9,
-                             std::nullopt, "", h.clock.now + 1});
+                    SetWrite{setId("set_00000002"), ExerciseId{"bench-press"}, 0.0, 9, "", h.clock.now + 1});
   h.door.finish(h.user, sid("ses_00000002"), h.clock.now + 2);
   h.clock.now += 10'000;
   h.startAt(h.clock.now, "ses_00000003");   // twelve reps and nothing else
   h.door.append(h.user, sid("ses_00000003"),
-                    SetWrite{setId("set_00000003"), ExerciseId{"bench-press"}, 40.0, 12,
-                             std::nullopt, "", h.clock.now + 1});
+                    SetWrite{setId("set_00000003"), ExerciseId{"bench-press"}, 40.0, 12, "", h.clock.now + 1});
   h.door.finish(h.user, sid("ses_00000003"), h.clock.now + 2);
 
   std::vector<LogRow> listed = h.logBefore(h.clock.now + 10);
 
-  const PerformedFact twelve{setId("set_00000003"), 40.0, 12, std::nullopt};
-  const PerformedFact bodyweight{setId("set_00000002"), 0.0, 9, std::nullopt};
-  const PerformedFact five{setId("set_00000001"), 100.0, 5, std::nullopt};
+  const PerformedFact twelve{setId("set_00000003"), 40.0, 12};
+  const PerformedFact bodyweight{setId("set_00000002"), 0.0, 9};
+  const PerformedFact five{setId("set_00000001"), 100.0, 5};
   REQUIRE_EQ(listed.size(), static_cast<std::size_t>(3));
   CHECK_EQ(listed[0].progress.heaviestMovement(),
            std::optional(MovementSessionFact{ExerciseId{"bench-press"}, 1, twelve, std::nullopt, std::nullopt}));
@@ -891,20 +859,19 @@ TEST(log_and_the_finish_screen_agree_on_a_session_whose_back_offs_beat_its_top_s
   Harness h;
   h.startAt(h.clock.now, "ses_00000001");
   h.door.append(h.user, sid(),
-                    SetWrite{setId("set_00000001"), ExerciseId{"back-squat"}, 100.0, 5,
-                             std::nullopt, "", h.clock.now + 1});
+                    SetWrite{setId("set_00000001"), ExerciseId{"back-squat"}, 100.0, 5, "", h.clock.now + 1});
   for (int number = 2; number <= 4; ++number)
     h.door.append(h.user, sid(),
                       SetWrite{setId("set_0000000" + std::to_string(number)),
-                               ExerciseId{"back-squat"}, 95.0, 10, std::nullopt,
+                               ExerciseId{"back-squat"}, 95.0, 10,
                                "", h.clock.now + static_cast<std::uint64_t>(number)});
   h.door.finish(h.user, sid(), h.clock.now + 5);
 
   std::vector<LogRow> listed = h.logBefore(h.clock.now + 10);
   std::optional<Review> finished = h.training.review(h.user, sid());
 
-  const PerformedFact top{setId("set_00000001"), 100.0, 5, std::nullopt};
-  const PerformedFact backOff{setId("set_00000002"), 95.0, 10, std::nullopt};
+  const PerformedFact top{setId("set_00000001"), 100.0, 5};
+  const PerformedFact backOff{setId("set_00000002"), 95.0, 10};
   REQUIRE_EQ(listed.size(), static_cast<std::size_t>(1));
   REQUIRE(finished.has_value());
   CHECK_EQ(listed[0].progress.heaviestMovement(),
@@ -921,14 +888,11 @@ TEST(log_reads_every_set_and_estimates_only_the_sets_the_rule_admits) {
   Harness h;
   h.startAt(h.clock.now, "ses_00000001");
   h.door.append(h.user, sid(),
-                    SetWrite{setId("set_00000001"), ExerciseId{"back-squat"}, 95.0, 6,
-                             std::nullopt, "", h.clock.now + 1});
+                    SetWrite{setId("set_00000001"), ExerciseId{"back-squat"}, 95.0, 6, "", h.clock.now + 1});
   h.door.append(h.user, sid(),
-                    SetWrite{setId("set_00000002"), ExerciseId{"back-squat"}, 95.0, 10,
-                             std::nullopt, "", h.clock.now + 2});
+                    SetWrite{setId("set_00000002"), ExerciseId{"back-squat"}, 95.0, 10, "", h.clock.now + 2});
   h.door.append(h.user, sid(),
-                    SetWrite{setId("set_00000003"), ExerciseId{"back-squat"}, 110.0, 12,
-                             std::nullopt, "", h.clock.now + 3});
+                    SetWrite{setId("set_00000003"), ExerciseId{"back-squat"}, 110.0, 12, "", h.clock.now + 3});
   h.door.finish(h.user, sid(), h.clock.now + 4);
 
   std::vector<LogRow> listed = h.logBefore(h.clock.now + 10);
@@ -936,7 +900,7 @@ TEST(log_reads_every_set_and_estimates_only_the_sets_the_rule_admits) {
   REQUIRE_EQ(listed.size(), static_cast<std::size_t>(1));
   // Dated by the SESSION's start rather than by the set (domain/Progress.h).
   const auto worked = [&](const std::string& id, double weightKg, int reps) {
-    return ProgressSet{sid(), h.clock.now, ExerciseId{"back-squat"}, PerformedFact{setId(id), weightKg, reps, std::nullopt}};
+    return ProgressSet{sid(), h.clock.now, ExerciseId{"back-squat"}, PerformedFact{setId(id), weightKg, reps}};
   };
   CHECK_EQ(listed[0].summary.worked, (std::vector<ProgressSet>{worked("set_00000001", 95.0, 6),
                                                                worked("set_00000002", 95.0, 10),
@@ -1093,8 +1057,7 @@ TEST(last_time_is_the_movements_block_in_set_order) {
   AppendOutcome third =
       h.door.append(h.user, sid("ses_00000001"), h.bench("set_00000004", 80.0, h.clock.now + 4));
   h.door.append(h.user, sid("ses_00000001"),
-                    SetWrite{setId("set_00000005"), ExerciseId{"back-squat"}, 100.0, 5,
-                             std::nullopt, "", h.clock.now + 5});
+                    SetWrite{setId("set_00000005"), ExerciseId{"back-squat"}, 100.0, 5, "", h.clock.now + 5});
   h.door.finish(h.user, sid("ses_00000001"), h.clock.now + 6);
 
   LastTimeOutcome last = h.training.lastTime(h.user, ExerciseId{"bench-press"});
@@ -1118,8 +1081,7 @@ TEST(last_time_never_reaches_into_another_accounts_log) {
   h.door.start(h.other, SessionStart{sid("ses_00000009"), h.clock.now + 10});
   AppendOutcome stranger = h.door.append(
       h.other, sid("ses_00000009"),
-      SetWrite{setId("set_00000009"), ExerciseId{"bench-press"}, 142.5, 3,
-               std::nullopt, "", h.clock.now + 20});
+      SetWrite{setId("set_00000009"), ExerciseId{"bench-press"}, 142.5, 3, "", h.clock.now + 20});
   h.door.finish(h.other, sid("ses_00000009"), h.clock.now + 30);
 
   LastTimeOutcome ours = h.training.lastTime(h.user, ExerciseId{"bench-press"});
@@ -1520,7 +1482,7 @@ TEST(discard_refuses_a_session_that_is_still_running) {
   CHECK(refused == DiscardOutcome::open);
   CHECK_EQ(h.sessions(), std::vector<Session>{Session(sid(), h.user, h.clock.now)});
   CHECK_EQ(h.sets(), std::vector<Set>{Set(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 82.5,
-                                          8, std::nullopt, "", h.clock.now + 1)});
+                                          8, "", h.clock.now + 1)});
 }
 
 TEST(discard_takes_the_session_and_its_sets_and_asking_twice_is_the_same_fact) {
@@ -1558,8 +1520,7 @@ TEST(statistics_draws_a_point_per_finished_session_and_leaves_the_open_one_out) 
   h.trained("ses_00000002", h.clock.now - kWeek, 105, 5, 4);
   h.startAt(h.clock.now, "ses_00000003");   // today's workout, still being logged into
   h.door.append(h.user, sid("ses_00000003"),
-                    SetWrite{setId("set_99999999"), ExerciseId{"back-squat"}, 110, 5,
-                             std::nullopt, "", h.clock.now + 60'000});
+                    SetWrite{setId("set_99999999"), ExerciseId{"back-squat"}, 110, 5, "", h.clock.now + 60'000});
 
   Statistics answer = h.training.statistics(h.user);
 
@@ -1591,7 +1552,7 @@ TEST(statistics_never_reaches_another_accounts_log) {
   h.door.importSession(h.other, SessionImport{sid("ses_00000002"), h.clock.now - kWeek,
                                                   h.clock.now - kWeek + 3'600'000, std::nullopt,
                                                   {SetWrite{setId("set_00000002"), ExerciseId{"back-squat"}, 200,
-                                                            5, std::nullopt, "",
+                                                            5, "",
                                                             h.clock.now - kWeek}}});
 
   Statistics answer = h.training.statistics(h.user);
@@ -1609,16 +1570,15 @@ TEST(progress_settles_stale_work_and_reads_only_finished_sessions_for_the_owner)
   h.door.finish(h.user, sid("ses_00000003"), began);
   h.door.start(h.other, SessionStart{sid("ses_00000004"), began});
   h.door.append(h.other, sid("ses_00000004"), SetWrite{setId("set_00000004"), ExerciseId{"bench-press"},
-                                                           200, 8, 8, "", began + 60'000});
+                                                           200, 8, "", began + 60'000});
   h.door.finish(h.other, sid("ses_00000004"), began + 60'000);
   h.startAt(began, "ses_00000001");
   REQUIRE(h.door.append(h.user, sid("ses_00000001"),
-      SetWrite{setId("set_00000001"), ExerciseId{"pull-up"}, -10, 8,
-               std::nullopt, "", began + 60'000}).set);
+      SetWrite{setId("set_00000001"), ExerciseId{"pull-up"}, -10, 8, "", began + 60'000}).set);
 
   CHECK_EQ(h.training.progress(h.user), (StatsProgress{h.clock.now, {
       {sid("ses_00000001"), began, {{ExerciseId{"pull-up"}, 1,
-          {setId("set_00000001"), -10, 8, std::nullopt}, std::nullopt}}}}}));
+          {setId("set_00000001"), -10, 8}, std::nullopt}}}}}));
   CHECK_EQ(h.repo.log.session(h.user, sid("ses_00000001")),
            std::optional<Session>(Session(sid("ses_00000001"), h.user, began, began + 60'000, std::nullopt,
                                           std::nullopt, ClosedBy::stale)));
@@ -1633,19 +1593,17 @@ TEST(progress_reads_corrections_and_deletions_without_cached_or_legacy_estimates
   const SetId set = setId("set_000000011");
   const ExerciseId exercise{"back-squat"};
   CHECK_EQ(h.training.progress(h.user), (StatsProgress{h.clock.now, {
-      {session, startedAtMs, {{exercise, 1, {set, 100, 1, std::nullopt},
-          estimated({set, 100, 1, std::nullopt})}}}}}));
+      {session, startedAtMs, {{exercise, 1, {set, 100, 1}, estimated({set, 100, 1})}}}}}));
 
   h.correct(session, "correct_00000001", startedAtMs, startedAtMs + 3'600'000,
-            {Set{set, session, exercise, 1, 90, 10, 7.0, "", startedAtMs + 60'000}});
+            {Set{set, session, exercise, 1, 90, 10, "", startedAtMs + 60'000}});
   CHECK_EQ(h.training.progress(h.user), (StatsProgress{h.clock.now, {
-      {session, startedAtMs, {{exercise, 1, {set, 90, 10, 7},
-          estimated({set, 90, 10, 7})}}}}}));
+      {session, startedAtMs, {{exercise, 1, {set, 90, 10}, estimated({set, 90, 10})}}}}}));
 
   h.correct(session, "correct_00000002", startedAtMs, startedAtMs + 3'600'000,
-            {Set{set, session, exercise, 1, 90, 10, 6.5, "", startedAtMs + 60'000}});
+            {Set{set, session, exercise, 1, 90, 11, "", startedAtMs + 60'000}});
   CHECK_EQ(h.training.progress(h.user), (StatsProgress{h.clock.now, {
-      {session, startedAtMs, {{exercise, 1, {set, 90, 10, 6.5}, std::nullopt}}}}}));
+      {session, startedAtMs, {{exercise, 1, {set, 90, 11}, std::nullopt}}}}}));
 
   h.kill(h.user, "set", set.str());
   CHECK_EQ(h.training.progress(h.user), (StatsProgress{h.clock.now, {}}));
@@ -1661,8 +1619,8 @@ TEST(progress_omits_a_current_workout_until_finish) {
   h.door.finish(h.user, sid("ses_00000001"), h.clock.now + 1'000);
   CHECK_EQ(h.training.progress(h.user), (StatsProgress{h.clock.now, {
       {sid("ses_00000001"), h.clock.now, {{ExerciseId{"bench-press"}, 1,
-          {setId("set_00000001"), 90, 8, std::nullopt},
-          estimated({setId("set_00000001"), 90, 8, std::nullopt})}}}}}));
+          {setId("set_00000001"), 90, 8},
+          estimated({setId("set_00000001"), 90, 8})}}}}}));
 }
 
 TEST(share_is_idempotent_on_the_session) {
@@ -1724,7 +1682,7 @@ TEST(shared_session_resolves_a_live_token_and_names_no_account) {
            std::optional<std::uint64_t>(h.clock.now - kWeek + 3'600'000));
   CHECK_EQ(read->routineName, "");   // the session was ad-hoc, and an absence is not a blank name
   REQUIRE_EQ(read->sets.size(), static_cast<std::size_t>(4));
-  CHECK_EQ(read->sets[0], (SharedSet{"Back Squat", 1, 100, 5, std::nullopt, "",
+  CHECK_EQ(read->sets[0], (SharedSet{"Back Squat", 1, 100, 5, "",
                                      h.clock.now - kWeek + 60'000}));
 }
 
@@ -1905,9 +1863,9 @@ TEST(a_fix_rewrites_the_stored_set_and_keeps_the_version_it_replaced) {
   h.edit("set", "set_00000001", fix);
 
   CHECK_EQ(h.sets(), std::vector<Set>{Set(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 80.0,
-                                          5, std::nullopt, "", h.clock.now + 60'000)});
+                                          5, "", h.clock.now + 60'000)});
   CHECK_EQ(h.kept(), (std::vector<Kept>{Kept{Set(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1,
-                                                82.5, 8, std::nullopt, "",
+                                                82.5, 8, "",
                                                 h.clock.now + 60'000),
                                             false}}));
 }
@@ -1919,8 +1877,7 @@ TEST(a_fix_never_reaches_another_accounts_set) {
   h.door.append(h.user, sid(), h.bench("set_00000001", 82.5, h.clock.now + 60'000));
   h.door.start(h.other, SessionStart{sid("ses_00000009"), h.clock.now});
   h.door.append(h.other, sid("ses_00000009"),
-                    SetWrite{setId("set_00000009"), ExerciseId{"bench-press"}, 100.0, 3,
-                             std::nullopt, "", h.clock.now});
+                    SetWrite{setId("set_00000009"), ExerciseId{"bench-press"}, 100.0, 3, "", h.clock.now});
   Json::Value fix(Json::objectValue);
   fix["weightKg"] = 60.0;
 
@@ -1928,9 +1885,8 @@ TEST(a_fix_never_reaches_another_accounts_set) {
 
   CHECK_EQ(theirs, std::string("unknown-record"));
   CHECK_EQ(h.sets(), (std::vector<Set>{
-      Set(setId("set_00000009"), sid("ses_00000009"), ExerciseId{"bench-press"}, 1, 100.0, 3,
-          std::nullopt, "", h.clock.now),
-      Set(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 82.5, 8, std::nullopt,
+      Set(setId("set_00000009"), sid("ses_00000009"), ExerciseId{"bench-press"}, 1, 100.0, 3, "", h.clock.now),
+      Set(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 82.5, 8,
           "", h.clock.now + 60'000)}));
   CHECK_EQ(h.kept(), std::vector<Kept>{});
 }
@@ -1946,9 +1902,9 @@ TEST(a_deleted_set_leaves_the_log_and_is_kept_marked_deleted) {
   h.kill(h.user, "set", "set_00000001");
 
   CHECK_EQ(h.sets(), std::vector<Set>{Set(setId("set_00000002"), sid(), ExerciseId{"bench-press"}, 2, 85.0,
-                                          8, std::nullopt, "", h.clock.now + 120'000)});
+                                          8, "", h.clock.now + 120'000)});
   CHECK_EQ(h.kept(), (std::vector<Kept>{Kept{Set(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1,
-                                                82.5, 8, std::nullopt, "",
+                                                82.5, 8, "",
                                                 h.clock.now + 60'000),
                                             true}}));
 }
@@ -1960,17 +1916,16 @@ TEST(deleting_a_set_twice_is_the_same_silence_and_reaches_nobody_elses) {
   h.door.append(h.user, sid(), h.bench("set_00000001", 82.5, h.clock.now + 60'000));
   h.door.start(h.other, SessionStart{sid("ses_00000009"), h.clock.now});
   h.door.append(h.other, sid("ses_00000009"),
-                    SetWrite{setId("set_00000009"), ExerciseId{"bench-press"}, 100.0, 3,
-                             std::nullopt, "", h.clock.now});
+                    SetWrite{setId("set_00000009"), ExerciseId{"bench-press"}, 100.0, 3, "", h.clock.now});
 
   h.kill(h.user, "set", "set_00000001");
   h.kill(h.user, "set", "set_00000001");
   h.kill(h.user, "set", "set_00000009");
 
   CHECK_EQ(h.sets(), std::vector<Set>{Set(setId("set_00000009"), sid("ses_00000009"), ExerciseId{"bench-press"},
-                                          1, 100.0, 3, std::nullopt, "", h.clock.now)});
+                                          1, 100.0, 3, "", h.clock.now)});
   CHECK_EQ(h.kept(), (std::vector<Kept>{Kept{Set(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1,
-                                                82.5, 8, std::nullopt, "",
+                                                82.5, 8, "",
                                                 h.clock.now + 60'000),
                                             true}}));
 }
@@ -1987,13 +1942,12 @@ TEST(a_deleted_set_is_never_logged_again_by_the_queue_that_replays_it) {
   AppendOutcome replayed =
       h.door.append(h.user, sid(), h.bench("set_00000002", 82.5, h.clock.now + 120'000));
 
-  const Set standing(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 80.0, 8,
-                     std::nullopt, "", h.clock.now + 60'000);
+  const Set standing(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 80.0, 8, "", h.clock.now + 60'000);
   CHECK_EQ(replayed.set, std::optional<Set>());
   CHECK(replayed.error == AppendError::deleted);
   CHECK_EQ(h.sets(), std::vector<Set>{standing});
   CHECK_EQ(h.kept(), (std::vector<Kept>{Kept{Set(setId("set_00000002"), sid(), ExerciseId{"bench-press"}, 2,
-                                                82.5, 8, std::nullopt, "",
+                                                82.5, 8, "",
                                                 h.clock.now + 120'000),
                                             true}}));
   h.door.finish(h.user, sid(), h.clock.now + 300'000);
@@ -2018,12 +1972,9 @@ TEST(a_delete_leaves_the_numbers_alone_and_the_next_set_never_reuses_one) {
   REQUIRE(next.set.has_value());
   CHECK_EQ(next.set->setNumber, 4);
   CHECK_EQ(h.sets(), (std::vector<Set>{
-      Set(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 80.0, 8,
-          std::nullopt, "", h.clock.now + 60'000),
-      Set(setId("set_00000003"), sid(), ExerciseId{"bench-press"}, 3, 85.0, 8,
-          std::nullopt, "", h.clock.now + 180'000),
-      Set(setId("set_00000004"), sid(), ExerciseId{"bench-press"}, 4, 87.5, 8,
-          std::nullopt, "", h.clock.now + 240'000)}));
+      Set(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 80.0, 8, "", h.clock.now + 60'000),
+      Set(setId("set_00000003"), sid(), ExerciseId{"bench-press"}, 3, 85.0, 8, "", h.clock.now + 180'000),
+      Set(setId("set_00000004"), sid(), ExerciseId{"bench-press"}, 4, 87.5, 8, "", h.clock.now + 240'000)}));
 }
 
 TEST(fixing_and_deleting_a_set_never_touch_the_frozen_plan_or_the_routine) {
@@ -2061,11 +2012,10 @@ TEST(a_correction_moves_the_record_and_every_read_that_stands_on_it) {
   for (int number = 1; number <= 3; ++number)
     h.door.append(h.user, sid("ses_00000002"),
                       SetWrite{setId("set_0000002" + std::to_string(number)),
-                               ExerciseId{"back-squat"}, 100, 5, std::nullopt, "",
+                               ExerciseId{"back-squat"}, 100, 5, "",
                                week1 + static_cast<std::uint64_t>(number) * 60'000});
   h.door.append(h.user, sid("ses_00000002"),
-                    SetWrite{setId("set_00000024"), ExerciseId{"back-squat"}, 120, 5,
-                             std::nullopt, "", week1 + 240'000});
+                    SetWrite{setId("set_00000024"), ExerciseId{"back-squat"}, 120, 5, "", week1 + 240'000});
   h.clock.now = week1 + 3'600'000;   // the lifter taps finish an hour in, and corrects the workout after
   h.door.finish(h.user, sid("ses_00000002"), week1 + 3'600'000);
   const std::optional<Review> before = h.training.review(h.user, sid("ses_00000002"));
@@ -2090,7 +2040,7 @@ TEST(a_correction_moves_the_record_and_every_read_that_stands_on_it) {
   // the log's row and its gold dot
   std::vector<LogRow> rows = h.logBefore(h.clock.now + 10 * kWeek);
   REQUIRE_EQ(rows.size(), static_cast<std::size_t>(2));
-  const PerformedFact firstFive{setId("set_00000021"), 100.0, 5, std::nullopt};
+  const PerformedFact firstFive{setId("set_00000021"), 100.0, 5};
   CHECK_EQ(rows[0].summary.session.id, sid("ses_00000002"));
   CHECK_EQ(rows[0].progress, (ProgressSession{sid("ses_00000002"), week1,
                                               {{ExerciseId{"back-squat"}, 4, firstFive, estimated(firstFive), std::nullopt}}}));
@@ -2152,6 +2102,6 @@ TEST(import_settles_a_walked_away_session_first_so_its_span_is_in_the_way) {
   CHECK_EQ(crossing.overlapping, std::optional<Session>(walkedAway));
   CHECK_EQ(h.sessions(), std::vector<Session>{walkedAway});
   CHECK_EQ(h.sets(), std::vector<Set>{Set(setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 1, 80.0, 8,
-                                          std::nullopt, "", startedAt + 30 * 60'000)});
+                                          "", startedAt + 30 * 60'000)});
 }
 

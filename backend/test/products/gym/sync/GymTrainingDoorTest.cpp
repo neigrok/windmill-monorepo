@@ -7,6 +7,7 @@
 #include "platform/adapters/postgres/PgSyncStore.h"
 #include "platform/domain/sync/Jcs.h"
 #include "products/gym/sync/PgGym.h"
+#include "products/gym/sync/GymDoorHash.h"
 #include "products/gym/sync/GymProduct.h"
 
 #include <algorithm>
@@ -21,7 +22,7 @@ using namespace wm::gym::doortest;
 namespace {
 
 SetWrite setAt(const char* id, std::uint64_t at, const char* exercise = "dip") {
-  return {SetId{id}, ExerciseId{exercise}, 20.25, 5, 7.5, "", at};
+  return {SetId{id}, ExerciseId{exercise}, 20.25, 5, "", at};
 }
 
 SessionStart startAt(const char* id, std::uint64_t at, bool join = true) {
@@ -29,8 +30,8 @@ SessionStart startAt(const char* id, std::uint64_t at, bool join = true) {
 }
 
 Json::Value rawAppend(Harness& h, const UserId& user, const SessionId& session, const SetWrite& incoming) {
-  auto fields = toJson(Set{incoming.id, session, incoming.exercise, 0, incoming.weightKg, incoming.reps,
-                           incoming.rpe, incoming.note, incoming.completedAtMs});
+  auto fields = toJson(Set{incoming.id, session, incoming.exercise, 0, incoming.weightKg, incoming.reps, incoming.note,
+                           incoming.completedAtMs});
   fields.removeMember("id");
   fields.removeMember("setNumber");
   fields["sessionId"] = session.str();
@@ -263,7 +264,7 @@ TEST(gym_training_engine_set_doors_refuse_a_load_below_its_movements_floor) {
   const BatchLogOutcome batch = h.door.appendSets(h.user, session, {assisted, single, below});
   const BatchLogOutcome imported = h.door.importSession(h.user, SessionImport{SessionId{"session_floor2"}, at - 7'200'000,
       at - 3'600'000, std::nullopt, {setAt("set_floor005", at - 5'000'000, "back-squat"),
-      SetWrite{SetId{"set_floor006"}, ExerciseId{"back-squat"}, -2.5, 5, std::nullopt, "", at - 4'000'000}}, ImportOrigin::entered});
+      SetWrite{SetId{"set_floor006"}, ExerciseId{"back-squat"}, -2.5, 5, "", at - 4'000'000}}, ImportOrigin::entered});
   installWriteSink({});
 
   CHECK_EQ(refused.error, AppendError::belowFloor);
@@ -283,7 +284,7 @@ TEST(gym_training_engine_set_doors_refuse_a_load_below_its_movements_floor) {
   CHECK_EQ(h.repo.log.setsOf(session).size(), 2u);
   // Recorded history keeps its loads: the same import replayed as recorded lands as it was logged.
   const BatchLogOutcome recorded = h.door.importSession(h.user, SessionImport{SessionId{"session_floor3"}, at - 7'200'000,
-      at - 3'600'000, std::nullopt, {SetWrite{SetId{"set_floor007"}, ExerciseId{"back-squat"}, -2.5, 5, std::nullopt, "", at - 4'000'000}}});
+      at - 3'600'000, std::nullopt, {SetWrite{SetId{"set_floor007"}, ExerciseId{"back-squat"}, -2.5, 5, "", at - 4'000'000}}});
   REQUIRE_EQ(recorded.error, BatchLogError::none);
   CHECK_EQ(recorded.sets.at(0).current->weightKg, -2.5);
   CHECK(h.failures.messages.empty());
@@ -337,6 +338,47 @@ TEST(gym_training_engine_batch_preserves_receipt_payload_and_deleted_replay) {
   CHECK(h.failures.messages.empty());
 }
 
+// A receipt minted while a set could carry an RPE hashed it in, and db/schema.sql has stripped it from the request an
+// import receipt holds. A retry, which can name none, is the request either receipt holds; a changed load is not.
+TEST(gym_training_engine_a_receipt_minted_with_an_rpe_holds_its_retry) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("requires WM_SYNC_DATABASE_URL");
+  Harness h;
+  const auto end = h.clock.now;
+  const SessionId session{"session_rated1"};
+  REQUIRE(h.door.start(h.user, startAt("session_rated1", end - 2000)).session);
+  const SetWrite logged = setAt("set_rated001", end - 1500);
+  REQUIRE_EQ(h.door.appendSets(h.user, session, {logged}).error, BatchLogError::none);
+  const SessionImport imported{SessionId{"session_rated2"}, end - 5000, end - 4000, std::nullopt,
+                               {setAt("set_rated002", end - 4500)}};
+  REQUIRE_EQ(h.door.importSession(h.user, imported).error, BatchLogError::none);
+  {
+    PgLease lease{*pool()};
+    pqxx::work sql{*lease};
+    Json::Value ratedSet = toJson(Set{logged.id, session, logged.exercise, 0, logged.weightKg, logged.reps, logged.note,
+                                      logged.completedAtMs});
+    ratedSet["rpe"] = 8.5;
+    Json::Value ratedImport = sync::parseJson(
+        sql.exec("select sync_args::text from gym_write_receipts where kind='session' and id='session_rated2'")[0][0]
+            .as<std::string>());
+    ratedImport["sets"][0]["rpe"] = 8.5;
+    sql.exec("update gym_write_receipts set request_hash=$1 where kind='set' and id='set_rated001'",
+             pqxx::params{gymSetRequestHash(ratedSet, session.str())});
+    sql.exec("update gym_write_receipts set request_hash=$1 where kind='session' and id='session_rated2'",
+             pqxx::params{gymImportRequestHash(ratedImport)});
+    sql.commit();
+  }
+
+  CHECK(h.door.appendSets(h.user, session, {logged}).replayed);
+  CHECK(h.door.importSession(h.user, imported).replayed);
+  SetWrite heavier = logged;
+  heavier.weightKg = 22.5;
+  CHECK_EQ(h.door.appendSets(h.user, session, {heavier}).error, BatchLogError::payloadConflict);
+  SessionImport longer = imported;
+  longer.sets[0].reps++;
+  CHECK_EQ(h.door.importSession(h.user, longer).error, BatchLogError::payloadConflict);
+  CHECK(h.failures.messages.empty());
+}
+
 TEST(gym_training_engine_import_preserves_hash_overlap_and_deleted_receipt) {
   if (!std::getenv("WM_PG_TEST")) SKIP("requires WM_SYNC_DATABASE_URL");
   Harness h;
@@ -356,7 +398,7 @@ TEST(gym_training_engine_import_preserves_hash_overlap_and_deleted_receipt) {
   changedArgs["finishedAt"] = Json::UInt64(changed.finishedAtMs);
   const auto& changedSet = changed.sets[0];
   changedArgs["sets"].append(toJson(Set{changedSet.id, changed.id, changedSet.exercise, 0, changedSet.weightKg,
-                                      changedSet.reps, changedSet.rpe, changedSet.note, changedSet.completedAtMs}));
+                                      changedSet.reps, changedSet.note, changedSet.completedAtMs}));
   changedArgs["sets"][0].removeMember("setNumber");
   CHECK_EQ(GymDoor::refusal(h.door.command(h.user, "gym.importSession", changedArgs)), "payload-conflict");
   CHECK_EQ(h.door.importSession(h.user, changed).error, BatchLogError::payloadConflict);
@@ -415,28 +457,25 @@ TEST(gym_training_engine_correction_command_refuses_padding_and_numbers_off_thei
   REQUIRE_EQ(h.door.importSession(h.user, imported).error, BatchLogError::none);
   const auto stored = h.repo.log.setOf(h.user, imported.sets[0].id);
   REQUIRE(stored);
-  const auto correction = [&](const std::string& name, double keptKg, double keptRpe, double addedKg) {
+  const auto correction = [&](const std::string& name, double keptKg, double addedKg) {
     Json::Value keptLine = lineOf("set_padding01", "dip", 1, keptKg, 5, end - 1500);
-    keptLine["rpe"] = keptRpe;
     Json::Value addedLine = lineOf("set_padding02", "dip", 2, addedKg, 8, end - 1400);
-    addedLine["rpe"] = Json::Value();
     addedLine["note"] = "";
     return correctionOf("session_padding", "correct_padding1", end - 2000, end - 1000, name, {keptLine, addedLine});
   };
   const std::string padded = std::string(241, ' ') + "Valid workout" + std::string(241, ' ');
-  CHECK_EQ(GymDoor::refusal(h.door.command(h.user, "gym.correctSession", correction(padded, 20.25, 7.5, 0))), "invalid");
-  CHECK_EQ(GymDoor::refusal(h.door.command(h.user, "gym.correctSession", correction("Valid workout", 20.2500000001, 7.5, 0))), "invalid");
-  CHECK_EQ(GymDoor::refusal(h.door.command(h.user, "gym.correctSession", correction("Valid workout", 20.25, 7.5000000001, 0))), "invalid");
-  CHECK_EQ(GymDoor::refusal(h.door.command(h.user, "gym.correctSession", correction("Valid workout", 20.25, 7.5, -0.0000000001))), "invalid");
+  CHECK_EQ(GymDoor::refusal(h.door.command(h.user, "gym.correctSession", correction(padded, 20.25, 0))), "invalid");
+  CHECK_EQ(GymDoor::refusal(h.door.command(h.user, "gym.correctSession", correction("Valid workout", 20.2500000001, 0))), "invalid");
+  CHECK_EQ(GymDoor::refusal(h.door.command(h.user, "gym.correctSession", correction("Valid workout", 20.25, -0.0000000001))), "invalid");
   CHECK_EQ(h.repo.log.setsOf(session), std::vector<Set>{*stored});
-  GymDoor::requireOk(h.door.command(h.user, "gym.correctSession", correction("Valid workout", 20.25, 7.5, 0)));
+  GymDoor::requireOk(h.door.command(h.user, "gym.correctSession", correction("Valid workout", 20.25, 0)));
   const auto corrected = h.repo.log.session(h.user, session);
   REQUIRE(corrected);
   CHECK_EQ(corrected->displayName, std::optional<std::string>{"Valid workout"});
   const auto sets = h.repo.log.setsOf(session);
   CHECK_EQ(sets, (std::vector<Set>{
-      Set{SetId{"set_padding01"}, session, ExerciseId{"dip"}, 1, 20.25, 5, 7.5, "", end - 1500},
-      Set{SetId{"set_padding02"}, session, ExerciseId{"dip"}, 2, 0, 8, std::nullopt, "", end - 1400}}));
+      Set{SetId{"set_padding01"}, session, ExerciseId{"dip"}, 1, 20.25, 5, "", end - 1500},
+      Set{SetId{"set_padding02"}, session, ExerciseId{"dip"}, 2, 0, 8, "", end - 1400}}));
   REQUIRE_EQ(sets.size(), 2u);
   CHECK(!std::signbit(sets[1].weightKg));
   CHECK(h.failures.messages.empty());
@@ -446,8 +485,8 @@ TEST(gym_training_engine_parent_refusal_is_an_absent_session_at_the_door) {
   if (!std::getenv("WM_PG_TEST")) SKIP("requires WM_SYNC_DATABASE_URL");
   Harness h;
   const auto set = setAt("set_orphan001", h.clock.now);
-  auto args = toJson(Set{set.id, SessionId{"session_absent"}, set.exercise, 0, set.weightKg, set.reps,
-                         set.rpe, set.note, set.completedAtMs});
+  auto args = toJson(Set{set.id, SessionId{"session_absent"}, set.exercise, 0, set.weightKg, set.reps, set.note,
+                         set.completedAtMs});
   args.removeMember("id");
   args.removeMember("setNumber");
   args["sessionId"] = "session_absent";
@@ -533,7 +572,7 @@ TEST(gym_training_loads_are_canonical_across_single_batch_import_and_sync_projec
     const auto load = loads[i];
     auto single = setAt("set_load_single", now);
     single.id = SetId{"set_load_single" + std::to_string(i)};
-    single.weightKg = load; single.reps = 1; single.rpe.reset();
+    single.weightKg = load; single.reps = 1;
     const auto written = h.door.append(h.user, session, single);
     REQUIRE(written.set);
     CHECK_EQ(written.set->weightKg, load);
