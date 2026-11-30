@@ -16,6 +16,7 @@ import { ShellHome } from './ShellHome.jsx';
 import './chrome.css';
 import { navigate } from '../navigation.js';
 import { useRoomStatus } from '../roomStatus.js';
+import { RoomActions, useRoomActions } from '../roomActions.jsx';
 import { t } from '../i18n/app/index.js';
 
 const STATUS_TOOLTIP_HOLD = 4000;
@@ -128,6 +129,7 @@ export function Shell({ location, acceptedPathname = location.pathname, neutral 
   const lendDoorSkin = useSignInDoorHost();
   const { resolved: appearance } = useAppearance();
   const roomStatus = useRoomStatus();
+  const roomActions = useRoomActions();
   const offered = useOfferedAccountRows();
   const room = resolveRoom(location.pathname, neutral, roomProduct);
   const redirect = room.redirect ?? null;
@@ -162,7 +164,7 @@ export function Shell({ location, acceptedPathname = location.pathname, neutral 
 
   return (
     <PageFrame className="wm-shell" ref={lendDoorSkin} data-brand={room.scope.brand} data-theme={theme} contentClassName="wm-room" header={<>
-      <header className={`wm-head${sharedShell ? ' wm-head--shared' : ''}${roomStatus ? ' wm-head--status' : ''}`}>
+      <header className={`wm-head${sharedShell ? ' wm-head--shared' : ''}${roomStatus ? ' wm-head--status' : ''}${roomActions.length ? ' wm-head--actions' : ''}`}>
         <a className="wm-head-mark" href="/" title="Windmill" aria-label={t('shell.chrome.homeMark')}><BrandMark size={30} /></a>
         <nav className="wm-switch" aria-label={t('shell.chrome.rooms')}>
           <RoomLink href="/app" label={t('shell.chrome.home')} active={room.kind === 'home' && !redirect} />
@@ -171,6 +173,7 @@ export function Shell({ location, acceptedPathname = location.pathname, neutral 
           ))}
         </nav>
         {roomStatus && <RoomStatus status={roomStatus.status} />}
+        {roomActions.length > 0 && <RoomActions actions={roomActions} />}
         {/* The seat is always clay; both scope attributes ride together, keyed on the pair. */}
         <div className="wm-head-seat" data-brand="clay" data-theme={theme}>
           {(roomStatus || sharedShell) && status === 'ghost' ? (

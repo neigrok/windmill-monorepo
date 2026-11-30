@@ -372,6 +372,26 @@ test('a fix under the movement’s load floor is a refusal event that names the 
   assert.deepEqual(failures, []);
 });
 
+test('a set added to a finished workout comes after its movement’s last set and keeps every other set; a workout gone or still running refuses it in its own words, never reported', async (t) => {
+  const { api, engine, events, failures } = await open(t);
+  await api.importSession({ ...trainingInput, sets: [...trainingInput.sets,
+    { id: 'set00000002', exerciseId: 'barbell-row', weightKg: 50, reps: 8, completedAt: 900 }] });
+  await engine.write(null, (device) => device.activeReplica.putConfirmed('self/gym',
+    { ...confirmed('session', 'session00002', { startedAt: 1000 }), seq: 1 }), ['self/gym']);
+  const before = (await api.session(trainingInput.id)).sets;
+  const added = await api.addSet(trainingInput.id, 'bench-press', { weightKg: 62.5, reps: 4 });
+  assert.deepEqual(await api.session(trainingInput.id), { session: { id: trainingInput.id, startedAt: 100, finishedAt: 900, routineName: '' }, sets: [
+    before[0], { id: added, exerciseId: 'bench-press', weightKg: 62.5, reps: 4, note: '', completedAt: 851 }, before[1]] });
+  assert.deepEqual(before, [{ ...trainingInput.sets[0], note: '' }, { id: 'set00000002', exerciseId: 'barbell-row', weightKg: 50, reps: 8, note: '', completedAt: 900 }]);
+  await assert.rejects(api.addSet('session99999', 'bench-press', { weightKg: 60, reps: 5 }),
+    { name: 'GymRefusal', code: 'unknown-record', sentence: 'That workout isn’t in the log any more, so the set wasn’t added.' });
+  await assert.rejects(api.addSet('session00002', 'bench-press', { weightKg: 60, reps: 5 }),
+    { name: 'GymRefusal', code: 'session-open', sentence: 'That workout is still running. Finish it before editing it.' });
+  assert.deepEqual(events, [{ operation: 'session-import', outcome: 'saved-local' }, { operation: 'session-correct', outcome: 'saved-local' },
+    { operation: 'session-correct', outcome: 'refused' }, { operation: 'session-correct', outcome: 'refused' }]);
+  assert.deepEqual(failures, []);
+});
+
 test('a past workout or a correction that enters a load under the floor is a refusal event naming the floor, never a failure', async (t) => {
   const { api, engine, events, failures } = await open(t);
   const below = { ...trainingInput.sets[0], weightKg: -2.5 };
@@ -675,6 +695,7 @@ for (const [operation, write] of [
   ['session-correct', (api) => api.correctSession(trainingInput.id, { requestId: 'request00001', startedAt: 100, finishedAt: 900,
     routineName: null, sets: [{ ...trainingInput.sets[0], setNumber: 1 }] })],
   ['set-correct', (api) => api.fixSet(trainingInput.id, trainingInput.sets[0].id, { reps: 6 })],
+  ['session-correct', (api) => api.addSet(trainingInput.id, 'bench-press', { weightKg: 60, reps: 5 })],
   ['delete', (api) => api.holdDeath('set', trainingInput.sets[0].id)],
 ]) {
   test(`${operation}: a failed store keeps all data and is reported only at the storage boundary`, async (t) => {
