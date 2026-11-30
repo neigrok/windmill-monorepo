@@ -3,12 +3,13 @@
 The words the model reads in a Roadmap Coach turn ([Roadmap Coach](../../../../docs/foundation/roadmap-coach.md) §8,
 R-8), written with the owner. They hold no secret, and a person can read them here. The iPhone's App carries this folder
 as it is, as a resource its Coach profile reads; the web's will, as gym's apps ship [gym/coach](../../gym/coach/README.md).
-The owner approved `first-content.json` and `refusals.json` on 2026-11-28; a Debug build with Coach switched on reads them.
+The owner approved `first-content.json` and `refusals.json` on 2026-11-28, and the New step form's words in them and in
+`prompt.md` on 2026-11-30; a Debug build with Coach switched on reads them.
 
 | File | What it holds |
 |---|---|
 | `prompt.md` | The system prompt of a turn, byte for byte. |
-| `first-content.json` | The words of the turn's first content: `contextLeads`, the sentence that leads the context, `roadmap` for a conversation about one roadmap and `allRoadmaps` for one about all of them; `earlierConversation`, the line that marks the earlier conversation and the name each speaker goes by in it; `pictureOnlyQuestion`, the question that stands for a picture sent with none. |
+| `first-content.json` | The words of the turn's first content: `contextLeads`, the sentence that leads the context, `roadmap` for a conversation about one roadmap and `allRoadmaps` for one about all of them, and `newStep`, which leads the draft of the New step form a turn asked from is told by; `earlierConversation`, the line that marks the earlier conversation and the name each speaker goes by in it; `pictureOnlyQuestion`, the question that stands for a picture sent with none. |
 | `refusals.json` | The sentence the model reads beside each refusal code: the gate's, `product-refused`, and every code of §6.1. |
 
 ## How the first content is put together
@@ -17,7 +18,8 @@ One user message, in this order:
 
 1. When the conversation has history, one text block: `earlierConversation.marker`, then for each message, oldest first,
    `"\n\n"`, the speaker's name (`person` or `coach`), `": "` and its text; at most the last 24 turns and 24,000 bytes.
-2. The context (§5), one text block: its lead, `"\n"`, and the context in canonical form.
+2. The context (§5), one text block: its lead, `"\n"`, and the context in canonical form. A turn asked from the New step
+   form adds a second block: `contextLeads.newStep`, `"\n"`, and the draft in canonical form, in `draft_step`'s shape (§8).
 3. The pictures.
 4. The question as one text block, or `pictureOnlyQuestion` when the question is blank.
 

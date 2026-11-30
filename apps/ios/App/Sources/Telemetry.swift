@@ -59,6 +59,7 @@ nonisolated enum TelemetryPrivacy {
     "roadmap_landing", "roadmap_write_cannot_land", "roadmap_kept", "roadmap_verb", "roadmap_export", "roadmap_gallery",
     "roadmap_coach_opened", "roadmap_coach_ask_refused", "roadmap_coach_turn", "roadmap_coach_ability", "roadmap_coach_stopped", "roadmap_coach_write_undone",
     "roadmap_coach_picture_added", "roadmap_coach_picture_failed", "roadmap_coach_picture_removed", "roadmap_proposal_review_opened",
+    "roadmap_coach_draft",
     "roadmap_proposal_decided", "roadmap_proposal_undone",
     "journal_talk_refused", "journal_talk_started", "journal_talk_ended", "journal_talk_undone", "journal_talk_band", "journal_talk_recovered",
     "journal_talk_recovery_waiting",
@@ -102,8 +103,11 @@ nonisolated enum TelemetryPrivacy {
     "state": ["shown", "opened", "completed", "declined", "failed", "stopped", "interrupted"],
     "seat": ["anon", "bound"],
     // Roadmap Coach (roadmap-coach.md §13): where a person opened it, whether a turn's answer was cut at its output cap, and
-    // the ability an Undo of a direct write took back.
-    "entry": ["foot", "step", "row", "sheet"],
+    // the ability an Undo of a direct write took back. Of a fill of the New step form's draft: how many fields a turn changed,
+    // and whether Create wrote a draft Coach filled; how it was asked and where a turn was asked are under `via` and `door`.
+    "entry": ["foot", "step", "row", "sheet", "form"],
+    "fields": ["1", "2", "3", "4", "5", "6"],
+    "coached": ["true", "false"],
     "truncated": ["true", "false"],
     "ability": ["set_progress", "update_node", "create_node", "connect"],
     // A proposal decided (§13): the state a person's Apply or Reject, or the review's opening, left it in; and where a photo
@@ -111,7 +115,7 @@ nonisolated enum TelemetryPrivacy {
     "decision": ["applied", "rejected", "stale", "replaced"],
     "source": ["library", "camera", "file"],
     "target": ["workout", "routine", "none", "roadmap", "step"],
-    "name": ["list_routines", "list_exercises", "list_sessions", "get_session", "get_sessions", "last_time", "get_last_times", "get_stats", "get_record", "list_notes", "list_bodyweight", "get_preferences", "create_routine", "create_exercise", "save_note", "share_session", "share_log", "propose_routine_change", "propose_routine_removal", "propose_workout_change", "revoke_share", "true", "false", "get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics", "list_trees", "set_progress", "update_node", "create_node", "connect", "propose_roadmap_change", "unoffered"],
+    "name": ["list_routines", "list_exercises", "list_sessions", "get_session", "get_sessions", "last_time", "get_last_times", "get_stats", "get_record", "list_notes", "list_bodyweight", "get_preferences", "create_routine", "create_exercise", "save_note", "share_session", "share_log", "propose_routine_change", "propose_routine_removal", "propose_workout_change", "revoke_share", "true", "false", "get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics", "list_trees", "set_progress", "update_node", "create_node", "connect", "propose_roadmap_change", "draft_step", "unoffered"],
     "code": Set(["already-decided", "gone", "subject_exhausted", "free_month_exhausted", "free_day_exhausted", "concurrency_exhausted", "debt_outstanding", "device_bound", "invalid_installation", "coach-bad-request", "coach-update-required", "coach-turn-conflict", "coach-turn-unknown", "coach-turn-order", "coach-turn-volume", "coach-rate-limited", "coach-busy", "coach-vendor-error", "coach-stream-replaced", "coach-replica-syncing", "transport", "decode", "storage", "refusal", "other", "unauthenticated", "invalid_network", "busy", "paused", "rate_limited", "provider_unavailable", "provider_failed", "provider_rejected", "accounting_unavailable", "result_gone", "call_unknown", "conflict", "funding_required", "invalid_request", "too_large", "picture_gone", "pass_expired", "pass_missing", "pass_signature", "pass_audience", "pass_malformed", "client-update-required", "anonymous_ai_unavailable", "not-found", "offline", "invalid-answer", "answer-timeout", "model-call-limit", "unavailable", "roadmap-unavailable", "unknown-roadmap", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "product-refused", "stopped", "one-proposal", "not-offered", "invalid-input", "seat-required", "bound_to_another_account", "invalid_transaction", "subscriptions_unavailable", "unauthorized", "timeout", "tls"])
       // A notice's refusal code: the engine's, and each product's its registry declares.
       .union(RefusalCode.engine.map(\.text)).union(SyncSchema.registry.products.flatMap(\.codes).map(\.text))
@@ -122,7 +126,7 @@ nonisolated enum TelemetryPrivacy {
     "item": ["write", "start", "open_workout", "weigh_in", "bodyweight", "date", "movement", "targets", "routine"],
     "stage": ["started", "room_opened", "complete"],
     "trigger": ["sync", "sign_in"],
-    "door": ["accessory", "row", "tab", "history", "handoff", "new_chat", "workout", "swipe", "menu", "page", "card", "step", "list", "empty", "blank", "foot", "form", "graph", "find", "tool", "bulk", "activity", "link", "import", "file", "paste", "band", "more", "gallery", "review"],
+    "door": ["accessory", "row", "tab", "history", "handoff", "new_chat", "workout", "swipe", "menu", "page", "card", "step", "list", "empty", "blank", "foot", "form", "room", "graph", "find", "tool", "bulk", "activity", "link", "import", "file", "paste", "band", "more", "gallery", "review"],
     // The Roadmap room, in the web's vocabulary: the act a Board event tells of, the step of a delete, of the roadmaps'
     // switcher, of a new roadmap or of the step form, the view a step's delete was made on, the group a step stands in
     // when its page opens or its form makes it, whether a step of another roadmap opens the one deleted, the write a
@@ -148,12 +152,12 @@ nonisolated enum TelemetryPrivacy {
     "step": ["confirm", "cancel", "held", "ask", "undo", "open", "switch", "search", "new", "rename", "saved", "discard", "pick", "close",
              "start", "end", "recolor", "delete", "delete_refused", "kind", "unfold", "shown", "ended", "edit", "save", "tooLong", "conflict",
              "read", "clear", "unread", "settings", "refused", "paste", "fork", "attach", "change", "detach", "copy", "discardAll",
-             "publish", "private", "link", "sign_in", "load", "page", "retry", "row", "update"],
+             "publish", "private", "link", "sign_in", "load", "page", "retry", "row", "update", "requested", "filled", "undone", "retired"],
     "menu": ["sortFilter"],
     "sort": ["roadmap", "newest", "oldest"],
     "what": ["kinds"],
     "from": ["row", "empty"],
-    "via": ["done", "act", "edit", "add"],
+    "via": ["done", "act", "edit", "add", "typed", "suggestion"],
     "read": ["loaded", "empty", "missing", "offline", "seeds", "failed"],
     "above": ["none", "some"],
     "length": ["0", "1-500", "501-2000", "2001-4500", "4501-5000"],

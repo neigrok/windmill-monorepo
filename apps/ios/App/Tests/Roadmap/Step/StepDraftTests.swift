@@ -153,7 +153,7 @@ import SyncTesting
       "Leave the dock locked [Build] Cast off safely and steer clear of the dock.", "requires: Read the wind, Rig the boat", "opens: Sail a triangle",
     ])
     #expect(told(telemetry) == [
-      "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_board_create column=locked step=saved",
+      "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_board_create coached=false column=locked step=saved",
       "roadmap_board_undo act=create outcome=ok",
     ])
   }
@@ -182,7 +182,7 @@ import SyncTesting
     await shows(model, board: ["0 of 1", "upNext: Sail after dark"], on: engine)
     #expect(try page("Sail after dark", in: model) == ["Sail after dark upNext [sky] ", "requires: ", "opens: "])
     #expect(told(telemetry) == [
-      "roadmap_room_opened ", "roadmap_board_create door=empty step=open view=board", "roadmap_board_create column=upNext step=saved",
+      "roadmap_room_opened ", "roadmap_board_create door=empty step=open view=board", "roadmap_board_create coached=false column=upNext step=saved",
     ])
   }
 
@@ -498,7 +498,7 @@ import SyncTesting
                                "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
     #expect(told(telemetry) == [
       "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_write_refused refusal=invalid write=CreateNode",
-      "client_error failure_kind=storage operation=roadmap_write", "roadmap_board_create column=upNext step=saved",
+      "client_error failure_kind=storage operation=roadmap_write", "roadmap_board_create coached=false column=upNext step=saved",
     ])
   }
 
@@ -629,7 +629,7 @@ import SyncTesting
     draft.discard()
 
     #expect(told(telemetry) == [
-      "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_board_create column=upNext step=saved",
+      "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_board_create coached=false column=upNext step=saved",
       "roadmap_step_edit door=page step=open",
       "roadmap_board_edit description=false kind=false links=true name=false opens=false prerequisites=false roadmap=false step=saved",
       "roadmap_board_undo act=edit outcome=ok", "roadmap_step_edit door=page step=open", "roadmap_step_edit door=page step=discard",

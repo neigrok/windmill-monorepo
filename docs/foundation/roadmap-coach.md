@@ -35,7 +35,8 @@ and receipts among them, and History's read are built on both domains (`turnReco
 behind a build switch off in Release, runs on the Coach engine's Swift libraries with roadmap's profile over the phone's
 copy, with its composer, a photo, conversation, receipts and Undo, History and What Coach Read, and proposals: the card, the
 review drawing the changes on the Graph and listing them, and Apply as one act with Undo (`apps/ios/App/Sources/Roadmap/Coach/`).
-The check of `draft_step` (§6.2) is built on both domains, which claim its vectors; no surface offers it yet.
+The check of `draft_step` (§6.2) is built on both domains, which claim its vectors; the iPhone's New step form offers it,
+where Coach fills the form's draft and the form's Create writes the step (§8). The web's form has no composer.
 No turn runs on the web yet. The roadmap's AI today is tending: a server-side agent that edits a
 roadmap at once from one sentence (`backend/products/roadmap`, `TendingApi`). What a person
 sees of Coach is ruled in the [design canon](../design/roadmap-coach.md); this document says how it
@@ -891,8 +892,8 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
   - `roadmap_coach_opened`, with the entry it was opened from;
   - `roadmap_coach_ask_refused`, with its reason, when a question could not be asked: offline, or an
     access state;
-  - `roadmap_coach_turn`, with the turn's end state (§9), whether it was truncated, and its refusal
-    code;
+  - `roadmap_coach_turn`, with the turn's end state (§9), whether it was truncated, its refusal
+    code, and `door`, `room`, or `form` for a turn asked from the New step form;
   - `roadmap_coach_ability`, with the ability and its outcome or refusal code, told by the turn's
     engine for each call it runs, as it tells gym's Coach's; the tool host tells none;
   - `roadmap_coach_stopped`; `roadmap_coach_picture_added`, with `source`, where the photo came from: `library`, `camera`
@@ -910,7 +911,11 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
     longer holds the write;
   - `roadmap_proposal_undone`, with `outcome`, what the Undo of an applied proposal came to in the
     same words, `undone`, `skipped` or `unavailable` (`ProposalUndone`'s answer), told by the surface
-    that offered the Undo.
+    that offered the Undo;
+  - `roadmap_coach_draft`, of the New step form's draft (§6.2), with `step`: `requested`, a sentence sent from the form,
+    with `via`, `typed` or `suggestion`; `filled`, a turn that filled the draft ended, with `fields`, how many it
+    changed; `undone`, the band's Undo put them back; and `retired`, a hand edit of a field Coach wrote took the band
+    away. Create's own event says whether Coach filled the draft it wrote.
 - A direct write tells the room's Activity the row the room's own Board tells of the same change,
   the person's own (R-7) and told silently, since the person is in the conversation, not on the
   canvas: a new name, `renamed`, as the Board's step document tells it. The room tells no row of a

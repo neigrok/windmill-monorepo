@@ -14,7 +14,11 @@ import WindmillPlatform
 // boards' three changes to Learn to sail (11.9), "add a night sail too" a fourth with them (11.9b), "remove rig the boat"
 // that step's removal (11.11b), and a question with a photo four new steps after Leave the dock (11.16c), each then answering
 // in words, and to the roadmap "in t_<id>" names where the question names one; anything else answers in words that name the
-// roadmap's first steps.
+// roadmap's first steps. Asked from the New step form (05.9 to 05.15), whose draft the turn is told: "reefing" fills its
+// name, description, kind and requires, and "draft this step" its description, kind, requires and opens, each with no
+// words; "something for stronger wind" asks a question back; "make it need and open read the wind" is refused and says
+// why; "how do i practise reefing" answers past three lines; and "make it open leave the dock" fills its opens six
+// seconds late, slowly enough to Stop.
 @MainActor final class PlayedAiService: AiTransport {
   enum Allowance: String {
     case ok, spent, capacity
@@ -75,10 +79,7 @@ import WindmillPlatform
     let parts = (try? messages.first?.member("parts").asArray()) ?? []
     let texts = parts.compactMap { try? $0.member("text").asString() }
     let question = texts.last ?? ""
-    let context = texts.compactMap { text -> JSON? in
-      guard let newline = text.firstIndex(of: "\n") else { return nil }
-      return try? JSON(parsing: Array(text[text.index(after: newline)...].utf8))
-    }.first
+    let context = texts.compactMap(Self.told).first
     let treeId = (try? context?.member("tree").member("id").asString()) ?? ""
     let steps = (try? context?.member("steps").asArray()) ?? []
     let step = { (label: String?) -> String in
@@ -89,6 +90,11 @@ import WindmillPlatform
       return (try? steps.first?.member("id").asString()) ?? ""
     }
     let lowered = question.lowercased()
+    if texts.compactMap(Self.told).contains(where: { $0["requires"] != nil }) {
+      let refused = messages.contains { (try? $0.member("role").asString()) == "tool" && $0.jcsText.contains("closes-cycle") }
+      return drafting(callId, lowered, answered: answered, refused: refused, treeId: treeId, kinds: (try? context?.member("tree").member("kinds").asArray()) ?? [],
+                      step: step)
+    }
     let photo = parts.contains { $0["image"] != nil }
     if let proposal = proposal(lowered, photo: photo, steps: steps, kinds: (try? context?.member("tree").member("kinds").asArray()) ?? [], step: step) {
       let named = lowered.range(of: " in t_").map { "t_" + lowered[$0.upperBound...].prefix(16) } ?? treeId
@@ -115,6 +121,47 @@ import WindmillPlatform
     let deltas = slow ? Array(repeating: "Still reading your roadmap. ", count: 60)
       : pieces.enumerated().map { $0.offset == pieces.count - 1 ? $0.element : $0.element + " " }
     return events(callId: callId, deltas: deltas, ending: .completed, after: slow ? 250 : 0, lead: slow ? 6_000 : 0)
+  }
+
+  // What a part of the first content tells after its lead, none for the question.
+  static func told(_ text: String) -> JSON? {
+    guard let newline = text.firstIndex(of: "\n") else { return nil }
+    return try? JSON(parsing: Array(text[text.index(after: newline)...].utf8))
+  }
+
+  // A round of a turn asked from the New step form, by its story: a fill with no words after it, a question back, a fill
+  // refused and then why, words too long for the form's band slot, or a fill slow enough to Stop.
+  func drafting(_ callId: String, _ question: String, answered: Bool, refused: Bool, treeId: String, kinds: [JSON], step: (String?) -> String) -> AiResponse {
+    let said = { (words: String) -> AiResponse in
+      let pieces = words.split(separator: " ").map(String.init)
+      return self.events(callId: callId, deltas: pieces.enumerated().map { $0.offset == pieces.count - 1 ? $0.element : $0.element + " " }, ending: .completed, after: 0)
+    }
+    let fill = { (input: JSON, lead: Int) -> AiResponse in
+      self.events(callId: callId, deltas: [], ending: .tool(name: "draft_step", input: input), after: 0, lead: lead)
+    }
+    let learn = (kinds.first { (try? $0.member("label").asString()) == "Learn" }).flatMap { try? $0.member("id").asString() } ?? ""
+    let about = "How to reduce sail area safely in stronger wind."
+    if question.contains("make it need and open") {
+      guard answered else { return fill(["treeId": .string(treeId), "requires": [.string(step("Read the wind"))], "opens": [.string(step("Read the wind"))]], 0) }
+      return said(refused ? "Read the wind can’t come both before and after this step, so nothing changed. Pick one side for it." : "")
+    }
+    if answered { return said("") }
+    if question.contains("draft this step") {
+      return fill(["treeId": .string(treeId), "description": .string(about), "kind": .string(learn), "requires": [.string(step("Read the wind"))],
+                   "opens": [.string(step("Leave the dock"))]], 0)
+    }
+    if question.contains("reefing") && !question.contains("practise") {
+      return fill(["treeId": .string(treeId), "label": "Reefing basics", "description": .string(about), "kind": .string(learn),
+                   "requires": [.string(step("Read the wind"))]], 0)
+    }
+    if question.contains("make it open leave the dock") { return fill(["treeId": .string(treeId), "opens": [.string(step("Leave the dock"))]], 6_000) }
+    if question.contains("stronger wind") { return said("Reefing or heaving to? Each is a step of its own.") }
+    if question.contains("practise reefing") {
+      return said("Start on a calm day at the mooring, then reef under way in a light breeze. Practise the slab reef first: ease the vang, lower the "
+        + "halyard to the mark, hook the tack, tension the reefing line, and hoist again. Time yourself, and repeat until it takes under two minutes. "
+        + "Then try it on each tack, and once with someone else at the helm.")
+    }
+    return said("Tell me what the step is for, and I’ll fill it in.")
   }
 
   // The proposal a story makes of Learn to sail, by its steps' and kinds' names as the context gives them, and the words that

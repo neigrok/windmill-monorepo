@@ -343,6 +343,9 @@
         }
       }
     },
+    "%@ · New Step" : {
+      "comment" : "The scope of a Coach conversation asked from the New step form: the roadmap's name"
+    },
     "%@ · No steps" : {
       "comment" : "A Board row's pill: the roadmap a step opens, which has no steps"
     },
@@ -2460,6 +2463,9 @@
     "Deleting…" : {
 
     },
+    "Describe your step" : {
+      "comment" : "The Coach composer's prompt in the New step form"
+    },
     "Description" : {
 
     },
@@ -2575,6 +2581,18 @@
 
     },
     "Draft kept on this phone" : {
+
+    },
+    "Draft this step" : {
+      "comment" : "The New step form's suggestion, which asks Coach to fill the draft"
+    },
+    "Draft updated" : {
+      "comment" : "The band once Coach filled the New step form's draft, with its Undo"
+    },
+    "Draft updated · %@" : {
+      "comment" : "A Coach receipt: the New step form's rows Coach filled, by their names"
+    },
+    "Drafting the step…" : {
 
     },
     "Dumbbells" : {
@@ -4193,6 +4211,9 @@
     },
     "Replaced" : {
 
+    },
+    "Reply to Coach" : {
+      "comment" : "The Coach composer's prompt in the New step form while Coach's words stand over it"
     },
     "Reps" : {
 

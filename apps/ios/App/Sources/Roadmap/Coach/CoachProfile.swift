@@ -7,7 +7,8 @@ import SyncCore
 // Roadmap Coach §8, engine D-3: roadmap's profile for the Coach engine, as plain data. Its words are the contract's files,
 // which the app carries as they are (packages/api-contract/roadmap/coach); its tools are catalog roadmap/1's abilities: the
 // reads, `list_trees` in a conversation about all roadmaps, the direct writes in one about a roadmap of the person's own, and
-// `propose_roadmap_change` in both; the model class, effort, output and limits are §8's. It names no group: the tool host
+// `propose_roadmap_change` in both; or, in a turn asked from the New step form, the reads and `draft_step` alone. The model
+// class, effort, output and limits are §8's. It names no group: the tool host
 // keeps a turn to one proposal a roadmap (§8).
 struct CoachProfile {
   // The words a turn's model reads (first-content.json and refusals.json beside the prompt).
@@ -15,6 +16,7 @@ struct CoachProfile {
     struct Leads: Decodable {
       let roadmap: String
       let allRoadmaps: String
+      let newStep: String
     }
     struct Earlier: Decodable {
       let marker: String
@@ -55,9 +57,11 @@ struct CoachProfile {
   }
 
   // The profile of a turn under `seat`, about one roadmap (`about`) or all of the person's: the reads, the direct writes in a
-  // roadmap Coach `writes` in, the person's own, and a proposal there or about any roadmap of theirs.
-  func profile(seat: Agent.Seat.Kind, about: String?, writes: Bool) throws -> Profile {
+  // roadmap Coach `writes` in, the person's own, and a proposal there or about any roadmap of theirs. A turn `drafting`, asked
+  // from the New step form, is offered the reads of its roadmap and `draft_step`, so nothing lands behind the form.
+  func profile(seat: Agent.Seat.Kind, about: String?, writes: Bool, drafting: Bool = false) throws -> Profile {
     let offered = Catalog.roadmap.abilities.filter { ability in
+      if drafting { return ability.agent == .drafts || (ability.agent == .runs && ability.kind == .read && ability.name != "list_trees") }
       if ability.agent == .proposes { return about == nil || writes }
       guard ability.agent == .runs else { return false }
       if ability.name == "list_trees" { return about == nil }
@@ -91,5 +95,10 @@ struct CoachProfile {
   // The context as the model reads it: its lead, then the context in canonical form.
   func context(_ told: JSON, about: String?) -> String {
     (about == nil ? words.contextLeads.allRoadmaps : words.contextLeads.roadmap) + "\n" + told.jcsText
+  }
+
+  // The New step form's draft as the model reads it after the context: its lead, then the draft in canonical form.
+  func context(draft told: JSON) -> String {
+    words.contextLeads.newStep + "\n" + told.jcsText
   }
 }

@@ -33,6 +33,19 @@ public struct StepDraftFields: Equatable, Sendable {
 
   public func chosen(_ side: Side) -> [String] { side == .requires ? requires : opens }
 
+  // The draft with one field, as the call names it, taken from `other`: how a fill writes only the fields it changed onto
+  // the draft as it stands, and how its Undo puts back the values they held before.
+  public mutating func take(_ field: DraftStep.Field, from other: StepDraftFields) {
+    switch field {
+    case .label: label = other.label
+    case .description: description = other.description
+    case .kind: color = other.color
+    case .requires: requires = other.requires
+    case .opens: opens = other.opens
+    case .links: links = other.links
+    }
+  }
+
   // The steps a link of `step` would close a loop through, over the roadmap as the draft would leave it, `step` itself left
   // out: a step cannot require what comes after the steps it opens, nor open what comes before the steps it requires. The
   // domain's `effects` read over the draft's two sides, in the roadmap's order.

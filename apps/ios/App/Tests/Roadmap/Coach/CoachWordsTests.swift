@@ -36,6 +36,11 @@ import SyncCore
     // A roadmap the person only reads is read, never written nor proposed to.
     let read = try profile.profile(seat: .bound, about: "t_0000000000000001", writes: false)
     #expect(read.tools.map(\.name) == ["get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics"])
+    // A turn from the New step form is offered its roadmap's reads and draft_step alone, so nothing lands behind the form.
+    let form = try profile.profile(seat: .anon, about: "t_0000000000000001", writes: true, drafting: true)
+    #expect(form.tools.map(\.name) == ["get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics", "draft_step"])
+    #expect(form.tools.filter(\.countsAsWrite).map(\.name) == ["draft_step"])
+    #expect(profile.context(draft: ["label": "Reef"]) == profile.words.contextLeads.newStep + "\n" + #"{"label":"Reef"}"#)
   }
 
   @Test func theEarlierConversationKeepsItsLastTurnsWithinItsBytes() throws {

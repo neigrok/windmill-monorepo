@@ -345,6 +345,9 @@ final class RoadmapModel {
       case deletedConversation
       // A Coach proposal applied (11.12), by the changes a person counts in it.
       case applied(changes: Int)
+      // Coach's fill of the New step form's draft, whose Undo puts back the fields it wrote (05.9), and that Undo taken (05.9b).
+      case draftUpdated
+      case draftUndone
     }
 
     // A receipt's Undo: the gesture its act wrote, whether the engine holds that act, the act it takes back, and the kit's
@@ -382,6 +385,9 @@ final class RoadmapModel {
     // and a step the form made.
     let arrived: [String]
     let lasts: Duration
+
+    // Whether the band offers Undo: of an act the engine holds, of Coach's direct write, or of Coach's fill of the form.
+    var offersUndo: Bool { undo != nil || coach != nil || says == .draftUpdated }
 
     // A receipt: a removal the engine holds offers its Undo for the engine's hold, any other act for six seconds.
     init(_ says: Says, of receipt: Receipt<ActReceipt>, act: Undo.Act, arrived: [String] = []) {
@@ -1163,14 +1169,19 @@ final class RoadmapModel {
     show(Band(.deletedRoadmap(roadmap.title), of: written.receipt, act: .roadmapDelete(reopens: wasOpen ? roadmap.id : nil)))
   }
 
-  // The band's Undo: a removal the engine holds is cancelled while it is held, and any other act, or a step's delete whose
-  // hold has ended, is taken back by the kit's Undo of it. The engine then keeps nothing more of the act, nor of its Undo,
+  // The band's Undo: Coach's fill of the form's draft is taken back by the form; a removal the engine holds is cancelled
+  // while it is held, and any other act, or a step's delete whose hold has ended, is taken back by the kit's Undo of it. The engine then keeps nothing more of the act, nor of its Undo,
   // which the room never redoes. A roadmap brought back is the open one again where it was. An Undo that brought nothing
   // back, a roadmap's delete or a workspace removal past its hold, an act the engine keeps no Undo of, one whose every
   // restore a write elsewhere stood in the way of, or one the domain refuses where it is asked, as a kind's removal whose
   // hue another kind has come to wear, says so in the band's place, with a warning (02.10d, 06.5c).
   func undo() {
     guard root === self else { return root.undo() }
+    if band?.says == .draftUpdated {
+      bandTime?.cancel()
+      stackBand = nil
+      return coach?.undoFill() ?? ()
+    }
     if let write = band?.coach {
       bandTime?.cancel()
       stackBand = nil

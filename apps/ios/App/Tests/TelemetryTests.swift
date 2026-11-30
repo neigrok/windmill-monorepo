@@ -396,9 +396,15 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
               ["step": .label(step), "door": .label(door), "view": .label("board")])
     }
     for column in ["locked", "upNext"] {
-      #expect(TelemetryPrivacy.properties(["step": "saved", "column": column, "label": "Reefing basics", "requires": "2"]) ==
-              ["step": .label("saved"), "column": .label(column)])
+      #expect(TelemetryPrivacy.properties(["step": "saved", "column": column, "coached": "true", "label": "Reefing basics", "requires": "2"]) ==
+              ["step": .label("saved"), "column": .label(column), "coached": .label("true")])
     }
+    // Coach's fill of the New step form: its steps, how it was asked and how many fields it changed, never the sentence or a value.
+    #expect(TelemetryPrivacy.events.contains("roadmap_coach_draft"))
+    #expect(TelemetryPrivacy.properties(["step": "requested", "via": "suggestion", "question": "Reefing"]) == ["step": .label("requested"), "via": .label("suggestion")])
+    #expect(TelemetryPrivacy.properties(["step": "filled", "fields": "4", "label": "Reefing basics"]) == ["step": .label("filled"), "fields": .label("4")])
+    #expect(TelemetryPrivacy.properties(["state": "completed", "door": "form", "entry": "form", "name": "draft_step"]) ==
+            ["state": .label("completed"), "door": .label("form"), "entry": .label("form"), "name": .label("draft_step")])
     #expect(TelemetryPrivacy.properties(["step": "saved", "name": "true", "description": "false", "kind": "true", "prerequisites": "false", "opens": "true",
                                          "label": "Reefing basics", "color": "olive"]) ==
             ["step": .label("saved"), "name": .label("true"), "description": .label("false"), "kind": .label("true"), "prerequisites": .label("false"),
