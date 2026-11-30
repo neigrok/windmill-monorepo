@@ -202,6 +202,61 @@
   box-shadow: inset 0 0 0 1px var(--text-primary);
 }
 
+/* ---- Roadmap Coach's Preview (07 · NOTE): a proposal drawn on the cards, none of which opens. A step it adds is a
+   dashed ghost, one it removes is struck, and each marked card says its mark under its title, a changed one behind a dot. ---- */
+.st-board-card.is-proposed {
+  cursor: default;
+}
+@media (hover: hover) {
+  .st-board-card.is-proposed:hover {
+    border-color: var(--border-default);
+    background: var(--surface-card);
+  }
+  .st-board-card--locked.is-proposed:hover,
+  .st-board-card--done.is-proposed:hover {
+    border-color: var(--border-subtle);
+  }
+  .st-board-card--locked.is-proposed:hover {
+    background: var(--surface-sunken);
+  }
+}
+.st-board-card.is-proposed-added,
+.st-board-card.is-proposed-added:hover,
+.st-board-card.is-proposed-added:active {
+  border: 1.5px dashed var(--color-brand);
+  background: transparent;
+}
+.st-board-card.is-proposed-removed {
+  opacity: 0.6;
+}
+.st-board-card.is-proposed-removed .st-board-card-title {
+  text-decoration: line-through;
+}
+.st-board-card-proposed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-brand);
+}
+.st-board-card.is-proposed-removed .st-board-card-proposed {
+  color: var(--text-secondary);
+}
+.st-board-card-proposed-dot {
+  display: none;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-brand);
+}
+.st-board-card.is-proposed-changed .st-board-card-proposed-dot {
+  display: block;
+}
+
 .st-board-card-rail {
   flex-shrink: 0;
   align-self: stretch;

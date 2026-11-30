@@ -37,7 +37,7 @@ function railStops(column) {
 // The columns are one tab stop: the arrow keys rove across every card, the Show all row and a rail's Show. A column the
 // query emptied names its way out; when every column is empty, only Up next does.
 export function BoardColumns({
-  board, focusBoard = board, band, railed, onShowRail, selectedId, onSelect, doneExpanded, onExpandDone, query = new BoardQuery(), onQuery, onComplete, onDelete, onStandColumn, arrived = new Set(), leaving = new Set(), dimmed = new Set(), pinned = new Set(), settle, counts = board,
+  board, focusBoard = board, band, railed, onShowRail, selectedId, onSelect, doneExpanded, onExpandDone, query = new BoardQuery(), onQuery, onComplete, onDelete, onStandColumn, arrived = new Set(), leaving = new Set(), dimmed = new Set(), pinned = new Set(), settle, counts = board, marks = null,
 }) {
   const showPressed = useRef(false);
   const stage = columnStage({ band, railed });
@@ -116,6 +116,7 @@ export function BoardColumns({
                 selectedId={selectedId}
                 onSelect={onSelect}
                 onExpandDone={expandDone}
+                marks={marks}
               />
             )}
           </FullColumn>

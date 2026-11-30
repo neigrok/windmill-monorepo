@@ -266,7 +266,7 @@ export function useRegroup(board, { quiet = 0, phone = false, root } = {}) {
 
 // The run scrolls inside its parent, the column. The roving stop, a card focus is moving to and the selected step always
 // render, so focus and a reveal from the Graph reach them wherever the column has scrolled.
-export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVED, selectedId, onSelect, onExpandDone, swipe = false, onComplete, selection = null, selectable, onHold, leaving = NOTHING_ARRIVED, pinned = NOTHING_ARRIVED, dimmed = NOTHING_ARRIVED }) {
+export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVED, selectedId, onSelect, onExpandDone, swipe = false, onComplete, selection = null, selectable, onHold, leaving = NOTHING_ARRIVED, pinned = NOTHING_ARRIVED, dimmed = NOTHING_ARRIVED, marks = null }) {
   const [swiped, setSwiped] = useState(null);
   const openTree = useContext(TreeDoor);
   const landed = useContext(Landed);
@@ -443,6 +443,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
                 onOpenTree={openTree}
                 leaving={leaving.has(card.id)}
                 dimmed={dimmed.has(card.id)}
+                mark={marks ? marks.get(card.id) ?? 'kept' : null}
               />
               {line !== null && <p className="st-board-landed" data-landed-for={card.id}>{line}</p>}
             </React.Fragment>
