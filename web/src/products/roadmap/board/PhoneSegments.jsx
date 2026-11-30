@@ -19,7 +19,7 @@ export function PhoneSegments({
   board, focusBoard = board, beforeBand = null, shown, onShow, selectedId, onSelect, onAnchor, doneExpanded, onExpandDone,
   query = new BoardQuery(), worn = [], onQuery, onNewStep, onComplete, onDelete,
   selection = null, selectionAnnouncement = null, selectable, kinds = [], sharedKind = null, onHold, onKinds, onRecolor, onDeleteSelection, onDoneSelection,
-  arrived = new Set(), leaving = new Set(), dimmed = new Set(), pinned = new Set(), settle, counts = board,
+  arrived = new Set(), leaving = new Set(), dimmed = new Set(), pinned = new Set(), settle, counts = board, marks = null,
 }) {
   const [scrolled, setScrolled] = useState({ locked: false, upNext: false, done: false });
   const tabs = useRef({});
@@ -132,6 +132,7 @@ export function PhoneSegments({
                 selectedId={selectedId}
                 onSelect={onSelect}
                 onExpandDone={expandDone}
+                marks={marks}
               />
             )}
           </div>;

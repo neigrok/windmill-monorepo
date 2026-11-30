@@ -20,6 +20,12 @@ function rgb(hex) {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
+// How Roadmap Coach's Preview names a step a proposal adds or removes: in the accent, or struck and quiet.
+const CAPTION_OF_MARK = {
+  added: { color: 'var(--color-brand)', textDecoration: '' },
+  removed: { color: 'var(--text-tertiary)', textDecoration: 'line-through' },
+};
+
 function glyphCssColor(theme, color, state) {
   const family = theme.NODE_COLORS[color] ?? theme.NODE_COLORS[DEFAULT_NODE_COLOR];
   if (nodeTier(state) > 0) return `rgb(${rgb(family.soft).join(', ')})`;
@@ -59,6 +65,7 @@ export class LabelOverlay extends NodeOverlay {
     this.metricByElement = new Map();
     this.idle = [...this.pool]; // free elements, longest-free first, so a fade-out finishes before reuse
     this.keep = new Set(); // reused every draw: the ids this pass placed
+    this.marks = new Map();
     this.camera = null;
     this.placedAt = { x: NaN, y: NaN, zoom: NaN, width: NaN, height: NaN };
     this.dirty = true;
@@ -105,6 +112,11 @@ export class LabelOverlay extends NodeOverlay {
 
   setContext(context) {
     this.placer.setContext(context);
+    this.refresh();
+  }
+
+  setMarks(marks) {
+    this.marks = marks;
     this.refresh();
   }
 
@@ -182,6 +194,9 @@ export class LabelOverlay extends NodeOverlay {
       }
       element.style.transform = `translate(${caption.left}px, ${caption.top}px)`;
       element.classList.toggle('st-label--shown', caption.shown);
+      const worn = CAPTION_OF_MARK[this.marks.get(caption.id)];
+      element.style.color = worn?.color ?? '';
+      element.style.textDecoration = worn?.textDecoration ?? '';
     }
   }
 

@@ -1,4 +1,6 @@
-// The Board owns its frame and regrouping; the host owns identity, query and the toast slot.
+// The Board owns its frame and regrouping; the host owns identity, query and the toast slot. Under Roadmap Coach's Preview
+// the host hands it a proposal's roadmap as `tree` with `preview`, each marked step's mark: every card then wears its
+// mark and takes no gesture, key or selection.
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './board.css';
@@ -57,6 +59,7 @@ function BoardView({
   query: asked = EVERY_STEP,
   onQuery,
   legend = [],
+  preview = null,
 }) {
   const frame = boardFrame({ tree, loading, failed });
   const worn = useMemo(() => (frame === 'columns' ? kindOptions(tree, legend) : []), [frame, tree, legend]);
@@ -84,7 +87,7 @@ function BoardView({
         : 'var(--space-3)';
   const motion = useRegroup(nextBoard, { quiet, phone, root: boardRef });
   const board = motion.board;
-  const canSelect = selectionOpen && nextBoard !== null;
+  const canSelect = selectionOpen && nextBoard !== null && preview === null;
   const selection = useStepSelection({
     tree, board: nextBoard, shown, doneExpanded, active, enabled: canSelect,
     root: boardRef, leaving: motion.leaving, onSelect, onRecolor, onDelete,
@@ -213,7 +216,7 @@ function BoardView({
   const cards = {
     board, focusBoard: nextBoard, counts: motion.counts, arrived, leaving: motion.leaving,
     dimmed: motion.phase === 'quiet' ? motion.dimmed : undefined, settle: settleFocus,
-    selectedId, doneExpanded, onExpandDone, query, onQuery,
+    selectedId, doneExpanded, onExpandDone, query, onQuery, marks: preview,
   };
 
   const toastSlot = (
@@ -270,8 +273,8 @@ function BoardView({
                 {...cards}
                 beforeBand={phoneNotices}
                 pinned={selectionPins}
-                onComplete={selecting ? undefined : onComplete}
-                onDelete={editable && !selecting ? selection.deleteFromKey : undefined}
+                onComplete={selecting || preview ? undefined : onComplete}
+                onDelete={editable && !selecting && !preview ? selection.deleteFromKey : undefined}
                 selection={selecting}
                 selectionAnnouncement={selectionOpen ? selection.announcement : null}
                 kinds={selectionKinds.kinds}
@@ -297,8 +300,8 @@ function BoardView({
                 <BoardColumns
                   {...cards}
                   pinned={motion.pinned}
-                  onComplete={onComplete}
-                  onDelete={editable ? selection.deleteFromKey : undefined}
+                  onComplete={preview ? undefined : onComplete}
+                  onDelete={editable && !preview ? selection.deleteFromKey : undefined}
                   onStandColumn={(column) => { if (breakpoint === 'tablet') setRailed((current) => railToReveal(current, column)); }}
                   band={breakpoint}
                   railed={railed}

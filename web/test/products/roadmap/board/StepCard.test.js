@@ -204,3 +204,14 @@ test('StepCard — the swipe of a card that opens a tree reveals Open, never Com
   element.props.reveal.run();
   assert.deepEqual(opened, [['sail', 'swipe']]);
 });
+
+test('StepCard — under a preview a card wears its step\'s mark and says it under its title; a kept step wears none, and no card opens', () => {
+  const marked = (mark) => cardMarkup('dock', { mark })
+    .replace('<span class="st-board-card-reason">Needs Read the wind · 1 to go</span><span class="st-board-card-excerpt">Cast off safely and steer clear of the dock.</span>', '');
+  assert.deepEqual(['added', 'removed', 'changed', 'kept'].map(marked), [
+    '<button type="button" class="st-board-card st-board-card--locked is-proposed is-proposed-added" style="--st-board-rail:var(--kind-terracotta)" data-step-id="dock" tabindex="0" aria-disabled="true"><span class="st-board-card-rail" aria-hidden="true"></span><span class="st-board-card-content"><span class="st-board-card-title">Leave the dock</span><span class="st-board-card-proposed"><span class="st-board-card-proposed-dot" aria-hidden="true"></span>New step</span></span></button>',
+    '<button type="button" class="st-board-card st-board-card--locked is-proposed is-proposed-removed" style="--st-board-rail:var(--kind-terracotta)" data-step-id="dock" tabindex="0" aria-disabled="true"><span class="st-board-card-rail" aria-hidden="true"></span><span class="st-board-card-content"><span class="st-board-card-title">Leave the dock</span><span class="st-board-card-proposed"><span class="st-board-card-proposed-dot" aria-hidden="true"></span>Remove step</span></span></button>',
+    '<button type="button" class="st-board-card st-board-card--locked is-proposed is-proposed-changed" style="--st-board-rail:var(--kind-terracotta)" data-step-id="dock" tabindex="0" aria-disabled="true"><span class="st-board-card-rail" aria-hidden="true"></span><span class="st-board-card-content"><span class="st-board-card-title">Leave the dock</span><span class="st-board-card-proposed"><span class="st-board-card-proposed-dot" aria-hidden="true"></span>Changed</span></span></button>',
+    '<button type="button" class="st-board-card st-board-card--locked is-proposed is-proposed-kept" style="--st-board-rail:var(--kind-terracotta)" data-step-id="dock" tabindex="0" aria-disabled="true"><span class="st-board-card-rail" aria-hidden="true"></span><span class="st-board-card-content"><span class="st-board-card-title">Leave the dock</span></span></button>',
+  ]);
+});
