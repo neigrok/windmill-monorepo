@@ -7,6 +7,7 @@ import DomainKit
 import DomainKitTesting
 import GymDomain
 import JournalDomain
+import RoadmapDomain
 import SyncModelServer
 import SyncSchema
 import Synchronization
@@ -398,6 +399,10 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     for column in ["locked", "upNext"] {
       #expect(TelemetryPrivacy.properties(["step": "saved", "column": column, "coached": "true", "label": "Reefing basics", "requires": "2"]) ==
               ["step": .label("saved"), "column": .label(column), "coached": .label("true")])
+    }
+    // Every refusal code of a Roadmap Coach call is a label an ability's outcome and a turn's code carry.
+    for code in CoachRefusal.Code.allCases {
+      #expect(TelemetryPrivacy.labels["outcome"]?.contains(code.rawValue) == true && TelemetryPrivacy.labels["code"]?.contains(code.rawValue) == true, "\(code.rawValue)")
     }
     // Coach's fill of the New step form: its steps, how it was asked and how many fields it changed, never the sentence or a value.
     #expect(TelemetryPrivacy.events.contains("roadmap_coach_draft"))
