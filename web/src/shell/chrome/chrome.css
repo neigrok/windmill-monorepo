@@ -249,6 +249,11 @@ a.wm-switch-btn:hover {
     width: 44px;
   }
 
+  /* Inter's names leave the status slot clear at 320 only with the rooms' sides trimmed. */
+  .wm-head--status .wm-switch-btn {
+    padding-inline: 4px;
+  }
+
   .wm-head--shared .wm-room-status {
     margin-right: 5px;
   }
