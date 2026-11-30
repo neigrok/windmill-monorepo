@@ -17,7 +17,7 @@
   box-sizing: border-box;
   background: var(--surface-canvas);
   color: var(--text-primary);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
 }
 .st-coach--docked {
   position: fixed;
@@ -80,14 +80,14 @@
 }
 .st-coach-title {
   margin: 0;
-  font: 700 20px/28px var(--font-display);
+  font: 700 20px/28px var(--font-text);
   color: var(--text-primary);
 }
 .st-coach-scope,
 .st-coach-filter {
   margin: 0;
   overflow: hidden;
-  font: 400 12px/16px var(--font-body);
+  font: 400 12px/16px var(--font-text);
   color: var(--text-secondary);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -196,7 +196,7 @@
   margin: 0;
   padding: var(--space-2) var(--space-3);
   border-radius: 16px;
-  font: 400 15px/20px var(--font-body);
+  font: 400 15px/20px var(--font-text);
   overflow-wrap: anywhere;
 }
 .st-coach-bubble--person {
@@ -212,7 +212,7 @@
   padding-left: var(--space-8);
 }
 .st-coach-bubble code {
-  font-family: var(--font-mono);
+  font-family: var(--font-code);
   font-size: 13px;
 }
 .st-coach-bubble--names strong,
@@ -244,7 +244,7 @@
   padding: 0 0 0 var(--space-1);
   border: 0;
   background: none;
-  font: 400 12px/16px var(--font-body);
+  font: 400 12px/16px var(--font-text);
   color: var(--text-secondary);
   text-align: left;
 }
@@ -284,7 +284,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: 16px;
   background: transparent;
-  font: 600 14px/19px var(--font-body);
+  font: 600 14px/19px var(--font-text);
   color: var(--text-primary);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -307,7 +307,7 @@
 }
 .st-coach-notice p {
   margin: 0;
-  font: 400 14px/19px var(--font-body);
+  font: 400 14px/19px var(--font-text);
   color: var(--text-secondary);
 }
 .st-coach-notice .st-coach-button {
@@ -384,7 +384,7 @@
   outline: 0;
   resize: none;
   background: transparent;
-  font: 400 15px/20px var(--font-body);
+  font: 400 15px/20px var(--font-text);
   color: var(--text-primary);
 }
 .st-coach-input::placeholder {
@@ -440,7 +440,7 @@
 }
 .st-coach-hint {
   margin: 6px 0 0;
-  font: 400 11px/15px var(--font-body);
+  font: 400 11px/15px var(--font-text);
   color: var(--text-tertiary);
 }
 
@@ -476,7 +476,7 @@
   padding: 10px var(--space-2) 10px 14px;
   border: 0;
   background: none;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   color: var(--text-tertiary);
   text-align: left;
   cursor: pointer;
@@ -497,16 +497,16 @@
   text-overflow: ellipsis;
 }
 .st-coach-row-title {
-  font: 400 15px/20px var(--font-body);
+  font: 400 15px/20px var(--font-text);
   color: var(--text-primary);
 }
 .st-coach-row-detail {
-  font: 400 12px/16px var(--font-body);
+  font: 400 12px/16px var(--font-text);
   color: var(--text-secondary);
 }
 .st-coach-row-when {
   flex-shrink: 0;
-  font: 400 13px/18px var(--font-body);
+  font: 400 13px/18px var(--font-text);
   color: var(--text-secondary);
 }
 .st-coach-row-delete {
@@ -538,13 +538,13 @@
 .st-coach-rows-heading {
   margin: var(--space-2) 0 0;
   padding: 0 14px;
-  font: 700 13px/18px var(--font-body);
+  font: 700 13px/18px var(--font-text);
   color: var(--text-secondary);
 }
 .st-coach-rows-foot {
   margin: 0;
   padding: 0 14px;
-  font: 400 12px/16px var(--font-body);
+  font: 400 12px/16px var(--font-text);
   color: var(--text-secondary);
 }
 

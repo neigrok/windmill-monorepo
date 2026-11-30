@@ -12,7 +12,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
   background: transparent;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 14px;
   line-height: 20px;
@@ -67,7 +67,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--surface-card);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   color: var(--text-primary);
 }
 .st-coach-proposal.is-reviewing {
@@ -133,7 +133,7 @@ button.st-coach-proposal-head {
   border: 0;
   border-radius: 4px;
   background: none;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 14px;
   line-height: 19px;
@@ -213,7 +213,7 @@ button.st-coach-proposal-head {
   margin: auto;
 }
 .st-coach-diff-name {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   fill: var(--text-primary);
   paint-order: stroke;
@@ -240,7 +240,7 @@ button.st-coach-proposal-head {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
 }
 .st-coach-changes:focus {
   outline: none;
@@ -352,7 +352,7 @@ button.st-coach-proposal-head {
   border-radius: 20px;
   background: var(--surface-hover);
   box-shadow: var(--shadow-md);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
 }
 .st-coach-review-exit,
 .st-coach-review-close {
@@ -406,7 +406,7 @@ button.st-coach-proposal-head {
   display: flex;
   flex-direction: column;
   margin-top: -13px;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   color: var(--text-primary);
 }
 .st-coach-review-head {
@@ -424,7 +424,7 @@ button.st-coach-proposal-head {
 }
 .st-coach-review-title {
   margin: 0;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 17px;
   line-height: 23px;
@@ -459,7 +459,7 @@ button.st-coach-proposal-head {
   border: 0;
   border-radius: 10px;
   background: transparent;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 13px;
   line-height: 18px;
