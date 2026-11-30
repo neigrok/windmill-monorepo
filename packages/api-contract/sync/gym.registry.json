@@ -1,8 +1,8 @@
 {
   "$schema": "./registry.schema.json",
   "registry": "gym",
-  "version": 15,
-  "minVersion": 15,
+  "version": 16,
+  "minVersion": 16,
   "products": {
     "gym": {
       "surfaces": ["web", "ios", "android"],
@@ -222,7 +222,6 @@
         "setNumber": { "kind": "serial", "writer": "server", "serialNext": ["sessionId", "exerciseId"] },
         "weightKg": { "kind": "lww", "writer": "client", "domain": { "type": "number", "quantum": 0.01 } },
         "reps": { "kind": "lww", "writer": "client", "domain": { "type": "number", "integer": true, "min": 1, "max": 500 } },
-        "rpe": { "kind": "lww", "writer": "client", "domain": { "type": "number", "min": 1, "max": 10, "nullable": true, "quantum": 0.1 } },
         "note": { "kind": "lww", "writer": "client", "unit": "bytes", "max": 4000, "domain": { "type": "string" } },
         "completedAt": { "kind": "lww", "writer": "client", "domain": { "type": "number", "integer": true, "min": 0 } }
       }
@@ -543,7 +542,6 @@
                 "exerciseId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
                 "weightKg": { "type": "number", "quantum": 0.01 },
                 "reps": { "type": "number", "integer": true, "min": 1, "max": 500 },
-                "rpe": { "type": "number", "min": 1, "max": 10, "nullable": true, "quantum": 0.1 },
                 "note": { "type": "string", "unit": "bytes", "max": 4000 },
                 "completedAt": { "type": "number", "integer": true, "min": 0 }
               },
@@ -579,7 +577,6 @@
                 "setNumber": { "type": "number", "integer": true, "min": 1, "max": 2147483647 },
                 "weightKg": { "type": "number", "quantum": 0.01 },
                 "reps": { "type": "number", "integer": true, "min": 1, "max": 500 },
-                "rpe": { "type": "number", "min": 1, "max": 10, "nullable": true, "quantum": 0.1 },
                 "note": { "type": "string", "unit": "bytes", "max": 4000 },
                 "completedAt": { "type": "number", "integer": true, "min": 0 }
               },
