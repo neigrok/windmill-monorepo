@@ -43,8 +43,9 @@ import XCTest
     item.tap()
   }
 
+  // The `finishing` board holds the take's end twelve seconds, so the screen is read while the take ends and not after.
   func testAPressWritesTheWordsOnTodaysPageAndStopKeepsThemForTypingAfter() {
-    let app = launch("words")
+    let app = launch("finishing")
     let editor = app.textViews["journal-editor"], line = app.descendants(matching: .any)["talk-line"]
     listening(app)
     XCTAssertTrue(line.label.hasPrefix("Listening"), line.label)
@@ -73,7 +74,7 @@ import XCTest
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     XCTAssertTrue(editor.waitForValue(Self.taken + " Home by six."))
     app.terminate()
-    app.launchArguments = ["-model-server", "-board", "journal-talk-words", "-restore-board"]
+    app.launchArguments = ["-model-server", "-board", "journal-talk-finishing", "-restore-board"]
     app.launch()
     XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.taken + " Home by six.", timeout: 30), "The typed words and the take's are saved together")
   }

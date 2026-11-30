@@ -70,6 +70,8 @@ enum TalkFixture {
     // Seconds before the store's midnight the board's moment stands, as the driver's day reads it; nil for the day's noon.
     var beforeMidnight: Int?
     var service = Service.speaks
+    // How long after Talk's `end` the service settles what it heard: under the take's `END_WAIT`, which would end it first.
+    var settlesAfter = Duration.seconds(2)
 
     init(board: String) {
       name = String(board.dropFirst("journal-talk-".count)).replacingOccurrences(of: "-DWC", with: "").replacingOccurrences(of: "-RM", with: "")
@@ -86,6 +88,7 @@ enum TalkFixture {
       case "day-end-press": beforeMidnight = 10; service = .none
       case "connecting": service = .holdsTheDoor
       case "listening": service = .listens
+      case "finishing": settlesAfter = .seconds(12)
       case "last-minute": service = .lastMinute
       case "limit": service = .limit
       case "midnight": beforeMidnight = 90; service = .dayEnd
@@ -249,12 +252,12 @@ enum TalkFixture {
     }
   }
 
-  // Once Talk sends `end`, the service settles what it heard, a moment later, so the take is seen finishing.
+  // Once Talk sends `end`, the service settles what it heard after the script's wait, so the take is seen finishing.
   func finish(_ turns: ArraySlice<String>, on socket: PlayedLiveSocket) async {
     while !socket.sent.contains(.text(#"{"type":"end"}"#)) && !socket.closed {
       do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
     }
-    try? await Task.sleep(for: .seconds(2))
+    try? await Task.sleep(for: script.settlesAfter)
     socket.say(["type": "turn", "turn": JSON(turns.endIndex), "text": .string(turns.last ?? "")])
     socket.say(Self.ended(turns, stop: "completed", code: nil, allowance: Self.allowance()))
   }
