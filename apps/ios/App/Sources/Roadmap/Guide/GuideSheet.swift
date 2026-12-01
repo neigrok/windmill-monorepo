@@ -112,7 +112,7 @@ final class GuideSheet: Identifiable {
   // The title menu's item: the guide, and how many guides of the roadmaps above it apply here too.
   // What VoiceOver reads of the title menu's Guides tile: how many guides of the roadmaps above apply too.
   static func spoken(above count: Int) -> String {
-    String(localized: "Guides, +\(count) from above", locale: .copy,
+    String(localized: "Guides, +\(count) from above", locale: .app,
            comment: "VoiceOver's label of the title menu's Guides tile: how many guides of the roadmaps above the roadmap apply too")
   }
 }
@@ -147,9 +147,9 @@ struct GuideDraft: Equatable {
     guard length >= Self.countedFrom else { return nil }
     let limit = RoadmapSpecs.guide.max
     if fits {
-      return String(localized: "\(limit - length) left", locale: .copy, comment: "The guide's counter from 4,500 characters: how many more it may hold")
+      return String(localized: "\(limit - length) left", locale: .app, comment: "The guide's counter from 4,500 characters: how many more it may hold")
     }
-    return String(localized: "\(length - limit) over", locale: .copy, comment: "The guide's counter past its 5,000 characters: how many too many")
+    return String(localized: "\(length - limit) over", locale: .app, comment: "The guide's counter past its 5,000 characters: how many too many")
   }
 
   // The saved guide's length as an event carries it, in the web's buckets (`guideLengthBucket`).

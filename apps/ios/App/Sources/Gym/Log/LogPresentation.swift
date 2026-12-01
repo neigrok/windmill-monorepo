@@ -46,7 +46,7 @@ nonisolated enum LogPresentation {
       case 3: return String(localized: "three short", comment: "A set three reps short of its plan")
       case 4: return String(localized: "four short", comment: "A set four reps short of its plan")
       case 5: return String(localized: "five short", comment: "A set five reps short of its plan")
-      case let difference: return String(localized: "\(difference) short", locale: .copy, comment: "A set that many reps short of its plan")
+      case let difference: return String(localized: "\(difference) short", locale: .app, comment: "A set that many reps short of its plan")
       }
     }
     return nil

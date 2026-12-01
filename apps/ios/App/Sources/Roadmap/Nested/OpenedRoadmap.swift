@@ -56,7 +56,7 @@ extension RoadmapModel {
     var pill: String? {
       switch face {
       case .open, .complete:
-        String(localized: "\(name) · \(done) of \(total)", locale: .copy, comment: "A Board row's pill: the roadmap a step opens, and how many of its steps are done, of how many")
+        String(localized: "\(name) · \(done) of \(total)", locale: .app, comment: "A Board row's pill: the roadmap a step opens, and how many of its steps are done, of how many")
       case .empty: String(localized: "\(name) · No steps", comment: "A Board row's pill: the roadmap a step opens, which has no steps")
       case .loop: String(localized: "Loops back", comment: "The roadmap a step opens leads back to the roadmap the step stands in")
       case .missing: name
@@ -74,7 +74,7 @@ extension RoadmapModel {
     var line: String? {
       switch face {
       case .open, .complete:
-        String(localized: "\(done) of \(total)", locale: .copy, comment: "How many of a roadmap's steps are done, of how many, under its name in the title menu")
+        String(localized: "\(done) of \(total)", locale: .app, comment: "How many of a roadmap's steps are done, of how many, under its name in the title menu")
       case .empty: String(localized: "No steps", comment: "The roadmap a step opens has no steps")
       case .loop: String(localized: "Loops back", comment: "The roadmap a step opens leads back to the roadmap the step stands in")
       case .missing: name
@@ -88,7 +88,7 @@ extension RoadmapModel {
       case .open, .complete: Counts(done: done, total: total).progress
       case .empty: owned ? String(localized: "No steps yet") : String(localized: "No steps", comment: "The roadmap a step opens has no steps")
       case .loop:
-        String(localized: "\(done) of \(total) done · Loops back", locale: .copy,
+        String(localized: "\(done) of \(total) done · Loops back", locale: .app,
                comment: "The step page's Roadmap row: how many of the roadmap's steps are done, of how many, and that it leads back")
       case .missing, .unread: nil
       }
@@ -99,9 +99,9 @@ extension RoadmapModel {
     var upNext: String? {
       switch face {
       case .open where owned:
-        String(localized: "\(toGo) to go in its subtree", locale: .copy, comment: "An Up next step's status: how many steps the subtree it owns has to go")
+        String(localized: "\(toGo) to go in its subtree", locale: .app, comment: "An Up next step's status: how many steps the subtree it owns has to go")
       case .open:
-        String(localized: "\(toGo) to go in \(name)", locale: .copy, comment: "An Up next step's status: how many steps the roadmap it opens has to go, and its name")
+        String(localized: "\(toGo) to go in \(name)", locale: .app, comment: "An Up next step's status: how many steps the roadmap it opens has to go, and its name")
       case .empty, .missing: String(localized: "Can’t complete yet", comment: "An Up next step's status: the roadmap it opens has no steps or cannot be found")
       case .loop: String(localized: "Won’t complete by itself", comment: "An Up next step's status: the roadmap it opens leads back to this one")
       case .complete, .unread: nil
@@ -143,13 +143,13 @@ extension RoadmapModel {
         case (true, 0):
           return String(localized: "Needs \(first), then every step in this subtree.", comment: "The Subtree section's footer of a Locked step: the step it still needs")
         case (true, _):
-          return String(localized: "Needs \(first) +\(needs.extra), then every step in this subtree.", locale: .copy,
+          return String(localized: "Needs \(first) +\(needs.extra), then every step in this subtree.", locale: .app,
                         comment: "The Subtree section's footer of a Locked step: the first step it still needs, and how many more")
         case (false, 0):
           return String(localized: "Needs \(first), then every step in \(name).",
                         comment: "The Roadmap section's footer of a Locked step: the step it still needs, and the roadmap it opens")
         case (false, _):
-          return String(localized: "Needs \(first) +\(needs.extra), then every step in \(name).", locale: .copy,
+          return String(localized: "Needs \(first) +\(needs.extra), then every step in \(name).", locale: .app,
                         comment: "The Roadmap section's footer of a Locked step: the first step it still needs, how many more, and the roadmap it opens")
         }
       }
@@ -159,7 +159,7 @@ extension RoadmapModel {
     // it opened alone lock again.
     static func markAside(relocks: Int) -> String {
       if relocks == 0 { return String(localized: "Your Done mark is set aside while it opens a roadmap.") }
-      return String(localized: "Your Done mark is set aside while it opens a roadmap, so \(relocks) steps lock again.", locale: .copy,
+      return String(localized: "Your Done mark is set aside while it opens a roadmap, so \(relocks) steps lock again.", locale: .app,
                     comment: "The Roadmap section's footer of a step marked Done by hand: how many steps lock again while it opens a roadmap")
     }
   }

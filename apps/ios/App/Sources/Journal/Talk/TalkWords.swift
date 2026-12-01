@@ -118,10 +118,7 @@ nonisolated struct TalkBand: Equatable, Sendable {
   // The allowance used, with the day its budget returns on this phone's calendar; with no day, the first sentence alone.
   static func allowanceUsed(_ returnsAt: Instant?) -> String {
     guard let returnsAt else { return String(localized: "Your AI allowance is used.") }
-    let format = DateFormatter()
-    format.locale = .copy
-    format.dateFormat = "d MMMM"
-    let day = format.string(from: Date(timeIntervalSince1970: Double(returnsAt.ms) / 1_000))
+    let day = Date(timeIntervalSince1970: Double(returnsAt.ms) / 1_000).formatted(Date.FormatStyle(locale: .app).day().month(.wide))
     return String(localized: "Your AI allowance is used. Talk returns on \(day).", comment: "The band when the AI allowance is used: the day it returns, 1 October")
   }
 }
@@ -142,14 +139,14 @@ nonisolated struct TakeTime: Equatable, Sendable {
   }
 
   var shown: String {
-    let clock = Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond))
+    let clock = Duration.seconds(seconds).formatted(.time(pattern: .minuteSecond).locale(.app))
     guard left else { return clock }
-    return String(localized: "\(clock) left", locale: .copy, comment: "The time left in a Talk take's last minute: 0:42 left")
+    return String(localized: "\(clock) left", locale: .app, comment: "The time left in a Talk take's last minute: 0:42 left")
   }
 
   var spoken: String {
-    let length = Duration.seconds(seconds).formatted(.units(allowed: [.minutes, .seconds], width: .wide))
+    let length = Duration.seconds(seconds).formatted(.units(allowed: [.minutes, .seconds], width: .wide).locale(.app))
     guard left else { return length }
-    return String(localized: "\(length) left", locale: .copy, comment: "The time left in a Talk take's last minute, spoken: 42 seconds left")
+    return String(localized: "\(length) left", locale: .app, comment: "The time left in a Talk take's last minute, spoken: 42 seconds left")
   }
 }

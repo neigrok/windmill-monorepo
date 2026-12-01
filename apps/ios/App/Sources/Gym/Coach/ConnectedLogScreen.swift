@@ -9,7 +9,7 @@ nonisolated struct CoachConnection: Identifiable, Equatable {
   let levels: String
   let key: Bool
   func meta(_ dates: GymDate) -> String {
-    let since = String(localized: "since \(dates.day(Instant(ms: created), inSentence: true))", comment: "When a tool was connected: since Sep 23, or since yesterday")
+    let since = String(localized: "since \(dates.day(Instant(ms: created), inSentence: true))", comment: "When a tool was connected, in its row's meta line: %@ is a date (Sep 23, with its year when not this one) or the lowercase word today or yesterday")
     return [key ? String(localized: "API key") : nil, levels, since].compactMap { $0 }.joined(separator: " · ")
   }
   // What a grant's scope lets a tool do, in the words its row says them.

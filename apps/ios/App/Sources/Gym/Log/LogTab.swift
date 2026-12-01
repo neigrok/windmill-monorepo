@@ -125,7 +125,7 @@ struct LogTab: View {
     guard !tabBarAccessory, gym.workoutHidden, let open = gym.openSession else { return nil }
     let dates = gym.dates, start = open.startedAt
     let since = LocalDay(start, in: dates.moment.zone) == dates.moment.today ? dates.time(start) : dates.dayAndTime(start, inSentence: true)
-    return GymRow(title: open.name ?? Readout.noRoutine, meta: String(localized: "Open since \(since)", comment: "A hidden workout's row: Open since 9:41, or Open since yesterday at 9:41"), trailing: .door)
+    return GymRow(title: open.name ?? Readout.noRoutine, meta: String(localized: "Open since \(since)", comment: "A hidden workout's row: %@ is the time it began (9:41) when that was today, else its day and time joined by a middle dot (yesterday · 9:41, Sep 23 · 9:41), the day maybe the lowercase word yesterday"), trailing: .door)
   }
   // The row is iOS 18's door back, the one return iOS 26's accessory makes, recorded as door: row.
   func openHiddenWorkout() { gym.openHiddenWorkout(from: .row) }
@@ -171,7 +171,7 @@ struct LogTab: View {
 
   func weightRow(_ weight: Bodyweight.Entry, dates: GymDate) -> some View {
     Button { correct(weight) } label: {
-      LogEntryLabel(title: String(localized: "\(Readout.weight(weight.kg)) kg"), meta: String(localized: "Weigh-in"), symbol: "scalemass",
+      LogEntryLabel(title: String(localized: "\(BodyweightLogInput.kilograms(weight.kg)) kg"), meta: String(localized: "Weigh-in"), symbol: "scalemass",
                     time: weight.time(in: dates.moment.zone).map(dates.time))
         .padding(.horizontal, RoomSpace.inset).padding(.vertical, 9).frame(minHeight: 60)
         .overlay(alignment: .top) { Rectangle().fill(GymPalette.line).frame(height: 1).padding(.horizontal, RoomSpace.inset) }

@@ -42,8 +42,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ %2$lld reps at %3$@ kg — %4$@."
+            "state" : "translated",
+            "value" : "%1$@ %2$#@reps@ at %3$@ kg — %4$@."
+          },
+          "substitutions" : {
+            "reps" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg rep"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg reps"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -126,8 +148,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ done · %2$lld up next"
+            "state" : "translated",
+            "value" : "%1$@ done · %2$#@next@"
+          },
+          "substitutions" : {
+            "next" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg up next"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg up next"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -146,7 +190,37 @@
       "comment" : "A proposal's change: the step, and the step it comes to follow"
     },
     "%@ follows %lld steps" : {
-      "comment" : "A proposal's change: the step, and how many steps it comes to follow"
+      "comment" : "A proposal's change: the step, and how many steps it comes to follow",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ follows %2$#@steps@"
+          },
+          "substitutions" : {
+            "steps" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg step"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg steps"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%@ follows both" : {
       "comment" : "A proposal's change: the step that comes to follow two steps"
@@ -212,7 +286,37 @@
       "comment" : "A proposal's change: the step, and the step it stops following"
     },
     "%@ no longer follows %lld steps" : {
-      "comment" : "A proposal's change: the step, and how many steps it stops following"
+      "comment" : "A proposal's change: the step, and how many steps it stops following",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ no longer follows %2$#@steps@"
+          },
+          "substitutions" : {
+            "steps" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg step"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg steps"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%@ not sent. %@" : {
       "localizations" : {
@@ -228,8 +332,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ not sent. Room for %2$lld sets — remove one."
+            "state" : "translated",
+            "value" : "%1$@ not sent. Room for %2$#@sets@ — remove one."
+          },
+          "substitutions" : {
+            "sets" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg set"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg sets"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -281,7 +407,37 @@
 
     },
     "%@ unlocks %lld steps." : {
-      "comment" : "A proposal's section: the step, and how many steps it leads to"
+      "comment" : "A proposal's section: the step, and how many steps it leads to",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ unlocks %2$#@steps@."
+          },
+          "substitutions" : {
+            "steps" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg step"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg steps"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%@ unlocks 1 step." : {
       "comment" : "A proposal's section: the step that leads to one step"
@@ -448,19 +604,119 @@
       "shouldTranslate" : false
     },
     "%lld MO" : {
-      "comment" : "How long before a passage was written, in months: 4 MO"
+      "comment" : "How long before a passage was written, in months: 4 MO",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld MO"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld MO"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld Selected" : {
-      "comment" : "The bar while several steps are selected: how many"
+      "comment" : "The bar while several steps are selected: how many",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Selected"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Selected"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld Set Aside" : {
-      "comment" : "The title menu's first row while changes are set aside: how many"
+      "comment" : "The title menu's first row while changes are set aside: how many",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Set Aside"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Set Aside"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld WK" : {
-      "comment" : "How long before a passage was written, in weeks: 2 WK"
+      "comment" : "How long before a passage was written, in weeks: 2 WK",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld WK"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld WK"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld YR" : {
-      "comment" : "How long before a passage was written, in years: 2 YR"
+      "comment" : "How long before a passage was written, in years: 2 YR",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld YR"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld YR"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld changes" : {
       "comment" : "A History row: how many changes the conversation's proposal holds",
@@ -575,28 +831,6 @@
         }
       }
     },
-    "%lld hours" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld hour"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld hours"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld journal pages" : {
       "localizations" : {
         "en" : {
@@ -620,9 +854,7 @@
       }
     },
     "%lld left" : {
-      "comment" : "The guide's counter from 4,500 characters: how many more it may hold"
-    },
-    "%lld minutes" : {
+      "comment" : "The guide's counter from 4,500 characters: how many more it may hold",
       "localizations" : {
         "en" : {
           "variations" : {
@@ -630,13 +862,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld minute"
+                  "value" : "%lld left"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld minutes"
+                  "value" : "%lld left"
                 }
               }
             }
@@ -770,8 +1002,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld of %2$lld bytes"
+            "state" : "translated",
+            "value" : "%1$lld of %2$#@bytes@"
+          },
+          "substitutions" : {
+            "bytes" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg byte"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg bytes"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -900,7 +1154,27 @@
 
     },
     "%lld over" : {
-      "comment" : "The guide's counter past its 5,000 characters: how many too many"
+      "comment" : "The guide's counter past its 5,000 characters: how many too many",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld over"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld over"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld pages" : {
       "comment" : "The written journal pages this phone holds, in You",
@@ -1015,28 +1289,6 @@
         }
       }
     },
-    "%lld seconds" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld second"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld seconds"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld sets" : {
       "localizations" : {
         "en" : {
@@ -1092,10 +1344,49 @@
       }
     },
     "%lld sets missed their workout — retry puts them back." : {
-
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld set missed its workout — retry puts it back."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sets missed their workout — retry puts them back."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld short" : {
-      "comment" : "A set that many reps short of its plan"
+      "comment" : "A set that many reps short of its plan",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld short"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld short"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld steps" : {
       "comment" : "A gallery row: how many steps its roadmap holds\nHow many steps: beside Opens on a step's page, and Activity's row of the steps added within one minute\nWhat Coach Read: a roadmap's steps, where the read kept no count of the done ones",
@@ -1144,10 +1435,50 @@
       }
     },
     "%lld steps done" : {
-      "comment" : "What Coach Read: how many steps the person has done"
+      "comment" : "What Coach Read: how many steps the person has done",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld step done"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld steps done"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld steps found" : {
-      "comment" : "What Coach Read: how many steps a search found"
+      "comment" : "What Coach Read: how many steps a search found",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld step found"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld steps found"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld steps locked again" : {
       "comment" : "The band after a step is reset: how many steps it returned to Locked",
@@ -1223,8 +1554,50 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld steps · %2$lld done"
+            "state" : "translated",
+            "value" : "%1$#@steps@ · %2$#@done@"
+          },
+          "substitutions" : {
+            "done" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg done"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg done"
+                    }
+                  }
+                }
+              }
+            },
+            "steps" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg step"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg steps"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -1234,8 +1607,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld subtasks added · %2$@"
+            "state" : "translated",
+            "value" : "%1$#@subtasks@ added · %2$@"
+          },
+          "substitutions" : {
+            "subtasks" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg subtask"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg subtasks"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -1268,17 +1663,79 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld to go in %2$@"
+            "state" : "translated",
+            "value" : "%1$#@remaining@ in %2$@"
+          },
+          "substitutions" : {
+            "remaining" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg to go"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg to go"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "%lld to go in its subtree" : {
-      "comment" : "An Up next step's status: how many steps the subtree it owns has to go"
+      "comment" : "An Up next step's status: how many steps the subtree it owns has to go",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld to go in its subtree"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld to go in its subtree"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld up next" : {
-      "comment" : "The title of Next's menu on the Graph: how many steps are Up next"
+      "comment" : "The title of Next's menu on the Graph: how many steps are Up next",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld up next"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld up next"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld weeks" : {
       "localizations" : {
@@ -1353,16 +1810,92 @@
       "comment" : "Between two sets of a varied scheme read aloud"
     },
     "/ %lld days" : {
-
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "/ %lld day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "/ %lld days"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "/ %lld months" : {
-
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "/ %lld month"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "/ %lld months"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "/ %lld weeks" : {
-
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "/ %lld week"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "/ %lld weeks"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "/ %lld years" : {
-
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "/ %lld year"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "/ %lld years"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "/ day" : {
 
@@ -1452,7 +1985,26 @@
 
     },
     "A set note runs to %lld bytes." : {
-
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A set note runs to %lld byte."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A set note runs to %lld bytes."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "A shared workout is public for 30 days, until you end it." : {
 
@@ -1776,7 +2328,27 @@
       "comment" : "A roadmap's delete question: the one roadmap whose one step opens it"
     },
     "And %lld more." : {
-      "comment" : "Under a plan's first steps: how many more steps it brings"
+      "comment" : "Under a plan's first steps: how many more steps it brings",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "And %lld more."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "And %lld more."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Another AI request is still running. Nothing was recorded." : {
 
@@ -1845,7 +2417,27 @@
 
     },
     "Applied · %lld changes" : {
-      "comment" : "The band once a proposal is applied: how many changes it made"
+      "comment" : "The band once a proposal is applied: how many changes it made",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Applied · %lld change"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Applied · %lld changes"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Applied · 1 change" : {
 
@@ -1927,7 +2519,7 @@
 
     },
     "Bodyweight" : {
-
+      "comment" : "The weigh-ins screen: its title, and the log's way to it"
     },
     "Bodyweight chart" : {
 
@@ -2100,7 +2692,7 @@
     "Coach declined to answer this." : {
 
     },
-    "Coach didn’t answer. Try again in a moment" : {
+    "Coach didn’t answer. Try again in a moment." : {
 
     },
     "Coach is answering another message. Try again when it finishes." : {
@@ -2889,7 +3481,27 @@
 
     },
     "Guides, +%lld from above" : {
-      "comment" : "VoiceOver's label of the title menu's Guides tile: how many guides of the roadmaps above the roadmap apply too"
+      "comment" : "VoiceOver's label of the title menu's Guides tile: how many guides of the roadmaps above the roadmap apply too",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Guides, +%lld from above"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Guides, +%lld from above"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Gym" : {
 
@@ -3171,7 +3783,27 @@
       "comment" : "The Board's group of steps that still need another step"
     },
     "Locked · %lld to go" : {
-      "comment" : "A Locked step on another step's page: how many steps stand before it"
+      "comment" : "A Locked step on another step's page: how many steps stand before it",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Locked · %lld to go"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Locked · %lld to go"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Log %@" : {
       "comment" : "The workout control's action, spoken: Log 100 × 5"
@@ -3434,8 +4066,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Needs %1$@ +%2$lld · %3$lld to go"
+            "state" : "translated",
+            "value" : "Needs %1$@ +%2$lld · %3$#@remaining@"
+          },
+          "substitutions" : {
+            "remaining" : {
+              "argNum" : 3,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg to go"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg to go"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -3467,8 +4121,30 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "Needs %1$@ · %2$lld to go"
+            "state" : "translated",
+            "value" : "Needs %1$@ · %2$#@remaining@"
+          },
+          "substitutions" : {
+            "remaining" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg to go"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg to go"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -3765,7 +4441,7 @@
 
     },
     "Open" : {
-      "comment" : "A target of no sets: an open plan"
+      "comment" : "A Board row's swipe action: go into the roadmap the step opens"
     },
     "Open Roadmap" : {
 
@@ -3789,7 +4465,7 @@
 
     },
     "Open since %@" : {
-      "comment" : "A hidden workout's row: Open since 9:41, or Open since yesterday at 9:41"
+      "comment" : "A hidden workout's row: %@ is the time it began (9:41) when that was today, else its day and time joined by a middle dot (yesterday · 9:41, Sep 23 · 9:41), the day maybe the lowercase word yesterday"
     },
     "Open workout" : {
 
@@ -3846,7 +4522,7 @@
 
     },
     "Owner" : {
-
+      "comment" : "A Live Activity action's parameter, which Shortcuts may name: the account the workout belongs to"
     },
     "Paddle" : {
 
@@ -3900,7 +4576,7 @@
 
     },
     "Plan" : {
-      "comment" : "What the finish receipt compares a set against: the routine's plan"
+      "comment" : "The account sheet's row for the person's subscription: Free or Windmill One"
     },
     "Plan a goal as steps that unlock each other." : {
 
@@ -3967,7 +4643,27 @@
 
     },
     "Read the photo · your roadmap · %lld steps" : {
-      "comment" : "Under a Coach answer to a photo: the photo, and how many steps Coach read"
+      "comment" : "Under a Coach answer to a photo: the photo, and how many steps Coach read",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Read the photo · your roadmap · %lld step"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Read the photo · your roadmap · %lld steps"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Read the wind" : {
 
@@ -3976,7 +4672,27 @@
 
     },
     "Read your roadmap · %lld steps" : {
-      "comment" : "Under a Coach answer: how many steps Coach read"
+      "comment" : "Under a Coach answer: how many steps Coach read",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Read your roadmap · %lld step"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Read your roadmap · %lld steps"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Read your roadmaps · %lld" : {
       "comment" : "Under a Coach answer: how many roadmaps Coach read"
@@ -4221,7 +4937,7 @@
     "Resend code" : {
 
     },
-    "Resend code in 0:%@" : {
+    "Resend code in %@" : {
 
     },
     "Reset" : {
@@ -4321,9 +5037,29 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Roadmap planted · %1$#@steps@ · %2$lld already done"
+            "value" : "Roadmap planted · %1$#@steps@ · %2$#@done@"
           },
           "substitutions" : {
+            "done" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg already done"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg already done"
+                    }
+                  }
+                }
+              }
+            },
             "steps" : {
               "argNum" : 1,
               "formatSpecifier" : "lld",
@@ -4712,10 +5448,60 @@
 
     },
     "Split %@ into %lld steps" : {
-      "comment" : "A proposal's change: the step split, and into how many"
+      "comment" : "A proposal's change: the step split, and into how many",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Split %1$@ into %2$#@steps@"
+          },
+          "substitutions" : {
+            "steps" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg step"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg steps"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Split into %lld steps" : {
-      "comment" : "A proposal's section: how many steps the step becomes"
+      "comment" : "A proposal's section: how many steps the step becomes",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Split into %lld step"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Split into %lld steps"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Squat" : {
 
@@ -5375,10 +6161,48 @@
 
     },
     "Use %lld characters or fewer." : {
-
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Use %lld character or fewer."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Use %lld characters or fewer."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Use %lld movements or fewer." : {
-
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Use %lld movement or fewer."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Use %lld movements or fewer."
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Use Your Agent" : {
 
@@ -5850,7 +6674,27 @@
 
     },
     "and %lld more" : {
-      "comment" : "A proposal's card: how many of its changes it lists no line of"
+      "comment" : "A proposal's card: how many of its changes it lists no line of",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "and %lld more"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "and %lld more"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "bodyweight" : {
       "comment" : "A bodyweight movement's load with nothing added"
@@ -5911,6 +6755,18 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Open"
+          }
+        }
+      }
+    },
+    "equipment.bodyweight" : {
+      "comment" : "An equipment choice: a movement lifted with the person's own weight, beside Barbell and Machine",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Bodyweight"
           }
         }
       }
@@ -6034,6 +6890,18 @@
         }
       }
     },
+    "planned-sets.open" : {
+      "comment" : "A target of no sets: an open plan, as many sets as the day brings",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open"
+          }
+        }
+      }
+    },
     "proposal-state.removed" : {
       "comment" : "How a removal proposal settled: its routine was removed",
       "extractionState" : "extracted_with_value",
@@ -6057,6 +6925,18 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Performed"
+          }
+        }
+      }
+    },
+    "receipt-basis.plan" : {
+      "comment" : "What the finish receipt compares a set against: the routine's plan",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Plan"
           }
         }
       }
@@ -6113,7 +6993,7 @@
 
     },
     "since %@" : {
-      "comment" : "When a tool was connected: since Sep 23, or since yesterday"
+      "comment" : "When a tool was connected, in its row's meta line: %@ is a date (Sep 23, with its year when not this one) or the lowercase word today or yesterday"
     },
     "something you copied down" : {
       "comment" : "Where an echoed passage came from"

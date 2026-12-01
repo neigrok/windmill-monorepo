@@ -125,7 +125,7 @@ struct OnboardingScreen: View {
                     if let eyebrow = item.eyebrow {
                       HStack(spacing: 8) {
                         Circle().fill(item == .roadmap ? OnboardingSpecimen.clayKind : item == .journal ? JournalPalette.lamp : GymPalette.accent).frame(width: 7, height: 7).accessibilityHidden(true)
-                        Text(String(localized: eyebrow).uppercased()).font(ShellType.caption).foregroundStyle(ShellPalette.inkDim)
+                        Text(String(localized: eyebrow).uppercased(with: .app)).font(ShellType.caption).foregroundStyle(ShellPalette.inkDim)
                           .accessibilityIdentifier("onboarding-eyebrow").accessibilitySortPriority(70)
                       }
                     }
@@ -212,7 +212,7 @@ struct OnboardingPageControl: UIViewRepresentable {
     control.currentPage = page.rawValue
     control.currentPageIndicatorTintColor = UIColor(ShellPalette.ink)
     control.pageIndicatorTintColor = UIColor(ShellPalette.inkResting)
-    control.accessibilityLabel = String(localized: "Page \(page.rawValue + 1) of 4", locale: .copy, comment: "The introduction's page control: Page 2 of 4")
+    control.accessibilityLabel = String(localized: "Page \(page.rawValue + 1) of 4", locale: .app, comment: "The introduction's page control: Page 2 of 4")
     context.coordinator.change = change
   }
   func makeCoordinator() -> Coordinator { Coordinator(change: change) }

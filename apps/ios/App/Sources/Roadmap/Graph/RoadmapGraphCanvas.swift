@@ -114,7 +114,7 @@ struct GraphNextBar: View {
           }
         }
       } header: {
-        Text(String(localized: "\(rows.count) up next", locale: .copy, comment: "The title of Next's menu on the Graph: how many steps are Up next"))
+        Text(String(localized: "\(rows.count) up next", locale: .app, comment: "The title of Next's menu on the Graph: how many steps are Up next"))
           .onAppear { roadmap.nextOpened() }
       }
     } label: {

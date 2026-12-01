@@ -220,7 +220,7 @@ final class SubscriptionModel {
     return true
   }
 
-  func youPlanRowValue(locale: Locale = .autoupdatingCurrent) -> String? {
+  func youPlanRowValue(locale: Locale = .app) -> String? {
     if activityState == .confirming || activityState == .confirmingDelayed || activityState == .claimUnavailable {
       return String(localized: "Confirming")
     }

@@ -357,11 +357,11 @@ nonisolated enum WorkoutLogAnswer: Equatable {
   static func loggedSet(_ offer: WorkoutActivityOffer, movement: String?) -> WorkoutLogAnswer {
     let load = Readout.weight(offer.weightKg), reps = offer.reps
     guard let movement else {
-      return .logged(shown: String(localized: "Logged \(load) kg × \(reps).", locale: .copy),
-                     spoken: String(localized: "Logged \(load) kilograms, \(reps) reps.", locale: .copy))
+      return .logged(shown: String(localized: "Logged \(load) kg × \(reps).", locale: .app),
+                     spoken: String(localized: "Logged \(load) kilograms, \(reps) reps.", locale: .app))
     }
-    return .logged(shown: String(localized: "Logged \(load) kg × \(reps) · \(movement).", locale: .copy),
-                   spoken: String(localized: "Logged \(load) kilograms, \(reps) reps, \(movement).", locale: .copy))
+    return .logged(shown: String(localized: "Logged \(load) kg × \(reps) · \(movement).", locale: .app),
+                   spoken: String(localized: "Logged \(load) kilograms, \(reps) reps, \(movement).", locale: .app))
   }
 
   // What Siri shows and says for the answer: the shortcut names what happened; the Live Activity's button and the control log or open in silence.

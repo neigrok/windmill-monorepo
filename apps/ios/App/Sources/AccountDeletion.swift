@@ -15,11 +15,11 @@ enum AccountDeletion: Equatable {
   static func unconfirmedLine(_ count: Int) -> String? {
     if count == 0 { return nil }
     return String(localized: "\(count) changes on this phone haven’t been confirmed by your account. They are deleted too.",
-                  locale: .copy, comment: "Delete account's line for the changes the account has not confirmed")
+                  locale: .app, comment: "Delete account's line for the changes the account has not confirmed")
   }
 
   // 27d: the last day a sign-in brings the account back, in the person's locale.
-  static func returnLine(_ closingOn: Date, locale: Locale = .autoupdatingCurrent) -> String {
+  static func returnLine(_ closingOn: Date, locale: Locale = .app) -> String {
     let day = closingOn.formatted(Date.FormatStyle(locale: locale).month(.abbreviated).day())
     return String(localized: "Sign in before \(day) to bring it back.", comment: "The account's last day back: Sign in before Dec 8 to bring it back.")
   }

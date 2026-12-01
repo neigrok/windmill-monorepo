@@ -3,25 +3,22 @@ import DomainKit
 
 // The room's counted things, each a plural message in the String Catalog: *1 set*, *3 sets*.
 nonisolated enum GymCount {
-  enum Noun { case set, rep, movement, workout, week, routine, note, weighIn, customMovement, change, suggestedChange, moreChange, hour, minute, second }
+  enum Noun { case set, rep, movement, workout, week, routine, note, weighIn, customMovement, change, suggestedChange, moreChange }
 
   static func of(_ count: Int, _ noun: Noun) -> String {
     switch noun {
-    case .set: String(localized: "\(count) sets", locale: .copy)
-    case .rep: String(localized: "\(count) reps", locale: .copy)
-    case .movement: String(localized: "\(count) movements", locale: .copy)
-    case .workout: String(localized: "\(count) workouts", locale: .copy)
-    case .week: String(localized: "\(count) weeks", locale: .copy)
-    case .routine: String(localized: "\(count) routines", locale: .copy)
-    case .note: String(localized: "\(count) notes", locale: .copy)
-    case .weighIn: String(localized: "\(count) weigh-ins", locale: .copy)
-    case .customMovement: String(localized: "\(count) custom movements", locale: .copy)
-    case .change: String(localized: "\(count) changes", locale: .copy)
-    case .suggestedChange: String(localized: "\(count) suggested changes", locale: .copy)
-    case .moreChange: String(localized: "\(count) more changes", locale: .copy)
-    case .hour: String(localized: "\(count) hours", locale: .copy)
-    case .minute: String(localized: "\(count) minutes", locale: .copy)
-    case .second: String(localized: "\(count) seconds", locale: .copy)
+    case .set: String(localized: "\(count) sets", locale: .app)
+    case .rep: String(localized: "\(count) reps", locale: .app)
+    case .movement: String(localized: "\(count) movements", locale: .app)
+    case .workout: String(localized: "\(count) workouts", locale: .app)
+    case .week: String(localized: "\(count) weeks", locale: .app)
+    case .routine: String(localized: "\(count) routines", locale: .app)
+    case .note: String(localized: "\(count) notes", locale: .app)
+    case .weighIn: String(localized: "\(count) weigh-ins", locale: .app)
+    case .customMovement: String(localized: "\(count) custom movements", locale: .app)
+    case .change: String(localized: "\(count) changes", locale: .app)
+    case .suggestedChange: String(localized: "\(count) suggested changes", locale: .app)
+    case .moreChange: String(localized: "\(count) more changes", locale: .app)
     }
   }
 }
@@ -33,7 +30,7 @@ nonisolated struct GymDate {
   let locale: Locale
   let calendar: Calendar
 
-  init(_ moment: Moment = Moment(now: Instant(Date()), zone: DeviceZone()), locale: Locale = .autoupdatingCurrent) {
+  init(_ moment: Moment = Moment(now: Instant(Date()), zone: DeviceZone()), locale: Locale = .app) {
     var calendar = locale.calendar
     calendar.timeZone = .gmt
     self.moment = moment; self.locale = locale; self.calendar = calendar

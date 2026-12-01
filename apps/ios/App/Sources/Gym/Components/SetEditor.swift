@@ -4,25 +4,13 @@ import Observation
 import DomainKit
 import GymDomain
 
-// A load as typed: decimal digits of any script, the point, the comma or the locale's separator, and a leading minus or its
-// typographic sign where the basis is signed, rounded to the hundredth and within 500 kg of zero; nil for anything else, an
-// empty field included.
+// A load as typed (`TypedNumber`), with a leading minus where the basis is signed, rounded to the hundredth and within 500 kg
+// of zero; nil for anything else, an empty field included.
 nonisolated enum LoadText {
   static let bound = 500.0
-  static let separators: Set<Character> = [".", ",", "٫"]
-  static let directionMarks: Set<Character> = ["\u{200E}", "\u{200F}", "\u{061C}"]
 
-  static func parse(_ text: String, signed: Bool, locale: Locale = .current) -> Double? {
-    let separators = separators.union(locale.decimalSeparator.map { Set($0) } ?? [])
-    var digits = String(text.trimmingCharacters(in: .whitespaces).compactMap { (character: Character) -> Character? in
-      if directionMarks.contains(character) { return nil }
-      if character == "−" { return "-" }
-      if separators.contains(character) { return "." }
-      if character.unicodeScalars.first?.properties.numericType == .decimal, let digit = character.wholeNumberValue {
-        return Character(String(digit))
-      }
-      return character
-    })
+  static func parse(_ text: String, signed: Bool, locale: Locale = .app) -> Double? {
+    var digits = TypedNumber.plain(text.trimmingCharacters(in: .whitespaces), locale: locale)
     let negative = digits.hasPrefix("-")
     if negative { digits.removeFirst() }
     let digit = { (character: Character) in ("0"..."9").contains(character) }
@@ -33,9 +21,9 @@ nonisolated enum LoadText {
   }
 
   // The field's text for a load, in the locale's decimal separator.
-  static func typed(_ weightKg: Double?, locale: Locale = .current) -> String {
+  static func typed(_ weightKg: Double?, locale: Locale = .app) -> String {
     guard let weightKg else { return "" }
-    return Readout.weight(weightKg).replacingOccurrences(of: ".", with: locale.decimalSeparator ?? ".")
+    return TypedNumber.typed(Readout.weight(weightKg), locale: locale)
   }
 
   // What a field's text stands for as it is typed: the load it reads; else no load, where the field is emptied and may
@@ -88,8 +76,9 @@ struct LoadField: View {
 
   var standsFor: Double? { LoadText.standsFor(typed, signed: basis.signed, opening: opening, clearable: kind.clearable) }
 
+  // The placeholder stands only in an empty field, so a long one, *Gewicht*, never widens a field that holds a load.
   var body: some View {
-    TextField(kind.placeholder, text: $typed).keyboardType(.decimalPad).focused(focus)
+    TextField(typed.isEmpty ? kind.placeholder : "", text: $typed).keyboardType(.decimalPad).focused(focus)
       .onAppear { typed = LoadText.typed(load) }
       .onChange(of: focus.wrappedValue) { _, typing in
         typed = LoadText.typed(load)
@@ -221,14 +210,14 @@ struct RestPicker: View {
 
   var noteBytes: Int { SetRules.note.measure(note) }
   var noteCounter: String? {
-    noteBytes >= SetRules.note.max * 4 / 5 ? String(localized: "\(noteBytes) of \(SetRules.note.max) bytes", locale: .copy) : nil
+    noteBytes >= SetRules.note.max * 4 / 5 ? String(localized: "\(noteBytes) of \(SetRules.note.max) bytes", locale: .app) : nil
   }
   var problem: String? {
     guard weightKg.isFinite else { return String(localized: "That is not a number yet.") }
     guard SetRules.loggedReps.contains(reps) else {
-      return String(localized: "Whole reps, \(SetRules.loggedReps.lowerBound)–\(SetRules.loggedReps.upperBound).", locale: .copy)
+      return String(localized: "Whole reps, \(SetRules.loggedReps.lowerBound)–\(SetRules.loggedReps.upperBound).", locale: .app)
     }
-    guard noteBytes <= SetRules.note.max else { return String(localized: "A set note runs to \(SetRules.note.max) bytes.", locale: .copy) }
+    guard noteBytes <= SetRules.note.max else { return String(localized: "A set note runs to \(SetRules.note.max) bytes.", locale: .app) }
     return nil
   }
   var value: TrainingSet {
@@ -305,9 +294,9 @@ struct SetEditor: View {
   var place: String {
     let siblings = (gym.log?.sets(session: draft.original.sessionId) ?? []).filter { $0.exerciseId == draft.original.exerciseId }
     if siblings.contains(where: { $0.id == draft.original.id }) {
-      return String(localized: "Set \(SetRow.marker(draft.original, in: siblings))", locale: .copy, comment: "A set by its place: Set 3")
+      return String(localized: "Set \(SetRow.marker(draft.original, in: siblings))", locale: .app, comment: "A set by its place: Set 3")
     }
-    return draft.original.setNumber.map { String(localized: "Set \(String($0))", locale: .copy, comment: "A set by its place: Set 3") } ?? String(localized: "Fix set")
+    return draft.original.setNumber.map { String(localized: "Set \(String($0))", locale: .app, comment: "A set by its place: Set 3") } ?? String(localized: "Fix set")
   }
 
   var body: some View {

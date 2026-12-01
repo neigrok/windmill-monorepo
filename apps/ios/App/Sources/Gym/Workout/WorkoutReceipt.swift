@@ -91,8 +91,8 @@ nonisolated struct WorkoutReview: Decodable, Sendable {
                         comment: "The record a set beat: past 100 from Sep 23, or past 100 from yesterday")
       switch kind {
       case "e1rm": return String(localized: "\(name) e1RM \(Readout.weight(value)) kg — \(past).")
-      case "heaviest": return String(localized: "\(name) \(Readout.weight(value)) kg × \(reps) — \(past).", locale: .copy)
-      case "reps-at-weight": return String(localized: "\(name) \(reps) reps at \(Readout.weight(weightKg)) kg — \(past).", locale: .copy)
+      case "heaviest": return String(localized: "\(name) \(Readout.weight(value)) kg × \(reps) — \(past).", locale: .app)
+      case "reps-at-weight": return String(localized: "\(name) \(reps) reps at \(Readout.weight(weightKg)) kg — \(past).", locale: .app)
       default: return nil
       }
     }
@@ -123,7 +123,7 @@ nonisolated struct WorkoutReview: Decodable, Sendable {
     var basis: Basis { planned?.top != nil ? .plan : before != nil ? .lastTime : .performed }
     var source: String {
       switch basis {
-      case .plan: String(localized: "Plan", comment: "What the finish receipt compares a set against: the routine's plan")
+      case .plan: String(localized: "receipt-basis.plan", defaultValue: "Plan", comment: "What the finish receipt compares a set against: the routine's plan")
       case .lastTime: String(localized: "Last time")
       case .performed: String(localized: "receipt-basis.performed", defaultValue: "Performed",
                               comment: "What the finish receipt compares a set against: nothing, only what was lifted")

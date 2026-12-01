@@ -223,7 +223,7 @@ struct SetAsideSheet: View {
         }
         Section {
           Button("Discard All", role: .destructive) { roadmap.askDiscardAll() }.accessibilityIdentifier("roadmap-set-aside-discard-all")
-            .confirmationDialog(String(localized: "Discard \(roadmap.landed.setAside.changes.count) changes?", locale: .copy,
+            .confirmationDialog(String(localized: "Discard \(roadmap.landed.setAside.changes.count) changes?", locale: .app,
                                        comment: "The question Discard All asks in Set Aside: how many changes it discards"),
                                 isPresented: Binding(get: { roadmap.landed.asksDiscardAll }, set: { if !$0 { roadmap.answerDiscardAll(false) } }),
                                 titleVisibility: .visible) {

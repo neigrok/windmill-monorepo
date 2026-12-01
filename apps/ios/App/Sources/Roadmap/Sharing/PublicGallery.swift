@@ -316,7 +316,7 @@ struct PublicGalleryScreen: View {
         Button { gallery.open(row) } label: {
           VStack(alignment: .leading, spacing: 2) {
             Text(row.title).foregroundStyle(RoadmapPalette.ink)
-            Text(String(localized: "\(row.steps) steps", locale: .copy, comment: "A gallery row: how many steps its roadmap holds"))
+            Text(String(localized: "\(row.steps) steps", locale: .app, comment: "A gallery row: how many steps its roadmap holds"))
               .font(.footnote).foregroundStyle(RoadmapPalette.inkDim)
           }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityIdentifier("roadmap-gallery-row")

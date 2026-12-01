@@ -53,7 +53,7 @@ struct CoachHistoryScreen: View {
       let title = CoachCopy.proposalTitle(routine: String(localized: "This workout"), changes: gym.coachWorkoutChangeCount(proposal), removal: false)
       return ([title] + [settled].compactMap { $0 }).joined(separator: " · ")
     }
-    if !writes.routines.isEmpty { return String(localized: "Created \(writes.routines.count) routines", locale: .copy) }
+    if !writes.routines.isEmpty { return String(localized: "Created \(writes.routines.count) routines", locale: .app) }
     return nil
   }
   var body: some View {

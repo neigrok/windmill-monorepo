@@ -268,7 +268,7 @@ struct CoachTab: View {
   // a question past its bound as it is typed, else the last refused send.
   var notice: CoachNotice? {
     if coach.tooLongBy > 0 {
-      return CoachNotice(lines: [String(localized: "Too long by \(coach.tooLongBy.formatted()) characters. The limit is \(coach.textLimit.formatted()).")],
+      return CoachNotice(lines: [String(localized: "Too long by \(coach.tooLongBy.formatted(.number.locale(.app))) characters. The limit is \(coach.textLimit.formatted(.number.locale(.app))).")],
                          identifier: "coach-too-long")
     }
     guard let refusal = coach.refusal, refusal != .absent else { return nil }

@@ -72,6 +72,8 @@ struct WindmillApp: App {
     }
     .modifier(AppStartup(model: model))
     .modifier(StoreKitMessagesModifier(enabled: !settings.automated))
+    // Every view formats its numbers, dates and plurals in the app's language, not the phone's.
+    .environment(\.locale, .app)
     .task(id: scenePhase) {
       guard scenePhase == .active, model == nil else { return }
       await Task.yield()

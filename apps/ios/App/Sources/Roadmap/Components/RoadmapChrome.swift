@@ -64,25 +64,25 @@ extension RoadmapModel.Band.Says {
         return String(localized: "\(first) is up next", comment: "The band after a step is completed on its page: the one step it brought up next")
       }
       if inPlace {
-        return String(localized: "\(upNext.count) steps up next", locale: .copy,
+        return String(localized: "\(upNext.count) steps up next", locale: .app,
                       comment: "The band after a step is completed on its page: how many steps it brought up next")
       }
       if upNext.count == 1 {
-        return String(localized: "\(done) done · \(first) up next", locale: .copy,
+        return String(localized: "\(done) done · \(first) up next", locale: .app,
                       comment: "The band after a step is completed: the step's name, and the one step it brought up next")
       }
-      return String(localized: "\(done) done · \(upNext.count) up next", locale: .copy,
+      return String(localized: "\(done) done · \(upNext.count) up next", locale: .app,
                     comment: "The band after a step is completed: the step's name, and how many steps it brought up next")
     case .reset(let step, let locked):
       if locked == 0 { return String(localized: "\(RoadmapModel.Row.name(of: step)) reset", comment: "The band after a step is reset: the step's name") }
-      return String(localized: "\(locked) steps locked again", locale: .copy,
+      return String(localized: "\(locked) steps locked again", locale: .app,
                     comment: "The band after a step is reset: how many steps it returned to Locked")
     case .deleted(let step):
       return String(localized: "\(RoadmapModel.Row.name(of: step)) deleted", comment: "The band while a delete is held: the name of the step or of the roadmap, a subtask's words or a link's title")
     case .deletedSteps(let count):
-      return String(localized: "\(count) steps deleted", locale: .copy, comment: "The band while a delete of several steps is held: how many")
+      return String(localized: "\(count) steps deleted", locale: .app, comment: "The band while a delete of several steps is held: how many")
     case .recolored(let count):
-      return String(localized: "\(count) steps recolored", locale: .copy, comment: "The band after several steps are moved to one kind: how many")
+      return String(localized: "\(count) steps recolored", locale: .app, comment: "The band after several steps are moved to one kind: how many")
     case .removedKind(let name):
       return String(localized: "\(name) removed", comment: "The band after a kind no step wears is removed: the kind's name")
     case .created(let step, let group):
@@ -96,7 +96,7 @@ extension RoadmapModel.Band.Says {
     case .deletedRoadmap(let title):
       return String(localized: "\(ListedRoadmap.name(of: title)) deleted", comment: "The band while a delete is held: the name of the step or of the roadmap, a subtask's words or a link's title")
     case .forked(let steps):
-      return String(localized: "Forked · \(steps) steps planted", locale: .copy, comment: "The band once a fork's copy opens: how many steps it planted")
+      return String(localized: "Forked · \(steps) steps planted", locale: .app, comment: "The band once a fork's copy opens: how many steps it planted")
     case .unforked(let offline):
       return offline ? String(localized: "Forking needs a connection.") : String(localized: "Couldn’t fork this roadmap. Try again.")
     case .checked(_, let label):
@@ -106,11 +106,11 @@ extension RoadmapModel.Band.Says {
     case .deletedConversation: return String(localized: "Conversation deleted", comment: "The band while History's delete of a Coach conversation is held")
     case .applied(let changes): return ProposalWords.applied(changes)
     case .planted(let steps, let done):
-      if done == 0 { return String(localized: "Roadmap planted · \(steps) steps", locale: .copy, comment: "The band once a roadmap is planted from a plan: how many steps it holds") }
-      return String(localized: "Roadmap planted · \(steps) steps · \(done) already done", locale: .copy,
+      if done == 0 { return String(localized: "Roadmap planted · \(steps) steps", locale: .app, comment: "The band once a roadmap is planted from a plan: how many steps it holds") }
+      return String(localized: "Roadmap planted · \(steps) steps · \(done) already done", locale: .app,
                     comment: "The band once a roadmap is planted from a plan: how many steps it holds, and how many of them the plan brought done")
     case .added(let steps):
-      return String(localized: "Added \(steps) steps", locale: .copy, comment: "The band once steps pasted into a roadmap are added: how many")
+      return String(localized: "Added \(steps) steps", locale: .app, comment: "The band once steps pasted into a roadmap are added: how many")
     case .noText: return String(localized: "No text to paste", comment: "The band when Paste Steps finds no text on the clipboard")
     case .pasteRefused: return String(localized: "Paste not allowed", comment: "The band when the system was not allowed to hand Paste Steps the copied text")
     case .attached: return String(localized: "Roadmap attached")
@@ -125,7 +125,7 @@ extension RoadmapModel.Band.Says {
     // An Undo that brought nothing back (02.10d, 06.5c): a delete names what could not come back, one thing by its name
     // and several steps by their count, and any other act could not be undone.
     case .unrestored(.deletedSteps(let count)):
-      return String(localized: "Couldn’t bring back \(count) steps", locale: .copy, comment: "The band after an Undo of a delete of several steps brought none back: how many")
+      return String(localized: "Couldn’t bring back \(count) steps", locale: .app, comment: "The band after an Undo of a delete of several steps brought none back: how many")
     case .unrestored(let receipt):
       let lost: String? = switch receipt {
       case .deleted(let step): RoadmapModel.Row.name(of: step)
@@ -170,7 +170,7 @@ struct DeleteQuestion: ViewModifier {
   // What a delete takes with it: the step alone, and each step that follows it is read through it.
   static func cost(followers: Int) -> String {
     if followers == 0 { return String(localized: "Removes this step") }
-    return String(localized: "Removes this step · \(followers) branches resplice", locale: .copy,
+    return String(localized: "Removes this step · \(followers) branches resplice", locale: .app,
                   comment: "A step's delete question: how many steps that follow the step are linked past it")
   }
 }
@@ -192,7 +192,7 @@ struct DeleteStepsQuestion: ViewModifier {
 
   func body(content: Content) -> some View {
     let steps = asked?.steps ?? 0
-    return content.confirmationDialog(String(localized: "Delete \(steps) steps?", locale: .copy, comment: "The question a delete of several steps asks: how many"),
+    return content.confirmationDialog(String(localized: "Delete \(steps) steps?", locale: .app, comment: "The question a delete of several steps asks: how many"),
                                       isPresented: Binding(get: { asked != nil }, set: { if !$0 { roadmap.answer(delete: false) } }), titleVisibility: .visible) {
       Button(Self.delete(steps), role: .destructive) { roadmap.answer(delete: true) }
     } message: {
@@ -202,13 +202,13 @@ struct DeleteStepsQuestion: ViewModifier {
 
   // The bottom toolbar's button and the question's answer: Delete N Steps.
   static func delete(_ steps: Int) -> String {
-    String(localized: "Delete \(steps) Steps", locale: .copy, comment: "The button that deletes the steps chosen, and the answer of its question: how many")
+    String(localized: "Delete \(steps) Steps", locale: .app, comment: "The button that deletes the steps chosen, and the answer of its question: how many")
   }
 
   // What the delete takes with it: the steps, and each step outside them that follows one is read past it.
   static func cost(steps: Int, followers: Int) -> String {
-    if followers == 0 { return String(localized: "Removes \(steps) steps", locale: .copy, comment: "A delete of several steps: how many it removes") }
-    return String(localized: "Removes \(steps) steps · \(followers) branches resplice", locale: .copy,
+    if followers == 0 { return String(localized: "Removes \(steps) steps", locale: .app, comment: "A delete of several steps: how many it removes") }
+    return String(localized: "Removes \(steps) steps · \(followers) branches resplice", locale: .app,
                   comment: "A delete of several steps: how many it removes, and how many steps that follow them are linked past them")
   }
 }
@@ -247,14 +247,14 @@ struct DeleteRoadmapQuestion: ViewModifier {
       return String(localized: "Also removes the step that opens it in \(names[0])", comment: "A roadmap's delete question: the one roadmap whose one step opens it")
     }
     if names.count == 1 {
-      return String(localized: "Also removes \(openers.steps) steps that open it in \(names[0])", locale: .copy,
+      return String(localized: "Also removes \(openers.steps) steps that open it in \(names[0])", locale: .app,
                     comment: "A roadmap's delete question: how many steps open it, and the one roadmap that holds them")
     }
     if names.count == 2 {
-      return String(localized: "Also removes \(openers.steps) steps that open it, in \(names[0]) and \(names[1])", locale: .copy,
+      return String(localized: "Also removes \(openers.steps) steps that open it, in \(names[0]) and \(names[1])", locale: .app,
                     comment: "A roadmap's delete question: how many steps open it, and the two roadmaps that hold them")
     }
-    return String(localized: "Also removes \(openers.steps) steps that open it, in \(names[0]), \(names[1]) and \(names.count - 2) more roadmaps", locale: .copy,
+    return String(localized: "Also removes \(openers.steps) steps that open it, in \(names[0]), \(names[1]) and \(names.count - 2) more roadmaps", locale: .app,
                   comment: "A roadmap's delete question: how many steps open it, the first two roadmaps that hold them, and how many more roadmaps do")
   }
 }

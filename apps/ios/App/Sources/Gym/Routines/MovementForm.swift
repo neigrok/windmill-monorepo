@@ -112,7 +112,7 @@ struct MovementForm: View {
             if draft.base != nil { Text("Name and equipment apply everywhere. Targets stay in this routine.") }
           }
           Section {
-            Stepper("Sets: \(draft.targets.isOpen ? String(localized: "Open", comment: "A target of no sets: an open plan") : String(draft.targets.count))",
+            Stepper("Sets: \(draft.targets.isOpen ? String(localized: "planned-sets.open", defaultValue: "Open", comment: "A target of no sets: an open plan, as many sets as the day brings") : String(draft.targets.count))",
                     value: Binding(get: { draft.targets.count }, set: { draft.targets.setCount($0) }), in: 0...TargetsDraft.maxSets)
               .accessibilityIdentifier("gym-target-sets")
             if !draft.targets.isOpen {

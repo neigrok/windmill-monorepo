@@ -248,7 +248,7 @@ enum RoutinePlanning {
   // A routine holds at least one movement and at most the rule's most.
   static func movementsProblem(_ entries: [RoutineEntry]) -> String? {
     if entries.isEmpty { return String(localized: "A routine is at least one movement.") }
-    if entries.count > RoutineRules.entries.max { return String(localized: "Use \(RoutineRules.entries.max) movements or fewer.", locale: .copy) }
+    if entries.count > RoutineRules.entries.max { return String(localized: "Use \(RoutineRules.entries.max) movements or fewer.", locale: .app) }
     return nil
   }
 }

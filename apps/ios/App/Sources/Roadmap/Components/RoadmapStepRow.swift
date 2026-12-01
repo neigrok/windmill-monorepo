@@ -119,16 +119,16 @@ extension RoadmapModel.OpenRoadmap {
     if let needs = card.needs {
       let first = RoadmapModel.Row.name(of: tree.step(needs.first)?.label ?? "")
       if needs.extra == 0 {
-        return String(localized: "Needs \(first) · \(needs.toGo) to go", locale: .copy,
+        return String(localized: "Needs \(first) · \(needs.toGo) to go", locale: .app,
                       comment: "A Locked step's reason: the step it still needs, and how many steps stand before it")
       }
-      return String(localized: "Needs \(first) +\(needs.extra) · \(needs.toGo) to go", locale: .copy,
+      return String(localized: "Needs \(first) +\(needs.extra) · \(needs.toGo) to go", locale: .app,
                     comment: "A Locked step's reason: the first step it still needs, how many more it needs, and how many steps stand before it")
     }
     guard let unlocks = card.unlocks else { return nil }
     let first = RoadmapModel.Row.name(of: tree.step(unlocks.first)?.label ?? "")
     if unlocks.extra == 0 { return String(localized: "Unlocks \(first)", comment: "An Up next step's reason: the step that finishing it unlocks") }
-    return String(localized: "Unlocks \(first) +\(unlocks.extra)", locale: .copy,
+    return String(localized: "Unlocks \(first) +\(unlocks.extra)", locale: .app,
                   comment: "An Up next step's reason: the first step that finishing it unlocks, and how many more")
   }
 }

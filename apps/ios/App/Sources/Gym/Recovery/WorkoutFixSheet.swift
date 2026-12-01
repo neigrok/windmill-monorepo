@@ -71,7 +71,7 @@ struct WorkoutFixSheet: View {
   // What holds Save and retry is said in the band below the form, as the Fix set sheet says its problem.
   var held: String? {
     let excess = fix.sets.count - 200
-    if excess > 0 { return String(localized: "Over 200 sets · remove \(excess).", locale: .copy) }
+    if excess > 0 { return String(localized: "Over 200 sets · remove \(excess).", locale: .app) }
     if let refusal = gym.fixRefusal(fix) { return WorkoutRecovery.Reason(refusal).line(stranded: 0) }
     return gym.canSendRecovery ? nil : gym.recoveryWait
   }
