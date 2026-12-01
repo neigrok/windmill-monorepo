@@ -10,7 +10,7 @@ public struct LoadedReplica: Sendable {
   public private(set) var meta: ReplicaMeta
   // The entries the load read and every one written since, in commit order: the whole outbox, or what `entrySelection`
   // names, and then `unreadCommitOrder` is the highest commit order among the entries it left unread, 0 when none.
-  private(set) var loadedEntries: [OutboxEntry]
+  private(set) var loadedEntries: [IndexedEntry]
   let entrySelection: EntrySelection
   let unreadCommitOrder: Int64
   // The scopes uncovered projections target as the load found them, which a partial load cannot read off its entries.
@@ -36,13 +36,13 @@ public struct LoadedReplica: Sendable {
 
   // Cursors, known scopes and staging digests are always loaded whole; rows, outbox entries, notices and the journal as a
   // planner needs, `notices` nil when they were not loaded. Device rows are keyed by product, then by their key's bytes.
-  public init(meta: ReplicaMeta, outbox: [OutboxEntry] = [], entries: EntrySelection = .every, unreadCommitOrder: Int64 = 0,
+  public init(meta: ReplicaMeta, outbox: [IndexedEntry] = [], entries: EntrySelection = .every, unreadCommitOrder: Int64 = 0,
               projectionTargets: [ScopeRef] = [], confirmed: [ScopeRef: Rows] = [:], staging: [ScopeRef: Staging] = [:],
               spent: [ScopeRef: [RecordKey: SpentID]] = [:], cursors: [ScopeRef: CursorRecord] = [:],
               known: [ScopeRef: KnownKind] = [:], notices: [Notice]? = [], deviceRows: [String: JSON.Object] = [:],
               journal: LoadedJournal = .whole(Journal()), wholeScopes: Bool, isActive: Bool = false) {
     self.meta = meta
-    loadedEntries = outbox.sorted { $0.commitOrder < $1.commitOrder }
+    loadedEntries = outbox.sorted { $0.entry.commitOrder < $1.entry.commitOrder }
     entrySelection = entries
     self.unreadCommitOrder = unreadCommitOrder
     loadedProjectionTargets = projectionTargets
@@ -79,37 +79,52 @@ public struct LoadedReplica: Sendable {
   // Every entry, in commit order; reading it after a load of part of the outbox is a loader bug, and traps.
   public var outbox: [OutboxEntry] {
     precondition(entrySelection.all, "the whole outbox of \(meta.replica) was read but not loaded")
-    return loadedEntries
+    return loadedEntries.map(\.entry)
   }
 
   // Every entry with effects in a scope, in commit order; after a load of part of the outbox, reading a scope it did not
   // load whole traps.
   public func entries(in scope: ScopeRef) -> [OutboxEntry] {
     precondition(entrySelection.all || entrySelection.scopes.contains(scope), "the entries of \(scope) were read but not loaded")
-    return loadedEntries.filter { $0.scopes.contains(scope) }
+    return loadedEntries.map(\.entry).filter { $0.scopes.contains(scope) }
   }
 
-  // The entries that touch one record, in commit order; after a load of part of the outbox, reading a record whose row it did not read traps.
-  public func entries(touching key: RecordKey, in scope: ScopeRef) -> [OutboxEntry] {
-    precondition(entrySelection.all || confirmed[scope]?.wasRead(key) == true, "the entries touching \(key) were read but not loaded")
-    return loadedEntries.filter { $0.deltas(in: scope).contains { $0.key == key } }
+  // The entries that touch any of `records`, in commit order, each once; after a load of part of the outbox, asking for a
+  // record whose row it did not read traps.
+  public func entries(touching records: [RecordAddress]) -> [OutboxEntry] {
+    for record in records {
+      precondition(holdsEntries(touching: record.key, in: record.scope), "the entries touching \(record.key) were read but not loaded")
+    }
+    let named = Dictionary(grouping: records, by: \.scope).mapValues { Rows.Coverage.some(keys: Set($0.map(\.key)), types: [], empty: false) }
+    return loadedEntries.filter { indexed in named.contains { indexed.touches($0.value, in: $0.key) } }.map(\.entry)
   }
 
   // The entries that touch a record the load read, in commit order: every entry after a load of the whole outbox, and
-  // otherwise those that touch a record the rows it read cover. Views fold these and the silent fold searches them, since
-  // no other entry changes what those records draw.
+  // otherwise those that touch a record the rows it read cover. The silent fold searches these, since no other entry
+  // changes what those records draw.
   public var entriesTouchingReads: [OutboxEntry] {
-    if entrySelection.all { return loadedEntries }
-    return loadedEntries.filter { entry in
-      entry.effects().contains { effect in effect.deltas.contains { delta in confirmed[effect.scope].map { $0.covers(delta.key) } ?? wholeScopes } }
+    if entrySelection.all { return loadedEntries.map(\.entry) }
+    return loadedEntries.filter { indexed in
+      indexed.every.keys.contains { scope in confirmed[scope].map { indexed.touches($0.coverage, in: scope) } ?? wholeScopes }
+    }.map(\.entry)
+  }
+
+  // §7.6 what views fold in `scope`: each entry's deltas there of the records the load read, entry by entry in commit order,
+  // an opted entry's only while its projection into the scope is uncovered.
+  public func pendingDeltas(in scope: ScopeRef) -> [(entry: OutboxEntry, deltas: [Delta])] {
+    let coverage = rows(scope).coverage
+    return loadedEntries.compactMap { indexed in
+      let deltas = indexed.activeDeltas(in: scope, of: coverage)
+      return deltas.isEmpty ? nil : (indexed.entry, deltas)
     }
   }
 
   // Every entry of each gesture that holds a held entry, in commit order.
   public var heldGestures: [OutboxEntry] {
     precondition(entrySelection.all || entrySelection.heldGestures, "the held gestures of \(meta.replica) were read but not loaded")
-    let held = loadedEntries.filter { $0.state == .held }.map(\.gestureId)
-    return loadedEntries.filter { entry in held.contains { $0.utf8.elementsEqual(entry.gestureId.utf8) } }
+    let entries = loadedEntries.map(\.entry)
+    let held = entries.filter { $0.state == .held }.map(\.gestureId)
+    return entries.filter { entry in held.contains { $0.utf8.elementsEqual(entry.gestureId.utf8) } }
   }
 
   // §7.5 step 2: an acked entry of the replica's epoch is covered in a scope whose stored cursor has received `seq` there
@@ -131,7 +146,7 @@ public struct LoadedReplica: Sendable {
   // reads its covered selection.
   public func covered(in scope: ScopeRef) -> [OutboxEntry] {
     precondition(entrySelection.all || entrySelection.covered?.scope == scope, "the covered entries of \(scope) were read but not loaded")
-    return loadedEntries.filter { entry in
+    return loadedEntries.map(\.entry).filter { entry in
       guard let predictions = entry.predictions else { return entry.scope == scope && covers(entry) }
       return predictions.contains { $0.scope == scope && !$0.covered && covers(entry, in: scope, at: $0.resultSeq) }
     }
@@ -145,7 +160,7 @@ public struct LoadedReplica: Sendable {
       return loadedProjectionTargets
     }
     var targets: [ScopeRef] = []
-    for projection in loadedEntries.flatMap({ $0.predictions ?? [] }) where !projection.covered && !targets.contains(projection.scope) {
+    for projection in loadedEntries.flatMap({ $0.entry.predictions ?? [] }) where !projection.covered && !targets.contains(projection.scope) {
       targets.append(projection.scope)
     }
     return targets
@@ -154,12 +169,12 @@ public struct LoadedReplica: Sendable {
   // The sent entry numbered `n`, which a push result answers.
   public func sentEntry(numbered n: Int64) -> OutboxEntry? {
     precondition(entrySelection.all || entrySelection.numbered.contains(n), "the sent entry \(n) was read but not loaded")
-    return loadedEntries.first { $0.state == .sent && $0.n == n }
+    return loadedEntries.first { $0.entry.state == .sent && $0.entry.n == n }?.entry
   }
 
   // The entries the load read, or that were written since, by local id.
   public func entry(_ localId: String) -> OutboxEntry? {
-    loadedEntries.first { $0.localId.utf8.elementsEqual(localId.utf8) }
+    loadedEntries.first { $0.entry.localId.utf8.elementsEqual(localId.utf8) }?.entry
   }
 
   // An entry the journal names, nil once it ended. A load of the journal reads every one it names; asking for another the
@@ -244,7 +259,7 @@ public struct LoadedReplica: Sendable {
   }
 
   // After every entry the replica holds, read or not, as its outbox stands now.
-  public var nextCommitOrder: Int64 { max(unreadCommitOrder, loadedEntries.map(\.commitOrder).max() ?? 0) + 1 }
+  public var nextCommitOrder: Int64 { max(unreadCommitOrder, loadedEntries.map(\.entry.commitOrder).max() ?? 0) + 1 }
 
   // MARK: Writing
 
@@ -263,9 +278,9 @@ public struct LoadedReplica: Sendable {
     case .putEntry(let entry):
       precondition(self.entry(entry.localId).map { $0.commitOrder == entry.commitOrder } ?? true,
                    "\(entry.localId) is another entry's local id, which is unique on the device")
-      loadedEntries.removeAll { $0.localId.utf8.elementsEqual(entry.localId.utf8) }
-      loadedEntries.insert(entry, at: loadedEntries.firstIndex { $0.commitOrder > entry.commitOrder } ?? loadedEntries.endIndex)
-    case .deleteEntry(let localId): loadedEntries.removeAll { $0.localId.utf8.elementsEqual(localId.utf8) }
+      loadedEntries.removeAll { $0.entry.localId.utf8.elementsEqual(entry.localId.utf8) }
+      loadedEntries.insert(IndexedEntry(entry), at: loadedEntries.firstIndex { $0.entry.commitOrder > entry.commitOrder } ?? loadedEntries.endIndex)
+    case .deleteEntry(let localId): loadedEntries.removeAll { $0.entry.localId.utf8.elementsEqual(localId.utf8) }
     case .putRow(let scope, let row):
       precondition(confirmed[scope] != nil || wholeScopes, "the rows of \(scope) were written but not loaded")
       confirmed[scope, default: Rows()].put(row)
@@ -350,7 +365,7 @@ public struct LoadedReplica: Sendable {
   public mutating func updateEntries(_ update: (inout OutboxEntry) throws -> Void) rethrows {
     precondition(entrySelection.all, "bulk entry updates require the whole outbox")
     for index in loadedEntries.indices {
-      let before = loadedEntries[index]
+      let before = loadedEntries[index].entry
       var entry = before
       try update(&entry)
       precondition(entry.localId.utf8.elementsEqual(before.localId.utf8) && entry.commitOrder == before.commitOrder,
@@ -359,7 +374,7 @@ public struct LoadedReplica: Sendable {
       let write = ReplicaWrite.putEntry(entry)
       writes.append(.replica(meta.replica, write))
       note(write, previousEntry: before)
-      loadedEntries[index] = entry
+      loadedEntries[index] = IndexedEntry(entry)
     }
   }
 
@@ -602,7 +617,7 @@ extension LoadedReplica {
     }
     self.init(
       meta: try ReplicaMeta(json: object.member("meta")),
-      outbox: try object["outbox"]?.asArray().map { try OutboxEntry(json: $0) } ?? [],
+      outbox: try object["outbox"]?.asArray().map { IndexedEntry(try OutboxEntry(json: $0)) } ?? [],
       confirmed: Dictionary(uniqueKeysWithValues: try scoped("confirmed").map { ($0.0, Rows(try $0.1.asArray().map { try Row(json: $0) })) }),
       staging: staging,
       spent: Dictionary(uniqueKeysWithValues: try scoped("spentIds").map { scope, ids in

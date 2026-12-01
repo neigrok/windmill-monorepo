@@ -92,7 +92,7 @@ extension Store {
         let identities = UniqueGestureIDs(identities, carries: tx.carries(gestureId:))
         let firstOrder = try loaded(active, in: tx, entries: EntrySelection(), journal: .unread).nextCommitOrder
         var preparation: (request: ActRequest?, value: T)?
-        try db.inSavepoint {
+        try tx.inSavepoint {
           let staging = ActStaging { (gesture: Gesture, scope: ScopeRef, offset: Int) throws -> (outcome: CommitOutcome, written: Bool) in
             let (outcome, batch) = try self.commitSegment(gesture, in: scope, of: active, tx: tx, instance: instance, identities: identities,
                                                           offset: offset, firstOrder: firstOrder, capture: nil)

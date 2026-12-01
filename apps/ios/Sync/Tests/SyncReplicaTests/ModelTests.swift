@@ -1,6 +1,7 @@
 import SyncAPI
 import SyncCore
 import SyncReplica
+import SyncTesting
 import Testing
 
 // A partially loaded replica answers only for what its Action loaded: a planner reading any other row, outbox entry or
@@ -22,7 +23,7 @@ struct ModelTests {
       if state == .acked { entry.resultEpoch = "ep-1"; entry.resultSeq = 4 }
       return entry
     }
-    var individual = LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .anon), outbox: Array(entries.reversed()), wholeScopes: true)
+    var individual = LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .anon), outbox: entries.reversed().map(IndexedEntry.init), wholeScopes: true)
     var bulk = individual
     for entry in individual.outbox { individual.update(entry: entry.localId) { $0.lineage = account } }
     bulk.updateEntries { $0.lineage = account }
@@ -43,7 +44,7 @@ struct ModelTests {
       OutboxEntry(localId: "g\(index)/0", gestureId: "g\(index)", lineage: "anon", scope: .product("probe"), state: .ready,
         commitOrder: Int64(index), releaseAt: 0, stamp: try Stamp("10:0:r_aaaaaaaaaaaa"), intent: Intent(scope: .product("probe")))
     }
-    var individual = LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .anon), outbox: entries, wholeScopes: true)
+    var individual = LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .anon), outbox: entries.map(IndexedEntry.init), wholeScopes: true)
     var bulk = individual
     let change: (inout OutboxEntry) throws -> Void = { entry in
       entry.lineage = "A"
@@ -139,7 +140,7 @@ struct ModelTests {
       let replica = LoadedReplica(
         meta: ReplicaMeta(replica: "rp_1", state: .anon), entries: EntrySelection(),
         confirmed: [.product("probe"): Rows(loaded: [], keys: [RecordKey("card", "card0001")], types: [], empty: true)], wholeScopes: false)
-      _ = replica.entries(touching: RecordKey("card", "card0002"), in: .product("probe"))
+      _ = replica.entries(touching: [RecordAddress(scope: .product("probe"), key: RecordKey("card", "card0002"))])
     }
     await #expect(processExitsWith: .failure) {
       let stamp = try! Stamp("1000:0:r_aaaaaaaaaaaa")
@@ -147,14 +148,14 @@ struct ModelTests {
       var replica = LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .anon), entries: EntrySelection(),
                                   confirmed: [.product("probe"): Rows(loaded: [], keys: [], types: [], empty: false)], wholeScopes: false)
       replica.apply(.putRow(.product("probe"), row))
-      _ = replica.entries(touching: row.key, in: .product("probe"))
+      _ = replica.entries(touching: [RecordAddress(scope: .product("probe"), key: row.key)])
     }
     let row = Row(key: RecordKey("card", "card0001"), seq: 1)
     var replica = LoadedReplica(
       meta: ReplicaMeta(replica: "rp_1", state: .anon), entries: EntrySelection(),
       confirmed: [.product("probe"): Rows(loaded: [], keys: [row.key], types: [], empty: true)], wholeScopes: false)
     replica.apply(.putRow(.product("probe"), row))
-    #expect(replica.entries(touching: row.key, in: .product("probe")) == [])
+    #expect(replica.entries(touching: [RecordAddress(scope: .product("probe"), key: row.key)]) == [])
   }
 
   // After a load of part of the outbox, the entries that touch what was read are those that touch a record the rows it
@@ -167,7 +168,7 @@ struct ModelTests {
     }
     let touching = try entry("a/0", 1, .ready, "card0001")
     let replica = LoadedReplica(
-      meta: ReplicaMeta(replica: "rp_1", state: .anon), outbox: [touching, try entry("h/0", 2, .held, "card0002")],
+      meta: ReplicaMeta(replica: "rp_1", state: .anon), outbox: [touching, try entry("h/0", 2, .held, "card0002")].map(IndexedEntry.init),
       entries: EntrySelection(heldGestures: true),
       confirmed: [.product("probe"): Rows(loaded: [], keys: [RecordKey("card", "card0001")], types: [], empty: true)], wholeScopes: false)
     #expect(replica.entriesTouchingReads == [touching])
@@ -193,7 +194,7 @@ struct ModelTests {
         OutboxEntry(localId: "g1/0", gestureId: "g1", lineage: "anon", scope: .product("probe"), state: .ready, commitOrder: order,
                     releaseAt: 0, stamp: try! Stamp("10:0:r_aaaaaaaaaaaa"), intent: Intent(scope: .product("probe")))
       }
-      var replica = LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .anon), outbox: [entry(1)], wholeScopes: true)
+      var replica = LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .anon), outbox: [IndexedEntry(entry(1))], wholeScopes: true)
       replica.apply(.putEntry(entry(2)))
     }
   }
@@ -213,7 +214,7 @@ struct ModelTests {
     let entry = OutboxEntry(
       localId: "g1/0", gestureId: "g1", lineage: "caf\u{E9}", scope: .product("probe"), state: .ready, commitOrder: 1, releaseAt: 0,
       stamp: try Stamp("10:0:r_aaaaaaaaaaaa"), intent: Intent(scope: .product("probe")))
-    var replica = LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .bound, account: "caf\u{E9}"), outbox: [entry], wholeScopes: true)
+    var replica = LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .bound, account: "caf\u{E9}"), outbox: [IndexedEntry(entry)], wholeScopes: true)
     replica.update { $0.account = "cafe\u{301}" }
     replica.update(entry: "g1/0") { $0.lineage = "cafe\u{301}" }
     #expect(replica.writes.count == 2)
@@ -231,5 +232,74 @@ struct ModelTests {
     replica.apply(.deleteRow(.product("probe"), RecordKey("card", "card0002")))
     #expect(replica.rows(.product("probe")).row(row.key) == row)
     #expect(replica.rows(.product("probe")).row(RecordKey("card", "card0002")) == nil)
+  }
+
+  // An entry's deltas indexed by record read as the walk over every delta did: a view, the entries touching what the load
+  // read, and those touching named records come out the same over random entries, legacy and opted, held or not, some
+  // projections covered, deletes among their deltas, records touched by several entries and twice in one, under random
+  // read sets of keys, whole types or every row.
+  @Test func anEntrysDeltasIndexedByRecordReadAsTheWalkOverThemAll() throws {
+    var random = SeededRandom.fromEnvironment()
+    let registry = try Corpus.probeRegistry()
+    let product = ScopeRef.product("probe"), tree = ScopeRef.tree("b_00000001"), overlay = ScopeRef.overlay("b_00000001")
+    let records: [ScopeRef: [(key: RecordKey, field: String, value: () -> JSON)]] = [
+      product: ["card0001", "card0002", "card0003"].map { (RecordKey("card", RecordID($0)), "tier", { .string("draft") }) }
+        + ["2026-09-01", "2026-09-02"].map { (RecordKey("day", RecordID($0)), "score", { JSON(3) }) },
+      tree: ["oak", "elm"].map { (RecordKey("tag", RecordID($0)), "label", { .string("Oak") }) },
+      overlay: ["oak", "elm"].map { (RecordKey("mark", RecordID($0)), "done", { .bool(true) }) },
+    ]
+    let delta = { (random: inout SeededRandom, scope: ScopeRef) -> Delta in
+      let record = random.pick(records[scope]!)
+      let stamp = random.stamp()
+      let life: Life? = record.key.type == "mark" ? nil : Life(random.chance(0.3) ? .dead : .alive, stamp)
+      return Delta(key: record.key, lattice: Lattice(life: life, fields: random.chance(0.7) ? [record.field: Register(record.value(), stamp)] : [:]))
+    }
+    for round in 0..<200 {
+      let scopes = [product, tree, overlay]
+      let entries = (0..<(1 + random.below(6))).map { (index: Int) -> OutboxEntry in
+        let origin = random.pick(scopes)
+        let state = random.pick([EntryState.held, .ready, .sent, .acked])
+        let deltas = (0..<(1 + random.below(4))).map { _ in delta(&random, origin) }
+        var entry = OutboxEntry(localId: "e\(index)/0", gestureId: "e\(index)", lineage: "anon", scope: origin, state: state,
+                                commitOrder: Int64(index + 1), releaseAt: 0, stamp: random.stamp(), intent: Intent(scope: origin, deltas: deltas))
+        if random.chance(0.5) {
+          entry.predictions = ([origin] + scopes.filter { $0 != origin && random.chance(0.5) }).map { scope in
+            Projection(scope: scope, deltas: (0..<random.below(3)).map { _ in delta(&random, scope) }, covered: random.chance(0.3))
+          }
+        } else if random.chance(0.5) {
+          entry.predict = (0..<(1 + random.below(2))).map { _ in delta(&random, origin) }
+        }
+        return entry
+      }
+      let whole = random.chance(0.2)
+      var confirmed: [ScopeRef: Rows] = [:]
+      for scope in scopes {
+        if whole { confirmed[scope] = Rows(); continue }
+        let keys = Set(records[scope]!.map(\.key).filter { _ in random.chance(0.4) })
+        let types = Set(records[scope]!.map(\.key.type).filter { _ in random.chance(0.15) })
+        confirmed[scope] = Rows(loaded: [], keys: keys, types: types, empty: true)
+      }
+      let replica = LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .anon), outbox: entries.map(IndexedEntry.init),
+                                  entries: EntrySelection(), confirmed: confirmed, wholeScopes: false)
+      let walked = entries.filter { entry in
+        entry.effects().contains { effect in effect.deltas.contains { confirmed[effect.scope]!.covers($0.key) } }
+      }
+      #expect(replica.entriesTouchingReads == walked, "seed \(random.seed), round \(round)")
+      for scope in scopes {
+        let coverage = confirmed[scope]!
+        for record in records[scope]! where coverage.wasRead(record.key) {
+          let address = RecordAddress(scope: scope, key: record.key)
+          #expect(replica.entries(touching: [address]) == entries.filter { $0.deltas(in: scope).contains { $0.key == record.key } },
+                  "seed \(random.seed), round \(round)")
+        }
+        for mode in [ViewMode.drawn, .stored] {
+          var folded = try ScopeView(LoadedReplica(meta: replica.meta, confirmed: confirmed, wholeScopes: false), scope, mode, registry: registry)
+          for entry in walked where entry.state != .held || mode == .drawn {
+            for delta in entry.deltas(in: scope, active: true) where coverage.covers(delta.key) { try folded.fold(delta) }
+          }
+          #expect(try ScopeView(replica, scope, mode, registry: registry).loaded == folded.loaded, "seed \(random.seed), round \(round), \(scope) \(mode)")
+        }
+      }
+    }
   }
 }

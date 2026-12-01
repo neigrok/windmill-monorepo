@@ -205,7 +205,8 @@ struct SilentFold {
   init(_ ending: [(entry: OutboxEntry, event: IntentEvent)], replaced: Bool = false, over replica: LoadedReplica, registry: Registry) {
     var dependents = Dependents(registry: registry, replaced: replaced)
     var parts: [(entry: OutboxEntry, part: Dependents.Part)] = []
-    for entry in replica.entriesTouchingReads {
+    // With nothing ending no source is absorbed, so no entry can hold a dependent part: no entry is walked.
+    for entry in ending.isEmpty ? [] : replica.entriesTouchingReads {
       if ending.contains(where: { $0.entry.commitOrder == entry.commitOrder }) {
         dependents.absorb(entry)
         continue

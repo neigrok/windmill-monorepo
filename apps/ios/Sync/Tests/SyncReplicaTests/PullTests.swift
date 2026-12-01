@@ -259,7 +259,7 @@ struct PullTests {
       localId: "g2/0", gestureId: "g2", lineage: "A", scope: Self.product, state: .held, commitOrder: 2, releaseAt: 9_000, stamp: born,
       intent: Intent(scope: Self.product, deltas: [Delta(key: RecordKey("board", "b_00000002"), lattice: Lattice(life: Life(.dead, born)))]))
     let replica = LoadedReplica(
-      meta: try Self.bound(), outbox: [heldCreate, heldDelete],
+      meta: try Self.bound(), outbox: [heldCreate, heldDelete].map(IndexedEntry.init),
       confirmed: [Self.product: Rows([try board("b_00000001"), try board("b_00000002")])],
       known: [.overlay("b_00000001"): .gone], wholeScopes: true)
     let own = SubscriptionSet.own(Subscriptions(products: ["probe"], opened: [.tree("b_0000000f"), Self.tree]))
@@ -341,7 +341,7 @@ struct PullTests {
     cursors[Self.tree] = record
     cursors[Self.product] = product
     let rows = product == nil && board ? [alive] : []
-    return LoadedReplica(meta: try bound(), outbox: outbox, confirmed: [Self.product: Rows(rows)], cursors: cursors, wholeScopes: true)
+    return LoadedReplica(meta: try bound(), outbox: outbox.map(IndexedEntry.init), confirmed: [Self.product: Rows(rows)], cursors: cursors, wholeScopes: true)
   }
 
   static func booted(seq: Int64) -> CursorRecord {
