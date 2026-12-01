@@ -277,7 +277,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   const lineHeights = useRef(new Map());
   const latest = useRef(null);
   const anchor = useRef(null);
-  const lead = useRef(0);
+  const shift = useRef(0);
   const depthSeen = useRef(0);
   const observer = useRef(null);
   const observed = useRef(new Set());
@@ -316,12 +316,12 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   // The run stands `px` off its place: the room a settle above the view takes or gives back, so the cards in view hold
   // still without moving the scroll every column shares.
   const standOff = (px) => {
-    lead.current = px;
+    shift.current = px;
     listRef.current.style.marginTop = px === 0 ? '' : `${px}px`;
   };
 
   // How far below the run's own place the view begins; above zero once the run's top has scrolled out of view.
-  const depth = () => viewTop() + lead.current;
+  const depth = () => viewTop() + shift.current;
 
   // The first card in view and where it stands, as of the Board's last scroll.
   const markAnchor = () => {
@@ -343,7 +343,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
       : null;
     if (element) {
       const drift = element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - held.offset;
-      if (Math.abs(drift) >= 0.5) standOff(lead.current - drift);
+      if (Math.abs(drift) >= 0.5) standOff(shift.current - drift);
     }
     markAnchor();
   };
@@ -354,8 +354,8 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
     const was = depthSeen.current;
     const now = depth();
     depthSeen.current = now;
-    if (lead.current === 0 || now >= was) return;
-    standOff(now <= 0 ? 0 : lead.current * (now / was));
+    if (shift.current === 0 || now >= was) return;
+    standOff(now <= 0 ? 0 : shift.current * (now / was));
   };
 
   // The run's width and gap shape every estimate; a card's settled size replaces its estimate; the scroller's size sets the view.

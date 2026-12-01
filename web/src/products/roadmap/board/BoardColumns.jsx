@@ -1,6 +1,6 @@
-// From 744px: Locked · Up next · Done side by side in one scroller, each heading sticking to its top as the columns scroll
-// together. At 1024px and up all three stand; below it one side column folds to a rail that stays in view, and Show swaps
-// which one, Up next never folds.
+// From 744px: Locked · Up next · Done side by side in one scroller, each heading sticking to the scroller's top as the
+// columns scroll together. At 1024px and up all three stand; below it one side column folds to a rail that stays in view,
+// and Show swaps which one, Up next never folds.
 
 import React, { useContext, useId, useEffect, useMemo, useRef, useState } from 'react';
 import './columns.css';

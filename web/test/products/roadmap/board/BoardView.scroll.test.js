@@ -41,6 +41,7 @@ window.openCap = (breakpoint) => {
   function Room() {
     const [selectedId, setSelectedId] = useState(null);
     const [query, setQuery] = useState(() => new BoardQuery());
+    window.find = (text) => setQuery((current) => current.searchingFor(text));
     return React.createElement('div', { className: 'st-view-layer--board is-active', style: { height: '100vh' } },
       React.createElement(BoardView, { tree, completed, completedAt, selectedId, onSelect: setSelectedId, onAnchor: setSelectedId,
         breakpoint, active: true, query, onQuery: setQuery }));
@@ -108,8 +109,28 @@ window.holdStill = async (top) => {
     if (rendered !== renderedBefore) changes += 1;
     renderedBefore = rendered;
   }
-  const leads = [...scroller.querySelectorAll('.st-board-cards')].map((run) => Math.round(parseFloat(getComputedStyle(run).marginTop)));
-  return { worst: Math.round(worst * 10) / 10, changes, scrolled: scroller.scrollTop - from, inView: last.size, leads };
+  const shifts = [...scroller.querySelectorAll('.st-board-cards')].map((run) => Math.round(parseFloat(getComputedStyle(run).marginTop)));
+  return { worst: Math.round(worst * 10) / 10, changes, scrolled: scroller.scrollTop - from, inView: last.size, shifts };
+};
+
+// Where each column's first card stands in the scroller's content, which is its own place while its run stands there.
+window.firstCards = () => {
+  const scroller = window.scrollers()[0];
+  const view = scroller.getBoundingClientRect();
+  return [...scroller.querySelectorAll('[data-column]'), ...(scroller.matches('[data-column]') ? [scroller] : [])]
+    .filter((column) => column.querySelector('.st-board-card'))
+    .map((column) => column.dataset.column + ' ' + Math.round(column.querySelector('.st-board-card').getBoundingClientRect().top - view.top + scroller.scrollTop));
+};
+
+// Climbs from where the scroller stands to its top in twenty steps, one a frame, as a fast scroll up does.
+window.climb = async () => {
+  const scroller = window.scrollers()[0];
+  const from = scroller.scrollTop;
+  for (let step = 19; step >= 0; step -= 1) {
+    scroller.scrollTop = (from * step) / 20;
+    await frame();
+  }
+  await window.settle();
 };
 
 // Scrolls from the top to the bottom, step px a frame, and times every frame.
@@ -232,6 +253,8 @@ for (const { width, height, breakpoint } of [
         await page.evaluate(() => window.settle());
 
         assert.deepEqual(await scrollerOf(page), ['st-board-columns']);
+        await scrollTo(page, 'top');
+        const atRest = await page.evaluate(() => window.firstCards());
 
         const counts = { top: await scrollTo(page, 'top'), middle: await scrollTo(page, 'middle'), bottom: await scrollTo(page, 'bottom') };
         t.diagnostic(`${width}: card nodes at top ${sum(counts.top)} ${JSON.stringify(counts.top)}, middle ${sum(counts.middle)} ${JSON.stringify(counts.middle)}, bottom ${sum(counts.bottom)} ${JSON.stringify(counts.bottom)}`);
@@ -261,8 +284,17 @@ for (const { width, height, breakpoint } of [
         t.diagnostic(`${width}: stillness ${JSON.stringify(watches)}`);
         assert.deepEqual(watches.map(({ worst, scrolled }) => ({ worst: worst <= 1, scrolled })), watches.map(() => ({ worst: true, scrolled: 0 })));
         assert.ok(watches.slice(1).some(({ changes }) => changes > 0), 'stepping up rendered cards above the view');
+        await page.evaluate(() => window.climb());
+        assert.deepEqual(await page.evaluate(() => window.firstCards()), atRest);
 
-        await page.evaluate(() => { window.scrollers()[0].scrollTop = 0; });
+        await holdsStill(page);
+        await page.evaluate(() => window.find('399'));
+        await page.evaluate(() => window.settle());
+        assert.deepEqual({ rendered: await page.evaluate(() => window.rendered()), first: await page.evaluate(() => window.firstCards()) },
+          { rendered: breakpoint === 'tablet' ? { locked: 0, upNext: 2, done: 14 } : { locked: 14, upNext: 2, done: 14 }, first: atRest });
+        await page.evaluate(() => window.find(''));
+        await page.evaluate(() => window.settle());
+
         await page.locator('[data-column="done"] .st-board-card').first().focus();
         await page.keyboard.press('End');
         await page.waitForFunction(() => document.activeElement.dataset.stepId === 'd0');
@@ -293,6 +325,8 @@ test('Chromium 390: the shown column is the one scroll, virtualized the same way
       await page.evaluate(() => window.settle());
 
       assert.deepEqual(await scrollerOf(page), ['st-board-phone-pane is-shown']);
+      await scrollTo(page, 'top');
+      const atRest = await page.evaluate(() => window.firstCards());
       const dock = () => page.locator('.st-board-phone-band').evaluate((band) => Math.round(band.getBoundingClientRect().top));
       const docked = await dock();
 
@@ -305,8 +339,9 @@ test('Chromium 390: the shown column is the one scroll, virtualized the same way
       t.diagnostic(`390: stillness ${JSON.stringify(watches)}`);
       assert.deepEqual(watches.map(({ worst, scrolled }) => ({ worst: worst <= 1, scrolled })), watches.map(() => ({ worst: true, scrolled: 0 })));
       assert.ok(watches.slice(1).some(({ changes }) => changes > 0), 'stepping up rendered cards above the view');
+      await page.evaluate(() => window.climb());
+      assert.deepEqual(await page.evaluate(() => window.firstCards()), atRest);
 
-      await page.evaluate(() => { window.scrollers()[0].scrollTop = 0; });
       await page.locator('.st-board-phone-pane.is-shown .st-board-card').first().focus();
       await page.keyboard.press('End');
       await page.waitForFunction(() => document.activeElement.dataset.stepId === 'd0');
