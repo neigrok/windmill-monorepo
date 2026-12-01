@@ -227,7 +227,8 @@ test('reportError — a message of many lines leaves nothing behind, even lines 
   for (const event of wired.envelopes) {
     assert.equal(event.exception.values[0].stacktrace.frames.at(-1).filename, import.meta.url);
   }
-  const wire = JSON.stringify(wired.envelopes);
+  // The frames name this file, whose path is the checkout's and may hold any word.
+  const wire = JSON.stringify(wired.envelopes).replaceAll(import.meta.url, '');
   for (const text of ['Rig the boat', '12:30:45', 'harbour', 'marina', 'dock', 'while at sea', 'could not save']) {
     assert.equal(wire.includes(text), false, text);
   }

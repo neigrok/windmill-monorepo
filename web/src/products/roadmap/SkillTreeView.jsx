@@ -31,6 +31,11 @@ import { ASK_AI_PLACEHOLDER, GRAPH_LOAD, GRAPH_UNAVAILABLE, LOAD_ERROR, forkedTo
 import { t } from './i18n/index.js';
 import { hashWithStep, useStepAddress } from './step/stepAddress.js';
 import { useBoardActs } from './board/useBoardActs.js';
+import { roomHashOf } from './coach/coachAddress.js';
+import { COACH_ON } from './coach/coachSwitch.js';
+import { RoomCoach } from './coach/RoomCoach.jsx';
+import { useRoomCoach } from './coach/useRoomCoach.js';
+import { useRoomProposals } from './coach/proposal/useRoomProposals.jsx';
 import { CoachChip } from './demo/CoachChip.jsx';
 import { COACHED_NODE_ID } from './demo/demoStage.js';
 import { useDemoCoach } from './demo/useDemoCoach.js';
@@ -76,7 +81,7 @@ import { KindLegend } from './graph/tree/KindLegend.jsx';
 import { useLegend } from './graph/tree/useLegend.js';
 import { useWorkspace } from './graph/tree/useWorkspace.js';
 import { useGraphGeometry } from './graph/useGraphGeometry.js';
-import { useViewMode } from './room/useViewMode.js';
+import { editorOf, useViewMode } from './room/useViewMode.js';
 import { frontierTarget } from './graph/viewport.js';
 
 const handle = () => ({ current: null });
@@ -92,11 +97,11 @@ const leavesWithItsView = (toast) => toast.surface === 'board' || toast.surface 
 export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const openSignInDoor = useSignInDoor();
   const draftHost = useStepDraft();
-  const { breakpoint, shared } = useViewMode();
   const { status, refresh, account, confirmed: accountConfirmed, lapsed: sessionLapsed } = useAuth();
   const [room] = useState(roomHandles);
   const [anchors] = useState(chromeAnchors);
   const [framing] = useState(cameraFraming);
+  const { breakpoint, fullDesktop, windowBand, shared } = useViewMode(anchors.rootRef);
   const { sceneRef, sessionRef, projectionRef, peersRef } = room;
   const { canvasRef, rootRef, identityRef, boardLayerRef, legendDockRef } = anchors;
   const activationRef = useRef(null);
@@ -121,7 +126,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const { coachAllowed, demoCompletions, ctaEcho, noteCompletion } = useDemoCoach({ demo, status, replica });
   // What the history entry said of a tree visit as the room opened: a return to it is a step reached by going back.
   const [arrival] = useState(readTreeVisit);
-  const stepAddress = useStepAddress(arrival.through === null ? 'link' : 'back');
+  const stepAddress = useStepAddress(arrival.through === null ? 'link' : 'back', roomHashOf);
   const [shareOpen, setShareOpen] = useState(false);
   const [forkOpen, setForkOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -145,7 +150,8 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
     treeId, accountId: account?.id ?? null, demo, shared, demotion, replica, breakpoint, placeKept, room, scene, framing, structure, progressActs, activity,
     legend: legendKit, workspace: { hydrateWorkspaces, adoptWorkspaces, pushArcs }, selection, showToast, dismissToast, desktopEditorRef,
     onRemoteProgress: (remote) => {
-      const said = progressActs.adoptRemote(remote);
+      const marking = coach?.marking() ?? null;
+      const said = progressActs.adoptRemote(remote, marking?.treeId === treeId ? marking : null);
       if (!said) return;
       if (view.boardActive) showToast(said);
       else sceneRef.current?.announceCeremony(said);
@@ -158,8 +164,15 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   // A roadmap that loaded as someone else's reads as a share does, whichever address opened it.
   const knownReader = !loading && Boolean(tree) && !treeMine;
   knownReaderRef.current = knownReader;
-  const desktopEditor = placeKept && !demotion && !knownReader;
+
+  // Who this roadmap takes them for, and the editor their window gives them: the window's, not the room's layout's.
+  const owner = treeMine && !shared && !demo && !demotion;
+  const reader = Boolean(tree) && !demo && (!treeMine || Boolean(demotion));
+  const editor = editorOf(windowBand, { shared, demotion, knownReader, owner });
+  const desktopEditor = editor === 'desktop';
+  const tabletEditor = editor === 'tablet';
   desktopEditorRef.current = desktopEditor;
+  const who = { owner, reader, role: demo ? 'demo' : owner ? 'owner' : 'reader', demo, shared, phone, breakpoint, desktopEditor, tabletEditor };
   useEffect(() => { if (knownReader) sceneRef.current?.setReadOnly?.(); }, [knownReader, scene]);
   const states = useMemo(() => (tree ? domainReading(tree, progress).states : new Map()), [tree, progress]);
   useEffect(() => { sceneRef.current?.applyStates(states); }, [states]);
@@ -168,13 +181,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const selectedNode = selectedId ? nodesById.get(selectedId) ?? null : null;
   const selectedState = selectedId ? states.get(selectedId) ?? 'locked' : null;
   const bulkChoice = useMemo(() => bulkKindChoice(tree, [...selectedIds], legend), [tree, selectedIds, legend]);
-
-  // Who this roadmap takes them for.
-  const owner = treeMine && !shared && !demo && !demotion;
-  const reader = Boolean(tree) && !demo && (!treeMine || Boolean(demotion));
-  const tabletEditor = owner && breakpoint === 'tablet';
-  const who = { owner, reader, role: demo ? 'demo' : owner ? 'owner' : 'reader', demo, shared, phone, breakpoint, desktopEditor, tabletEditor };
-  const { canTend, tendOpen, setTendOpen, tendDraft, setTendDraft, tendWorking, tendFailure, submitTend } = useRoomTend({ treeId, treeMine, status, shared, demo, demotion, room, showToast });
+  const { canTend, tendOpen, setTendOpen, tendDraft, setTendDraft, tendWorking, tendFailure, submitTend } = useRoomTend({ treeId, treeMine: treeMine && !COACH_ON, status, shared, demo, demotion, room, showToast });
   const tablet = useTabletEditing({ tabletEditor, scene, tree, nodesById, selectedNode, projectionRef, selection, editing, onActivate: activateGraphNode });
   const { stopEditing } = tablet;
 
@@ -327,11 +334,16 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const inlineEditor = useInlineStepEditor({ treeId, tree: boardTree, owner, loading, readAuthority: readEditAuthority,
     acts: boardActs, legend, completed, stepId: stepAddress.id });
   const shownDetailId = detailId !== null && boardTree?.nodesById.has(detailId) ? detailId : null;
+  // Coach, where the switch has it: in Ask AI's place for an owner, and reading alone for a reader. The demo has none.
+  const coach = useRoomCoach(COACH_ON && !demo ? { treeId, tree: boardTree, progress, owner, ready: !loading && Boolean(boardTree), band: breakpoint,
+    handles: room, rootRef, held: boardHeld, emit, showToast, openStep: (id) => stepAddress.open(id, 'link'), listTrees: load.listTrees, signIn: openSignInDoor } : null);
+  // A proposal's card, its Preview over the Board or the Graph and its review: while Preview stands the room takes no edit.
+  const proposals = useRoomProposals(coach, { scene, engine: structure.layoutRef.current?.engine ?? null, leaveStep: () => { if (shownDetailId !== null) stepPage.close(); } });
   const newStepFromBoard = useCallback((door = 'verbs') => {
-    if (!owner) return;
+    if (!owner || proposals.previewing) return;
     setBoardComposer({ door, view: boardActive ? 'board' : 'tree', opener: document.activeElement });
     track('roadmap_board_create', { step: 'open', door, view: boardActive ? 'board' : 'graph' });
-  }, [boardActive, owner]);
+  }, [boardActive, owner, proposals.previewing]);
   const shownComposer = owner && boardComposer?.view === (canvasView ? 'tree' : 'board') ? boardComposer : null;
   if (boardComposer !== null && shownComposer === null) setBoardComposer(null);
   const stepCovering = detailId !== null || boardComposer !== null;
@@ -384,7 +396,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const { topbarBottom, setTopbarBottom, insets } = geometry;
 
   // The room's toast, wherever it stands.
-  const seat = toastSeat(toast, { canvasView, stepOpen: shownDetailId !== null });
+  const seat = toastSeat(toast, { canvasView, stepOpen: shownDetailId !== null || Boolean(coach?.covers) });
   useEffect(() => {
     if (toast?.surface === 'graph' && !canvasView) dismissToast();
   }, [toast?.surface, canvasView, dismissToast]);
@@ -416,7 +428,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   };
   const keyboardCovered = useCallback(() => stepCovering || composerOpen || document.querySelector('[aria-modal="true"]') !== null, [stepCovering, composerOpen]);
   useRoadmapKeys({
-    canTend, tendOpen, setTendOpen, desktopEditor, boardActive, band: breakpoint, undo, redo, focusCamera, showAllSteps,
+    coach, previewing: proposals.previewing, canTend, tendOpen, setTendOpen, desktopEditor, boardActive, band: breakpoint, undo, redo, focusCamera, showAllSteps,
     activityEnabled: verbs.activityEnabled, openActivity: verbs.openRowActivity,
     covered: keyboardCovered,
     activateStep: (event) => {
@@ -499,6 +511,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
         >
           <RoadmapIdentity
             band={breakpoint}
+            fullDesktop={fullDesktop}
             view={boardActive ? 'board' : 'tree'}
             role={who.role}
             title={boardAwaitsRoadmap ? undefined : tree?.title}
@@ -517,6 +530,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
             find={!phone && boardFacts.loaded && !boardFacts.empty ? verbs.identityFind : null}
             next={canvasView && owner && !phone && verbs.graphNext?.count > 0 ? verbs.identityNext : null}
             onAskAI={canTend && owner ? () => setTendOpen(true) : null}
+            onCoach={coach?.summon} coachOpen={coach?.open}
             onShare={!boardAwaitsRoadmap && tree && !inSubtree ? verbs.shareFromRow : null}
             onNewStep={owner && boardFacts.loaded ? () => newStepFromBoard('verbs') : null}
             onExport={owner && boardFacts.loaded ? verbs.exportFromRow : null}
@@ -536,8 +550,9 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
           <ErrorBoundary fallback={graphUnavailable ? undefined : null} onCrash={crashBoard}>
             <Landed.Provider value={boardLanded}>
             <BoardView
-              tree={boardTree}
-              completed={completed}
+              tree={proposals.board?.tree ?? boardTree}
+              completed={proposals.board?.completed ?? completed}
+              preview={proposals.board?.marks ?? null}
               completedAt={completedAt}
               loading={loading}
               failed={loadError}
@@ -769,7 +784,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
         </div>
       )}
 
-      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} readOnly={!desktopEditor} owner={owner} view={boardActive ? 'board' : 'graph'} graphAvailable={!graphUnavailable} />
+      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} readOnly={!desktopEditor} owner={owner} view={boardActive ? 'board' : 'graph'} graphAvailable={!graphUnavailable} coach={coach !== null} />
 
       <ShareDialog
         key={treeId}
@@ -812,6 +827,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
             address={stepAddress}
             breakpoint={breakpoint}
             roadmapTitle={tree.title}
+            cameFrom={stepAddress.fromPage ? t('roadmap.coach.title') : null}
             editable={owner}
             refusal={refusal}
             landed={detailLanded}
@@ -848,6 +864,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
               tablet.enterAim(id);
             } }) : undefined}
             onNotify={showToast}
+            onAskCoach={coach ? (id, opener) => coach.summon('step', { stepId: id, opener }) : undefined}
           />
         </ErrorBoundary>
       )}
@@ -865,6 +882,8 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
       )}
 
     </div>
+    <RoomCoach coach={coach} proposals={proposals.slot} />
+    {proposals.chrome}
     </TreeDoor.Provider>
   );
 }

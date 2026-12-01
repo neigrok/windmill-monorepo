@@ -4,7 +4,7 @@ import { createTree } from '../persistence/TreeRegistry.js';
 import { notePlantedQuest, stampBorn } from '../persistence/ViewPrefs.js';
 import { bearImportedTree } from '../sync/localTrees.js';
 import { BirthFailure, ReplicaBirth } from '../room/ReplicaBirth.js';
-import { useViewMode } from '../room/useViewMode.js';
+import { useWindowBand } from '../room/useViewMode.js';
 import { track } from '../../../telemetry/beacon.js';
 import { countBucket } from '../../../telemetry/countBucket.js';
 import { KIND_CSS, DEFAULT_NODE_COLOR, prefersReducedMotion } from '../theme.js';
@@ -21,7 +21,7 @@ const MINT_TIMEOUT_MS = 10000;  // past this the server isn't answering
 // room's replica on.
 export function QuestShelf({ replica = false } = {}) {
   const { status } = useAuth();
-  const { breakpoint } = useViewMode();
+  const breakpoint = useWindowBand();
   const [pickedId, setPickedId] = useState(null);
   const [seed, setSeed] = useState(null); // { id, dx, dy } — the picked thumb's ease to viewport center
   const [failed, setFailed] = useState(false);

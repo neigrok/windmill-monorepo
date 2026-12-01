@@ -171,20 +171,23 @@ export class RoomProgress {
     return next;
   }
 
-  // A viewer keeps the owner's displayed progress; an owner adopts their private lane and is told what moved.
-  adoptRemote(overlay) {
+  // A viewer keeps the owner's displayed progress; an owner adopts their private lane and is told what moved. `quiet`,
+  // `{ nodeId, status }`, is a mark said elsewhere (Coach's receipt says the mark it writes): what it moved is left out of
+  // what the room is told.
+  adoptRemote(overlay, quiet = null) {
     const tree = this.collaborators.treeRef.current;
     if (!this.ownMarks || !tree) return null;
     const next = { completed: new Set(overlay.completed), completedAt: overlay.completedAt };
     const changes = progressChanges(tree, this.snapshot, next);
+    const said = quiet === null ? changes : progressChanges(tree, advanceProgress(this.snapshot, [quiet.nodeId], quiet.status === 'complete' ? 'complete' : 'none', Date.now()), next);
     this.commit(next);
     this.witness(next);
     this.announceChanges(changes);
-    if (changes.completed.length === 0) return null;
-    if (changes.completed.length > 1) return completedStepsToast({ count: changes.completed.length, unlocked: changes.unlocked.length });
+    if (said.completed.length === 0) return null;
+    if (said.completed.length > 1) return completedStepsToast({ count: said.completed.length, unlocked: said.unlocked.length });
     return completedToast({
-      step: tree.nodesById.get(changes.completed[0])?.label?.trim() || t('roadmap.step.fallbackName'),
-      unlocked: changes.unlocked.map((id) => tree.nodesById.get(id)?.label || t('roadmap.step.fallbackName')),
+      step: tree.nodesById.get(said.completed[0])?.label?.trim() || t('roadmap.step.fallbackName'),
+      unlocked: said.unlocked.map((id) => tree.nodesById.get(id)?.label || t('roadmap.step.fallbackName')),
     });
   }
 }

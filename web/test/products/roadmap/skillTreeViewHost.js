@@ -167,6 +167,9 @@ export class SkillTreeScene {
     this.isPointerActive = () => false;
     this.setModel = (model) => { this.nodesById = new Map(model.nodes.map((node) => [node.id, node])); };
     this.applyModel = this.setModel;
+    // Roadmap Coach's Preview, as the room asks it of the scene: each preview shown, by its marks and drawn links, and each end.
+    this.showPreview = (preview) => { (window.previews ??= []).push({ marks: [...preview.marks], links: preview.links.map((link) => link.from + '→' + link.to + ' ' + link.mark) }); };
+    this.clearPreview = () => { if (window.previews?.at(-1) !== 'cleared' && window.previews?.length) window.previews.push('cleared'); };
     this.setViewportInsets = (insets) => { window.cameraInsets = insets; };
     this.revealNode = (id) => {
       window.revealed.push(id);

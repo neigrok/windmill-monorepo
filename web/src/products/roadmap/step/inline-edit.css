@@ -58,6 +58,7 @@
 .st-draft-recovery > footer, .st-unavailable-draft > footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex: none; min-height: 90px; padding: 16px 24px; box-sizing: border-box; background: var(--surface-sunken); }
 .st-unavailable-draft { display: flex; flex-direction: column; background: var(--surface-card); color: var(--text-primary); }
 .st-unavailable-draft textarea { height: 220px; resize: none; }
+/* The recovery dialog stands on the document's body and the draft notice in the Shell's notice slot, outside the room: both follow the window. */
 @media (max-width: 599px) {
   .st-draft-recovery { width: 100%; max-width: none; height: 100%; max-height: none; border-radius: 0; }
   .st-draft-recovery textarea { height: 220px; }

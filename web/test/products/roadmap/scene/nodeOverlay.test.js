@@ -234,3 +234,22 @@ test('IconOverlay — the nearest 64 nodes wear a live glyph once the atlas fade
   overlay.update(camera({ zoom: 1 }));
   assert.equal(overlay.container.children.filter((element) => element.style.display === 'block').length, 0);
 });
+
+test('LabelOverlay — a preview names a step a proposal adds in the accent and strikes one it removes, until the marks go', (t) => {
+  const { canvas, mount } = stage(t);
+  const overlay = mount(new LabelOverlay(canvas, sceneTheme(false)));
+  overlay.setModel(...Object.values(model([
+    { id: 'kept', label: 'Read the wind', x: 0, y: 0 },
+    { id: 'new', label: 'Sail with a coach', x: 300, y: 0 },
+    { id: 'gone', label: 'Leave the dock', x: -300, y: 0 },
+  ])));
+  const worn = () => Object.fromEntries(['kept', 'new', 'gone'].map((id) => [id, [captionOf(overlay, id).style.color, captionOf(overlay, id).style.textDecoration]]));
+
+  overlay.setMarks(new Map([['new', 'added'], ['gone', 'removed'], ['kept', 'changed']]));
+  overlay.update(camera(), 1000);
+  assert.deepEqual(worn(), { kept: ['', ''], new: ['var(--color-brand)', ''], gone: ['var(--text-tertiary)', 'line-through'] });
+
+  overlay.setMarks(new Map());
+  overlay.update(camera(), 1016);
+  assert.deepEqual(worn(), { kept: ['', ''], new: ['', ''], gone: ['', ''] });
+});

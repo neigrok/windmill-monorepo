@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Clock, Crosshair, Lock, PanelRightClose, PanelRightOpen, Undo2, Users } from 'lucide-react';
+import { Clock, Crosshair, Lock, MessagesSquare, PanelRightClose, PanelRightOpen, Undo2, Users } from 'lucide-react';
 import './detail.css';
 import { track } from '../../../telemetry/beacon.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
@@ -16,6 +16,7 @@ import { StepIcons } from './StepIcons.jsx';
 import { TreePicker } from './TreePicker.jsx';
 import { OpeningBar, OpeningGlyph } from '../OpeningMarks.jsx';
 import { useTreeDoor } from '../room/useTreeVisit.js';
+import { roomWidth } from '../room/useViewMode.js';
 import { DetailFocusContext, useComposerViewport } from './composerFocus.js';
 import { wrapTab } from '../../../design-system/feedback/dialogFocus.js';
 import { boardFocusTarget } from '../board/traversal.js';
@@ -34,8 +35,12 @@ const UNDO_HOLD_MS = 6000;
 const DOUBLE_PRESS_MS = 500;
 const ROW_GLYPHS = { done: StepIcons.rowDone, upNext: StepIcons.rowUpNext, locked: StepIcons.rowLocked };
 const STATUS_GLYPHS = { done: StepIcons.statusDone, upNext: StepIcons.statusUpNext, locked: StepIcons.statusLocked };
+const CoachGlyph = () => <MessagesSquare size={20} strokeWidth={1.5} aria-hidden />;
 
 // Only the owner receives a workspace and write actions. Readers share the description, relationships and history.
+// `onAskCoach(id, opener)` is the room's Coach asked about this step, first in the ⋯ menu; where the room has one, the
+// document draws no Coach rail of its own. `cameFrom` names the page a visit began on, which its first Back returns to
+// in the roadmap's place.
 export function StepDetail({
   tree,
   completed,
@@ -43,6 +48,7 @@ export function StepDetail({
   address,
   breakpoint,
   roadmapTitle,
+  cameFrom = null,
   editable = false,
   refusal = null,
   landed = null,
@@ -70,6 +76,7 @@ export function StepDetail({
   kindLabel = null,
   onAddStep,
   onConnect,
+  onAskCoach = null,
 }) {
   const { id, trail, door } = address;
   const phone = breakpoint === 'phone';
@@ -111,7 +118,7 @@ export function StepDetail({
   const copyTitleId = useId();
   const copyFieldId = useId();
   const [stepShown, setStepShown] = useState(id);
-  const [coachOpen, setCoachOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1440);
+  const [coachOpen, setCoachOpen] = useState(() => typeof window !== 'undefined' && roomWidth() >= 1440);
   const [compactNotice, setCompactNotice] = useState(phone);
   const [discardNotice, setDiscardNotice] = useState(null);
   const [outcome, setOutcome] = useState(null);
@@ -435,6 +442,7 @@ export function StepDetail({
   };
 
   const menuItems = [
+    onAskCoach && { label: t('roadmap.coach.askAboutStep'), icon: CoachGlyph, run: (item, opener) => onAskCoach(id, opener) },
     editable && onAddStep && { label: t('roadmap.tablet.addStep'), icon: StepIcons.add, run: () => { act('addStep'); onAddStep(id); } },
     editable && onConnect && { label: t('roadmap.tablet.connect'), icon: StepIcons.graph, run: () => { act('connect'); onConnect(id); } },
     stepLink && { label: STEP_DETAIL.copyLink, icon: StepIcons.copyLink, disabled: copyBusy, run: copyLink },
@@ -512,7 +520,7 @@ export function StepDetail({
   }, [activeField, viewport.keyboardVisible, viewport.style?.top, viewport.style?.bottom, refusalShown]);
   const fieldTrigger = (field, children, className = '') => <InlineFieldTrigger editor={editable ? inlineEditor : null} step={facts.step} field={field} className={className}>{children}</InlineFieldTrigger>;
   const previous = trail.length > 1 ? tree.nodesById.get(trail[trail.length - 2]) : null;
-  const backLabel = previous ? titleOf(previous) : roadmapTitle;
+  const backLabel = previous ? titleOf(previous) : cameFrom ?? roadmapTitle;
   const liveChecked = checked && phone && workspace?.subtasks?.some((item) => item.id === checked.id && item.done);
   const description = facts.step.description?.trim() ?? '';
   const links = (facts.step.links ?? []).filter((link) => SAFE_URL.test(link.url));
@@ -642,7 +650,7 @@ export function StepDetail({
           {phone && confirm && <DeleteConfirmation confirm={confirm} phone />}
           {picker && <div className="st-step-picker-host" onPointerDown={(event) => { if (event.target === event.currentTarget) { event.preventDefault(); closePicker(); } }}>{picker}</div>}
         </article>
-        {!phone && <aside className={`st-step-coach${coachOpen ? ' is-expanded' : ''}`} aria-label={t('roadmap.step.coach')}>
+        {!phone && !onAskCoach && <aside className={`st-step-coach${coachOpen ? ' is-expanded' : ''}`} aria-label={t('roadmap.step.coach')}>
           <header>
             {coachOpen && <h2>{t('roadmap.step.coach')}</h2>}
             <button type="button" aria-label={coachOpen ? t('roadmap.step.collapseCoach') : t('roadmap.step.expandCoach')} aria-expanded={coachOpen}
@@ -938,7 +946,8 @@ function SubtaskOffer({ onComplete, disabled }) {
   );
 }
 
-// The ⋯ popover: it closes on a choice, on Escape (focus back on ⋯) and on a pointer landing outside it.
+// The ⋯ popover: it closes on a choice, on Escape (focus back on ⋯), on a pointer landing outside it and on focus landing
+// apart from it, as when a key of the room opens Coach.
 function StepMenu({ items, confirm }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
@@ -948,8 +957,14 @@ function StepMenu({ items, confirm }) {
     if (!open) return undefined;
     box.current.querySelector('[role="menuitem"]')?.focus();
     const away = (event) => { if (!box.current?.contains(event.target)) setOpen(false); };
+    // WebKit moves focus to what holds the menu as an item is pressed, which is no leaving.
+    const apart = (event) => { if (!box.current?.contains(event.target) && !event.target.contains?.(box.current)) setOpen(false); };
     window.addEventListener('pointerdown', away);
-    return () => window.removeEventListener('pointerdown', away);
+    window.addEventListener('focusin', apart);
+    return () => {
+      window.removeEventListener('pointerdown', away);
+      window.removeEventListener('focusin', apart);
+    };
   }, [open]);
 
   const onKeyDown = (event) => handleMenuKey(event, {

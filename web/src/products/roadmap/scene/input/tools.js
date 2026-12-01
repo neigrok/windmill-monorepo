@@ -137,3 +137,19 @@ export class ReadOnlyTool extends NavigateTool {
 
   onDoubleClick() {} // touch double-tap zoom lives in the InputController
 }
+
+// Roadmap Coach's Preview: the picture pans, zooms and names the step under the pointer, and takes no pick, no edit and
+// no activation, so nothing a person does to it changes the roadmap or leaves it.
+export class PreviewTool extends ReadOnlyTool {
+  onPointerDown(pos) {
+    super.onPointerDown(pos, null, null);
+  }
+
+  onPointerUp(pos, event) {
+    if (!this.drag) return;
+    const { moved, vx, vy } = this.drag;
+    this.drag = null;
+    if (moved) { this.ctx.camera.launchInertia(vx, vy); return; }
+    return this.ctx.zoomIntoCrowd(pos.x, pos.y, event?.pointerType) || undefined;
+  }
+}
