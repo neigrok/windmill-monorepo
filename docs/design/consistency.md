@@ -2458,8 +2458,8 @@ Android. It and the product differ in these places.
     and the `Display/*` styles. The Input's field label stays 700 too, and the gym's movement form label
     (`.gym-name-label`) matches it.
   - The `/app` bar is lighter in code than in the library's `Shell/*` styles: the current room at 500 and told by its ink,
-    the other rooms and the room's status at 400, Sign in and the seat's Account label at 500
-    (`web/src/shell/chrome/chrome.css`), and the room switch a standalone room draws (`ProductSwitcher.jsx`) at 400 and 500.
+    the other rooms and the room's status at 400, Sign in, the seat's Account label and an Avatar's initial at 500
+    (`web/src/shell/chrome/chrome.css`, `design-system/core/Avatar.jsx`), and the room switch a standalone room draws (`ProductSwitcher.jsx`) at 400 and 500.
   - WL.15 aligns the shell bar's Weigh in popover with the right edge of the room's actions; the build keeps a popover under
     its opener and 16px inside the page, which puts it 40px further right at 1440.
   - WL.4 draws the rail's window chips and Record ↗ at 500; the build sets the chips at Small 400, as the ramp's chips are,
