@@ -176,8 +176,8 @@
 
 /* The day's menu and a weigh-in's. */
 .gym-menu { position: relative; display: inline-flex; }
-.gym-menu-open, .gym-move-add { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--gym-ink-dim); cursor: pointer; }
-.gym-menu-open:hover, .gym-menu-open[aria-expanded='true'], .gym-move-add:hover { background: var(--gym-raised); color: var(--gym-ink); }
+.gym-menu-open { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--gym-ink-dim); cursor: pointer; }
+.gym-menu-open:hover, .gym-menu-open[aria-expanded='true'] { background: var(--gym-raised); color: var(--gym-ink); }
 .gym-menu-list {
   position: absolute; right: 0; top: calc(100% + 6px); z-index: 6; min-width: 232px; padding: 6px; box-sizing: border-box;
   display: flex; flex-direction: column; border: 1px solid var(--gym-line-strong); border-radius: 12px; background: var(--gym-raised); box-shadow: var(--shadow-lg);

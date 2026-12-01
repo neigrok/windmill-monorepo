@@ -164,8 +164,7 @@ function FoldedDay({ band, outlined, cells }) {
 
 // A movement's row: its name opening its record, `added` when a bodyweight movement carries a load, a cell per set — more
 // than five run on under the first columns with their ordinals — and its menu: Add a set, then the day's acts. A set is
-// added in a new cell after the last, prefilled from it. On a phone the line carries one Add a set button, which opens the
-// Fix set sheet as a new set, and the day's acts stay on the band's ⋯.
+// added in a new cell after the last, prefilled from it, or on a phone in the Fix set sheet as a new set.
 function MovementRow({ band, row, cells, lead = null }) {
   const { editor, narrow, editing, setEditing } = cells;
   const name = row.name ?? t('gym.log.unknownMovement');
@@ -186,10 +185,7 @@ function MovementRow({ band, row, cells, lead = null }) {
         {row.cells.map((cell, index) => <SetCell key={cell.setId} band={band} row={row} cell={cell} index={index} name={name} basis={row.basis} cells={cells} />)}
         {adding && <SetCell band={band} row={row} cell={fresh} index={row.cells.length} name={name} basis={row.basis} cells={cells} />}
       </span>
-      <span role="gridcell" className="gym-col-menu">
-        {editor && !narrow && <DayMenu band={band} editor={editor} add={add} quiet={!lead} />}
-        {narrow && add && <button type="button" className="gym-move-add" aria-label={add.name} onClick={add.run}><Plus size={16} aria-hidden="true" /></button>}
-      </span>
+      <span role="gridcell" className="gym-col-menu">{editor && <DayMenu band={band} editor={editor} add={add} quiet={!lead && !narrow} />}</span>
       {editing?.refusal && editing.sessionId === band.sessionId && editing.exerciseId === row.exerciseId
         && <p className="gym-move-refusal" role="alert">{editing.refusal}</p>}
     </div>
