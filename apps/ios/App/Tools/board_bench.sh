@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The Board's budget (Roadmap on iOS §5) at 5,000 steps, inside an iOS simulator: `BoardBenchmarks` hosted in the app
 # (the room's read of the open roadmap, the domain's reading after a change of marks and of a step, the Board read under
-# each query, and Recolor and Delete N Steps of a hundred and a thousand steps against the App Hang report's two seconds)
+# each query, a tap's read of a step an unsent entry planted, and Recolor and Delete N Steps of a hundred and a thousand
+# steps against the App Hang report's two seconds)
 # and `RoadmapBoardBenchmarks` on its screen (the switch to the Board's first frame, and the frames scripted flings are
 # given). Both run on a Release-configuration build that compiles the Roadmap room and its simulator boards in, which no
 # release carries. Each measure prints one `bench` line beside its budget, and a measure over its budget fails the run.
@@ -36,8 +37,8 @@ if [ -z "$sim" ]; then
 fi
 
 python3 Tools/generate_project.py >/dev/null || exit 1
-# The whole run has seventy minutes: a build from nothing takes most of forty, the reads, frames and scrolls about four,
-# and the acts on several steps, never yet measured in Release, may take twenty more.
+# The whole run has seventy minutes: a build from nothing takes most of forty, and the reads, acts, frames and scrolls
+# about four.
 env IOS_SENTRY_DSN="${IOS_SENTRY_DSN:-https://nonproduction@example.invalid/1}" TEST_RUNNER_WM_BOARD_BENCH=1 \
   perl -e 'alarm shift; exec @ARGV' 4200 xcodebuild test -project Windmill.xcodeproj -scheme Windmill -configuration Release \
   ONLY_ACTIVE_ARCH=YES ENABLE_TESTABILITY=YES WM_ROADMAP_ROOM_ENABLED=YES 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG' \

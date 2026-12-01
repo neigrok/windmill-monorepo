@@ -41,7 +41,7 @@ class WorkoutSharingTests {
         assertEquals("Get a link", card.action.spelled())
         assertNull(card.revoke.spelled())
         assertNull(card.note.spelled())
-        assertEquals("Anyone with the link can read this workout.\nIncludes set notes and effort.\nLinks last 30 days. End sharing anytime.", card.body.spelled())
+        assertEquals("Anyone with the link can read this workout.\nIncludes set notes.\nLinks last 30 days. End sharing anytime.", card.body.spelled())
     }
 
     @Test

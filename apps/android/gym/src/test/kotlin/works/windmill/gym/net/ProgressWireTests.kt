@@ -24,14 +24,14 @@ class ProgressWireTests {
                 Change.create(Gym.Types.session, NewID.Given(RecordID("session1")), mapOf("startedAt" to Json.of(10L), "finishedAt" to Json.of(90L))),
             )))
             engine.commit(scope, Gesture(listOf(
-                Change.create(Gym.Types.set, NewID.Given(RecordID("heavyset")), mapOf("sessionId" to Json.of("session1"), "exerciseId" to Json.of("bench-press"), "weightKg" to Json.of(100), "reps" to Json.of(12), "rpe" to Json.of(6), "note" to Json.of(""), "completedAt" to Json.of(20L))),
-                Change.create(Gym.Types.set, NewID.Given(RecordID("estimate")), mapOf("sessionId" to Json.of("session1"), "exerciseId" to Json.of("bench-press"), "weightKg" to Json.of(80), "reps" to Json.of(1), "rpe" to Json.Null, "note" to Json.of(""), "completedAt" to Json.of(30L))),
+                Change.create(Gym.Types.set, NewID.Given(RecordID("heavyset")), mapOf("sessionId" to Json.of("session1"), "exerciseId" to Json.of("bench-press"), "weightKg" to Json.of(100), "reps" to Json.of(12), "note" to Json.of(""), "completedAt" to Json.of(20L))),
+                Change.create(Gym.Types.set, NewID.Given(RecordID("estimate")), mapOf("sessionId" to Json.of("session1"), "exerciseId" to Json.of("bench-press"), "weightKg" to Json.of(80), "reps" to Json.of(1), "note" to Json.of(""), "completedAt" to Json.of(30L))),
             )))
             val api = EngineTraining(engine)
             val progress = api.progress()
             assertEquals(99, progress.asOf)
             assertEquals(listOf(ProgressSession("session1", 10, listOf(MovementSessionFact("bench-press", 2,
-                PerformedFact("heavyset", 100.0, 12, 6.0), EstimatedFact("estimate", 80.0, 1, null, 80.0))))), progress.sessions)
+                PerformedFact("heavyset", 100.0, 12), EstimatedFact("estimate", 80.0, 1, 80.0))))), progress.sessions)
         }
     }
 }

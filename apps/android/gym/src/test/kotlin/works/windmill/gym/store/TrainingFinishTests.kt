@@ -60,7 +60,7 @@ class TrainingFinishTests {
             room.store.workout.choose("bench-press")
             room.store.workout.logSet(80.0, 5)
             val performed = room.store.workout.sets.single()
-            accepted = room.training.fixSet(sessionId, performed.id, SetFix(note = "Keep this set", rpe = 7.5, rpeNamed = true))
+            accepted = room.training.fixSet(sessionId, performed.id, SetFix(note = "Keep this set"))
             room.store.prepareEngineTransition()
             room.training.prepareAdoption()
             assertTrue(room.engine.signIn("alice", mapOf("gym" to false)).member("complete").bool())

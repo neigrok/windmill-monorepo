@@ -123,7 +123,10 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
             add("active" to (active?.let(Json::of) ?: Json.Null)); add("replicas" to Json.Arr(replicas))
         })
     }
-    private fun sync(table: String, replica: Long, wanted: Map<String, Json>, key: String, put: (String, Json) -> ContentValues): Set<String> {
+    // Writes the replica's rows of `table` as `wanted` holds them, a row only where it changed. With `vacated`, every changed row first
+    // takes those columns, so a unique index over some of the rows never meets two on one value mid-write, whatever order they change in.
+    private fun sync(table: String, replica: Long, wanted: Map<String, Json>, key: String, vacated: ContentValues? = null,
+        put: (String, Json) -> ContentValues): Set<String> {
         val stored = buildMap {
             db.rawQuery("SELECT $key,payload FROM $table WHERE replica=?", arrayOf(replica.toString())).use { rows ->
                 while (rows.moveToNext()) put(rows.getString(0), rows.getString(1))
@@ -131,6 +134,7 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
         }
         for ((id, _) in stored) if (id !in wanted) db.delete(table, "replica=? AND $key=?", arrayOf(replica.toString(), id))
         val changed = wanted.keys.filter { stored[it] != wanted[it]!!.jcs }.toSet()
+        if (vacated != null) for (id in changed) if (id in stored) db.update(table, vacated, "replica=? AND $key=?", arrayOf(replica.toString(), id))
         for ((id, payload) in wanted) if (id in changed) {
             val columns = put(id, payload)
             if (stored[id] == null) insert(table, columns) else db.update(table, columns, "replica=? AND $key=?", arrayOf(replica.toString(), id))
@@ -154,7 +158,10 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
             val number = old[id] ?: scalar("SELECT handle FROM replica WHERE id=?", arrayOf(id))?.toLong()
             if (number == null) insert("replica", columns) else db.update("replica", columns, "handle=?", arrayOf(number.toString()))
             val selected = handle(id)
-            val changedEntries = sync("outbox", selected, replica.items("outbox").associateBy { it.member("localId").str() }, "local_id") { localId, entry ->
+            // A changed entry first leaves outbox_n, holding no n and no result as `ready` must: sent entries a transaction numbers again
+            // (§7.4) then never meet on one n mid-write.
+            val changedEntries = sync("outbox", selected, replica.items("outbox").associateBy { it.member("localId").str() }, "local_id",
+                vacated = values("state" to "ready", "n" to null, "result_seq" to null)) { localId, entry ->
                 db.delete("outbox_touch", "local_id=?", arrayOf(localId))
                 values("local_id" to localId, "replica" to selected, "gesture_id" to entry.member("gestureId").str(), "lineage" to entry.member("lineage").str(),
                     "scope" to entry.member("scope").str(), "state" to entry.member("state").str(), "commit_order" to entry.member("commitOrder").long(),

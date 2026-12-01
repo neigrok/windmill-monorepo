@@ -9,8 +9,8 @@ import { readSetFields } from './correction/correction.js';
 
 // Fix set on a phone, from a set of the log (WL.5 · 390): Cancel and Save in its head, the load focused over the reps'
 // stepper, the set's note, and Delete set last. The load is typed in kilograms, as every gym field is, and says what it also
-// reads in pounds. It sends load, reps and note alone, so a stored rating stays as it is. A cell with no set id is a new set,
-// prefilled from the one before it: the sheet is Add a set, Save sends its load and reps, and it has no note and no Delete.
+// reads in pounds. It sends only the load, reps and note that changed. A cell with no set id is a new set, prefilled from the
+// one before it: the sheet is Add a set, Save sends its load and reps, and it has no note and no Delete.
 // `set` is the table's cell; `onSave(changes)` answers null when the write landed and the refusal to draw when it did not.
 export function FixSheet({ set, ordinal, movement, day, exercise = null, note = '', onSave, onDelete, onClose }) {
   const fresh = set.setId === null;
@@ -31,7 +31,7 @@ export function FixSheet({ set, ordinal, movement, day, exercise = null, note = 
   const save = async (event) => {
     event.preventDefault();
     if (busy) return;
-    const parsed = readSetFields({ weightKg: load, reps, rpe: '', note: text });
+    const parsed = readSetFields({ weightKg: load, reps, note: text });
     if (parsed.reason) { setRefusal(parsed.reason); return; }
     const weightKg = load === shownLoad ? set.weightKg : parsed.value.weightKg;
     const changes = fresh ? { weightKg, reps: parsed.value.reps }

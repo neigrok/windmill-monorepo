@@ -102,10 +102,10 @@ test('§7.1: a replica that is not writable and a malformed commit are distinct 
 test('§7.1 step 4: a command\'s arguments round to their domain\'s quantum at any depth', () => {
   const gym = new Registry(JSON.parse(readFileSync(new URL('../../../../../packages/api-contract/sync/gym.registry.json', import.meta.url), 'utf8')));
   const replica = new Replica({ meta: Replica.fresh({ replica: 'rp_1', state: 'bound', account: 'A' }).meta });
-  const set = (weightKg, rpe) => ({ id: 'set0000000000001', exerciseId: 'dip', weightKg, reps: 5, rpe, completedAt: 1500 });
+  const set = (id, weightKg) => ({ id, exerciseId: 'dip', weightKg, reps: 5, completedAt: 1500 });
   const context = { ...ctx(), registry: gym, device: new Device({ active: 'rp_1', replicas: [replica.toJSON()] }) };
-  commit(replica, context, 'self/gym', [], { cmd: { name: 'gym.importSession', args: { id: 'sess000000000001', startedAt: 1000, finishedAt: 2000, sets: [set(60.004, 7.25)] } } });
-  assert.deepEqual(replica.entry('g1/0').intent.cmd.args.sets, [set(60, 7.3)]);
+  commit(replica, context, 'self/gym', [], { cmd: { name: 'gym.importSession', args: { id: 'sess000000000001', startedAt: 1000, finishedAt: 2000, sets: [set('set0000000000001', 60.004), set('set0000000000002', 10.235)] } } });
+  assert.deepEqual(replica.entry('g1/0').intent.cmd.args.sets, [set('set0000000000001', 60), set('set0000000000002', 10.24)]);
 });
 
 test('D-8: a minted id is the prefix and one alphabet character per draw', () => {

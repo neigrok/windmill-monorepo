@@ -1,6 +1,6 @@
 # Gym loads and unavailable metrics
 
-The composed source registry is 15/minimum 15. Gym loads have no fixed kg bound. A load must be a
+The composed source registry is 16/minimum 16. Gym loads have no fixed kg bound. A load must be a
 finite Double on its normalized cent grid; exact zero is valid, while an absent routine target still
 means last time. Reps, set counts, bodyweight and configured movement steps retain their own bounds.
 The [coordinated cutoff](../../backend/deploy/README.md#coordinated-client-cutoff) records what production's hello advertises.

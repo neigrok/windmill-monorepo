@@ -27,6 +27,44 @@ class AndroidSqliteTests {
         val file = File.createTempFile("windmill-sync-", ".sqlite").also { it.delete() }
         try { return body(file) } finally { file.delete(); File(file.path + "-wal").delete(); File(file.path + "-shm").delete() }
     }
+    // A bound replica whose outbox holds `sent`, each a sent update of one card.
+    private fun bound(nextN: Long, vararg sent: Json) = Json.objectOf("active" to Json.of("replica"), "replicas" to Json.array(
+        freshReplica("replica", "A").json().let { replica -> replica.with("meta" to replica.member("meta").with("nextN" to Json.of(nextN)),
+            "outbox" to Json.Arr(sent.toList())) }))
+    private fun sentUpdate(gestureId: String, order: Long, n: Long, fields: String): Json {
+        val intent = Json.parse("""{"scope":"self/probe","d":[{"t":"card","id":"cardAAAA0001","born":"1100:0:r_aaaaaaaaaaaa","f":$fields}],
+            "gestureId":"$gestureId","n":$n}""".toByteArray())
+        return Json.parse("""{"localId":"$gestureId/0","gestureId":"$gestureId","lineage":"A","scope":"self/probe","state":"sent",
+            "commitOrder":$order,"releaseAt":0,"stamp":"${2000 + order}:0:r_aaaaaaaaaaaa","n":$n,"digest":"${intent.digest()}"}""".toByteArray())
+            .with("intent" to intent)
+    }
+    private fun Json.digest() = Sha256.hex(jcs.encodeToByteArray())
+    // §7.4 on the store: an emptied sent entry gives its n back, and the sent entries after it are numbered again in commit order in the
+    // same transaction. Numbered first against commit order, as held-back entries are, each takes an n another still holds as it is written.
+    @Test fun sentEntriesNumberedAgainstCommitOrderAreNumberedAgainAfterAnEmptiedOneAndSurviveReopen() = database { file ->
+        val device = bound(5,
+            sentUpdate("gR", 1, 4, """{"title":["R","2001:0:r_aaaaaaaaaaaa"]}"""),
+            sentUpdate("gP", 2, 3, """{"title":["P","2002:0:r_aaaaaaaaaaaa"]}"""),
+            sentUpdate("gQ", 3, 2, """{"title":["Q","2003:0:r_aaaaaaaaaaaa"]}"""),
+            sentUpdate("gE", 4, 1, """{"mood":["glad","2004:0:r_aaaaaaaaaaaa"]}"""))
+        val (pushed, snapshot) = AndroidSqlite.open(file, registry, device, clock, ids, "actor").use { it.nextPush()!! to it.snapshot() }
+        assertEquals(listOf("gR" to 1L, "gP" to 2L, "gQ" to 3L), pushed.member("intents").arr().map { it.member("gestureId").str() to it.member("n").long() })
+        AndroidSqlite.open(file, registry, device, clock, ids, "actor").use { assertEquals(snapshot, it.snapshot()) }
+    }
+    @Test fun sentEntriesInCommitOrderAreNumberedAgainAfterAnEmptiedOneAndKeepTheirRewriteAcrossReopen() = database { file ->
+        val device = bound(4,
+            sentUpdate("gE", 1, 1, """{"mood":["glad","2001:0:r_aaaaaaaaaaaa"]}"""),
+            sentUpdate("gQ", 2, 2, """{"title":["Q","2002:0:r_aaaaaaaaaaaa"],"mood":["calm","2002:0:r_aaaaaaaaaaaa"]}"""),
+            sentUpdate("gP", 3, 3, """{"title":["P","2003:0:r_aaaaaaaaaaaa"]}"""))
+        val pushed = AndroidSqlite.open(file, registry, device, clock, ids, "actor").use { it.nextPush()!! }.member("intents").arr()
+        assertEquals(listOf("gQ" to 1L, "gP" to 2L), pushed.map { it.member("gestureId").str() to it.member("n").long() })
+        assertEquals(Json.parse("""{"title":["Q","2002:0:r_aaaaaaaaaaaa"]}""".toByteArray()), pushed.first().member("d").arr().single().member("f"))
+        AndroidSqlite.open(file, registry, device, clock, ids, "actor").use { engine ->
+            val outbox = engine.snapshot().member("replicas").arr().single().member("outbox").arr()
+            assertEquals(pushed, outbox.map { it.member("intent") })
+            assertEquals(pushed.map { it.digest() }, outbox.map { it.member("digest").str() })
+        }
+    }
     @Test fun laterActSegmentFailureAndRefusalRollBackSQLiteOnReopen() = database { file ->
         val before = open(file).use { it.snapshot() }
         val board = ScopedGesture(scope, Gesture(listOf(Change.create("board", NewID.Given(RecordID("b_00000001")))),

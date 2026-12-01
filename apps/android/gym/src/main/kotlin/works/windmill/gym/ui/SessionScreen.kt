@@ -70,8 +70,8 @@ import works.windmill.gym.presentation.Scheme
 import works.windmill.gym.presentation.Session
 import works.windmill.gym.presentation.SessionDetail
 import works.windmill.gym.presentation.SessionSummary
-import works.windmill.gym.presentation.SetEffort
 import works.windmill.gym.presentation.SetFix
+import works.windmill.gym.presentation.SetNote
 import works.windmill.gym.presentation.SetTarget
 import works.windmill.gym.presentation.TheSix
 import works.windmill.gym.presentation.TrainingSet
@@ -158,7 +158,7 @@ object Performed {
         // The quiet digit is drawn bare; TalkBack hears it named, with the load's unit and the reps spelled out.
         val said: Words
             get() = listOfNotNull(Words.Message(R.string.gym_session_set_position, listOf(position.toString())), Words.Plain("${Readout.weight(set.weightKg)} $unit"),
-                Readout.reps(set.reps), note?.said, set.rpe?.let(SetEffort::rpe), set.note.trim().takeIf { it.isNotEmpty() }?.let(Words::Plain))
+                Readout.reps(set.reps), note?.said, SetNote.printed(set.note)?.let(Words::Plain))
                 .reduce { said, next -> Words.Message(R.string.gym_session_spoken_next, listOf(said, next)) }
     }
 
@@ -563,8 +563,8 @@ private fun SetRow(set: Performed.Row, shape: Shape, onFix: (String) -> Unit, on
         if (largeText) set.note?.let {
             Text(it.said.text(), style = WindmillType.caption, color = colors.onSurfaceVariant, modifier = underLoad)
         }
-        SetEffort.effortWords(set.set.rpe, set.set.note)?.let {
-            Text(it.text(), style = WindmillType.detailCompact, color = colors.onSurfaceVariant, modifier = underLoad)
+        SetNote.printed(set.set.note)?.let {
+            Text(it, style = WindmillType.detailCompact, color = colors.onSurfaceVariant, modifier = underLoad)
         }
     }
 }
@@ -601,7 +601,7 @@ private fun FinishedWorkoutPreview() {
     ))
     val workout = SessionDetail(Session("session-push", started, started + 52 * 60_000L, "routine-push", plan), listOf(
         TrainingSet("set-1", "bench-press", 1, 75.0, 8, completedAtMs = started + 6 * 60_000L),
-        TrainingSet("set-2", "bench-press", 2, 75.0, 6, rpe = 9.0, completedAtMs = started + 10 * 60_000L),
+        TrainingSet("set-2", "bench-press", 2, 75.0, 6, completedAtMs = started + 10 * 60_000L),
         TrainingSet("set-3", "bench-press", 3, 80.0, 8, completedAtMs = started + 14 * 60_000L),
         TrainingSet("set-4", "overhead-press", 1, 47.5, 6, completedAtMs = started + 24 * 60_000L),
         TrainingSet("set-5", "overhead-press", 2, 47.5, 5, note = "Left shoulder tight", completedAtMs = started + 28 * 60_000L),

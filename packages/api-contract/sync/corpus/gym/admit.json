@@ -65890,7 +65890,7 @@
             "state": "alive",
             "seq": 6,
             "counters": {},
-            "digest": "19cc2aa48ae83b4e1028ee34734fa8f2b8885785f1e0c7ade038a51197208d22"
+            "digest": "185034cef4d876cbf7ec08b9a2cd0ae7b6969055e91213478d7df7db4b27261e"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -66094,10 +66094,6 @@
                 ],
                 "reps": [
                   8,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
-                ],
-                "rpe": [
-                  6,
                   "1760000000004:0:r_aaaaaaaaaaaa"
                 ],
                 "sessionId": [
@@ -66543,7 +66539,7 @@
     }
   },
   {
-    "name": "a correction keeps a kept set's rpe and note unless named",
+    "name": "a correction keeps a kept set's note unless named",
     "input": {
       "state": {
         "epoch": "ep-1",
@@ -66566,7 +66562,7 @@
             "state": "alive",
             "seq": 6,
             "counters": {},
-            "digest": "19cc2aa48ae83b4e1028ee34734fa8f2b8885785f1e0c7ade038a51197208d22"
+            "digest": "185034cef4d876cbf7ec08b9a2cd0ae7b6969055e91213478d7df7db4b27261e"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -66770,10 +66766,6 @@
                 ],
                 "reps": [
                   8,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
-                ],
-                "rpe": [
-                  6,
                   "1760000000004:0:r_aaaaaaaaaaaa"
                 ],
                 "sessionId": [
@@ -66898,7 +66890,7 @@
             "state": "alive",
             "seq": 7,
             "counters": {},
-            "digest": "a1194c74452081aae9d67c3e58aac87ad0b3b91ca06f4bac2d4118b8c788b458"
+            "digest": "ab13d165ac4c20e206575dff504aeeda305db279f6ec4395c228183c2f2aa80f"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -67066,10 +67058,6 @@
                 "reps": [
                   8,
                   "1760036000000:0:srv"
-                ],
-                "rpe": [
-                  6,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
                 ],
                 "sessionId": [
                   "session0001",
@@ -67153,7 +67141,7 @@
     }
   },
   {
-    "name": "an additive correction keeps unnamed sets and creates the missing set with its rpe and note",
+    "name": "an additive correction keeps unnamed sets and creates the missing set with its note",
     "input": {
       "state": {
         "epoch": "ep-1",
@@ -67176,7 +67164,7 @@
             "state": "alive",
             "seq": 6,
             "counters": {},
-            "digest": "19cc2aa48ae83b4e1028ee34734fa8f2b8885785f1e0c7ade038a51197208d22"
+            "digest": "185034cef4d876cbf7ec08b9a2cd0ae7b6969055e91213478d7df7db4b27261e"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -67382,10 +67370,6 @@
                   8,
                   "1760000000004:0:r_aaaaaaaaaaaa"
                 ],
-                "rpe": [
-                  6,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
-                ],
                 "sessionId": [
                   "session0001",
                   "1760000000004:0:r_aaaaaaaaaaaa"
@@ -67453,7 +67437,6 @@
                 "setNumber": 3,
                 "weightKg": 45,
                 "reps": 8,
-                "rpe": 7,
                 "note": "Saved",
                 "completedAt": 1760000900000
               }
@@ -67489,8 +67472,7 @@
               "weightKg": "1760036000000:0:srv",
               "reps": "1760036000000:0:srv",
               "note": "1760036000000:0:srv",
-              "completedAt": "1760036000000:0:srv",
-              "rpe": "1760036000000:0:srv"
+              "completedAt": "1760036000000:0:srv"
             }
           }
         ]
@@ -67516,7 +67498,7 @@
             "state": "alive",
             "seq": 7,
             "counters": {},
-            "digest": "2b40c881efe658a6c737d9e932306cfaffcc714a8a7f7fa39c39db5aac2a951a"
+            "digest": "00856fbf2bddc538b447375944966fd591586db1f0476e5bb59569f378d6bc3f"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -67726,10 +67708,6 @@
                   8,
                   "1760000000004:0:r_aaaaaaaaaaaa"
                 ],
-                "rpe": [
-                  6,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
-                ],
                 "sessionId": [
                   "session0001",
                   "1760000000004:0:r_aaaaaaaaaaaa"
@@ -67769,10 +67747,6 @@
                 ],
                 "reps": [
                   8,
-                  "1760036000000:0:srv"
-                ],
-                "rpe": [
-                  7,
                   "1760036000000:0:srv"
                 ],
                 "sessionId": [
@@ -67834,7 +67808,6 @@
                       "setNumber": 3,
                       "weightKg": 45,
                       "reps": 8,
-                      "rpe": 7,
                       "note": "Saved",
                       "completedAt": 1760000900000
                     }
@@ -67849,7 +67822,7 @@
     }
   },
   {
-    "name": "an additive correction rewrites a named standing set in place and keeps its rpe and note",
+    "name": "an additive correction rewrites a named standing set in place and keeps its note",
     "input": {
       "state": {
         "epoch": "ep-1",
@@ -67872,7 +67845,7 @@
             "state": "alive",
             "seq": 6,
             "counters": {},
-            "digest": "19cc2aa48ae83b4e1028ee34734fa8f2b8885785f1e0c7ade038a51197208d22"
+            "digest": "185034cef4d876cbf7ec08b9a2cd0ae7b6969055e91213478d7df7db4b27261e"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -68076,10 +68049,6 @@
                 ],
                 "reps": [
                   8,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
-                ],
-                "rpe": [
-                  6,
                   "1760000000004:0:r_aaaaaaaaaaaa"
                 ],
                 "sessionId": [
@@ -68205,7 +68174,7 @@
             "state": "alive",
             "seq": 7,
             "counters": {},
-            "digest": "2b3601d0ba579aace53626446c25c22187e429a5cc54f284956464cd69a785d3"
+            "digest": "c7dc3a8fffbb324733a74cf29b2ee909996c8c6a0acdab643c2f4dc31b8b20f6"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -68415,10 +68384,6 @@
                   8,
                   "1760036000000:0:srv"
                 ],
-                "rpe": [
-                  6,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
-                ],
                 "sessionId": [
                   "session0001",
                   "1760000000004:0:r_aaaaaaaaaaaa"
@@ -68514,7 +68479,7 @@
             "state": "alive",
             "seq": 6,
             "counters": {},
-            "digest": "19cc2aa48ae83b4e1028ee34734fa8f2b8885785f1e0c7ade038a51197208d22"
+            "digest": "185034cef4d876cbf7ec08b9a2cd0ae7b6969055e91213478d7df7db4b27261e"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -68718,10 +68683,6 @@
                 ],
                 "reps": [
                   8,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
-                ],
-                "rpe": [
-                  6,
                   "1760000000004:0:r_aaaaaaaaaaaa"
                 ],
                 "sessionId": [
@@ -68826,7 +68787,7 @@
             "state": "alive",
             "seq": 6,
             "counters": {},
-            "digest": "19cc2aa48ae83b4e1028ee34734fa8f2b8885785f1e0c7ade038a51197208d22"
+            "digest": "185034cef4d876cbf7ec08b9a2cd0ae7b6969055e91213478d7df7db4b27261e"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -69030,10 +68991,6 @@
                 ],
                 "reps": [
                   8,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
-                ],
-                "rpe": [
-                  6,
                   "1760000000004:0:r_aaaaaaaaaaaa"
                 ],
                 "sessionId": [
@@ -69106,7 +69063,7 @@
             "state": "alive",
             "seq": 6,
             "counters": {},
-            "digest": "19cc2aa48ae83b4e1028ee34734fa8f2b8885785f1e0c7ade038a51197208d22"
+            "digest": "185034cef4d876cbf7ec08b9a2cd0ae7b6969055e91213478d7df7db4b27261e"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -69310,10 +69267,6 @@
                 ],
                 "reps": [
                   8,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
-                ],
-                "rpe": [
-                  6,
                   "1760000000004:0:r_aaaaaaaaaaaa"
                 ],
                 "sessionId": [
@@ -69418,7 +69371,7 @@
             "state": "alive",
             "seq": 6,
             "counters": {},
-            "digest": "19cc2aa48ae83b4e1028ee34734fa8f2b8885785f1e0c7ade038a51197208d22"
+            "digest": "185034cef4d876cbf7ec08b9a2cd0ae7b6969055e91213478d7df7db4b27261e"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -69622,10 +69575,6 @@
                 ],
                 "reps": [
                   8,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
-                ],
-                "rpe": [
-                  6,
                   "1760000000004:0:r_aaaaaaaaaaaa"
                 ],
                 "sessionId": [
@@ -69698,7 +69647,7 @@
             "state": "alive",
             "seq": 6,
             "counters": {},
-            "digest": "19cc2aa48ae83b4e1028ee34734fa8f2b8885785f1e0c7ade038a51197208d22"
+            "digest": "185034cef4d876cbf7ec08b9a2cd0ae7b6969055e91213478d7df7db4b27261e"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -69902,10 +69851,6 @@
                 ],
                 "reps": [
                   8,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
-                ],
-                "rpe": [
-                  6,
                   "1760000000004:0:r_aaaaaaaaaaaa"
                 ],
                 "sessionId": [
@@ -69975,7 +69920,6 @@
                 "setNumber": 1,
                 "weightKg": 45,
                 "reps": 8,
-                "rpe": 7,
                 "note": "Saved",
                 "completedAt": 1760003600001
               }
@@ -70012,7 +69956,7 @@
             "state": "alive",
             "seq": 6,
             "counters": {},
-            "digest": "19cc2aa48ae83b4e1028ee34734fa8f2b8885785f1e0c7ade038a51197208d22"
+            "digest": "185034cef4d876cbf7ec08b9a2cd0ae7b6969055e91213478d7df7db4b27261e"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -70216,10 +70160,6 @@
                 ],
                 "reps": [
                   8,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
-                ],
-                "rpe": [
-                  6,
                   "1760000000004:0:r_aaaaaaaaaaaa"
                 ],
                 "sessionId": [
@@ -70292,7 +70232,7 @@
             "state": "alive",
             "seq": 6,
             "counters": {},
-            "digest": "b20458f3a78af2ce0bf3d2d9ed067dcaf89864074407c38f7bc8a21508979ce1"
+            "digest": "b088631e117b2e4bf3b6ed5f1c83dfbff6a69cd73b390f29290df4debc9e35dd"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -70496,10 +70436,6 @@
                 ],
                 "reps": [
                   8,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
-                ],
-                "rpe": [
-                  6,
                   "1760000000004:0:r_aaaaaaaaaaaa"
                 ],
                 "sessionId": [
@@ -70621,7 +70557,6 @@
                 "setNumber": 1,
                 "weightKg": 45,
                 "reps": 8,
-                "rpe": 7,
                 "note": "Saved",
                 "completedAt": 1760000900000
               }
@@ -70661,7 +70596,7 @@
             "state": "alive",
             "seq": 6,
             "counters": {},
-            "digest": "b20458f3a78af2ce0bf3d2d9ed067dcaf89864074407c38f7bc8a21508979ce1"
+            "digest": "b088631e117b2e4bf3b6ed5f1c83dfbff6a69cd73b390f29290df4debc9e35dd"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -70917,10 +70852,6 @@
                 ],
                 "reps": [
                   8,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
-                ],
-                "rpe": [
-                  6,
                   "1760000000004:0:r_aaaaaaaaaaaa"
                 ],
                 "sessionId": [
@@ -71776,7 +71707,7 @@
             "state": "alive",
             "seq": 6,
             "counters": {},
-            "digest": "19cc2aa48ae83b4e1028ee34734fa8f2b8885785f1e0c7ade038a51197208d22"
+            "digest": "185034cef4d876cbf7ec08b9a2cd0ae7b6969055e91213478d7df7db4b27261e"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -71980,10 +71911,6 @@
                 ],
                 "reps": [
                   8,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
-                ],
-                "rpe": [
-                  6,
                   "1760000000004:0:r_aaaaaaaaaaaa"
                 ],
                 "sessionId": [
@@ -72087,7 +72014,7 @@
             "state": "alive",
             "seq": 6,
             "counters": {},
-            "digest": "19cc2aa48ae83b4e1028ee34734fa8f2b8885785f1e0c7ade038a51197208d22"
+            "digest": "185034cef4d876cbf7ec08b9a2cd0ae7b6969055e91213478d7df7db4b27261e"
           },
           "acct:B/gym": {
             "kind": "product",
@@ -72291,10 +72218,6 @@
                 ],
                 "reps": [
                   8,
-                  "1760000000004:0:r_aaaaaaaaaaaa"
-                ],
-                "rpe": [
-                  6,
                   "1760000000004:0:r_aaaaaaaaaaaa"
                 ],
                 "sessionId": [
