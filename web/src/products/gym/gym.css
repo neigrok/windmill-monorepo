@@ -11,6 +11,11 @@
   color: var(--gym-ink);
   font-family: var(--font-text);
 }
+/* What the browser would set bold, the room sets at its ramp's 500: a <strong> in a sentence, a table's head, a heading
+   no rule gives a role. */
+.gym-root :where(strong, b, th, h1, h2, h3, h4, h5, h6) {
+  font-weight: 500;
+}
 
 .gym-room {
   --gym-bottom-panel-height: calc(64px + env(safe-area-inset-bottom, 0px));

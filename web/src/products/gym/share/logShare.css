@@ -39,6 +39,7 @@
 
 .gym-share-active { margin-top: 8px; }
 .gym-share-active h2 { margin: 0 0 8px; font: var(--gym-type-heading); letter-spacing: var(--gym-tracking-heading); }
+.gym-share-active > p { margin: 0; color: var(--gym-ink-dim); font: var(--gym-type-body); }
 .gym-share-active-row { display: flex; flex-direction: column; gap: 8px; text-align: left; width: 100%; border: 0; border-bottom: 1px solid var(--gym-line); background: none; padding: 16px 0; color: var(--gym-ink); font: var(--gym-type-body); cursor: pointer; }
 .gym-share-active-row > span:last-child { color: var(--gym-ink-faint); font: var(--gym-type-small); }
 
