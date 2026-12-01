@@ -91,20 +91,25 @@ public struct ScopeView: Sendable {
 
   // capCount(t) over this view.
   public func visibleCount(_ type: String) -> Int {
-    records(ofType: type).filter(isVisible).count
+    precondition(coverage.covers(type: type), "the records of \(type) were viewed but not loaded")
+    return loaded.values.count { $0.key.type.utf8.elementsEqual(type.utf8) && isVisible($0) }
   }
 
-  // One delta folded in as conformance leaves it (§7.4): the lattice join, and its texts and predicted serials replacing
-  // the view's. A field or text the registry does not declare, which a write queued under an older registry may hold, is
-  // never drawn, so it never meets the one a confirmed row keeps.
   public mutating func fold(_ written: Delta) throws {
+    loaded[written.key] = try folding(written, into: loaded[written.key])
+  }
+
+  // One delta folded into a record of this view as conformance leaves it (§7.4): the lattice join, and its texts and
+  // predicted serials replacing the record's. A field or text the registry does not declare, which a write queued under
+  // an older registry may hold, is never drawn, so it never meets the one a confirmed row keeps.
+  public func folding(_ written: Delta, into record: ViewRecord?) throws -> ViewRecord {
     let delta = registry.declared(written)
-    let current = loaded[delta.key] ?? ViewRecord(key: delta.key)
+    let current = record ?? ViewRecord(key: delta.key)
     var next = current
     next.lattice = try Join.record(registry.type(delta.key.type), current.lattice, delta.lattice)
     for (name, write) in delta.texts { next.texts[name] = write.text }
     for (name, value) in delta.serials { next.serials[name] = value }
-    loaded[delta.key] = next
+    return next
   }
 }
 

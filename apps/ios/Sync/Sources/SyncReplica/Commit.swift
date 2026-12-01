@@ -317,8 +317,10 @@ public struct CommitPlanner: Sendable {
   func oneDeltaPerRecord(_ built: [(change: Change, delta: Delta)]) throws -> [Delta] {
     var deltas: [Delta] = []
     var changes: [[Change]] = []
+    var places: [RecordKey: Int] = [:]
     for (change, delta) in built {
-      guard let index = deltas.firstIndex(where: { $0.key == delta.key }) else {
+      guard let index = places[delta.key] else {
+        places[delta.key] = deltas.count
         deltas.append(delta)
         changes.append([change])
         continue
@@ -362,25 +364,33 @@ public struct CommitPlanner: Sendable {
   }
 
   // A type grows only where a delta shows a record `stored` does not, so only such a type is counted; one the load did not
-  // read whole is uncounted.
+  // read whole is uncounted. The deltas change only the records they name, so a type's count after them is its count in
+  // `stored` and the difference those records make.
   func capCount(_ deltas: [Delta], stored: ScopeView) throws -> CapCount {
-    var after = stored
-    for delta in deltas { try after.fold(delta) }
+    var after: [RecordKey: ViewRecord] = [:]
+    for delta in deltas { after[delta.key] = try stored.folding(delta, into: after[delta.key] ?? stored.loaded[delta.key]) }
     var types: [String] = []
     for delta in deltas where !types.contains(delta.key.type) { types.append(delta.key.type) }
+    let shown = { (key: RecordKey) -> (before: Bool, after: Bool) in
+      (stored.loaded[key].map(stored.isVisible) == true, after[key].map(stored.isVisible) == true)
+    }
     let grown = types.compactMap { (type: String) -> (name: String, cap: Int)? in
       guard let cap = registry.type(type)?.cap else { return nil }
-      let shows = deltas.contains { (delta: Delta) -> Bool in
-        delta.key.type.utf8.elementsEqual(type.utf8) && after.record(delta.key).map(after.isVisible) == true
-          && stored.record(delta.key).map(stored.isVisible) != true
-      }
+      let shows = after.keys.contains { $0.type.utf8.elementsEqual(type.utf8) && shown($0) == (false, true) }
       return shows ? (type, cap) : nil
     }
     let uncounted = grown.map(\.name).filter { !stored.covers(type: $0) }
     guard uncounted.isEmpty else { return .uncounted(uncounted) }
     let over = grown.first { (type: (name: String, cap: Int)) -> Bool in
-      let count = after.visibleCount(type.name)
-      return count > type.cap && count > stored.visibleCount(type.name)
+      let before = stored.visibleCount(type.name)
+      let count = after.keys.filter { $0.type.utf8.elementsEqual(type.name.utf8) }.reduce(before) { count, key in
+        switch shown(key) {
+        case (false, true): count + 1
+        case (true, false): count - 1
+        default: count
+        }
+      }
+      return count > type.cap && count > before
     }
     return over.map { .over($0.name, cap: $0.cap) } ?? .within
   }
