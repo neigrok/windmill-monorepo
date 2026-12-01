@@ -26,7 +26,7 @@ test('a workout is a band of movement rows in first-logged order, each set a cel
   const notes = new Set(history.log.sets.filter((set) => set.note).map((set) => set.id.record));
 
   const bands = logTable({ sessions: page.sessions, next: page.next, weighIns: history.bodyweight().entries, catalog: history.exercises(),
-    progress: history.log.progress, filters: historyQuery('#/gym'), notes, zone, now });
+    filters: historyQuery('#/gym'), notes, zone });
 
   assert.deepEqual(bands, [{
     kind: 'workout', sessionId: 'ses_a', day: '2026-11-28', startedAt: at(17, 0), finishedAt: at(18, 0),
@@ -36,18 +36,18 @@ test('a workout is a band of movement rows in first-logged order, each set a cel
         { setId: 'set_1', weightKg: 80, reps: 5, hasNote: false, same: false },
         { setId: 'set_3', weightKg: 80, reps: 5, hasNote: false, same: true },
         { setId: 'set_5', weightKg: 80, reps: 4, hasNote: false, same: false },
-      ], e1rm: 80 * (1 + 5 / 30), best: true },
+      ] },
       { exerciseId: 'dumbbell-row', name: 'Dumbbell Row', basis: null, reps: 20, tonnageKg: 600, cells: [
         { setId: 'set_2', weightKg: 30, reps: 10, hasNote: false, same: false },
         { setId: 'set_4', weightKg: 30, reps: 10, hasNote: false, same: true },
-      ], e1rm: 30 * (1 + 10 / 30), best: true },
+      ] },
       { exerciseId: 'pull-up', name: 'Pull Up', basis: 'added', reps: 14, tonnageKg: 60, cells: [
         { setId: 'set_6', weightKg: 0, reps: 8, hasNote: false, same: false },
         { setId: 'set_7', weightKg: 10, reps: 6, hasNote: true, same: false },
-      ], e1rm: null, best: false },
-      { exerciseId: 'dumbbell-bench-press', name: 'Dumbbell Bench Press', basis: 'each', reps: 10, tonnageKg: 520, cells: [
+      ] },
+      { exerciseId: 'dumbbell-bench-press', name: 'Dumbbell Bench Press', basis: null, reps: 10, tonnageKg: 520, cells: [
         { setId: 'set_8', weightKg: 26, reps: 10, hasNote: false, same: false },
-      ], e1rm: 26 * (1 + 10 / 30), best: true },
+      ] },
     ],
   }]);
 });
@@ -64,13 +64,13 @@ test('a movement neither the catalogue nor its sets name has no name, never its 
   const page = history.history({});
 
   const bands = logTable({ sessions: page.sessions, next: page.next, weighIns: history.bodyweight().entries, catalog: history.exercises(),
-    progress: history.log.progress, filters: historyQuery('#/gym'), zone, now });
+    filters: historyQuery('#/gym'), zone });
 
   assert.deepEqual(bands, [{
     kind: 'workout', sessionId: 'ses_a', day: '2026-11-28', startedAt: at(17, 0), finishedAt: at(18, 0), routineId: null, routineName: null,
     closedItself: false, workingSets: 1, tonnageKg: null, weighIn: null,
     rows: [{ exerciseId: 'ex_0123456789abcdef', name: null, basis: null, reps: 10, tonnageKg: null,
-      cells: [{ setId: 'set_1', weightKg: 40, reps: 10, hasNote: false, same: false }], e1rm: null, best: false }],
+      cells: [{ setId: 'set_1', weightKg: 40, reps: 10, hasNote: false, same: false }] }],
   }]);
 });
 
@@ -91,18 +91,18 @@ test('two workouts on one day: the later carries the day\'s weigh-in, and a rest
   const page = history.history({});
 
   const bands = logTable({ sessions: page.sessions, next: page.next, weighIns: history.bodyweight().entries, catalog: history.exercises(),
-    progress: history.log.progress, filters: historyQuery('#/gym'), marksClosed: true, zone, now });
+    filters: historyQuery('#/gym'), marksClosed: true, zone });
 
   assert.deepEqual(bands, [
     { kind: 'weigh-in', day: '2026-11-27', weightKg: 81.4, changeKg: -0.2, sinceDays: 1 },
     { kind: 'workout', sessionId: 'ses_pm', day: '2026-11-26', startedAt: at(26, 18), finishedAt: at(26, 18, 20), routineId: null,
       routineName: null, closedItself: true, workingSets: 1, tonnageKg: 480, weighIn: { day: '2026-11-26', weightKg: 81.6, changeKg: -0.3, sinceDays: 1 },
       rows: [{ exerciseId: 'bench-press', name: 'Bench Press', basis: null, reps: 8, tonnageKg: 480,
-        cells: [{ setId: 'set_pm', weightKg: 60, reps: 8, hasNote: false, same: false }], e1rm: 60 * (1 + 8 / 30), best: true }] },
+        cells: [{ setId: 'set_pm', weightKg: 60, reps: 8, hasNote: false, same: false }] }] },
     { kind: 'workout', sessionId: 'ses_am', day: '2026-11-26', startedAt: at(26, 7), finishedAt: at(26, 8), routineId: null,
       routineName: null, closedItself: false, workingSets: 1, tonnageKg: 500, weighIn: null,
       rows: [{ exerciseId: 'back-squat', name: 'Back Squat', basis: null, reps: 5, tonnageKg: 500,
-        cells: [{ setId: 'set_am', weightKg: 100, reps: 5, hasNote: false, same: false }], e1rm: 100 * (1 + 5 / 30), best: true }] },
+        cells: [{ setId: 'set_am', weightKg: 100, reps: 5, hasNote: false, same: false }] }] },
     { kind: 'weigh-in', day: '2026-11-25', weightKg: 81.9, changeKg: null, sinceDays: null },
   ]);
 });
@@ -126,12 +126,12 @@ test('a weigh-in is woven only down to the oldest loaded workout while older wor
   const newer = { kind: 'workout', sessionId: 'ses_new', day: '2026-11-28', startedAt: at(28, 17), finishedAt: at(28, 18), routineId: null,
     routineName: null, closedItself: false, workingSets: 1, tonnageKg: 450, weighIn: null,
     rows: [{ exerciseId: 'bench-press', name: 'Bench Press', basis: null, reps: 5, tonnageKg: 450,
-      cells: [{ setId: 'set_new', weightKg: 90, reps: 5, hasNote: false, same: false }], e1rm: 90 * (1 + 5 / 30), best: false }] };
+      cells: [{ setId: 'set_new', weightKg: 90, reps: 5, hasNote: false, same: false }] }] };
 
   const paged = logTable({ sessions: first.sessions, next: first.next, weighIns: history.bodyweight().entries, catalog: history.exercises(),
-    progress: history.log.progress, filters: historyQuery('#/gym'), zone, now });
+    filters: historyQuery('#/gym'), zone });
   const complete = logTable({ sessions: whole.sessions, next: whole.next, weighIns: history.bodyweight().entries, catalog: history.exercises(),
-    progress: history.log.progress, filters: historyQuery('#/gym'), zone, now });
+    filters: historyQuery('#/gym'), zone });
 
   assert.deepEqual(first.next, { before: at(28, 17), beforeId: 'ses_new' });
   assert.deepEqual(paged, [{ kind: 'weigh-in', day: '2026-11-29', weightKg: 81, changeKg: -0.5, sinceDays: 5 }, newer]);
@@ -142,7 +142,7 @@ test('a weigh-in is woven only down to the oldest loaded workout while older wor
     { kind: 'workout', sessionId: 'ses_old', day: '2026-11-20', startedAt: at(20, 17), finishedAt: at(20, 18), routineId: null,
       routineName: null, closedItself: false, workingSets: 1, tonnageKg: 500, weighIn: null,
       rows: [{ exerciseId: 'bench-press', name: 'Bench Press', basis: null, reps: 5, tonnageKg: 500,
-        cells: [{ setId: 'set_old', weightKg: 100, reps: 5, hasNote: false, same: false }], e1rm: 100 * (1 + 5 / 30), best: true }] },
+        cells: [{ setId: 'set_old', weightKg: 100, reps: 5, hasNote: false, same: false }] }] },
     { kind: 'weigh-in', day: '2026-11-15', weightKg: 82, changeKg: null, sinceDays: null },
   ]);
 });
@@ -165,13 +165,13 @@ test('a Movement filter keeps each workout\'s row of that movement and drops the
   const page = history.history(historyScope(filters));
 
   const bands = logTable({ sessions: page.sessions, next: page.next, weighIns: history.bodyweight().entries, catalog: history.exercises(),
-    progress: history.log.progress, filters, zone, now });
+    filters, zone });
 
   assert.deepEqual(bands, [{
     kind: 'workout', sessionId: 'ses_a', day: '2026-11-28', startedAt: at(28, 17), finishedAt: at(28, 18), routineId: 'rt_upper',
     routineName: 'Upper A', closedItself: false, workingSets: 2, tonnageKg: 960, weighIn: { day: '2026-11-28', weightKg: 81.6, changeKg: 0.2, sinceDays: 1 },
     rows: [{ exerciseId: 'bench-press', name: 'Bench Press', basis: null, reps: 5, tonnageKg: 400,
-      cells: [{ setId: 'set_1', weightKg: 80, reps: 5, hasNote: false, same: false }], e1rm: 80 * (1 + 5 / 30), best: true }],
+      cells: [{ setId: 'set_1', weightKg: 80, reps: 5, hasNote: false, same: false }] }],
   }]);
 });
 
@@ -192,16 +192,16 @@ test('a Routine filter keeps every row of its workouts and drops the weigh-in ba
   const page = history.history(historyScope(filters));
 
   const bands = logTable({ sessions: page.sessions, next: page.next, weighIns: history.bodyweight().entries, catalog: history.exercises(),
-    progress: history.log.progress, filters, zone, now });
+    filters, zone });
 
   assert.deepEqual(bands, [{
     kind: 'workout', sessionId: 'ses_a', day: '2026-11-28', startedAt: at(28, 17), finishedAt: at(28, 18), routineId: 'rt_upper',
     routineName: 'Upper A', closedItself: false, workingSets: 2, tonnageKg: 960, weighIn: null,
     rows: [
       { exerciseId: 'bench-press', name: 'Bench Press', basis: null, reps: 5, tonnageKg: 400,
-        cells: [{ setId: 'set_1', weightKg: 80, reps: 5, hasNote: false, same: false }], e1rm: 80 * (1 + 5 / 30), best: true },
+        cells: [{ setId: 'set_1', weightKg: 80, reps: 5, hasNote: false, same: false }] },
       { exerciseId: 'barbell-row', name: 'Barbell Row', basis: null, reps: 8, tonnageKg: 560,
-        cells: [{ setId: 'set_2', weightKg: 70, reps: 8, hasNote: false, same: false }], e1rm: 70 * (1 + 8 / 30), best: true },
+        cells: [{ setId: 'set_2', weightKg: 70, reps: 8, hasNote: false, same: false }] },
     ],
   }]);
 });
@@ -221,7 +221,7 @@ test('the Bodyweight filter lists only weigh-ins, newest first, each with its ch
   const read = (filters) => {
     const page = history.history(historyScope(filters));
     return logTable({ sessions: page.sessions, next: page.next, weighIns: history.bodyweight().entries, catalog: history.exercises(),
-      progress: history.log.progress, filters, zone, now });
+      filters, zone });
   };
 
   assert.deepEqual(read(historyQuery('#/gym/log?only=bodyweight')), [
@@ -251,13 +251,13 @@ test('a Date filter weaves only the weigh-ins of its month', () => {
   const page = history.history(historyScope(filters));
 
   const bands = logTable({ sessions: page.sessions, next: page.next, weighIns: history.bodyweight().entries, catalog: history.exercises(),
-    progress: history.log.progress, filters, zone, now });
+    filters, zone });
 
   assert.deepEqual(bands, [
     { kind: 'workout', sessionId: 'ses_oct', day: '2026-10-20', startedAt: Date.UTC(2026, 9, 20, 17), finishedAt: Date.UTC(2026, 9, 20, 18),
       routineId: null, routineName: null, closedItself: false, workingSets: 1, tonnageKg: 400, weighIn: null,
       rows: [{ exerciseId: 'bench-press', name: 'Bench Press', basis: null, reps: 5, tonnageKg: 400,
-        cells: [{ setId: 'set_1', weightKg: 80, reps: 5, hasNote: false, same: false }], e1rm: 80 * (1 + 5 / 30), best: true }] },
+        cells: [{ setId: 'set_1', weightKg: 80, reps: 5, hasNote: false, same: false }] }] },
     { kind: 'weigh-in', day: '2026-10-02', weightKg: 82.4, changeKg: null, sinceDays: null },
   ]);
 });
@@ -269,9 +269,9 @@ test('an empty history is an empty table, and weigh-ins alone are still listed',
   const page = history.history({});
 
   assert.deepEqual(logTable({ sessions: page.sessions, next: page.next, weighIns: history.bodyweight().entries, catalog: history.exercises(),
-    progress: history.log.progress, filters: historyQuery('#/gym'), zone, now }), []);
+    filters: historyQuery('#/gym'), zone }), []);
   assert.deepEqual(logTable({ sessions: [], next: null, weighIns: [{ dateLocal: '2026-11-29', weightKg: 81, recordedAt: null }],
-    filters: historyQuery('#/gym'), zone, now }), [{ kind: 'weigh-in', day: '2026-11-29', weightKg: 81, changeKg: null, sinceDays: null }]);
+    filters: historyQuery('#/gym'), zone }), [{ kind: 'weigh-in', day: '2026-11-29', weightKg: 81, changeKg: null, sinceDays: null }]);
 });
 
 test('the shared log\'s read, which carries no notes, no weigh-ins and no closing mark, marks no set as noted, lists no weigh-in and marks no workout closed on its own', () => {
@@ -288,8 +288,7 @@ test('the shared log\'s read, which carries no notes, no weigh-ins and no closin
   const history = gymReadView({ drawn: rows, stored: rows, firstPullComplete: true }, { now, zone });
   const page = history.history({ projection: 'progress' });
 
-  const bands = logTable({ sessions: page.sessions, next: page.next, catalog: page.exercises, progress: page.progress,
-    filters: historyQuery('#/gym'), zone, now });
+  const bands = logTable({ sessions: page.sessions, next: page.next, catalog: page.exercises, filters: historyQuery('#/gym'), zone });
 
   assert.deepEqual(bands, [{
     kind: 'workout', sessionId: 'ses_a', day: '2026-11-28', startedAt: at(17, 0), finishedAt: at(18, 0), routineId: null, routineName: null,
@@ -297,6 +296,6 @@ test('the shared log\'s read, which carries no notes, no weigh-ins and no closin
     rows: [{ exerciseId: 'bench-press', name: 'Bench Press', basis: null, reps: 10, tonnageKg: 800, cells: [
       { setId: 'set_1', weightKg: 80, reps: 5, hasNote: false, same: false },
       { setId: 'set_2', weightKg: 80, reps: 5, hasNote: false, same: true },
-    ], e1rm: 80 * (1 + 5 / 30), best: true }],
+    ] }],
   }]);
 });
