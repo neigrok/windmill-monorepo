@@ -43,15 +43,21 @@ matching the container does not establish that its inherited text is current.
 - **Corners off the radius scale.** The scale (`brand-foundations.md`, Corner radii) is drawn by web outside two rooms
   and by the Design System library, whose iOS and Android components bind the `Scale` collection's `radius/pill`
   (443:8), `radius/frame` (443:9), `radius/surface` (443:10) and `radius/mark` (443:11), with iOS cards on
-  `ios/radius/card` 22, continuous; Material 3's stock FAB and number field keep their stock shapes. These
-  still draw their own corners:
+  `ios/radius/card` 22, continuous; Material 3's stock FAB and number field keep their stock shapes. Where it does not
+  hold yet:
   - *Roadmap and gym on web.* `web/src/products/roadmap/` and `web/src/products/gym/` draw the legacy steps
     (`--radius-sm` … `--radius-full`, `--look-radius-frame` and `--look-radius-inner`, gym's `--gym-card-radius`) and
-    raw values until each room's own pass moves them onto the roles. `web/test/styles/radius.test.js` holds each
-    folder's count of corners off the scale to a ceiling that may only fall (roadmap 299, gym 184); lower it as a pass
-    lands, and retire the legacy block of `web/src/styles/tokens/radius.css` with the last.
+    raw values until each room's own pass moves them onto the roles; on `/app`'s home the roadmap and gym cards stay
+    24px beside the journal's 16px frame. `web/test/styles/radius.test.js` holds each folder's count of corners off
+    the scale to a ceiling that may only fall (roadmap 299, gym 184); lower it as a pass lands, and retire the legacy
+    block of `web/src/styles/tokens/radius.css` with the last.
   - *iOS and Android.* Both apps draw their own corners until their radius pass (dogfood node
     `radius-scale-native`).
+  - *Pills close to a corner.* The nesting rule caps a shape nearer its container's edge than that container's radius,
+    and a pill control stays a pill: the design system's Toast holds its action and close 11px inside a 12px surface,
+    the install chip holds Install and Not now 10px inside its 16px frame, and the code wells of `/app/connect` and the
+    API-key panel hold Copy 6–8px inside a 12px surface. For the designer: an inset of at least the radius around
+    each, or a ruling that a pill control stands outside the rule.
 
 ### Sync engine
 
