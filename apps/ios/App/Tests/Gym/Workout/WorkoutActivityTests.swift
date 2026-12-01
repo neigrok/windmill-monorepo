@@ -969,6 +969,25 @@ import SyncTesting
     #expect([offer.movementID, "\(offer.weightKg)", "\(offer.reps)"] == [fixtures.second.description, "72.5", "3"])
   }
 
+  // A movement another phone took out of the plan stays in this phone's walk; the rack moves on past it.
+  @Test func theRackMovesOnPastAMovementThePlanNoLongerNames() throws {
+    let (harness, gym) = try fixtures.fixture(anonymous: false)
+    let created = try fixtures.routine(gym, planning: [1, 1, 1])
+    harness.sync(); gym.refresh()
+    let plan = try #require(gym.routines.first { $0.id == created.id })
+    let workout = try fixtures.begin(gym, routine: plan)
+    harness.sync(); gym.refresh(); workout.reconcile()
+    _ = try #require(workout.activityOffer())
+    let other = harness.device()
+    harness.sync()
+    let remote = GymModel(runner: other.runner), session = try #require(remote.openSession)
+    #expect(remote.run(ReviseWorkoutPlan(sessionId: session.id, base: session.plan, operations: [.removeMovement(index: 1)]))?.refusal == nil)
+    harness.sync(); gym.refresh(); workout.reconcile()
+    #expect(workout.session?.plan?.entries.map(\.exerciseId) == [fixtures.first, fixtures.third])
+    #expect(workout.walk.order == [fixtures.first, fixtures.second, fixtures.third])
+    #expect(workout.logActivityOffer(try #require(workout.activityOffer())) && workout.selected == fixtures.third)
+  }
+
   // An Activity an earlier build started still draws after the update: its state counted unsent sets, as
   // `unsyncedSetCount` and then `unsentSetCount`, carried a `setKind` and the offer's `kind`, and neither the rest target
   // nor the offer's numbers.

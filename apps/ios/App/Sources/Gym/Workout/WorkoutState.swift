@@ -102,17 +102,22 @@ nonisolated struct WorkoutWalk: Equatable, Sendable {
     if selected == nil || !order.contains(selected!) { selected = sets.last?.exerciseId ?? order.first }
   }
   // The walk a set leaves when it completes the selected movement's plan: on to the next movement in order that still
-  // waits on a set, from the top again past the end. None when the set leaves the movement short of its plan or past it,
-  // or no movement waits.
+  // waits on a set, from the top again past the end. In a workout that follows a plan, a movement the plan no longer
+  // names, taken out on another phone, waits on nothing. None when the set leaves the movement short of its plan or past
+  // it, or no movement waits.
   func movingOn(after set: TrainingSet, in session: Session, sets: [TrainingSet]) -> WorkoutWalk? {
     let ledger = { (id: ID<Exercise>) in
       MovementLedger(sets: sets.filter { $0.exerciseId == id }, plan: session.plan?.entries.first { $0.exerciseId == id },
                      lastTime: LastTime(exerciseId: id, isComplete: false))
     }
+    let waiting = { (id: ID<Exercise>) in
+      let movement = ledger(id)
+      return movement.waits && (session.plan == nil || movement.plan != nil)
+    }
     let finished = ledger(set.exerciseId)
     guard selected == set.exerciseId, !finished.targets.isEmpty, finished.performed == finished.targets.count,
           let place = order.firstIndex(of: set.exerciseId),
-          let next = (order[(place + 1)...] + order[..<place]).first(where: { ledger($0).waits }) else { return nil }
+          let next = (order[(place + 1)...] + order[..<place]).first(where: waiting) else { return nil }
     var walk = self; walk.selected = next
     return walk
   }
