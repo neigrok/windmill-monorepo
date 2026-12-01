@@ -232,6 +232,13 @@ for the canonical Coach-led flow, indexed in [the flow index](../index.md). Colo
 The Gym file's iOS page is the target (10o). These are the places it, the iOS build, older drawings
 and Android disagree.
 
+- **Log set outside the app moves on** (owner ask, 2026-12-01). On iOS a set the Live Activity, the control or the
+  *Log set* shortcut logs that completes its movement's plan moves the rack on to the next movement waiting on a set,
+  so the card offers that movement next (`apps/ios/App/README.md`, PARITY rows 115 and 123). Android's ongoing
+  notification logs a set and leaves the movement selected, as its checklist's exclusion of automatic movement
+  advancement says, and Gym · iOS 04 draws no card after the move. Owner to rule whether Android's notification moves
+  on too; designer to draw 04's moved-on card. Tracking: `ios-activity-moves-on`.
+
 - **iOS gym and shell day contrast.** `ios/ios-redesign.md` §2 and the iOS build use the light values the owner
   adopted for text: `gym/accent` `#106B5F` (5.19:1 on `gym/canvas` · 5.92:1 card · 4.60:1 raised ·
   white on it 6.38:1), with `accent-soft` tracking it, and `shell/brand` `#9F5B38` (4.79:1 on

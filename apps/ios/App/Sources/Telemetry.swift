@@ -118,6 +118,8 @@ nonisolated enum TelemetryPrivacy {
       // The wire codes a Talk refusal names.
       .union(TalkRefusal.codes),
     "surface": ["activity", "control", "shortcut", "document", "board", "history"],
+    // Whether a set logged outside the app completed its movement's plan and moved the rack on to the next movement.
+    "moved_on": ["true", "false"],
     "intent": ["start_workout", "open_workout"],
     "item": ["write", "start", "open_workout", "weigh_in", "bodyweight", "date", "movement", "targets", "routine"],
     "stage": ["started", "room_opened", "complete"],
