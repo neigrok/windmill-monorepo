@@ -121,7 +121,7 @@ public struct CommitPlanner: Sendable {
     guard !fold.reachesUnreadEntries else { throw UnreadRows(everyEntry: true, draws: draws) }
     var retired = replica
     try fold.apply(to: &retired)
-    let carried = ending.isEmpty ? views?.carried[scope] : nil
+    let carried = try views?.views(for: scope, ending: !ending.isEmpty, over: replica, draws: draws)
     var builder = DeltaBuilder(
       registry: registry, replica: retired, scope: scope, stamp: stamp, physNow: physNow,
       drawn: try ScopeView(retired, scope, .drawn, registry: registry, carrying: carried?.drawn),

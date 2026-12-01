@@ -133,8 +133,8 @@ public struct ScopeView: Sendable {
 // Nothing but the act's own segments writes between two of them, so a carried view holds each type it holds whole as a
 // fresh load and fold would, and the act's next segment there reads those types from it rather than loading and folding
 // them again: each segment of a large planting folds its own records, not those of every segment before it. A segment
-// that retires or supersedes leaves its scope nothing to carry, and one whose entries reach another scope takes that
-// scope's views away.
+// that retires or supersedes reads those types afresh and leaves its scope nothing to carry, and one whose entries reach
+// another scope takes that scope's views away.
 public final class ActViews {
   var carried: [ScopeRef: (drawn: ScopeView, stored: ScopeView)] = [:]
 
@@ -143,6 +143,16 @@ public final class ActViews {
   // The types the act's views hold whole in `scope`, which its next segment there does not load.
   public func types(in scope: ScopeRef) -> Set<String> {
     carried[scope]?.stored.wholeTypes ?? []
+  }
+
+  // The views a segment in `scope` plans over `replica` through, nil where it carries none. A segment that ends entries
+  // carries none, so the types its load left out for the carry are read: it stops for them (`UnreadRows`) and plans
+  // again over a load that read them.
+  func views(for scope: ScopeRef, ending: Bool, over replica: LoadedReplica, draws: [Draw]) throws -> (drawn: ScopeView, stored: ScopeView)? {
+    guard ending else { return carried[scope] }
+    let unread = types(in: scope).filter { !replica.rows(scope).covers(type: $0) }.sorted()
+    guard unread.isEmpty else { throw UnreadRows(types: unread, draws: draws) }
+    return nil
   }
 
   // A segment committed `entries` in `scope` over `drawn` and `stored`: they are carried with its deltas folded in, or,
