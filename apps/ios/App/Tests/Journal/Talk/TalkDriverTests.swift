@@ -231,7 +231,7 @@ extension Contract {
     let inspect: ActionRunner
     let replica: InterleavedReplica
     let service: PlayedTalkService
-    let microphone: PlayedMicrophone
+    let microphone: TestMicrophone
     let foreground: PlayedForeground
     let time: PlayedTime
     let telemetry: TelemetryLog
@@ -321,7 +321,7 @@ extension Contract {
     let telemetry = TelemetryLog(), talk = TalkTelemetry(telemetry)
     let service = PlayedTalkService(allowance: try Contract.wire().member("allowances").member("one_subscription"))
     let client = ServiceAiClient(transport: service, clock: time, diagnostics: talk, credentials: { _ in AiCredentials(session: "played-session") })
-    let microphone = PlayedMicrophone(), foreground = PlayedForeground(), subscription = PlayedSubscription()
+    let microphone = TestMicrophone(), foreground = PlayedForeground(), subscription = PlayedSubscription()
     let lent = PlayedBackgroundTime(), room = PlayedRoom()
     let access = TalkAccess(session: { room.session }, subscription: subscription, client: client, microphone: microphone, telemetry: talk)
     var minted = callIds[...]

@@ -83,7 +83,7 @@ extension Contract {
     let server: JournalModelTransport
     let network: SwitchedConnectivity
     let door: PlayedAiDoor
-    let microphone: PlayedMicrophone
+    let microphone: TestMicrophone
     let telemetry: TelemetryLog
     let host: String
   }
@@ -125,7 +125,7 @@ extension Contract {
     let client = ServiceAiClient(transport: door, clock: AiSystemClock(), diagnostics: talk,
                                  credentials: { seat in AiCredentials(session: tokens.token(for: seat.key)?.value) },
                                  connection: { engine.status.online })
-    let microphone = PlayedMicrophone()
+    let microphone = TestMicrophone()
     microphone.permission = permission
     let reader = SubscriptionREST(runtime: runtime, telemetry: talk, session: URLSession(configuration: configuration), deadline: deadline)
     let access = TalkAccess(session: { TalkAccess.Session(runtime) }, subscription: reader, client: client, microphone: microphone,

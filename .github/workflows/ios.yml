@@ -347,6 +347,7 @@ jobs:
               -only-testing:WindmillUITests/GymRecoveryFlowTests
               -only-testing:WindmillUITests/JournalFlowTests
               -only-testing:WindmillUITests/JournalIntegrationFlowTests
+              -only-testing:WindmillUITests/JournalTalkIntegrationFlowTests
               -only-testing:WindmillUITests/JournalEchoFlowTests
               -only-testing:WindmillUITests/JournalTalkFlowTests
               -only-testing:WindmillUITests/RoadmapNestedFlowTests

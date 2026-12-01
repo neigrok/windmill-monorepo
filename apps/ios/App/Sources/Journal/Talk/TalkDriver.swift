@@ -829,12 +829,12 @@ extension TalkRefusal {
 extension TalkDriver {
   // Talk as the app composes it in `room`: the check and the live door on the runtime's origin, or on `transport` where a
   // played service is given, or on the fixture's played one where the app runs on the model server; the system's
-  // microphone in the foreground; the runtime's background time; the app's one hold on the screen's sleep; the system's
-  // monotonic clock; callIds of 128 random bits; and the system's word that its zone or its clock changed. The runtime's
-  // runner dates saves by the system's zone as it is now.
+  // microphone, or the fixture's played one where the launch asks for it, in the foreground; the runtime's background
+  // time; the app's one hold on the screen's sleep; the system's monotonic clock; callIds of 128 random bits; and the
+  // system's word that its zone or its clock changed. The runtime's runner dates saves by the system's zone as it is now.
   static func make(runtime: AppRuntime, telemetry: any EventTelemetry, room: any TalkRoom,
                    transport: (any AiTransport)? = nil) throws -> TalkDriver {
-    let microphone = SystemMicrophone()
+    let microphone = TalkFixture.microphone() ?? SystemMicrophone()
     let access = try TalkAccess.make(runtime: runtime, telemetry: telemetry, microphone: microphone,
                                      transport: transport ?? TalkFixture.transport(for: runtime))
     let driver = try TalkDriver(
