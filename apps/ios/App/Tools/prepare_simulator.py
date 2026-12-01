@@ -94,7 +94,7 @@ def create(name, devices):
             prepare(device, devices)
             return device
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-            detail = getattr(error, "stderr", None) or ""
+            detail = error.stderr.decode(errors="replace") if isinstance(error.stderr, bytes) else error.stderr or ""
             print(f"Attempt {attempt} to boot {device} failed: {error} {detail.strip()[-2000:]}", file=sys.stderr)
             delete(device)
         except BaseException:
