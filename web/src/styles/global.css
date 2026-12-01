@@ -167,6 +167,30 @@ a:hover {
   gap: 10px;
   white-space: nowrap;
 }
+/* The hairline above a row that starts a group, and the key that reaches a row from the keyboard, at its end. */
+.wm-menu-separator {
+  display: block;
+  height: 1px;
+  margin: 6px 0;
+  background: var(--border-default);
+}
+.wm-menu-key {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  margin-left: auto;
+  padding: 0 5px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-mark);
+  color: var(--text-tertiary);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: var(--leading-xs);
+}
 .wm-menu-open:focus-visible,
 .wm-menu-item:focus-visible {
   outline: 2px solid var(--color-brand);

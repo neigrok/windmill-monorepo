@@ -29,7 +29,8 @@
   transition: color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
 }
 
-.wm-head-action:hover {
+.wm-head-action:hover,
+.wm-head-action[aria-expanded='true'] {
   background: var(--surface-hover);
   color: var(--text-primary);
 }
@@ -37,6 +38,12 @@
 .wm-head-action:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
+}
+
+/* The head's own ⋯ drops its overflow verbs 6px under it, flush with its right edge. */
+.wm-head-actions-wide .wm-menu-list {
+  top: calc(100% + 6px);
+  right: 0;
 }
 
 @media (width < 760px) {
