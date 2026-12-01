@@ -275,7 +275,11 @@ struct ReviewChanges: View {
             }
           }
           ForEach(Array(words.details.enumerated()), id: \.offset) { _, detail in
-            LabeledContent(detail.label, value: detail.value).foregroundStyle(RoadmapPalette.ink)
+            LabeledContent {
+              Text(detail.value).foregroundStyle(RoadmapPalette.inkDim)
+            } label: {
+              Text(detail.label).foregroundStyle(RoadmapPalette.ink)
+            }
           }
           if let described = row.described {
             VStack(alignment: .leading, spacing: 6) {
