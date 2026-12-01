@@ -106,6 +106,7 @@ a:hover {
   width: 44px;
   min-height: 44px;
   border: none;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-tertiary);
   font: inherit;
@@ -124,7 +125,7 @@ a:hover {
   min-width: 148px;
   padding: 5px;
   border: 1px solid var(--border-default);
-  border-radius: 12px;
+  border-radius: var(--radius-surface);
   background: var(--surface-hover);
   box-shadow: var(--shadow-lg);
 }
@@ -133,7 +134,7 @@ a:hover {
   min-height: 40px;
   padding: 0 10px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-mark);
   background: transparent;
   color: var(--text-primary);
   font: inherit;
@@ -151,6 +152,7 @@ a:hover {
   align-items: center;
   gap: 8px;
   padding: 0 4px;
+  border-radius: var(--radius-mark);
   color: var(--text-primary);
 }
 .wm-menu-open.is-labelled + .wm-menu-list {
@@ -169,7 +171,6 @@ a:hover {
 .wm-menu-item:focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
-  border-radius: 8px;
 }
 
 /* The select (design-system/forms/Select.jsx): its button and the listbox it opens below. `is-compact` is a settings
@@ -196,7 +197,7 @@ a:hover {
   gap: 10px;
   padding: 10px 14px;
   border: 1.5px solid var(--border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
   color: var(--text-primary);
   font-family: inherit;
@@ -236,7 +237,7 @@ a:hover {
   margin-top: 6px;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
   box-shadow: var(--shadow-lg);
   animation: wm-fade-in-up var(--duration-fast) var(--ease-soft);
@@ -297,7 +298,7 @@ a:hover {
   margin: auto auto 0;
   padding: 0;
   border: 0;
-  border-radius: 20px 20px 0 0;
+  border-radius: var(--radius-frame) var(--radius-frame) 0 0;
   background: var(--surface-card);
   color: var(--text-primary);
   overflow: auto;
@@ -328,7 +329,7 @@ a:hover {
   align-self: center;
   width: 36px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-pill);
   background: var(--border-default);
 }
 .wm-menu-item > svg {

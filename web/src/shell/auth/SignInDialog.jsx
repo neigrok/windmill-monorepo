@@ -193,7 +193,7 @@ const oneDoor = {
 };
 
 const field = {
-  borderRadius: 'var(--radius-lg)',
+  borderRadius: 'var(--radius-surface)',
   transition: 'box-shadow var(--duration-fast) var(--ease-standard)',
 };
 
@@ -221,7 +221,7 @@ const sending = {
 const goldDot = {
   width: '10px',
   height: '10px',
-  borderRadius: 'var(--radius-full)',
+  borderRadius: '50%',
   background: 'var(--accent-gold-500)',
   ['--nd-glow']: 'var(--kind-gold-glow)',
   animation: 'wm-ember var(--duration-glow) var(--ease-glow) infinite',

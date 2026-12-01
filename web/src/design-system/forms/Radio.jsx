@@ -8,7 +8,7 @@ export function Radio({ label, checked, onChange }) {
         style={{
           width: 20,
           height: 20,
-          borderRadius: '999px',
+          borderRadius: '50%',
           border: `1.5px solid ${checked ? 'var(--color-brand)' : 'var(--border-strong)'}`,
           display: 'flex',
           alignItems: 'center',
@@ -16,7 +16,7 @@ export function Radio({ label, checked, onChange }) {
           transition: 'border-color var(--duration-fast) var(--ease-standard)',
         }}
       >
-        {checked && <span style={{ width: 10, height: 10, borderRadius: '999px', background: 'var(--color-brand)' }} />}
+        {checked && <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--color-brand)' }} />}
       </span>
       {label && <span style={{ fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>{label}</span>}
     </label>

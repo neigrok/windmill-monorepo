@@ -1,6 +1,6 @@
 // The wait, drawn: a room shows its own ground first, and only once the wait is long enough to be
-// felt do faint bars stand in for what is coming. Product-neutral — this file knows about bars,
-// blocks and a beat, never about a product's own composition.
+// felt do faint bars stand in for what is coming. Product-neutral — this file knows about bars
+// and a beat, never about a product's own composition.
 //
 // Ground first, ghost late: a load that finishes inside the beat draws no ghost at all, and the
 // ghost never reaches full strength. No shimmer and no pulse: nothing here animates forever.
@@ -52,7 +52,7 @@ export function Ghost({ children, anchor = 'top' }) {
   );
 }
 
-// One mark: a bar of text, a block, the fill of a card. Every ghost in the app is made of these.
-export function GhostBar({ width = '100%', height = 10, tone = 'var(--neutral-100)', radius = 'var(--radius-sm)', style = null }) {
-  return <div style={{ width, height, borderRadius: radius, background: tone, flex: 'none', ...style }} />;
+// One mark, a pill of its size: a line of text, a track, a head. Every ghost's marks are made of these.
+export function GhostBar({ width = '100%', height = 10, tone = 'var(--neutral-100)', style = null }) {
+  return <div style={{ width, height, borderRadius: 'var(--radius-pill)', background: tone, flex: 'none', ...style }} />;
 }

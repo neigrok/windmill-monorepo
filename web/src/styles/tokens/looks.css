@@ -20,8 +20,6 @@
   --look-line: color-mix(in srgb, var(--look-ink-1) 12%, transparent);
   --look-line-firm: color-mix(in srgb, var(--look-ink-1) 16%, transparent);
   --look-wash: color-mix(in srgb, var(--look-ink-1) 7%, transparent);
-  --look-radius-frame: 16px;
-  --look-radius-inner: 12px;
 }
 [data-look="instrument"][data-theme="dark"] {
   --look-panel: #111112;
