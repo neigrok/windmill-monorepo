@@ -20,9 +20,9 @@ export function Button({
   describedBy = null,
 }) {
   const sizes = {
-    sm: { padding: '8px 14px', fontSize: 'var(--text-sm)', gap: '6px', radius: 'var(--radius-md)' },
-    md: { padding: '11px 20px', fontSize: 'var(--text-base)', gap: '8px', radius: 'var(--radius-lg)' },
-    lg: { padding: '14px 26px', fontSize: 'var(--text-lg)', gap: '10px', radius: 'var(--radius-lg)' },
+    sm: { padding: '8px 14px', fontSize: 'var(--text-sm)', gap: '6px' },
+    md: { padding: '11px 20px', fontSize: 'var(--text-base)', gap: '8px' },
+    lg: { padding: '14px 26px', fontSize: 'var(--text-lg)', gap: '10px' },
   };
   const variants = {
     primary: {
@@ -103,7 +103,7 @@ export function Button({
         fontSize: s.fontSize,
         fontFamily: 'var(--font-text)',
         fontWeight: 700,
-        borderRadius: s.radius,
+        borderRadius: 'var(--radius-pill)',
         border: v.border,
         background: disabled ? 'var(--neutral-200)' : active && !held ? v.activeBg : hover && !held ? v.hoverBg : v.background,
         color: disabled ? 'var(--text-tertiary)' : v.color,

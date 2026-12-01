@@ -20,7 +20,7 @@ extension LogTab {
     for index in 0..<35 {
       let start = Instant(ms: moment.now.ms - Int64(35 - index) * 3 * 86_400_000)
       let id = gym.runner.mint(Session.self)
-      let sets = [ImportedSet(id: gym.runner.mint(TrainingSet.self), exerciseId: bench.id, weightKg: 50 + Double(index - index / 3) * 2.5, reps: 5, completedAt: Instant(ms: start.ms + 600_000), rpe: 8, note: index == 34 ? "Smooth last set." : ""),
+      let sets = [ImportedSet(id: gym.runner.mint(TrainingSet.self), exerciseId: bench.id, weightKg: 50 + Double(index - index / 3) * 2.5, reps: 5, completedAt: Instant(ms: start.ms + 600_000), note: index == 34 ? "Smooth last set." : ""),
                   ImportedSet(id: gym.runner.mint(TrainingSet.self), exerciseId: squat.id, weightKg: 100, reps: 12, completedAt: Instant(ms: start.ms + 1_200_000))]
       let imported = try? gym.runner.run(ImportSession(id: id, startedAt: start, finishedAt: Instant(ms: start.ms + 2_700_000), sets: sets, routineId: routine.id))
       if imported == nil || imported?.refusal != nil { refused += 1 }

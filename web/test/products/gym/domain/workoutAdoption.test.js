@@ -11,7 +11,7 @@ import { registry } from '../../../../src/platform/sync/schema.js';
 import { Exercise } from '../../../../src/products/gym/domain/catalogue.js';
 import { GymRefusals } from '../../../../src/products/gym/domain/gymRules.js';
 import { Routine, RoutineEntry, RoutineValue, SetTarget } from '../../../../src/products/gym/domain/routines.js';
-import { Session, TrainingSet, TrainingSetValue } from '../../../../src/products/gym/domain/training.js';
+import { Session, SessionValue, TrainingSet, TrainingSetValue } from '../../../../src/products/gym/domain/training.js';
 import { AppendSet, CorrectSet, FinishSession, StartSession } from '../../../../src/products/gym/domain/trainingActions.js';
 import { AdoptWorkout, SignedOutWorkout } from '../../../../src/products/gym/domain/workoutAdoption.js';
 import { ProposeWorkout, WorkoutProposal } from '../../../../src/products/gym/domain/workoutProposals.js';
@@ -37,9 +37,9 @@ test('a finished signed-out workout becomes one import that supersedes its whole
   const phone = await signedOut(t);
   const id = new Id('session1', Session), start = new Instant(DEFAULT_NOW - 10_000);
   committed(await phone.runner.run(StartSession({ id, startedAt: start })));
-  const set = new TrainingSetValue(new Id('set00001', TrainingSet), id, new Id('bench-press', Exercise), 60, 8, new Instant(start.ms + 1_000), 7.5, 'Durable full set');
+  const set = new TrainingSetValue(new Id('set00001', TrainingSet), id, new Id('bench-press', Exercise), 60, 8, new Instant(start.ms + 1_000), 'Durable full set');
   committed(await phone.runner.run(AppendSet(set)));
-  const corrected = new TrainingSetValue(set.id, id, set.exerciseId, 62.5, 8, set.completedAt, 7.5, set.note);
+  const corrected = new TrainingSetValue(set.id, id, set.exerciseId, 62.5, 8, set.completedAt, set.note);
   committed(await phone.runner.run(CorrectSet(corrected)));
   committed(await phone.runner.run(FinishSession({ id, finishedAt: new Instant(start.ms + 2_000) })));
   phone.failNextCommit();
@@ -58,6 +58,18 @@ test('a finished signed-out workout becomes one import that supersedes its whole
   assert.deepEqual(copy.sets.map((value) => value.weightKg), [62.5]);
   assert.equal(jcs(SignedOutWorkout.decode(copy.json).json), jcs(copy.json));
   assert.deepEqual(phone.drawn(TrainingSet).map((value) => value.id.record), ['set00001']);
+});
+
+// A copy saved under schema 15 holds an `rpe` on each set; it reads and saves without it.
+test('a saved workout an older bundle wrote with a field sets no longer have reads and saves without it', () => {
+  const id = new Id('session1', Session), start = new Instant(DEFAULT_NOW - 10_000);
+  const sets = [1, 2].map((index) => new TrainingSetValue(new Id(`set0000${index}`, TrainingSet), id, new Id('bench-press', Exercise), 60, 8,
+    new Instant(start.ms + index * 1_000), index === 1 ? 'Durable full set' : ''));
+  const workout = new SignedOutWorkout(new SessionValue(id, start, new Instant(start.ms + 3_000), 'finish'), sets);
+  const older = { ...workout.json, sets: workout.json.sets.map((row, index) => ({ ...row, rpe: index === 0 ? 8.5 : null })) };
+  const read = SignedOutWorkout.decode(older);
+  assert.deepEqual(read, workout);
+  assert.equal(jcs(read.json), jcs(workout.json));
 });
 
 test('an open signed-out workout keeps its start, which does not join, and its sets, and is saved for recovery', async (t) => {

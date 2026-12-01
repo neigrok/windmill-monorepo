@@ -25,15 +25,14 @@ class ProgressTests {
     @Test
     fun rawReducerFindsNonHeaviestWinnerAndDeterministicSameLoadTies() {
         val sets = listOf(
-            TrainingSet("heavy", "bench", weightKg = 120.0, reps = 12, rpe = 10.0, completedAtMs = 100),
-            TrainingSet("bad", "bench", weightKg = 100.0, reps = 10, rpe = 6.5, completedAtMs = 100),
-            TrainingSet("z", "bench", weightKg = 100.0, reps = 5, rpe = 7.0, completedAtMs = 100),
+            TrainingSet("heavy", "bench", weightKg = 120.0, reps = 12, completedAtMs = 100),
+            TrainingSet("z", "bench", weightKg = 100.0, reps = 5, completedAtMs = 100),
             TrainingSet("a", "bench", weightKg = 100.0, reps = 5, completedAtMs = 100),
             TrainingSet("zero", "pull", weightKg = 0.0, reps = 10, completedAtMs = 100),
             TrainingSet("minus", "pull", weightKg = -20.0, reps = 8, completedAtMs = 100))
         val detail = SessionDetail(Session("session", 100, finishedAtMs = 200), sets)
         assertEquals(listOf(ProgressSession("session", 100, listOf(
-            MovementSessionFact("bench", 4, PerformedFact("heavy", 120.0, 12, 10.0), EstimatedFact("a", 100.0, 5, null, 100.0 * (1 + 5 / 30.0))),
+            MovementSessionFact("bench", 3, PerformedFact("heavy", 120.0, 12), EstimatedFact("a", 100.0, 5, 100.0 * (1 + 5 / 30.0))),
             MovementSessionFact("pull", 2, PerformedFact("zero", 0.0, 10), bodyweightReps = PerformedFact("zero", 0.0, 10))))),
             StatsProgress.of(listOf(detail), 300).sessions)
     }

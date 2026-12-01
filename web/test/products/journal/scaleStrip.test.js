@@ -47,7 +47,7 @@ test('the timelines are restarted by a STYLE flush, not by a forced reflow', () 
 test("the focus ring's box is the head's BORDER box, so the head's own ring paints under it", () => {
   const ring = CSS.slice(CSS.indexOf('.journal-head::after {')).split('}')[0];
   assert.match(ring, /inset: calc\(-1 \* var\(--head-ring-w\)\);/);
-  assert.match(ring, /border-radius: calc\(var\(--head-r\) \+ var\(--head-ring-w\)\);/);
+  assert.match(ring, /border-radius: var\(--radius-pill\);/);
   assert.match(CSS, /border: var\(--head-ring-w\) solid var\(--journal-head-ring\);/);
   // the two-tone spread is unchanged: a ground-coloured spacer first, the ink band 2 -> 4px out
   assert.match(CSS, /box-shadow: 0 0 0 2px var\(--surface-canvas\), 0 0 0 var\(--journal-focus-band\) var\(--journal-focus\);/);

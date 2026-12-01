@@ -27,7 +27,7 @@ export function IconButton({ icon, label, size = 'md', variant = 'ghost', active
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        borderRadius: 'var(--radius-full)',
+        borderRadius: 'var(--radius-pill)',
         border: variant === 'filled' ? '1px solid var(--border-default)' : '1px solid transparent',
         background: bg,
         color: active ? 'var(--color-brand)' : 'var(--text-primary)',

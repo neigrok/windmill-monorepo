@@ -28,7 +28,7 @@
 }
 .wm-head-mark:focus-visible {
   outline: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-mark);
   box-shadow: var(--focus-ring);
 }
 
@@ -48,7 +48,7 @@
   padding: 0 4px;
   display: inline-grid;
   place-items: center;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 18px;
@@ -127,7 +127,7 @@ a.wm-switch-btn:hover {
 .wm-head-sign-in:focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-mark);
 }
 
 .wm-room-status-announcement {
@@ -290,7 +290,7 @@ a.wm-switch-btn:hover {
   .wm-room-status-tap:focus-visible {
     outline: 2px solid var(--color-brand);
     outline-offset: 2px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-pill);
   }
 }
 
@@ -345,7 +345,7 @@ a.wm-switch-btn:hover {
 .wm-home-cell {
   text-align: left;
   background: var(--surface-card);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-frame);
   padding: 20px 22px;
   display: flex;
   flex-direction: column;
@@ -372,7 +372,7 @@ a.wm-switch-btn:hover {
 .wm-home-dot {
   width: 10px;
   height: 10px;
-  border-radius: var(--radius-full);
+  border-radius: 50%;
   border: 1.5px solid var(--border-strong);
 }
 

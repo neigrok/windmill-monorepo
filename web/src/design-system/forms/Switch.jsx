@@ -22,7 +22,7 @@ export function Switch({ checked, onChange, label, labelledBy }) {
         style={{
           width: 40,
           height: 24,
-          borderRadius: '999px',
+          borderRadius: 'var(--radius-pill)',
           background: checked ? 'var(--color-brand)' : 'var(--neutral-300)',
           position: 'relative',
           transition: 'background var(--duration-base) var(--ease-standard)',
@@ -37,7 +37,7 @@ export function Switch({ checked, onChange, label, labelledBy }) {
             left: checked ? 19 : 3,
             width: 18,
             height: 18,
-            borderRadius: '999px',
+            borderRadius: '50%',
             background: 'var(--switch-knob)',
             boxShadow: 'var(--shadow-xs)',
             transition: 'left var(--duration-base) var(--ease-soft)',

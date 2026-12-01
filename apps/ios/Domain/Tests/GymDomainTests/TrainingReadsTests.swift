@@ -90,12 +90,11 @@ struct TrainingReadsTests {
         case "record": return history.record(ID(RecordID(try query.asString())))
         default: throw ContractError("unknown training history \(vector)")
         }
-      case "GymEstimate": return .of(GymEstimate.value(weightKg: try fields.double("weightKg"), reps: try fields.int("reps"),
-                                                         rpe: try fields.optionalDouble("rpe")))
+      case "GymEstimate": return .of(GymEstimate.value(weightKg: try fields.double("weightKg"), reps: try fields.int("reps")))
       case "GymEstimateScore":
         let left = try Fields(input.member("left")), right = try Fields(input.member("right"))
-        guard let a = GymEstimate.score(weightKg: try left.double("weightKg"), reps: try left.int("reps"), rpe: try left.optionalDouble("rpe")),
-              let b = GymEstimate.score(weightKg: try right.double("weightKg"), reps: try right.int("reps"), rpe: try right.optionalDouble("rpe")) else { return .null }
+        guard let a = GymEstimate.score(weightKg: try left.double("weightKg"), reps: try left.int("reps")),
+              let b = GymEstimate.score(weightKg: try right.double("weightKg"), reps: try right.int("reps")) else { return .null }
         return JSON(a == b ? 0 : a < b ? -1 : 1)
       case "GymVolume":
         let parts = try input.member("parts").asArray().map { value in

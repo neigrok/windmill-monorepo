@@ -204,7 +204,7 @@ class WorkoutRecoveryTests {
         committed(runner.run(StartSession(id, startedAt = start)))
         step.sync()
         val inside = TrainingSet(Id("inside-set", TrainingSet), id, squat, 60.0, 5, completedAt = Instant(now - 90_000))
-        val late = TrainingSet(Id("late-set", TrainingSet), id, squat, 65.0, 3, 8.0, "Private late note", Instant(now - 50_000))
+        val late = TrainingSet(Id("late-set", TrainingSet), id, squat, 65.0, 3, "Private late note", Instant(now - 50_000))
         committed(runner.run(AppendSet(inside)))
         committed(runner.run(AppendSet(late)))
         val saved = SignedOutWorkout(Session(id, start), listOf(inside, late))
@@ -227,7 +227,7 @@ class WorkoutRecoveryTests {
         assertEquals(Json.of(start.ms), correction.args["startedAt"])
         assertEquals(Json.of(now - 70_000), correction.args["finishedAt"])
         assertEquals(Json.array(Json.objectOf("id" to inside.id.json, "exerciseId" to squat.json, "setNumber" to Json.of(1), "weightKg" to Json.of(60.0), "reps" to Json.of(5),
-            "completedAt" to Json.of(inside.completedAt.ms), "rpe" to Json.Null, "note" to Json.of(""))), correction.args["sets"])
+            "completedAt" to Json.of(inside.completedAt.ms), "note" to Json.of(""))), correction.args["sets"])
         assertEquals(listOf(inside.id), step.drawn(Session.scope, TrainingSet.type).map { TrainingSet.decode(Fields(it)).id })
         assertEquals(listOf("landed-open session-finished restoreSets notices=2 stranded=[late-set] fix=true"), review(step, runner).map(::describe))
         unchanged(runner.run(RecoverStrandedSets(id, RecoverStrandedSets.Placement.intoWorkout)))
@@ -238,7 +238,7 @@ class WorkoutRecoveryTests {
         assertEquals(Json.of(late.completedAt.ms), separate.args["startedAt"])
         assertEquals(Json.of(late.completedAt.ms), separate.args["finishedAt"])
         assertEquals(Json.array(Json.objectOf("id" to late.id.json, "exerciseId" to squat.json, "weightKg" to Json.of(65.0), "reps" to Json.of(3),
-            "completedAt" to Json.of(late.completedAt.ms), "note" to Json.of("Private late note"), "rpe" to Json.of(8.0))), separate.args["sets"])
+            "completedAt" to Json.of(late.completedAt.ms), "note" to Json.of("Private late note"))), separate.args["sets"])
         val separateId = Id(RecordID(separate.args.member("id")), Session)
         val copies = saved(runner)
         assertEquals(listOf(inside.id), copies.first { it.session.id == id }.sets.map { it.id })
@@ -278,6 +278,17 @@ class WorkoutRecoveryTests {
         ).map(SavedSets::numberedAsSaved))
     }
 
+    // A copy an earlier build saved may carry a set field the log no longer keeps: the copy reads past it, and what is
+    // written back holds only what this build keeps.
+    @Test fun aCopyAnEarlierBuildSavedReadsPastASetFieldTheLogNoLongerKeeps() {
+        val copy = finished("earlier", now - 100_000, now - 80_000)
+        val earlier = Json.objectOf("session" to copy.json.member("session"),
+            "sets" to Json.Arr(copy.json.member("sets").arr().map { Json.Obj(it.obj().toList() + ("rpe" to Json.of(8.5))) }))
+        val read = SignedOutWorkout.decode(earlier)
+        assertEquals(copy, read)
+        assertEquals(copy.json, read.json)
+    }
+
     @Test fun aCopyImportsUnchangedOnlyWhileNoCheckWouldNormaliseIt() {
         val copy = finished("unchanged", now - 100_000, now - 80_000)
         val unrounded = SignedOutWorkout(copy.session, copy.sets.map { it.copy(weightKg = 60.004) })
@@ -288,7 +299,7 @@ class WorkoutRecoveryTests {
         val copy = finished("held", now - 100_000, now - 80_000, listOf(1_000, 2_000)).sets
         val numbered = copy.map { it.copy(setNumber = 1) }
         val records = copy.map(::setRow)
-        val bare = records.map { it.copy(values = it.values - "rpe" - "note") }
+        val bare = records.map { it.copy(values = it.values - "note") }
         assertEquals(listOf(true, true, true, false, false, false, false, false, false), listOf(
             SavedSets.heldBy(copy.map { it.copy(note = "") }, bare),
             SavedSets.heldBy(numbered, numbered.map(::setRow)),
@@ -302,16 +313,16 @@ class WorkoutRecoveryTests {
         ))
     }
 
-    @Test fun aDeltaCreatedTheSetAsRecordedEvenWhenTheServerDroppedItsRpeAndNote() {
-        val set = finished("created", now - 100_000, now - 80_000).sets.single().copy(rpe = 8.0)
+    @Test fun aDeltaCreatedTheSetAsRecordedEvenWhenTheServerDroppedItsNote() {
+        val set = finished("created", now - 100_000, now - 80_000).sets.single()
         val born = Stamp("1800000000000:0:phone")
         fun delta(fields: Map<String, Json>, life: Stamp = born, id: Id<TrainingSet> = set.id) =
             Delta(RecordKey(TrainingSet.type, id.record), Lattice(Life("alive", life), born, fields.mapValues { Register(it.value, born) }))
         val recorded = set.fields()
         assertEquals(listOf(true, true, false, false, false, false), listOf(
             delta(recorded),
-            delta(recorded - "rpe" - "note"),
-            delta(recorded - "rpe"),
+            delta(recorded - "note"),
+            delta(recorded + ("note" to Json.of("Another note"))),
             delta(recorded + ("sessionId" to Json.of("another-workout"))),
             delta(recorded, life = Stamp("1800000000001:0:phone")),
             delta(recorded, id = Id("another-set", TrainingSet)),
@@ -335,12 +346,12 @@ class WorkoutRecoveryTests {
         val bench = Id("recovery-bench", Exercise)
         val workout = finished("corrected", now - 100_000, now - 80_000).session.copy(displayName = "Private name")
         fun set(id: String, exercise: Id<Exercise>, number: Int?) =
-            TrainingSet(Id(id, TrainingSet), workout.id, exercise, 60.0, 5, 8.0, "Private note", Instant(now - 90_000), number)
+            TrainingSet(Id(id, TrainingSet), workout.id, exercise, 60.0, 5, "Private note", Instant(now - 90_000), number)
         fun correction(number: Int?, standing: List<TrainingSet>) = StrandedSet(set("owed", squat, number)).correction(workout, standing, "request")
         val corrected = correction(2, listOf(set("kept", squat, 1), set("other", bench, 2)))!!
         assertEquals(listOf<Any?>(workout.id, "request", workout.startedAt, workout.finishedAt, "Private name", true),
             listOf(corrected.id, corrected.requestId, corrected.startedAt, corrected.finishedAt, corrected.routineName, corrected.preserveOtherSets))
-        assertEquals(listOf(CorrectedSet(Id("owed", TrainingSet), squat, 2, 60.0, 5, Instant(now - 90_000), 8.0, "Private note", rpeNamed = true)), corrected.sets)
+        assertEquals(listOf(CorrectedSet(Id("owed", TrainingSet), squat, 2, 60.0, 5, Instant(now - 90_000), "Private note")), corrected.sets)
         assertEquals(listOf(4L, 4L, 1L, null), listOf(
             correction(1, listOf(set("kept", squat, 1), set("later", squat, 3))),
             correction(null, listOf(set("kept", squat, 3), set("other", bench, 7))),
@@ -351,7 +362,7 @@ class WorkoutRecoveryTests {
     }
 
     @Test fun aSeparateRestoreStartsAtTheSetAppendsItUnderItsOwnIdentityAndFinishesAtIt() {
-        val stranded = StrandedSet(TrainingSet(Id("owed", TrainingSet), Id("finished", Session), squat, 60.0, 5, 8.0, "Private note", Instant(now - 90_000), 3))
+        val stranded = StrandedSet(TrainingSet(Id("owed", TrainingSet), Id("finished", Session), squat, 60.0, 5, "Private note", Instant(now - 90_000), 3))
         val separate = Id("separate", Session)
         assertEquals(listOf(StrandedSet.Step.start, StrandedSet.Step.set, StrandedSet.Step.finish, StrandedSet.Step.finish),
             listOf("start", "set", "finish", "a later build's step").map(StrandedSet.Step::of))
@@ -359,7 +370,7 @@ class WorkoutRecoveryTests {
         val start = stranded.start(separate)
         assertEquals(Gym.Commands.start to Json.objectOf("id" to separate.json, "startedAt" to Json.of(now - 90_000), "joinOpenSession" to Json.of(false)),
             start.name to Json.Obj(start.args.toList()))
-        assertEquals(TrainingSet(Id("restored", TrainingSet), separate, squat, 60.0, 5, 8.0, "Private note", Instant(now - 90_000)),
+        assertEquals(TrainingSet(Id("restored", TrainingSet), separate, squat, 60.0, 5, "Private note", Instant(now - 90_000)),
             stranded.append(separate, Id("restored", TrainingSet)).value)
         val finish = stranded.finish(separate)
         assertEquals(Gym.Commands.finish to Json.objectOf("sessionId" to separate.json, "finishedAt" to Json.of(now - 90_000)),

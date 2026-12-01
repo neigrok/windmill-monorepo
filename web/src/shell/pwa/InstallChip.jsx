@@ -25,7 +25,7 @@ const CSS = `
   max-width: 520px;
   background: var(--surface-card);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-frame);
   box-shadow: var(--shadow-xs);
 }
 .wm-install-chip-copy {

@@ -8,7 +8,7 @@ export function Card({ children, padding = 'var(--space-6)', hoverable = false, 
       onMouseLeave={() => hoverable && setHover(false)}
       style={{
         background: 'var(--surface-card)',
-        borderRadius: 'var(--radius-xl)',
+        borderRadius: 'var(--radius-frame)',
         border: '1px solid var(--border-subtle)',
         padding,
         boxShadow: hover ? 'var(--shadow-md)' : 'var(--shadow-sm)',

@@ -306,7 +306,7 @@ export default function Showcase() {
         </Section>
 
         {/* ---- Cards ---- */}
-        <Section title="Cards" meta="24px radius · lift on hover">
+        <Section title="Cards" meta="16px radius · lift on hover">
           <div className="wm-grid">
             <Card hoverable>
               <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', marginBottom: 'var(--space-3)' }}>
@@ -400,7 +400,7 @@ export default function Showcase() {
             />
             {/* The rail is `position: fixed`, so a transform makes this box its containing block —
                 the one way to show a floating piece inside a gallery rather than over it. */}
-            <div style={{ position: 'relative', transform: 'translateZ(0)', height: 132, borderRadius: 'var(--radius-xl)', border: '1px solid var(--border-subtle)', background: 'var(--surface-canvas)', overflow: 'hidden' }}>
+            <div style={{ position: 'relative', transform: 'translateZ(0)', height: 132, borderRadius: 'var(--radius-frame)', border: '1px solid var(--border-subtle)', background: 'var(--surface-canvas)', overflow: 'hidden' }}>
               <TabRail
                 label="A room’s three rooms"
                 items={[

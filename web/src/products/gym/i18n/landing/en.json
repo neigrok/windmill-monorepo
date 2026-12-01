@@ -65,7 +65,7 @@
   "gym.landing.data.coachTitle": "Asking Coach",
   "gym.landing.data.coachText": "Your question, your log and your notes go to Anthropic, only when you ask.",
   "gym.landing.data.shareTitle": "A share link",
-  "gym.landing.data.shareText": "Anyone holding it can read that workout, with its set notes and effort.",
+  "gym.landing.data.shareText": "Anyone holding it can read that workout, with its set notes.",
   "gym.landing.data.assistantTitle": "Your own assistant",
   "gym.landing.data.assistantText": "It can read your notes for Coach too.",
   "gym.landing.data.privacy": "Privacy",

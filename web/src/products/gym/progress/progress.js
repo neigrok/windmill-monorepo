@@ -18,7 +18,7 @@ export function progressSnapshot(snapshot, now) {
   if (snapshot instanceof StatsProgress) return snapshot;
   const sessions = (snapshot?.sessions ?? []).flatMap((session) => {
     const movements = session.movements.filter((movement) => movement.workingSetCount > 0).map((movement) => {
-      const fact = (value) => ({ id: new Id(value.setId, TrainingSet), weightKg: value.weightKg, reps: value.reps, rpe: value.rpe ?? null });
+      const fact = (value) => ({ id: new Id(value.setId, TrainingSet), weightKg: value.weightKg, reps: value.reps });
       const bodyweight = movement.bodyweightReps ?? [movement.mostReps, movement.heaviest].find((value) => value?.weightKg === 0);
       return new MovementSessionFact(new Id(movement.exerciseId, Exercise), movement.workingSetCount,
         new PerformedFact(fact(movement.heaviest)), new PerformedFact(fact(movement.mostReps ?? movement.heaviest)),
@@ -30,7 +30,7 @@ export function progressSnapshot(snapshot, now) {
   return StatsProgress.fromSessions(sessions, new Instant(snapshot?.asOf ?? now), snapshot?.isComplete ?? true);
 }
 
-export function movementRead(snapshot, exerciseId, equipment, now) {
+function movementRead(snapshot, exerciseId, equipment, now) {
   const read = progressSnapshot(snapshot, now).movement(new Id(exerciseId, Exercise));
   const estimatesAllowed = ['barbell', 'dumbbell', 'machine', 'cable', 'kettlebell', 'other'].includes(equipment);
   return new MovementProgress(read.exerciseId, read.sessions.filter((point) => point.startedAt.ms <= now).map((point) =>

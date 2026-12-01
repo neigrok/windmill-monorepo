@@ -162,7 +162,7 @@ const CSS = `
   .wm-cn-option input { position:absolute; opacity:0; width:1px; height:1px; }
   .wm-cn-option span { min-height:44px; box-sizing:border-box; display:flex; justify-content:center; align-items:center;
     padding:7px 8px; text-align:center; font-size:12px; font-weight:700; border:1px solid var(--border-subtle);
-    border-radius:var(--radius-full); background:var(--surface-canvas); color:var(--text-secondary);
+    border-radius:var(--radius-pill); background:var(--surface-canvas); color:var(--text-secondary);
     transition:background 150ms var(--ease-standard), border-color 150ms var(--ease-standard); }
   .wm-cn-option:hover span { color:var(--text-primary); border-color:var(--text-tertiary); }
   .wm-cn-option input:checked + span { background:var(--surface-card); color:var(--text-primary); border-color:var(--text-primary); }
@@ -172,11 +172,11 @@ const CSS = `
   .wm-cn-settings div { display:flex; gap:8px; }
   .wm-cn-settings dt { color:var(--text-secondary); }
   .wm-cn-settings dd { margin:0; font-weight:700; }
-  .wm-cn-well { background:var(--neutral-900); border-radius:var(--radius-md); overflow:hidden; }
+  .wm-cn-well { background:var(--neutral-900); border-radius:var(--radius-surface); overflow:hidden; }
   .wm-cn-wellhead { display:flex; gap:8px; align-items:center; padding:6px 8px 0 14px; }
   .wm-cn-lang { flex:1; overflow-wrap:anywhere; font-family:var(--font-text); font-size:11px; color:var(--neutral-300); }
   .wm-cn-copy { flex:none; font-family:var(--font-text); font-size:12px; font-weight:800; color:var(--neutral-50);
-    background:color-mix(in srgb, var(--neutral-50) 12%, transparent); border:0; border-radius:var(--radius-full);
+    background:color-mix(in srgb, var(--neutral-50) 12%, transparent); border:0; border-radius:var(--radius-pill);
     min-height:44px; padding:6px 14px; cursor:pointer; }
   .wm-cn-copy:hover { background:color-mix(in srgb, var(--neutral-50) 22%, transparent); }
   .wm-cn-copy:disabled { cursor:wait; opacity:.7; }

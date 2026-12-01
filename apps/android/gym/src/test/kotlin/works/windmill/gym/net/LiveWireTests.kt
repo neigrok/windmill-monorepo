@@ -230,13 +230,13 @@ class LiveWireTests {
         val first = appendSet(sessionAId,
             SetWrite(firstSetId, "bench-press", 40.0, 8, startA + 60_000))
         assertEquals(
-            TrainingSet(firstSetId, "bench-press", 1, 40.0, 8, null, "", startA + 60_000),
+            TrainingSet(firstSetId, "bench-press", 1, 40.0, 8, "", startA + 60_000),
             first,
         )
         val second = appendSet(sessionAId,
             SetWrite(secondSetId, "bench-press", 82.5, 5, startA + 120_000))
         assertEquals(
-            TrainingSet(secondSetId, "bench-press", 2, 82.5, 5, null, "", startA + 120_000),
+            TrainingSet(secondSetId, "bench-press", 2, 82.5, 5, "", startA + 120_000),
             second,
         )
         storedFirst = first
@@ -441,7 +441,7 @@ class LiveWireTests {
         drain(RecordKey(Gym.Types.session, RecordID(importedId)))
         val landed = checkNotNull(adapter.session(importedId))
         assertEquals(Session(importedId, startC, finishC), landed.session)
-        assertEquals(listOf(TrainingSet(importedSetId, "back-squat", 1, 60.0, 5, null, "", startC + 60_000)),
+        assertEquals(listOf(TrainingSet(importedSetId, "back-squat", 1, 60.0, 5, "", startC + 60_000)),
             landed.sets)
 
         discardSession(importedId)
@@ -484,7 +484,7 @@ class LiveWireTests {
             }
             drain()
             assertEquals(works.windmill.gym.presentation.SessionDetail(Session(id, at, at + 30_000), listOf(
-                TrainingSet(setId, "bench-press", 1, 80.0, 5, null, "", at + 10_000))), adapter.session(id))
+                TrainingSet(setId, "bench-press", 1, 80.0, 5, "", at + 10_000))), adapter.session(id))
             discardSession(id)
         }
     }
@@ -524,7 +524,7 @@ class LiveWireTests {
         }
         drain()
         assertEquals(works.windmill.gym.presentation.SessionDetail(Session(id, at, at + 30_000), listOf(
-            TrainingSet(setId, "bench-press", 1, 80.0, 5, null, "", at + 10_000))), adapter.session(id))
+            TrainingSet(setId, "bench-press", 1, 80.0, 5, "", at + 10_000))), adapter.session(id))
         discardSession(id)
     }
 
@@ -542,7 +542,7 @@ class LiveWireTests {
                 val training = EngineTraining(phone)
                 training.startSession(SessionStart(id, at))
                 training.appendSet(id, SetWrite(setId, "back-squat", 62.5, 6, completedAt))
-                training.fixSet(id, setId, SetFix(note = note, rpe = 7.5, rpeNamed = true))
+                training.fixSet(id, setId, SetFix(note = note))
                 accepted = training.session(id)!!.sets.single()
                 training.prepareAdoption()
                 signIn(phone)
