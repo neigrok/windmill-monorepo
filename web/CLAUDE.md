@@ -155,10 +155,11 @@ Copy is read through a translator from catalogs, in eight languages: English (`e
 - A message is one whole sentence with arguments, never assembled from fragments or around another message's noun:
   `Hello, {name}`, `{count, plural, =0 {No sets} one {# set} other {# sets}}`, `{kind, select, rest {Rest day} other
   {Day}}`, and a sentence that differs by product selects on the product id (`shell.scopes.readLine`). A count beside a
-  word is always a plural, even where English reads the same for one. `''` is an apostrophe and `'{'` a literal brace; a
-  lone `'` and `’` are themselves. The plural category comes from `Intl.PluralRules` of the app locale, never the
-  system's. No code reads meaning out of copy: compare values, not rendered words, and change a translated word's case
-  with `toLocaleUpperCase(APP_LOCALE)`.
+  word is always a plural, even where English reads the same for one; the catalog test fails one that is not, but for the
+  figures it lists that count no word beside them (a place, a unit symbol, a fraction, a list of names). `''` is an
+  apostrophe and `'{'` a literal brace; a lone `'` and `’` are themselves. The plural category comes from
+  `Intl.PluralRules` of the app locale, never the system's. No code reads meaning out of copy: compare values, not
+  rendered words, and change a translated word's case with `toLocaleUpperCase(APP_LOCALE)`.
 - Formatting stays out of the translator: an argument and `#` render as `String(value)`, so the caller
   formats a number or date and passes the result. To show a formatted count, select on the number and
   show the string: `{count, plural, one {{shown} set} other {{shown} sets}}`.
@@ -169,8 +170,9 @@ Copy is read through a translator from catalogs, in eight languages: English (`e
   date's parts in the form that date gives them (a month inside a day), for a message that sets them in its own
   order; a month standing alone is `Intl` with no day. `decimalText` spells a reading's decimals.
 - A field a person types a number into opens on `decimalField(value)`, every digit with the formatting locale's
-  separator, and reads what was typed with `parseDecimal`, which takes `,` or `.` as the decimal separator and `-` or
-  `−` as the minus, and answers NaN for anything that is not one number: `72,5` is 72.5 in every language.
+  separator, and reads what was typed with `parseDecimal`, which takes `,` or `.` as the decimal separator, a sign (`+`,
+  `-` or `−`) and an exponent, and answers NaN for anything that is not one number: `72,5` is 72.5 and `+2,5` is 2.5 in
+  every language.
 - `t` returns a string, or a fragment when an argument is an element (`{ when: <strong>{day}</strong> }`).
   An argument passed as `null`, `undefined` or a boolean shows nothing, as `{x}` does in JSX.
 - Outside a production build a missing key, an absent argument, a message that does not parse and a
@@ -184,7 +186,8 @@ Copy is read through a translator from catalogs, in eight languages: English (`e
   the catalog its file reads holds, its arguments match its message, every locale holds exactly English's keys, each
   translation parses and keeps English's arguments and select options, every plural has each category its language's
   `Intl.PluralRules` picks (or exact `=N` options covering it) and none it never picks, a category standing for more than
-  one count keeps the number English shows, every message lives in the latest catalog every file that asks for it reads,
+  one count keeps the number English shows, no translation drops a plural English counts with (but in a language whose
+  only category is `other`), every message lives in the latest catalog every file that asks for it reads,
   each tier's `t` shows every English message of the tiers it reads and its `translation(locale)` loads all of them in
   every other locale, no key sits in two catalogs, keys carry the namespace, and a file reads its catalog through one
   static, relative `import { t }`. A string that lacks a translation fails it, so a new string ships in all eight
@@ -199,9 +202,13 @@ Copy is read through a translator from catalogs, in eight languages: English (`e
 - Landing heads, their no-JS bodies and the legal shelf are read from catalogs at build time, in English, and escaped
   for the HTML text, attribute or JSON-LD they land in. `index.html` carries the brand root's English head
   and no-JS body, which the build pins to `shell/marketing/landingHeads.js` byte for byte. A visitor in another
-  language preloads the copy the page awaits with its code (`scripts/appBoot.js`), and a landing's English first HTML
-  stays hidden until the page draws in their language (`SiteFrame` lifts the boot's `data-wm-awaits-language`), for 2.5
-  seconds at most; past that the English shows until the page draws. The document's head stays the English one.
+  language preloads the copy the page awaits with its code (`scripts/appBoot.js`): every page's (the entry's and that of
+  the product sessions mounted over every route, which a registry's `session.modules` names), and the room's, the
+  landing's, the app home's or the settings page's. A landing's English first HTML stays hidden until the page draws in
+  their language (`SiteFrame` lifts the boot's `data-wm-awaits-language` through `liftLanguageMark`), for 2.5 seconds at
+  most; past that the English shows until the page draws, which reports `i18n-landing-reveal-timeout`. The document's
+  head stays the English one. `test/scripts/appBoot.browser.test.mjs` builds the app and holds that each page fetches
+  only the catalogs the boot preloaded for it, once a language other than English has its catalogs.
 - Static documents in `public/` (the shelf pages, the 404 and the pause page) read no catalog and are English only.
 - Every font stack draws each language: Inter's latin, latin-ext and cyrillic subsets, each fetched only for text in its
   range, then system faces, Bengali's named (`styles/tokens/fonts.css`).
@@ -431,7 +438,8 @@ worker routes the worker routes `/v1/` to the network at install, so a beacon or
 as it hides never waits on the handler. Bounded network navigation falls back to the cached shell.
 Server features name their connection requirement in the offline state.
 
-Product session contributions are static `routes.session = { Provider, Notice, invalidateAccount }` entries.
+Product session contributions are static `routes.session = { Provider, Notice, invalidateAccount, modules }` entries;
+`modules` names the source files the session loads on every page, whose copy the boot preloads.
 `ProductSessions` mounts them above keyed routes, with Auth's read-only `DocumentDataScope`. A scope is pending
 until a usable engine holder resolves, ready for that owner, or changing while committed cleanup is fenced.
 Replacement and committed cleanup advance the epoch before invalidating product memory and publishing account

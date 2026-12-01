@@ -60,8 +60,8 @@ export const GUIDE = {
 };
 export const guideLabel = ({ owner, excerpt }) => (owner ? t('roadmap.guide.label', { excerpt }) : t('roadmap.guide.noteLabel', { excerpt }));
 export const guideCounter = (draft) => (draft.over > 0
-  ? t('roadmap.guide.over', { count: formatCount(draft.over) })
-  : t('roadmap.guide.left', { count: formatCount(draft.left) }));
+  ? t('roadmap.guide.over', { count: draft.over, shown: formatCount(draft.over) })
+  : t('roadmap.guide.left', { count: draft.left, shown: formatCount(draft.left) }));
 export const LINK_COPIED = t('roadmap.share.linkCopied');
 export const EMPTY_ROADMAP = { title: t('roadmap.emptyRoadmap.title'), body: t('roadmap.emptyRoadmap.body'), action: t('roadmap.emptyRoadmap.action') };
 export const LOAD_ERROR = {
@@ -163,7 +163,7 @@ export function nextChip({ count }) {
 }
 
 export function upNextCount({ count }) {
-  return t('roadmap.board.upNextCount', { count: formatCount(count) });
+  return t('roadmap.board.upNextCount', { count, shown: formatCount(count) });
 }
 
 export function unlocksWhen({ step }) {
@@ -181,9 +181,9 @@ export function selectedCount({ count }) {
 // A Locked card names what it needs, an Up next card what it opens; Done and a card that opens nothing say neither.
 export function reasonLine({ needs, unlocks }) {
   if (needs && needs.extra > 0) {
-    return t('roadmap.card.needsMore', { step: needs.need.label, extra: formatCount(needs.extra), toGo: formatCount(needs.toGo) });
+    return t('roadmap.card.needsMore', { step: needs.need.label, extra: formatCount(needs.extra), toGo: needs.toGo, toGoShown: formatCount(needs.toGo) });
   }
-  if (needs) return t('roadmap.card.needs', { step: needs.need.label, toGo: formatCount(needs.toGo) });
+  if (needs) return t('roadmap.card.needs', { step: needs.need.label, toGo: needs.toGo, toGoShown: formatCount(needs.toGo) });
   if (unlocks && unlocks.extra > 0) return t('roadmap.card.unlocksMore', { step: unlocks.first.label, extra: formatCount(unlocks.extra) });
   if (unlocks) return t('roadmap.card.unlocks', { step: unlocks.first.label });
   return null;
@@ -205,7 +205,7 @@ export function landingNote(lines) {
 }
 
 export function lockedStatus({ toGo }) {
-  return t('roadmap.card.lockedStatus', { toGo: formatCount(toGo) });
+  return t('roadmap.card.lockedStatus', { toGo, toGoShown: formatCount(toGo) });
 }
 
 export function columnHeadingLabel({ column, count }) {
@@ -231,7 +231,7 @@ export function showColumn({ column }) {
 }
 
 export function showAllDone({ total }) {
-  return t('roadmap.board.showAllDone', { total: formatCount(total) });
+  return t('roadmap.board.showAllDone', { count: total, total: formatCount(total) });
 }
 
 export function branchChip({ step }) {
@@ -241,7 +241,7 @@ export function branchChip({ step }) {
 export function completedToast({ step, unlocked = [], unlockedCount = unlocked.length }) {
   if (unlockedCount === 0) return t('roadmap.toast.completed', { step });
   if (unlockedCount === 1 && unlocked.length === 1) return t('roadmap.toast.completedOpening', { step, next: unlocked[0] });
-  return t('roadmap.toast.completedOpeningMany', { step, count: formatCount(unlockedCount) });
+  return t('roadmap.toast.completedOpeningMany', { step, count: unlockedCount, shown: formatCount(unlockedCount) });
 }
 
 export const DEMO_COPY = {
@@ -251,7 +251,7 @@ export const DEMO_COPY = {
 };
 
 export function completedStepsToast({ count, unlocked }) {
-  if (unlocked > 0) return t('roadmap.toast.completedStepsOpening', { count, shown: formatCount(count), unlocked: formatCount(unlocked) });
+  if (unlocked > 0) return t('roadmap.toast.completedStepsOpening', { count, shown: formatCount(count), unlocked, unlockedShown: formatCount(unlocked) });
   return t('roadmap.toast.completedSteps', { count, shown: formatCount(count) });
 }
 
@@ -279,7 +279,7 @@ export function createdToast({ step, column, filterCleared = false }) {
 // A fresh plant's arrival ends on this line; a quest names itself.
 export function plantedToast({ quest = false, count, done = 0 }) {
   const planted = quest ? 'quest' : 'roadmap';
-  if (done > 0) return t('roadmap.toast.plantedSomeDone', { planted, count, shown: formatCount(count), done: formatCount(done) });
+  if (done > 0) return t('roadmap.toast.plantedSomeDone', { planted, count, shown: formatCount(count), done, doneShown: formatCount(done) });
   return t('roadmap.toast.planted', { planted, count, shown: formatCount(count) });
 }
 
@@ -405,7 +405,7 @@ export function noStepsMatch({ query }) {
 }
 
 export function showMore({ count }) {
-  return t('roadmap.picker.showMore', { count: formatCount(count) });
+  return t('roadmap.picker.showMore', { count, shown: formatCount(count) });
 }
 
 export function checkedToast({ item }) {
@@ -515,7 +515,7 @@ export function treeTitle(opening) {
 // What stands where Complete sat, and on the toast a C on the card raises: null where nothing was read of the tree, and
 // for a step its own mark has already completed.
 export function treeBand(opening, { column, toGo = 0 }) {
-  const workable = () => (column === 'locked' ? t('roadmap.tree.band.toGo', { toGo: formatCount(toGo) }) : t('roadmap.tree.band.completes'));
+  const workable = () => (column === 'locked' ? t('roadmap.tree.band.toGo', { toGo, toGoShown: formatCount(toGo) }) : t('roadmap.tree.band.completes'));
   const words = {
     open: workable,
     empty: workable,

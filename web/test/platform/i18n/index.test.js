@@ -107,7 +107,7 @@ test('a tier loads the app language\'s catalogs it names, and nothing in English
   assert.equal(await loadTranslation(missing, { locale: 'ru' }).catch((error) => error.message), 'i18n: the ru catalogs cannot load: Unknown variable dynamic import: ./ru.json');
 });
 
-test('the production build reports a missing message to Sentry under i18n-missing-message, tagged with the key and what broke', async () => {
+test('the production build reports a missing message to Sentry under i18n-missing-message, tagged with the key, what broke and the app language', async () => {
   const sent = [];
   const { createTranslator: productionTranslator } = runInNewContext(`${await productionBundle()}\ni18n`, {
     window: { location: { hostname: 'windmill.works', hash: '#/gym/log', pathname: '/app' }, addEventListener() {} },
@@ -119,8 +119,8 @@ test('the production build reports a missing message to Sentry under i18n-missin
   assert.deepEqual([t('gym.title'), t('gym.log'), t('gym.log'), t('gym.nope')], ['Зал', 'Log', 'Log', '']);
   const events = sent.map(({ body }) => JSON.parse(body.split('\n')[2]));
   assert.deepEqual(events.map(({ tags, request, exception }) => ({ tags, request, type: exception.values[0].type, value: exception.values[0].value, frames: exception.values[0].stacktrace.frames })), [
-    { tags: { key: 'gym.log', reason: 'key', kind: 'i18n' }, request: { url: '/app/gym' }, type: 'i18n', value: 'i18n-missing-message', frames: [] },
-    { tags: { key: 'gym.nope', reason: 'key', kind: 'i18n' }, request: { url: '/app/gym' }, type: 'i18n', value: 'i18n-missing-message', frames: [] },
+    { tags: { key: 'gym.log', reason: 'key', locale: 'en', kind: 'i18n' }, request: { url: '/app/gym' }, type: 'i18n', value: 'i18n-missing-message', frames: [] },
+    { tags: { key: 'gym.nope', reason: 'key', locale: 'en', kind: 'i18n' }, request: { url: '/app/gym' }, type: 'i18n', value: 'i18n-missing-message', frames: [] },
   ]);
   assert.deepEqual(sent.map(({ url }) => url), ['https://errors.example/api/42/envelope/', 'https://errors.example/api/42/envelope/']);
 });
@@ -142,7 +142,7 @@ test('the production build reports a key once per page load whichever translator
   assert.deepEqual(shown, ['', 'Sign in as ', '']);
   const events = sent.map(({ body }) => JSON.parse(body.split('\n')[2]));
   assert.deepEqual(events.map(({ tags, request }) => ({ tags, request })), [
-    { tags: { key: 'shell.auth.signIn', reason: 'key', kind: 'i18n' }, request: { url: '/' } },
+    { tags: { key: 'shell.auth.signIn', reason: 'key', locale: 'en', kind: 'i18n' }, request: { url: '/' } },
   ]);
 });
 
@@ -162,9 +162,9 @@ test('the production build shows English for a tier whose catalogs cannot load, 
   ]);
 });
 
-test('a typed number takes either decimal separator and either minus, and anything but one number is NaN', () => {
-  const typed = ['72,5', '72.5', ' 72,5 ', '\u221220', '-20', '.5', ',5', '5.', '', '-', '7,2,5', '1,000.5', '1e3', '0x10', '+5', 'abc', null];
-  assert.deepEqual(typed.map(parseDecimal), [72.5, 72.5, 72.5, -20, -20, 0.5, 0.5, 5, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN]);
+test('a typed number takes either decimal separator, a sign and an exponent, and anything but one number is NaN', () => {
+  const typed = ['72,5', '72.5', ' 72,5 ', '\u221220', '-20', '+10', '+2,5', '1e2', '1E-2', '2,5e1', '.5', ',5', '5.', '', '-', '+', '7,2,5', '1,000.5', '0x10', 'abc', null];
+  assert.deepEqual(typed.map(parseDecimal), [72.5, 72.5, 72.5, -20, -20, 10, 2.5, 100, 0.01, 25, 0.5, 0.5, 5, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN]);
 });
 
 test('a reading spells its decimals as the formatting locale does, ungrouped, and a field keeps every digit', () => {

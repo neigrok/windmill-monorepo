@@ -72,14 +72,17 @@ function assetsFor(bundle, modules, alreadyNamed = []) {
   return assets.filter((asset) => !alreadyNamed.includes(asset));
 }
 
-// The catalogs a page awaits before its first message in `locale`, by page path (the entry's under '', and a path's
-// beyond the entry's), each named as its chunk is past `/assets/i18n-` and before `.js`.
+// The catalogs a page awaits before its first message in `locale`, by page path (under '' those every page awaits: the
+// entry's and those of the product sessions mounted over every route; under a path, its own beyond those), each named as
+// its chunk is past `/assets/i18n-` and before `.js`.
 const CATALOG_URL = /^\/assets\/i18n-([A-Za-z0-9_-]+)\.js$/;
-function catalogsFor(bundle, modulesByPath, locale) {
+function catalogsFor(bundle, everyPage, modulesByPath, locale) {
   if (!bundle) return {};
-  const owner = (module) => Object.values(bundle).find(
-    (chunk) => chunk.modules && Object.keys(chunk.modules).some((id) => id.replace(/\\/g, '/').endsWith(module)),
-  );
+  const owner = (module) => {
+    const chunk = Object.values(bundle).find((each) => each.modules && Object.keys(each.modules).some((id) => id.replace(/\\/g, '/').endsWith(module)));
+    if (!chunk) throw new Error(`appBoot: no built chunk contains ${module} — the boot would preload none of its copy, and a rename is the usual reason`);
+    return chunk;
+  };
   const catalogs = (chunks) => {
     const found = new Set();
     const seen = new Set();
@@ -98,10 +101,14 @@ function catalogsFor(bundle, modulesByPath, locale) {
     chunks.forEach(walk);
     return [...found].sort();
   };
-  const entry = catalogs(Object.values(bundle).filter((chunk) => chunk.isEntry));
-  const pages = Object.entries(modulesByPath).map(([path, modules]) => [path, catalogs(modules.map(owner)).filter((name) => !entry.includes(name))]);
-  return Object.fromEntries([['', entry], ...pages].filter(([, names]) => names.length));
+  const shared = catalogs([...Object.values(bundle).filter((chunk) => chunk.isEntry), ...everyPage.map(owner)]);
+  const pages = Object.entries(modulesByPath).map(([path, modules]) => [path, catalogs(modules.map(owner)).filter((name) => !shared.includes(name))]);
+  return Object.fromEntries([['', shared], ...pages].filter(([, names]) => names.length));
 }
+
+// The app's pages that are no room: its home and the settings page.
+const APP_HOME = '/app';
+const APP_SETTINGS = '/app/settings';
 
 // `theme` null means the room follows the device.
 function readRooms(products) {
@@ -156,12 +163,13 @@ export function bootScript(rooms, landings, grounds, neutral, storageKey, catalo
   return `(function(){var d=document.documentElement,p=location.pathname,k=null,b='clay',t=null,a=[],w=null;
 var R=${JSON.stringify(table)},L=${JSON.stringify(openPages)},G=${JSON.stringify(grounds)},C=${JSON.stringify(catalogs)};
 if(p==='/app'||p.slice(0,5)==='/app/'){k='app';a=${JSON.stringify(neutral)};
+w=p.slice(0,${APP_SETTINGS.length})==='${APP_SETTINGS}'?'${APP_SETTINGS}':'${APP_HOME}';
 for(var i=0;i<R.length;i++){if(p===R[i][0]||p.slice(0,R[i][0].length+1)===R[i][0]+'/'){b=R[i][1];t=R[i][2];a=R[i][3];w=R[i][0];break}}}
 else{for(var j=0;j<L.length;j++){if(p===L[j][0]||p===L[j][0]+'/'){k='landing';b=L[j][1];w=L[j][0];break}}}
 if(!k)return;
 ${resolveTheme(storageKey)}
 ${resolveLanguage}
-if(x!=='${SOURCE_LOCALE}'){var c=C[x]||{},e=(c['']||[]).concat(c[w]||[]);for(var f=0;f<e.length;f++)a=a.concat('/assets/i18n-'+e[f]+'.js');if(k==='landing')d.setAttribute('data-wm-awaits-language',x)}
+if(x!=='${SOURCE_LOCALE}'){var c=C[x]||{},e=(c['']||[]).concat(c[w]||[]);for(var f=0;f<e.length;f++)a=a.concat('/assets/i18n-'+e[f]+'.js');if(k==='landing'){d.setAttribute('data-wm-awaits-language',x);d.setAttribute('data-wm-awaits-until',String(Math.round((window.performance&&performance.now?performance.now():0)+${LANGUAGE_WAIT_MS})))}}
 for(var n=0;n<a.length;n++){var l=document.createElement('link'),u=a[n];
 if(u.slice(-4)==='.css'){l.rel='preload';l.as='style'}else{l.rel='modulepreload'}
 l.crossOrigin='';l.href=u;document.head.appendChild(l)}
@@ -179,10 +187,13 @@ ${STAMP}})();`;
 // The ground is a custom-property FALLBACK: an inline background would outlive the room. The no-JS
 // fallback body is hidden in an app room only, where the script that mounts over it is coming; a
 // landing shell or a static page keeps its body on screen, but for a visitor in another language a landing's
-// stays hidden until the page draws in that language (SiteFrame lifts the mark), or for 2.5 seconds at most.
+// stays hidden until the page draws in that language (SiteFrame lifts the mark), or for LANGUAGE_WAIT_MS at most.
+// How long a landing's English first HTML waits unseen for the page in the visitor's language.
+export const LANGUAGE_WAIT_MS = 2500;
+
 export const BOOT_STYLE = `html[data-wm-boot]{background:var(--surface-canvas,var(--wm-boot-ground))}
 html[data-wm-boot="app"] #root>main{display:none}
-html[data-wm-awaits-language] #root{visibility:hidden;animation:wm-awaits-language 0s 2.5s forwards}
+html[data-wm-awaits-language] #root{visibility:hidden;animation:wm-awaits-language 0s ${LANGUAGE_WAIT_MS / 1000}s forwards}
 @keyframes wm-awaits-language{to{visibility:visible}}`;
 
 export function appBoot() {
@@ -203,13 +214,16 @@ export function appBoot() {
         const neutral = assetsFor(ctx.bundle, ['src/shell/chrome/Shell.jsx'], alreadyNamed);
         const landings = readLandings(PRODUCTS);
         const { PRODUCT_LANDING_MODULE } = await import(new URL('../src/shell/marketing/landingHeads.js', import.meta.url).href);
+        const sessions = [...new Set(PRODUCTS.flatMap((product) => product.session?.modules ?? []))];
         const pages = {
+          [APP_HOME]: ['src/shell/chrome/Shell.jsx'],
+          [APP_SETTINGS]: ['src/shell/chrome/Shell.jsx', 'src/shell/settings/SettingsPage.jsx'],
           ...Object.fromEntries(rooms.map((room) => [room.path, room.modules])),
           ...Object.fromEntries(PRODUCTS.filter((product) => product.shell.status === 'open')
             .map((product) => [product.shell.landingHref, [PRODUCT_LANDING_MODULE, product.landing.head.module]])),
         };
         const catalogs = Object.fromEntries(AVAILABLE_LOCALES.filter((locale) => locale !== SOURCE_LOCALE)
-          .map((locale) => [locale, catalogsFor(ctx.bundle, pages, locale)]).filter(([, paths]) => Object.keys(paths).length));
+          .map((locale) => [locale, catalogsFor(ctx.bundle, sessions, pages, locale)]).filter(([, paths]) => Object.keys(paths).length));
 
         return {
           html,

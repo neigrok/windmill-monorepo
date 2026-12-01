@@ -58,7 +58,9 @@ export function dateParts(at, options, locale = FORMAT_LOCALE) {
 }
 
 // A number as the person reads it: the formatting locale's decimal separator, at most `digits` decimals, never grouped.
+// From 1e21, where JavaScript writes an exponent, it keeps that form rather than spell every digit.
 export function decimalText(value, digits = 2, locale = FORMAT_LOCALE) {
+  if (Math.abs(value) >= 1e21) return String(value);
   return formatter(Intl.NumberFormat, locale, { maximumFractionDigits: digits, useGrouping: false }).format(value);
 }
 
@@ -69,11 +71,11 @@ export function decimalField(value, locale = FORMAT_LOCALE) {
   return String(value).replace('.', separator);
 }
 
-// A number a person typed, with `,` or `.` as its decimal separator and U+2212 or `-` as its minus; NaN for anything
-// else, empty included. `72,5` is 72.5 in every language.
+// A number a person typed, with `,` or `.` as its decimal separator, a sign (`+`, `-` or U+2212) and an exponent if it
+// carries them; NaN for anything else, empty included. `72,5` is 72.5 and `+2,5` is 2.5 in every language.
 export function parseDecimal(text) {
   const typed = String(text ?? '').trim().replace('−', '-');
-  if (!/^-?(\d+([.,]\d*)?|[.,]\d+)$/.test(typed)) return Number.NaN;
+  if (!/^[+-]?(\d+([.,]\d*)?|[.,]\d+)([eE][+-]?\d+)?$/.test(typed)) return Number.NaN;
   return Number(typed.replace(',', '.'));
 }
 
@@ -83,7 +85,7 @@ function reportMissingMessage(key, reason) {
   if (reportedThisPageLoad.has(key)) return;
   reportedThisPageLoad.add(key);
   const route = typeof window === 'undefined' ? '' : routeFamily(window.location);
-  captureError('i18n', 'i18n-missing-message', '', route, { key, reason });
+  captureError('i18n', 'i18n-missing-message', '', route, { key, reason, locale: APP_LOCALE });
 }
 
 // A tier's copy in the app language, read before the tier's first message: null in the source language, which every

@@ -38,7 +38,7 @@
   "roadmap.tend.untouched": "Nothing changed — the tree is untouched.",
   "roadmap.tend.untouchedSentenceKept": "Nothing changed — the tree is untouched and your sentence is still here.",
   "roadmap.tend.working": "Working…",
-  "roadmap.tending.left": "{remaining} of {limit} AI requests left this month",
+  "roadmap.tending.left": "{limit, plural, one {{remaining} of # AI request left this month} other {{remaining} of # AI requests left this month}}",
   "roadmap.tending.none": "No AI requests yet this month.",
   "roadmap.tending.proTag": "PRO",
   "roadmap.tending.title": "AI assistance",

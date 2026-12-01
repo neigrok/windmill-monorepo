@@ -14,7 +14,7 @@ import { PageFrame } from '../PageFrame.jsx';
 import { PRODUCTS, homeHash } from '../products.js';
 import { useAppearance } from '../useAppearance.js';
 import { paintBrowserChrome, restoreBrowserChrome } from '../appearance.js';
-import { movedSinceArrival } from '../arrival.jsx';
+import { liftLanguageMark, movedSinceArrival } from '../arrival.jsx';
 import { track } from '../../telemetry/beacon.js';
 import { captureError } from '../../telemetry/sentry.js';
 import { LANDING_HEADS, SITE_ORIGIN } from './landingHeads.js';
@@ -120,7 +120,7 @@ export function SiteFrame({ path, header, footer, children }) {
   }, []);
 
   // The page draws in the visitor's language now, so a first HTML the boot hid for being in another one shows.
-  useLayoutEffect(() => { document.documentElement.removeAttribute('data-wm-awaits-language'); }, []);
+  useLayoutEffect(() => { liftLanguageMark(); }, []);
 
   // At night <html> is stamped the way scripts/appBoot.js stamps it — theme, brand, the ground and the browser's two
   // metas — so a page reached from a room without a document load is not left with the cream the Shell handed back

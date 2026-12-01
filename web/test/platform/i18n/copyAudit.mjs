@@ -236,7 +236,30 @@ export function translationViolations(englishMessage, translatedMessage, locale)
       if (!shown && plurals.some((plural) => plural.options[category])) violations.push(`drops the number from its ${category} option, which ${locale} picks for more than one count`);
     }
   }
+  if (categories.length > 1) {
+    for (const name of english.plurals.keys()) if (!translated.plurals.has(name)) violations.push(`shows {${name}} with no plural, where en counts it`);
+  }
   return violations;
+}
+
+// A count-named argument an English message shows beside a word outside every plural: its word cannot agree with it.
+const COUNT_NAME = /^(count|total|done|toGo|left|over|shown|number|max|min|days|weeks|months|years|hours|minutes|seconds|sets|reps|steps|pages|words|bytes|changes|more|remaining|undone|unlocked|written|held|merged|kept|removed|extra|tended)$|Shown$|Count$/;
+
+export function bareCounts(message) {
+  const bare = new Set();
+  const visit = (nodes, inPlural) => nodes.forEach((node, at) => {
+    if (typeof node === 'string' || node.type === 'count') return;
+    if (node.options) {
+      for (const option of Object.values(node.options)) visit(option, inPlural || node.type === 'plural');
+      return;
+    }
+    if (inPlural || !COUNT_NAME.test(node.name)) return;
+    const after = typeof nodes[at + 1] === 'string' ? nodes[at + 1] : '';
+    const before = typeof nodes[at - 1] === 'string' ? nodes[at - 1] : '';
+    if (/^ \p{L}/u.test(after) || /\p{L} $/u.test(before)) bare.add(node.name);
+  });
+  visit(parseMessage(message), false);
+  return [...bare];
 }
 
 function readMessages(directory, catalogs, namespace, violations) {

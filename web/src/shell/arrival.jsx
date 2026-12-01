@@ -42,10 +42,28 @@ export function arrivedPage() {
   return page ? <div lang={SOURCE_LOCALE} dangerouslySetInnerHTML={{ __html: page.html }} /> : null;
 }
 
+// The first HTML the boot hid from a visitor in another language shows once the page draws in that language. A landing
+// that draws after the boot stopped waiting (`data-wm-awaits-until`) had shown its English first, which reports once per
+// page load, tagged with the language and the landing, under `i18n-landing-reveal-timeout`.
+let reportedLateLanguage = false;
+export function liftLanguageMark() {
+  const html = document.documentElement;
+  const locale = html.getAttribute('data-wm-awaits-language');
+  const until = Number(html.getAttribute('data-wm-awaits-until'));
+  html.removeAttribute('data-wm-awaits-language');
+  html.removeAttribute('data-wm-awaits-until');
+  const page = standing();
+  if (!locale || !page || !(performance.now() > until) || reportedLateLanguage) return;
+  reportedLateLanguage = true;
+  captureError('i18n', 'i18n-landing-reveal-timeout', '', page.pathname, { locale, page: page.page });
+}
+
 // A landing the code cannot draw keeps its first HTML, shown at once even to a visitor the boot hid it from for its language.
 export function reportCrash(error) {
   const page = standing();
-  document.documentElement.removeAttribute('data-wm-awaits-language');
+  const html = document.documentElement;
+  html.removeAttribute('data-wm-awaits-language');
+  html.removeAttribute('data-wm-awaits-until');
   if (page) captureError('render', `landing-${page.page}`, '', page.pathname);
   else reportError(error, 'render');
 }

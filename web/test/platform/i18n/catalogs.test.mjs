@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AVAILABLE_LOCALES, SOURCE_LOCALE } from '../../../src/platform/i18n/index.js';
 import { parseMessage } from '../../../src/platform/i18n/message.js';
-import { catalogViolations, translationViolations, translatorViolations } from './copyAudit.mjs';
+import { bareCounts, catalogViolations, translationViolations, translatorViolations } from './copyAudit.mjs';
 
 const OWNERS = [
   { namespace: 'shell', root: 'src/shell' },
@@ -78,6 +78,8 @@ test('a translation keeps its English arguments, select options and numbers, and
     ['bn', english.day, '{kind, select, other {দিন}}'],
     ['pt-BR', english.hello, 'Olá, {nome}'],
     ['es', english.day, '{kind, select, rest {Día de descanso} other {Día}}'],
+    ['ru', english.steps, '{count} шагов'],
+    ['id', english.steps, '{count} langkah'],
   ];
   assert.deepEqual(cases.map(([locale, source, translated]) => [locale, translationViolations(source, translated, locale)]), [
     ['ru', ['counts {count} with no few option, which ru picks', 'counts {count} with no many option, which ru picks']],
@@ -89,7 +91,64 @@ test('a translation keeps its English arguments, select options and numbers, and
     ['bn', ['selects {kind} on other where en selects on other, rest']],
     ['pt-BR', ['shows {nome} where en shows {name}']],
     ['es', []],
+    ['ru', ['shows {count} with no plural, where en counts it']],
+    ['id', []],
   ]);
+});
+
+// What an English message shows beside a word outside a plural without counting that word: a place, a unit symbol, a
+// fraction whose word agrees with its total or has none, a list of names, another owner's counted words, or a figure.
+const FIGURES = {
+  'shell.syncDecisions.addLead': 'another owner\'s counted words',
+  'shell.allowance.leftOf': 'sums of money',
+  'roadmap.coach.change.deletedSteps': 'a list of step names',
+  'roadmap.coach.change.merged': 'a list of step names',
+  'roadmap.coach.change.mergedSubtitle': 'a list of step names',
+  'roadmap.coach.change.followerFollows': 'a list of step names',
+  'roadmap.coach.change.wouldRead': 'a fraction with no word',
+  'roadmap.progress.label': 'a fraction whose word agrees with its total',
+  'roadmap.switcher.progress': 'a fraction with no word',
+  'roadmap.tree.line.count': 'a fraction with no word',
+  'roadmap.tree.line.countLed': 'a fraction with no word',
+  'roadmap.tree.state.done': 'a fraction with no word',
+  'roadmap.tree.state.loop': 'a fraction with no word',
+  'roadmap.resume.summaryTended': 'a relative time',
+  'roadmap.scene.progress': 'a fraction with no word',
+  'roadmap.step.requiresDone': 'a fraction with no word',
+  'roadmap.step.subtaskTally': 'a fraction with no word',
+  'roadmap.export.partial': 'a fraction whose word agrees with its total',
+  'journal.canvas.recoveredDraft': 'a draft\'s number',
+  'journal.canvas.recoveredDraftLabel': 'a draft\'s number',
+  'journal.zoom.weekCount': 'a fraction whose word agrees with its total',
+  'gym.record.forReps': 'a figure after a unit',
+  'gym.progress.mostReps': 'a figure after its label',
+  'gym.routines.panePlaceTrained': 'a place',
+  'gym.routines.panePlaceNeverLogged': 'a place',
+  'gym.backfill.minutesChip': 'a unit symbol',
+  'gym.backfill.hoursChip': 'a unit symbol',
+  'gym.backfill.hoursMinutesChip': 'a unit symbol',
+  'gym.correction.setOf': 'a place',
+  'gym.notes.place': 'a place',
+  'gym.workout.position': 'a place',
+  'gym.workout.setOf': 'a place',
+  'gym.logbook.found': 'a fraction with no word',
+  'gym.log.durationHours': 'unit symbols',
+  'gym.fix.noteBytes': 'a fraction whose word agrees with its total',
+  'gym.fix.loadFloor': 'weights',
+  'gym.routines.entryPlace': 'a place',
+  'gym.routines.entryPlaceNamed': 'a place',
+  'gym.routines.conflictRest': 'a unit symbol',
+  'gym.notes.titleCount': 'a fraction whose word agrees with its total',
+  'gym.notes.byteCount': 'a fraction whose word agrees with its total',
+};
+
+test('every English count beside a word is a plural, so each language can agree the word with it, but the figures listed', () => {
+  const english = Object.assign({}, ...OWNERS.flatMap(({ root }) => fs.readdirSync(root, { recursive: true })
+    .filter((file) => /(^|\/)i18n(\/[a-z]+)?\/en\.json$/.test(file))
+    .map((file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8')))));
+  assert.deepEqual(Object.keys(english).filter((key) => bareCounts(english[key]).length > 0).sort(), Object.keys(FIGURES).sort());
+  assert.deepEqual([bareCounts('{count} sets'), bareCounts('Show {shown} more'), bareCounts('{count, plural, one {# set} other {# sets}}'), bareCounts('Set {position} of 5')],
+    [['count'], ['shown'], [], []]);
 });
 
 // A message written back in the ICU subset, so a translation can be made from the English it parses into.

@@ -45,7 +45,7 @@
   "journal.echoes.panel": "What you wrote before",
   "journal.echoes.panelFoot": "This panel follows the scroll.",
   "journal.echoes.passagesBehind": "{count, plural, one {# passage you wrote before} other {# passages you wrote before}}",
-  "journal.echoes.scrollForMore": "SCROLL FOR {count} MORE",
+  "journal.echoes.scrollForMore": "{count, plural, one {SCROLL FOR # MORE} other {SCROLL FOR # MORE}}",
   "journal.echoes.spoken": "from your voice note",
   "journal.echoes.tonight": "TONIGHT",
   "journal.echoes.trail": "How you got here",

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { steppedValue, typedValue, valueLabel } from './draft.js';
+import { decimalField } from '../../../platform/i18n/index.js';
 
 // A number edited where it is drawn. Enter commits and moves down, Tab walks load → reps → the next
 // row's load, and ↑/↓ step the load by the plate step and the reps by one. Text that is not a number
@@ -9,7 +10,7 @@ export function EditableNumber({ value, field, label, stepKg = null, lift = null
   // `{ typed }` while focused: the text the lifter has typed, or null while the cell still reads the
   // draft — which it keeps reading, so a value carried in while it holds the focus is the one shown.
   const [editing, setEditing] = useState(null);
-  const raw = value == null ? '' : String(value);
+  const raw = value == null ? '' : decimalField(value);
   const shown = editing ? editing.typed ?? raw : valueLabel(value, field);
 
   const commit = (text) => {

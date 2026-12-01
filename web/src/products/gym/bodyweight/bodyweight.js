@@ -96,7 +96,7 @@ export function chartCaption(windowId, count) {
 
 // The unit lives on the axis, in the display unit the dots are in.
 export function axisValue(value, unit = weightUnit()) {
-  return t('gym.bodyweight.axisValue', { value: Math.round(value * 10) / 10, unit });
+  return t('gym.bodyweight.axisValue', { value: decimalText(value, 1), unit });
 }
 
 export function axisDate(ms) {

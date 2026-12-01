@@ -148,7 +148,7 @@ test('the transform says out loud that the store holds kilograms and only kilogr
   assert.equal(source.includes('the one field typed in the display unit is a weigh-in'), true);
 });
 
-test('every field a lifter types a number into reads 72,5 and 72.5 as 72.5, and refuses what is not one number', async () => {
+test('every field a lifter types a number into reads 72,5 and 72.5 as 72.5, a signed +2,5 where a load can carry a sign, and refuses what is not one number', async () => {
   const { typedNumber } = await import('../../../src/products/gym/workout/workout.js');
   const { readSetFields } = await import('../../../src/products/gym/correction/correction.js');
   const { refusalOf } = await import('../../../src/products/gym/routines.js');
@@ -168,6 +168,10 @@ test('every field a lifter types a number into reads 72,5 and 72.5 as 72.5, and 
     rack: [72.5, 72.5, 72.5, 72], correction: [72.5, 72.5, 72.5, 72], target: ['kept', 'kept', 'kept', 'kept'],
     logger: [72.5, 72.5, 72.5, 72], pastWorkout: [72.5, 72.5, 72.5, 72], weighIn: [72.5, 72.5, 72.5, 72],
   });
+  assert.deepEqual(read(['+2,5', '+10', '1e2']), {
+    rack: [2.5, 10, 100], correction: [2.5, 10, 100], target: ['kept', 'kept', 'kept'],
+    logger: [2.5, 10, 100], pastWorkout: [null, null, null], weighIn: [null, null, null],
+  }, 'an added load reads as the log prints it, `+2,5`; a past workout and a weigh-in take no sign or exponent');
   assert.deepEqual(read(['7,2,5', '72,5.0', 'abc']), {
     rack: [null, null, null], correction: [null, null, null], target: ['refused', 'refused', 'refused'],
     logger: [null, null, null], pastWorkout: [null, null, null], weighIn: [null, null, null],

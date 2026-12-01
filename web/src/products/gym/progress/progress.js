@@ -1,13 +1,14 @@
 import { Id, compareText } from '../../../platform/domain-kit/entities.js';
 import { Instant, LocalDay } from '../../../platform/domain-kit/time.js';
 import { Exercise } from '../domain/catalogue.js';
-import { Session, TrainingSet } from '../domain/training.js';
-import { EstimatedFact, MovementProgress, MovementSessionFact, PerformedFact, ProgressSession, Readout, StatsProgress } from '../domain/trainingReads.js';
-import { GymUnits } from '../domain/units.js';
+import { GymEstimate, Session, TrainingSet } from '../domain/training.js';
+import { EstimatedFact, MovementProgress, MovementSessionFact, PerformedFact, ProgressSession, StatsProgress } from '../domain/trainingReads.js';
+import { GymUnits, WeightLadder } from '../domain/units.js';
 import { deviceZone } from '../gymRuntime.js';
 import { t } from '../i18n/index.js';
 import { agoLabel, fmt, setLoadLabel, shortDayLabel } from '../log.js';
-import { inDisplayUnit, weightUnit } from '../units.js';
+import { inDisplayUnit, LB, weightUnit } from '../units.js';
+import { decimalText } from '../../../platform/i18n/index.js';
 
 export const SESSION_GAP_DAYS = MovementProgress.gapDays;
 export const SCRUB_HOLD_MS = 1500;
@@ -42,8 +43,18 @@ function sessionFact(point) {
   return point ? { ...point.fact.json, mostReps: point.fact.mostReps.json, at: point.startedAt.ms, sessionId: point.id.record } : null;
 }
 
-export function estimateValue(weightKg, unit = weightUnit()) {
-  return Readout.estimatedWeight(weightKg, GymUnits.reading(unit));
+// An estimate's figure as the domain states it (to a tenth, on the ladder's grid) in the display unit; null where it states
+// none.
+export function estimateFigure(e1rm, unit = weightUnit()) {
+  const stated = WeightLadder.round(GymEstimate.stated(unit === LB ? e1rm / GymUnits.kilogramsPerPound : e1rm));
+  return Number.isFinite(stated) ? stated : null;
+}
+
+// An estimate as a lifter reads it, in the formatting locale's decimals.
+export function estimateValue(e1rm, unit = weightUnit()) {
+  const figure = estimateFigure(e1rm, unit);
+  if (figure === null) return '—';
+  return (figure < 0 ? '−' : '') + decimalText(Math.abs(figure));
 }
 
 export function progressDateLabel(at, withYear = false) {
