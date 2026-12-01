@@ -417,8 +417,16 @@ final class RoadmapCoachCaptures: DesignCapture {
 
   // MARK: - Section 12: the largest text and iOS 18
 
-  // 12.4: the review on Changes at the largest text, Apply over Reject at its foot, each at the full width.
+  // 12.4: the review on Changes at the largest text, Apply over Reject at its foot, each at the full width; and on its Graph,
+  // which no board draws at that size, its legend one mark to a line.
   func testReviewAtLargestText() {
+    captureBoard("12.4-roadmap-coach-review-graph", in: Look.bothAtAX5) { look in
+      let app = proposed(look)
+      review(app)
+      XCTAssertTrue(app.staticTexts["New link"].waitForExistence(timeout: 10))
+      targets([app.buttons["roadmap-review-apply"], app.buttons["roadmap-review-reject"]])
+      return app
+    }
     captureBoard("12.4-roadmap-coach-review", in: Look.bothAtAX5) { look in
       let app = proposed(look)
       review(app)

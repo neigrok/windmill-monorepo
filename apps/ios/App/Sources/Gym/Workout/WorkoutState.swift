@@ -703,6 +703,7 @@ enum WorkoutHandoff: Equatable {
   case writtenProgram
   case keepRoutines
   case you
+  case windmillOne
   case routine(ID<Routine>)
   case buildRoutine
   static let coachQuestion = String(localized: "Check my last workout.")

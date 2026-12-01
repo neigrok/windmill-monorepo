@@ -874,9 +874,10 @@ import XCTest
   // 27a–27d: the typed email confirms, the account closes, and Done returns to You signed out over Where to start?.
   func testDeleteAccountLeavesThePhoneSignedOut() {
     let app = launch("24a")
+    XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 30))
     let delete = app.buttons["delete-account"]
-    XCTAssertTrue(delete.waitForExistence(timeout: 30))
-    for _ in 0..<6 where !delete.isHittable { app.swipeUp(velocity: .slow) }
+    for _ in 0..<8 where !(delete.exists && delete.isHittable) { app.swipeUp(velocity: .slow) }
+    XCTAssertTrue(delete.exists && delete.isHittable)
     delete.tap()
     let field = app.textFields["delete-account-email"], confirm = app.buttons["delete-account-confirm"]
     XCTAssertTrue(field.waitForExistence(timeout: 10))

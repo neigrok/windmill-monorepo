@@ -62,9 +62,10 @@ struct FakeGrants : PeriodGrants {
     const PeriodGrant written = change(found->second);
     if (written.forgotten()) rows.erase(found);
     else found->second = written;
-    if (written.freesConflicts())
+    if (written.owesTheAccountsGrantsAgain())
       for (auto& [id, grant] : rows)
-        if (grant.account == written.account && grant.known && grant.known->answer == Settled::conflict && !grant.owed &&
+        if (grant.account == written.account && grant.known &&
+            (grant.known->answer == Settled::funded || grant.known->answer == Settled::conflict) && !grant.owed &&
             grant.endMs > nowMs)
           grant.owed = Owed{nowMs};
     return Rewrite::written;
@@ -389,16 +390,26 @@ TEST(grant_sweep_brings_the_service_again_each_day_to_every_settled_grant_of_a_r
                                                     "conflict/warn step=fund code=conflict"}));
   CHECK(lines.reports().empty());
 
-  // Settled again, each waits another day; one the service did not answer then is owed from that attempt.
+  // A Close the service took owes the account's other grants of running periods again at once, so the grant funded an
+  // hour ago is brought to the service in the next pass. Settled again, each waits another day; one the service did
+  // not answer then is owed from that attempt.
+  CHECK(grants.rows.at("c-funded-an-hour-ago").owed == (Owed{kNow}));
+  CHECK(!grants.rows.at("d-ended").owed);
+  door.answers = {said(Outcome::replay, "replay"), said(Outcome::ok, "ok")};
   sweep.pass();
-  CHECK_EQ(door.asked.size(), std::size_t{5});
+  CHECK_EQ(std::vector<std::string>(door.asked.begin() + 5, door.asked.end()),
+           (std::vector<std::string>{"fund c-funded-an-hour-ago 3f6c2a1e 1799308800000-1801900800000",
+                                     "reopen c-funded-an-hour-ago"}));
+  CHECK(grants.rows.at("c-funded-an-hour-ago").known == (Known{Settled::funded, kNow, std::nullopt}));
+  sweep.pass();
+  CHECK_EQ(door.asked.size(), std::size_t{7});
   clock.now += kDay;
   door.answers = {said(Outcome::unanswered, "unreachable")};
   sweep.pass();
   CHECK(grants.rows.at("b-closed-a-day-ago").owed == (Owed{clock.at(), 1, clock.at() + kMinute, std::nullopt}));
 }
 
-TEST(grant_sweep_a_close_the_service_takes_owes_the_accounts_conflicts_again_at_once) {
+TEST(grant_sweep_a_close_the_service_takes_owes_the_accounts_running_funded_and_conflict_grants_again_at_once) {
   DeliverLines lines;
   FakeClock clock;
   FakeGrants grants;
@@ -408,17 +419,30 @@ TEST(grant_sweep_a_close_the_service_takes_owes_the_accounts_conflicts_again_at_
                        Known{Settled::funded, kNow - kDay, std::nullopt}));
   hold(grants, grantOf("b-resubscribed", kNow - kDay + 1, std::nullopt, 4, std::nullopt,
                        Known{Settled::conflict, kNow, std::nullopt}));
-  door.answers = {said(Outcome::ok, "ok"), said(Outcome::ok, "ok")};
+  hold(grants, grantOf("c-funded-its-rest", kNow - kDay + 2, std::nullopt, 5, std::nullopt,
+                       Known{Settled::funded, kNow, std::nullopt}));
+  hold(grants, grantOf("d-ended", kNow - 40 * kDay, std::nullopt, 6, std::nullopt,
+                       Known{Settled::funded, kNow, std::nullopt}));
+  door.answers = {said(Outcome::ok, "ok"), said(Outcome::ok, "ok"), said(Outcome::replay, "replay"),
+                  said(Outcome::ok, "ok")};
   GrantSweep sweep{grants, &door, lock, clock};
 
   sweep.pass();
   CHECK(grants.rows.at("b-resubscribed").owed == (Owed{kNow}));
+  CHECK(grants.rows.at("c-funded-its-rest").owed == (Owed{kNow}));
+  CHECK(!grants.rows.at("d-ended").owed);
   sweep.pass();
 
   CHECK_EQ(door.asked, (std::vector<std::string>{"close a-refunded 1799913600000",
-                                                 "fund b-resubscribed 3f6c2a1e 1799913600001-1802505600001"}));
-  CHECK(grants.rows.at("b-resubscribed").known == (Known{Settled::funded, kNow, std::nullopt}));
-  CHECK(!grants.rows.at("b-resubscribed").owed);
+                                                 "fund b-resubscribed 3f6c2a1e 1799913600001-1802505600001",
+                                                 "fund c-funded-its-rest 3f6c2a1e 1799913600002-1802505600002",
+                                                 "reopen c-funded-its-rest"}));
+  for (const char* id : {"b-resubscribed", "c-funded-its-rest", "d-ended"}) {
+    CHECK(grants.rows.at(id).known == (Known{Settled::funded, kNow, std::nullopt}));
+    CHECK(!grants.rows.at(id).owed);
+  }
+  CHECK_EQ(lines.taken(), (std::vector<std::string>{"closed/info step=close code=ok", "funded/info step=fund code=ok",
+                                                    "funded/info step=reopen code=ok"}));
 }
 
 TEST(grant_sweep_a_row_a_page_holds_is_left_to_the_next_pass_as_a_line_and_no_issue) {

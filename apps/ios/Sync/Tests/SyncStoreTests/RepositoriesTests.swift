@@ -21,8 +21,9 @@ struct RepositoriesTests {
     #expect(index.stored != index.expected)
   }
 
-  // A replica's tally is its outbox counted by the state index: each state's entries and the gestures its unsent ones
-  // belong to, read without a row of an entry and without a scan, beside an empty replica's.
+  // A replica's tally is its outbox counted by the state index alone, each state's entries, beside an empty replica's: the
+  // index covers the count, so no row of an entry is read and nothing is scanned. Sign out's count of the gestures the
+  // unsent entries belong to finds them through the same index and reads each one's row.
   @Test func theTallyCountsTheOutboxByItsStateIndexAlone() throws {
     let scope = ScopeRef.product("probe")
     let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
@@ -45,15 +46,16 @@ struct RepositoriesTests {
     ]), registry: try Corpus.probeRegistry())
     let taken = try TransactionsTests.readsRecorded(by: store)
     let tallies = try store.read { tx in try ["rp_1", "rp_2"].map(tx.outboxTally) }
-    #expect(tallies == [OutboxTally(held: 1, ready: 2, sent: 1, acked: 1, unsentGestures: 2), OutboxTally()])
-    let reads = taken()
-    let counted = { (handle: Int) -> [String] in
-      ["SELECT state, COUNT(*) AS entries FROM outbox WHERE replica = \(handle) GROUP BY state",
-       "SELECT COUNT(DISTINCT gesture_id) FROM outbox WHERE replica = \(handle) AND state IN ('ready', 'sent')"]
-    }
-    #expect(reads == ["SELECT handle FROM replica WHERE id = 'rp_1'"] + counted(1) + ["SELECT handle FROM replica WHERE id = 'rp_2'"] + counted(2))
-    let plans = try store.read { tx in try reads.flatMap(tx.queryPlan) }
-    #expect(plans.filter { $0.hasPrefix("SCAN") && $0 != "SCAN CONSTANT ROW" } == [])
+    #expect(tallies == [OutboxTally(held: 1, ready: 2, sent: 1, acked: 1), OutboxTally()])
+    let tallied = { (handle: Int) in "SELECT state, COUNT(*) AS entries FROM outbox WHERE replica = \(handle) GROUP BY state" }
+    #expect(taken() == ["SELECT handle FROM replica WHERE id = 'rp_1'", tallied(1), "SELECT handle FROM replica WHERE id = 'rp_2'", tallied(2)])
+    let gestures = try store.read { tx in try ["rp_1", "rp_2"].map(tx.unsentGestures) }
+    #expect(gestures == [2, 0])
+    let unsent = { (handle: Int) in "SELECT COUNT(DISTINCT gesture_id) FROM outbox WHERE replica = \(handle) AND state IN ('ready', 'sent')" }
+    #expect(taken() == ["SELECT handle FROM replica WHERE id = 'rp_1'", unsent(1), "SELECT handle FROM replica WHERE id = 'rp_2'", unsent(2)])
+    let plans = try store.read { tx in try [tallied(1), unsent(1)].map(tx.queryPlan) }
+    #expect(plans == [["SEARCH outbox USING COVERING INDEX outbox_state (replica=?)"],
+                      ["USE TEMP B-TREE FOR count(DISTINCT)", "SEARCH outbox USING INDEX outbox_state (replica=? AND state=?)"]])
   }
 
   // A replica holds rows while a view of it, confirmed or staged, holds one.

@@ -21,7 +21,7 @@ export function StatusChip({ children }) {
         background: 'var(--surface-card)',
         border: '1px solid var(--border-subtle)',
         boxShadow: 'var(--shadow-sm)',
-        fontFamily: 'var(--font-body)',
+        fontFamily: 'var(--font-text)',
         fontSize: 'var(--text-xs)',
         fontWeight: 600,
         color: 'var(--text-secondary)',
@@ -62,7 +62,7 @@ export function VisitorNotice({ edits = 0, author = null, onFork, onDismiss, onS
         background: 'var(--surface-card)',
         border: '1px solid var(--border-subtle)',
         boxShadow: 'var(--shadow-lg)',
-        fontFamily: 'var(--font-body)',
+        fontFamily: 'var(--font-text)',
         zIndex: 30,
         animation: enterAnimation(),
       }}
@@ -70,7 +70,7 @@ export function VisitorNotice({ edits = 0, author = null, onFork, onDismiss, onS
       <p
         style={{
           margin: 0,
-          fontFamily: 'var(--font-display)',
+          fontFamily: 'var(--font-text)',
           fontWeight: 700,
           fontSize: 'var(--text-base)',
           color: 'var(--text-primary)',

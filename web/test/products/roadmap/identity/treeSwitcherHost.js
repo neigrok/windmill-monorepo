@@ -8,7 +8,6 @@ const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 import { TreeSwitcher } from '/src/products/roadmap/identity/TreeSwitcher.jsx';
 window.mount = (rows) => createRoot(document.getElementById('fixture')).render(React.createElement(TreeSwitcher, {

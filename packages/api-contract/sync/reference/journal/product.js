@@ -144,12 +144,15 @@ export class JournalProduct {
       actor: "srv",
     });
     clocks.server = { ms: stamp.ms, counter: stamp.counter };
+    const written = cmd.args.body.trim() !== "";
+    // The account's page lends its `spoken` to written input only while its body holds text.
+    const standing = (current?.x.body.text ?? "").trim() !== "" ? current.f.source[0] : "typed";
     const args = {
       ...cmd.args,
       body,
-      mood: (cmd.args.body.trim() ? cmd.args.mood : null) ?? current?.f.mood[0] ?? null,
-      energy: (cmd.args.body.trim() ? cmd.args.energy : null) ?? current?.f.energy[0] ?? null,
-      source: cmd.args.body.trim() ? cmd.args.source : current?.f.source[0] ?? "typed",
+      mood: (written ? cmd.args.mood : null) ?? current?.f.mood[0] ?? null,
+      energy: (written ? cmd.args.energy : null) ?? current?.f.energy[0] ?? null,
+      source: written && standing !== "spoken" ? cmd.args.source : standing,
       stamp,
     };
     const outcome = this.replace(ctx, args);

@@ -2,7 +2,7 @@
    --color-brand. Each fills its stage, its contents centred, and answers a counted pointer (the frame's data-pointed)
    as the room does. */
 .jnNight { box-sizing: border-box; display: flex; align-items: center; justify-content: center; height: 100%;
-           background: var(--surface-canvas); color: var(--text-primary); font-family: var(--font-body); text-align: left; }
+           background: var(--surface-canvas); color: var(--text-primary); font-family: var(--font-text); text-align: left; }
 .jnNight :where(p, ul) { margin: 0; padding: 0; list-style: none; }
 .jnCursor { display: inline-block; width: 2px; height: 18px; margin-left: 2px; vertical-align: -3px; background: var(--color-brand); }
 /* A field's caret, on for the first half of each second and cut, not faded, while the picture is pointed at. */
@@ -14,7 +14,7 @@
 /* ---- tonight's page, the line before it and an echo under it ---- */
 .jnWindow { padding: 40px 48px; }
 .jnWindow-page { width: 600px; }
-.jnWindow-stamp { display: flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: 11px; line-height: 14px;
+.jnWindow-stamp { display: flex; align-items: center; gap: 10px; font-family: var(--font-text); font-variant-numeric: tabular-nums; font-size: 11px; line-height: 14px;
                   letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
 .jnWindow-stamp i { width: 9px; height: 9px; border-radius: 50%; background: var(--color-brand); }
 .jnWindow-earlier { margin-top: 18px; font-size: 16px; line-height: 28px; color: var(--text-secondary); }
@@ -34,7 +34,7 @@
 @media (hover: none) {
   [data-beat] .jnWindow-echo { animation: jn-edge-light calc(var(--duration-glow) * 2.5) linear; }
 }
-.jnWindow-date { margin-top: 9px; font-family: var(--font-mono); font-size: 11px; line-height: 14px; color: var(--color-brand); }
+.jnWindow-date { margin-top: 9px; font-family: var(--font-text); font-variant-numeric: tabular-nums; font-size: 11px; line-height: 14px; color: var(--color-brand); }
 .jnWindow[data-stage="narrow"] { padding: 24px 16px; }
 .jnWindow[data-stage="narrow"] .jnWindow-page { width: 318px; }
 
@@ -49,11 +49,11 @@
                               background: color-mix(in srgb, var(--color-brand) 8%, transparent); transition: opacity 140ms var(--ease-standard); }
 [data-pointed] .jnSearch li.is-hit:hover::before { opacity: 1; }
 .jnSearch li.is-hit { opacity: 1; }
-.jnSearch-day { flex: none; width: 56px; padding-top: 2px; font-family: var(--font-mono); font-size: 10px; line-height: 16px; text-transform: uppercase; color: var(--text-tertiary); }
+.jnSearch-day { flex: none; width: 56px; padding-top: 2px; font-family: var(--font-text); font-variant-numeric: tabular-nums; font-size: 10px; line-height: 16px; text-transform: uppercase; color: var(--text-tertiary); }
 .is-hit .jnSearch-day { color: var(--color-brand); }
 .jnSearch-line { display: block; font-size: 13.5px; line-height: 21px; }
 .is-hit .jnSearch-line { font-size: 14.5px; line-height: 23px; }
-.jnSearch-why { display: block; margin-top: 6px; font-family: var(--font-mono); font-size: 11px; line-height: 14px; color: var(--color-brand); }
+.jnSearch-why { display: block; margin-top: 6px; font-family: var(--font-text); font-variant-numeric: tabular-nums; font-size: 11px; line-height: 14px; color: var(--color-brand); }
 .jnSearch-foot { padding: 11px 18px; border-top: 1px solid var(--border-subtle); font-size: 12px; line-height: 18px; color: var(--text-tertiary); }
 .jnSearch[data-stage="narrow"] { padding: 24px 16px; }
 .jnSearch[data-stage="narrow"] .jnSearch-sheet { width: 326px; }
@@ -61,19 +61,19 @@
 /* ---- a scene of the room, 328 × 190, at 2× on a wide stage and at the frame's width on a phone ---- */
 .jnScene-box { flex: none; box-sizing: border-box; width: 328px; height: 190px; padding: 18px 20px; transform: scale(2); }
 .jnScene[data-stage="narrow"] .jnScene-box { transform: scale(.994); }
-.jnScene-stamp { font-family: var(--font-mono); font-size: 10px; line-height: 14px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-tertiary); }
+.jnScene-stamp { font-family: var(--font-text); font-variant-numeric: tabular-nums; font-size: 10px; line-height: 14px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-tertiary); }
 .jnScene-stamp.is-today { margin-top: 16px; color: var(--color-brand); }
 .jnScene-past { margin-top: 4px; font-size: 13.5px; line-height: 22px; color: var(--text-secondary); }
 .jnScene-now { margin-top: 4px; font-size: 13.5px; line-height: 22px; }
 .jnScene-now .jnCursor { height: 14px; vertical-align: -2px; }
 .jnYear { display: flex; flex-direction: column; gap: 9px; margin-top: 12px; }
 .jnYear p { display: grid; grid-template-columns: 26px repeat(21, 1fr); align-items: center; column-gap: 5px; }
-.jnYear span { font-family: var(--font-mono); font-size: 9px; text-transform: uppercase; color: var(--text-tertiary); }
+.jnYear span { font-family: var(--font-text); font-variant-numeric: tabular-nums; font-size: 9px; text-transform: uppercase; color: var(--text-tertiary); }
 .jnYear i { position: relative; aspect-ratio: 1; border-radius: 50%; box-sizing: border-box; border: 1px solid var(--neutral-300);
             transition: scale 120ms var(--ease-standard), box-shadow 120ms var(--ease-standard); }
 /* A day takes the pointer over its whole grid cell: its row, as tall as the month's line (the row wears the month's
    type, so a day's 1lh is that line), and its column, out to half of each gap. A hollow day's 1px edge is inside it. */
-.jnYear p { font-family: var(--font-mono); font-size: 9px; }
+.jnYear p { font-family: var(--font-text); font-variant-numeric: tabular-nums; font-size: 9px; }
 .jnYear i::before { content: ""; position: absolute; inset: calc((100% - 1lh) / 2 - 4.5px) -2.5px; }
 .jnYear i:not([class])::before { inset: calc((100% - 1lh) / 2 - 4.5px) -3.5px; }
 .jnYear i.is-lamp2 { border: none; background: var(--lamp-200); }

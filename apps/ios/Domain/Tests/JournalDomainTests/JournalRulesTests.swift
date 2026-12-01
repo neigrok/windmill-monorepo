@@ -8,8 +8,13 @@ import Testing
 
 struct JournalRulesTests {
   @Test func everySharedFileHasARunner() throws {
-    let handled = ["echo-quotes.json", "page-actions.json", "rules.json", "values.json"].map { "journal/domain/" + $0 }
-    #expect(try Contract.files(under: "journal") == handled)
+    let handled = ["domain/echo-quotes.json", "domain/page-actions.json", "domain/rules.json", "domain/values.json", "talk/pauses.json",
+                   "talk/saves.json"].map { "journal/" + $0 }
+    // TalkTests.story runs every file of Talk's stories folder.
+    let stories = "journal/talk/takes/"
+    let files = try Contract.files(under: "journal")
+    #expect(files.filter { !$0.hasPrefix(stories) } == handled)
+    #expect(files.contains { $0.hasPrefix(stories) }, "the stories folder holds no story")
   }
 
   @Test func theBookIsThePinnedOne() throws {

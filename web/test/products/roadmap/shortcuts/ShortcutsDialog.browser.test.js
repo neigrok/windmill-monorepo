@@ -11,7 +11,6 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { ShortcutsDialog } from '/src/products/roadmap/shortcuts/ShortcutsDialog.jsx';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 import '/src/products/roadmap/skilltree.css';
 const root = createRoot(document.getElementById('root'));
@@ -89,12 +88,14 @@ for (const engine of ['Chromium', 'WebKit']) {
     } finally { await page.close(); }
   });
 
+  // A window short enough that either view's list scrolls under its pinned header.
+  const short = 420;
   for (const width of [390, 1440]) {
     for (const view of ['graph', 'board']) {
       test(`${engine}: shortcuts ${view} ${width}px keeps its header pinned and list keyboard reachable`, async (t) => {
         await ready;
         const [forward, backward] = engine === 'WebKit' ? ['Alt+Tab', 'Alt+Shift+Tab'] : ['Tab', 'Shift+Tab'];
-        const page = await (engine === 'Chromium' ? browser : webkitBrowser).newPage({ viewport: { width, height: 500 }, reducedMotion: 'reduce' });
+        const page = await (engine === 'Chromium' ? browser : webkitBrowser).newPage({ viewport: { width, height: short }, reducedMotion: 'reduce' });
         try {
           await page.goto(`${origin}/shortcuts-test`);
           await page.waitForFunction(() => typeof window.paint === 'function');
@@ -115,7 +116,7 @@ for (const engine of ['Chromium', 'WebKit']) {
           });
           assert.equal(await dialog.evaluate((element) => element === document.activeElement), true);
           const bounds = await dialog.boundingBox();
-          assert.ok(bounds.x >= 16 && bounds.y >= 16 && bounds.x + bounds.width <= width - 16 && bounds.y + bounds.height <= 484);
+          assert.ok(bounds.x >= 16 && bounds.y >= 16 && bounds.x + bounds.width <= width - 16 && bounds.y + bounds.height <= short - 16);
           const close = page.getByRole('button', { name: 'Close', exact: true });
           const closeBounds = await close.boundingBox();
           assert.ok(closeBounds.width >= 44 && closeBounds.height >= 44);
@@ -161,17 +162,17 @@ for (const engine of ['Chromium', 'WebKit']) {
           assert.equal(await body.evaluate((element) => element === document.activeElement), true);
           if (process.env.SHORTCUT_CAPTURE_DIR) await page.screenshot({ path: `${process.env.SHORTCUT_CAPTURE_DIR}/${engine}-${view}-${width}-dark-compact.png` });
           await page.keyboard.press(forward);
-          for (const height of [1200, 500]) {
+          for (const height of [1200, short]) {
             await page.setViewportSize({ width, height });
-            await page.waitForFunction(({ width, height }) => {
+            await page.waitForFunction(({ width, height, short }) => {
               const bounds = document.querySelector('[role="dialog"]').getBoundingClientRect();
               const body = document.querySelector('[role="region"]');
               return innerWidth === width && innerHeight === height
                 && Math.abs(bounds.x + bounds.width / 2 - width / 2) <= 1
                 && Math.abs(bounds.y + bounds.height / 2 - height / 2) <= 1
-                && (height !== 500 || body.scrollHeight > body.clientHeight)
+                && (height !== short || body.scrollHeight > body.clientHeight)
                 && body.tabIndex === (body.scrollHeight > body.clientHeight ? 0 : -1);
-            }, { width, height }, { timeout: 2000 });
+            }, { width, height, short }, { timeout: 2000 });
           }
           assert.equal(await body.evaluate((element) => element.scrollHeight > element.clientHeight && element.tabIndex === 0), true);
           await page.keyboard.press(backward);

@@ -46,7 +46,7 @@ export const journalLandingPage = {
       picture: {
         name: 'search',
         label: t('journal.root.composed'),
-        stages: [{ name: 'narrow', width: 356, height: 348 }, { name: 'wide', width: 752, height: 362 }],
+        stages: [{ name: 'narrow', width: 356, height: 368 }, { name: 'wide', width: 752, height: 362 }],
         Picture: picture('SearchSheet'),
       },
       features: [

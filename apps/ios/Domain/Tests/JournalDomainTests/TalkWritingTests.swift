@@ -1,0 +1,97 @@
+import DomainKit
+import DomainKitTesting
+import JournalDomain
+import SyncAPI
+import SyncCore
+import SyncSchema
+import Testing
+
+struct TalkWritingTests {
+  @Test(arguments: try Contract.vectors("journal/talk/saves.json"))
+  func save(_ vector: Vector) throws {
+    let input = try vector.input.member("input")
+    guard try vector.input.member("action").asString() == "SaveSpoken" else { throw ContractError("\(vector): no Talk action of that name") }
+    try input.asObject().expectKeys(required: ["day", "body", "source", "mark", "whilePage"])
+    let save = SaveSpoken(day: try JournalRulesTests.day(input), body: try input.member("body").isNull ? nil : input.member("body").asString(),
+                          source: try input.member("source").asString(),
+                          mark: try input.member("mark").isNull ? nil : TalkMark(json: input.member("mark")),
+                          whilePage: try input.member("whilePage").isNull ? nil : input.member("whilePage").asString())
+    let same = try JournalRulesTests.decision(save, vector, result: { .of($0) }) == vector.expect
+    #expect(same, "\(vector)")
+  }
+
+  // A phone signed in with its first page still in a pending claim: each save lands page and mark in one commit, and Undo's guard reads the claim's page, which the drawn record does not hold.
+  @Test func aTakeOverAPendingClaimSavesItsWordsAndItsUndoThroughTheEngine() throws {
+    let phone = try JournalDomainTests.Device()
+    let day = JournalDomainTests.day
+    _ = try phone.runner.run(SavePage(day: day, document: PageDocument(body: "Up early.\n")))
+    try phone.bind()
+    var talk = Talk()
+    var minted = ["AAAAAAAAAAAAAAAAAAAAAA"][...]
+    func step(_ input: TakeInput) throws -> HeldPage {
+      phone.clock.advance(ms: 100)
+      let held = try phone.runner.read(Journal.scope, HeldPage.init)
+      for save in talk.step(input, at: phone.clock.nowMs(), offsetSeconds: 0, held: held, minting: { minted.popFirst() ?? "" }).saves {
+        guard case .committed = try phone.runner.run(save) else { throw ContractError("a save of the take did not commit") }
+      }
+      return try phone.runner.read(Journal.scope, HeldPage.init)
+    }
+    let mark = { (page: String, bytesSaved: Int) -> JSON in
+      ["day": .string(day.text), "bytesBefore": 9, "pageDigest": .string(TalkMark.digest(of: page)),
+       "sessions": [["callId": "AAAAAAAAAAAAAAAAAAAAAA", "bytesSaved": JSON(bytesSaved), "heardAt": JSON(phone.clock.nowMs())]]]
+    }
+    let spoken = "Up early.\n\nWalked to the river."
+    let pressed = try step(.press)
+    let pressedMarksTheTake = pressed.page == PageDocument(body: "Up early.\n") && pressed.mark?.json == mark("Up early.\n", 0)
+    _ = try step(.heard(callId: "AAAAAAAAAAAAAAAAAAAAAA", .started))
+    let settled = try step(.heard(callId: "AAAAAAAAAAAAAAAAAAAAAA", .turn(1, text: "Walked to the river.")))
+    let turnSavesPageAndMark = settled.page == PageDocument(body: spoken, source: "spoken") && settled.mark?.json == mark(spoken, 20)
+    let drawnKeepsTheClaim = try phone.runner.read(Journal.scope) { try $0.repository(Page.self).find(ID(day), in: .drawn)?.document } == PageDocument(body: "Up early.\n")
+    _ = try step(.end)
+    let ended = try step(.heard(callId: "AAAAAAAAAAAAAAAAAAAAAA", .ended(code: nil, text: "Walked to the river.")))
+    let endClearsTheMark = ended.page == PageDocument(body: spoken, source: "spoken") && ended.mark == nil
+    let undone = try step(.undo)
+    let claimed = try phone.pending().map(\.latest)
+    let undoReturnsThePage = undone.page == PageDocument(body: "Up early.\n") && undone.mark == nil && claimed == [PageDocument(body: "Up early.\n")]
+    #expect(pressedMarksTheTake)
+    #expect(turnSavesPageAndMark)
+    #expect(drawnKeepsTheClaim)
+    #expect(endClearsTheMark)
+    #expect(undoReturnsThePage)
+  }
+
+  // D12: a recovery's last answer is a guarded write of the page and a clear of the mark; a page another hand changed before they run keeps its words.
+  @Test func aRecoverysLastAnswerOverAPageChangedMeanwhileKeepsThePageAndClearsTheMark() throws {
+    let phone = try JournalDomainTests.Device()
+    try phone.bind()
+    let day = JournalDomainTests.day
+    let spoken = "Up early.\n\nWalked to the river."
+    _ = try phone.runner.run(SavePage(day: day, document: PageDocument(body: spoken, source: "spoken")))
+    let mark = TalkMark(day: day.text, bytesBefore: 9, pageDigest: TalkMark.digest(of: spoken),
+                        sessions: [TalkMark.Session(callId: "AAAAAAAAAAAAAAAAAAAAAA", bytesSaved: 20, heardAt: phone.clock.nowMs())])
+    _ = try phone.runner.run(SaveSpoken(day: day, body: nil, mark: mark))
+    var talk = Talk()
+    phone.clock.advance(ms: 100)
+    let recovering = talk.step(.recover, at: phone.clock.nowMs(), offsetSeconds: 0, held: try phone.runner.read(Journal.scope, HeldPage.init)) { "" }
+    phone.clock.advance(ms: 100)
+    let answered = talk.step(.result(callId: "AAAAAAAAAAAAAAAAAAAAAA", .message(text: "Walked to the river. Cold water.")), at: phone.clock.nowMs(),
+                             offsetSeconds: 0, held: try phone.runner.read(Journal.scope, HeldPage.init)) { "" }
+    let typed = spoken + " And home."
+    _ = try phone.runner.run(SavePage(day: day, document: PageDocument(body: typed, source: "spoken")))
+    var outcomes: [String] = []
+    for save in answered.saves {
+      switch try phone.runner.run(save) {
+      case .committed: outcomes.append("committed")
+      case .unchanged: outcomes.append("unchanged")
+      case .refused: outcomes.append("refused")
+      }
+    }
+    let after = try phone.runner.read(Journal.scope, HeldPage.init)
+    let readsOne = recovering.do.count == 1 && recovering.phase == .recovering
+    let theWordsStandAndTheMarkGoes = after.page == PageDocument(body: typed, source: "spoken") && after.mark == nil
+    #expect(readsOne)
+    #expect(outcomes == ["unchanged", "committed"])
+    #expect(theWordsStandAndTheMarkGoes)
+    #expect(talk.recovery?.recovered?.cause == .recovered && talk.recovery?.recovered?.answered == 1)
+  }
+}

@@ -32,6 +32,12 @@ struct ResultData {
     evicted: bool,
 }
 
+pub enum LastMessage {
+    Pending,
+    Stored(String),
+    Gone,
+}
+
 pub struct ResultProducer {
     entry: Arc<ResultEntry>,
 }
@@ -76,20 +82,17 @@ impl ResultEntry {
         )
     }
 
-    pub fn last(&self) -> Option<String> {
+    pub fn last(&self) -> LastMessage {
         let data = self.data.lock().unwrap_or_else(|e| e.into_inner());
-        if data.ended.is_none() || data.evicted {
-            return None;
+        if data.evicted {
+            return LastMessage::Gone;
         }
-        data.events.last().map(|event| event.data.clone())
-    }
-
-    pub fn is_running(&self) -> bool {
-        self.data
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .ended
-            .is_none()
+        if data.ended.is_none() {
+            return LastMessage::Pending;
+        }
+        data.events.last().map_or(LastMessage::Gone, |event| {
+            LastMessage::Stored(event.data.clone())
+        })
     }
 }
 

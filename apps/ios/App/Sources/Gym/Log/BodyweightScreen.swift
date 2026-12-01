@@ -129,7 +129,7 @@ struct BodyweightScreen: View {
                     .foregroundStyle(GymPalette.inkDim)
                     .accessibilityIdentifier("gym-bodyweight-window-empty")
                 }
-                Text(caption).font(.footnote.monospaced()).foregroundStyle(GymPalette.inkDim)
+                Text(caption).font(.footnote).foregroundStyle(GymPalette.inkDim)
               }
             }
           }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 14, trailing: 0))

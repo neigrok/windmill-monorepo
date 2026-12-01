@@ -35,6 +35,14 @@ async function roomWith(t, module, render) {
   return { view, log: () => view.tree.log, screen: () => view.tree.screen };
 }
 
+// The log drawn whole inside a room: its table's bands and editor, and a day's menu by its workout.
+const theLog = ({ LogList }, log, props = {}) => { const screen = LogList({ log, ...props }); return screen.type(screen.props); };
+const tableOf = (screen) => elementsOf(screen).find((each) => each.type?.name === 'LogTable').props;
+const discardOf = (screen, id) => {
+  const { bands, editor } = tableOf(screen);
+  return editor.dayMenu(bands.find((band) => band.sessionId === id)).items.find((item) => item.id === 'discard');
+};
+
 test('the window holds more than one delete: each has its own clock, and a second settles nothing', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   browserWith();
@@ -178,43 +186,43 @@ test('the editor’s window closes with the draft it could put a line back into,
 const pushA = () => confirmed('routine', 'routinePushA', { name: 'Push A', position: 0, entries: [{ exerciseId: 'bench-press' }] });
 
 const menuOf = (tree) => elementsOf(tree).find((each) => typeof each.type === 'function' && each.type.name === 'Menu');
-const routinesHome = (t) => roomWith(t, 'products/gym/Routines.jsx', ({ RoutinesList }, log) => RoutinesList({ log }));
+const routinesList = (t) => roomWith(t, 'products/gym/Routines.jsx', ({ RoutinesList }, log) => RoutinesList({ log }));
 
-test('the routines home waits for the initial pull before claiming an empty program or an untrained routine', async (t) => {
+test('the routines list waits for the initial pull before claiming an empty program or an untrained routine', async (t) => {
   browserWith();
   const gym = await gymAccount(t, [confirmed('note', 'note000001', { title: 'Note', body: '', ord: 'a', updatedAt: 0 })]);
   await gym.engine.write(null, (device) => { device.activeReplica.cursors['self/gym'].booted = false; }, ['self/gym']);
-  const home = await routinesHome(t);
-  assert.deepEqual(findByClass(home.screen(), 'gym-plan-empty').map(textOf), []);
+  const routines = await routinesList(t);
+  assert.deepEqual(findByClass(routines.screen(), 'gym-plan-empty').map(textOf), []);
 
   await gym.land(pushA());
   await settle();
-  assert.deepEqual(findByClass(home.screen(), 'gym-routine-name').map(textOf), ['Push A']);
-  assert.deepEqual(findByClass(home.screen(), 'gym-routine-trained').map(textOf), [], 'no claim of when it was trained');
-  assert.deepEqual(findByClass(home.screen(), 'gym-plan-empty').map(textOf), []);
+  assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), ['Push A']);
+  assert.deepEqual(findByClass(routines.screen(), 'gym-routine-trained').map(textOf), [], 'no claim of when it was trained');
+  assert.deepEqual(findByClass(routines.screen(), 'gym-plan-empty').map(textOf), []);
 
   await gym.engine.write(null, (device) => { device.activeReplica.cursors['self/gym'].booted = true; }, ['self/gym']);
   await settle();
-  assert.deepEqual(findByClass(home.screen(), 'gym-routine-name').map(textOf), ['Push A']);
-  assert.deepEqual(findByClass(home.screen(), 'gym-routine-trained').map(textOf), ['Never trained']);
+  assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), ['Push A']);
+  assert.deepEqual(findByClass(routines.screen(), 'gym-routine-trained').map(textOf), ['Never trained']);
 });
 
 test('a routine delete is in the row overflow, is held on the device until the window closes, and names the routine', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
   browserWith();
   const gym = await gymAccount(t, [pushA()]);
-  const home = await routinesHome(t);
+  const routines = await routinesList(t);
 
-  assert.deepEqual(menuOf(home.screen()).props.items.map((item) => item.label), ['Log past', 'Delete']);
-  assert.deepEqual(findByClass(home.screen(), 'gym-routine-name').map(textOf), ['Push A']);
+  assert.deepEqual(menuOf(routines.screen()).props.items.map((item) => item.label), ['Log past', 'Delete']);
+  assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), ['Push A']);
 
-  menuOf(home.screen()).props.items.find((item) => item.label === 'Delete').run();
-  assert.deepEqual(findByClass(home.screen(), 'gym-routine-name').map(textOf), [], 'the row is off the home');
+  menuOf(routines.screen()).props.items.find((item) => item.label === 'Delete').run();
+  assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), [], 'the row is off the list');
   await settle();
   assert.deepEqual(gym.owed(), ['held delete routine routinePushA'], 'held on the device, and nothing is owed to the store yet');
   // Deleting a routine cascades its proposals, so the transient says WHICH routine it was.
-  assert.equal(home.log().transient.text, 'Push A deleted.');
-  assert.equal(home.log().transient.action.label, 'Undo');
+  assert.equal(routines.log().transient.text, 'Push A deleted.');
+  assert.equal(routines.log().transient.action.label, 'Undo');
 
   t.mock.timers.tick(UNDO_MS - 1);
   await settle();
@@ -222,20 +230,20 @@ test('a routine delete is in the row overflow, is held on the device until the w
   t.mock.timers.tick(1);
   await settle();
   assert.deepEqual(gym.owed(), ['ready delete routine routinePushA'], 'the window closing is the release');
-  assert.equal(home.log().transient, null);
-  assert.deepEqual(findByClass(home.screen(), 'gym-routine-name').map(textOf), [], 'and it stays gone');
+  assert.equal(routines.log().transient, null);
+  assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), [], 'and it stays gone');
 });
 
-test('a routine delete taken back is never sent, and the row is back on the home', async (t) => {
+test('a routine delete taken back is never sent, and the row is back on the list', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
   browserWith();
   const gym = await gymAccount(t, [pushA()]);
-  const home = await routinesHome(t);
+  const routines = await routinesList(t);
 
-  menuOf(home.screen()).props.items.find((item) => item.label === 'Delete').run();
-  home.log().transient.action.run();
+  menuOf(routines.screen()).props.items.find((item) => item.label === 'Delete').run();
+  routines.log().transient.action.run();
   await settle();
-  assert.deepEqual(findByClass(home.screen(), 'gym-routine-name').map(textOf), ['Push A']);
+  assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), ['Push A']);
 
   t.mock.timers.tick(UNDO_MS * 2);
   await settle();
@@ -245,27 +253,27 @@ test('a routine delete taken back is never sent, and the row is back on the home
 // `docs/design/guidelines/system-architecture.md` §3: a window decides which rows are drawn; it never decides what state a screen is in.
 // The sharpest instance in the room, because this stance carries an ACT: every other one only says
 // something that is wrong.
-test('the home’s empty stance and its new routine action read the store: a held delete of the only routine offers no act, and the settled one does', async (t) => {
+test('the routines list’s empty stance and its new routine action read the store: a held delete of the only routine offers no act, and the settled one does', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
   browserWith();
   const gym = await gymAccount(t, [pushA()]);
-  const home = await routinesHome(t);
-  const quiet = () => findByClass(home.screen(), 'gym-plan-empty').map(textOf);
-  const build = () => elementsOf(findByClass(home.screen(), 'gym-plan-empty')[0])
+  const routines = await routinesList(t);
+  const quiet = () => findByClass(routines.screen(), 'gym-plan-empty').map(textOf);
+  const build = () => elementsOf(findByClass(routines.screen(), 'gym-plan-empty')[0])
     .filter((each) => typeof each.type === 'function' && each.type.name === 'Button' && textOf(each.props.children) === 'New routine');
   assert.deepEqual(quiet(), []);
   assert.deepEqual(build(), []);
 
-  menuOf(home.screen()).props.items.find((item) => item.label === 'Delete').run();
+  menuOf(routines.screen()).props.items.find((item) => item.label === 'Delete').run();
   await settle();
-  assert.deepEqual(findByClass(home.screen(), 'gym-routine-name').map(textOf), [], 'the row is off the home, which is all the window decides');
-  assert.deepEqual(quiet(), [], 'the account still holds a routine, so nothing on this home says it holds none');
+  assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), [], 'the row is off the list, which is all the window decides');
+  assert.deepEqual(quiet(), [], 'the account still holds a routine, so nothing on this list says it holds none');
   assert.deepEqual(build(), [], 'least of all an act offered over a program that has one');
-  assert.equal(home.log().transient.action.label, 'Undo');
+  assert.equal(routines.log().transient.action.label, 'Undo');
 
   t.mock.timers.tick(UNDO_MS);
   await settle();
-  // The stance becomes true only once the release takes the delete into the store the home reads.
+  // The stance becomes true only once the release takes the delete into the store the list reads.
   assert.deepEqual(gym.owed(), ['ready delete routine routinePushA']);
   assert.deepEqual(quiet(), ['No routines yet.Build one, or start lifting and keep the workout as a routine after.']);
   assert.equal(build().length, 1, 'the store took it, and only now is the offer honest');
@@ -275,22 +283,22 @@ test('a delete held when the room unmounts goes on the engine’s clock, and a r
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
   browserWith();
   const gym = await gymAccount(t, [pushA()]);
-  const home = await routinesHome(t);
+  const routines = await routinesList(t);
 
-  menuOf(home.screen()).props.items.find((item) => item.label === 'Delete').run();
+  menuOf(routines.screen()).props.items.find((item) => item.label === 'Delete').run();
   await settle();
-  assert.deepEqual(findByClass(home.screen(), 'gym-routine-name').map(textOf), []);
+  assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), []);
 
   // Out of the gym and into another product, four seconds in. The delete is already on the device,
   // and the engine releases it at the end of its hold whether or not a room is drawn.
   t.mock.timers.tick(4000);
-  home.view.unmount();
+  routines.view.unmount();
   t.mock.timers.tick(UNDO_MS * 2);
   await settle();
   assert.deepEqual(gym.owed(), ['ready delete routine routinePushA'], 'the hold ran out on the engine’s clock');
 
   // Back in, after the hold: the routine is gone, and nothing is offered back for a delete that went.
-  const again = await routinesHome(t);
+  const again = await routinesList(t);
   assert.deepEqual(findByClass(again.screen(), 'gym-routine-name').map(textOf), []);
   assert.equal(again.log().transient, null);
   assert.deepEqual(again.log().held, []);
@@ -302,16 +310,16 @@ test('a delete held when the room unmounts is offered back on return, with the d
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
   browserWith();
   const gym = await gymAccount(t, [pushA()]);
-  const home = await routinesHome(t);
+  const routines = await routinesList(t);
 
-  menuOf(home.screen()).props.items.find((item) => item.label === 'Delete').run();
+  menuOf(routines.screen()).props.items.find((item) => item.label === 'Delete').run();
   await settle();
   t.mock.timers.tick(4000);
-  home.view.unmount();
+  routines.view.unmount();
   t.mock.timers.tick(2000);
   await settle();
 
-  const again = await routinesHome(t);
+  const again = await routinesList(t);
   assert.deepEqual(findByClass(again.screen(), 'gym-routine-name').map(textOf), [], 'the row is still off');
   assert.deepEqual(again.log().held.map(({ key, kind, id, line, releaseAt, settling }) => ({ key, kind, id, line, releaseAt, settling })),
     [{ key: 'routine:routinePushA', kind: 'routine', id: 'routinePushA', line: 'Push A deleted.', releaseAt: NOW + UNDO_MS, settling: false }]);
@@ -333,13 +341,13 @@ test('Undo in a room drawn again inside the window takes the delete off the devi
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
   browserWith();
   const gym = await gymAccount(t, [pushA()]);
-  const home = await routinesHome(t);
+  const routines = await routinesList(t);
 
-  menuOf(home.screen()).props.items.find((item) => item.label === 'Delete').run();
+  menuOf(routines.screen()).props.items.find((item) => item.label === 'Delete').run();
   await settle();
   t.mock.timers.tick(4000);
-  home.view.unmount();
-  const again = await routinesHome(t);
+  routines.view.unmount();
+  const again = await routinesList(t);
 
   again.log().transient.action.run();
   await settle();
@@ -356,31 +364,31 @@ test('a hidden tab ends the Undo when the engine leaves: the hold goes into the 
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
   const browser = browserWith();
   const gym = await gymAccount(t, [pushA()]);
-  const home = await routinesHome(t);
+  const routines = await routinesList(t);
 
-  menuOf(home.screen()).props.items.find((item) => item.label === 'Delete').run();
+  menuOf(routines.screen()).props.items.find((item) => item.label === 'Delete').run();
   await settle();
-  assert.deepEqual(findByClass(home.screen(), 'gym-routine-name').map(textOf), []);
+  assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), []);
 
   // Another tab, four seconds in. Hidden is not yet leaving: the hold and its Undo stay the engine's.
   t.mock.timers.tick(4000);
   browser.hide();
   await settle();
-  assert.equal(home.log().transient.action.label, 'Undo');
+  assert.equal(routines.log().transient.action.label, 'Undo');
 
   // No tab of the app visible past the engine's debounce: it leaves, and every hold goes into the queue.
   await gym.engine.leave();
   await settle();
   assert.deepEqual(gym.owed(), ['ready delete routine routinePushA'], 'the delete went into the queue');
-  assert.deepEqual(home.log().held, [], 'the window let go of everything the engine was holding');
-  assert.deepEqual(findByClass(home.screen(), 'gym-routine-name').map(textOf), [], 'the row stays off: the delete stands');
-  assert.equal(home.log().transient, null, 'and nothing is offered back or said');
+  assert.deepEqual(routines.log().held, [], 'the window let go of everything the engine was holding');
+  assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), [], 'the row stays off: the delete stands');
+  assert.equal(routines.log().transient, null, 'and nothing is offered back or said');
 
   // Back to the tab: the routine is still gone, and still no sentence about it.
   browser.show();
   await settle();
-  assert.deepEqual(findByClass(home.screen(), 'gym-routine-name').map(textOf), []);
-  assert.equal(home.log().transient, null);
+  assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), []);
+  assert.equal(routines.log().transient, null);
   assert.deepEqual(gym.owed(), ['ready delete routine routinePushA']);
 });
 
@@ -435,62 +443,62 @@ test('a hidden tab abandons what is still open and leaves what is already settli
   assert.equal(view.log.hidden('routine').has('rt_push'), true, 'and the store has confirmed the other gone');
 });
 
-// The home, torn down and built again while the room holds the window — the lifter walking off the
+// The routines list, torn down and built again while the room holds the window — the lifter walking off the
 // routines tab and back inside the nine seconds.
-const homeAgainAndAgain = (t) => roomAndScreen(t, {
+const routinesAgainAndAgain = (t) => roomAndScreen(t, {
   module: 'products/gym/Routines.jsx',
   render: ({ RoutinesList }, log) => RoutinesList({ log }),
 });
-const namesOn = (home) => findByClass(home.screen(), 'gym-routine-name').map(textOf);
+const namesOn = (routines) => findByClass(routines.screen(), 'gym-routine-name').map(textOf);
 
 test('a delete settles into a screen that never armed it, and the row does not come back', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
   browserWith();
   const gym = await gymAccount(t, [pushA()]);
-  const home = await homeAgainAndAgain(t);
+  const routines = await routinesAgainAndAgain(t);
 
-  menuOf(home.screen()).props.items.find((item) => item.label === 'Delete').run();
-  home.redraw();
-  assert.deepEqual(namesOn(home), [], 'off the home for the length of the window');
+  menuOf(routines.screen()).props.items.find((item) => item.label === 'Delete').run();
+  routines.redraw();
+  assert.deepEqual(namesOn(routines), [], 'off the list for the length of the window');
   await settle();
 
   // Off the tab and back, four seconds in. The new screen reads a store that STILL HAS the routine,
   // because a held delete is not in the store — and it knows nothing about the delete the screen
   // before it armed.
   t.mock.timers.tick(4000);
-  await home.remount();
+  await routines.remount();
   assert.deepEqual(gym.owed(), ['held delete routine routinePushA'], 'the store the second screen reads still holds it');
-  assert.deepEqual(namesOn(home), [], 'still held, and the room is what hides it');
+  assert.deepEqual(namesOn(routines), [], 'still held, and the room is what hides it');
 
   // The clock closes into a screen that armed nothing.
   t.mock.timers.tick(UNDO_MS);
   await settle();
-  home.redraw();
+  routines.redraw();
   assert.deepEqual(gym.owed(), ['ready delete routine routinePushA']);
-  assert.deepEqual(namesOn(home), [], 'the delete landed, and the row it hid stayed gone');
-  assert.equal(home.log().transient, null, 'the window retired with its last clock');
+  assert.deepEqual(namesOn(routines), [], 'the delete landed, and the row it hid stayed gone');
+  assert.equal(routines.log().transient, null, 'the window retired with its last clock');
 
   // And on every screen after that.
-  await home.remount();
-  assert.deepEqual(namesOn(home), []);
+  await routines.remount();
+  assert.deepEqual(namesOn(routines), []);
 });
 
 test('a refusal reaches the room even though the screen that armed it is gone, and the row is back', async (t) => {
   browserWith();
   const gym = await gymAccount(t, [pushA()]);
-  const home = await homeAgainAndAgain(t);
+  const routines = await routinesAgainAndAgain(t);
   gym.refuseWrites();
 
   // The screen is torn down in the same turn as the act, before the device has answered it.
-  menuOf(home.screen()).props.items.find((item) => item.label === 'Delete').run();
-  await home.remount();
+  menuOf(routines.screen()).props.items.find((item) => item.label === 'Delete').run();
+  await routines.remount();
   await settle();
-  home.redraw();
+  routines.redraw();
   assert.deepEqual(gym.owed(), []);
   // Nothing was taken, so nothing is hidden — and the sentence is still the one the screen wrote.
-  assert.deepEqual(namesOn(home), ['Push A'], 'the device kept it, so the home draws it');
+  assert.deepEqual(namesOn(routines), ['Push A'], 'the device kept it, so the list draws it');
   assert.equal(
-    home.log().transient.text,
+    routines.log().transient.text,
     'Push A is still in your program — this device couldn’t store it.',
   );
 });
@@ -498,18 +506,18 @@ test('a refusal reaches the room even though the screen that armed it is gone, a
 test('a routine delete the device cannot keep says the routine is still in the program, and puts the row back', async (t) => {
   browserWith();
   const gym = await gymAccount(t, [pushA()]);
-  const home = await routinesHome(t);
+  const routines = await routinesList(t);
   gym.refuseWrites();
 
-  menuOf(home.screen()).props.items.find((item) => item.label === 'Delete').run();
+  menuOf(routines.screen()).props.items.find((item) => item.label === 'Delete').run();
   await settle();
 
   assert.deepEqual(gym.owed(), []);
   assert.equal(
-    home.log().transient.text,
+    routines.log().transient.text,
     'Push A is still in your program — this device couldn’t store it.',
   );
-  assert.deepEqual(findByClass(home.screen(), 'gym-routine-name').map(textOf), ['Push A']);
+  assert.deepEqual(findByClass(routines.screen(), 'gym-routine-name').map(textOf), ['Push A']);
 });
 
 test('the editor’s × drops the line from the draft and hands the way back to the room’s transient', async (t) => {
@@ -639,25 +647,19 @@ test('a discard taken back inside the window never reaches the store', async (t)
   assert.deepEqual(gym.owed(), []);
 });
 
-test('a finished session’s detail draws Discard session, and it takes the same window as every other delete', async (t) => {
+test('a finished workout’s day menu discards it with no question, through the same window as every other delete', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
   browserWith();
   const gym = await gymAccount(t, [shortSession()]);
-  const detail = await roomWith(t, 'products/gym/Log.jsx', ({ SessionDetail }, log) => SessionDetail({ id: 'session0001', log }));
-
-  const discard = findByClass(detail.screen(), 'gym-short-discard');
-  assert.equal(discard.length, 1);
-  assert.equal(textOf(discard[0]), 'Discard session');
-  window.location.hash = '#/gym/log/session0001';
-  discard[0].props.onClick();
-
-  assert.equal(findByClass(detail.screen(), 'gym-confirm').length, 0, 'no confirmation in front of an act with a way back');
-  assert.equal(detail.log().hidden('session').has('session0001'), true);
+  const room = await roomWith(t, 'products/gym/Log.jsx', theLog);
+  const discard = discardOf(room.screen(), 'session0001');
+  assert.deepEqual({ label: discard.label, danger: discard.danger }, { label: 'Discard workout', danger: true });
+  discard.run();
+  assert.equal(room.log().hidden('session').has('session0001'), true);
   await settle();
   assert.deepEqual(gym.owed(), ['held delete session session0001']);
-  assert.equal(detail.log().transient.text, '1 deleted.');
-  assert.equal(detail.log().transient.action.label, 'Undo');
-  assert.equal(window.location.hash, '#/gym/log', 'the lifter is on the log, where the row is already off it');
+  assert.equal(room.log().transient.text, '1 deleted.');
+  assert.equal(room.log().transient.action.label, 'Undo');
 
   t.mock.timers.tick(UNDO_MS - 1);
   await settle();
@@ -665,48 +667,47 @@ test('a finished session’s detail draws Discard session, and it takes the same
   t.mock.timers.tick(1);
   await settle();
   assert.deepEqual(gym.owed(), ['ready delete session session0001']);
-  assert.equal(detail.log().transient, null);
+  assert.equal(room.log().transient, null);
 });
 
-test('a detail discard taken back never reaches the store', async (t) => {
+test('a discard taken back never reaches the store', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
   browserWith();
   const gym = await gymAccount(t, [shortSession()]);
-  const detail = await roomWith(t, 'products/gym/Log.jsx', ({ SessionDetail }, log) => SessionDetail({ id: 'session0001', log }));
-  findByClass(detail.screen(), 'gym-short-discard')[0].props.onClick();
-  detail.log().transient.action.run();
+  const room = await roomWith(t, 'products/gym/Log.jsx', theLog);
+  discardOf(room.screen(), 'session0001').run();
+  room.log().transient.action.run();
   t.mock.timers.tick(UNDO_MS * 2);
   await settle();
   assert.deepEqual(gym.owed(), []);
 });
 
-test('a session reopened inside its discard window reads as gone on its detail and its review, and offers no second discard', async (t) => {
+test('a workout inside its discard window is off the log and reads as gone on its review, and Undo puts it back on both', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
   browserWith();
   const gym = await gymAccount(t, [shortSession()]);
   const { useTrainingLog } = await loadScreen('products/gym/useTrainingLog.js');
-  const { SessionDetail } = await loadScreen('products/gym/Log.jsx');
+  const screens = await loadScreen('products/gym/Log.jsx');
   const { FinishScreen } = await loadScreen('products/gym/Finish.jsx');
   const view = renderHook(t, () => {
     const log = useTrainingLog();
-    return { log, detail: SessionDetail({ id: 'session0001', log }), review: reviewWithShort(FinishScreen({ id: 'session0001', log })) };
+    return { log, screen: theLog(screens, log), review: reviewWithShort(FinishScreen({ id: 'session0001', log })) };
   }, { live: true });
   await settle();
-  const said = (tree) => findByClass(tree, 'gym-quiet').map(textOf);
-  assert.equal(findByClass(view.tree.detail, 'gym-short-discard').length, 1);
+  const days = () => tableOf(view.tree.screen).bands.map((band) => band.sessionId);
+  assert.deepEqual(days(), ['session0001']);
 
-  findByClass(view.tree.detail, 'gym-short-discard')[0].props.onClick();
+  discardOf(view.tree.screen, 'session0001').run();
   await settle();
   assert.deepEqual(gym.owed(), ['held delete session session0001']);
-  assert.deepEqual(said(view.tree.detail), ['This session isn’t in your log.']);
-  assert.equal(findByClass(view.tree.detail, 'gym-short-discard').length, 0, 'no second discard over a held one');
-  assert.deepEqual(said(view.tree.review.review), ['That session isn’t in your log.']);
+  assert.deepEqual(days(), [], 'no second discard over a held one: the day is off the log');
+  assert.deepEqual(findByClass(view.tree.review.review, 'gym-quiet').map(textOf), ['That session isn’t in your log.']);
   assert.equal(view.tree.review.short, null);
 
   view.tree.log.transient.action.run();
   await settle();
   assert.deepEqual(gym.owed(), []);
-  assert.equal(findByClass(view.tree.detail, 'gym-short-discard').length, 1, 'Undo puts the session back on its own screen');
+  assert.deepEqual(days(), ['session0001']);
   assert.notEqual(view.tree.review.short, null);
 });
 
@@ -718,12 +719,12 @@ test('a routine reopened inside its delete window reads as gone in its editor, a
   const { RoutinesList, RoutineEditor } = await loadScreen('products/gym/Routines.jsx');
   const view = renderHook(t, () => {
     const log = useTrainingLog();
-    return { log, home: RoutinesList({ log }), editor: RoutineEditor({ id: 'routinePushA', log }) };
+    return { log, routines: RoutinesList({ log }), editor: RoutineEditor({ id: 'routinePushA', log }) };
   }, { live: true });
   await settle();
   assert.equal(findByClass(view.tree.editor, 'gym-plan-name')[0].props.value, 'Push A');
 
-  menuOf(view.tree.home).props.items.find((item) => item.label === 'Delete').run();
+  menuOf(view.tree.routines).props.items.find((item) => item.label === 'Delete').run();
   await settle();
   assert.deepEqual(gym.owed(), ['held delete routine routinePushA']);
   assert.deepEqual(findByClass(view.tree.editor, 'gym-quiet').map(textOf), ['This routine isn’t in your program.']);
@@ -744,7 +745,7 @@ test('the count over the log follows its rows: a held session leaves it, and Und
       confirmed('set', `${id}set`, { sessionId: id, exerciseId: 'bench-press', setNumber: 1, weightKg: 60, reps: 5, completedAt: startedAt + 600_000, note: '' })];
   };
   const gym = await gymAccount(t, [...workout('session0001', 2), ...workout('session0002', 1)]);
-  const logScreen = await roomWith(t, 'products/gym/Log.jsx', ({ LogList }, log) => LogList({ log }));
+  const logScreen = await roomWith(t, 'products/gym/Log.jsx', theLog);
   const count = () => findByClass(logScreen.screen(), 'gym-log-count').map(textOf);
   assert.deepEqual(count(), ['2 workouts · 2 sets · 10 reps · loads in kg']);
 
@@ -778,81 +779,57 @@ test('the live session’s sets follow the window: a held set leaves the mirror,
   assert.deepEqual(view.log.sets.map((each) => each.id), ['set0000001', 'set0000002']);
 });
 
-test('a detail discard the device cannot keep says the session was not discarded, in the review’s own words', async (t) => {
+test('a discard the device cannot keep says the workout was not discarded, and the log draws it', async (t) => {
   browserWith();
   const gym = await gymAccount(t, [shortSession()]);
-  const detail = await roomWith(t, 'products/gym/Log.jsx', ({ SessionDetail }, log) => SessionDetail({ id: 'session0001', log }));
+  const room = await roomWith(t, 'products/gym/Log.jsx', theLog);
   gym.refuseWrites();
-  findByClass(detail.screen(), 'gym-short-discard')[0].props.onClick();
+  discardOf(room.screen(), 'session0001').run();
   await settle();
   assert.deepEqual(gym.owed(), []);
-  assert.equal(
-    detail.log().transient.text,
-    'That session wasn’t discarded — this device couldn’t store it.',
-  );
-  assert.equal(detail.log().hidden('session').has('session0001'), false, 'the device kept it, so the log draws it');
+  assert.equal(room.log().transient.text, 'That session wasn’t discarded — this device couldn’t store it.');
+  assert.equal(room.log().hidden('session').has('session0001'), false, 'the device kept it, so the log draws it');
 });
 
-test('the open session’s detail draws no discard: the phone owns it', async (t) => {
-  browserWith();
-  await gymAccount(t, [confirmed('session', 'session0001', { startedAt: Date.now() - 600_000 })]);
-  const detail = await roomWith(t, 'products/gym/Log.jsx', ({ SessionDetail }, log) => SessionDetail({ id: 'session0001', log }));
-  assert.equal(findByClass(detail.screen(), 'gym-reader-totals').length, 1, 'the open session is drawn');
-  assert.equal(findByClass(detail.screen(), 'gym-short-discard').length, 0);
-});
-
-test('history hides pending sessions immediately and restores them on Undo from the rows it already drew', async (t) => {
+test('the log hides a held workout at once and draws it again on Undo from the page it already read', async (t) => {
   browserWith();
   await gymAccount(t, [
     confirmed('session', 'session0001', { startedAt: 1_755_000_000_000, finishedAt: 1_755_003_600_000, displayName: 'Push A' }),
     confirmed('session', 'session0002', { startedAt: 1_754_900_000_000, finishedAt: 1_754_903_600_000, displayName: 'Pull A' }),
   ]);
-  const { LogList } = await loadScreen('products/gym/Log.jsx');
+  const screens = await loadScreen('products/gym/Log.jsx');
   let held = [{ key: 'session:session0001', kind: 'session', id: 'session0001', line: 'Session deleted.', at: 1, settling: false }];
-  const screen = renderHook(t, () => LogList({ log: roomLog({ held }) }));
+  const screen = renderHook(t, () => theLog(screens, roomLog({ held })), { live: true });
   await settle();
-  const rows = () => elementsOf(screen.tree).find((each) => typeof each.type === 'function' && each.type.name === 'HistoryIndex').props.sessions.map((session) => session.id);
-  assert.deepEqual(rows(), ['session0002']);
+  const days = () => tableOf(screen.tree).bands.map((band) => band.sessionId);
+  assert.deepEqual(days(), ['session0002']);
   held = [];
   screen.redraw();
-  assert.deepEqual(rows(), ['session0001', 'session0002']);
+  assert.deepEqual(days(), ['session0001', 'session0002']);
 });
 
-// The log's own instance of the law: the settled delete has to leave the READ as well as the drawn
-// rows, and the stance follows the store and never the window.
-test('the log’s empty stance reads the store: a held delete of the only session invites nothing, and the settled one does', async (t) => {
+test('the log’s empty stance reads the store: a held discard of the only workout invites nothing, and the settled one does', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
   browserWith();
   const gym = await gymAccount(t, [shortSession()]);
-  const { useTrainingLog } = await loadScreen('products/gym/useTrainingLog.js');
-  const { LogList } = await loadScreen('products/gym/Log.jsx');
-  const { FinishScreen } = await loadScreen('products/gym/Finish.jsx');
-  const view = renderHook(t, () => {
-    const log = useTrainingLog();
-    return { log, logScreen: LogList({ log }), finish: reviewWithShort(FinishScreen({ id: 'session0001', log })) };
-  }, { live: true });
-  await settle();
-  const quiet = () => findByClass(view.tree.logScreen, 'gym-quiet').map(textOf);
-  const rows = () => elementsOf(view.tree.logScreen).find((each) => typeof each.type === 'function' && each.type.name === 'HistoryIndex').props.sessions.length;
-  const short = () => view.tree.finish.short;
-  assert.equal(rows(), 1);
-  assert.deepEqual(quiet(), []);
+  const room = await roomWith(t, 'products/gym/Log.jsx', theLog);
+  const empty = () => findByClass(room.screen(), 'gym-log-empty-title').map(textOf);
+  const days = () => tableOf(room.screen()).bands.length;
+  assert.equal(days(), 1);
+  assert.deepEqual(empty(), []);
 
-  findByClass(short(), 'gym-short-discard')[0].props.onClick();
+  discardOf(room.screen(), 'session0001').run();
   await settle();
-  assert.equal(rows(), 0, 'the row is off the log, which is all the window decides');
-  assert.deepEqual(quiet(), [], 'and the account still holds the session, so nothing offers to log the first one');
-  assert.equal(view.tree.log.transient.action.label, 'Undo');
+  assert.equal(days(), 0, 'the day is off the log, which is all the window decides');
+  assert.deepEqual(empty(), [], 'and the account still holds the workout, so nothing offers to log the first one');
+  assert.equal(room.log().transient.action.label, 'Undo');
 
   t.mock.timers.tick(UNDO_MS);
   await settle();
   assert.deepEqual(gym.owed(), ['ready delete session session0001']);
-  assert.deepEqual(quiet(), ['No sessions yet.']);
+  assert.deepEqual(empty(), ['No workouts yet.']);
 });
 
-// The other screen that reads the log's page for a decision, and the decision is a REFUSAL with a
-// door in it. `withhold` is the room's own verb, the one `ShortSession` calls; this drives it
-// directly so the test stays on the screen whose read is under test.
 test('the cached stored past-workout spans advance when the room reaches a session idle deadline', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
   browserWith();
@@ -1058,27 +1035,29 @@ test('a note delete the device cannot keep is said in the room’s words, and th
 async function weighInRoom(t, entries) {
   const gym = await gymAccount(t, entries.map(({ dateLocal, weightKg, recordedAt }) => confirmed('weighin', dateLocal, { kg: weightKg, recordedAt })));
   const { useTrainingLog } = await loadScreen('products/gym/useTrainingLog.js');
-  const { BodyweightScreen } = await loadScreen('products/gym/bodyweight/Bodyweight.jsx');
-  const { LogList } = await loadScreen('products/gym/Log.jsx');
+  const screens = await loadScreen('products/gym/Log.jsx');
+  const { getRoomActions } = await loadScreen('shell/roomActions.jsx');
+  const named = (tree, name) => elementsOf(tree).find((each) => typeof each.type === 'function' && each.type.name === name);
   const view = renderHook(t, () => {
     const log = useTrainingLog();
-    return { log, chart: BodyweightScreen({ log }), logScreen: LogList({ log }) };
+    const screen = theLog(screens, log, { hash: '#/gym/log?only=bodyweight' });
+    const chart = named(screen, 'BodyweightChart');
+    return { log, screen, chart: chart.type(chart.props) };
   }, { live: true });
   await settle();
-  const named = (tree, name) => elementsOf(tree).find((each) => typeof each.type === 'function' && each.type.name === name);
   // The weigh-ins the store holds, in the store's own words.
   const onTheLog = () => gym.engine.observe('self/gym').getSnapshot().stored
     .filter((row) => row.t === 'weighin' && row.life?.[0] !== 'dead')
     .map((row) => ({ dateLocal: row.id, weightKg: row.f.kg[0], recordedAt: row.f.recordedAt[0] }));
-  const reading = () => named(view.tree.logScreen, 'BodyweightReading');
+  // The newest weigh-in the log draws: the first of its rows.
+  const latest = () => { const band = tableOf(view.tree.screen).bands.find((each) => each.kind === 'weigh-in'); return band ? { dateLocal: band.day, weightKg: band.weightKg } : null; };
   const chart = () => named(view.tree.chart, 'DotChart');
-  const sheet = () => named(view.tree.chart, 'WeighInSheet');
-  const weighButton = () => findByClass(view.tree.logScreen, 'gym-history-weigh')[0];
-  const logSheet = () => named(view.tree.logScreen, 'WeighInSheet');
-  // Every quiet line the chart screen is drawing: its stance about the account, and its line about
-  // the window it is showing.
-  const quiet = () => findByClass(view.tree.chart, 'gym-quiet').map(textOf);
-  return { owed: gym.owed, refuseWrites: gym.refuseWrites, onTheLog, log: () => view.tree.log, reading, chart, sheet, weighButton, logSheet, quiet };
+  const sheet = () => named(view.tree.screen, 'WeighInSheet');
+  const weighIn = () => getRoomActions().find((action) => action.id === 'weigh-in').onSelect();
+  // Every quiet line the log draws under its Bodyweight filter: its stance about the account and its chart's line.
+  const quiet = () => [...findByClass(view.tree.chart, 'gym-quiet').map(textOf),
+    ...findByClass(view.tree.screen, 'gym-log-empty').flatMap((block) => elementsOf(block).filter((each) => each.type === 'p').map(textOf))];
+  return { owed: gym.owed, refuseWrites: gym.refuseWrites, onTheLog, log: () => view.tree.log, latest, chart, sheet, weighIn, logSheet: sheet, quiet };
 }
 
 test('a weigh-in delete is one press, closes the sheet over the transient, and drops the dot AND the log’s head reading together', async (t) => {
@@ -1090,7 +1069,7 @@ test('a weigh-in delete is one press, closes the sheet over the transient, and d
     { dateLocal: today, weightKg: 82.4, recordedAt: 2 },
   ]);
 
-  assert.equal(room.reading().props.latest.dateLocal, today);
+  assert.equal(room.latest().dateLocal, today);
   assert.equal(room.chart().props.points.length, 2);
 
   room.chart().props.onPick(room.chart().props.points[1]);
@@ -1101,7 +1080,7 @@ test('a weigh-in delete is one press, closes the sheet over the transient, and d
 
   assert.equal(room.sheet(), undefined, 'a sheet over the room would hide the only Undo there is');
   assert.equal(room.chart().props.points.length, 1, 'the dot is gone');
-  assert.equal(room.reading().props.latest.dateLocal, '2026-08-20', 'and so is the head reading, from the same filter');
+  assert.equal(room.latest().dateLocal, '2026-08-20', 'and so is the head reading, from the same filter');
   assert.deepEqual(room.owed(), [`held delete weighin ${today}`]);
   assert.equal(room.log().transient.text, 'Weigh-in deleted.');
   assert.equal(room.log().transient.action.label, 'Undo');
@@ -1121,12 +1100,12 @@ test('a weigh-in delete taken back puts the dot and the reading back, and never 
   room.sheet().props.onDelete(today);
   await settle();
   assert.equal(room.chart(), undefined, 'the only weigh-in there was: the chart draws no frame');
-  assert.equal(room.reading().props.latest, null, 'and the head has no number to read');
+  assert.equal(room.latest(), null, 'and the head has no number to read');
 
   room.log().transient.action.run();
   await settle();
   assert.equal(room.chart().props.points.length, 1);
-  assert.equal(room.reading().props.latest.dateLocal, today);
+  assert.equal(room.latest().dateLocal, today);
 
   t.mock.timers.tick(UNDO_MS * 2);
   await settle();
@@ -1171,7 +1150,7 @@ test('a weigh-in delete the device cannot keep is said in the screen’s own wor
   assert.deepEqual(room.owed(), []);
   // The same rule on the other verb: nothing was taken, so the dot and the head reading are back.
   assert.equal(room.chart().props.points.length, 1);
-  assert.equal(room.reading().props.latest.dateLocal, today);
+  assert.equal(room.latest().dateLocal, today);
 });
 
 // The one id in this room a lifter can write again. Every other verb is keyed by a mint, so the
@@ -1189,7 +1168,7 @@ test('a weigh-in written again on a day whose delete is still holding takes that
   await settle();
   assert.equal(room.log().transient.action.label, 'Undo');
 
-  room.weighButton().props.onClick();
+  room.weighIn();
   await settle();
   assert.equal(await room.logSheet().props.onSave({ dateLocal: today, weightKg: 79.5, recordedAt: 3 }), null);
   await settle();
@@ -1200,7 +1179,7 @@ test('a weigh-in written again on a day whose delete is still holding takes that
   await settle();
   assert.deepEqual(room.owed(), [`ready put weighin ${today} kg recordedAt`], 'no hold is left to destroy the new number');
   assert.deepEqual(room.onTheLog(), [{ dateLocal: today, weightKg: 79.5, recordedAt: NOW }]);
-  assert.equal(room.reading().props.latest.weightKg, 79.5);
+  assert.equal(room.latest().weightKg, 79.5);
 });
 
 test('a weigh-in written again on a day whose delete already settled is drawn: the dot and the head reading both come back', async (t) => {
@@ -1217,13 +1196,13 @@ test('a weigh-in written again on a day whose delete already settled is drawn: t
   assert.deepEqual(room.onTheLog(), [], 'the store took it, and the room records the date gone');
   assert.equal(room.chart(), undefined);
 
-  room.weighButton().props.onClick();
+  room.weighIn();
   await settle();
   assert.equal(await room.logSheet().props.onSave({ dateLocal: today, weightKg: 79.5, recordedAt: 3 }), null);
   await settle();
 
   assert.deepEqual(room.onTheLog(), [{ dateLocal: today, weightKg: 79.5, recordedAt: NOW + UNDO_MS }]);
-  assert.equal(room.reading().props.latest.weightKg, 79.5, 'a number on the log that the room draws nowhere would be the worse lie');
+  assert.equal(room.latest().weightKg, 79.5, 'a number on the log that the room draws nowhere would be the worse lie');
   // The dot the title names, and the stance beside it: the day is back in the account, so the chart
   // may not go on offering to seed an account that holds a number the head is reading out.
   assert.equal(room.chart().props.points.length, 1);
@@ -1243,13 +1222,13 @@ test('a weigh-in written again while the delete’s release is still landing is 
   // The seam the window has: the clock has fired, the engine is writing the release, and the day is
   // written again before that write has landed.
   t.mock.timers.tick(UNDO_MS);
-  room.weighButton().props.onClick();
+  room.weighIn();
   const saved = room.logSheet().props.onSave({ dateLocal: today, weightKg: 79.5, recordedAt: 3 });
   assert.equal(await saved, null);
   await settle();
 
   assert.deepEqual(room.onTheLog(), [{ dateLocal: today, weightKg: 79.5, recordedAt: NOW + UNDO_MS }]);
-  assert.equal(room.reading().props.latest.weightKg, 79.5, 'the date was written again, so it is not a date the store answered for');
+  assert.equal(room.latest().weightKg, 79.5, 'the date was written again, so it is not a date the store answered for');
   // And the chart is reading the same account the head is: the day is a day the account holds.
   assert.equal(room.chart().props.points.length, 1);
   assert.deepEqual(room.quiet(), []);

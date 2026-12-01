@@ -30,20 +30,48 @@ Json::Value propsObject(const std::string& props) {
   return Json::Value(Json::objectValue);
 }
 
+struct DeliveryCompletion {
+  explicit DeliveryCompletion(std::function<void(ForwardOutcome)> callback) : callback_(std::move(callback)) {}
+  ~DeliveryCompletion() { finish(ForwardOutcome::TransientFailure); }
+
+  void finish(ForwardOutcome outcome) {
+    if (done_.exchange(true) || !callback_) return;
+    try {
+      callback_(outcome);
+    } catch (...) {
+    }
+  }
+
+private:
+  std::function<void(ForwardOutcome)> callback_;
+  std::atomic<bool> done_{false};
+};
+
+std::string baseUrl(const std::string& host) {
+  if (host.rfind("http://", 0) == 0 || host.rfind("https://", 0) == 0) return host;
+  return "https://" + host;
+}
+
 void sendBatch(const drogon::HttpClientPtr& client, const drogon::HttpRequestPtr& request,
                 const std::shared_ptr<FailureReporter>& failures, int attemptsLeft,
-                const std::shared_ptr<WriteObservation>& observation) {
+                const AmplitudeTiming& timing,
+                const std::shared_ptr<WriteObservation>& observation,
+                const std::shared_ptr<DeliveryCompletion>& completion) {
   VendorCall call("amplitude", "forward");
   client->sendRequest(request,
-      [client, request, failures, attemptsLeft, call, observation](drogon::ReqResult result,
-                                                    const drogon::HttpResponsePtr& response) mutable {
+      [client, request, failures, attemptsLeft, timing, call, observation, completion](
+          drogon::ReqResult result, const drogon::HttpResponsePtr& response) mutable {
         WriteContext context(*observation);
-        if (call.succeeded(result, response)) { observation->finish(); return; }
+        if (call.succeeded(result, response)) {
+          observation->finish();
+          completion->finish(ForwardOutcome::Delivered);
+          return;
+        }
         const int status = response ? static_cast<int>(response->getStatusCode()) : 0;
         const bool transient = result != drogon::ReqResult::Ok || !response ||
                                status == 429 || status >= 500;
         if (transient && attemptsLeft > 1) {
-          double delay = 4 - attemptsLeft;
+          double delay = static_cast<double>(timing.attempts + 1 - attemptsLeft) * timing.retryBaseSeconds;
           if (response) {
             const std::string& header = response->getHeader("retry-after");
             int seconds = 0;
@@ -51,23 +79,28 @@ void sendBatch(const drogon::HttpClientPtr& client, const drogon::HttpRequestPtr
             if (parsed.ec == std::errc{} && parsed.ptr == header.data() + header.size() && seconds >= 0)
               delay = std::min(seconds, 30);
           }
-          client->getLoop()->runAfter(delay, [client, request, failures, attemptsLeft, observation] {
-            sendBatch(client, request, failures, attemptsLeft - 1, observation);
-          });
+          client->getLoop()->runAfter(delay,
+              [client, request, failures, attemptsLeft, timing, observation, completion] {
+                sendBatch(client, request, failures, attemptsLeft - 1, timing, observation, completion);
+              });
           return;
         }
         if (status >= 400 && status < 500) {
           observation->finish(status == 429 ? "rate_limited" : "http_" + std::to_string(status));
+          completion->finish(status == 429 ? ForwardOutcome::TransientFailure : ForwardOutcome::Rejected);
           return;
         }
         observation->fail(std::runtime_error("Amplitude delivery failed"));
-      }, 10.0);
+        completion->finish(ForwardOutcome::TransientFailure);
+      }, timing.timeoutSeconds);
 }
 }
 
 AmplitudeClient::AmplitudeClient(std::string apiKey, std::string host,
-                                  std::shared_ptr<FailureReporter> failures)
-    : apiKey_(std::move(apiKey)), host_(std::move(host)), failures_(std::move(failures)) {
+                                  std::shared_ptr<FailureReporter> failures,
+                                  AmplitudeTiming timing)
+    : apiKey_(std::move(apiKey)), host_(std::move(host)), failures_(std::move(failures)), timing_(timing) {
+  if (timing_.attempts < 1) timing_.attempts = 1;
   loop_.run();
 }
 
@@ -100,8 +133,19 @@ Json::Value amplitudeEvents(const std::string& sessionKey, const std::optional<U
 
 void AmplitudeClient::forward(const std::string& sessionKey, const std::optional<UserId>& user,
                               const std::vector<FunnelEvent>& events, const std::string& idSeed) {
-  if (apiKey_.empty() || events.empty()) return;
-  auto observation = std::make_shared<WriteObservation>("amplitude.forward", "platform", "background", "", failures_.get());
+  forwardWithCallback(sessionKey, user, events, {}, idSeed);
+}
+
+void AmplitudeClient::forwardWithCallback(const std::string& sessionKey, const std::optional<UserId>& user,
+                                          const std::vector<FunnelEvent>& events,
+                                          std::function<void(ForwardOutcome)> onComplete, const std::string& idSeed) {
+  auto completion = std::make_shared<DeliveryCompletion>(std::move(onComplete));
+  if (apiKey_.empty() || events.empty() || stopping_.load()) {
+    completion->finish(ForwardOutcome::TransientFailure);
+    return;
+  }
+  auto observation = std::make_shared<WriteObservation>("amplitude.forward", "platform", "background",
+                                                        freshWriteRequestId(), failures_.get());
 
   // The events are already stored: a forward that cannot even be sent fails this observation, never its caller.
   try {
@@ -114,15 +158,16 @@ void AmplitudeClient::forward(const std::string& sessionKey, const std::optional
     builder["indentation"] = "";
     const std::string body = Json::writeString(builder, payload);
 
-    auto client = drogon::HttpClient::newHttpClient("https://" + host_, loop_.getLoop());
+    auto client = drogon::HttpClient::newHttpClient(baseUrl(host_), loop_.getLoop());
     auto req = drogon::HttpRequest::newHttpRequest();
     req->setMethod(drogon::Post);
     req->setPath("/2/httpapi");
     req->setContentTypeCode(drogon::CT_APPLICATION_JSON);
     req->setBody(body);
-    sendBatch(client, req, failures_, 3, observation);
+    sendBatch(client, req, failures_, timing_.attempts, timing_, observation, completion);
   } catch (const std::exception& error) {
     observation->fail(error);
+    completion->finish(ForwardOutcome::TransientFailure);
   }
 }
 

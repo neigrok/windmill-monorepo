@@ -210,23 +210,28 @@ struct ReviewGraph: View {
     return GraphPicture.Steps(seated: seated, done: review.steps.map(\.done), proposed: review.steps.filter { $0.mark == .added }.map { UTF16Text($0.id) })
   }
 
-  // The legend under the picture: what each mark means.
+  // The legend under the picture: what each mark means, on one line where it fits, else one mark to a line.
   var legend: some View {
-    HStack(spacing: 14) {
-      Label("Added", systemImage: "plus.circle.fill")
-      Label("Changed", systemImage: "pencil.circle.fill")
-      Label("Removed", systemImage: "minus.circle.fill").foregroundStyle(RoadmapPalette.inkDim)
-      Label { Text("New link") } icon: {
-        Canvas { context, size in
-          var line = Path()
-          line.move(to: CGPoint(x: 0, y: size.height / 2))
-          line.addLine(to: CGPoint(x: size.width, y: size.height / 2))
-          context.stroke(line, with: .color(RoadmapPalette.accent), style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
-        }.frame(width: 18, height: 10)
-      }
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 14) { marks }
+      VStack(alignment: .leading, spacing: 6) { marks }
     }
     .font(.footnote).foregroundStyle(RoadmapPalette.inkDim).symbolRenderingMode(.hierarchical).tint(RoadmapPalette.accent)
     .labelStyle(ReviewLegendStyle())
+  }
+
+  @ViewBuilder var marks: some View {
+    Label("Added", systemImage: "plus.circle.fill")
+    Label("Changed", systemImage: "pencil.circle.fill")
+    Label("Removed", systemImage: "minus.circle.fill").foregroundStyle(RoadmapPalette.inkDim)
+    Label { Text("New link") } icon: {
+      Canvas { context, size in
+        var line = Path()
+        line.move(to: CGPoint(x: 0, y: size.height / 2))
+        line.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+        context.stroke(line, with: .color(RoadmapPalette.accent), style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
+      }.frame(width: 18, height: 10)
+    }
   }
 
   // One finger pans and a pinch zooms about the point it began at, as on the room's Graph.
@@ -249,8 +254,9 @@ struct ReviewLegendStyle: LabelStyle {
   }
 }
 
-// The Changes segment (11.11, 11.11b): one section for each row, its step and symbol over what changes, the old words struck
-// over the new where a description is rewritten, and a removal's cost in its footer.
+// The Changes segment (11.11, 11.11b, 12.4): one section for each row, its symbol in its own column beside its step's name
+// over what the row does, then what changes, the old words struck over the new where a description is rewritten, and a
+// removal's cost in its footer.
 struct ReviewChanges: View {
   let proposal: RoadmapCoach.Proposal
 
@@ -260,11 +266,13 @@ struct ReviewChanges: View {
       ForEach(Array(proposal.rows.enumerated()), id: \.offset) { _, row in
         let words = ProposalWords.section(row, after: after)
         Section {
-          Label {
-            Text(row.label).foregroundStyle(RoadmapPalette.ink)
-            Text(words.subtitle).font(.caption).foregroundStyle(RoadmapPalette.inkDim)
-          } icon: {
+          HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: CoachProposalCard.symbol(row)).foregroundStyle(row.removed ? RoadmapPalette.inkDim : RoadmapPalette.accent)
+              .modifier(SymbolColumn()).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(row.label).foregroundStyle(RoadmapPalette.ink)
+              Text(words.subtitle).font(.caption).foregroundStyle(RoadmapPalette.inkDim)
+            }
           }
           ForEach(Array(words.details.enumerated()), id: \.offset) { _, detail in
             LabeledContent(detail.label, value: detail.value).foregroundStyle(RoadmapPalette.ink)

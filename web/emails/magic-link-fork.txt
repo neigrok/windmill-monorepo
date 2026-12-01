@@ -1,19 +1,23 @@
-WINDMILL
+Windmill · sign in
+------------------
 
-PLANT YOUR COPY OF {{{tree_title}}}
+Plant your copy
 
-This link does two things: it signs you in to Windmill AND plants a
-copy of "{{{tree_title}}}" in your trees -- progress cleared, yours to grow.
+This link signs you in to Windmill and plants a copy
+of "{{{tree_title}}}" in your trees. Progress starts
+clear. It's yours to grow.
 
-  {{{tree_title}}} · {{{tree_meta}}}
+  Your copy
+  {{{tree_title}}} · {{{tree_meta}}} · progress clear
 
-Sign in & plant the copy:
+Plant your copy:
 {{{magic_link}}}
 
-It works once and lasts 15 minutes. The copy waits for you -- nothing
-is planted until you tap.
+  Works     once
+  Lasts     15 minutes
+  Planted   only when you open the link
 
-Didn't ask to fork this tree? You can ignore this email -- nothing
+Didn't ask to fork this tree? Ignore it. Nothing
 happens until the link is used.
 
 --

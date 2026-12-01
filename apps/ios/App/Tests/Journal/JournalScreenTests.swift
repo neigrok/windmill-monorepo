@@ -276,7 +276,7 @@ nonisolated final class ClockCountingReplica: Replica {
       })
       let coordinator = JournalBodyText(text: binding, focused: .constant(edit.focused), fontSize: 17,
                                         didEditAtEnd: { reports.append($0) }).makeCoordinator()
-      coordinator.updateText(view, text: published, fontSize: 17)
+      coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
       view.delegate = coordinator
       if edit.focused { #expect(view.becomeFirstResponder()) }
       #expect(view.isFirstResponder == edit.focused)
@@ -289,7 +289,7 @@ nonisolated final class ClockCountingReplica: Replica {
         #expect(view.selectedRange == NSRange(location: edit.selection.location + 1, length: 0))
         if edit.selection.length == 1 {
           published = "An unrelated update."
-          coordinator.updateText(view, text: published, fontSize: 17)
+          coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
           #expect(view.text == published)
           #expect(reports == ["aaaa"])
         }
@@ -347,23 +347,87 @@ nonisolated final class ClockCountingReplica: Replica {
     var published = view.text ?? ""
     let coordinator = JournalBodyText(text: .constant(published), focused: .constant(true), fontSize: 17).makeCoordinator()
     let text = Binding(get: { published }, set: { value in
-      coordinator.updateText(view, text: published, fontSize: 17)
+      coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
       published = value
     })
     coordinator.parent = JournalBodyText(text: text, focused: .constant(true), fontSize: 17)
-    coordinator.updateText(view, text: published, fontSize: 17)
+    coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
     view.selectedRange = NSRange(location: published.utf16.count, length: 0)
     view.delegate = coordinator
     for character in " At the end." {
       view.insertText(String(character))
-      coordinator.updateText(view, text: published, fontSize: 17)
+      coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
       #expect(view.text == published)
       #expect(view.selectedRange == NSRange(location: published.utf16.count, length: 0))
     }
     #expect(published == "A page. At the end.")
-    coordinator.updateText(view, text: "External page.", fontSize: 19)
+    coordinator.updateText(view, text: "External page.", styling: .init(fontSize: 19, unsettled: [], underlined: false), fades: false)
     #expect(view.text == "External page.")
     #expect(view.font?.pointSize == 19)
+  }
+
+  // A page read into a focused editor whose caret stood at the end of a recovery's arrived words: the caret goes to the end
+  // of the words the recovery put in place, and the next keystroke lands after them (R-16).
+  @Test func aPageReadIntoTheEditorKeepsTheCaretAtItsOffset() {
+    let view = editor("").textView
+    let coordinator = JournalBodyText(text: .constant(""), focused: .constant(true), fontSize: 17).makeCoordinator()
+    let styling = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [], underlined: false)
+    coordinator.updateText(view, text: "Up early.\n\nWalked to", styling: styling, fades: false)
+    view.selectedRange = NSRange(location: 20, length: 0)
+    coordinator.updateText(view, text: "Up early.\n\nWalked to the river.", styling: styling, fades: false)
+    view.insertText("X")
+    #expect(view.text == "Up early.\n\nWalked to the river.X")
+  }
+
+  // R-16: each end of a selection through a text replaced under it, the change being "shop" made "river" at offset 25:
+  // before the change it stays, from the change's first character to its last it goes to the change's end, and from the
+  // change's old end on it moves by the change's length.
+  @Test(arguments: [(NSRange(location: 4, length: 0), NSRange(location: 4, length: 0)),
+                    (NSRange(location: 36, length: 0), NSRange(location: 37, length: 0)),
+                    (NSRange(location: 26, length: 0), NSRange(location: 30, length: 0)),
+                    (NSRange(location: 25, length: 0), NSRange(location: 30, length: 0)),
+                    (NSRange(location: 29, length: 0), NSRange(location: 30, length: 0)),
+                    (NSRange(location: 4, length: 10), NSRange(location: 4, length: 10)),
+                    (NSRange(location: 26, length: 10), NSRange(location: 30, length: 7)),
+                    (NSRange(location: 0, length: 43), NSRange(location: 0, length: 44))])
+  func aTextReplacedUnderASelectionKeepsItsPlaceInTheText(_ selection: NSRange, _ kept: NSRange) {
+    let view = editor("").textView
+    let coordinator = JournalBodyText(text: .constant(""), focused: .constant(true), fontSize: 17).makeCoordinator()
+    let styling = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [], underlined: false)
+    coordinator.updateText(view, text: "Up early.\n\nWalked to the shop. Home by six.", styling: styling, fades: false)
+    view.selectedRange = selection
+    coordinator.updateText(view, text: "Up early.\n\nWalked to the river. Home by six.", styling: styling, fades: false)
+    #expect(view.selectedRange == kept)
+  }
+
+  // N5: texts that differ inside a surrogate pair or a composed character, where the code units shared at the end begin
+  // between its halves: the kept caret stands on a character's edge of the new text.
+  @Test(arguments: [("\u{1F600}", "\u{1F200}", 0), ("ve\u{301}", "va\u{301}", 1)])
+  func aCaretKeptThroughAChangeInsideACharacterStandsOnItsEdge(_ old: String, _ new: String, _ caret: Int) {
+    let kept = JournalBodyText.Coordinator.keptSelection(NSRange(location: caret, length: 0), from: old, to: new)
+    let edges = Set(new.indices.map { $0.utf16Offset(in: new) } + [new.utf16.count])
+    #expect(edges.contains(kept.location) && kept.length == 0)
+  }
+
+  struct Kept: Sendable, CustomTestStringConvertible {
+    let old: String, new: String, before: NSRange, after: NSRange, label: String
+    var testDescription: String { label }
+  }
+
+  // R-16, as a reviewer found it: each edge of a change, a selection across it, an insertion at the caret and a deletion.
+  @Test(arguments: [
+    Kept(old: "abcXdef", new: "abcYYdef", before: NSRange(location: 1, length: 0), after: NSRange(location: 1, length: 0), label: "before"),
+    Kept(old: "abcXdef", new: "abcYYdef", before: NSRange(location: 3, length: 0), after: NSRange(location: 5, length: 0), label: "start edge"),
+    Kept(old: "abcXdef", new: "abcYYdef", before: NSRange(location: 4, length: 0), after: NSRange(location: 5, length: 0), label: "old end edge"),
+    Kept(old: "abcXdef", new: "abcYYdef", before: NSRange(location: 6, length: 0), after: NSRange(location: 7, length: 0), label: "after"),
+    Kept(old: "abcXdef", new: "abcYYdef", before: NSRange(location: 2, length: 3), after: NSRange(location: 2, length: 4), label: "spans"),
+    Kept(old: "abcXdef", new: "abcYYdef", before: NSRange(location: 3, length: 1), after: NSRange(location: 5, length: 0), label: "inside"),
+    Kept(old: "Walked to", new: "Walked to the river.", before: NSRange(location: 9, length: 0), after: NSRange(location: 20, length: 0), label: "insertion at the caret"),
+    Kept(old: "abcdef", new: "abef", before: NSRange(location: 3, length: 0), after: NSRange(location: 2, length: 0), label: "deletion, inside"),
+    Kept(old: "abcdef", new: "abef", before: NSRange(location: 5, length: 0), after: NSRange(location: 3, length: 0), label: "deletion, after"),
+  ])
+  func aSelectionKeepsItsPlace(_ kept: Kept) {
+    #expect(JournalBodyText.Coordinator.keptSelection(kept.before, from: kept.old, to: kept.new) == kept.after)
   }
 
   @Test func equivalentSourceEditsRefreshNativeBytesAndHighlightTheCurrentRange() throws {
@@ -371,8 +435,8 @@ nonisolated final class ClockCountingReplica: Replica {
     let revised = initial.precomposedStringWithCanonicalMapping
     let view = editor(initial).textView
     let coordinator = JournalBodyText(text: .constant(initial), focused: .constant(false), fontSize: 17).makeCoordinator()
-    coordinator.updateText(view, text: initial, fontSize: 17)
-    coordinator.updateText(view, text: revised, fontSize: 17)
+    coordinator.updateText(view, text: initial, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
+    coordinator.updateText(view, text: revised, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
     #expect((view.text ?? "").utf8.elementsEqual(revised.utf8))
     let quote = "I remembered the café by the river."
     let range = try #require(JournalEchoMatch(day: "2026-05-29", text: quote).range(in: revised))

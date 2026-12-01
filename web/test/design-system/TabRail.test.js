@@ -9,16 +9,16 @@ import { elementsOf, loadScreen } from '../products/gym/harness.mjs';
 const RAIL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/design-system/navigation/TabRail.jsx');
 
 const ROOMS = [
-  { label: 'Routines', href: '#/gym', active: true },
-  { label: 'The log', href: '#/gym/log', active: false },
+  { label: 'The log', href: '#/gym/log', active: true },
+  { label: 'Routines', href: '#/gym/routines', active: false },
   { label: 'Coach', href: '#/gym/coach', active: false },
 ];
 
 test('the rail draws one column per item, and the active one is the current page', async () => {
   const { TabRail } = await loadScreen('design-system/navigation/TabRail.jsx');
   const links = elementsOf(TabRail({ items: ROOMS })).filter((each) => each.type === 'a');
-  assert.deepEqual(links.map((each) => each.props.href), ['#/gym', '#/gym/log', '#/gym/coach']);
-  assert.deepEqual(links.map((each) => each.props.children), ['Routines', 'The log', 'Coach']);
+  assert.deepEqual(links.map((each) => each.props.href), ['#/gym/log', '#/gym/routines', '#/gym/coach']);
+  assert.deepEqual(links.map((each) => each.props.children), ['The log', 'Routines', 'Coach']);
   assert.deepEqual(links.map((each) => each.props['aria-current']), ['page', undefined, undefined]);
 
   const nav = elementsOf(TabRail({ items: ROOMS })).find((each) => each.type === 'nav');
@@ -52,7 +52,7 @@ test('the rail has no fourth slot, and paints in roles rather than in one produc
   const drawn = source.replace(/^\/\/.*$/gm, '');
   assert.equal(/avatar|AccountSeat/i.test(drawn), false, 'a rail has as many slots as it has rooms');
   assert.equal(drawn.includes('items.map'), true, 'and it draws exactly the items it was given');
-  for (const role of ['var(--color-brand)', 'var(--text-tertiary)', 'var(--surface-canvas)', 'var(--font-body)']) {
+  for (const role of ['var(--color-brand)', 'var(--text-tertiary)', 'var(--surface-canvas)', 'var(--font-text)']) {
     assert.equal(source.includes(role), true, role);
   }
   assert.equal(/#[0-9a-fA-F]{3,6}\b/.test(source), false, 'no hard-coded colour');

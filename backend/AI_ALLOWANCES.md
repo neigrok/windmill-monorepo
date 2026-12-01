@@ -3,7 +3,7 @@
 `AI_ALLOWANCES_ENABLED=false` is the default. The enabled backend has durable USD admission,
 funding, installation binding and operational alerts. Anonymous Gym onboarding uses a separate
 server-issued installation credential, network limits and the shared free budgets. Journal Talk is
-priced by the tokens its transcription model bills. Internal money is integer nano-USD; HTTP
+priced by the audio duration its transcription model bills. Internal money is integer nano-USD; HTTP
 amounts are exact decimal USD strings.
 
 ## Policy
@@ -182,16 +182,15 @@ a phone Coach turn opened under an installation credential: every round of a tur
 session opened it.
 
 Journal Talk (`POST /v1/journal/transcribe`, operation `transcribe`) runs on OpenAI
-`gpt-4o-transcribe`, which bills tokens. Its model page prices audio tokens at $2.50 per 1M input
-and $10.00 per 1M output, and the pricing page's Transcription row gives the same two prices with
-no separate text-input price (`AiUsage.cpp`); Talk sends no text prompt. A take's byte size bounds
-no duration — a lower bitrate packs more seconds into the same bytes — so each take reserves the
-model's own ceiling: its 16,000-token context window priced as input plus its 2,000 output tokens,
-$0.06 (`OpenAiTranscriber.cpp`). That is the vendor's documented bound, not one this server
-measures: the reply's `usage` object (`type: "tokens"`, `input_tokens`, `output_tokens`) is what the
-vendor billed, and settles the take at that cost, with an unfunded excess kept as overrun debt as
-for any round. A transcript that comes back without usable token usage was heard, and settles at
-the $0.06 ceiling. An error status from the vendor, or a request that never reached a connection or
+`gpt-transcribe`, which bills audio duration at $0.0045 per minute ($0.000075 per second, 75,000
+nano-USD per second in `AiUsage.cpp`). A take's byte size bounds no duration — a lower bitrate
+packs more seconds into the same bytes — so each take reserves the model's documented maximum audio
+duration: 1,500 seconds (25 minutes), $0.1125 (`OpenAiTranscriber.cpp`). That is the vendor's
+documented bound, not one this server measures: the reply's `usage` object (`type: "duration"`,
+`seconds`, rounded up to whole seconds) is what the vendor billed, and settles the take at that
+cost, with an unfunded excess kept as overrun debt as for any round. A transcript that comes back
+without usable duration usage was heard, and settles at the $0.1125 ceiling. An error status from
+the vendor, or a request that never reached a connection or
 TLS session, consumed nothing and settles at zero. A timeout (50 s, `kVendorReplyWait` in
 `platform/adapters/http/ReplyWait.h`), a connection dropped mid-exchange or an unreadable reply keeps
 the whole hold as uncertain until it lapses. Stopping the server lets takes still with the vendor

@@ -67,7 +67,7 @@ bool PeriodGrant::holdsWhatItWants() const {
   return known->answer == Settled::closed && known->closedAtMs && *known->closedAtMs <= *close;
 }
 
-bool PeriodGrant::freesConflicts() const {
+bool PeriodGrant::owesTheAccountsGrantsAgain() const {
   return account && known && (known->answer == Settled::closed || known->answer == Settled::unchanged);
 }
 

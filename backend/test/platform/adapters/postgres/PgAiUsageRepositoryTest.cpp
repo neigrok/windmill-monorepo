@@ -84,7 +84,7 @@ TEST(pg_ai_usage_a_recorded_call_stores_every_count_and_the_cost_it_priced) {
   pqxx::work w{*c};
   const pqxx::result rows = w.exec(
       "SELECT user_id::text, product, operation, run_id, iteration, model, outcome, input_tokens, "
-      "output_tokens, cache_read_tokens, cache_write_tokens, cost_nanos FROM ai_usage "
+      "output_tokens, cache_read_tokens, cache_write_tokens, audio_seconds, cost_nanos FROM ai_usage "
       "WHERE product LIKE 'pgtest-%'");
   REQUIRE_EQ(rows.size(), 1u);
   CHECK_EQ(rows[0][0].as<std::string>(), kMine);
@@ -98,8 +98,61 @@ TEST(pg_ai_usage_a_recorded_call_stores_every_count_and_the_cost_it_priced) {
   CHECK_EQ(rows[0][8].as<long long>(), 1000);
   CHECK_EQ(rows[0][9].as<long long>(), 8000);
   CHECK_EQ(rows[0][10].as<long long>(), 2000);
-  CHECK_FALSE(rows[0][11].is_null());
-  CHECK_EQ(rows[0][11].as<long long>(), *costNanos("claude-sonnet-5", TokenUse{400, 1000, 8000, 2000}));
+  CHECK_EQ(rows[0][11].as<long long>(), 0);
+  CHECK_FALSE(rows[0][12].is_null());
+  CHECK_EQ(rows[0][12].as<long long>(), *costNanos("claude-sonnet-5", TokenUse{400, 1000, 8000, 2000}));
+}
+
+TEST(pg_ai_usage_duration_priced_calls_store_audio_seconds_and_cost) {
+  if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
+  reset();
+  PgAiUsageRepository repo{pgTestPool()};
+
+  AiSpend talk = spend("pgtest-journal", "gpt-transcribe", kMine, TokenUse{});
+  talk.operation = "transcribe";
+  talk.audioSeconds = 13;
+  repo.record(talk);
+  stampLatest(kDayOneMs);
+
+  AiSpend failedTalk = spend("pgtest-journal", "gpt-transcribe", kMine, TokenUse{}, AiOutcome::transport);
+  failedTalk.operation = "transcribe";
+  failedTalk.audioSeconds = 0;
+  repo.record(failedTalk);
+  stampLatest(kDayOneMs);
+
+  AiSpend unknownDuration = spend("pgtest-journal", "unknown-asr", kMine, TokenUse{});
+  unknownDuration.operation = "transcribe";
+  unknownDuration.audioSeconds = 10;
+  repo.record(unknownDuration);
+  stampLatest(kDayOneMs);
+
+  PgLease c{*pgTestPool()};
+  pqxx::work w{*c};
+  const pqxx::result rows = w.exec(
+      "SELECT model, audio_seconds, cost_nanos IS NULL, coalesce(cost_nanos, -1), cost_floor_nanos, outcome "
+      "FROM ai_usage WHERE product LIKE 'pgtest-%' ORDER BY id");
+  REQUIRE_EQ(rows.size(), 3u);
+
+  CHECK_EQ(rows[0][0].as<std::string>(), std::string("gpt-transcribe"));
+  CHECK_EQ(rows[0][1].as<long long>(), 13);
+  CHECK_FALSE(rows[0][2].as<bool>());
+  CHECK_EQ(rows[0][3].as<long long>(), 13LL * 75'000);
+  CHECK_EQ(rows[0][4].as<long long>(), 13LL * 75'000);
+  CHECK_EQ(rows[0][5].as<std::string>(), std::string("ok"));
+
+  CHECK_EQ(rows[1][0].as<std::string>(), std::string("gpt-transcribe"));
+  CHECK_EQ(rows[1][1].as<long long>(), 0);
+  CHECK_FALSE(rows[1][2].as<bool>());
+  CHECK_EQ(rows[1][3].as<long long>(), 0);
+  CHECK_EQ(rows[1][4].as<long long>(), 0);
+  CHECK_EQ(rows[1][5].as<std::string>(), std::string("transport"));
+
+  CHECK_EQ(rows[2][0].as<std::string>(), std::string("unknown-asr"));
+  CHECK_EQ(rows[2][1].as<long long>(), 10);
+  CHECK(rows[2][2].as<bool>());
+  CHECK_EQ(rows[2][4].as<long long>(), 10LL * 75'000);
+
+  CHECK_EQ(repo.spentSinceNanos(UserId{kMine}, "pgtest-journal", kFromMs), 23LL * 75'000);
 }
 
 TEST(pg_ai_usage_an_anonymous_call_and_an_unpriced_model_both_store_the_absence_honestly) {

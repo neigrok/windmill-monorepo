@@ -129,6 +129,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: "Talk uses the microphone to write what you say on today’s page. Windmill keeps no audio. The service that writes it down keeps it for 30 days."
         NSSupportsLiveActivities: true
         CFBundleURLTypes:
           - CFBundleURLName: works.windmill.workout
@@ -151,11 +152,6 @@ targets:
           NSAllowsLocalNetworking: true
         UIAppFonts:
           - Caveat-Regular.ttf
-          - Inter-Regular.ttf
-          - Inter-SemiBold.ttf
-          - Nunito-ExtraBold.ttf
-          - JetBrainsMono-Regular.ttf
-          - Baloo2-Bold.ttf
     scheme:
       testTargets: [WindmillTests, WindmillUITests]
   WindmillWorkoutActivity:

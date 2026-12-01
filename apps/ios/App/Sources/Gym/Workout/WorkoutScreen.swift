@@ -29,8 +29,6 @@ struct WorkoutScreen: View {
   @FocusState var loadFocused: Bool
   @State var nextSheet: Sheet?
   @State var finishTask: Task<Void, Never>?
-  @State var idleTimerWasDisabled = false
-  @State var awake = false
 
   init(gym: GymModel, coach: CoachConversation? = nil) {
     self.gym = gym; workout = gym.workout
@@ -103,6 +101,7 @@ struct WorkoutScreen: View {
       case .coach:
         NavigationStack { coachRoom }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
           .environment(\.coachOpenAccount, { leave(for: .you) })
+          .environment(\.coachOpenWindmillOne, { leave(for: .windmillOne) })
           .environment(\.coachKeepRoutines, { leave(for: .keepRoutines) })
           .environment(\.coachOpenRoutine, { id in leave(for: .routine(ID(RecordID(id)))) })
       }
@@ -187,18 +186,11 @@ struct WorkoutScreen: View {
     workout.flushRack()
     workout.typingLoad = false; workout.wheelOpen = false
     finishTask?.cancel()
-    releaseAwake()
+    ScreenAwake.app.keep(false, for: .workout)
   }
 
   var live: some View { WorkoutLive(gym: gym, workout: workout, loadFocused: $loadFocused, present: { activeSheet = $0 }) }
-  func updateAwake() {
-    let live = scenePhase == .active && workout.session?.isOpen == true
-    if live && !awake { idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled; UIApplication.shared.isIdleTimerDisabled = true; awake = true }
-    if !live { releaseAwake() }
-  }
-  func releaseAwake() {
-    if awake { UIApplication.shared.isIdleTimerDisabled = idleTimerWasDisabled; awake = false }
-  }
+  func updateAwake() { ScreenAwake.app.keep(scenePhase == .active && workout.session?.isOpen == true, for: .workout) }
 }
 
 // The open workout: its page under the rack's column. The rack lies over the page: the page keeps the room the rack leaves
@@ -446,7 +438,7 @@ struct WorkoutLedgerRow: View {
         .foregroundStyle(mark.colour).opacity(row.place == .planned ? 0 : 1)
         .contentTransition(RoomMotion.symbol(reduceMotion: reduceMotion))
         .accessibilityHidden(true).accessibilityRemoveTraits(.isSelected)
-    }.font(.body.monospacedDigit())
+    }.font(.body)
       .roomMotion(row).roomMotion(unsent)
       .accessibilityElement(children: row.place == .planned ? .ignore : .combine)
       .accessibilityLabel(spoken)
@@ -524,7 +516,7 @@ struct WorkoutFacts: View {
             }.accessibilityElement(children: .ignore)
               .accessibilityLabel("Since last set").accessibilityValue(Self.spokenRest(sinceMs: since, target: target))
           }
-        }.font(.subheadline.monospacedDigit()).foregroundStyle(GymPalette.inkDim)
+        }.font(.subheadline).foregroundStyle(GymPalette.inkDim)
           .onChange(of: reached) { (_: Bool, now: Bool) in if now, exerciseId == workout.selected { workout.reachRest() } }
       }
     }
@@ -612,7 +604,7 @@ struct WorkoutRack: View {
           Text(labels[index]).frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
         }.accessibilityLabel("\(labels[index]) \(basis.unit)").accessibilityIdentifier("workout-weight-step-\(index)")
       }
-    }.buttonStyle(GymInstrumentButtonStyle()).font(.body.monospacedDigit())
+    }.buttonStyle(GymInstrumentButtonStyle()).font(.body)
   }
 
   var reps: some View {
@@ -621,7 +613,7 @@ struct WorkoutRack: View {
         Image(systemName: "minus").frame(width: 56, height: 56).contentShape(Rectangle())
       }.accessibilityLabel("Fewer reps").accessibilityIdentifier("workout-reps-minus").disabled(workout.reps <= SetRules.loggedReps.lowerBound)
       Button(action: editReps) {
-        Text(GymCount.of(workout.reps, .rep)).font(.title3.monospacedDigit())
+        Text(GymCount.of(workout.reps, .rep)).font(.title3)
           .contentTransition(RoomMotion.numeral(reduceMotion: reduceMotion, value: Double(workout.reps)))
           .roomMotion(workout.reps).frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
       }.buttonStyle(.plain).foregroundStyle(GymPalette.ink).accessibilityHint("Opens the reps wheel.")

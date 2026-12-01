@@ -1,7 +1,7 @@
 /* The /app shell chrome. Tokens only: the scope swap on .wm-shell re-points every colour. */
 
 .wm-shell {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   background: var(--surface-canvas);
   color: var(--text-primary);
   height: 100vh;
@@ -117,7 +117,7 @@ a.wm-switch-btn:hover {
   border: 0;
   background: transparent;
   color: var(--text-primary);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   font-size: 14px;
   font-weight: 700;
   white-space: nowrap;
@@ -200,6 +200,14 @@ a.wm-switch-btn:hover {
     grid-template-columns: minmax(0, 1fr) auto auto;
   }
 
+  .wm-head.wm-head--actions {
+    grid-template-columns: 32px minmax(0, 1fr) auto 32px;
+  }
+
+  .wm-head.wm-head--status.wm-head--actions {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+  }
+
   .wm-head--shared .wm-switch-btn[aria-current='page'] {
     background: transparent;
   }
@@ -247,6 +255,11 @@ a.wm-switch-btn:hover {
 @media (max-width: 359px) {
   .wm-room-status {
     width: 44px;
+  }
+
+  /* Inter's names leave the status slot clear at 320 only with the rooms' sides trimmed. */
+  .wm-head--status .wm-switch-btn {
+    padding-inline: 4px;
   }
 
   .wm-head--shared .wm-room-status {
@@ -364,14 +377,15 @@ a.wm-switch-btn:hover {
 }
 
 .wm-home-cell-name {
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-weight: 700;
   font-size: 17px;
   color: var(--text-primary);
 }
 
 .wm-home-cell-tag {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
+  font-variant-numeric: tabular-nums;
   font-size: 10.5px;
   color: var(--text-tertiary);
 }

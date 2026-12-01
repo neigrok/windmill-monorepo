@@ -21,7 +21,7 @@ export default ProductSwitcher;
 
 const row = { display: 'inline-flex', gap: 4, background: 'var(--surface-canvas)', borderRadius: 'var(--radius-full)', padding: 4 };
 const pill = {
-  fontFamily: 'var(--font-body)', fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--text-tertiary)',
+  fontFamily: 'var(--font-text)', fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--text-tertiary)',
   textDecoration: 'none', borderRadius: 'var(--radius-full)', padding: '6px 14px',
 };
 const pillOn = { background: 'var(--neutral-0)', color: 'var(--text-primary)', fontWeight: 800, boxShadow: 'var(--shadow-xs)' };

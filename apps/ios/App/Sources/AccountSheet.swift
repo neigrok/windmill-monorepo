@@ -5,12 +5,13 @@ import CryptoKit
 import SyncReplica
 
 struct AccountSheet: View {
-  enum SettingsDestination: Hashable { case notes, connectedLog, deleteAccount }
+  enum SettingsDestination: Hashable { case plan, notes, connectedLog, deleteAccount }
   @State var settingsPath: [SettingsDestination] = []
   @Bindable var model: AppModel
   @FocusState var focusedInput: AppModel.Sheet?
   @State var appleNonce = ""
   @State var aboutWindmill = false
+  @State var buyWindmillOne = false
   @State var usingLink = false
   @State var signInLink = ""
   @State var confirmSignOut = false
@@ -44,6 +45,7 @@ struct AccountSheet: View {
         .navigationDestination(for: SettingsDestination.self) { destination in
           Group {
             switch destination {
+            case .plan: PlanScreen(subscription: model.subscription) { buyWindmillOne = true }
             case .notes: NotesScreen(gym: model.gym)
             case .connectedLog: ConnectedLogScreen(gym: model.gym)
             case .deleteAccount: DeleteAccountScreen(model: model)
@@ -68,6 +70,9 @@ struct AccountSheet: View {
             }
         }.presentationDetents([.large]).presentationDragIndicator(.hidden)
       }
+      .sheet(isPresented: $buyWindmillOne) {
+        WindmillOneBuySheet(subscription: model.subscription)
+      }
       .interactiveDismissDisabled(model.signInSession?.isComplete == false || model.signOutSession != nil || model.deletion == .deleting)
       .disabled(answeringSignOut)
       .animation(.easeOut(duration: reduceMotion ? 0.2 : 0.28), value: model.sheet)
@@ -78,7 +83,18 @@ struct AccountSheet: View {
         focusedInput = value == .code || value == .address || value == .appleAddress ? value : nil
         if let value { model.screenViewed(value.telemetryName) }
       }
-      .task(id: model.sheet) { if model.sheet == .you { await model.loadSignInMethods() } }
+      .task(id: model.sheet) {
+        if model.sheet == .you {
+          async let methods: Void = model.loadSignInMethods()
+          if model.account != nil, !model.authPaused {
+            await model.subscription.refresh()
+          }
+          await methods
+        }
+      }
+      .onChange(of: model.account == nil || model.authPaused) { _, blocked in
+        if blocked { buyWindmillOne = false }
+      }
       .onChange(of: model.signOutSession.map(ObjectIdentifier.init)) { _, session in confirmSignOut = session != nil }
       .alert("Sign out?", isPresented: $confirmSignOut) {
         if model.signOutChanges == 0 {
@@ -248,7 +264,8 @@ struct AccountSheet: View {
 
   func errorText(_ error: String) -> some View { Text(error).font(ShellType.meta).foregroundStyle(brand).accessibilityIdentifier("auth-error") }
 
-  // The sign-in a room opens for one of its own verbs says that verb (Roadmap · iOS 09.2a, 09.9a, 09.10b).
+  // The sign-in a room opens for one of its own verbs says that verb (Roadmap · iOS 09.2a, 09.9a, 09.10b); Talk says first
+  // what it is part of, and that it works on an account that has it (Journal · iOS 03.12P).
   func signIn(for reason: AppModel.RoomSignIn) -> some View {
     VStack(alignment: .leading, spacing: 14) {
       Group {
@@ -256,8 +273,12 @@ struct AccountSheet: View {
         case .fork: Text("Sign in to fork this roadmap.")
         case .link: Text("Sign in to open this roadmap.")
         case .share: Text("Sign in to share this roadmap.")
+        case .talk: Text("Talk is part of Windmill One.")
         }
       }.font(ShellType.title)
+      if reason == .talk {
+        Text("Sign in to use it on an account that has it.").font(ShellType.body).foregroundStyle(dim)
+      }
       if model.canSignIn {
         authDoors.padding(.top, 10)
       } else {
@@ -430,6 +451,24 @@ struct AccountSheet: View {
           }.listRowBackground(card)
         }
       } else if !model.authPaused {
+        Section {
+          Button {
+            if model.subscription.opensBuySheetFromYou {
+              buyWindmillOne = true
+            } else {
+              settingsPath.append(.plan)
+            }
+          } label: {
+            HStack {
+              Label { Text("Plan").foregroundStyle(ink) } icon: { Image(systemName: "sparkles").foregroundStyle(brand) }
+              Spacer()
+              if let value = model.subscription.youPlanRowValue() {
+                Text(value).foregroundStyle(dim)
+              }
+              DoorChevron(room: .shell)
+            }.contentShape(Rectangle())
+          }.buttonStyle(.plain).accessibilityIdentifier("account-plan")
+        }.listRowBackground(card)
         Section {
           factRow(String(localized: "Email"), model.emailMethodValue, symbol: "envelope")
           if let apple {

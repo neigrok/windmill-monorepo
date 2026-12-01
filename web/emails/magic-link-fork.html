@@ -1,10 +1,3 @@
-<!--
-  Resend template `magic-link-fork`; plain-text twin magic-link-fork.txt.
-  Variables {{{magic_link}}}, {{{tree_title}}} and {{{tree_meta}}} substitute raw, with no escaping
-  tier: {{{tree_title}}} is user text and reaches the subject line, so the sender strips markup and
-  control bytes before it becomes a variable (emailSafeTitle, ResendClient.cpp).
-  Auth mail: never an unsubscribe.
--->
 <!DOCTYPE html>
 <html lang="en" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
@@ -13,97 +6,107 @@
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="color-scheme" content="light">
 <meta name="supported-color-schemes" content="light">
-<title>Your sign-in link — and your copy of {{{tree_title}}}</title>
+<title>Plant your copy</title>
 <!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><![endif]-->
 <style>
+  :root, body { color-scheme: only light; }
   html, body { margin: 0 !important; padding: 0 !important; }
   body { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
-  table { border-collapse: collapse !important; }
-  img { border: 0; line-height: 100%; }
   @media (max-width: 560px) {
-    .wm-card-pad { padding: 30px 24px !important; }
+    .wm-gutter { padding: 16px 12px 32px !important; }
+    .wm-column { width: 100% !important; }
+    .wm-sheet { padding: 0 24px 28px !important; }
+    .wm-head { padding: 18px 0 16px !important; }
+    .wm-h1 { padding-top: 28px !important; font-size: 28px !important; line-height: 33px !important; }
+    .wm-lede { padding-top: 12px !important; }
+    .wm-gap-28 { padding-top: 24px !important; }
+    .wm-gap-24 { padding-top: 20px !important; }
+    .wm-button { width: 100% !important; }
+    .wm-button a { display: block !important; text-align: center !important; }
+    .wm-footer { padding: 20px 12px 0 !important; }
   }
 </style>
 </head>
-<body class="wm-canvas" bgcolor="#F9F5EB" style="margin:0; padding:0; background:#F9F5EB;">
+<body bgcolor="#F9F5EB" style="margin:0; padding:0; background:#F9F5EB; color-scheme:only light;">
 <div style="display:none; font-size:1px; line-height:1px; max-height:0; max-width:0; opacity:0; overflow:hidden; mso-hide:all;">
-  One tap signs you in and plants a copy of {{{tree_title}}} in your trees.&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;
+  One tap signs you in and plants your copy of {{{tree_title}}}.&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;
 </div>
-<center role="article" aria-roledescription="email" lang="en" class="wm-canvas" style="width:100%; background:#F9F5EB;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="wm-canvas" bgcolor="#F9F5EB">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F9F5EB" style="background:#F9F5EB; width:100%;">
   <tr>
-    <td align="center" style="padding:36px 16px 48px;">
-      <table role="presentation" width="520" cellpadding="0" cellspacing="0" border="0" style="width:520px; max-width:100%;">
-
+    <td align="center" class="wm-gutter" style="padding:40px 40px 48px;">
+      <!--[if mso]><table role="presentation" align="center" width="520" cellpadding="0" cellspacing="0" border="0"><tr><td width="520"><![endif]-->
+      <table role="presentation" class="wm-column" width="520" align="center" cellpadding="0" cellspacing="0" border="0" style="width:520px; max-width:100%; margin:0 auto;">
         <tr>
-          <td align="center" class="wm-wordmark" style="padding:6px 0 22px; font-family:'Baloo 2','Trebuchet MS','Segoe UI',sans-serif; font-size:23px; font-weight:700; color:#BC6C42; letter-spacing:-0.2px;">
-            Windmill
-          </td>
-        </tr>
-
-        <tr>
-          <td class="wm-card wm-card-pad" bgcolor="#FFFFFF" style="background:#FFFFFF; border:1px solid #E5D9C0; border-radius:24px; padding:38px 44px 34px;">
+          <td class="wm-sheet" bgcolor="#FDFBF6" style="background:#FDFBF6; border:1px solid #E5D9C0; border-radius:12px; padding:0 44px 40px;">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
               <tr>
-                <td align="center" class="wm-h" style="font-family:'Baloo 2','Trebuchet MS','Segoe UI',sans-serif; font-size:27px; font-weight:700; line-height:1.2; color:#211B13; padding-bottom:12px;">
-                  Plant your copy of {{{tree_title}}}
+                <td class="wm-head" valign="middle" style="padding:22px 0 20px; border-bottom:1px solid #F1EADA; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:17px; line-height:24px; font-weight:600; letter-spacing:-0.25px; color:#BC6C42;">Windmill</td>
+                <td class="wm-head" align="right" valign="middle" style="padding:22px 0 20px; border-bottom:1px solid #F1EADA; font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace; font-size:11px; line-height:16px; letter-spacing:0.66px; text-transform:uppercase; color:#6F5F45; white-space:nowrap;">Sign in &middot; copy</td>
+              </tr>
+            </table>
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td class="wm-h1" style="padding-top:36px; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:34px; line-height:38px; font-weight:500; letter-spacing:-0.75px; color:#211B13;">Plant your copy</td>
+              </tr>
+              <tr>
+                <td class="wm-lede" style="padding-top:14px; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:16px; line-height:26px; color:#514431;">This link signs you in to Windmill and plants a copy of &ldquo;<strong style="font-weight:600; color:#211B13;">{{{tree_title}}}</strong>&rdquo; in your trees. Progress starts clear. It&rsquo;s yours to grow.</td>
+              </tr>
+              <tr>
+                <td class="wm-gap-28" style="padding-top:28px; padding-bottom:8px; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:12px; line-height:16px; font-weight:500; color:#6F5F45;">Your copy</td>
+              </tr>
+              <tr>
+                <td bgcolor="#FFFFFF" style="background:#FFFFFF; border:1px solid #E5D9C0; border-radius:10px; padding:16px 18px; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;">
+                  <div style="font-size:17px; line-height:24px; font-weight:600; letter-spacing:-0.17px; color:#211B13;">{{{tree_title}}}</div>
+                  <div style="padding-top:2px; font-size:13px; line-height:20px; color:#6F5F45;">{{{tree_meta}}} &middot; progress clear</div>
                 </td>
               </tr>
               <tr>
-                <td align="center" class="wm-p" style="font-family:'Nunito','Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif; font-size:16px; line-height:1.55; color:#6F5F45;">
-                  This link does two things: it signs you in to Windmill <strong style="color:#211B13;">and</strong> plants a copy of &ldquo;{{{tree_title}}}&rdquo; in your trees &mdash; progress cleared, yours to grow.
-                </td>
-              </tr>
-
-              <tr>
-                <td align="center" style="padding:20px 0 0;">
-                  <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" bgcolor="#F9F5EB" style="background:#F9F5EB; border:1px solid #F1EADA; border-radius:14px;">
+                <td class="wm-gap-28" style="padding-top:28px;">
+                  <table role="presentation" class="wm-button" cellpadding="0" cellspacing="0" border="0">
                     <tr>
-                      <td style="padding:11px 18px; font-family:'Nunito','Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif; font-size:14px; line-height:1.4; color:#6F5F45;">
-                        <span style="display:inline-block; width:10px; height:10px; border-radius:10px; background:#C4972F;">&nbsp;</span>&nbsp;
-                        <strong style="color:#211B13;">{{{tree_title}}}</strong> &nbsp;&middot;&nbsp; {{{tree_meta}}}
+                      <td bgcolor="#9D5330" style="background:#9D5330; border-radius:999px; mso-padding-alt:14px 26px;">
+                        <a href="{{{magic_link}}}" style="display:inline-block; padding:14px 26px; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:15px; line-height:20px; font-weight:600; color:#FFFFFF; text-decoration:none; border-radius:999px;">Plant your copy</a>
                       </td>
                     </tr>
                   </table>
                 </td>
               </tr>
-
               <tr>
-                <td align="center" style="padding:26px 0 12px;">
-                  <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center">
+                <td class="wm-gap-24" style="padding-top:24px;">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:13px; line-height:20px;">
                     <tr>
-                      <td align="center" bgcolor="#BC6C42" style="border-radius:999px; mso-padding-alt:15px 38px;">
-                        <a href="{{{magic_link}}}" style="display:inline-block; padding:15px 38px; font-family:'Nunito','Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif; font-size:16px; font-weight:800; line-height:1; color:#FFFFFF; text-decoration:none; border-radius:999px;">
-                          Sign in &amp; plant the copy
-                        </a>
-                      </td>
+                      <td width="88" style="width:88px; padding:9px 12px 9px 0; border-top:1px solid #F1EADA; color:#6F5F45;">Works</td>
+                      <td style="padding:9px 0; border-top:1px solid #F1EADA; font-weight:500; color:#211B13;">once</td>
+                    </tr>
+                    <tr>
+                      <td width="88" style="width:88px; padding:9px 12px 9px 0; border-top:1px solid #F1EADA; color:#6F5F45;">Lasts</td>
+                      <td style="padding:9px 0; border-top:1px solid #F1EADA; font-weight:500; color:#211B13;">15 minutes</td>
+                    </tr>
+                    <tr>
+                      <td width="88" style="width:88px; padding:9px 12px 9px 0; border-top:1px solid #F1EADA; border-bottom:1px solid #F1EADA; color:#6F5F45;">Planted</td>
+                      <td style="padding:9px 0; border-top:1px solid #F1EADA; border-bottom:1px solid #F1EADA; font-weight:500; color:#211B13;">only when you open the link</td>
                     </tr>
                   </table>
                 </td>
               </tr>
               <tr>
-                <td align="center" class="wm-mut" style="font-family:'Nunito','Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif; font-size:13.5px; line-height:1.5; color:#92805F; padding-bottom:26px;">
-                  It works once and lasts 15 minutes. The copy waits for you &mdash; nothing is planted until you tap.
+                <td class="wm-gap-28" style="padding-top:28px; padding-bottom:8px; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:12px; line-height:16px; font-weight:500; color:#6F5F45;">Or paste this into your browser</td>
+              </tr>
+              <tr>
+                <td bgcolor="#F9F5EB" style="background:#F9F5EB; border:1px solid #E5D9C0; border-radius:8px; padding:12px 14px;">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace; line-height:20px; color:#9D5330;">
+                    <tr>
+                      <td width="13" valign="top" style="width:13px; padding-right:10px; font-size:13px;">&rarr;</td>
+                      <td style="font-size:12.5px; word-break:break-all;"><a href="{{{magic_link}}}" style="color:#9D5330; text-decoration:none; word-break:break-all;">{{{magic_link}}}</a></td>
+                    </tr>
+                  </table>
                 </td>
               </tr>
-
               <tr>
-                <td class="wm-div" style="border-top:1px solid #F1EADA; padding-top:22px;">
+                <td style="padding-top:28px;">
                   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                     <tr>
-                      <td class="wm-mut" style="font-family:'Nunito','Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif; font-size:13.5px; line-height:1.5; color:#92805F; padding-bottom:6px;">
-                        Button not working? Paste this into your browser:
-                      </td>
-                    </tr>
-                    <tr>
-                      <td style="font-family:'JetBrains Mono','SFMono-Regular',Consolas,'Courier New',monospace; font-size:13px; line-height:1.6; word-break:break-all;">
-                        <a href="{{{magic_link}}}" class="wm-link" style="color:#9D5330; text-decoration:underline;">{{{magic_link}}}</a>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td class="wm-mut" style="font-family:'Nunito','Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif; font-size:13.5px; line-height:1.55; color:#92805F; padding-top:20px;">
-                        Didn&rsquo;t ask to fork this tree? You can ignore this email &mdash; nothing happens until the link is used.
-                      </td>
+                      <td style="padding-top:20px; border-top:1px solid #F1EADA; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:13px; line-height:20px; color:#6F5F45;">Didn&rsquo;t ask to fork this tree? Ignore it. Nothing happens until the link is used.</td>
                     </tr>
                   </table>
                 </td>
@@ -111,19 +114,16 @@
             </table>
           </td>
         </tr>
-
-        <!-- auth mail carries no unsubscribe -->
         <tr>
-          <td align="center" class="wm-mut" style="padding:22px 12px 0; font-family:'Nunito','Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif; font-size:12.5px; line-height:1.6; color:#92805F;">
-            Sent because this address asked to fork a tree at windmill.works.<br>
-            Windmill &middot; <a href="https://windmill.works" class="wm-link" style="color:#9D5330; text-decoration:none;">windmill.works</a>
+          <td class="wm-footer" style="padding:24px 4px 0; font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:12px; line-height:18px; color:#6F5F45;">
+            Sent because this address asked to fork a tree at windmill.works.
+            <div style="padding-top:4px;">Windmill &middot; <a href="https://windmill.works" style="color:#9D5330; font-weight:500; text-decoration:none;">windmill.works</a></div>
           </td>
         </tr>
-
       </table>
+      <!--[if mso]></td></tr></table><![endif]-->
     </td>
   </tr>
 </table>
-</center>
 </body>
 </html>

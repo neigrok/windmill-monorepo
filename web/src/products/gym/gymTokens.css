@@ -4,6 +4,13 @@
    tokens; product meanings get product names (--set-done, --target-ink) so no surface reads a raw
    ramp index. */
 
+/* Every numeral gym draws is tabular, so a column of loads lines up. It is stated on each element, and important,
+   because a rule's `font` shorthand resets the numeric variant it would otherwise inherit. */
+.gym-skin,
+.gym-skin * {
+  font-variant-numeric: tabular-nums !important;
+}
+
 /* ── Instrument — the room's night, in gym's own vocabulary ── */
 .gym-skin[data-theme="dark"],
 [data-theme="dark"][data-brand="gym"] .gym-skin:not([data-theme]) {
@@ -117,6 +124,7 @@
   --gym-measure-read: 640px;
   --gym-measure-figures: 420px;
   --gym-measure-desk: 1024px;
+  --gym-measure-log: 1360px;
   --gym-section-gap: 32px;
   --gym-card-radius: 16px;
 }

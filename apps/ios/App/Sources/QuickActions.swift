@@ -97,10 +97,11 @@ extension AppModel {
     }
   }
 
-  // Tonight's page with the keyboard up: the one door where it rises, because the person asked to write.
+  // Tonight's page with the keyboard up: the one door where it rises, because the person asked to write, over a page they
+  // can write now.
   func writeTonight() {
     selectedRoom = .journal; welcome = false
-    if !editorReadOnly { journal.editing = true }
+    if journal.writable { journal.editing = true }
     journal.openJournal()
   }
 

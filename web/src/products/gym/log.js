@@ -29,10 +29,6 @@ export function fixSetIdOf(hash) {
   return /^#\/gym\/session\/[A-Za-z0-9_-]+\/set\/([A-Za-z0-9_-]+)\/edit(?:\?|$)/.exec(hash || '')?.[1] ?? null;
 }
 
-export function fixSetHref(sessionId, setId, from = '#/gym/log') {
-  return `${sessionHref(sessionId)}/set/${setId}/edit?from=${encodeURIComponent(from)}`;
-}
-
 export function sessionHref(id) {
   return `#/gym/session/${id}`;
 }
@@ -46,8 +42,7 @@ export function routineHref(id) {
   return `#/gym/routines/${id}`;
 }
 
-// `#/gym` IS the routines home; `#/gym/routines` is an alias that still resolves to it.
-export const ROUTINES_HREF = '#/gym';
+export const ROUTINES_HREF = '#/gym/routines';
 
 // The open workout's page, and the receipt of one this page just finished.
 export const WORKOUT_HREF = '#/gym/workout';
@@ -113,9 +108,6 @@ export function threadHref(id) {
 
 export const NOTES_HREF = '#/gym/notes';
 
-// The chart screen; the log's head reads the number and the reach band writes it.
-export const BODYWEIGHT_HREF = '#/gym/bodyweight';
-
 // The id is minted by whoever wrote the proposal, so the parse takes the whole charset the wire
 // allows (`^[A-Za-z0-9_-]{8,64}$`) rather than gym's own narrower mint.
 export function proposalIdOf(hash) {
@@ -134,7 +126,7 @@ export function movementIdOf(hash) {
 }
 
 // A record opened from a workout carries that session in its own hash, so its back link returns
-// there. A record opened with no origin was opened from Routines, the home.
+// there. A record opened with no origin was opened from Routines.
 export const FROM_ROUTINES = { screen: 'routines' };
 
 export function fromSession(sessionId, href) {
@@ -174,8 +166,8 @@ export function sharedHref(token) {
   return `#/gym/shared/${token}`;
 }
 
-// Longest first: a routine id is also a routines URL. Anything else under #/gym is the routines
-// home, which is what `#/gym` itself names.
+// Longest first: a routine id is also a routines URL. Anything else under #/gym is the log: `#/gym`
+// itself, and `#/gym/log`, the address the log writes for its filters.
 export function screenOf(hash) {
   if (sharedLogTokenOf(hash)) return 'shared-log';
   if (sharedTokenOf(hash)) return 'shared';
@@ -184,16 +176,16 @@ export function screenOf(hash) {
   if (finishIdOf(hash)) return 'finish';
   if (proposalIdOf(hash)) return 'proposal';
   if (routineIdOf(hash)) return 'routine';
+  if (/^#\/gym\/routines(?:[/?]|$)/.test(hash || '')) return 'routines';
   if (/^#\/gym\/backfill(\/|$|\?)/.test(hash || '')) return 'backfill';
   if (threadIdOf(hash)) return 'thread';
   if (/^#\/gym\/(coach|ask)\/threads(\/|$|\?)/.test(hash || '')) return 'threads';
   if (/^#\/gym\/(coach|ask)(\/|$|\?)/.test(hash || '')) return 'coach';
   if (/^#\/gym\/notes(\/|$|\?)/.test(hash || '')) return 'notes';
   if (/^#\/gym\/(movement|stats)(\/|$|\?)/.test(hash || '')) return 'record';
-  if (/^#\/gym\/log(\/|$|\?)/.test(hash || '')) return 'log';
   if (/^#\/gym\/bodyweight(\/|$|\?)/.test(hash || '')) return 'bodyweight';
   if (/^#\/gym\/workout(\/|$|\?)/.test(hash || '')) return 'workout';
-  return 'routines';
+  return 'log';
 }
 
 // The catalog's words and order, never the system locale's; String() keeps a missing instant reading `undefined NaN undefined`.
@@ -236,15 +228,6 @@ export function sessionMetaLabel(session, setCount) {
   if (!isFinished(session)) return t('gym.log.sessionMetaOpen', { day, started, sets: setCountLabel(setCount) });
   const length = durLabel(session.finishedAt - session.startedAt);
   return t('gym.log.sessionMetaFinished', { day, started, finished: timeLabel(session.finishedAt), length, sets: setCountLabel(setCount) });
-}
-
-// Today by its clock, anything older by its day; the calendar-day rule is agoLabel's.
-export function logWhenLabel(session, now = Date.now()) {
-  const when = daysAgo(session.startedAt, now) <= 0
-    ? t('gym.log.todayAt', { time: timeLabel(session.startedAt) })
-    : dayLabel(session.startedAt);
-  if (!isFinished(session)) return t('gym.log.whenInProgress', { when });
-  return when;
 }
 
 // Calendar days, not elapsed hours: both instants fall back to their own local midnight first.
@@ -318,10 +301,6 @@ export function tonnageLabel(kg, unit = weightUnit()) {
   if (!Number.isFinite(kg) || kg <= 0) return null;
   const displayed = inDisplayUnit(kg, unit);
   return Number.isFinite(displayed) ? TONNAGE.format(displayed) : null;
-}
-
-export function tonnageTotalLabel(kg, unit = weightUnit()) {
-  return kg === 0 ? '0' : tonnageLabel(kg, unit) ?? '—';
 }
 
 // `lastTrainedAt` is the store's aggregate over the log; its absence IS this state.

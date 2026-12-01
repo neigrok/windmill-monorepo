@@ -118,9 +118,10 @@ export function useTrainingLog() {
     clocks.current.set(key, setTimeout(() => close(key), UNDO_MS));
   }, [close, holds, publish]);
 
+  // Answers the hold as it lands, the engine's gesture or its refusal, and null when there was nothing new to hold.
   const holdDelete = useCallback(({ kind, id, refused = null }) => {
     const key = withheldKey(kind, id);
-    if (!api?.ready || holds(key)) return;
+    if (!api?.ready || holds(key)) return null;
     spoke.current += 1;
     const at = spoke.current;
     const pending = kind === 'bodyweight' ? api.deleteBodyweight(id) : api.holdDeath(HELD_TYPES[kind], id);
@@ -137,6 +138,7 @@ export function useTrainingLog() {
       answered();
       if (roomLive.current) refused?.(error);
     });
+    return pending;
   }, [api, holds, redraw]);
 
   const undoWithheld = useCallback(async () => {

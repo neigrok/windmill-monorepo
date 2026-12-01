@@ -1,0 +1,50 @@
+/* The room's verbs in a head, before its seat (roomActions.jsx). Tokens only. */
+
+.wm-head-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.wm-head-actions-wide {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wm-head-actions-narrow {
+  display: none;
+}
+
+.wm-head-action {
+  width: 32px;
+  height: 32px;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+}
+
+.wm-head-action:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.wm-head-action:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+@media (width < 760px) {
+  .wm-head-actions-wide {
+    display: none;
+  }
+
+  .wm-head-actions-narrow {
+    display: flex;
+  }
+}

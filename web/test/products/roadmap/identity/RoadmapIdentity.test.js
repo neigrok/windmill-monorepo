@@ -11,7 +11,6 @@ const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
 import React, { useCallback, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 import '/src/products/roadmap/board/board.css';
 import { RoadmapIdentity } from '/src/products/roadmap/identity/RoadmapIdentity.jsx';

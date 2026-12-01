@@ -503,11 +503,19 @@ so the follower never waits on that service (its INV-15):
 - No answer is final while the period runs: once a day the sweep brings the service again to every
   settled grant of a running period, whatever it answered, so a restored AI ledger is brought back, a
   refusal is asked again, and a Fund that reached the service after its Close found nothing there is
-  closed. A Close the service takes also owes that account's `conflict`s again at once.
-- The AI service decides each grant by its own rules (AI service §5.5), which differ from the
-  backend's: a period whose start falls inside a grant the account holds is a `conflict` there and
-  funds nothing until the service funds such a period's rest; a restated refund keeps the earliest close;
-  it knows no erasure. A `conflict` is reported as a warning once, and a repeat of it is a line.
+  closed. A Close the service takes also owes that account's other grants of running periods again at
+  once, those answered `funded` and `conflict` alike.
+- The AI service decides each grant by its own rules (AI service §5.5). Like the backend, it funds a
+  period whose start falls inside a grant the account holds for the rest of it, and the period as the
+  store states it replays that rest; unlike it, a restated refund keeps the earliest close, and it
+  knows no erasure. A `conflict` is reported as a warning once, and a repeat of it is a line.
+- Each Fund of a grant the AI service holds moves the grant's start back to where the period would be
+  funded from today, so a period funded there only from the end of a refunded grant whose Close had
+  not landed, as when that Close waits out a missed attempt or a restored ledger is sent the Fund
+  first, is funded from its own start in the pass after the service takes that Close. The backend's
+  ledger never moves a start, so the service can then hold a period from an earlier instant than the
+  backend's ledger does, from the refund's instant of the period before it: a reversal of that refund
+  is a `conflict` there and reopens in the backend's ledger, and the person's cover is whole in both.
 - A subscription ledger restored from a backup older than a refund leaves the grant closed in both
   ledgers: the period's last statement there is its recording, which reopens nothing.
 

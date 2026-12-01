@@ -23,7 +23,7 @@ body {
 }
 
 body {
-  font-family: var(--font-body);
+  font-family: var(--font-text);
   color: var(--text-primary);
   background: var(--surface-canvas);
   -webkit-font-smoothing: antialiased;
@@ -173,13 +173,13 @@ a:hover {
 }
 
 /* The select (design-system/forms/Select.jsx): its button and the listbox it opens below. `is-compact` is a settings
-   row's: the value in mono, the listbox under the button's right edge, a check by the current option. */
+   row's: the value in tabular figures, the listbox under the button's right edge, a check by the current option. */
 .wm-select {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-family: var(--font-body);
+  font-family: var(--font-text);
 }
 .wm-select.is-compact {
   display: inline-flex;
@@ -269,7 +269,8 @@ a:hover {
 }
 .wm-select.is-compact .wm-select-value,
 .wm-select.is-compact .wm-select-option {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-sm);
   line-height: 20px;
 }

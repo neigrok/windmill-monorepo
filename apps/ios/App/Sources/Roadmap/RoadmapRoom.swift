@@ -28,8 +28,13 @@ struct RoadmapRoom: View {
           if let selection = roadmap.selection, let open = roadmap.shown {
             BoardSelectionBar(roadmap: roadmap, selection: selection, open: open)
           } else {
-            ToolbarItem(placement: .topBarLeading) { RoomMenu(app: app).heldAtBarSize() }
-            ToolbarItem(placement: .topBarTrailing) { RoomAccountButton(action: app.openYou).disabled(app.editorReadOnly).heldAtBarSize() }
+            ToolbarItem(placement: .topBarLeading) {
+              RoomMenu(app: app).heldAtBarSize(Label(AppModel.Room.roadmap.title, systemImage: AppModel.Room.roadmap.symbol))
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+              RoomAccountButton(action: app.openYou).disabled(app.editorReadOnly)
+                .heldAtBarSize(Label("You and settings", systemImage: "person.crop.circle"))
+            }
           }
         }.roomBar(.roadmap)
         .navigationDestination(for: RoadmapModel.Stacked.self) { stacked in RoadmapScreen(root: roadmap, stacked: stacked, app: app) }
@@ -195,7 +200,7 @@ extension RoadmapViews {
   // text size, so the circle shows no Large Content Viewer, which would take that press.
   var newStep: some View {
     Button("New Step", systemImage: "plus") { roadmap.newStep(from: .foot) }
-      .modifier(GlassCircle(showsLargeContent: false))
+      .modifier(GlassCircle(largeContent: nil))
       .contextMenu {
         Button("New Step", systemImage: "plus") { roadmap.newStep(from: .foot) }
         Button("Paste Steps", systemImage: "list.clipboard") { Task { await roadmap.pasteSteps() } }.accessibilityIdentifier("roadmap-paste-steps")
@@ -256,12 +261,14 @@ struct SwitchRow: View {
       Picker("View", selection: Binding(get: { roadmap.lens }, set: { roadmap.show($0) })) {
         ForEach(RoadmapModel.Lens.allCases, id: \.self) { lens in lens == .board ? Text("Board") : Text("Graph") }
       }.pickerStyle(.segmented).disabled(roadmap.selection != nil)
-      Button("Find", systemImage: "magnifyingglass") { roadmap.reading.finds = true }.modifier(GlassCircle())
+      Button("Find", systemImage: "magnifyingglass") { roadmap.reading.finds = true }
+        .modifier(GlassCircle(largeContent: Label("Find", systemImage: "magnifyingglass")))
         .disabled(graph || open.board.overall.total == 0).accessibilityIdentifier("roadmap-find")
       if roadmap.lens == .board {
         BoardTool(roadmap: roadmap, open: open).disabled(open.board.overall.total == 0)
       } else {
-        Button("Fit", systemImage: "arrow.up.left.and.arrow.down.right") { roadmap.fit() }.modifier(GlassCircle())
+        Button("Fit", systemImage: "arrow.up.left.and.arrow.down.right") { roadmap.fit() }
+          .modifier(GlassCircle(largeContent: Label("Fit", systemImage: "arrow.up.left.and.arrow.down.right")))
           .disabled(!graph || !roadmap.graph.framed).accessibilityIdentifier("roadmap-fit")
       }
     }.padding(.horizontal, RoomSpace.inset).padding(.bottom, RoomSpace.related)
@@ -276,22 +283,28 @@ extension View {
     else { safeAreaInset(edge: .top) { if !away { SwitchRow(roadmap: roadmap, open: open, graph: graph).background(.bar) } } }
   }
 
-  // A control of the room's bar, its switch row or its foot (Roadmap · iOS 12.1): held at the size the system's bar items
-  // keep, and, unless its long press is taken, shown in the Large Content Viewer on a long press at the accessibility sizes.
-  @ViewBuilder func heldAtBarSize(showsLargeContent: Bool = true) -> some View {
-    if showsLargeContent { dynamicTypeSize(...DynamicTypeSize.large).accessibilityShowsLargeContentViewer() }
-    else { dynamicTypeSize(...DynamicTypeSize.large) }
+  // A control of the room's bar, its switch row or its foot (Roadmap · iOS 12.1), held at the size the system's bar items
+  // keep at every text size.
+  func heldAtBarSize() -> some View {
+    dynamicTypeSize(...DynamicTypeSize.large)
+  }
+
+  // The same, shown by its title and symbol in the Large Content Viewer on a long press at the accessibility sizes.
+  func heldAtBarSize(_ largeContent: Label<Text, Image>) -> some View {
+    heldAtBarSize().accessibilityShowsLargeContentViewer { largeContent }
   }
 }
 
 // One symbol in a circle of the system's glass, bordered before iOS 26, in the room's ink: the switch row's tools, New step,
 // the Coach circle and the composer's attach. It keeps the bar's size at every text size.
 struct GlassCircle: ViewModifier {
-  var showsLargeContent = true
+  // What the Large Content Viewer shows of the circle: its title and symbol. None where the long press is the control's
+  // own, as the foot's + keeps it for its menu.
+  let largeContent: Label<Text, Image>?
 
-  func body(content: Content) -> some View {
-    shaped(content.labelStyle(.iconOnly)).buttonBorderShape(.circle).controlSize(.large).tint(RoadmapPalette.ink)
-      .heldAtBarSize(showsLargeContent: showsLargeContent)
+  @ViewBuilder func body(content: Content) -> some View {
+    let circle = shaped(content.labelStyle(.iconOnly)).buttonBorderShape(.circle).controlSize(.large).tint(RoadmapPalette.ink)
+    if let largeContent { circle.heldAtBarSize(largeContent) } else { circle.heldAtBarSize() }
   }
 
   @ViewBuilder func shaped(_ control: some View) -> some View {

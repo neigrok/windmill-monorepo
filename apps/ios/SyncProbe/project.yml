@@ -12,6 +12,14 @@ targets:
     platform: iOS
     sources:
       - path: Sources
+      # Talk's microphone capture, compiled from the journal room where it lives, for the Pauses screen: these files by
+      # name, since the rest of that folder is the room's and needs what this app does not link.
+      - path: ../App/Sources/Journal/Talk
+        group: Talk
+        includes:
+          - AudioFrame.swift
+          - MicrophoneCapture.swift
+          - SystemMicrophone.swift
       - path: ../../../packages/api-contract/sync/probe.registry.json
         buildPhase: resources
     dependencies:
@@ -32,6 +40,7 @@ targets:
       properties:
         CFBundleDisplayName: Sync Probe
         UILaunchScreen: {}
+        NSMicrophoneUsageDescription: Sync Probe measures how loud each tenth of a second is, to tune Talk's pauses. It keeps no audio.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     settings:
@@ -45,3 +54,20 @@ targets:
         SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES"
         SWIFT_WARNINGS_AS_WARNINGS_GROUPS: DeprecatedDeclaration
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    scheme:
+      testTargets: [SyncProbeTests]
+  # The probe's own tests, a bundle with no host app: the pause recorder's energy, compiled in beside them.
+  SyncProbeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+      - path: Sources/PauseEnergy.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: works.windmill.syncprobe.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+        CODE_SIGNING_ALLOWED: "NO"
+        SWIFT_VERSION: "6.0"
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES"
+        SWIFT_WARNINGS_AS_WARNINGS_GROUPS: DeprecatedDeclaration

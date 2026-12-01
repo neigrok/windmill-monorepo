@@ -39,7 +39,7 @@ first-party intake proves storage, not asynchronous Amplitude receipt.
 Sentry starts before session or SQLite storage reads. The SDK captures native crashes and App Hangs: a main thread
 unresponsive for 2 seconds or more (`appHangTimeoutInterval`), fully or partly blocked, as an error event with its stack
 traces and no other content. Handled
-reports cover HTTP/transport and successful-body decoding, journal and gym storage and drafts, Journal Echoes REST, Gym deletes, Gym REST, SQLite
+reports cover HTTP/transport and successful-body decoding, journal and gym storage and drafts, Journal Echoes REST, Journal Talk's microphone capture, its check and its driver's saves, reads and sends, the Windmill One subscription read, Gym deletes, Gym REST, SQLite
 reads/writes, protected-storage preparation, fork-guard I/O, Keychain reads/writes/deletions and
 enumeration, session restoration, code authentication, Apple ticket creation/linking, sign-in-method
 reads, Apple removal, adoption and sign-out. The sync engine
@@ -48,19 +48,22 @@ once per doubt episode. A push answer to an opted entry that exceeds its byte bo
 as decode and changes nothing. An `ok` whose scoped receipt (engine E-7) or inverse outcomes (K-3) do
 not decode still acknowledges its entry with no receipt, ending its predictions until the pull brings
 the rows, and reports `sync_admission` as malformed, as a 400 answer does; a receipt's ids never leave
-the phone. Engine and app runtime adapters enqueue static diagnostics through
+the phone. The status reads apart whether a replica a sign-out kept still holds work (`keptWork`): where a kept
+replica cannot be read, the status keeps the kept work it showed while the rest of it moves on, and reports
+`sync_kept_work` once until a read of it lands again, with failure_kind sqlite, storage, decode (a stored value
+that does not parse) or unexpected. Engine and app runtime adapters enqueue static diagnostics through
 `BoundedTelemetry`: a serial utility worker invokes the sink outside engine/writer/publisher locks.
 At most 128 records wait behind one in flight; overflow silently drops new diagnostics. A blocked
 sink cannot delay commits/subscriptions or enter adaptive writer timing.
 HTTP owns transport reports; the engine's deadline uses the same invocation
 diagnostics to avoid a second report and retains the failure kind in pull/push outcome metrics.
 
-HTTP failures carry method, coarse route family (`/v1/ai`, `/v1/auth`, `/v1/me`, `/v1/sync`, `/v1/gym`, `/v1/journal` or `/v1/events`), a static
+HTTP failures carry method, coarse route family (`/v1/ai`, `/v1/allowance`, `/v1/auth`, `/v1/calls`, `/v1/events`, `/v1/gallery`, `/v1/gym`, `/v1/journal`, `/v1/me`, `/v1/subscription`, `/v1/sync` or `/v1/trees`), a static
 operation, `failure_kind`, optional numeric status label and `duration_ms`. Duration uses a monotonic
 clock through response consumption and decoding. Sync outcomes also cover application of the reply
 to the local store. Expected statuses 400, 401, 403, 404, 409, 410, 422, 426 and 429 are product/API metrics,
 not Sentry Issues, and so is a sync push's 413, which the engine halves or refuses too-large, the server's own 503
-`unavailable` in the sync envelope, and any 503 at the live socket's upgrade, whose body is not read; a bare or foreign
+`unavailable` in the sync envelope, and any 503 at the upgrade of sync's live socket, whose body is not read; a bare or foreign
 503 (an edge, a maintenance page) is reportable. A deployment without Coach
 does not mount `POST /v1/gym/coach/turns`, so a send meets the server's 404 page: `api_request_failed` carries status `404`
 under operation `gym_coach_turn`, `gym_ask_outcome` carries `absent`, and the room states the unavailable stance with no
@@ -81,9 +84,11 @@ The promise is **Only you.** Never send journal text, text length, mood or energ
 addresses, Apple subjects/tickets/identity tokens, session tokens or response bodies. Apple tickets
 live in memory only and are cleared on dismissal, expiry or completion. Product properties pass a finite allowlist of labels;
 unknown event names, property names and label values are discarded. Duration, a Coach turn's counts
-(`ability_calls`, `refusals`, `answer_bytes`) and `sync_inverse`'s (`applied`, `skipped`, `waiting`, `age_ms`, `given_up`) are the
-only numeric product properties; duration is clamped to 0–86,400,000 ms and a count to 0–10,000,000. Version/build/release
-metadata is bounded.
+(`ability_calls`, `refusals`, `answer_bytes`), `sync_inverse`'s (`applied`, `skipped`, `waiting`, `age_ms`, `given_up`) and
+`journal_talk_ended`'s (`turns`, `commits`, `bridges`, `reads_failed`) and `journal_talk_recovered`'s (`sessions`, `answered`,
+`gone`, `written`) are the only numeric product properties; duration is
+clamped to 0–86,400,000 ms and a count to 0–10,000,000, at the filter and again as the queue keeps an event, so each reaches
+the intake as a number. Version/build/release metadata is bounded.
 
 The final Sentry send hook removes messages, requests, extras, breadcrumbs, user identity, transaction
 and server names, arbitrary tags and custom contexts. It strips exception messages and mechanism
@@ -113,7 +118,7 @@ rules refuse, records `journal_save_refused` with its reason alone.
 | Sign-out | `auth_signed_out` | outcome: ok, refused (a sign-out that could not begin, or an answer it could not carry out; the account stays signed in and the reason is the Sign out footer) |
 | Introduction | `onboarding_screen_viewed`, `onboarding_skipped`, `onboarding_finished` | page: windmill, roadmap, journal, gym; presentation: first_launch, replay |
 | Introduction replay | `onboarding_replayed` | presentation: replay |
-| First-run screens | `first_run_screen_viewed` | screen: welcome, journal, ink_notes, gym, routines, log, coach, workout, keep, address, code, you, adoption, discard_adoption, 23a, 23b, 23c, 24c, 24d, apple_no_account, apple_expired, auth_pending |
+| First-run screens | `first_run_screen_viewed` | screen: welcome, journal, ink_notes, gym, routines, log, coach, workout, keep, address, code, you, adoption, discard_adoption, 23a, 23b, 23c, 24c, 24d, apple_no_account, apple_expired, auth_pending, room_sign_in (the sign-in door a room's own verb opens, Talk's signed-out press among them) |
 | Choices | `first_run_choice` | screen; action: open_journal, open_gym, open_roadmap (the Roadmap door, in a build that carries the room), dismiss_ink, write, done_writing, keep, close, email, back, change_email, resend, add, discard, cancel, sign_out, use_account, create_account, remove_apple, retry. Sign out and the answer to its alert (keep, discard, cancel) are screen you |
 | Rooms | `room_switched` | room: journal, gym, roadmap (in a build that carries the Roadmap room); emitted after switching |
 | Roadmap Coach, opened | `roadmap_coach_opened` | entry: foot (the composer focused at the foot of the Board or the Graph), step (a step's page, its Coach circle or composer), row (*Ask Coach* in a Board row's long-press menu). Emitted only where Coach is switched on (roadmap-ios.md §8). Roadmap Coach §13 |
@@ -203,12 +208,20 @@ rules refuse, records `journal_save_refused` with its reason alone.
 | Routine editing | `gym_action` | screen: routine_movement_editor; stage with outcome ok or refused (the account changed, the routine is full), cancel with outcome ok. The routine_movement picker records cancel with outcome ok. Outer routine_editor create/update records saved, refused or failed; cancel records ok. The atomic save reports unexpected failures through gym_action. No name, equipment, target value or identifier is sent. |
 | Import recovery | `gym_import_recovery` | Android's vocabulary: action: inspect, fix, keep, retry, discard; state (a screen opening only): opened; outcome (a commit or a close only): completed, cancelled, and the iOS-only refused, failed; reason, iOS-only: session-open, session-overlap, id-taken, bad-instant, too-many-sets, invalid-set, unknown-exercise, session-finished, unsent, other |
 | Writing | `journal_line_saved` | day_kind: today; emitted after a changed body with non-whitespace text saves |
-| Refused save | `journal_save_refused` | reason: too_large (over the page's byte limit, refused on the phone), invalid, claim_conflict, other (the log's refusal); never the page |
+| Refused save | `journal_save_refused` | reason: too_large (over the page's byte limit, refused on the phone), invalid, claim_conflict, other (the log's refusal), page_changed (a save of Journal Talk's guarded by the page as last saved, an Undo's, which found it changed between its read and its save); never the page |
 | Echo sheet | `journal_echo_ink` | action: open, close, back |
 | Echoes | `journal_echo_shown`, `journal_echo_reader_opened`, `journal_echo_intro_dismissed`, `journal_echo_opened`, `journal_echo_useful`, `journal_echo_dismissed` | no properties |
+| Journal Talk, refused | `journal_talk_refused` | reason: the row of [Journal Talk](foundation/journal-talk.md) §4 that held, signedOut (signed out, or a session refused), offline, updateRequired, noWindmillOne, notFunded, allowanceUsed, anotherRequest, busy, off, defect or microphone; phase: before (at the press) or during (the live door refused a take the check let open, before it said `started`); code: the code that made the row hold, one of busy, rate_limited, paused, funding_required, subject_exhausted, concurrency_exhausted, accounting_unavailable, provider_unavailable, provider_failed, invalid_request, conflict, too_large, idle, went_away, session_limit, restarting, pass_missing, pass_signature, pass_audience, pass_malformed, pass_expired, client-update-required, unauthenticated, invalid_installation, device_bound, unavailable, anonymous_ai_unavailable, not-found and invalid-answer, `other` for a code the client does not know, absent where no code did. One a refusal, however many presses shared the check; a press that may open tells nothing. Never a word, a `callId`, a pass, an amount or a date |
+| Journal Talk, a take | `journal_talk_started`, `journal_talk_ended`, `journal_talk_undone` | `journal_talk_started` once a take first listens, its first session having said `started`, with no properties. `journal_talk_ended` once a take has ended, a press that opened no take (the day's end, a full page) included: cause: person, limit, dayEnd, background, microphone, capture, pageFull, refused, service, bridge or defect, or seat for a take a change of account forgot before it ended; code: the service's or the door's code, bounded as `journal_talk_refused`'s, absent where none came; seconds: from the press to the microphone's last close, as 0-10, 11-30, 31-60, 61-120, 121-300 or 301-600, absent where the microphone never opened; turns, commits and bridges as counts, and reads_failed, how many reads of the page failed during the take; bridge_1 to bridge_3: what began each bridge, closed, offline, transport, ping or backlog (how the session was lost) or provider_failed. A take forgotten at a change of account carries no code, turns or commits, only what the driver counted, a take still connecting included. microphone: taken (something else took it) or gone (its device went), beside cause microphone alone. A take the door refused before its first `started` also sends `journal_talk_refused` with phase during. `journal_talk_undone` for every Undo that reached the driver while one was offered, outcome: removed (its write committed), page_changed (the page had changed elsewhere, so the offer went) or not_saved (the store could not be read or did not take the write, so Undo stays offered); an Undo while none is offered tells nothing. Never a word, a level, a `callId` or a pass |
+| Journal Talk, a recovery | `journal_talk_recovered`, `journal_talk_recovery_waiting` | `journal_talk_recovered` once a recovery of a take's mark (journal-talk.md §5.6) has ended and the store has said whether it took that step's saves: cause: recovered, dropped, press, undo, or seat for one a change of account forgot; sessions, answered, gone and written as counts: the sessions its mark named, those whose words were stepped, those whose result stood unknown or gone, and its writes of the page that committed (a seat carries what was counted until the change). `journal_talk_recovery_waiting` once a process a reason, while a mark stands, signed in, and before any recovery has begun in the process: reason: scope (the journal's scope not yet pulled whole) or session (the scope whole and a session the server does not take); signed out tells nothing for either reason, the mark being in a replica not open. Never a word, a `callId` or a pass |
+| Journal Talk, the band | `journal_talk_band` | step: update (Update, to the App Store's page) or settings (Open Settings, to Windmill's page there); door: band. A band dismissed, swiped away or sent off by Write tells nothing: it changes nothing and is no step of a flow, and a press's answer is already told by its own event |
 | Synchronization | `sync_pull_outcome`, `sync_push_outcome` | outcome: ok, failed; failure_kind, status, duration_ms |
 | Undo of an act | `sync_inverse` | an Undo or Redo of a journaled act (engine K-3). Requested: outcome ok (cancelled in place, or settled at once), pending (its slots wait or travel), unavailable (an act it cannot invert), failed (the transaction did not commit). A request the phone sent that settles later: outcome settled, with `applied` and `skipped` operation counts and `skip_reason`, why operations were skipped: none, the phone's own refusals to send (history-changed, epoch-changed, reference-unbound), the server's conditions (version-changed, record-changed, record-present, scope-changed), or other (a refusal, an unreadable answer, a discard, an ended scope); when slots skipped for several reasons, the first in that order. At engine start, while requests still wait: outcome pending, with how many (`waiting`) and the oldest one's `age_ms`. At sign-in's Add, when the acts it adopted gave up Undo targets because the account's dormant replica holds writes of their records (engine §7.10): outcome adopted, with how many (`given_up`); an Undo asked later plans nothing for them. No act, request or record id and no value |
 | Reliability | `api_request_failed`, `client_error` | operation, method, route, status, failure_kind, duration_ms; optional coarse scope_kind |
+| Subscriptions, buy & manage | `subscription_buy_shown`, `subscription_manage_opened` | store: app_store, play_store, paddle; emitted when the buy control is shown or the manage subscription link is opened. Never a JWS, transaction id, subscription id or account id |
+| Subscriptions, purchase | `subscription_purchase_started`, `subscription_purchase_completed`, `subscription_purchase_cancelled`, `subscription_purchase_failed` | store: app_store; `subscription_purchase_completed` carries outcome: ok or pending; `subscription_purchase_failed` carries reason: storekit or unverified. StoreKit errors and unverified transactions report to Sentry under `subscription.storekit` (`failure_kind`: `storekit`, `unverified`) |
+| Subscriptions, claim | `subscription_claim_accepted`, `subscription_claim_refused` | store: app_store, duration_ms; `subscription_claim_accepted` carries outcome: ok (200) or copy_behind (202); `subscription_claim_refused` carries code: bound_to_another_account, invalid_transaction, rate_limited, subscriptions_unavailable, unauthorized, offline, timeout, tls, decode, transport, unavailable or other. Backend reads report unexpected failures under `subscription.read` on `/v1/subscription` (401 and 429 are `api_request_failed` metrics alone) and `/v1/ai` for the Plan screen's allowance read (401, 429, offline and timeout are `api_request_failed` metrics alone); claims report 5xx, transport/decode errors and verified-transaction 400 `invalid_transaction` under `subscription.claim` on `/v1/subscription` (409 `bound_to_another_account`, 401 and 429 are never Sentry Issues) |
+| Subscriptions, restore | `subscription_restore_started`, `subscription_restore_completed` | store: app_store; `subscription_restore_completed` carries outcome: ok, pending, empty, refused, cancelled or failed |
 
 Echoes reads and feedback stay REST and report failures under the static operation `journal_echoes`
 and coarse route `/v1/journal`. Expected HTTP refusals and offline/DNS/connect failures emit only
@@ -230,6 +243,115 @@ its source in the canvas, which lowers the sheet to its smallest detent; the RES
 *Useful* records one `journal_echo_useful` per tap and marks every passage the sheet holds, one REST signal each;
 *Not useful* records one `journal_echo_dismissed` and retires the page's echo. Both are optimistic and roll back if a
 request fails. Closing the sheet dismisses no echo.
+
+Journal Talk's microphone capture (`Sources/Journal/Talk`, [Journal Talk](foundation/journal-talk.md) §5.2) reports each
+failure once, where it happens, under the static operation `journal-talk-capture` with `room` journal, and `failure_kind`
+naming what failed: permission (a start without the microphone granted, which the room asks for first), session (the audio session
+refused its category, its options or its activation), engine (the input would not start, or start again after its format
+changed), format (an input with no usable format), conversion (a buffer that would not convert), reset (the system's media
+services reset under it), overflow (a frame found 20 frames still waiting for their reader) or stalled (the input handed
+over no buffer for two seconds). A failure of the system's audio also carries `audio_error`, the system's error as one
+word of `AVAudioSession.ErrorCode`'s cases or `other`, read from either OSStatus or AVFAudio's domain, and `audio_step`,
+start or restart. Its `client_error` follows, as every failure's does. Another app, a call, an alarm or the assistant
+holding the microphone, including the system refusing to start recording because of it, the microphone's device going,
+the app going into the background and the owner's stop are how a take ends, and report nothing. No sample, level, route,
+device name, number or error message enters a report, and the capture emits no product event: a take's events are the
+room's.
+
+Journal Talk's check (`TalkAccess`, [Journal Talk](foundation/journal-talk.md) §4) reads `GET /v1/subscription` and the AI
+service's `GET /v1/allowance` together at a press, and each refusal arrives as one `journal_talk_refused`. What else
+arrives:
+
+- The subscription read (`SubscriptionREST`, operation `subscription_read`, route `/v1/subscription`, method GET). No
+  connection: `api_request_failed` with failure_kind offline. A timeout: the same `api_request_failed`, failure_kind
+  offline. Either is the first of its outage alone, with one Sentry info event of those tags, and nothing more until a
+  sync or a sign-in succeeds. A 401, a 429, a 5xx and the other statuses the app expects (400, 403, 404, 409, 410, 422,
+  426): `api_request_failed` with failure_kind http and the status, and nothing in Sentry. Any other status, a redirect
+  refused among them, a body that is not a subscription (failure_kind decode, status 200), TLS (tls) or another transport
+  failure (transport): that `api_request_failed`, a Sentry Issue under `subscription_read` with the same tags, and a
+  `client_error`.
+- The AI client's own reports, through `TalkTelemetry`: a Sentry Issue under `ai-pass` or `ai-call` with failure_kind wire,
+  refusal or transport and `room` journal, and a `client_error` with the same three, for a malformed answer, an unexpected
+  transport failure and the refusals its own table calls defects. A proxy's page, a refusal it cannot read, a lost
+  connection and a timeout reach no report of the client's.
+- One Sentry Issue and `client_error` under `journal-talk-access`, for the row that held, when the read it came from filed
+  nothing in this press: a defect of the AI read (kind refusal, `route` `/v1/ai` for the pass door or `/v1/allowance`, and
+  its code, bounded as the event's), a defect of the subscription read (kind http, `route` `/v1/subscription` and the
+  status), or an AI door the client could not read while the backend answered, which is Busy (kind transport, `route`
+  `/v1/ai`).
+- A connection lost during the AI read: once the app's own connection flag is off by the time both reads have answered,
+  it is Offline, the event alone. While the flag stays on, the client's lost connection cannot be told from a door it
+  could not read, and it is Busy with the kind transport report above, at each press.
+- Nothing at all for a press that may open, a press cancelled before or while its check runs, or answers made stale
+  that start the check over; a second stale answer is `journal_talk_refused` busy. Signed out, a paused session and no
+  connection at the press are the event alone.
+
+No `callId`, pass, session, account, allowance amount, reset time or body enters a report or an event.
+
+Journal Talk's driver (`TalkDriver`, [Journal Talk](foundation/journal-talk.md) §5) runs a take over the check, the live
+door and the capture, and tells what broke through `TalkTelemetry`:
+
+- The live door's own reports, from the AI client: a Sentry Issue and `client_error` under `ai-live` with `room` journal,
+  failure_kind wire (a message it cannot read, the first one included, a refused upgrade of 400, a redirect or a second
+  401, a handshake that answers no subprotocol or another one), transport (a socket or upgrade error that is no dropped
+  network), code (a last
+  message's code the client does not know) or refusal (a first failure `invalid_request` or `conflict`); and under
+  `ai-call` for a lost session's result the client could not read or whose code it does not know. A dropped network, a socket closed with no last
+  message, an unanswered ping, audio waiting too long, a close or cancellation the driver made and a seat change are
+  losses or nothing, never reports.
+- A refused upgrade of any other status: `api_request_failed` with operation `ai-live`, route `/v1/calls`, method GET,
+  the status and failure_kind http, and no Sentry Issue. The take reads 429 and 5xx as busy, any other status as a defect.
+- `journal-talk-save` for a save of a take or a recovery that did not commit: kind refusal with the journal's reason (invalid,
+  too_large, claim_conflict, other), or unexpected for one that threw outside the store's own reports. A write its digest
+  guards that found the page changed between its read and its save is the race the take expects: `journal_save_refused`
+  with reason page_changed, and no Sentry Issue. After either, the saves after it in that step are not run, and the take
+  is given the page and the mark as the store holds them.
+- `journal-talk-read` (kind unexpected) for the first read of the page and the mark to fail since a take's press or a
+  recovery's start, when that one threw outside the store's own reports; the take's end counts every failed read as
+  reads_failed. A press or an Undo whose read failed is not stepped; the store's word on a save, and any other input of a
+  running take, are stepped over the page as last read. The read at the room's word that would begin a recovery reports
+  nothing of Talk's when it fails: the room's own read, made just before it, reports `journal_read`.
+- `journal-talk-send` for audio not sent: kind overflow for a send that named frames dropped past a bridge's wait of them
+  (100 frames), malformed for a frame the connection refused.
+- `journal-talk-recover` (kind refusal), once a session, when a session that said `started` in this process has its result
+  stand unknown (code call_unknown: it was opened under another principal) or gone (code result_gone: answered gone a
+  second time, `RESULT_POLL` after the first, as the logic lets a gone result stand, within `RECOVER_FOR` of the session
+  last heard, which is the service's `RESULT_LINGER`, so the service lost a result it should hold). A session not seen to
+  start in this process reports neither, after a relaunch among them: a mark lists a session before its door opens, so
+  there an unknown or gone result is expected, and the recovery's `gone` count carries it.
+- `journal-talk-recover` (kind unsaved), once a recovery, when the room's typing could not be saved before a session's
+  answer (R-16): the answer is not stepped but read again `RESULT_POLL` later, and the room tells nothing of that save.
+- `journal_talk_recovered` once a recovery of a mark has ended and the store has said whether it took that step's saves,
+  so a write or an Undo the store did not take tells the end the recovery then comes to: cause recovered (every session
+  answered or given up at `RECOVER_FOR`), dropped (a mark of another day, of no session or that does not fit its page),
+  press or undo (the logic's), or seat for one a change of account forgot; sessions (the mark's), answered (those whose
+  words were stepped, whether or not the page could take them; an answer not stepped, for typing that could not be saved
+  or a store that could not be read, is read again and not counted), gone (those whose result stood unknown or gone) and
+  written (its writes of the page that committed), as counts. Typing that won over a recovery's answer reads written 0
+  under answered 1. A recovery tells nothing else while it reads, and none begins, nor is told, where no mark stands.
+- `journal_talk_recovery_waiting` with reason scope or session, once a process a reason, when the room's word finds a mark
+  standing that cannot be recovered yet while signed in; none once a recovery has begun in the process, and none signed
+  out for either reason. The room gives no word while it is held (`editorReadOnly`), so a held room tells nothing.
+- From a change of seat until the app says the seat has settled, as the change finished, failed or was called off,
+  nothing begins, neither a recovery nor a press, and nothing is told of either.
+- A press whose check passed while its session went before the take could open: `journal_talk_refused` signedOut with
+  phase before; one whose read of the page failed, `journal_talk_refused` busy with phase before. A press the app left
+  during, that a change of seat let go or whose driver was let go, tells nothing.
+- `journal-talk-access` (kind unexpected, `room` journal) once at launch where a build with a server cannot compose the
+  driver; that build shows no Talk.
+
+The journal room draws what the driver publishes. Undo's control is told by the driver's `journal_talk_undone`, with
+what it came to, and a press of Talk or Stop by the driver's events; the band's Update and Open Settings are the room's
+`journal_talk_band`, and a band sent away tells nothing. The room reports one failure of its own: `journal-talk-hand-back`
+(`room` journal; kind sqlite or storage where the store failed, unexpected otherwise), once each time the read that
+gives the editor the page back after a take fails. The page then stays Talk's, read-only and holding the take's words,
+under the room's failed read, and the poll reads again; the report tells a locked editor apart from a plain
+`journal_read`, which the room's other failed reads stay. A take ended because the room was left or covered (R-15) is
+told as the person's own end, cause person.
+
+Each of the driver's own reports carries `room` journal, and so does the capture's. A refusal the check or the door gives, the end of a take by any
+cause and the frames a take let go when it ended are events or nothing. The driver describes itself, its held frames and
+its sessions by their phase and counts; no `callId`, pass, audio, level, word or account enters any of these.
 
 Coach archive migration and read failures report under `gym_read`; save, selection and removal
 failures use `gym_action`. A turn's failures at the wire or the store report under `gym_coach_turn`
@@ -597,7 +719,8 @@ records for the conversation, History, a card, the review or a photo kept on the
 Coach starts reports `roadmap-coach-turn` where it throws.
 A photo stays on the phone in its picture row and leaves it only as the model copy the AI service holds for the turn; a
 file that is no photo is a notice in the composer, never an Issue. History's delete is held with the room's band and its Undo, and tells no event: Roadmap Coach §13 names
-none. The App's gym Coach keeps its own event and failure routes above. `Agent.Telemetry`
+none. Journal Talk's check and its driver route `AiDiagnostics` through `TalkTelemetry` (`App/Sources/Journal/Talk/TalkAccess.swift`)
+onto the same reports. The App's gym Coach keeps its own event and failure routes above. `Agent.Telemetry`
 receives one ability outcome with a profile-allowlisted name (unknown names become `unoffered`)
 and bounded refusal code, and one turn outcome with state, seat kind, bounded code, rounds,
 admitted executions, gate refusals, answer bytes and elapsed milliseconds. Host-returned codes

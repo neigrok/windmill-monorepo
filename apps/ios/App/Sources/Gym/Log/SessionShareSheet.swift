@@ -220,7 +220,7 @@ struct SessionShareSheet: View {
           Text(sharing.state.body(expiry: expiry)).font(.body).foregroundStyle(GymPalette.inkDim)
           if case .live(let share, _, _) = sharing.state {
             Text(share.link(base: base))
-              .font(.footnote.monospacedDigit()).foregroundStyle(GymPalette.accent)
+              .font(.footnote).foregroundStyle(GymPalette.accent)
               .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
               .padding(RoomSpace.inset).background(GymPalette.card, in: .card)
               .accessibilityIdentifier("gym-share-link")

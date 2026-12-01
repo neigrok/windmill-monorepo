@@ -312,7 +312,7 @@ struct CoachAnswerView: View {
         Label(line, systemImage: "book.closed")
         Spacer(minLength: 0)
         if !reading.steps.isEmpty { DoorChevron(room: .gym) }
-      }.font(.footnote).monospacedDigit().foregroundStyle(GymPalette.inkDim).frame(minHeight: RoomSpace.minimumTarget)
+      }.font(.footnote).foregroundStyle(GymPalette.inkDim).frame(minHeight: RoomSpace.minimumTarget)
       if reading.steps.isEmpty { row.accessibilityElement(children: .ignore).accessibilityLabel(line).accessibilityIdentifier("coach-read-receipt") }
       else {
         Button { read(reading) } label: { row.contentShape(Rectangle()) }.buttonStyle(.plain)
@@ -384,7 +384,7 @@ struct CoachMarkdown: View {
         if index > 0 { Divider().overlay(GymPalette.line) }
         GridRow {
           ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-            Text(Self.inline(cell)).font(index == 0 ? .caption.weight(.semibold) : .footnote.monospacedDigit())
+            Text(Self.inline(cell)).font(index == 0 ? .caption.weight(.semibold) : .footnote)
               .foregroundStyle(index == 0 ? GymPalette.inkDim : GymPalette.ink)
           }
         }.padding(.vertical, 8)

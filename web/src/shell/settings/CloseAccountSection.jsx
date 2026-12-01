@@ -108,7 +108,7 @@ export default CloseAccountSection;
 
 const openRow = {
   border: 'none', background: 'none', padding: 0, cursor: 'pointer',
-  fontFamily: 'var(--font-body)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-secondary)',
+  fontFamily: 'var(--font-text)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-secondary)',
 };
 const openBlock = { display: 'flex', flexDirection: 'column' };
 const cancelLinksWrap = { display: 'flex', flexWrap: 'wrap', gap: '0 16px', marginBottom: 6 };

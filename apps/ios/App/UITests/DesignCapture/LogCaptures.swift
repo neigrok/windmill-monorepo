@@ -290,7 +290,7 @@ final class LogCaptures: DesignCapture {
       return app
     }
   }
-  func testScreensLargestText() { for look in Look.bothAtAX3 { screens(look) } }
+  func testScreensAtAX3() { for look in Look.bothAtAX3 { screens(look) } }
 
   // Swipe deletes reveal the round red trash circle: a workout on The log, a set in the workout's detail.
   func testSwipeDeletes() {
@@ -315,8 +315,8 @@ final class LogCaptures: DesignCapture {
     }
   }
 
-  // At the largest text the log's end scrolls clear above the floating Weigh in.
-  func testWeighInClearsTheEndAtLargestText() {
+  // At AX3 the log's end scrolls clear above the floating Weigh in.
+  func testWeighInClearsTheEndAtAX3() {
     for look in Look.bothAtAX3 {
       let app = launch("shell-anonymous", look, arguments: ["-gym-log-fixture"])
       openGymFromWelcome(app, opensOn: .coach)

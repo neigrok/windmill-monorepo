@@ -144,7 +144,7 @@ services:
       AI_FREE_MONTHLY_USD: ${AI_FREE_MONTHLY_USD:-100}
       AI_FREE_DAILY_USD: ${AI_FREE_DAILY_USD:-5}
       AI_ALLOWANCE_ALERT_EMAIL: ${AI_ALLOWANCE_ALERT_EMAIL:-}
-      # Journal voice (Talk), bought from OpenAI gpt-4o-transcribe. Empty → the transcribe route
+      # Journal voice (Talk), bought from OpenAI gpt-transcribe. Empty → the transcribe route
       # answers 503 and the client hides Talk. Set it to arm voice for Windmill One subscribers.
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       # Journal echoes. BOTH boundaries must be wired or the nightly pass is a quiet no-op: the
@@ -336,9 +336,6 @@ services:
       AI_OPERATOR_SECRET: ${AI_OPERATOR_SECRET:-}
       AI_ANTHROPIC_KEY: ${AI_ANTHROPIC_KEY:-}
       AI_OPENAI_KEY: ${AI_OPENAI_KEY:-}
-      AI_AZURE_KEY: ${AI_AZURE_KEY:-}
-      AI_AZURE_URL: ${AI_AZURE_URL:-}
-      AI_AZURE_DEPLOYMENT: ${AI_AZURE_DEPLOYMENT:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
 

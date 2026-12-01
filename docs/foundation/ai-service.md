@@ -312,9 +312,20 @@ sweep. Every write that ends a call is conditional on the state it leaves.
 Three operations, each idempotent, reached through the internal door (§6.5):
 
 - **Fund** `{reference, accountId, plan, period}` creates one grant of that plan's amount, source
-  `subscription`. It answers `ok`; `replay` when that reference already funded that account for that
-  period; and `conflict` when the reference funded another account or another period, or the period
-  overlaps another `subscription` grant of the account. A conflict funds nothing.
+  `subscription`, and answers `ok`. Where the period's start falls inside the stretch a
+  `subscription` grant of the account holds, from that grant's start up to its `closedAt` or its
+  end, as a renewal the store dated before the period it renews ended does, the grant is funded from
+  that `closedAt` or end to the period's end; otherwise it is funded for the whole period. It answers
+  `conflict` and funds nothing when what would be funded is empty or overlaps another `subscription`
+  grant of the account up to its `closedAt`, and when the reference holds a grant of another
+  account, of another end, or starting earlier than the request's start. Where the reference holds a
+  grant of that account and end starting no earlier than the request's start, Fund answers `replay`
+  after deciding by the same rule, against the account's other `subscription` grants, where the
+  period would be funded from today; where that is earlier than the grant's start, the start moves
+  there: never later, never before the request's start, and never onto another grant's stretch. The
+  end, the amount, what was spent and held, and `closedAt` stay as they are, so a renewal funded from
+  the end of a grant still open here takes its own start back once that grant is closed and the
+  period is sent again.
 - **Close** `{reference, closedAt}` ends the grant at `min(end, closedAt)`. A grant already closed
   keeps the earlier instant. A closed grant funds nothing after that instant and counts toward the
   overlap rule only until it. What was spent stays spent. Closing a reference that funded nothing
@@ -533,7 +544,8 @@ does.
   so one principal cannot push out another's. After that, and after a restart, the answer is 410
   `result_gone`: what the call cost was paid, and its answer is lost. The call's state, cost and
   failure code stay readable at `GET /v1/calls/{callId}`.
-- A reader that is slow or gone never slows the read from the provider (INV-8).
+- A reader of a result that is slow or gone never slows the read from the provider (INV-8). A live
+  session's caller can (§6.6).
 - **INV-13.** Prompts, messages, tool inputs and results, images, audio, transcripts and every
   provider answer live in the service's memory only. A request's content is dropped once it is sent;
   an answer's, when its linger ends; a picture a caller uploaded, when its hold ends (§6.7). None is written to the database, a log line, a Sentry report, a
@@ -581,8 +593,15 @@ service answers `wm-live.v1` alone.
 A pass that fails is refused with its status before the upgrade (§4). Every other refusal comes
 after it: once the pass verifies, the service accepts the upgrade, runs steps 2 to 4 of §7, checks
 the fuse and admits the call with its first slice (§5.3). A refusal is then its first message,
-`failed`, followed by a close. A browser cannot read why an upgrade was refused, so a caller whose
-connection does not open fetches a new pass and tries once more. An admitted call is marked
+`failed`, followed by a close. Its `code` is `invalid_request` for a `callId` of the wrong form,
+`conflict` for one already used, `rate_limited`, `busy`, `accounting_unavailable`,
+`funding_required`, `concurrency_exhausted`, `subject_exhausted`, `paused`, or
+`provider_unavailable` when no provider is configured or, in production, its audio billing is not
+yet verified. After `concurrency_exhausted`, `subject_exhausted`, `funding_required` or `paused`,
+nothing was admitted and the `callId` may be offered again. After any other first failure the
+caller uses a new `callId`, whatever `charged` says: the call may have been admitted and its
+`callId` spent. A browser cannot read why an upgrade was refused, so a caller whose connection does
+not open fetches a new pass and tries once more. An admitted call is marked
 `dispatched`, the service opens one session with the provider within `LIVE_OPEN`, and it sends
 `started`.
 
@@ -592,6 +611,19 @@ connection does not open fetches a new pass and tries once more. An admitted cal
 | `{"type": "context", "keywords": […]}` | Before the first audio: words likely to be said |
 | `{"type": "commit"}` | The person paused: finish this turn |
 | `{"type": "end"}` | The session is over |
+
+A caller sends one of these at least every `LIVE_QUIET` from its first audio frame until its `end`.
+A session that has received a first audio frame and then none of these for `LIVE_QUIET` of time in
+which the service was ready to read is cut `went_away`. Before the first audio frame only `LIVE_IDLE`
+and the heartbeat apply, and a control message does not start the clock. The service is not ready to
+read while a frame waits for its slice or for `LIVE_BURST`, while it writes to the provider, and
+while it waits to hand a message to the caller's connection; that time does not count, and after a
+frame's wait the caller has the whole of `LIVE_QUIET` again.
+
+`LIVE_QUIET` is tied to the caller's own check. A caller that checks its connection once every
+interval, and gives the session up when a check has had no answer by the next one, has given a
+stalled session up within two intervals. `LIVE_QUIET` is longer than twice Journal Talk's
+`LIVENESS`, so the phone gives up first, and the AI contract's check fails when it is not.
 
 Every message the service sends is a JSON text frame with a `type` and the fields beside it:
 
@@ -603,6 +635,11 @@ Every message the service sends is a JSON text frame with a `type` and the field
 | `ended` | `{stop, code, text, seconds, charged, allowance}` |
 | `failed` | `{code, text, seconds, charged, allowance}` |
 
+The service sends its messages in order and drops none. It queues up to 32 for the caller's
+connection; once 32 are waiting it waits for room, and reads nothing more from the caller or the
+provider meanwhile. A write of one message to the caller that does not finish within 2 s ends the
+session `went_away`.
+
 Turns:
 
 - The caller detects pauses and commits; the model does not. A commit with no audio since the last
@@ -611,6 +648,13 @@ Turns:
   they were committed, and a `turn` message may arrive after text of the next turn has begun.
 - Any other frame, a field this section does not name, an empty or odd-length audio frame, and one
   above `MAX_AUDIO_FRAME` end the session as `failed` with `invalid_request`.
+- A WebSocket ping from the caller is answered with a pong and counts for nothing: it is not audio
+  and keeps no session open. The service answers a ping when it next reads the socket. It reads
+  nothing while a frame waits for its slice or for `LIVE_BURST`, while it writes to the provider and
+  while it waits to hand a message to the caller, so a ping sent then waits with it. Once the session stops taking audio, after `end` or a cut, the service reads and
+  discards every frame until it has sent its last message and the caller has closed, or for at
+  most 3 s after that message, so pings are answered there too, nothing it reads is forwarded, and
+  the connection closes without a reset.
 
 Money:
 
@@ -634,7 +678,7 @@ reason in `code`:
 | `paused` | the provider's fuse opened |
 | `session_limit` | it reached `MAX_SESSION` |
 | `idle` | no audio arrived for `LIVE_IDLE`, or `LIVE_SILENT` of audio produced no text |
-| `went_away` | the caller closed, or answered no ping within `LIVE_PONG` |
+| `went_away` | the caller closed or its connection dropped, a write of one message to it did not finish within 2 s, it sent nothing for `LIVE_QUIET` after its first audio frame, or it answered no ping within `LIVE_PONG` |
 | `restarting` | the service was told to stop |
 
 The service then commits what it forwarded, waits up to `LIVE_CLOSE_WAIT` for the last turns, closes
@@ -643,10 +687,15 @@ turn whose final text did not arrive in time is given as the words received for 
 
 A session ends as `failed` instead:
 
-- with `provider_unavailable`, when the provider's session did not open; the call ends `unconsumed`;
+- with `busy`, `accounting_unavailable` or `conflict`, when the admitted call could not be marked
+  `dispatched`; the call ends `unconsumed`, so `charged` is `0`, and its `callId` is spent;
+- with `provider_unavailable`, when the provider's session did not open; the call ends `unconsumed`,
+  so `charged` is `0`, and its `callId` is spent;
 - with `provider_failed`, when that session broke, or a committed turn's final text did not arrive
   within `TURN_WAIT`;
-- with `accounting_unavailable`, when the next slice could not be written within `LIVE_EXTEND`.
+- with `accounting_unavailable`, when the next slice could not be written within `LIVE_EXTEND`, or
+  the ledger refused it for a reason other than the checks the table above names, which is
+  reported.
 
 In the last two the call ends `settled` at the audio forwarded, and `text` holds what arrived.
 
@@ -654,8 +703,10 @@ Afterwards:
 
 - A live session cannot be resumed, and a second connection for its `callId`, open or ended, is
   `conflict`. Its last message lingers as any answer does (§6.4): `GET /v1/calls/{callId}/result`
-  returns it, and answers `conflict` while the session is open. A caller that lost the connection
-  reads it there and starts a new call to go on.
+  returns it once the session has settled and stored it, and answers `conflict` until then. A
+  caller that lost the connection, or closed it before the last message, reads it there and starts
+  a new call to go on. Only a caller that waits for `ended` or `failed` before it closes is sure to
+  receive the last message on the socket.
 - The service pings the caller after every `HEARTBEAT` in which it sent nothing.
 - A live session holds one of its principal's calls in flight while it is open. The process carries
   at most `LIVE_SESSIONS_MAX` of them, counted apart from `CALLS_IN_FLIGHT_MAX`; beyond that a new
@@ -721,8 +772,8 @@ A call is never sent twice, so a caller that wants another attempt mints a new `
 session's ends are §6.6's.
 
 On `SIGTERM` the service refuses new calls as `busy`, goes on serving results, ends each live session
-(§6.6), and lets the other calls in flight finish for `DRAIN`, which is longer than every
-`CALL_TIMEOUT`. The container's stop grace is
+(§6.6) and waits for it to send its last message, and lets the other calls in flight finish for
+`DRAIN`, which is longer than every `CALL_TIMEOUT`. The container's stop grace is
 longer than `DRAIN`, and a check in CI holds the two together, so a deploy cuts no request short.
 A live session it ends pays only for the audio it carried.
 
@@ -763,7 +814,7 @@ model decides what it hears (R-6). Read on OpenAI's documentation on 2026-11-14:
 | Model | Door | Billed by | Shutdown |
 |---|---|---|---|
 | `gpt-live-transcribe` (this service) | a Realtime transcription session | audio duration: $0.017 a minute | none published |
-| `gpt-4o-transcribe` (Journal Talk today) | `/v1/audio/transcriptions`, for a finished recording | tokens: $2.50 per 1M input, $10.00 per 1M output | 2027-02-26 |
+| `gpt-transcribe` (Journal Talk today) | `/v1/audio/transcriptions`, for a finished recording | audio duration: $0.0045 a minute | none published |
 
 The provider documents no idempotency key, no way to read one past request's cost, and nothing on
 what a request costs when its caller disconnects (INV-7, INV-8).
@@ -857,7 +908,7 @@ Configuration, with the values the service ships with:
 | `READS_PER_MINUTE` | 120 | `LIVE_SLICE` | 60 s of audio |
 | `MAX_SESSION`, `LIVE_IDLE` | 55 min, 60 s | `MAX_TURN`, `MIN_TURN` | 60 s, 1 s of audio |
 | `LIVE_OPEN`, `LIVE_EXTEND` | 10 s, 5 s | `LIVE_CLOSE_WAIT`, `TURN_WAIT` | 10 s, 30 s |
-| `LIVE_BURST`, `LIVE_SILENT` | 10 s, 180 s | `LIVE_PONG`, `LIVE_SESSIONS_MAX` | 20 s, 64 |
+| `LIVE_BURST`, `LIVE_SILENT` | 10 s, 180 s | `LIVE_QUIET`, `LIVE_PONG`, `LIVE_SESSIONS_MAX` | 5 s, 20 s, 64 |
 | `MAX_PICTURE`, `PICTURE_HOLD` | 2 MiB, 30 min | `PICTURES_PER_PRINCIPAL`, `PICTURES_TOTAL` | 8 MiB, 256 MiB |
 
 ## §10 Observability
@@ -873,12 +924,24 @@ Configuration, with the values the service ships with:
   `too_many_strict_tools`, `too_many_optional_parameters`, `too_many_union_parameters`,
   `schema_unsupported`, `prompt_too_long`, `max_tokens`, `invalid_request_other`,
   `request_too_large`, `unparsed`). The provider's error text is never kept. A `paused` refusal
-  adds `ceiling`: `fuse` or `background_hour`.
+  adds `ceiling`: `fuse` or `background_hour`. A live session cut `went_away` adds `went_away`:
+  `closed` when its connection closed or dropped, `unread` when a write of one message to it did not
+  finish within 2 s, `unanswered` when it answered no ping within `LIVE_PONG`, `quiet` when it sent
+  nothing for `LIVE_QUIET` after its first audio frame. A `quiet` cut adds `late_frames`: the audio
+  frames and messages the service read and discarded after the cut, until the caller closed or for
+  at most 3 s after the last message; its line is written once that count is known. 0 means nothing
+  arrived in that time, from a caller that had gone or one still stalled; more means the caller was
+  still sending, as a stalled phone is and as one is that had already given the session up and is
+  bridging. A cut the phone did not expect shows only on the phone's side, as a take the service
+  ended with `went_away`.
 - A request refused before or at the pass, and one refused as `rate_limited` or `busy`, is counted by
   code; a line with the counts is written at most once a second.
 - The internal doors log `grant.fund`, `grant.close`, `grant.reopen` and `call.correct` with their
-  outcome. Admission logs `grant.owner` when it funds or refuses an owner grant and
-  `installation.bind` when it records a binding. The sweep logs `sweep.end` for each call it ends.
+  outcome. A `grant.fund` line also says what the Fund did, in fixed words with no id and no
+  instant: on `ok` and `replay`, `funded` is `whole`, `rest`, `moved` (a start moved back) or `kept`
+  (a replay that changed nothing), and a `rest` adds `trimmed`, `under_a_day` or `a_day_or_more`; on
+  `conflict`, `reason` is `reference`, `empty` or `overlap`. Admission logs `grant.owner` when it
+  funds or refuses an owner grant and `installation.bind` when it records a binding. The sweep logs `sweep.end` for each call it ends.
 - Reported to Sentry under a static name, as errors: a failed admission or settlement transaction, a
   settlement's excess, a call that ended `assumed`, a provider that refused the service's key or
   account, a binding the issuer contradicted, an owner grant refused at the cap, a threshold crossing
@@ -942,7 +1005,9 @@ designed when the service is built, one integration at a time.
   queue of that work stays in the backend, and a refusal or an unreachable service leaves the work
   due. Such a call is background work (§3): Windmill's own budget for the account pays for it, and
   it takes the account's background slot, never one of the person's calls in flight. (R-18, R-19)
-- **I-7 Funding.** When a paid period is recorded, one grant is funded for exactly that period. When
+- **I-7 Funding.** When a paid period is recorded, one grant is funded for that period, or, by the
+  rule the backend's ledger follows too, for its rest where it starts inside a grant the account
+  holds; its start moves back when a later Fund finds that stretch free (§5.5). When
   it is refunded the grant is closed, and when the refund is reversed it is reopened
   ([subscriptions §6.3](subscriptions.md#63-funding-the-ai-allowance)). While the backend's ledger
   still has a caller, a paid period funds a grant in both ledgers, so nothing a subscriber has stops
@@ -950,12 +1015,13 @@ designed when the service is built, one integration at a time.
   retires (R-16). The backend's follower of the subscription feed records the grant each paid
   production period owes this service in the page that reads the period, and its grant sweep calls
   the grants door (§6.5) until this service takes it: soon after that page, every minute while it is
-  owed, and once a day again for each grant of a running period, so a ledger of this service restored
-  from a backup is brought back to what the backend holds. No call waits on it (INV-15). Where this
-  service answers `conflict`, as for a renewal the store dated inside the period it renews (§5.5),
-  that period funds no grant here for now: the backend reports a warning, asks again each day and
-  whenever this service takes a Close of the account's, and an erasure closes the account's grants
-  here. The amount a period funds has one
+  owed, once a day again for each grant of a running period, so a ledger of this service restored
+  from a backup is brought back to what the backend holds, and at once again for an account's grants
+  of running periods each time this service takes a Close of one of its grants, so a start that Close
+  frees moves back within a minute. No call waits on it (INV-15). Where this service answers
+  `conflict` (§5.5), that period funds no grant here: the backend reports a warning and asks again
+  each day and whenever this service takes a Close of one of the account's grants, and an erasure
+  closes the account's grants here. The amount a period funds has one
   home, this service's tier table: while both ledgers fund a period, a check fails the build when the
   backend's `AI_ONE_PERIOD_USD` default differs from the `one` row's amount
   (`backend/test/deploy/ai_infrastructure_test.py`), and the buy sheet reads the backend's value until
@@ -1013,5 +1079,5 @@ What this service does differently from the backend's ledger, beyond moving it:
   says and the backend's code does not yet do.
 - A call's row is deleted after `CALL_RETENTION` (R-9).
 - Transcription is a live session on `gpt-live-transcribe`, charged by the audio the service forwards
-  (R-6); the backend takes a finished recording, runs `gpt-4o-transcribe` and reserves that model's
-  token ceiling for every take.
+  (R-6); the backend takes a finished recording, runs `gpt-transcribe` and reserves that model's
+  duration ceiling for every take.

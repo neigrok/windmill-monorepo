@@ -205,6 +205,9 @@
         }
       }
     },
+    "%@ left" : {
+      "comment" : "The time left in a Talk take's last minute, spoken: 42 seconds left\nThe time left in a Talk take's last minute: 0:42 left"
+    },
     "%@ no longer follows %@" : {
       "comment" : "A proposal's change: the step, and the step it stops following"
     },
@@ -227,6 +230,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ not sent. Room for %2$lld sets — remove one."
+          }
+        }
+      }
+    },
+    "%@ of %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@"
           }
         }
       }
@@ -1336,6 +1349,30 @@
     ", then " : {
       "comment" : "Between two sets of a varied scheme read aloud"
     },
+    "/ %lld days" : {
+
+    },
+    "/ %lld months" : {
+
+    },
+    "/ %lld weeks" : {
+
+    },
+    "/ %lld years" : {
+
+    },
+    "/ day" : {
+
+    },
+    "/ month" : {
+
+    },
+    "/ week" : {
+
+    },
+    "/ year" : {
+
+    },
     "1 suggested change" : {
 
     },
@@ -1432,6 +1469,12 @@
     "A zero target is no target." : {
 
     },
+    "AI allowance" : {
+
+    },
+    "AI left" : {
+
+    },
     "API key" : {
 
     },
@@ -1447,8 +1490,14 @@
     "About Windmill" : {
 
     },
+    "Access until" : {
+
+    },
     "Account" : {
       "comment" : "A term in Coach's greeting: the person's Windmill account"
+    },
+    "Active" : {
+
     },
     "Activity" : {
 
@@ -1537,6 +1586,9 @@
           }
         }
       }
+    },
+    "Added to today" : {
+
     },
     "Adding" : {
 
@@ -1723,6 +1775,9 @@
     "And %lld more." : {
       "comment" : "Under a plan's first steps: how many more steps it brings"
     },
+    "Another AI request is still running. Nothing was recorded." : {
+
+    },
     "Answer in progress" : {
 
     },
@@ -1751,6 +1806,9 @@
 
     },
     "Anyone with this link can view and fork this roadmap, subtrees included, and it can appear in the public gallery." : {
+
+    },
+    "App Store" : {
 
     },
     "Appearance" : {
@@ -1857,6 +1915,9 @@
       }
     },
     "Between 20 and 400 kg" : {
+
+    },
+    "Billed by" : {
 
     },
     "Board" : {
@@ -2098,6 +2159,12 @@
         }
       }
     },
+    "Confirming" : {
+
+    },
+    "Confirming…" : {
+
+    },
     "Connect a tool" : {
 
     },
@@ -2108,6 +2175,9 @@
 
     },
     "Connected log" : {
+
+    },
+    "Connecting…" : {
 
     },
     "Continue saved draft" : {
@@ -2226,6 +2296,9 @@
     "Couldn’t fork this roadmap. Try again." : {
 
     },
+    "Couldn’t load" : {
+
+    },
     "Couldn’t load this roadmap" : {
 
     },
@@ -2243,6 +2316,9 @@
     },
     "Couldn’t undo" : {
       "comment" : "The band after an Undo that brought nothing back of an act that is not a delete"
+    },
+    "Couldn’t undo. The page changed." : {
+
     },
     "Create" : {
 
@@ -2561,7 +2637,16 @@
     "End a connection under Settings → Connected tools; a key under API keys." : {
 
     },
+    "Ended" : {
+
+    },
+    "Ended %@" : {
+
+    },
     "Ended early." : {
+
+    },
+    "Ends %@" : {
 
     },
     "Energy" : {
@@ -2731,10 +2816,22 @@
     "Forking…" : {
 
     },
+    "Free" : {
+
+    },
+    "Free until paid" : {
+
+    },
+    "Free until renewed" : {
+
+    },
     "From %@" : {
       "comment" : "Who proposed a change: From Coach"
     },
     "From your journal" : {
+
+    },
+    "Get Windmill One" : {
 
     },
     "Get a link" : {
@@ -2754,6 +2851,9 @@
     },
     "Gold" : {
       "comment" : "A step's colour, said where no kind names it"
+    },
+    "Google Play" : {
+
     },
     "Got it" : {
 
@@ -3022,6 +3122,9 @@
     "Linked to %@" : {
 
     },
+    "Linked to another account" : {
+
+    },
     "Linking two steps…" : {
 
     },
@@ -3037,6 +3140,9 @@
     "Listed by you" : {
 
     },
+    "Listening" : {
+
+    },
     "Load" : {
       "comment" : "The weight a set lifts"
     },
@@ -3044,6 +3150,9 @@
 
     },
     "Load, 0 or more." : {
+
+    },
+    "Loading…" : {
 
     },
     "Locked" : {
@@ -3208,6 +3317,9 @@
           }
         }
       }
+    },
+    "Manage subscription" : {
+
     },
     "Map what you're learning" : {
 
@@ -3420,6 +3532,9 @@
     "Next" : {
 
     },
+    "Next charge" : {
+
+    },
     "Next movement" : {
 
     },
@@ -3529,6 +3644,9 @@
     "Not backed up yet" : {
 
     },
+    "Not confirmed" : {
+
+    },
     "Not finished" : {
 
     },
@@ -3571,6 +3689,9 @@
     "Nothing on the wall yet" : {
 
     },
+    "Nothing to restore" : {
+
+    },
     "Notice what happened" : {
 
     },
@@ -3588,6 +3709,9 @@
     },
     "Olive" : {
       "comment" : "A step's colour, said where no kind names it"
+    },
+    "On hold" : {
+
     },
     "On the web" : {
 
@@ -3635,6 +3759,9 @@
       "comment" : "A target of no sets: an open plan"
     },
     "Open Roadmap" : {
+
+    },
+    "Open Settings" : {
 
     },
     "Open Subtree" : {
@@ -3694,6 +3821,9 @@
     "Other conversations" : {
 
     },
+    "Other subscriptions" : {
+
+    },
     "Out of date" : {
 
     },
@@ -3707,6 +3837,9 @@
 
     },
     "Owner" : {
+
+    },
+    "Paddle" : {
 
     },
     "Page %lld of 4" : {
@@ -3725,6 +3858,15 @@
 
     },
     "Pasted plan" : {
+
+    },
+    "Paused" : {
+
+    },
+    "Payment issue" : {
+
+    },
+    "Payment problem" : {
 
     },
     "Performed" : {
@@ -3769,6 +3911,9 @@
     "Preparing photo" : {
 
     },
+    "Privacy" : {
+
+    },
     "Problems in your roadmap" : {
 
     },
@@ -3779,6 +3924,12 @@
 
     },
     "Public link" : {
+
+    },
+    "Purchase failed" : {
+
+    },
+    "Purchase received" : {
 
     },
     "RPE %@" : {
@@ -3849,6 +4000,12 @@
 
     },
     "Refresh" : {
+
+    },
+    "Refunded" : {
+
+    },
+    "Refunded %@" : {
 
     },
     "Refused by the log — fix the workout, then retry." : {
@@ -4025,6 +4182,12 @@
     "Renamed · %@" : {
       "comment" : "A Coach receipt: the step's new name"
     },
+    "Renewing" : {
+
+    },
+    "Renews" : {
+
+    },
     "Repetitions" : {
 
     },
@@ -4035,6 +4198,9 @@
 
     },
     "Reps: %@" : {
+
+    },
+    "Request a refund" : {
 
     },
     "Requires" : {
@@ -4077,6 +4243,12 @@
     },
     "Rest" : {
       "comment" : "The rest between sets"
+    },
+    "Restore purchase" : {
+
+    },
+    "Restoring…" : {
+
     },
     "Retry" : {
 
@@ -4195,6 +4367,9 @@
 
     },
     "SIGNED IN WITH EMAIL" : {
+
+    },
+    "Sandbox" : {
 
     },
     "Save" : {
@@ -4464,6 +4639,9 @@
     "Sign in to the same account. Your writing stays on this phone." : {
 
     },
+    "Sign in to use it on an account that has it." : {
+
+    },
     "Sign in to use this part of Gym." : {
 
     },
@@ -4513,6 +4691,9 @@
 
     },
     "Something changed while you chose. Sign out again." : {
+
+    },
+    "Something else took the microphone, so Talk stopped." : {
 
     },
     "Sort" : {
@@ -4606,6 +4787,12 @@
     "Stopped." : {
 
     },
+    "Subscribe" : {
+
+    },
+    "Subscribe again" : {
+
+    },
     "Subtask added · %@" : {
       "comment" : "A Coach receipt: the subtask's words"
     },
@@ -4642,10 +4829,55 @@
     "Takes in %@" : {
       "comment" : "A proposal's section: the step folded into this one"
     },
+    "Talk" : {
+
+    },
+    "Talk heard no words for a while, so it stopped." : {
+
+    },
+    "Talk is busy. Try again in a moment." : {
+
+    },
+    "Talk is not available now." : {
+
+    },
+    "Talk is part of Windmill One." : {
+
+    },
+    "Talk lost the connection. The last words may be missing." : {
+
+    },
+    "Talk lost the microphone and stopped." : {
+
+    },
+    "Talk needs a connection. Typing works offline." : {
+
+    },
+    "Talk returns when your Windmill One period is paid." : {
+
+    },
+    "Talk starts again after midnight." : {
+
+    },
+    "Talk stopped when you left Windmill." : {
+
+    },
+    "Talk stopped. Your words are on the page." : {
+
+    },
+    "Talk stops at ten minutes. Tap Talk to go on." : {
+
+    },
+    "Talk stops just before midnight." : {
+
+    },
     "Tap to write" : {
 
     },
     "Targets" : {
+
+    },
+    "Terms" : {
 
     },
     "Terracotta" : {
@@ -4733,6 +4965,12 @@
 
     },
     "The log didn’t answer. The workout is saved." : {
+
+    },
+    "The microphone disconnected, so Talk stopped." : {
+
+    },
+    "The microphone is off for Windmill." : {
 
     },
     "The movement wasn’t created. Try again." : {
@@ -5004,6 +5242,12 @@
     "Today’s page" : {
 
     },
+    "Today’s page is full." : {
+
+    },
+    "Today’s page is full. The last words did not fit." : {
+
+    },
     "Tonight" : {
 
     },
@@ -5047,6 +5291,9 @@
     "URL" : {
 
     },
+    "Unavailable" : {
+
+    },
     "Undo" : {
 
     },
@@ -5088,7 +5335,16 @@
     "Update Windmill to sign in. Your work is saved on this phone." : {
 
     },
+    "Update Windmill to use Talk." : {
+
+    },
+    "Update payment" : {
+
+    },
     "Update required" : {
+
+    },
+    "Updating…" : {
 
     },
     "Use %lld characters or fewer." : {
@@ -5140,6 +5396,9 @@
 
     },
     "Wait for the account change to finish." : {
+
+    },
+    "Waiting for approval" : {
 
     },
     "Walked before work. Slept better than the week before." : {
@@ -5234,6 +5493,12 @@
     "Windmill" : {
 
     },
+    "Windmill One" : {
+
+    },
+    "Windmill keeps no audio. The service that writes it down keeps it for 30 days." : {
+
+    },
     "Window" : {
       "comment" : "The chart's window picker, read by VoiceOver: the stretch of time the chart shows"
     },
@@ -5268,6 +5533,9 @@
 
     },
     "Write tonight’s page" : {
+
+    },
+    "Writes what you say on today’s page." : {
 
     },
     "Writing a proposal…" : {
@@ -5374,6 +5642,12 @@
     },
     "Your AI allowance has no room for this request." : {
 
+    },
+    "Your AI allowance is used." : {
+
+    },
+    "Your AI allowance is used. Talk returns on %@." : {
+      "comment" : "The band when the AI allowance is used: the day it returns, 1 October"
     },
     "Your Done mark goes" : {
 

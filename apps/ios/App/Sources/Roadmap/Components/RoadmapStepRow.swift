@@ -13,8 +13,6 @@ struct RoadmapStepRow: View {
   // On the Board, why the step stands in its group; on a step's page, the step's state.
   let line: String?
   var excerpt = false
-  // The column the state symbols stand in, so every row's name starts on one line down the list at any text size.
-  @ScaledMetric(relativeTo: .body) var symbolColumn = 24.0
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
@@ -43,7 +41,7 @@ struct RoadmapStepRow: View {
 
   var symbol: some View {
     Image(systemName: row.card.column.symbol).imageScale(.large).foregroundStyle(RoadmapPalette.kind(row.step.color))
-      .frame(width: symbolColumn).accessibilityLabel(row.colour ?? "").accessibilityHidden(row.colour == nil)
+      .modifier(SymbolColumn()).accessibilityLabel(row.colour ?? "").accessibilityHidden(row.colour == nil)
   }
 
   var name: some View {
@@ -57,6 +55,18 @@ struct RoadmapStepRow: View {
     if excerpt && !row.step.description.isEmpty {
       Text(row.step.description).font(.subheadline).foregroundStyle(RoadmapPalette.inkDim).lineLimit(2)
     }
+  }
+}
+
+// The column a row's leading symbol stands in, so every row's words start on one line down the list (Roadmap · iOS 01.1,
+// 03.1, 12.1, 12.2). It grows with the text, and at the accessibility sizes holds the boards' 40 pt with the symbol at
+// the body's size for the largest standard text. The font is named, since a symbol on the list's default font grows
+// past the cap.
+struct SymbolColumn: ViewModifier {
+  @ScaledMetric(relativeTo: .body) private var width = 24.0
+
+  func body(content: Content) -> some View {
+    content.font(.body).dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(width: min(width, 40))
   }
 }
 

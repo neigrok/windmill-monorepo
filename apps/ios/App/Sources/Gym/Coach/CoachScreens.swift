@@ -7,6 +7,8 @@ import SyncEngine
 private struct CoachAccountDoor: EnvironmentKey { static let defaultValue: (@MainActor () -> Void)? = nil }
 private struct CoachKeepDoor: EnvironmentKey { static let defaultValue: (@MainActor () -> Void)? = nil }
 private struct CoachRoutineDoor: EnvironmentKey { static let defaultValue: (@MainActor (String) -> Void)? = nil }
+private struct CoachCanBuyWindmillOne: EnvironmentKey { static let defaultValue = false }
+private struct CoachWindmillOneDoor: EnvironmentKey { static let defaultValue: (@MainActor () -> Void)? = nil }
 extension EnvironmentValues {
   var coachKeepRoutines: (@MainActor () -> Void)? {
     get { self[CoachKeepDoor.self] }
@@ -19,6 +21,14 @@ extension EnvironmentValues {
   var coachOpenRoutine: (@MainActor (String) -> Void)? {
     get { self[CoachRoutineDoor.self] }
     set { self[CoachRoutineDoor.self] = newValue }
+  }
+  var coachCanBuyWindmillOne: Bool {
+    get { self[CoachCanBuyWindmillOne.self] }
+    set { self[CoachCanBuyWindmillOne.self] = newValue }
+  }
+  var coachOpenWindmillOne: (@MainActor () -> Void)? {
+    get { self[CoachWindmillOneDoor.self] }
+    set { self[CoachWindmillOneDoor.self] = newValue }
   }
 }
 
@@ -185,7 +195,7 @@ struct NoteEditor: View {
               Text("This note runs past 500 bytes. Shorten it to save.").font(.caption).foregroundStyle(GymPalette.alarm)
                 .accessibilityIdentifier("coach-note-refusal")
             } else if bytes >= 400 {
-              Text("\(bytes) of 500 bytes").font(.caption.monospacedDigit()).foregroundStyle(GymPalette.inkDim)
+              Text("\(bytes) of 500 bytes").font(.caption).foregroundStyle(GymPalette.inkDim)
             }
           }.listRowBackground(GymPalette.card)
           if !identity.isNew {

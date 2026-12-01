@@ -54,7 +54,9 @@ test('active links retain scope and expiry, copy exact URL, and revoke into a re
   assert.equal(button(screen.tree, 'Copy link'), undefined);
 });
 
-test('a public deep link loads bounded pages until the selected workout and never calls an owner read', async (t) => {
+const tableOf = (tree) => elementsOf(tree).find((element) => element.type?.name === 'LogTable').props;
+
+test('a public deep link loads bounded pages until the workout it names, outlines it, and never calls an owner read', async (t) => {
   browserWith();
   // The viewer's own log holds a workout of its own, which a public link may never draw.
   await gymAccount(t, [confirmed('session', 'ownerWorkout', { startedAt: 30, finishedAt: 40 })]);
@@ -62,15 +64,14 @@ test('a public deep link loads bounded pages until the selected workout and neve
   t.mock.method(gymApi, 'sharedLog', async (token, query) => {
     calls.push({ token, query });
     const older = Boolean(query.before);
-    return { sessions: [{ id: older ? 'older' : 'newer', startedAt: older ? 10 : 20, sets: [] }], next: older ? null : { before: 20, beforeId: 'newer' }, summary: { sessions: 2, sets: 0, reps: 0, tonnageKg: 0 }, months: [], exercises: [], routines: [], share: { mode: 'snapshot', scope: 'all' } };
+    return { sessions: [{ id: older ? 'older' : 'newer', startedAt: older ? 10 : 20, sets: [], movements: [] }], next: older ? null : { before: 20, beforeId: 'newer' }, summary: { sessions: 2, sets: 0, reps: 0, tonnageKg: 0 }, months: [], exercises: [], routines: [], share: { mode: 'snapshot', scope: 'all' } };
   });
   const { ReadOnlyLog } = await loadScreen('products/gym/share/LogShare.jsx');
   const screen = renderHook(t, () => ReadOnlyLog({ token: 'token', hash: '#/gym/shared-log/token?session=older' }));
   await settle(); await settle();
-  const reader = elementsOf(screen.tree).find((element) => element.type?.name === 'SharedWorkoutReader');
-  assert.equal(reader.props.session.id, 'older');
-  const index = elementsOf(screen.tree).find((element) => element.type?.name === 'HistoryIndex');
-  assert.deepEqual(index.props.sessions.map((session) => session.id), ['newer', 'older'], 'every row is the shared log’s');
+  const table = tableOf(screen.tree);
+  assert.deepEqual(table.bands.map((band) => band.sessionId), ['newer', 'older'], 'every day is the shared log’s');
+  assert.deepEqual({ highlight: table.highlight, editor: table.editor ?? null }, { highlight: 'older', editor: null });
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   assert.deepEqual(calls, [
     { token: 'token', query: { timeZone, limit: 1 } },
@@ -79,41 +80,38 @@ test('a public deep link loads bounded pages until the selected workout and neve
   ]);
 });
 
-test('shared collapsed and expanded sets stay in kilograms without changing the owner pounds preference', async (t) => {
+test('a shared log reads in kilograms without changing the owner’s pounds preference', async (t) => {
   browserWith();
   const originalUnit = weightUnit();
   spellWeightsIn('lb');
   t.after(() => spellWeightsIn(originalUnit));
-  const { SharedWorkoutReader } = await loadScreen('products/gym/share/LogShare.jsx');
-  const session = { id: 'workout', routineName: 'Push A', startedAt: 1000, finishedAt: 61000, workingSetCount: 2, reps: 16, tonnageKg: 960,
+  t.mock.method(gymApi, 'sharedLog', async () => ({ sessions: [{ id: 'workout', routineName: 'Push A', startedAt: 1000, finishedAt: 61000, workingSetCount: 2, reps: 16, tonnageKg: 960,
     movements: [{ exerciseId: 'bench', sets: 2, reps: 16, tonnageKg: 960 }],
-    sets: [{ id: 'first', exerciseId: 'bench', exercise: 'Bench Press', reps: 8, weightKg: 60 }, { id: 'second', exerciseId: 'bench', exercise: 'Bench Press', reps: 8, weightKg: 60 }] };
-  const screen = renderHook(t, () => SharedWorkoutReader({ session }));
-  assert.deepEqual(findByClass(screen.tree, 'gym-share-scheme').map(textOf), ['2 × 8 · 60']);
-  findByClass(screen.tree, 'gym-share-scheme')[0].props.onClick();
-  assert.deepEqual(elementsOf(findByClass(screen.tree, 'gym-share-sets')[0]).filter((element) => element.type === 'li').map(textOf), ['60×8', '60×8']);
-  assert.equal(findByClass(screen.tree, 'gym-movement-expand')[0].props['aria-label'], 'Collapse Bench Press');
-  findByClass(screen.tree, 'gym-movement-expand')[0].props.onClick();
-  assert.deepEqual(findByClass(screen.tree, 'gym-share-scheme').map(textOf), ['2 × 8 · 60']);
-  assert.equal(findByClass(screen.tree, 'gym-movement-expand')[0].props['aria-expanded'], false);
+    sets: [{ id: 'first', exerciseId: 'bench', exercise: 'Bench Press', reps: 8, weightKg: 60, completedAt: 2000 }, { id: 'second', exerciseId: 'bench', exercise: 'Bench Press', reps: 8, weightKg: 60, completedAt: 3000 }] }],
+    summary: { sessions: 1, sets: 2, reps: 16, tonnageKg: 960 }, months: [], exercises: [{ id: 'bench', name: 'Bench Press', sessions: 1, equipment: 'barbell' }], routines: [], next: null }));
+  const { ReadOnlyLog } = await loadScreen('products/gym/share/LogShare.jsx');
+  const { cellLoad } = await loadScreen('products/gym/logbook/LogTable.jsx');
+  const screen = renderHook(t, () => ReadOnlyLog({ token: 'token', hash: '#/gym/shared-log/token' }));
+  await settle();
+  const table = tableOf(screen.tree);
+  assert.equal(table.unit, 'kg');
+  assert.deepEqual(table.bands[0].rows[0].cells.map((cell) => `${cellLoad(cell.weightKg, null, table.unit)} × ${cell.reps}`), ['60 × 8', '60 × 8']);
+  assert.deepEqual(findByClass(screen.tree, 'gym-log-count').map(textOf), ['1 workout · 2 sets · 16 reps · loads in kg']);
   assert.equal(weightUnit(), 'lb');
 });
 
-test('narrow preview opens the history list and permits selecting a workout without leaving preview', async (t) => {
+test('a preview reads the owner’s log in the scope the link would carry, read-only, with its filters kept in the page', async (t) => {
   browserWith();
-  window.matchMedia = () => ({ matches: false });
   await gymAccount(t, [confirmed('session', 'sessionLatest', { startedAt: 1000, finishedAt: 2000 })]);
   const { ReadOnlyLog } = await loadScreen('products/gym/share/LogShare.jsx');
+  window.location.hash = '#/gym/share-log';
   const preview = { id: 'draft', mode: 'snapshot', scope: 'all' };
   const screen = renderHook(t, () => ReadOnlyLog({ preview }));
   await settle();
-  assert.equal(elementsOf(screen.tree).some((element) => element.type?.name === 'SharedWorkoutReader'), false);
-  findByClass(screen.tree, 'gym-history-index')[0].props.onClick({ preventDefault() {}, target: { closest: () => ({ getAttribute: () => '#/gym/shared-log/preview?session=sessionLatest' }) } });
-  const reader = elementsOf(screen.tree).find((element) => element.type?.name === 'SharedWorkoutReader');
-  assert.equal(reader.props.session.id, 'sessionLatest');
-  reader.props.onBack();
-  assert.equal(elementsOf(screen.tree).some((element) => element.type?.name === 'SharedWorkoutReader'), false);
-  assert.equal(window.location.hash, '#/gym');
+  assert.deepEqual(tableOf(screen.tree).bands.map((band) => band.sessionId), ['sessionLatest']);
+  assert.equal(tableOf(screen.tree).editor ?? null, null);
+  tableOf(screen.tree).heads.date.props.onClear();
+  assert.equal(window.location.hash, '#/gym/share-log', 'a preview’s filter never moves the page');
 });
 
 test('public date controls stay mounted while a new year is loading', async (t) => {
@@ -126,28 +124,21 @@ test('public date controls stay mounted while a new year is loading', async (t) 
   const screen = renderHook(t, () => ReadOnlyLog({ token: 'token', hash }));
   await settle();
   hash += '?year=2024'; screen.redraw();
-  const date = elementsOf(screen.tree).find((element) => element.type?.name === 'DateJump');
-  assert.equal(date.props.year, 2024);
-  assert.equal(textOf(findByClass(screen.tree, 'gym-quiet')[0]), 'Opening the shared log…');
-  assert.equal(findByClass(screen.tree, 'gym-history-empty').length, 0);
+  assert.equal(tableOf(screen.tree).heads.date.props.value, '2024');
+  assert.deepEqual(findByClass(screen.tree, 'gym-log-count').map(textOf), ['Opening the shared log…']);
+  assert.equal(findByClass(screen.tree, 'gym-log-empty').length, 0);
   finish(page); await settle();
-  assert.equal(findByClass(screen.tree, 'gym-history-empty').length, 1);
+  assert.deepEqual(findByClass(screen.tree, 'gym-log-empty').map((block) => textOf(elementsOf(block).find((each) => each.type === 'p'))), ['No workouts match these filters.']);
 });
 
-test('desktop filtered history selects its first matching workout while narrow keeps the list', async (t) => {
+test('a shared log outlines the workout its address names, and a new address moves the outline', async (t) => {
   browserWith();
-  let wide = true;
-  window.matchMedia = () => ({ matches: wide });
-  t.mock.method(gymApi, 'sharedLog', async () => ({ sessions: [{ id: 'june', startedAt: 20, sets: [] }, { id: 'january', startedAt: 10, sets: [] }], summary: { sessions: 2, sets: 0, reps: 0, tonnageKg: 0 }, months: [], exercises: [], routines: [], next: null }));
+  t.mock.method(gymApi, 'sharedLog', async () => ({ sessions: [{ id: 'june', startedAt: 20, sets: [], movements: [] }, { id: 'january', startedAt: 10, sets: [], movements: [] }], summary: { sessions: 2, sets: 0, reps: 0, tonnageKg: 0 }, months: [], exercises: [], routines: [], next: null }));
   const { ReadOnlyLog } = await loadScreen('products/gym/share/LogShare.jsx');
-  let hash = '#/gym/shared-log/token?year=2024';
+  let hash = '#/gym/shared-log/token?year=2024&session=june';
   const screen = renderHook(t, () => ReadOnlyLog({ token: 'token', hash }));
   await settle();
-  const reader = () => elementsOf(screen.tree).find((element) => element.type?.name === 'SharedWorkoutReader');
-  assert.equal(reader().props.session.id, 'june');
-  hash += '&session=january'; screen.redraw();
-  assert.equal(reader().props.session.id, 'january');
-  hash = '#/gym/shared-log/token?year=2024'; wide = false; screen.redraw();
-  assert.equal(reader(), undefined);
-  assert.equal(findByClass(screen.tree, 'gym-history-index').length, 1);
+  assert.equal(tableOf(screen.tree).highlight, 'june');
+  hash = '#/gym/shared-log/token?year=2024&session=january'; screen.redraw();
+  assert.equal(tableOf(screen.tree).highlight, 'january');
 });

@@ -9,12 +9,11 @@
   -webkit-overflow-scrolling: touch;
   background: var(--gym-canvas);
   color: var(--gym-ink);
-  font-family: var(--font-body);
+  font-family: var(--font-text);
 }
 
 .gym-room {
   --gym-bottom-panel-height: calc(64px + env(safe-area-inset-bottom, 0px));
-  --gym-log-footer-height: 86px;
   --content-safe-area-bottom: 0px;
   height: 100%;
   display: flex;
@@ -46,7 +45,7 @@
 .gym-title,
 .gym-record-name {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-size: 32px;
   font-weight: 700;
   line-height: 40px;
@@ -88,119 +87,17 @@
 /* The log — one row per session, recognisable without opening, under a divider per week. */
 .gym-log-count {
   margin: 3px 0 0;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--gym-ink-faint);
-  font-variant-numeric: tabular-nums;
-}
-.gym-sessions {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-.gym-row {
-  display: flex;
-  flex-direction: column;
-  padding: 13px 14px;
-  border: 1px solid var(--gym-line);
-  border-radius: var(--radius-lg);
-  background: var(--gym-surface);
-  color: var(--gym-ink);
-  text-decoration: none;
-  transition: background 140ms var(--ease-standard), border-color 140ms var(--ease-standard);
-}
-.gym-row:hover {
-  background: var(--gym-raised);
-  border-color: var(--gym-line-strong);
-}
-.gym-row-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.gym-row-title {
-  min-width: 0;
-  font-size: 15px;
-  font-weight: 800;
-  color: var(--gym-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* The gold dot — a personal record happened in there. At most one on a row. */
-.gym-row-pr {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: var(--radius-full);
-  background: var(--pr-ink);
-}
-.gym-row-ring {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border: 1.5px solid var(--unsynced-ink);
-  border-radius: var(--radius-full);
-}
-.gym-row-when {
-  flex: none;
-  margin-left: auto;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--gym-ink-faint);
-  font-variant-numeric: tabular-nums;
-}
-.gym-row-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 6px;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  color: var(--gym-ink-dim);
-  font-variant-numeric: tabular-nums;
-}
-.gym-row-closed {
-  margin-top: 4px;
+  font-family: var(--font-text);
   font-size: 12px;
   color: var(--gym-ink-faint);
 }
 
+/* The gold dot — a personal record happened in there. At most one on a row. */
+
 /* The foot of the log — four states, each the same box. */
-.gym-older {
-  width: 100%;
-  min-height: 46px;
-  margin-top: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 1px solid var(--gym-line-strong);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--gym-ink-dim);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 140ms var(--ease-standard), border-color 140ms var(--ease-standard);
-}
-.gym-older:hover {
-  background: var(--gym-surface);
-  border-color: var(--gym-line-strong);
-  color: var(--gym-ink);
-}
+
 /* Busy overrides hover and must repeat every property hover sets: a phone leaves :hover stuck. */
-.gym-older[aria-disabled='true'],
-.gym-older[aria-disabled='true']:hover {
-  cursor: default;
-  background: transparent;
-  border-color: var(--gym-line);
-  color: var(--gym-ink-faint);
-}
+
 .gym-older-dot {
   width: 7px;
   height: 7px;
@@ -210,10 +107,9 @@
 .gym-log-bottom {
   margin: 16px 0 0;
   text-align: center;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 12.5px;
   color: var(--gym-ink-faint);
-  font-variant-numeric: tabular-nums;
 }
 /* The whole box is the retry. */
 .gym-log-failed {
@@ -230,7 +126,7 @@
   cursor: pointer;
 }
 
-/* Session reader */
+/* A screen's way back */
 .gym-back {
   display: inline-flex;
   align-items: center;
@@ -248,39 +144,18 @@
 }
 .gym-detail-when {
   margin: 6px 0 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 13px;
   color: var(--gym-ink-dim);
-  font-variant-numeric: tabular-nums;
   white-space: pre;
 }
 
 /* The chip that names the snapshot the sets below are read against — a dot in the plan's own ink. */
-.gym-detail-plan {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin: 10px 0 0;
-  padding: 6px 11px;
-  border: 1px solid var(--gym-line);
-  border-radius: var(--radius-full);
-  background: var(--gym-sunken);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--gym-ink-dim);
-}
 
 .gym-exercise {
   margin-bottom: 22px;
 }
 
-.gym-exercise-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
-}
 .gym-exercise-name {
   margin: 0;
   font-size: 15px;
@@ -289,10 +164,9 @@
 }
 .gym-exercise-plan {
   flex: none;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 11.5px;
   color: var(--target-ink);
-  font-variant-numeric: tabular-nums;
 }
 .gym-exercise-plan.is-added {
   color: var(--gym-ink-faint);
@@ -313,7 +187,6 @@
   gap: 10px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--gym-line);
-  font-variant-numeric: tabular-nums;
 }
 /* The row is the list item on the shared page and a button inside one in a session read whole. */
 .gym-set:last-child,
@@ -329,36 +202,16 @@ button.gym-set {
   background: transparent;
   color: inherit;
   font: inherit;
-  font-variant-numeric: tabular-nums;
   text-align: left;
   cursor: pointer;
 }
 button.gym-set:hover {
   background: var(--gym-raised);
 }
-.gym-set-tail {
-  margin-left: auto;
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-}
+
 /* The annotation lands on the row under the pointer, and is always on where there is none. The slot
    is held open either way, so nothing on the row moves when the label arrives. */
-.gym-set-fix {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-link);
-  opacity: 0;
-}
-button.gym-set:hover .gym-set-fix,
-button.gym-set:focus-visible .gym-set-fix {
-  opacity: 1;
-}
-@media (hover: none) {
-  .gym-set-fix {
-    opacity: 1;
-  }
-}
+
 .gym-set-number {
   width: 18px;
   font-size: 13px;
@@ -371,7 +224,7 @@ button.gym-set:focus-visible .gym-set-fix {
   font-size: 13px;
 }
 .gym-set-load {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: var(--readout-size);
   font-weight: 600;
 }
@@ -528,7 +381,7 @@ button.gym-set:focus-visible .gym-set-fix {
   margin-bottom: 8px;
 }
 .gym-picker-title {
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-size: 15px;
   font-weight: 800;
 }
@@ -581,18 +434,16 @@ button.gym-set:focus-visible .gym-set-fix {
   text-transform: uppercase;
   color: var(--text-link);
 }
-/* Mono and tabular, so a column of loads lines up under a column of names. */
 /* Why this row matched, when the query hit an alias rather than the name. */
 .gym-picker-alias {
   font-size: 11px;
   color: var(--gym-ink-faint);
 }
 .gym-picker-meta {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 11.5px;
   font-weight: 500;
   color: var(--gym-ink-faint);
-  font-variant-numeric: tabular-nums;
 }
 .gym-picker-empty {
   margin: 14px 0 0;
@@ -642,27 +493,15 @@ button.gym-set:focus-visible .gym-set-fix {
 
 .gym-detail-top {
   margin: 4px 0 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 13px;
   color: var(--gym-ink-dim);
-  font-variant-numeric: tabular-nums;
   white-space: pre;
 }
 .gym-detail-closed {
   margin: 6px 0 0;
   font-size: 12.5px;
   color: var(--gym-ink-faint);
-}
-.gym-detail-review {
-  display: inline-block;
-  margin: 10px 0 0;
-  color: var(--text-link);
-  font-size: 13.5px;
-  font-weight: 700;
-  text-decoration: none;
-}
-.gym-detail-review:hover {
-  text-decoration: underline;
 }
 
 /* ── Routines, and one of them under the hand ──────────────── */
@@ -860,9 +699,8 @@ button.gym-set:focus-visible .gym-set-fix {
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--gym-ink-dim);
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 .gym-entry-body:hover .gym-entry-target {
@@ -960,7 +798,7 @@ button.gym-set:focus-visible .gym-set-fix {
   flex: none;
   width: 24px;
   line-height: 44px;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 12.5px;
   color: var(--gym-ink-faint);
   text-align: center;
@@ -1035,7 +873,7 @@ button.gym-set:focus-visible .gym-set-fix {
 /* The field is kilograms and says so inside itself: a number a lifter types is never converted. */
 .gym-target-unit {
   flex: none;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 12.5px;
   color: var(--gym-ink-faint);
 }
@@ -1059,7 +897,7 @@ button.gym-set:focus-visible .gym-set-fix {
 }
 .gym-target-reads {
   margin: 6px 2px 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 11.5px;
   color: var(--gym-ink-faint);
 }
@@ -1083,10 +921,9 @@ button.gym-set:focus-visible .gym-set-fix {
 }
 .gym-finish-when {
   margin: 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 12.5px;
   color: var(--gym-ink-faint);
-  font-variant-numeric: tabular-nums;
 }
 
 /* The third fact is a dash where there is no honest one-rep estimate to print. */
@@ -1107,12 +944,11 @@ button.gym-set:focus-visible .gym-set-fix {
 }
 .gym-stat-value {
   display: block;
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-size: 26px;
   font-weight: 800;
   letter-spacing: -0.02em;
   color: var(--gym-ink);
-  font-variant-numeric: tabular-nums;
 }
 .gym-stat-label {
   display: block;
@@ -1185,10 +1021,9 @@ button.gym-set:focus-visible .gym-set-fix {
   white-space: nowrap;
 }
 .gym-against-detail {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 12.5px;
   color: var(--gym-ink-dim);
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -1265,10 +1100,6 @@ button.gym-set:focus-visible .gym-set-fix {
 
 /* The finished session's own door out of the log, the same window and the same face as the short
    session's on the review. */
-.gym-detail-discard {
-  display: flex;
-  margin-top: 26px;
-}
 
 .gym-keep {
   margin-top: 22px;
@@ -1320,10 +1151,9 @@ button.gym-set:focus-visible .gym-set-fix {
   font-size: 14px;
 }
 .gym-keep-target {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 12.5px;
   color: var(--gym-ink-faint);
-  font-variant-numeric: tabular-nums;
 }
 .gym-keep-line {
   margin: 14px 0 0;
@@ -1384,18 +1214,17 @@ button.gym-set:focus-visible .gym-set-fix {
   gap: 8px;
 }
 .gym-index-name {
-  font: 600 15px/22px var(--font-body);
+  font: 600 15px/22px var(--font-text);
 }
 .gym-index-when {
-  font: 400 13px/18px var(--font-body);
+  font: 400 13px/18px var(--font-text);
   color: var(--gym-ink-faint);
 }
 .gym-index-facts {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 13px;
   line-height: 18px;
   color: var(--gym-ink-dim);
-  font-variant-numeric: tabular-nums;
 }
 .gym-index-free {
   display: block;
@@ -1431,7 +1260,7 @@ button.gym-set:focus-visible .gym-set-fix {
   border-radius: var(--radius-full);
   background: transparent;
   color: var(--gym-ink-dim);
-  font: 700 14px/20px var(--font-body);
+  font: 700 14px/20px var(--font-text);
   cursor: pointer;
 }
 .gym-chip.is-on {
@@ -1442,7 +1271,7 @@ button.gym-set:focus-visible .gym-set-fix {
   color: var(--gym-ink);
   font-weight: 700;
 }
-.gym-past-days .gym-past-link { min-height: 38px; padding: 0 0 0 8px; font: 700 14px/20px var(--font-body); }
+.gym-past-days .gym-past-link { min-height: 38px; padding: 0 0 0 8px; font: 700 14px/20px var(--font-text); }
 
 /* The native date field sits under its chip, reached through the chip. */
 .gym-past-day-field {
@@ -1475,7 +1304,7 @@ button.gym-set:focus-visible .gym-set-fix {
 }
 .gym-past-time { position: relative; display: block; width: 64px; }
 .gym-past-time:focus-within { width: 136px; }
-.gym-past-time-value { position: absolute; top: 4px; left: 8px; color: var(--gym-ink); font: 400 16px/20px var(--font-mono); pointer-events: none; }
+.gym-past-time-value { position: absolute; top: 4px; left: 8px; color: var(--gym-ink); font: 400 16px/20px var(--font-text); pointer-events: none; }
 .gym-past-time:focus-within .gym-past-time-value { visibility: hidden; }
 .gym-past-start {
   box-sizing: border-box;
@@ -1487,9 +1316,8 @@ button.gym-set:focus-visible .gym-set-fix {
   border-radius: 0;
   background: linear-gradient(var(--color-brand), var(--color-brand)) center bottom / 0% 2px no-repeat;
   color: transparent;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 16px;
-  font-variant-numeric: tabular-nums;
   color-scheme: dark;
   transition: background-size 180ms var(--ease-soft);
 }
@@ -1514,10 +1342,10 @@ button.gym-set:focus-visible .gym-set-fix {
 
 /* The unit, named once, over every row. */
 .gym-past-units {
-  font: 400 13px/18px var(--font-mono);
+  font: 400 13px/18px var(--font-text);
   margin: 0 0 8px;
   padding-left: 12px;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   color: var(--gym-ink-faint);
   word-spacing: 4px;
 }
@@ -1559,12 +1387,11 @@ button.gym-set:focus-visible .gym-set-fix {
   text-align: left;
   cursor: pointer;
 }
-.gym-past-movement-name { font: 600 15px/22px var(--font-body); }
+.gym-past-movement-name { font: 600 15px/22px var(--font-text); }
 .gym-past-scheme,
-.gym-past-mono {
-  font: 400 13px/18px var(--font-mono);
+.gym-past-target {
+  font: 400 13px/18px var(--font-text);
   color: var(--gym-ink-dim);
-  font-variant-numeric: tabular-nums;
 }
 .gym-past-rail {
   display: flex;
@@ -1655,9 +1482,8 @@ button.gym-set:focus-visible .gym-set-fix {
   border-radius: 0;
   background: linear-gradient(var(--color-brand), var(--color-brand)) center bottom / 0% 2px no-repeat;
   color: var(--gym-ink);
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 16px;
-  font-variant-numeric: tabular-nums;
   text-align: center;
   transition: background-size 180ms var(--ease-soft);
 }
@@ -1712,11 +1538,11 @@ button.gym-set:focus-visible .gym-set-fix {
 }
 .gym-past-refusal-title {
   margin: 0;
-  font: 700 14px/20px var(--font-body);
+  font: 700 14px/20px var(--font-text);
 }
 .gym-past-refusal-body {
   margin: 8px 0 0;
-  font: 400 14px/21px var(--font-body);
+  font: 400 14px/21px var(--font-text);
   color: var(--gym-ink-dim);
 }
 .gym-past-refusal-acts {
@@ -1732,7 +1558,7 @@ button.gym-set:focus-visible .gym-set-fix {
   align-items: center;
   min-height: 20px;
   padding: 0;
-  font: 700 14px/20px var(--font-body);
+  font: 700 14px/20px var(--font-text);
 }
 .gym-past-refusal-fix {
   color: var(--gym-ink);
@@ -1782,7 +1608,6 @@ button.gym-set:focus-visible .gym-set-fix {
   margin: 0;
   font-size: 15px;
   color: var(--gym-ink-dim);
-  font-variant-numeric: tabular-nums;
 }
 .gym-save-do {
   height: 44px;
@@ -1821,14 +1646,14 @@ button.gym-set:focus-visible .gym-set-fix {
   border-radius: var(--radius-md);
   background: var(--gym-surface);
 }
-.gym-past-card-title { margin: 0; font: 700 17px/24px var(--font-body); }
+.gym-past-card-title { margin: 0; font: 700 17px/24px var(--font-text); }
 .gym-past-card-line {
   margin: 0;
-  font: 400 14px/21px var(--font-body);
+  font: 400 14px/21px var(--font-text);
   color: var(--gym-ink-dim);
 }
-.gym-past-card > a { padding: 12px 20px !important; font: 700 14px/20px var(--font-body) !important; }
-.gym-past-last { margin: 0; font: 400 13px/18px var(--font-body); color: var(--gym-ink-dim); }
+.gym-past-card > a { padding: 12px 20px !important; font: 700 14px/20px var(--font-text) !important; }
+.gym-past-last { margin: 0; font: 400 13px/18px var(--font-text); color: var(--gym-ink-dim); }
 .gym-past-target {
   line-height: 18px;
   align-self: stretch;
@@ -1845,8 +1670,7 @@ button.gym-set:focus-visible .gym-set-fix {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font: 400 16px/20px var(--font-mono);
-  font-variant-numeric: tabular-nums;
+  font: 400 16px/20px var(--font-text);
 }
 .gym-past-lifted li { padding-block: 2px; }
 .gym-past-caption {
@@ -1901,7 +1725,7 @@ button.gym-set:focus-visible .gym-set-fix {
 }
 .gym-record-sub {
   margin: 3px 0 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 12px;
   color: var(--gym-ink-faint);
 }
@@ -1924,7 +1748,7 @@ button.gym-set:focus-visible .gym-set-fix {
 }
 .gym-record-tile-label {
   display: block;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 10.5px;
   letter-spacing: 0.07em;
   text-transform: uppercase;
@@ -1933,12 +1757,11 @@ button.gym-set:focus-visible .gym-set-fix {
 .gym-record-tile-value {
   display: block;
   margin-top: 5px;
-  font-family: var(--font-display);
+  font-family: var(--font-text);
   font-size: 34px;
   font-weight: 800;
   line-height: 1;
   color: var(--gym-ink);
-  font-variant-numeric: tabular-nums;
 }
 /* Gold on the standing best. */
 .gym-record-tile.is-standing .gym-record-tile-value {
@@ -1947,10 +1770,9 @@ button.gym-set:focus-visible .gym-set-fix {
 .gym-record-tile-sub {
   display: block;
   margin-top: 3px;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 11.5px;
   color: var(--gym-ink-faint);
-  font-variant-numeric: tabular-nums;
 }
 
 .gym-record-block {
@@ -1959,7 +1781,7 @@ button.gym-set:focus-visible .gym-set-fix {
 /* NOT `.gym-record-title`: that name is the finish screen's above and would win by source order. */
 .gym-record-block-title {
   margin: 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.07em;
@@ -1990,21 +1812,19 @@ button.gym-set:focus-visible .gym-set-fix {
   background: var(--pr-soft);
 }
 .gym-record-mark-load {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 14px;
   font-weight: 700;
   color: var(--gym-ink);
-  font-variant-numeric: tabular-nums;
 }
 .gym-record-mark-e1rm {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 11.5px;
   color: var(--gym-ink-dim);
-  font-variant-numeric: tabular-nums;
 }
 .gym-record-mark-when {
   margin-left: auto;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 11.5px;
   color: var(--gym-ink-faint);
 }
@@ -2017,9 +1837,8 @@ button.gym-set:focus-visible .gym-set-fix {
   gap: 5px;
   margin: 9px 0 0;
   padding: 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 13px;
-  font-variant-numeric: tabular-nums;
 }
 .gym-record-day {
   display: flex;
@@ -2039,10 +1858,9 @@ button.gym-set:focus-visible .gym-set-fix {
    Inside the field, in its trailing slot: the Input owns the box, this owns the count. */
 .gym-name-count {
   flex: none;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 11.5px;
   color: var(--gym-ink-faint);
-  font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
 /* Already over is a real state, and every counter that wears this class reads it: a name arrives
@@ -2200,7 +2018,7 @@ button.gym-set:focus-visible .gym-set-fix {
   border-radius: var(--radius-md);
   background: var(--gym-sunken);
   color: var(--gym-ink-dim);
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 12px;
 }
 .gym-share-actions {
@@ -2599,7 +2417,7 @@ button.gym-set:focus-visible .gym-set-fix {
 .gym-proposal-when {
   flex: none;
   margin-left: auto;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 11px;
   letter-spacing: 0;
   text-transform: none;
@@ -2647,9 +2465,7 @@ button.gym-set:focus-visible .gym-set-fix {
 }
 
 /* The routine's history. A pending row wears the dot and is a door onto the diff. */
-.gym-history {
-  margin-top: 22px;
-}
+
 .gym-history-head {
   margin: 0 0 8px;
   font-size: 10.5px;
@@ -2710,7 +2526,7 @@ button.gym-set:focus-visible .gym-set-fix {
 }
 .gym-proposal-from {
   margin: 4px 0 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 11.5px;
   color: var(--gym-ink-faint);
 }
@@ -2826,9 +2642,8 @@ button.gym-set:focus-visible .gym-set-fix {
 /* Derived from the server's reply, held for this visit only. */
 .gym-coach-receipt {
   margin: 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 12px;
-  font-variant-numeric: tabular-nums;
   color: var(--gym-ink-dim);
 }
 
@@ -2884,7 +2699,7 @@ button.gym-set:focus-visible .gym-set-fix {
   color: var(--gym-ink-faint);
 }
 .gym-diff-mark {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 14px;
   font-weight: 700;
 }
@@ -2900,19 +2715,17 @@ button.gym-set:focus-visible .gym-set-fix {
 }
 .gym-diff-note {
   flex-basis: 100%;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 12.5px;
   color: var(--gym-ink-dim);
-  font-variant-numeric: tabular-nums;
 }
 .gym-diff-moves {
   flex-basis: 100%;
   display: flex;
   flex-wrap: wrap;
   gap: 6px 14px;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
 }
 .gym-diff-move {
   display: inline-flex;
@@ -2943,9 +2756,8 @@ button.gym-set:focus-visible .gym-set-fix {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
 }
 .gym-diff-ladder-row {
   display: flex;
@@ -3033,18 +2845,7 @@ button.gym-set:focus-visible .gym-set-fix {
 }
 
 /* Bodyweight: the latest reading, entry sheet and chart. */
-.gym-bodyweight-reading {
-  display: inline-block;
-  margin-top: 4px;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--gym-ink-dim);
-  text-decoration: none;
-}
-.gym-bodyweight-reading:hover {
-  color: var(--gym-ink);
-}
+
 .gym-sheet.gym-weigh {
   padding-bottom: 34px;
 }
@@ -3064,17 +2865,16 @@ button.gym-set:focus-visible .gym-set-fix {
   border-radius: var(--radius-md);
   background: var(--gym-sunken);
   color: var(--gym-ink);
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 24px;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
 .gym-weigh-input:focus {
   outline: none;
   border-color: var(--color-brand);
 }
 .gym-weigh-unit {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 15px;
   color: var(--gym-ink-dim);
 }
@@ -3108,7 +2908,7 @@ button.gym-set:focus-visible .gym-set-fix {
   color-scheme: light;
 }
 .gym-weigh-date-fixed {
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: 13px;
   color: var(--gym-ink);
 }
@@ -3150,19 +2950,9 @@ button.gym-set:focus-visible .gym-set-fix {
   font-weight: 700;
   cursor: pointer;
 }
-.gym-bodyweight-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 8px 0 18px;
-}
-.gym-bodyweight-chart {
-  padding: 16px 14px 14px;
-  border: 1px solid var(--gym-line);
-  border-radius: var(--radius-lg);
-  background: var(--gym-surface);
-}
+
+/* The room's actions in its own head, before the seat (standalone; the shell bar draws them in the shell). */
+.gym-own-header .wm-head-actions { margin-left: auto; margin-right: 8px; }
 
 /* The web frame: scrollable content above a persistent, centred gym panel. */
 .gym-own-header {
@@ -3197,90 +2987,29 @@ button.gym-set:focus-visible .gym-set-fix {
   align-items: center;
   justify-content: center;
   color: var(--gym-ink-faint);
-  font: 700 14px/20px var(--font-body);
+  font: 700 14px/20px var(--font-text);
   text-decoration: none;
 }
 .gym-tabs a[aria-current='page'] { color: var(--text-link); }
 .gym-tabs a:hover { color: var(--gym-ink); }
 .gym-tabs a:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 4px; }
-.gym-log-screen { display: flex; flex-direction: column; gap: 16px; }
-.gym-log-screen .gym-head { width: 100%; margin: 0; align-items: center; justify-content: space-between; }
-.gym-history-actions { display: flex; align-items: center; gap: 8px; }
-.gym-log-footer { display: none; }
-.gym-history-share, .gym-history-weigh, .gym-log-screen .gym-door-past {
-  min-height: 44px;
-  box-sizing: border-box;
-  padding: 10px 20px;
-  border: 1px solid var(--gym-line);
-  border-radius: var(--gym-card-radius);
-  background: var(--gym-surface);
-  color: var(--gym-ink);
-  text-decoration: none;
-  font: 700 16px/24px var(--font-body);
-}
-.gym-history-share { display: inline-flex; flex: none; width: 44px; height: 44px; padding: 0; align-items: center; justify-content: center; }
-.gym-history-weigh { cursor: pointer; white-space: nowrap; }
-.gym-log-screen .gym-door-past { background: var(--color-brand); color: var(--gym-on-accent); border-color: transparent; }
-.gym-history-filters { min-height: 44px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.gym-history-filter { display: inline-flex; align-items: center; max-width: 100%; background: var(--gym-surface); border-radius: var(--gym-card-radius); }
-.gym-history-select { position: relative; min-width: 0; max-width: 210px; border-radius: inherit; }
-.gym-history-select > span { display: block; box-sizing: border-box; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 8px 16px; color: var(--gym-ink-dim); font: 700 14px/20px var(--font-body); }
-.gym-history-select:focus-within { outline: 2px solid var(--color-brand); outline-offset: 2px; }
-.gym-history-filter .gym-history-select select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.gym-history-filter select { appearance: none; max-width: 210px; min-height: 36px; border: 0; padding: 8px 12px; border-radius: inherit; background: transparent; color: var(--gym-ink-dim); font: 700 14px/20px var(--font-body); }
-.gym-history-filter option { background: var(--gym-surface); color: var(--gym-ink); }
-.gym-history-filter button { min-width: 32px; min-height: 36px; border: 0; background: transparent; color: var(--gym-ink-dim); font: 700 14px/20px var(--font-body); cursor: pointer; }
-.gym-log-screen .gym-log-count { margin: 0; font: 400 14px/21px var(--font-body); color: var(--gym-ink-dim); }
-.gym-consistency { margin: 0; color: var(--gym-ink-faint); font: 400 13px/18px var(--font-body); }
-.gym-history-empty { display: flex; flex-direction: column; gap: 16px; align-items: flex-start; box-sizing: border-box; width: min(640px, 100%); padding: 24px; border-radius: var(--gym-card-radius); box-shadow: inset 0 0 0 1px var(--gym-line); background: var(--gym-surface); }
-.gym-history-empty p { margin: 0; color: var(--gym-ink-dim); font: 700 17px/24px var(--font-body); }
-.gym-root .gym-history-empty > button { height: 44px; padding: 10px 20px !important; border: 0 !important; }
-.gym-history-workspace { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 24px; align-items: start; }
-.gym-history-index { max-height: min(780px, 80vh); overflow-y: auto; }
-.gym-history-year h2 { margin: 0 0 4px; color: var(--gym-ink-dim); font: 700 14px/20px var(--font-body); }
-.gym-history-year + .gym-history-year { margin-top: 4px; }
-.gym-history-index .gym-sessions { gap: 4px; }
-.gym-history-index .gym-row { min-height: 56px; box-sizing: border-box; justify-content: center; padding: 5px 12px; border: 0; border-left: 2px solid transparent; border-radius: 0; background: transparent; }
-.gym-history-index .gym-row:hover { background: var(--gym-surface); }
-.gym-history-index .gym-row.is-selected { border-left-color: var(--color-brand); background: var(--gym-surface); }
-.gym-history-index .gym-row-title { font: 600 15px/22px var(--font-body); }
-.gym-history-index .gym-row-when { margin-left: 0; font: 400 13px/18px var(--font-body); }
-.gym-history-index .gym-row-facts { gap: 8px; margin-top: 2px; font: 400 13px/18px var(--font-mono); }
-.gym-history-index .gym-row-facts span + span::before { content: '·'; margin-right: 8px; }
-.gym-history-index.is-compact .gym-row { min-height: 44px; }
-.gym-history-index.is-compact .gym-row-facts { display: none; }
-.gym-history-detail { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
-.gym-history-reader { min-width: 0; }
-.gym-history-reader .gym-detail-head { margin-bottom: 0; }
-.gym-history-reader .gym-title { font: 700 32px/40px var(--font-display); }
-.gym-history-reader .gym-share { margin-top: 24px; }
-.gym-history-reader .gym-detail-discard { margin-top: 16px; }
-.gym-section-title { margin: 0; font: 700 17px/24px var(--font-body); }
-.gym-scheme-row { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 0; background: transparent; color: var(--gym-ink); text-align: left; font: 400 13px/18px var(--font-mono); cursor: pointer; }
-.gym-scheme-row:hover { background: var(--gym-surface); }
+
+.gym-consistency { margin: 0; color: var(--gym-ink-faint); font: 400 13px/18px var(--font-text); }
+
+.gym-section-title { margin: 0; font: 700 17px/24px var(--font-text); }
+
 .gym-set-rail { display: inline-flex; flex: none; gap: 4px; min-width: 10px; align-items: center; }
 .gym-set-rail i { display: block; width: 2px; height: 10px; background: var(--color-brand); }
 
-@media (max-width: 800px) {
-  .gym-history-workspace { display: flex; flex-direction: column-reverse; gap: 24px; }
-  .gym-history-index { width: 100%; max-height: none; }
-  .gym-history-detail { width: 100%; }
-  .gym-history-reader { display: none; }
-  .gym-log-screen.has-session > :not(.gym-history-workspace),
-  .gym-log-screen.has-session .gym-history-index,
-  .gym-log-screen.has-session .gym-progress { display: none; }
-  .gym-log-screen.has-session .gym-history-reader { display: block; border: 0; padding: 0; }
-  .gym-history-filter select { max-width: 170px; }
-}
 @media (prefers-reduced-motion: reduce) {
-  .gym-num, .gym-row, .gym-set, .gym-scheme-row { transition: none; animation: none; }
+  .gym-num, .gym-set { transition: none; animation: none; }
 }
 .gym-correction-form { display: flex; flex-direction: column; gap: 16px; }
 .gym-correction-row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
-.gym-number-times { color: var(--gym-ink-faint); font: 400 16px/20px var(--font-mono); }
+.gym-number-times { color: var(--gym-ink-faint); font: 400 16px/20px var(--font-text); }
 .gym-correction-actions { display: flex; align-items: center; justify-content: flex-end; gap: 24px; }
-.gym-reader-top-back, .gym-reader-edit-narrow { display: none; }
-.gym-workout-note { margin: 2px 0 0; color: var(--gym-ink-dim); font: 400 14px/20px var(--font-body); }
+
+.gym-workout-note { margin: 2px 0 0; color: var(--gym-ink-dim); font: 400 14px/20px var(--font-text); }
 .gym-workout-desk { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; align-items: start; }
 .gym-correction-form fieldset { display: flex; flex-direction: column; gap: 24px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .gym-correction-form fieldset:disabled input, .gym-correction-form fieldset:disabled .gym-workout-add { color: var(--gym-ink-faint); cursor: default; }
@@ -3288,11 +3017,11 @@ button.gym-set:focus-visible .gym-set-fix {
 .gym-correction-actions > button:disabled { background: var(--color-brand) !important; color: var(--gym-on-accent) !important; opacity: .6; }
 
 .gym-workout-fields { display: grid; grid-template-columns: minmax(0, 140fr) repeat(2, minmax(0, 132fr)); gap: 8px; }
-.gym-workout-fields label { display: flex; flex-direction: column; gap: 8px; font: 400 12px/16px var(--font-body); color: var(--gym-ink-faint); }
-.gym-workout-fields input { box-sizing: border-box; height: 36px; width: 100%; min-width: 0; border: 0; border-bottom: 1px solid var(--gym-line-strong); border-radius: 0; padding: 0 0 8px; background: transparent; color: var(--gym-ink); font: 400 16px/24px var(--font-body); }
+.gym-workout-fields label { display: flex; flex-direction: column; gap: 8px; font: 400 12px/16px var(--font-text); color: var(--gym-ink-faint); }
+.gym-workout-fields input { box-sizing: border-box; height: 36px; width: 100%; min-width: 0; border: 0; border-bottom: 1px solid var(--gym-line-strong); border-radius: 0; padding: 0 0 8px; background: transparent; color: var(--gym-ink); font: 400 16px/24px var(--font-text); }
 .gym-workout-fields input:focus { outline: 0; border-bottom: 2px solid var(--color-brand); }
 .gym-workout-local { position: relative; }
-.gym-workout-local-value { position: absolute; top: 24px; left: 0; color: var(--gym-ink); font: 400 16px/24px var(--font-body); pointer-events: none; }
+.gym-workout-local-value { position: absolute; top: 24px; left: 0; color: var(--gym-ink); font: 400 16px/24px var(--font-text); pointer-events: none; }
 .gym-workout-fields .gym-workout-local input { color: transparent; }
 .gym-workout-local input::-webkit-calendar-picker-indicator { opacity: 0; }
 .gym-workout-local:focus-within .gym-workout-local-value { visibility: hidden; }
@@ -3300,26 +3029,26 @@ button.gym-set:focus-visible .gym-set-fix {
 .gym-workout-local:focus-within input::-webkit-calendar-picker-indicator { opacity: 1; }
 .gym-correction-form fieldset:disabled .gym-workout-local-value { color: var(--gym-ink-faint); }
 .gym-correction-form fieldset:disabled .gym-workout-local input { color: transparent; }
-.gym-workout-unit { margin: 0; color: var(--gym-ink-faint); font: 600 12px/16px var(--font-body); }
+.gym-workout-unit { margin: 0; color: var(--gym-ink-faint); font: 600 12px/16px var(--font-text); }
 .gym-workout-sets, .gym-workout-movements { display: flex; flex-direction: column; gap: 8px; }
-.gym-workout-sets > .gym-workout-unit { box-sizing: border-box; min-height: 20px; padding-left: 12px; font: 400 13px/18px var(--font-mono); }
+.gym-workout-sets > .gym-workout-unit { box-sizing: border-box; min-height: 20px; padding-left: 12px; font: 400 13px/18px var(--font-text); }
 .gym-workout-movement { display: flex; flex-direction: column; }
 .gym-workout-movement:has(.gym-workout-set) { padding-bottom: 8px; }
-.gym-workout-movement h2 { margin-bottom: 8px; font: 600 15px/22px var(--font-body); }
-.gym-workout-remove { margin-left: auto; min-width: 36px; min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--gym-ink-faint); font: 400 20px var(--font-mono); cursor: pointer; }
+.gym-workout-movement h2 { margin-bottom: 8px; font: 600 15px/22px var(--font-text); }
+.gym-workout-remove { margin-left: auto; min-width: 36px; min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--gym-ink-faint); font: 400 20px var(--font-text); cursor: pointer; }
 .gym-workout-set-note { color: var(--gym-ink-faint); margin: 0 0 8px 22px; font-size: 13px; }
-.gym-workout-add { min-height: 44px; padding: 0 12px; border: 0; background: transparent; color: var(--text-link); text-align: left; font: 700 14px/20px var(--font-body); cursor: pointer; }
+.gym-workout-add { min-height: 44px; padding: 0 12px; border: 0; background: transparent; color: var(--text-link); text-align: left; font: 700 14px/20px var(--font-text); cursor: pointer; }
 .gym-workout-picker { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
 .gym-workout-picker select { padding: 12px; border: 1px solid var(--gym-line); border-radius: var(--radius-md); background: var(--gym-surface); color: var(--gym-ink); font: inherit; }
 .gym-workout-totals { box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding: 20px; box-shadow: inset 0 0 0 1px var(--gym-line); border-radius: var(--radius-md); background: var(--gym-surface); }
 .gym-workout-totals dl { display: flex; flex-wrap: wrap; gap: 16px 44px; margin: 0; }
 .gym-workout-totals dl > div { position: relative; display: flex; flex-direction: column-reverse; gap: 2px; }
-.gym-workout-totals dl > div + div::before { content: '·'; position: absolute; left: -24px; top: 0; color: var(--gym-ink-faint); font: 700 17px/24px var(--font-body); }
-.gym-workout-totals dt { font: 400 12px/16px var(--font-body); color: var(--gym-ink-faint); }
-.gym-workout-totals dd { margin: 0; font: 500 28px/32px var(--font-mono); }
-.gym-workout-totals > p { margin: 0; color: var(--gym-ink-dim); font: 400 13px/18px var(--font-body); }
-.gym-workout-totals > .gym-workout-unit { color: var(--gym-ink-faint); font: 600 12px/16px var(--font-body); }
-.gym-workout-totals .gym-short-discard { margin: 0; padding: 0; min-height: 20px; border: 0; background: transparent; color: var(--alarm-ink); font: 700 14px/20px var(--font-body); }
+.gym-workout-totals dl > div + div::before { content: '·'; position: absolute; left: -24px; top: 0; color: var(--gym-ink-faint); font: 700 17px/24px var(--font-text); }
+.gym-workout-totals dt { font: 400 12px/16px var(--font-text); color: var(--gym-ink-faint); }
+.gym-workout-totals dd { margin: 0; font: 500 28px/32px var(--font-text); }
+.gym-workout-totals > p { margin: 0; color: var(--gym-ink-dim); font: 400 13px/18px var(--font-text); }
+.gym-workout-totals > .gym-workout-unit { color: var(--gym-ink-faint); font: 600 12px/16px var(--font-text); }
+.gym-workout-totals .gym-short-discard { margin: 0; padding: 0; min-height: 20px; border: 0; background: transparent; color: var(--alarm-ink); font: 700 14px/20px var(--font-text); }
 .gym-workout-totals .gym-short-discard:disabled { color: var(--gym-ink-faint); cursor: default; }
 .gym-workout-cancel { align-self: center; color: var(--gym-ink-dim); text-decoration: none; }
 @media (max-width: 800px) {
@@ -3328,67 +3057,17 @@ button.gym-set:focus-visible .gym-set-fix {
   .gym-workout-totals .gym-short-discard { min-height: 44px; }
   .gym-correction-actions { justify-content: space-between; }
 }
-.gym-date-jump { position: relative; }
-.gym-history-filter .gym-date-trigger { padding: 8px 16px; }
-.gym-date-layer { position: absolute; inset: calc(100% + 8px) auto auto 0; z-index: 5; width: min(420px, calc(100vw - 32px)); max-width: none; margin: 0; border: 0; padding: 0; overflow: visible; background: transparent; color: inherit; }
-.gym-date-layer::backdrop { background: transparent; }
-.gym-date-popover { box-sizing: border-box; width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 20px; border: 1px solid var(--gym-line); border-radius: var(--gym-card-radius); background: var(--gym-raised); box-shadow: var(--shadow-lg); }
-.gym-date-popover h2 { margin: 0; font: 600 15px/22px var(--font-body); }
-.gym-date-popover p { margin: 0; color: var(--gym-ink-faint); font: 400 13px/18px var(--font-body); }
-.gym-date-choices { display: flex; flex-wrap: wrap; gap: 8px; }
-.gym-date-choices button { padding: 8px 16px; min-height: 36px; border: 1px solid transparent; border-radius: var(--radius-lg); background: var(--gym-surface); color: var(--gym-ink-dim); font: 700 14px/20px var(--font-body); cursor: pointer; }
-.gym-date-choices button[aria-pressed='true'] { border-color: var(--color-brand); color: var(--gym-ink); }
-.gym-clear-filters { border: 0; background: transparent; color: var(--text-link); font: 700 14px/20px var(--font-body); cursor: pointer; }
-.gym-reader-nav { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-.gym-reader-nav button, .gym-reader-nav a { background: transparent; border: 0; color: var(--gym-ink-dim); font: 700 16px/24px var(--font-body); text-decoration: none; cursor: pointer; padding: 10px 20px; }
-.gym-reader-nav button:disabled { opacity: .35; cursor: default; }
-.gym-reader-nav a { border: 1px solid var(--gym-line); border-radius: var(--gym-card-radius); background: var(--gym-surface); }
-.gym-reader-totals { display: flex; gap: 32px; margin: 24px 0 0; }
-.gym-reader-totals > div { display: flex; flex-direction: column-reverse; gap: 2px; }
-.gym-reader-totals dt { color: var(--gym-ink-faint); font: 400 12px/16px var(--font-body); }
-.gym-reader-totals dd { margin: 0; color: var(--gym-ink); font: 500 28px/32px var(--font-mono); }
-.gym-history-reader .gym-exercise { margin: 32px 0 0; }
-.gym-history-reader .gym-exercise-head { min-height: 32px; justify-content: flex-start; align-items: center; flex-wrap: wrap; gap: 0 12px; margin-bottom: 0; }
-.gym-history-reader .gym-exercise-name { font: 700 17px/24px var(--font-body); }
-.gym-movement-expand, .gym-movement-state { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 12px; min-height: 32px; }
-.gym-movement-expand { padding: 0; border: 0; background: transparent; color: var(--gym-ink-faint); cursor: pointer; }
-.gym-movement-totals { font: 400 14px/21px var(--font-body); color: var(--gym-ink-dim); white-space: nowrap; }
-.gym-history-reader .gym-set, .gym-history-reader .gym-scheme-row { box-sizing: border-box; min-height: 44px; padding: 0; border: 0; border-radius: 0; background: transparent; }
-.gym-history-reader .gym-set { align-items: center; gap: 4px; }
-.gym-history-reader .gym-set-load { font: 400 16px/20px var(--font-mono); }
-.gym-history-reader .gym-sets { max-width: var(--gym-measure-figures); gap: 0; border: 0; border-radius: 0; background: transparent; overflow: visible; }
-.gym-workout-more { margin-top: 32px; font: 400 13px/18px var(--font-body); color: var(--gym-ink-faint); }
-.gym-workout-more summary { cursor: pointer; }
+
 .gym-progress-head { display: flex; flex-direction: column; gap: 8px; }
 @media (max-width: 800px) {
   .gym-progress-head h2 { display: none; }
-  .gym-log-screen .gym-head { display: grid; grid-template-columns: 1fr auto; align-items: center; }
-  .gym-history-actions { display: contents; }
-  .gym-history-actions .gym-history-weigh, .gym-history-actions .gym-door-past { display: none; }
-  .gym-log-footer { display: flex; gap: 8px; position: fixed; box-sizing: border-box; height: var(--gym-log-footer-height); left: 0; right: 0; bottom: var(--gym-bottom-panel-height, 0px); padding: 16px; background: var(--gym-canvas); z-index: 4; }
-  .gym-log-footer .gym-history-weigh, .gym-log-footer .gym-door-past { min-height: 54px; padding: 14px 16px; text-align: center; }
-  .gym-log-footer .gym-door-past { flex: 1; justify-content: center; white-space: nowrap; }
-  .gym-room:has(.gym-log-screen:not(.has-session) .gym-log-footer) .gym-toast-slot { bottom: calc(var(--gym-bottom-panel-height) + var(--gym-log-footer-height) + 12px); }
-  .gym-log-screen:not(.has-session):has(.gym-log-footer) { padding-bottom: 72px; }
-  .gym-history-filters { flex-wrap: nowrap; }
-  .gym-history-filter select { max-width: 128px; padding: 8px; font-size: 13px; }
-  .gym-reader-nav { gap: 24px; }
-  .gym-reader-nav button { padding: 0; min-height: 44px; }
-  .gym-reader-nav .gym-reader-edit { display: none; }
-  .gym-reader-nav .gym-reader-top-back { display: inline-flex; padding: 0; border: 0; background: transparent; color: var(--text-link); font-weight: 400; }
-  .gym-reader-edit-narrow { display: inline-flex; align-items: center; align-self: flex-start; height: 44px; margin-top: 16px; box-sizing: border-box; padding: 0 20px; border: 1px solid var(--gym-line); border-radius: var(--gym-card-radius); background: var(--gym-surface); color: var(--gym-ink); text-decoration: none; font: 700 16px/24px var(--font-body); }
-  .gym-log-screen:not(.has-session) .gym-reader-nav { display: none; }
-  .gym-log-screen.has-session .gym-progress-head { display: none; }
-  .gym-history-reader .gym-title { font-size: 28px; line-height: 36px; }
-  .gym-reader-totals { gap: 16px; }
-  .gym-reader-totals > div { flex: 1; }
 }
 .gym-workout-editor { display: flex; flex-direction: column; gap: 32px; max-width: 872px; margin-inline: auto; }
 .gym-workout-editor > .gym-back { align-self: flex-start; }
 .gym-workout-editor .gym-correction-form { gap: 24px; }
 .gym-workout-movement-head { min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 0 12px; border: 0; background: transparent; color: var(--gym-ink); text-align: left; cursor: pointer; }
-.gym-workout-movement-head strong { display: block; font: 600 15px/22px var(--font-body); }
-.gym-workout-scheme { display: block; margin-top: 2px; font: 400 13px/18px var(--font-mono); }
+.gym-workout-movement-head strong { display: block; font: 600 15px/22px var(--font-text); }
+.gym-workout-scheme { display: block; margin-top: 2px; font: 400 13px/18px var(--font-text); }
 .gym-workout-movement-head:hover { background: var(--gym-surface); }
 .gym-workout-movement .gym-correction-row { gap: 8px; }
 .gym-workout-movement > .gym-workout-add { display: flex; align-items: center; gap: 8px; padding: 0; }
@@ -3400,36 +3079,20 @@ button.gym-set:focus-visible .gym-set-fix {
 .gym-workout-set:hover .gym-workout-remove, .gym-workout-set:focus-within .gym-workout-remove { opacity: 1; }
 @media (hover: none) { .gym-workout-remove { opacity: 1; } }
 
-.gym-history-end { margin: 4px 0 0; color: var(--gym-ink-dim); font: 400 13px/18px var(--font-body); }
-.gym-log-options { margin-top: 8px; color: var(--gym-ink-faint); font: 400 13px/18px var(--font-body); }
-.gym-log-options summary { cursor: pointer; }
-.gym-log-options[open] { display: flex; flex-wrap: wrap; gap: 16px; }
-.gym-history-reader .gym-detail-when { margin-top: 12px; font: 400 14px/21px var(--font-body); }
 .gym-past-top > .gym-back { margin-bottom: 24px; }
 
-.gym-record-screen .gym-record-sub { margin: 16px 0; color: var(--gym-ink-dim); font: 400 14px/21px var(--font-body); }
+.gym-record-screen .gym-record-sub { margin: 16px 0; color: var(--gym-ink-dim); font: 400 14px/21px var(--font-text); }
 .gym-record-more { margin-top: 24px; color: var(--gym-ink-dim); }
 .gym-record-more summary { cursor: pointer; font-size: 13px; }
 
-.gym-history-filter:has(button[aria-label^='Clear']) { box-shadow: inset 0 0 0 1px var(--color-brand); color: var(--gym-ink); }
-.gym-history-filter:has(button[aria-label^='Clear']) .gym-date-trigger,
-.gym-history-filter:has(button[aria-label^='Clear']) .gym-history-select > span { padding-right: 8px; color: var(--gym-ink); }
-.gym-date-scrim, .gym-date-handle { display: none; }
 @media (max-width: 800px) {
-  .gym-log-screen.has-history-focus:not(.has-session) .gym-history-detail,
-  .gym-log-screen:has(.gym-date-popover):not(.has-session) .gym-history-detail { display: none; }
   .gym-workout-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .gym-workout-date-year { display: none; }
   .gym-workout-editor, .gym-workout-editor .gym-correction-form, .gym-correction-form fieldset { gap: 16px; }
   .gym-workout-note { font-size: 13px; line-height: 18px; }
-  .gym-column:has(.gym-history-empty) { padding-bottom: 16px; }
-  .gym-history-empty { min-height: calc(100dvh - 336px); justify-content: center; align-items: center; text-align: center; box-shadow: none; background: transparent; }
+
   .gym-past-duration { gap: 4px; }
   .gym-past-duration .gym-chip { padding-inline: 8px; }
-  .gym-date-layer { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-height: none; }
-  .gym-date-scrim { display: block; position: fixed; inset: 0; z-index: 11; border: 0; background: var(--gym-scrim); }
-  .gym-date-popover { position: fixed; inset: auto 0 0; z-index: 12; width: 100%; max-height: 75dvh; overflow-y: auto; padding: 12px 20px 20px; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
-  .gym-date-handle { display: block; width: 36px; height: 4px; border-radius: var(--radius-full); background: var(--gym-line-strong); }
 }
 @media (max-width: 380px) {
   .gym-workout-totals dl { column-gap: 24px; }
@@ -3438,46 +3101,10 @@ button.gym-set:focus-visible .gym-set-fix {
   .gym-workout-fields label:first-child { grid-column: 1 / -1; }
 }
 
-.gym-fix-page { display: flex; flex-direction: column; gap: 32px; max-width: var(--gym-measure-figures); margin-inline: auto; }
-.gym-fix-head { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
-.gym-fix-head .gym-title { margin: 0; }
-.gym-fix-sub { margin: 2px 0 0; color: var(--gym-ink-dim); font: 400 14px/20px var(--font-body); }
-.gym-fix-cancel, .gym-fix-delete { padding: 0; border: 0; background: transparent; color: var(--gym-ink-dim); font: 600 15px/22px var(--font-body); cursor: pointer; }
-.gym-fix-form { display: flex; flex-direction: column; gap: 24px; width: min(420px, 100%); }
-.gym-fix-form fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-.gym-fix-units { min-height: 20px; margin: 0 0 8px; padding-left: 12px; color: var(--gym-ink-faint); font: 400 13px/18px var(--font-mono); }
-.gym-fix-movement { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 56px; padding-left: 14px; }
-.gym-fix-movement h2 { margin: 0; font: 600 15px/22px var(--font-body); }
-.gym-fix-movement p { margin: 0; font: 400 13px/18px var(--font-mono); }
-.gym-fix-sibling, .gym-fix-row { display: flex; align-items: center; min-height: 44px; box-sizing: border-box; gap: 8px; padding: 0; font: 400 16px/20px var(--font-mono); }
-.gym-fix-sibling { gap: 4px; }
-.gym-fix-row { background: var(--gym-surface); border-radius: var(--radius-sm); }
-.gym-fix-row .gym-set-rail { min-width: 2px; width: 2px; }
-.gym-fix-row .gym-set-rail i { background: transparent; border: 1px solid var(--color-brand); box-sizing: border-box; }
-.gym-fix-row .gym-num { box-sizing: border-box; width: max(48px, calc(var(--gym-number-chars, 2) * 1ch + 16px)); min-width: 48px; height: 36px; padding-bottom: 8px; border-bottom-color: var(--gym-line-strong); }
-.gym-correction-row .gym-num[aria-invalid='true'], .gym-fix-row .gym-num[aria-invalid='true'] { border-bottom: 2px solid var(--alarm-ink); background-image: linear-gradient(var(--alarm-ink), var(--alarm-ink)); }
-.gym-fix-remove { margin-left: auto; width: 24px; min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--gym-ink-faint); font: 400 18px/24px var(--font-body); cursor: pointer; }
-.gym-fix-refusal { margin: 0; padding: 0 0 4px 12px; color: var(--alarm-ink); font: 400 13px/18px var(--font-body); }
-.gym-fix-extra { display: flex; flex-direction: column; gap: 12px; padding: 0 0 12px 12px; }
-.gym-fix-effort, .gym-fix-note { display: flex; flex-direction: column; gap: 8px; color: var(--gym-ink-faint); font: 600 12px/16px var(--font-body); }
-.gym-fix-ratings { display: flex; flex-wrap: wrap; gap: 4px; }
-.gym-fix-ratings button { min-height: 24px; padding: 3px 8px; border: 0; border-radius: var(--radius-full); background: var(--gym-raised); color: var(--gym-ink-dim); font: 400 13px/18px var(--font-mono); cursor: pointer; }
-.gym-fix-ratings button:first-child { padding-inline: 12px; font: 600 12px/16px var(--font-body); }
-.gym-fix-ratings button[aria-pressed='true'] { box-shadow: inset 0 0 0 1.5px var(--color-brand); color: var(--text-link); }
-.gym-fix-note > span { display: flex; justify-content: space-between; gap: 8px; }
-.gym-fix-note textarea { box-sizing: border-box; width: 100%; height: 36px; min-height: 36px; resize: vertical; margin: 0; padding: 0 0 8px; border: 0; border-bottom: 1px solid var(--gym-line-strong); border-radius: 0; background: transparent; color: var(--gym-ink); font: 400 16px/24px var(--font-body); }
-.gym-fix-note textarea::placeholder { color: var(--gym-ink-faint); }
-.gym-fix-note textarea:focus { outline: 0; border-bottom: 2px solid var(--color-brand); }
-.gym-fix-note textarea[aria-invalid='true'] { border-bottom-color: var(--alarm-ink); }
-.gym-fix-note-caption { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.gym-fix-proof { margin: 0; color: var(--gym-ink-dim); font: 400 13px/18px var(--font-body); }
-.gym-fix-actions { display: flex; align-items: center; justify-content: flex-end; gap: 24px; min-height: 44px; }
-.gym-fix-delete { color: var(--alarm-ink); }
-.gym-fix-actions > button[type='submit'], .gym-correction-actions > button[type='submit'] { min-height: 44px; height: 44px; padding: 0 20px !important; border-radius: var(--radius-md) !important; font: 600 15px/22px var(--font-body) !important; }
+.gym-correction-row .gym-num[aria-invalid='true'] { border-bottom: 2px solid var(--alarm-ink); background-image: linear-gradient(var(--alarm-ink), var(--alarm-ink)); }
+
+ .gym-correction-actions > button[type='submit'] { min-height: 44px; height: 44px; padding: 0 20px !important; border-radius: var(--radius-md) !important; font: 600 15px/22px var(--font-text) !important; }
 @media (max-width: 800px) {
   .gym-past-top { margin-bottom: 16px; }
   .gym-past-top > .gym-back { margin-bottom: 8px; }
-  .gym-fix-page { gap: 16px; }
-  .gym-fix-actions { justify-content: space-between; }
-  .gym-fix-sub { font-size: 13px; line-height: 18px; }
 }

@@ -42,7 +42,7 @@ struct SessionDetailScreen: View {
               VStack(alignment: .leading, spacing: RoomSpace.small) {
                 Text(gym.catalogue.find(id)?.name ?? String(localized: "Movement")).font(.body.weight(.semibold)).foregroundStyle(GymPalette.ink)
                 if let plan = LogPresentation.planLine(id, plan: session.plan) {
-                  Text(plan).font(.footnote.monospaced()).foregroundStyle(GymPalette.inkDim)
+                  Text(plan).font(.footnote).foregroundStyle(GymPalette.inkDim)
                 }
               }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).textCase(nil)

@@ -3,16 +3,20 @@
 #include "platform/adapters/amplitude/AmplitudeClient.h"
 #include "platform/adapters/json/JsonText.h"
 #include "platform/adapters/postgres/PgAuthRepository.h"
+#include "platform/application/ServerEventResender.h"
 #include "platform/subscriptions/FeedFollower.h"
 #include "platform/subscriptions/PgEntitlementCopy.h"
 #include "test/PgTestPool.h"
+#include "test/platform/adapters/amplitude/StubAmplitude.h"
 #include "test/platform/subscriptions/FeedFixture.h"
 #include "test/testing.h"
 
 #include <pqxx/pqxx>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -34,7 +38,7 @@ void freshLedger(const std::vector<std::string>& heldAccounts) {
   txn.exec("DELETE FROM account_entitlements");
   txn.exec("UPDATE subscription_feed_cursor SET epoch = NULL, seq = 0");
   txn.exec("DELETE FROM server_event_keys");
-  txn.exec("DELETE FROM events WHERE name LIKE 'subscription\\_%'");
+  txn.exec("DELETE FROM events WHERE name LIKE 'subscription\\_%' OR session_key = 'resend-client-session'");
   txn.exec("DELETE FROM users WHERE id IN ('3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61', '9387ec65-ab17-4b8c-b145-fd0d622966db', "
            "'c806aea4-76c0-4868-acbc-3aa7db2b8dd0')");
   for (const std::string& account : heldAccounts)
@@ -93,9 +97,15 @@ private:
 };
 
 struct Reports : FailureReporter {
+  std::mutex mutex;
   std::vector<std::string> lines;
   void report(const std::string& kind, const std::string& where, const std::string& detail) override {
+    std::lock_guard lock{mutex};
     lines.push_back(kind + " " + where + " " + detail);
+  }
+  std::size_t count() {
+    std::lock_guard lock{mutex};
+    return lines.size();
   }
 };
 }
@@ -412,4 +422,308 @@ TEST(pg_subscription_lifecycle_a_page_and_the_final_erasure_of_its_account_both_
       "subscription_started 1796472000000 subscription-39091790c683cbb7c60819fca412780e "
       "- {\"store\": \"app_store\", \"offer_kind\": \"none\", \"environment\": \"production\"}\n"));
   CHECK_EQ(amplitude.sent.size(), std::size_t{3});
+}
+
+namespace {
+int unusedLoopbackPort() {
+  const int sock = ::socket(AF_INET, SOCK_STREAM, 0);
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  if (sock < 0 || ::bind(sock, reinterpret_cast<const sockaddr*>(&address), sizeof address) != 0)
+    throw std::runtime_error("could not bind probe socket");
+  socklen_t size = sizeof address;
+  ::getsockname(sock, reinterpret_cast<sockaddr*>(&address), &size);
+  const int port = ntohs(address.sin_port);
+  ::close(sock);
+  return port;
+}
+
+int countForwarded(bool isForwarded) {
+  PgLease lease{*pgTestPool()};
+  pqxx::read_transaction txn{*lease};
+  return txn.exec(std::string("SELECT count(*)::int FROM events WHERE server_key IS NOT NULL AND forwarded_at IS ") +
+                  (isForwarded ? "NOT NULL" : "NULL"))[0][0].as<int>();
+}
+
+struct FailingForwarder : EventForwarder {
+  ForwardOutcome outcome = ForwardOutcome::TransientFailure;
+  std::vector<std::string> sent;
+  void forward(const std::string& sessionKey, const std::optional<UserId>& user, const std::vector<FunnelEvent>& events,
+               const std::string& idSeed) override {
+    sent.push_back(dump(amplitudeEvents(sessionKey, user, events, idSeed)));
+  }
+  void forwardWithCallback(const std::string& sessionKey, const std::optional<UserId>& user,
+                           const std::vector<FunnelEvent>& events, std::function<void(ForwardOutcome)> onComplete,
+                           const std::string& idSeed) override {
+    sent.push_back(dump(amplitudeEvents(sessionKey, user, events, idSeed)));
+    if (onComplete) onComplete(outcome);
+  }
+};
+}
+
+TEST(pg_subscription_lifecycle_unreachable_amplitude_resends_with_identical_payload_when_amplitude_recovers) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  freshLedger({"3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61"});
+  PgEntitlementCopy copy{pgTestPool()};
+  PgEventRepository events{pgTestPool()};
+  // Client events have server_key IS NULL and must never be picked up or marked by the resend pass.
+  events.append("resend-client-session", UserId{"3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61"},
+                {FunnelEvent{"gym_setup_step", 1796292000000, R"({"action":"shown"})", "client-1"}});
+
+  FakeFeed feed;
+  feed.serve({"from_zero"});
+  auto reports = std::make_shared<Reports>();
+  const std::string deadUrl = "http://127.0.0.1:" + std::to_string(unusedLoopbackPort());
+  {
+    AmplitudeClient unreachable{"test-key", deadUrl, reports, AmplitudeTiming{1, 0.01, 1.0}};
+    PgLifecycleEvents lifecycle{events, unreachable};
+    FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {lifecycle}}, *reports};
+    REQUIRE_EQ(follower.follow(), FollowStep::applied);
+    // Wait until both initial forwards finish failing against the closed port.
+    for (int wait = 0; wait < 100 && reports->count() < 2; ++wait)
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    unreachable.stop();
+  }
+
+  CHECK_EQ(countForwarded(false), 2);
+  CHECK_EQ(countForwarded(true), 0);
+  // Fresh rows are skipped by a 30s min-age guard and returned when min-age is 0s.
+  CHECK(events.unforwardedServerEvents(std::chrono::seconds(30), 50).empty());
+  CHECK_EQ(events.unforwardedServerEvents(std::chrono::seconds(0), 50).size(), std::size_t{2});
+
+  // Amplitude comes back: resend delivers both events with the exact same insert_id and payload, marks forwarded_at,
+  // and a subsequent resend pass finds 0 rows and sends nothing.
+  wm::test::StubAmplitude server{{wm::test::StubAmplitude::reply(200), wm::test::StubAmplitude::reply(200)}};
+  AmplitudeClient recovered{"test-key", server.url(), reports, AmplitudeTiming{2, 0.01, 2.0}};
+  ServerEventResender resender{events, recovered, *reports,
+                               ServerEventResendTiming{.minAge = std::chrono::seconds(0)}};
+
+  const ServerEventResendReport firstPass = resender.pass();
+  const ServerEventResendReport secondPass = resender.pass();
+  recovered.stop();
+
+  CHECK_EQ(firstPass.found, 2);
+  CHECK_EQ(firstPass.sent, 2);
+  CHECK_EQ(firstPass.failed, 0);
+  CHECK_EQ(secondPass.found, 0);
+  CHECK_EQ(secondPass.sent, 0);
+  CHECK_EQ(secondPass.failed, 0);
+  CHECK_EQ(countForwarded(false), 0);
+  CHECK_EQ(countForwarded(true), 2);
+
+  const std::vector<std::string> bodies = server.bodies();
+  REQUIRE_EQ(bodies.size(), std::size_t{2});
+  CHECK_EQ(dump(wm::test::StubAmplitude::parseJson(bodies[0])["events"]), std::string(
+      R"([{"event_properties":{"environment":"production","offer_kind":"none","store":"app_store"},"event_type":"subscription_started","insert_id":"6927e7ab1d4daf287bbe9eaf1cb62da8","time":1796292000000,"user_id":"3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61"}])"));
+  CHECK_EQ(dump(wm::test::StubAmplitude::parseJson(bodies[1])["events"]), std::string(
+      R"([{"device_id":"subscription-39091790c683cbb7c60819fca412780e","event_properties":{"environment":"production","offer_kind":"none","store":"app_store"},"event_type":"subscription_started","insert_id":"subscription-39091790c683cbb7c60819fca412780e:c232e42479e0a1a2a39f47246943c83b","time":1796472000000}])"));
+}
+
+TEST(pg_subscription_lifecycle_lost_response_after_amplitude_ingested_resends_same_insert_id) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  freshLedger({"3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61"});
+  PgEntitlementCopy copy{pgTestPool()};
+  PgEventRepository events{pgTestPool()};
+  FakeFeed feed;
+  feed.serve({"from_zero"});
+  auto reports = std::make_shared<Reports>();
+
+  // First 2 requests: Amplitude receives the full body and closes before responding. Next 2: 200 OK.
+  wm::test::StubAmplitude server{{"", "", wm::test::StubAmplitude::reply(200), wm::test::StubAmplitude::reply(200)}};
+  AmplitudeClient amplitude{"test-key", server.url(), reports, AmplitudeTiming{1, 0.01, 2.0}};
+  PgLifecycleEvents lifecycle{events, amplitude};
+  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {lifecycle}}, *reports};
+
+  REQUIRE_EQ(follower.follow(), FollowStep::applied);
+  REQUIRE(server.waitForCount(2));
+  // Wait for both failed observations to complete so initial forward is completely done.
+  for (int wait = 0; wait < 100 && reports->count() < 2; ++wait)
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+  CHECK_EQ(countForwarded(false), 2);
+  CHECK_EQ(countForwarded(true), 0);
+
+  ServerEventResender resender{events, amplitude, *reports,
+                               ServerEventResendTiming{.minAge = std::chrono::seconds(0)}};
+  const ServerEventResendReport resent = resender.pass();
+  amplitude.stop();
+
+  CHECK_EQ(resent.found, 2);
+  CHECK_EQ(resent.sent, 2);
+  CHECK_EQ(resent.failed, 0);
+  CHECK_EQ(countForwarded(false), 0);
+  CHECK_EQ(countForwarded(true), 2);
+
+  const std::vector<std::string> bodies = server.bodies();
+  REQUIRE_EQ(bodies.size(), std::size_t{4});
+  // Initial two requests may arrive in either order on the async loop; compare sorted so exact match is proven.
+  std::vector<std::string> initial{bodies[0], bodies[1]};
+  std::vector<std::string> retried{bodies[2], bodies[3]};
+  std::sort(initial.begin(), initial.end());
+  std::sort(retried.begin(), retried.end());
+  CHECK_EQ(initial, retried);
+}
+
+TEST(pg_subscription_lifecycle_erasure_deletes_unforwarded_events_and_prevents_resend_and_rerecording) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  freshLedger({"3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61"});
+  PgEntitlementCopy copy{pgTestPool()};
+  PgEventRepository events{pgTestPool()};
+  FailingForwarder forwarder;
+  forwarder.outcome = ForwardOutcome::TransientFailure;
+  PgLifecycleEvents lifecycle{events, forwarder};
+  Reports reports;
+  FakeFeed feed;
+  feed.serve({"from_zero"});
+  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {lifecycle}}, reports};
+
+  REQUIRE_EQ(follower.follow(), FollowStep::applied);
+  CHECK_EQ(countForwarded(false), 2);
+  CHECK_EQ(forwarder.sent.size(), std::size_t{2});
+
+  // Erase the account past its close grace: its unforwarded event must be deleted while server_event_keys stays.
+  {
+    PgLease lease{*pgTestPool()};
+    pqxx::work txn{*lease};
+    txn.exec("UPDATE users SET deleted_at = now() - interval '40 days', closes_at = now() - interval '1 day' "
+             "WHERE id = '3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61'");
+    txn.commit();
+  }
+  PgAuthRepository accounts{pgTestPool()};
+  const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::system_clock::now().time_since_epoch())
+                         .count();
+  CHECK(accounts.eraseAccount(UserId{"3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61"}, nowMs));
+
+  // Resend now delivers ONLY the unbound subscription event; the erased account's event is gone and never resent.
+  forwarder.sent.clear();
+  forwarder.outcome = ForwardOutcome::Delivered;
+  ServerEventResender resender{events, forwarder, reports,
+                               ServerEventResendTiming{.minAge = std::chrono::seconds(0)}};
+  const ServerEventResendReport resent = resender.pass();
+  CHECK_EQ(resent.found, 1);
+  CHECK_EQ(resent.sent, 1);
+  CHECK_EQ(resent.failed, 0);
+  CHECK_EQ(forwarder.sent, (std::vector<std::string>{
+      R"([{"device_id":"subscription-39091790c683cbb7c60819fca412780e","event_properties":{"environment":"production","offer_kind":"none","store":"app_store"},"event_type":"subscription_started","insert_id":"subscription-39091790c683cbb7c60819fca412780e:c232e42479e0a1a2a39f47246943c83b","time":1796472000000}])"}));
+
+  // A restored ledger replaying from_zero records neither event again, because server_event_keys kept both keys.
+  feed.serve(6, restored("caught_up", 6));
+  feed.serve(0, restored("from_zero", 6));
+  CHECK_EQ(follower.follow(), FollowStep::rebuilt);
+  CHECK_EQ(resender.pass().found, 0);
+  CHECK_EQ(forwarder.sent.size(), std::size_t{1});
+}
+
+TEST(pg_subscription_lifecycle_4xx_rejected_row_backs_off_in_postgres_without_blocking_newer_row) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  freshLedger({"3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61"});
+  PgEntitlementCopy copy{pgTestPool()};
+  PgEventRepository events{pgTestPool()};
+  FailingForwarder initial;
+  initial.outcome = ForwardOutcome::TransientFailure;
+  PgLifecycleEvents lifecycle{events, initial};
+  Reports reports;
+  FakeFeed feed;
+  feed.serve({"from_zero"});
+  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {lifecycle}}, reports};
+  REQUIRE_EQ(follower.follow(), FollowStep::applied);
+  CHECK_EQ(countForwarded(false), 2);
+
+  // First event gets HTTP 400 from Amplitude; second gets HTTP 200 in the VERY SAME resend pass.
+  wm::test::StubAmplitude server{{wm::test::StubAmplitude::reply(400, R"({"error":"bad"})"),
+                                  wm::test::StubAmplitude::reply(200)}};
+  auto ampReports = std::make_shared<Reports>();
+  AmplitudeClient amplitude{"test-key", server.url(), ampReports, AmplitudeTiming{1, 0.01, 2.0}};
+  ServerEventResender resender{events, amplitude, *ampReports,
+                               ServerEventResendTiming{.minAge = std::chrono::seconds(0),
+                                                       .maxConsecutiveFailures = 1,
+                                                       .rejectedBackoffBase = std::chrono::hours(1)}};
+
+  const ServerEventResendReport firstPass = resender.pass();
+  // Immediate second pass skips the backed-off 400 row.
+  const ServerEventResendReport secondPass = resender.pass();
+  amplitude.stop();
+
+  CHECK_EQ(firstPass.found, 2);
+  CHECK_EQ(firstPass.sent, 1);
+  CHECK_EQ(firstPass.failed, 0);
+  CHECK_EQ(firstPass.rejected, 1);
+  CHECK_EQ(secondPass.found, 0);
+  CHECK_EQ(countForwarded(true), 1);
+  CHECK_EQ(countForwarded(false), 1);
+
+  PgLease lease{*pgTestPool()};
+  pqxx::read_transaction txn{*lease};
+  const pqxx::result backoff = txn.exec(
+      "SELECT forward_attempts, next_forward_at > now() + interval '50 minutes' "
+      "FROM events WHERE server_key IS NOT NULL AND forwarded_at IS NULL");
+  REQUIRE_EQ(backoff.size(), pqxx::result::size_type{1});
+  CHECK_EQ(backoff[0][0].as<int>(), 1);
+  CHECK(backoff[0][1].as<bool>());
+}
+
+TEST(pg_subscription_lifecycle_mark_forwarded_lock_timeout_fails_fast_logs_error_and_recovers_on_resend) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  freshLedger({"3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61"});
+  PgEntitlementCopy copy{pgTestPool()};
+  PgEventRepository events{pgTestPool()};
+
+  std::mutex sinkMutex;
+  std::vector<std::string> markLines;
+  installWriteSink([&](const WriteCompletion& line) {
+    if (line.operation != "events.mark_forwarded") return;
+    std::lock_guard lock{sinkMutex};
+    markLines.push_back(line.outcome + (line.severity == WriteSeverity::error ? "/error" : "/other"));
+  });
+  struct ClearSink {
+    ~ClearSink() { installWriteSink({}); }
+  } clearSink;
+
+  // Hold a FOR UPDATE lock on the row when initial Amplitude delivery succeeds so tryMarkForwarded hits its tight
+  // 250ms lock_timeout instead of stalling for 5s/30s.
+  struct LockingForwarder : EventForwarder {
+    std::chrono::milliseconds markElapsed{0};
+    void forward(const std::string&, const std::optional<UserId>&, const std::vector<FunnelEvent>&,
+                 const std::string&) override {}
+    void forwardWithCallback(const std::string&, const std::optional<UserId>&, const std::vector<FunnelEvent>& batch,
+                             std::function<void(ForwardOutcome)> onComplete, const std::string&) override {
+      if (batch.size() == 1 && batch[0].id == "6927e7ab1d4daf287bbe9eaf1cb62da8") {
+        PgLease blocker{*pgTestPool()};
+        pqxx::work lockTxn{*blocker};
+        lockTxn.exec("SELECT 1 FROM events WHERE server_key = $1 FOR UPDATE", pqxx::params{batch[0].id});
+        const auto start = std::chrono::steady_clock::now();
+        onComplete(ForwardOutcome::Delivered);
+        markElapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+        return;
+      }
+      onComplete(ForwardOutcome::Delivered);
+    }
+  } lockingForwarder;
+
+  PgLifecycleEvents lifecycle{events, lockingForwarder};
+  Reports reports;
+  FakeFeed feed;
+  feed.serve({"from_zero"});
+  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {lifecycle}}, reports};
+  REQUIRE_EQ(follower.follow(), FollowStep::applied);
+
+  CHECK(lockingForwarder.markElapsed < std::chrono::seconds(2));
+  CHECK_EQ(markLines, (std::vector<std::string>{"failed/error"}));
+  // One row marked, the locked row left unforwarded for ServerEventResender to recover cleanly.
+  CHECK_EQ(countForwarded(true), 1);
+  CHECK_EQ(countForwarded(false), 1);
+
+  FailingForwarder recovery;
+  recovery.outcome = ForwardOutcome::Delivered;
+  ServerEventResender resender{events, recovery, reports,
+                               ServerEventResendTiming{.minAge = std::chrono::seconds(0)}};
+  const ServerEventResendReport resent = resender.pass();
+  CHECK_EQ(resent.found, 1);
+  CHECK_EQ(resent.sent, 1);
+  CHECK_EQ(countForwarded(true), 2);
+  CHECK_EQ(countForwarded(false), 0);
+  CHECK_EQ(recovery.sent, (std::vector<std::string>{
+      R"([{"event_properties":{"environment":"production","offer_kind":"none","store":"app_store"},"event_type":"subscription_started","insert_id":"6927e7ab1d4daf287bbe9eaf1cb62da8","time":1796292000000,"user_id":"3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61"}])"}));
 }

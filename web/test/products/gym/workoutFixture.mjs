@@ -24,7 +24,6 @@ import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
 import { registry } from '/src/platform/sync/schema.js';
 import { syncSession } from '/src/platform/sync/session.js';
 import { createGymApi } from '/src/products/gym/gymRuntime.js';
-import '/src/styles/fonts.js';
 import '/src/styles/global.css';
 
 // The page's Web Audio and buzz, counted rather than heard, so a test can tell what a rest sounded.
@@ -154,7 +153,7 @@ export async function browserWith(t, { width = 1440, height = 1000, pushes = nul
       f: { name: ['Upper A', stamp], position: [0, stamp], entries: [entries, stamp] } }, ...rows],
   });
   await first.close();
-  const tab = async (hash = '#/gym') => {
+  const tab = async (hash = '#/gym/routines') => {
     const page = await context.newPage();
     await page.goto(`${origin}/gym-live${hash}`);
     await page.waitForFunction(() => window.entryReady);

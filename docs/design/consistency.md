@@ -10,8 +10,19 @@ matching the container does not establish that its inherited text is current.
 
 ## Shared system
 
-- **F7 / F29 · Mono weights.** `web/src/styles/fonts.js` loads JetBrains Mono 400/500/600.
-  Gym and journal CSS request heavier mono weights. Normalize the uses or supply the faces.
+- **One typeface (owner ruling, 2026-11-30).** Every surface sets its text in one face: Inter on web, the system face
+  on iOS and Android, with tabular figures for gym's numerals; code and keys keep a system mono and the journal keeps
+  Caveat (`brand-foundations.md`, Type). The six Figma files draw web and iOS boards in Inter (iOS's SF stand-in) and
+  Android boards in Roboto; code specimens are Roboto Mono. Three gaps remain:
+  - *Library publish.* The Design System's styles and components are re-faced but unpublished, so text inside its
+    instances and bound to its styles in the five product files still draws Nunito, Baloo 2 and JetBrains Mono (the
+    Android rack's load among them) until the library is published and each file accepts the update.
+  - *Tabular figures.* The Plugin API cannot set OpenType features, so no board has `tnum` on. Switch on Tabular figures
+    in the numeral styles — Design System `Figures/*`, Roadmap `Figures/*`, Journal `Tabular/*`, Gym's numeral `Gym/*`
+    and `Gym/Web/*` styles and `iOS / numeral` (their descriptions say so) — and on the gym boards' raw numerals.
+  - *Approved boards.* The Design System Type study (409:22) still calls the phones out of scope, and the Marketing
+    Site redesign READ ME (274:2543) still names Baloo 2. Marketing's Product stories (234:1292, 171:39) show
+    screenshots captured in the retired faces. Each needs the owner's call.
 - **F8 · Unused numeral tokens.** `gymTokens.css` declares `--weight-size`, `--weight-leading`
   and `--reps-size`; no web rule consumes them. Remove them or give them a real consumer.
 - **4j · Text scaling.** Check iOS layout reflow against the shared Dynamic Type ramp and
@@ -656,8 +667,8 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   draws it, so the page is built to the NOTE and 03.4's row reads *Sky · Reset returns 1 step to Locked*; no board
   words the band after a step completed on its page opens nothing, or after a Reset that locks nothing, and they are
   built as *Read the wind done*, the Board's sentence, and *Read the wind reset*; every board of the page draws
-  the Coach circle or composer, and the page is built without it until its screen is, so a Locked or a Done step's
-  foot holds the band alone and the … menu holds *Open in Graph*, *View
+  the Coach circle or composer, which the page shows where Coach is in the room, and where it is not, a Locked or a
+  Done step's foot holds the band alone; the … menu holds *Open in Graph*, *View
   Branch*, *Attach a Roadmap* on a step that opens none, and *Delete Step*; the roadmap's one starting step keeps no
   *Delete Step*, so its menu holds the others alone, and no board draws that step's menu; a link row shows the address's host as it is written, so *www.* stays where the
   address has it; an Undo of Reset marks the step done at the Undo's time, as the web's does, so the step then leads
@@ -962,12 +973,21 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   steps, is not listed, as on the web; a person whose last roadmap was deleted elsewhere stands on *No roadmaps yet*,
   which has no title menu and so no way to Set Aside; and 10.5a draws the title menu before 01.3's tiles, which the room
   draws there too.
-- **Roadmap · iOS · the foot's + at the largest text.** Section 12's note gives the foot's + and the Coach
-  circle `.accessibilityShowsLargeContentViewer()`, and 02.16 gives the +'s long press the menu with *Paste Steps*. At the
-  accessibility sizes the Large Content Viewer takes the long press, and lifting the finger opens New Step, so *Paste
-  Steps* could not be reached there. The + keeps its size at every text size and its menu, with no Large Content Viewer
-  (`RoadmapRoom.swift`); the Coach circle and the switch row's circles show it. To rule: the + as built, or another way
-  to *Paste Steps* at the accessibility sizes.
+- **Roadmap · iOS · the review at the accessibility sizes.** No board draws the review sheet's Graph segment (11.10)
+  at an accessibility size. Its legend of *Added*, *Changed*, *Removed* and *New link* stands on one line where it fits
+  and one mark to a line where it does not, as at AX5 (`ReviewGraph.legend`, capture
+  `12.4-roadmap-coach-review-graph-ax5`). On Changes, a row's mark keeps the column every list of the room gives its
+  symbol, at the size the largest standard text gives it, so at AX5 it is smaller than 12.4 draws it
+  (`SymbolColumn`). To draw or rule: the legend at the accessibility sizes, and the mark's size there.
+- **Roadmap · iOS · the proposal card's targets.** The card's *Reject* and *Review* (11.9) are the system's bordered
+  buttons at their regular size, under the 44 pt target below the accessibility sizes: 34 pt high at the default text
+  and 40 pt at the largest standard size, then 46 pt at AX1 and 74 pt at AX5, measured on an iPhone 17 on iOS 27.0. No
+  stock control keeps their drawing with a 44 pt target, so they stand as drawn (`CoachProposalCard.decisions`). To
+  draw or rule: a 44 pt button on the card, or the drawing as built.
+- **Roadmap · iOS · 12.2's foot as built.** At AX5 the step page's foot stands in the bottom bar every room's screens
+  share (`ReachBand`): beside the Coach circle under *Complete*, the page's text scrolls through, where 12.2 draws the
+  foot clear of it; and *Complete* reads in the regular weight of the shared primary (`RoomPrimaryStyle`), where 12.2
+  draws it heavier. To draw or rule: the foot and the label as built, or a change to the shared parts for every room.
 - **Roadmap · iOS · what Coach's proposals leave for the boards.** Section 11's proposals, their review and Coach's
   photo are built from 11.7b, 11.9 to 11.16c, 11.22b and 11.24. The review's Graph (11.10, 11.14 to 11.14d) draws the roadmap in the room's own Graph layout, as the
   Graph tab shows it, where the boards draw a top-down tree; the marks and the legend are as drawn, and a proposed step
@@ -1381,15 +1401,19 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 
 ## Journal
 
-- **Talk is live, and built from nothing yet.** The iPhone's live Talk is drawn in Journal · iOS 03.11P–03.33P
-  with 03.1Pb, 03.2Pb and 03.7Pb, ✅ Ready for dev since the owner approved them on 2026-11-28, and worded in
-  [Talk — iOS Journal](ios/journal-talk.md); the finished recording of 03.1P–03.8P is 🗄 archived. Nothing of
-  Talk's screens is built. The web is not drawn.
+- **Talk on the web is not drawn.** The iPhone's live Talk is drawn in Journal · iOS 03.11P–03.34P with 03.1Pb,
+  03.2Pb and 03.7Pb, worded in [Talk — iOS Journal](ios/journal-talk.md), and built; the finished recording of
+  03.1P–03.8P is 🗄 archived. The web's Talk is still the finished recording, and is not drawn live.
   Its *No audio is kept anywhere* (`journal.talk.promise`) is untrue of the service's 30 days, and
   `web/public/privacy.html` names OpenAI for Talk without them; both change with the build that ships live Talk.
-- **Talk · an Undo that changed nothing.** Undo writes only while the page is exactly as the take left it, so a
-  page another device changed in between is left alone. 03.34P proposes the band's line, *Couldn't undo. The page
-  changed.*, as Roadmap · iOS 02.10d says *Couldn't bring back* of its rooms. 🧪, for the owner.
+- **Talk · the sign-in door's chrome.** 03.12P draws the Shell's room sign-in under an xmark circle with no title and a
+  white *Use email instead*; the built door is the Shell's own, as Roadmap's Fork opens it: *Close*, the title *Sign in*
+  and the email door in the Shell's brand. Talk's reason over it is as drawn. Redraw 03.12P on the Shell's door, or rule
+  the door's chrome for every room.
+- **Talk · the lit passage's colour in the NOTE.** The NOTE of 03 · Talk is live names
+  `JournalPalette.uiHighlight`, the lamp at 24 %, for the passage lit while Undo stands; the design's words and the
+  drawn 03.18P, 03.20P, 03.24P and 03.30P use `journal/lamp-soft` in a block radius 8, which the iPhone builds. Bring
+  the NOTE to the boards.
 - **Talk · VoiceOver and the open microphone.** A take captures with echo cancellation off (§5.2), so VoiceOver's
   speech can be heard by the microphone and written on the page. The boards announce nothing while a take runs and
   carry its start, last minute and end by haptics. Not checked on a device.
@@ -1397,6 +1421,31 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   sentence belongs wherever Talk is offered; the board is the subscriptions work's.
 - **Talk · the system's microphone dot.** The Design System's Theme has no `ios/system/orange`, so no board draws
   the dot iOS shows while the microphone is open; the NOTE names it.
+- **Talk · the band without Windmill One.** 03.26P's row 4 and the NOTE say a press without Windmill One opens the
+  store door (04.3P) and draw no band; the iPhone says *Talk is part of Windmill One.* in the band with the dismiss,
+  as [Talk — iOS Journal](ios/journal-talk.md) rules until the store door exists. Bring 03.26P and the NOTE to the
+  document.
+- **Talk · the timed Stop's element.** The NOTE names a `Label` with `.titleAndIcon`; the system's bottom bar draws a
+  Label's icon alone whatever its style, so the iPhone sets `stop.fill` and the time side by side in the Button.
+  Bring the NOTE to the build.
+- **Talk · the band at accessibility sizes.** 03.28P–03.31P are titled Largest text and set sizes no Dynamic Type size
+  has, with 14 pt above and below the band's words where `RoomTransient` keeps 4 pt at every size. Redraw the four
+  boards at a named size from a capture.
+- **iOS band · the dismiss mark.** The band component draws the xmark 7 pt wide on a 1.8 pt stroke; `RoomTransient`
+  draws the symbol at the band's type size in regular weight. Redraw from a capture, or set the symbol's size in the
+  component.
+- **iOS · one apostrophe.** The boards set the typographic apostrophe; the string catalogue holds it in 94 strings and
+  the typewriter one in 29. Rule one form in the [communication guide](communication.md) and bring the catalogue to it.
+- **iOS band · past its cap at the largest text.** A three-line band over its control passes `BoundedBand`'s 180 pt at
+  AX3 and stands 1 pt from the bar (03.30P); tracked on the dogfood node `ios-bounded-band-overflows-at-largest-text`
+  with the owner's question.
+- **Echoes · the voice-note label is the page's.** An echoed passage reads *from your voice note* by its page's
+  `source` (`journal.echoes.spoken` on the web, `JournalEchoMatch.provenance` on iOS), and a page that holds spoken
+  words stays `spoken` under typing and when a signed-out page is joined into it (Journal Talk §5.3), so typed
+  words on such a page carry the label; `backend/products/journal/ECHOES.md` says spoken passages are labelled
+  separately. Owner ruling (2026-11-29): the label stays at the page's level and is reworded so it is true of a
+  page that holds a voice note, on the iPhone and the web. The words are a designer's to draft and the owner's to
+  approve; the work is tracked on the dogfood node `echoes-voice-note-label-is-per-page`.
 - **iOS journal first run · R117.** AX3 keeps the longer privacy fact in a scrollable page.
 - **iOS journal without mood and energy (owner, 2026-11-08).** The iOS room draws no scale rows, no
   invitation and no ratings on earlier pages; the stored values and sync keep them, and the web still draws
@@ -1408,9 +1457,8 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   and no filled accent button in the room, so the count is the same lamp-soft capsule in both states, in a
   44 pt target a stock mini capsule cannot hold, and its VoiceOver value says Open. Redraw the open count,
   or rule the exception.
-- **iOS journal bar before Search and Talk.** 05.1A–05.6P draw Talk beside Write in the bottom bar and
-  Search beside the account button; neither is built, so Write stands alone and the account button keeps
-  its own capsule until they ship.
+- **iOS journal bar before Search.** 05.1A–05.6P draw Search beside the account button; it is not built, so
+  the account button keeps its own capsule until it ships.
 
 - **Mood and energy entry.** [Input alternatives](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=204-1159)
   compare quiet rails, a folded picker and a number ribbon. The folded picker is the recommendation,
@@ -1631,7 +1679,7 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
   Daylight, a 56 dp FAB and a 48 dp account target at standard and 320 dp/200% text.
   Boards 02.1 `1252:27415`, 02.7 `1252:30574`. *Weigh in*: 9q. The current Coach proposal card and
   Review destination remain while action appearance changes are deferred at the user's request; its words are set in
-  Nunito, as 02.1 sets the row it stands for.
+  the system face, as the build sets the row it stands for.
 - **11h · Coach-led setup on Android.** Journey 01 draws the iOS setup in Material form. The build draws the greeting
   with its anchors (01.1 `1252:4776`, 01.2 `1253:28196`), photos (01.4, 01.5), the signed-out answer (01.19), and the
   routines a turn creates, landed at once with their card (01.8 `1902:34546`, 01.16 `1902:34644`). An unavailable or
@@ -1672,9 +1720,9 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
   label, reveals the placeholder and accents the outline. Reconcile the drawing's empty/unfocused
   state with the native component. Native acceptance must compare unfocused and focused states
   separately; this does not authorize a custom floating-label field.
-- **11n · Android specimens.** The boards set text in Nunito and JetBrains Mono. The app bundles both
-  for its chrome, native controls, number stepper, status line and Coach, and sets its reading text and
-  readouts in the system sans and mono (`ui/GymType.kt`, `platform/design/Tokens.kt`); system parts
+- **11n · Android specimens.** The boards set text in Nunito and JetBrains Mono. The app bundles no face: it sets
+  every word in the system sans and every number in its tabular figures, and only Coach's code in the system mono
+  (`ui/GymType.kt`, `platform/design/Tokens.kt`); system parts
   come from the team Material 3 Design Kit, themed with the Windmill Theme roles. Native
   implementation uses Compose Material 3.
 - **11o · A proposal with no conversation.** The waiting-proposal row on Routines (02.1) opens the
@@ -1823,11 +1871,11 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
   value its screen drew, so the drift from 00.2's ramp now sits in those two files:
   - *Ramp.* 00.2 draws root title 24 Bold, sheet title 28 ExtraBold, section 17 Bold, row 16 Bold /
     13, target mono 13, label 13 Bold, button 16 Bold, note line mono 12 and weight numeral 104
-    ExtraBold. Android draws the root title in Nunito 22 Bold on 28, and so the sheets headed by a ✕ Close
+    ExtraBold. Android draws the root title in 22 Bold on 28, and so the sheets headed by a ✕ Close
     (*Fix set*, *Edit movement*, *Weigh in*, the movement form, *Add movement*); other sheet titles at
     28 Bold on 36 (*This workout*), 26 ExtraBold on 32 (You, *Delete your account?*), 26 Bold on 36 (a proposal)
-    and Nunito 28 ExtraBold on 36 (*What Coach read*); section titles at
-    18 Bold on 24, 18 Bold on 25, 17 Bold on 23 and 17 Bold on 24; the rack's load in Nunito 88
+    and 28 ExtraBold on 36 (*What Coach read*); section titles at
+    18 Bold on 24, 18 Bold on 25, 17 Bold on 23 and 17 Bold on 24; the rack's load in 88
     ExtraBold on 92. Row, target, label, button and note line match.
   - *Line heights.* One size stands on several leadings: 16 on none, 21, 22, 23 and 24; 14 on none,
     18, 20 and 21; 13 on none, 18 and 20; 12 on none, 16 and 17.
@@ -2136,8 +2184,7 @@ Android. It and the product differ in these places.
 - **6y · Android's exchange against its boards.** Where the build and the drawings differ: 08.36's rows are no doors,
   so What Coach read opens no workout; 08.35 and 08.36 draw no card beside their *wrote a proposal* step, and the build
   draws the card when the call lands, as iOS does; 08.35 and 08.52 end their running words on an ellipsis, which the
-  build leaves out, as iOS does; What Coach read stands 502 dp where 08.36 draws 496, because a single line of Nunito
-  keeps its font's height under a smaller leading (the title 38 dp against 36, a row's title 20.5 against 20) and the
+  build leaves out, as iOS does; What Coach read's height against 08.36's 496 dp is unmeasured in the system face, and the
   gaps round to whole pixels; 08.69's close glyph is the kit's inverse-on-surface, which barely reads on its band, so
   the build draws it in text/secondary; 08.70 stands the read tally 16 dp under the answer where 01.19 and 08.36 stand
   it 6 dp under, and the build holds the 6; the note card comes from 08.25, which draws one paragraph, so the build
@@ -2315,8 +2362,9 @@ Android. It and the product differ in these places.
   *The log*, and Android uses it for both its tab and root title. Code still differs: Android
   *Exercise {i} / {n}* (`presentation/LiveSession.kt:134`), *Rename movement*,
   *No sessions yet*, *First session*, *This session*, *Discard session*, *Check my
-  last session.* (`LoggerScreen.kt`, `LogScreen.kt`, `AssemblySheet.kt`, `FinishScreen.kt`); the web's *No sessions yet.*, *no
-  session · …* and Coach's *… sessions* receipt (`Log.jsx`, `progress.js`, `coach.js`, `DateJump.jsx`).
+  last session.* (`LoggerScreen.kt`, `LogScreen.kt`, `AssemblySheet.kt`, `FinishScreen.kt`); the web's filtered log's
+  *No {movement} sessions*, and the progress rail's and the record's *# sessions* and *no session · …*
+  (`logbook/history.js`, `progress.js`, `record.js`).
 
 ### Figma reconciliation
 
@@ -2333,7 +2381,7 @@ Android. It and the product differ in these places.
   until its mode is set; the Toast has no Neutral tone, which the web's `Toast tone="neutral"` has.
 - **The sign-in question's dialog.** WD9 draws the shell's question 480 px wide with a 17 px Nunito title and medium
   answers, and its answers start at the left. Roadmap Coach 10.4 draws it 460 px wide with compact answers. The web
-  builds flow 50's `AccountDecision` for every product (540 px, the 28 px display title, large answers at the right,
+  builds flow 50's `AccountDecision` for every product (540 px, the 28 px title, large answers at the right,
   Cancel sign-in at the left). The drawings should agree on one.
 - **A list in the sign-in question.** WD9 writes *1 workout, 2 routines and 3 weigh-ins*; the web joins the kinds with
   the locale's list rule, as roadmap's landing lines do, and English's rule writes *1 workout, 2 routines, and 3
@@ -2344,7 +2392,7 @@ Android. It and the product differ in these places.
   local. The Shell file's ✅ section *Where to start? · the Roadmap door* (`326:7899`) holds boards named 🔨 In dev
   (`326:7900`, `326:7971`).
 - **The Design System's Select** (`294:129`) draws rows about 100 px tall and no compact variant, where `forms/Select.jsx`
-  is a combobox with compact rows and a `compact` variant (a mono value, the listbox under the trigger's right edge) that
+  is a combobox with compact rows and a `compact` variant (a value in tabular figures, the listbox under the trigger's right edge) that
   WD3.2 and WD10 draw as a local part.
 - **The home door's gym accent.** The Design System's `Brand:light/shell/home/gym/accent` is `#137A6C` in the file, as gym's
   day is verdigris (owner, 2026-11-26); its subscribers see iris until the owner publishes the library.
@@ -2363,6 +2411,16 @@ Android. It and the product differ in these places.
   against the shared domain vectors and each surface's test fixtures.
 - **F45 · History reach.** Verify that narrow scroll containers expose their final rows and end
   marker; a clipped drawing is not a usable scroll state.
+- **The gym web room opens on The log.** `#/gym` draws The log and the routines list lives at `#/gym/routines`; every
+  web shell reads The log · Routines · Coach. WD8.4, the signed-out first visit, still draws that visit landing on Routines.
+- **WL · The log as a paper table.** The build differs from the Gym file's WL section (`2255:17816`) in four places:
+  - WL.9 draws a band for a workout still open; the build draws none, and the room's WorkoutBar carries it.
+  - WL.2's note puts the Bodyweight filter at `?exercise=bodyweight`; the build reads `?only=bodyweight`.
+  - The Routine head's list (`2268:20841`) offers a Free session entry; the build offers none, because the history query
+    cannot ask for workouts without a routine.
+  - Under 1360 a Movement filter shows that movement's compact card in place of its chart, a state no frame draws.
+
+  The old Record / Log boards and Start here's *02 · The log* paragraph describe the list-and-reader log the table replaced.
 - **F59 · Web navigation.** The owner deferred navigation changes. Reconcile narrow Coach
   shortcuts, contextual rail, public-reader chrome, back glyphs, sheet scrims and the empty-filter
   Log footer. Preserve Rename, More movement facts and contextual Log/Workout actions where a
@@ -2413,9 +2471,6 @@ bought in a store are drawn at 🚧 in the Shell file, section `302:361`.
   and whether a roadmap kind may use brick when brick is excluded from landing chrome.
 - **0m · First paint.** `appBoot.js` does not reset the browser's body margin before the main
   stylesheet arrives. Check and remove the resulting landing layout shift.
-- **F23 / F24 · Email templates.** `magic-link-fork.html` lacks the light-only CSS rule used by
-  the other templates. The dormant `magic-link-signup` asset pair uses double-brace URL
-  interpolation; remove or reconcile it before use. The signup asset is not selected by the sender.
 - **F25 · Changelog.** The public changelog contains only July entries. Keep its material-change
   record consistent with the commitment in Terms.
 - **F27 · Nudge template.** `ResendNudgeSender.cpp` references `journal-nudge`, but no template

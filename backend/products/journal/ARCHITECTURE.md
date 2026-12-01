@@ -118,13 +118,16 @@ replacement that archives a non-empty outgoing head, even when its text is ident
 its text revision. It replaces the writer's words without merging a competing page, and the stored
 body is never marked as a conflict merge. A blank winning body is stored as an empty body with null
 scores and typed source. Clients normalize blank drafts before validation and do not queue new blank
-pages; clearing a pending anonymous page cancels its claim and retains invitation state.
+pages; clearing a pending anonymous page cancels its claim and retains invitation state. The server saves
+the `source` a save hands it: keeping a spoken page spoken under typing is the clients' rule, in the
+[journal domain corpus](../../../packages/api-contract/journal/domain/README.md).
 
 `journal.claimPage(day, body, mood, energy, source, claimId)` moves a page written signed-out into
 the account at sign-in, keeping A.3's account-first concatenation: the account's text, a blank line,
 then the signed-out text. When either is blank the other stands, and when the signed-out text already
 contains the account's trimmed text it stands alone. An unanswered score falls back to the account's.
-A blank legacy contribution retains the account's scores and source as well as its writing. The page is stamped from the account's content clock with actor `srv`. The `claimId` (1–128
+The joined page is spoken when the signed-out page is spoken, or the account's page holds text and
+is spoken. A blank legacy contribution retains the account's scores and source as well as its writing. The page is stamped from the account's content clock with actor `srv`. The `claimId` (1–128
 bytes) receipt makes retries idempotent; a changed raw payload under that claim id is
 `claim-conflict`. A joined body over the cap is `too-large`. Both commands refuse a day that is not a
 calendar day `invalid`.
@@ -294,8 +297,7 @@ invalid dates with 400 `bad date`, and keeps the diagnostic 200 response describ
 
 ## Voice
 
-Transcription is bought from an ASR vendor (`OpenAiTranscriber`, OpenAI `gpt-4o-transcribe`, which
-OpenAI lists as deprecated and shuts down on 2027-02-26), behind `ports/Transcriber.h`: `configured()` plus one asynchronous `transcribe(user, audio, mimeType, done)`.
+Transcription is bought from an ASR vendor (`OpenAiTranscriber`, OpenAI `gpt-transcribe`), behind `ports/Transcriber.h`: `configured()` plus one asynchronous `transcribe(user, audio, mimeType, done)`.
 `done` fires exactly once, on any thread, with a `Transcription`: the text, where an empty text is a
 take with no words and never a failure; or no text and the AI allowance code that kept the audio on
 the server; or neither, a failure to transcribe.
@@ -312,7 +314,7 @@ allowance and refuses one that is not a Windmill One grant, as the free allowanc
 grant in force draws on, as `funding_required` whatever that allowance holds, then one that is not `ok`
 with its own code. The
 transcriber's admission then holds the take's ceiling on a Windmill One grant before any audio leaves,
-refusing any call without one in force as `funding_required`, and settles it at the tokens the vendor billed; a refused admission answers under
+refusing any call without one in force as `funding_required`, and settles it at the audio duration the vendor billed; a refused admission answers under
 the code that refused it and gives the take's bytes back to `kVoiceBytesPerDay`. Both answer as Coach's allowance refusals do:
 `code`, `reason` (`allowance_exhausted`, `request_exceeds_remaining` or `unavailable`), `error` and
 the `allowance` object, 429 for `subject_exhausted` and 503 for every other ledger code. With them
