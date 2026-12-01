@@ -2,7 +2,7 @@
 // columns scroll together. At 1024px and up all three stand; below it one side column folds to a rail that stays in view,
 // and Show swaps which one, Up next never folds.
 
-import React, { useContext, useId, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './columns.css';
 import { track } from '../../../telemetry/beacon.js';
 import { hueOf } from '../theme.js';
@@ -41,7 +41,7 @@ function railStops(column) {
 export function BoardColumns({
   board, focusBoard = board, band, railed, onShowRail, selectedId, onSelect, doneExpanded, onExpandDone, query = new BoardQuery(), onQuery, onComplete, onDelete, arrived = new Set(), leaving = new Set(), dimmed = new Set(), pinned = new Set(), settle, counts = board, marks = null,
 }) {
-  const showPressed = useRef(false);
+  const showPressedAt = useRef(null);
   const [scrolled, setScrolled] = useState(false);
   const stage = columnStage({ band, railed });
   const upNextRest = useContext(UpNextRest);
@@ -63,17 +63,20 @@ export function BoardColumns({
   const roving = useRovingFocus(layout, { recoveryLayout, existingIds: focusBoard.states, onDelete, onComplete });
   const everyEmpty = board.columns.every((column) => column.count === 0);
 
-  // The rail that was pressed has stood up and a new rail took its place, so focus moves to that rail's Show, which stays in
-  // view and so moves nothing.
-  useEffect(() => {
-    if (!showPressed.current) return;
-    showPressed.current = false;
-    roving.ref.current?.querySelector('.st-board-columns-show')?.focus({ preventScroll: true });
+  // The rail that was pressed has stood up and a new rail took its place. The Board stays where Show was pressed, which
+  // WebKit forgets when the swap shrinks the Board, and focus moves to the new rail's Show, which stays in view.
+  useLayoutEffect(() => {
+    const scrollTop = showPressedAt.current;
+    if (scrollTop === null) return;
+    showPressedAt.current = null;
+    const scroller = roving.ref.current;
+    scroller.scrollTop = Math.min(scrollTop, scroller.scrollHeight - scroller.clientHeight);
+    scroller.querySelector('.st-board-columns-show')?.focus({ preventScroll: true });
   }, [railed]);
 
   const show = (column) => {
     track('roadmap_board_rail', { column });
-    showPressed.current = true;
+    showPressedAt.current = roving.ref.current.scrollTop;
     onShowRail();
   };
 

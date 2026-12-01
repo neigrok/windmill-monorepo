@@ -2,7 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { createServer } from 'vite';
 import { roomPage, withBrowserErrors } from '../browserFixture.js';
 
@@ -204,7 +204,7 @@ window.columnInView = (column) => {
 window.entryReady = true;
 `;
 
-let server, browser, origin;
+let server, browser, webkitBrowser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-board-scroll-test`,
     plugins: [{ name: 'board-scroll-test', enforce: 'pre',
@@ -234,11 +234,12 @@ const ready = (async () => {
   browser = await chromium.launch({ headless: true });
 })();
 after(async () => {
-  try { await ready; } finally { await browser?.close(); await server?.close(); }
+  try { await ready; } finally { await browser?.close(); await (await webkitBrowser)?.close(); await server?.close(); }
 });
 
-async function openCap(viewport, breakpoint) {
-  const page = await browser.newPage({ viewport });
+async function openCap(viewport, breakpoint, engine = 'chromium') {
+  const launched = engine === 'webkit' ? await (webkitBrowser ??= webkit.launch({ headless: true })) : browser;
+  const page = await launched.newPage({ viewport });
   await page.goto(`${origin}/board-scroll-test`);
   await page.waitForFunction(() => window.entryReady);
   await page.evaluate(() => document.fonts.ready);
@@ -464,18 +465,39 @@ test('Chromium: folding the focused Done column to the tablet rail hands focus t
   }
 });
 
-test('Chromium 1000: Show on the rail while deep swaps the rail and leaves the Board where it stands', async () => {
-  await ready;
-  const { page } = await openCap({ width: 1000, height: 900 }, 'tablet');
-  try {
-    await withBrowserErrors(page, async () => {
-      await page.evaluate(async () => { window.scrollers()[0].scrollTop = 30000; await window.settle(); });
-      await page.getByRole('button', { name: 'Show Done' }).click();
-      await page.waitForFunction(() => document.activeElement.textContent.includes('Show Locked'));
-      await page.evaluate(() => window.settle());
-      assert.deepEqual(await page.evaluate(() => ({ scrollTop: window.scrollers()[0].scrollTop, rail: document.querySelector('.st-board-columns-rail').dataset.column })), { scrollTop: 30000, rail: 'locked' });
-    });
-  } finally {
-    await page.close();
-  }
-});
+// WebKit drops the scroll when a swap shrinks the Board, from deep inside to 3864 and from the bottom to 0.
+for (const engine of ['chromium', 'webkit']) {
+  test(`${engine} 1000: Show on the rail keeps the Board where it stood, or at its new end when the swap shortens it past there`, async () => {
+    await ready;
+    const { page } = await openCap({ width: 1000, height: 900 }, 'tablet', engine);
+    try {
+      await withBrowserErrors(page, async () => {
+        const show = async (name, top) => {
+          await page.evaluate(async (top) => {
+            const scroller = window.scrollers()[0];
+            scroller.scrollTop = top ?? scroller.scrollHeight;
+            await window.settle();
+          }, top);
+          const before = await page.evaluate(() => window.scrollers()[0].scrollTop);
+          await page.getByRole('button', { name: `Show ${name}` }).click();
+          await page.waitForFunction((name) => document.activeElement.textContent.includes(`Show ${name === 'Done' ? 'Locked' : 'Done'}`), name);
+          await page.evaluate(() => window.settle());
+          return page.evaluate((before) => {
+            const scroller = window.scrollers()[0];
+            return { before: Math.round(before), after: Math.round(scroller.scrollTop), end: Math.round(scroller.scrollHeight - scroller.clientHeight), rail: document.querySelector('.st-board-columns-rail').dataset.column };
+          }, before);
+        };
+        const fromBottom = await show('Done', null);
+        const back = await show('Locked', fromBottom.after);
+        const deep = await show('Done', fromBottom.end - 4000);
+        assert.deepEqual({ fromBottom, back, deep }, {
+          fromBottom: { before: fromBottom.before, after: fromBottom.end, end: fromBottom.end, rail: 'locked' },
+          back: { before: fromBottom.end, after: fromBottom.end, end: back.end, rail: 'done' },
+          deep: { before: fromBottom.end - 4000, after: fromBottom.end - 4000, end: deep.end, rail: 'locked' },
+        });
+      });
+    } finally {
+      await page.close();
+    }
+  });
+}
