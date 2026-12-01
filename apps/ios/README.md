@@ -171,7 +171,7 @@ fails on any warning but a deprecation kept from the App's or WindmillKit's sour
 warnings a `@preconcurrency` downgrade leaves, which warnings as errors do not escalate (kit §10.1). Run it the same way
 locally, over a derived data folder or a package's `.build`. The App's unit tests compile `SyncTesting`. The
 probe build, the layering test and the Release build share one package checkout per app, under `WM_SOURCE_PACKAGES`.
-Main's job keeps those checkouts and Sentry's frameworks in the Actions cache for every iOS job that builds an app, keyed
+On main the job keeps those checkouts and Sentry's frameworks in the Actions cache for every iOS job that builds an app, keyed
 on the App's and SyncProbe's `project.yml` and the packages' `Package.resolved`; a job that misses resolves them from
 the network. Main's first run of the day also keeps two builds, keyed by the day and the Xcode build: the Sync, Agent,
 WindmillKit and engine-surface `.build` folders with the Release build, and the App's test build. Every job that builds
