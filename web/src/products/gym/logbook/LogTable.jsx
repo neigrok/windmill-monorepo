@@ -3,10 +3,10 @@ import { ClipboardList, Clock, MessageSquare, MoreHorizontal, Pencil, PersonStan
 import { Button } from '../../../design-system/index.js';
 import { readSetFields } from '../correction/correction.js';
 import { t } from '../i18n/index.js';
-import { CLOSED_ITSELF_NOTE, dayLabel, fmt, fmtKg, NO_ROUTINE, recordHref, timeLabel, tonnageLabel } from '../log.js';
+import { CLOSED_ITSELF_NOTE, dayHeading, dayLabel, fmt, fmtKg, NO_ROUTINE, recordHref, timeLabel, tonnageLabel } from '../log.js';
 import { gapLabel, msOfDateLocal, tableReading } from '../bodyweight/bodyweight.js';
 import { weightUnit } from '../units.js';
-import { monthLabel } from './history.js';
+import { monthHeading } from './history.js';
 import './table.css';
 
 const SETS_SHOWN = 5;
@@ -29,7 +29,7 @@ export function cellLoad(weightKg, basis, unit = weightUnit()) {
   return `${basis === 'added' && weightKg > 0 ? '+' : ''}${fmt(weightKg, unit)}`;
 }
 
-const dayOf = (text) => dayLabel(msOfDateLocal(text));
+const dayOf = (text) => dayHeading(msOfDateLocal(text));
 // The day menu's acts, each drawn with its glyph.
 const MENU_ICONS = { edit: Pencil, share: Share2, review: ClipboardList, discard: Trash2 };
 const monthOf = (text) => text.slice(0, 7);
@@ -77,7 +77,7 @@ export function LogTable({ bands, view = 'days', heads = null, narrow = false, d
     month = monthOf(text);
     if (!changed || (first && !always)) return null;
     return <div role="row" className="gym-log-month" key={`month-${month}`}>
-      <span role="rowheader">{monthLabel(Number(text.slice(0, 4)), Number(text.slice(5, 7)))}</span>
+      <span role="rowheader">{monthHeading(Number(text.slice(0, 4)), Number(text.slice(5, 7)))}</span>
     </div>;
   };
   return (
@@ -120,7 +120,7 @@ function DayBand({ band, outlined, cells }) {
   return (
     <div role="rowgroup" className={`gym-day${outlined ? ' is-outlined' : ''}`} data-session={band.sessionId}>
       <div role="row" className="gym-day-band">
-        <span role="rowheader" className="gym-col-date">{dayLabel(band.startedAt)}</span>
+        <span role="rowheader" className="gym-col-date">{dayHeading(band.startedAt)}</span>
         <span role="gridcell" className="gym-col-routine">{band.routineName ?? NO_ROUTINE}</span>
         <span role="gridcell" className="gym-day-facts">
           {band.weighIn && <span className="gym-fact" aria-label={t('gym.logbook.weighedFact', { weight: tableReading(band.weighIn.weightKg, unit), unit })}>
@@ -147,7 +147,7 @@ function FoldedDay({ band, outlined, cells }) {
   return (
     <div role="rowgroup" className={`gym-day is-folded${outlined ? ' is-outlined' : ''}`} data-session={band.sessionId}>
       <MovementRow band={band} row={row} cells={cells} lead={<>
-        <span role="rowheader" className="gym-col-date">{dayLabel(band.startedAt)}</span>
+        <span role="rowheader" className="gym-col-date">{dayHeading(band.startedAt)}</span>
         <span role="gridcell" className="gym-col-routine">{band.routineName ?? NO_ROUTINE}</span>
         <span role="gridcell" className="gym-col-movement gym-folded-totals">
           {tonnage ? t('gym.logbook.repsTonnage', { reps: row.reps, tonnage }) : t('gym.logbook.repsOnly', { reps: row.reps })}

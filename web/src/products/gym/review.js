@@ -1,5 +1,5 @@
 import { t } from './i18n/index.js';
-import { dayLabel, durLabel, entryLabel, fmt, nameOfMovement, NO_ROUTINE, timeLabel } from './log.js';
+import { dayHeading, dayLabel, durLabel, entryLabel, fmt, nameOfMovement, NO_ROUTINE, timeLabel } from './log.js';
 import { weightUnit } from './units.js';
 
 export const RECORD_TITLE = t('gym.review.recordTitle');
@@ -8,7 +8,7 @@ export function finishHead({ startedAt, finishedAt, routine = null, slight = fal
   return {
     title: slight ? t('gym.review.endedEarly') : t('gym.review.finished'),
     subtitle: routine ?? (first ? t('gym.review.firstSession') : NO_ROUTINE),
-    when: `${dayLabel(startedAt)} · ${timeLabel(startedAt)} – ${timeLabel(finishedAt)}`,
+    when: `${dayHeading(startedAt)} · ${timeLabel(startedAt)} – ${timeLabel(finishedAt)}`,
   };
 }
 

@@ -1,5 +1,5 @@
 import { t } from '../i18n/index.js';
-import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
+import { FORMAT_LOCALE, capitalized } from '../../../platform/i18n/index.js';
 import { weightUnit } from '../units.js';
 import { GymVolume, VolumePart } from '../domain/training.js';
 
@@ -11,10 +11,15 @@ const MONTH = new Intl.DateTimeFormat(FORMAT_LOCALE, { month: 'short' });
 const MONTH_YEAR = new Intl.DateTimeFormat(FORMAT_LOCALE, { month: 'long', year: 'numeric' });
 
 export function monthShort(month) {
-  return MONTH.format(new Date(2000, month - 1, 1));
+  return capitalized(MONTH.format(new Date(2000, month - 1, 1)));
 }
 
-// A month row's words, and a month's name wherever the log says one in full.
+// A month row's heading: `November 2026`, French `Novembre 2026`.
+export function monthHeading(year, month) {
+  return capitalized(monthLabel(year, month));
+}
+
+// A month's name wherever the log says one in full, in a sentence's lower case where the language has one.
 export function monthLabel(year, month) {
   return MONTH_YEAR.format(new Date(year, month - 1, 1));
 }

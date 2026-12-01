@@ -5,7 +5,7 @@
 import React, { useRef } from 'react';
 import { ChevronRight, Trash2 } from 'lucide-react';
 import { Id } from '../../../platform/domain-kit/entities.js';
-import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
+import { FORMAT_LOCALE, capitalized } from '../../../platform/i18n/index.js';
 import { track } from '../../../telemetry/beacon.js';
 import { CoachThread } from '../domain/conversation.js';
 import { t } from '../i18n/index.js';
@@ -18,7 +18,7 @@ function dayWords(at, now = new Date()) {
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   if (at >= midnight) return t('roadmap.coach.history.today');
   if (at >= midnight - DAY_MS) return t('roadmap.coach.history.yesterday');
-  return DATE.format(at);
+  return capitalized(DATE.format(at));
 }
 
 // A row's tag: what the conversation is about, and the proposal it made, its changes counted and its state where it is

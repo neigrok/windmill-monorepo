@@ -1,5 +1,5 @@
 import { t } from '../i18n/index.js';
-import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
+import { FORMAT_LOCALE, capitalized } from '../../../platform/i18n/index.js';
 
 export class ActivityEvent {
   constructor({ id, actor, verb, nodeId, label, kind, at, summary }) {
@@ -93,5 +93,5 @@ function dayLabel(at, now) {
   const days = Math.round((startOfDay(now) - startOfDay(at)) / DAY_MS);
   if (days <= 0) return t('roadmap.activity.today');
   if (days === 1) return t('roadmap.activity.yesterday');
-  return MONTH_DAY.format(at);
+  return capitalized(MONTH_DAY.format(at));
 }

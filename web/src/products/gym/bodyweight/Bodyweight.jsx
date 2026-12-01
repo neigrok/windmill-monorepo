@@ -12,6 +12,7 @@ import { unitSymbol, weightUnit } from '../units.js';
 import { useDomainRead } from '../useDomainRead.js';
 import { Bodyweight } from '../domain/bodyweight.js';
 import { bodyweightDocument, gymMoment, gymStep, preferencesDocument, weighInInput, weighInKilograms, useGymApi } from '../gymRuntime.js';
+import { capitalized } from '../../../platform/i18n/index.js';
 import {
   axisDate, axisValue, BODYWEIGHT_TITLE, chartCaption, chartDomainOf, chartPointsOf,
   DEFAULT_WINDOW, deleteRefusal, DELETE_VERB, FAILED,
@@ -148,7 +149,7 @@ export function WeighIn({ entry = null, fixedDate = null, opener = null, narrow 
       ? <span className="gym-weigh-day"><Calendar size={16} aria-hidden="true" />{dayLabel(msOfDateLocal(fixedDate))}</span>
       : <DateButton className="gym-weigh-day" value={date} max={today} label={t('gym.bodyweight.dateOf', { day: shownDay })}
         onChange={(value) => { setDate(value); setRefusal(''); }}>
-        <Calendar size={16} aria-hidden="true" /><span>{shownDay}</span><ChevronDown size={14} aria-hidden="true" />
+        <Calendar size={16} aria-hidden="true" /><span>{capitalized(shownDay)}</span><ChevronDown size={14} aria-hidden="true" />
       </DateButton>}
     {refusal && <p id="gym-weigh-refusal" className="gym-weigh-refusal" role="alert">{refusal}</p>}
   </>;
