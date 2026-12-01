@@ -104,8 +104,10 @@ pointer, and once as it comes into view on a phone
   system face on iOS (SF) and Android (Roboto). Weight and size carry hierarchy, never a second
   family. On web the shared parts set their words at 400 and 500 — Button, Tag and a Toast's action
   at 500; Tabs, SegmentedControl and a Toast's sentence at 400 — so no page is anchored by heavy
-  labels. The app's bar follows: the current room at 500, told by its ink, the other rooms at 400, and an Avatar's initial at 500. Gym web sets every word in one ramp of nine roles at 400 and 500, where ink, not weight,
-  separates primary from secondary (Gym Figma type ramp, `--gym-type-*` in
+  labels. The app's bar follows: the current room at 500, told by its ink, the other rooms at 400,
+  and an Avatar's initial at 500; its account menu sets the person's name and the Appearance label
+  at 500 and its rows at 400. Gym web sets every word in one ramp of nine roles at 400 and 500,
+  where ink, not weight, separates primary from secondary (Gym Figma type ramp, `--gym-type-*` in
   `web/src/products/gym/gymTokens.css`). A product room's page title is 500 at 32px on a 40px line,
   −0.022em, 28px on a 36px line under 744px (Gym Figma style `Gym/Web/Title`). Gym's numerals are tabular figures
   (OpenType `tnum`), so a column of loads lines up, and a count readout ("6/17 done") anywhere is

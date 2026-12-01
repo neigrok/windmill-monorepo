@@ -168,7 +168,7 @@ export function AccountSeat({ user, status, size = 36, onSignIn, onSignOut, onSe
                 <Avatar name={name} size={28} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   {user.name?.trim() && (
-                    <div style={{ fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div style={{ fontWeight: 500, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {user.name.trim()}
                     </div>
                   )}
@@ -217,7 +217,7 @@ function AppearanceRow() {
   const labelId = useId();
   return (
     <div style={{ padding: '8px 10px 10px', marginBottom: 4, borderBottom: '1px solid var(--border-subtle)' }}>
-      <div id={labelId} style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--text-tertiary)', marginBottom: 6 }}>{t('shell.appearance.label')}</div>
+      <div id={labelId} style={{ fontSize: 'var(--text-xs)', fontWeight: 500, color: 'var(--text-tertiary)', marginBottom: 6 }}>{t('shell.appearance.label')}</div>
       <SegmentedControl labelledBy={labelId} options={APPEARANCE_OPTIONS} value={choice} onChange={set} />
     </div>
   );
@@ -249,7 +249,7 @@ function MenuRow({ label, detail = null, onSelect }) {
         color: 'var(--text-primary)',
         fontFamily: 'inherit',
         fontSize: 'var(--text-sm)',
-        fontWeight: 600,
+        fontWeight: 400,
         textAlign: 'left',
         cursor: 'pointer',
       }}

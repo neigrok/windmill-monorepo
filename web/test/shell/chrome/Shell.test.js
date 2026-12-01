@@ -271,8 +271,8 @@ test('a room\'s published actions sit before the seat: icons named by their word
 });
 
 // The bar's type is the approved ramp's: a label or a button at 500, the rest at 400, and the current room told by its ink.
-test('the bar sets its words at 400 and 500 only, in its sheet and in the room switch a standalone room draws', () => {
-  const weights = ['chrome/chrome.css', 'ProductSwitcher.jsx'].flatMap((file) => {
+test('the bar sets its words at 400 and 500 only: its sheet, the room switch a standalone room draws, and the seat and its menu', () => {
+  const weights = ['chrome/chrome.css', 'ProductSwitcher.jsx', 'auth/AccountSeat.jsx'].flatMap((file) => {
     const code = readFileSync(new URL(`../../../src/shell/${file}`, import.meta.url), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
     return [
