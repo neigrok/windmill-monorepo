@@ -46,6 +46,29 @@ jobs:
 
   app:
     name: App tests
+    permissions:
+      contents: read
+      actions: write
     uses: ./.github/workflows/ios-app-tests.yml
     with:
       run: nightly
+
+  # A red nightly comments on the one open issue that says so, and opens it when none is open.
+  report:
+    needs: [sync-fuzz, app]
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: apps/ios/App/Tools
+
+      - name: Say nightly is red on its issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 apps/ios/App/Tools/ci_github.py report --issue "iOS nightly is red"

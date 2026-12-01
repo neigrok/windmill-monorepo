@@ -171,13 +171,18 @@ fails on any warning but a deprecation kept from the App's or WindmillKit's sour
 warnings a `@preconcurrency` downgrade leaves, which warnings as errors do not escalate (kit §10.1). Run it the same way
 locally, over a derived data folder or a package's `.build`. The App's unit tests compile `SyncTesting`. The
 probe build, the layering test and the Release build share one package checkout per app, under `WM_SOURCE_PACKAGES`.
-The job keeps those checkouts and Sentry's frameworks in the Actions cache for every iOS job that builds an app, keyed
+Main's job keeps those checkouts and Sentry's frameworks in the Actions cache for every iOS job that builds an app, keyed
 on the App's and SyncProbe's `project.yml` and the packages' `Package.resolved`; a job that misses resolves them from
-the network. Main's first run of the day also keeps its builds: the packages' `.build` folders, SyncProbe's derived data
-and the Release build, and the App's test build. Every job that builds starts from the newest of them after
-`App/Tools/stamp_checkout.py` sets each tracked file's modification time from its git blob, so it compiles only the
-files whose content differs from that build's; a miss builds everything. A build that stalls fails after 25 minutes
-rather than at its job's limit.
+the network. Main's first run of the day also keeps two builds, keyed by the day and the Xcode build: the Sync, Agent,
+WindmillKit and engine-surface `.build` folders with the Release build, and the App's test build. Every job that builds
+starts from the newest of them after `App/Tools/stamp_checkout.py` sets each tracked file's modification time from its
+git blob, so it compiles only the files whose content differs from that build's; headers and module maps take the
+stamp's time, since Clang rebuilds only for one newer than its build. A miss builds everything. The repository's
+Actions cache is shared and full, so after each save main deletes the older entries of that family with
+`App/Tools/ci_github.py prune-caches`. Each cached build of the App says on the run page which entry it restored, how
+many Swift files it compiled and how long it took, and warns when a restored build still compiled more than 300. The
+App's builds stop at 25 minutes and SyncProbe's at 15, so a stalled runner fails in minutes rather than at its job's
+limit.
 
 Beside it, [the App's tests](../../.github/workflows/ios-app-tests.yml) and SyncProbe's own run in lanes, one simulator
 each; `App/Tools/ci_lanes.py` says what each lane runs:
@@ -189,9 +194,12 @@ each; `App/Tools/ci_lanes.py` says what each lane runs:
 | iOS nightly | main's two lanes, and `nightly`: `NightlyFlowTests` and `GymNightlyFlowTests` with `WM_NIGHTLY_UI=1` |
 
 A pull request's lanes each build the App's tests. On main and nightly one job builds them and hands the products and
-their `.xctestrun` to every lane, which runs them with `test-without-building`. A run holds at most three macOS runners
-at once. A newer push cancels a pull request's run; on main a running full suite finishes, and the newest push waits in
-its place. Before any lane starts, the lanes' check requires every standard `WindmillUITests` class in exactly one of
+their `.xctestrun` to every lane, which runs them with `test-without-building`. A pull request's run and main's hold at
+most three macOS runners at once; nightly's replay fuzz can overlap its three lanes, four at once for a few minutes. A
+newer push cancels a pull request's run; on main a running full suite finishes, and the newest push waits in its place.
+Nothing gates a merge on the full suite, so whoever merged fixes a red main lane forward or reverts it: a red run on main
+or a branch comments its failing jobs on the pull requests its commit belongs to, and a red nightly on the one open issue
+"iOS nightly is red". `gh workflow run ios.yml --ref <branch>` runs main's lanes on a branch before merging. Before any lane starts, the lanes' check requires every standard `WindmillUITests` class in exactly one of
 main's lanes, every smoke method in its class, and the opt-in classes behind their guards: the design capture suite in
 `App/UITests/DesignCapture/` (how to run and export it is in [the App README](App/README.md#design-captures)), and
 `NightlyFlowTests` and `GymNightlyFlowTests`, which [iOS nightly](../../.github/workflows/ios-nightly.yml) runs once a
@@ -202,12 +210,14 @@ runtime carries only the iPhone Duo; the image's iOS 27.2 runtime carries one to
 `App/Tools/prepare_simulator.py <name>`, which makes and prepares a local simulator the same way and prints its UDID: it
 seeds English/US preferences, Live Activity consent and completed Apple Intelligence notification state before boot,
 waits for boot completion, then sets and checks accessibility automation, UTC, a fixed status bar and the software
-keyboard, with autocorrection and predictions off. A boot that aborts or outlasts nine minutes is deleted and a fresh
-device booted once more. The lane turns off Spotlight indexing on the runner and logs the runner's load every 15
+keyboard, with autocorrection and predictions off. A device that fails to be made, aborts its boot or outlasts seven
+minutes of it is deleted and a fresh one made once more, and both attempts fit the step's 25 minutes. The lane turns off Spotlight indexing on the runner and logs the runner's load every 15
 seconds. The unit tests run first, with the app as their host on the fresh device; the UI tests then start from a new
 install and run serially on that UUID, and a result check requires every selected UI test, each smoke method included,
 to run exactly once and pass, or skip for its one reason in `App/Tools/check_ui_results.py`'s `EXPECTED_SKIPS`, a
-fixture the lane does not run. A lane's budget is 50 minutes on a pull request and 80 on main. A failed lane prints
-each failed UI test's app hierarchy at its failure and retains its result bundles and logs, the unit tests' among
-them, for three days as the run's artifact `ios-<lane>-results-<attempt>`. Cleanup deletes the device even after
+fixture the lane does not run. A lane's budget is 50 minutes on a pull request and 110 on main; inside it the unit tests
+stop at 30 and the UI tests at 20 on a pull request and 75 on main, so a stalled run still reports. A failed lane names
+each failed unit and UI test as an error on the run page, prints each failed UI test's app hierarchy at its failure, and
+retains its result bundles and logs, the unit tests' among them, for three days as the run's artifact
+`ios-<lane>-results-<attempt>`. Cleanup deletes the device even after
 failure. CI does not run `e2e.sh`, which needs the local backend.

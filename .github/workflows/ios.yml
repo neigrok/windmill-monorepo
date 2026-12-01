@@ -79,6 +79,9 @@ jobs:
   packages-and-builds:
     runs-on: xcode-27
     timeout-minutes: 65
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v5
 
@@ -115,15 +118,20 @@ jobs:
           key: ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}
           restore-keys: ios-source-packages-
 
-      # Main's first run of the day keeps the packages' builds, SyncProbe's and the Release build. Every file's time comes
-      # from its content, so a build over them compiles only what changed since; a miss builds everything.
+      # Main's first run of the day keeps the Sync, Agent, WindmillKit and engine-surface package builds and the Release
+      # build: the most minutes saved for each gigabyte of the repository's shared cache. Every file's time comes from its
+      # content, so a build over them compiles only what changed since; a miss builds everything. A build cache is the
+      # day's and the Xcode build's, so a new Xcode starts from none of the old one's products.
       - name: Stamp the checkout by content
         working-directory: apps/ios/App
         run: python3 Tools/stamp_checkout.py "$GITHUB_WORKSPACE"
 
-      - name: Name today's builds
-        id: day
-        run: echo "key=ios-packages-build-$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - name: Name the builds' cache
+        id: build-key
+        run: |
+          xcode=$(xcodebuild -version | awk '/Build version/ {print $3}')
+          echo "family=ios-packages-build-$xcode-" >> "$GITHUB_OUTPUT"
+          echo "today=ios-packages-build-$xcode-$(date -u +%F)" >> "$GITHUB_OUTPUT"
 
       - name: Restore the last builds
         id: build-cache
@@ -131,14 +139,12 @@ jobs:
         with:
           path: |
             apps/ios/Sync/.build
-            apps/ios/Domain/.build
             apps/ios/Agent/.build
             apps/ios/WindmillKit/.build
             apps/ios/SyncTestingSurface/.build
-            ~/Library/Developer/Xcode/DerivedData
             ${{ runner.temp }}/app-release
-          key: ${{ steps.day.outputs.key }}
-          restore-keys: ios-packages-build-
+          key: ${{ steps.build-key.outputs.today }}
+          restore-keys: ${{ steps.build-key.outputs.family }}
 
       # Sources/SyncSchema is generated from the product registries and checked in; a stale file fails here.
       - name: Check the generated registry
@@ -281,7 +287,8 @@ jobs:
         run: |
           python3 -m unittest discover -s Tools/tests -v
           python3 Tools/generate_project.py
-          xcodebuild build -project Windmill.xcodeproj -scheme Windmill -configuration Release \
+          python3 Tools/report_build.py --label "Release build" --cache "${{ steps.build-cache.outputs.cache-matched-key }}" -- \
+            xcodebuild build -project Windmill.xcodeproj -scheme Windmill -configuration Release \
             -destination 'generic/platform=iOS Simulator' -clonedSourcePackagesDirPath "$WM_SOURCE_PACKAGES/App" ARCHS=arm64 \
             -derivedDataPath "$RUNNER_TEMP/app-release"
 
@@ -301,23 +308,56 @@ jobs:
         with:
           path: |
             apps/ios/Sync/.build
-            apps/ios/Domain/.build
             apps/ios/Agent/.build
             apps/ios/WindmillKit/.build
             apps/ios/SyncTestingSurface/.build
-            ~/Library/Developer/Xcode/DerivedData
             ${{ runner.temp }}/app-release
-          key: ${{ steps.day.outputs.key }}
+          key: ${{ steps.build-key.outputs.today }}
 
       - name: Keep the package checkouts
-        if: steps.packages.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.packages.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/source-packages
           key: ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}
 
+      # The repository's Actions cache is shared and full, so main keeps one entry of each family: the one it just saved.
+      - name: Drop the older builds and checkouts
+        if: github.ref == 'refs/heads/main'
+        working-directory: apps/ios/App
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILDS_HIT: ${{ steps.build-cache.outputs.cache-hit }}
+          PACKAGES_HIT: ${{ steps.packages.outputs.cache-hit }}
+        run: |
+          if [ "$BUILDS_HIT" != true ]; then python3 Tools/ci_github.py prune-caches ios-packages-build- "${{ steps.build-key.outputs.today }}"; fi
+          if [ "$PACKAGES_HIT" != true ]; then python3 Tools/ci_github.py prune-caches ios-source-packages- "ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}"; fi
+
   app:
     name: App tests
+    permissions:
+      contents: read
+      actions: write
     uses: ./.github/workflows/ios-app-tests.yml
     with:
       run: ${{ github.event_name == 'pull_request' && 'pull-request' || 'main' }}
+
+  # Main has no gate before a merge, so a red run on main or a branch says so on the pull requests its commit belongs to.
+  report:
+    needs: [packages-and-builds, app]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: apps/ios/App/Tools
+
+      - name: Say the run is red on its pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 apps/ios/App/Tools/ci_github.py report
