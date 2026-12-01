@@ -21,7 +21,6 @@ import { ProposalAbilities } from '../domain/abilities/proposals.js';
 import { ReadAbilities } from '../domain/abilities/reads.js';
 import { StandingRoadmaps, seenStamps } from '../domain/abilities/standing.js';
 import { WriteAbilities } from '../domain/abilities/writes.js';
-import { inverseOutcome } from '../room/ReplicaSession.js';
 
 // The room's gesture a direct write's acts are, the whole write one gesture and so one act (`ReplicaSession.actsOf`): a
 // new step, a link, or an edit of one step's fields with the items it adds to the end of the step's checklist.
@@ -41,7 +40,7 @@ const MARKS = Object.freeze({ Complete: 'complete', Reset: 'none' });
 // which the domain found nothing to change.
 const WROTE_NOTHING = Object.freeze({ refused: AbilityCodes.roadmapNotReady, unchanged: AbilityCodes.noChange });
 
-// What an Undo came to, once the engine has settled it, as the host tells it: the room's `applied` is the write undone.
+// What an Undo came to, as the host tells it: the room's `applied` is the write undone.
 const UNDONE = Object.freeze({ applied: 'undone', skipped: 'skipped', unavailable: 'unavailable' });
 
 // D-4: one direct write, for the conversation's receipt, and the room's receipt of its act (`room`) with the session that
@@ -159,12 +158,12 @@ export class RoadmapToolHost {
 
   // Takes back one direct write by the room's Undo of its act, which spares anything written since: a structure act, and
   // a mark, which is put back unless the person has marked the step since; a completion's first date is not restored.
-  // Answers, once the engine has settled the Undo, which waits for the server where the server settles it, what it came
-  // to: `undone`, `skipped` where a later write stood in its way, or `unavailable` where the session that took the write
-  // no longer holds it.
+  // Answers, once the engine has settled the Undo, which waits for the server where the server settles it and is final as
+  // the device draws it on the signed-out browser's own copy, what it came to: `undone`, `skipped` where a later write
+  // stood in its way, or `unavailable` where the session that took the write no longer holds it.
   async undo(receipt) {
     const asked = receipt.session.revert(receipt.room);
-    const outcome = UNDONE[asked === false ? 'unavailable' : inverseOutcome(await asked)];
+    const outcome = UNDONE[asked === false ? 'unavailable' : await asked];
     this.track('roadmap_coach_write_undone', { ability: receipt.ability, outcome });
     return outcome;
   }

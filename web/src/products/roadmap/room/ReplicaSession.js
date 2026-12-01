@@ -39,11 +39,12 @@ function receiptOf(written) {
 
 // §5 Undo: what an Undo or a Redo came to, once the engine answers: `applied` where it changed what the device holds,
 // `skipped` where it changed nothing, a write the device had not seen standing in its way, `unavailable` where there was
-// nothing to take back, and `pending` while the engine still settles it.
-export function inverseOutcome(result) {
+// nothing to take back, and `pending` while the server still settles it. A copy whose Undos no server settles (`settles`
+// false), a signed-out one, which sends nothing, has its Undo final as the device draws it.
+function inverseOutcome(result, settles) {
   if (result === null || result.kind === 'unavailable') return 'unavailable';
-  if (result.kind === 'pending') return 'pending';
-  const applied = result.kind === 'settled' ? result.appliedCount > 0 : result.changed;
+  if (result.kind === 'pending' && settles) return 'pending';
+  const applied = result.kind === 'settled' ? result.appliedCount > 0 : result.kind === 'pending' ? result.localChanged : result.changed;
   return applied ? 'applied' : 'skipped';
 }
 
@@ -66,10 +67,12 @@ export function importedStep(step) {
 
 export class ReplicaSession {
   // `roadmap` reads the room's roadmap as the replica holds it now (`ReplicaRoadmap`); `say` shows the room's toast;
-  // `onStatus` tells the room's status line that its receipts changed.
-  constructor({ treeId, runner, roadmap, say, onStatus = () => {}, report = reportRoadmapFailure, track = trackEvent }) {
+  // `onStatus` tells the room's status line that its receipts changed; `settles` answers whether a server settles the
+  // Undos of the copy the room writes, which it does of an account's and not of the signed-out browser's own.
+  constructor({ treeId, runner, roadmap, say, settles, onStatus = () => {}, report = reportRoadmapFailure, track = trackEvent }) {
     this.treeId = treeId;
     this.runner = runner;
+    this.settles = settles;
     this.roadmap = roadmap;
     this.say = say;
     this.onStatus = onStatus;
@@ -88,7 +91,7 @@ export class ReplicaSession {
     // Each Undo or Redo the engine is still settling, by its request: what it was (`undo` or `redo`), and how to hand on
     // its result once it has settled.
     this.settling = new Map();
-    // Each receipt's Undo, by the receipt, once the engine has settled it (`trackInverse`).
+    // What each receipt's Undo came to, by the receipt, once the engine has settled it (`trackInverse`).
     this.undone = new WeakMap();
     // The act of each Undo a revert waits on, kept until the engine settles it: the engine forgets an Undo whose act it
     // let go of.
@@ -357,16 +360,18 @@ export class ReplicaSession {
   }
 
   // Takes back what the receipt wrote, leaving alone anything written since, and lets the receipt go; Redo cannot bring
-  // it back. False where the room holds no such receipt, else its Undo once the engine has settled it (`inverseOutcome`):
-  // one the server settles waits for the server, and its act is kept until then, or until the room closes.
+  // it back. False where the room holds no such receipt, else what its Undo came to once the engine has settled it
+  // (`inverseOutcome`): one the server settles waits for the server, and one of a copy no server settles is final as the
+  // device draws it. Its act is kept while the engine still settles it, or until the room closes.
   revert(receipt) {
     if (!this.letGo(receipt)) return false;
     return this.inverse(receipt).then(async (inverse) => {
       const act = inverse?.inverseActId ?? null;
       if (act !== null) this.reverting.add(act);
-      const settled = (await this.undone.get(receipt)) ?? null;
-      if (this.reverting.delete(act)) await this.release(act);
-      return settled;
+      const outcome = (await this.undone.get(receipt)) ?? 'unavailable';
+      const settling = inverse?.kind === 'pending' && this.runner.inverseResult(inverse.requestId).kind === 'pending';
+      if (!settling && this.reverting.delete(act)) await this.release(act);
+      return outcome;
     });
   }
 
@@ -427,13 +432,13 @@ export class ReplicaSession {
   }
 
   // §5 Undo: what an Undo or a Redo came to (`inverseOutcome`), told to the intake once the engine knows, as soon as it
-  // is asked, so one the engine still settles is followed from then on and told once it has; answers its result once
+  // is asked, so one the server still settles is followed from then on and told once it has; answers its outcome once
   // settled. The person is shown nothing of a skip yet.
   trackInverse(action, result) {
-    const outcome = inverseOutcome(result);
+    const outcome = inverseOutcome(result, this.settles());
     if (outcome === 'pending') return new Promise((resolve) => this.settling.set(result.requestId, { action, resolve }));
     this.track('roadmap_undo', { action, outcome });
-    return Promise.resolve(result);
+    return Promise.resolve(outcome);
   }
 
   // The replica changed: each Undo or Redo that has settled since it was asked is told.
@@ -442,8 +447,7 @@ export class ReplicaSession {
       const result = this.runner.inverseResult(requestId);
       if (result.kind === 'pending') continue;
       this.settling.delete(requestId);
-      this.trackInverse(action, result);
-      resolve(result);
+      resolve(this.trackInverse(action, result));
     }
   }
 

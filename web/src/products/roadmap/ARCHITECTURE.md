@@ -376,7 +376,9 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
     step's held delete stays the room's own hold until it is released, and an act the engine still holds is cancelled in
     place. Each act leaves the engine's journal (`runner.release`) as its receipt leaves the stacks. A toast's Undo
     (`revert`) answers what it came to once the engine has settled it, and keeps the Undo's own act until then, since
-    the engine forgets an Undo whose act it let go of. What each Undo and Redo came to (`inverseOutcome`: `applied`,
+    the engine forgets an Undo whose act it let go of. The signed-out browser's own copy sends nothing, so no server
+    settles its Undos (the session's `settles`): there an Undo is final as the device draws it, and its act is kept
+    until the room closes. What each Undo and Redo came to (`inverseOutcome`: `applied`,
     `skipped`, `unavailable`) is emitted as `roadmap_undo` once the engine knows: from the moment it is asked, the
     reading's every change asks the session to follow the ones the server still settles (`followInverses`).
   - *Refusals and failures:* a write the domain refuses is said in the words of the room with the switch off where there are some (a roadmap at its
