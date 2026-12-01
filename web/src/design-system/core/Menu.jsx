@@ -9,8 +9,9 @@ import { keyMark } from './keyMark.js';
 // destructive act, `keys` as `aria-keyshortcuts` writes the shortcut ('A', '?', 'Meta+K'), drawn as a key mark at the
 // row's end with its modifiers as symbols, and `startsGroup` for a hairline above it unless it is first. It closes on the
 // act, on Escape, and on a pointer landing anywhere outside it, so a menu can never be left open behind the screen that
-// opened it. An act runs with the list closed and focus on the opener, so what the act opens returns focus there. Styled by `.wm-menu-*` in styles/global.css
-// off the shared roles, so it resolves into any room.
+// opened it. An act runs with the list closed and focus on the opener, so what the act opens returns focus there, and an
+// act that moves focus moves it from there. Styled by `.wm-menu-*` in styles/global.css off the shared roles, so it
+// resolves into any room.
 
 export function Menu({ label, items, trigger = null, opener = null }) {
   const [open, setOpen] = useState(false);
