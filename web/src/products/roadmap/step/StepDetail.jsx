@@ -257,8 +257,8 @@ export function StepDetail({
           preferredId: deletedRef.current === null ? returnTo : null,
           excludeId: deletedRef.current,
         });
-        const column = [...board.querySelectorAll('[data-column]')].find((element) => element.getClientRects().length > 0);
-        (target === board ? column ?? target : target)?.focus({ preventScroll: true });
+        const scroller = [...board.querySelectorAll('[data-board-scroller]')].find((element) => element.getClientRects().length > 0);
+        (target === board ? scroller ?? target : target)?.focus({ preventScroll: true });
       });
     };
   }, []);

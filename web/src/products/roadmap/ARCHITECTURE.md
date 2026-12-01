@@ -993,7 +993,7 @@ restore their prior inertness, and return focus to their opener. Hidden origin n
 The open step rides the hash as `?step=<id>` (`stepAddress.js`). Each activation and related step is a history entry;
 Back leaves one step, Close leaves the visit, and a direct link uses replace-removal. Unrelated hash fields and
 history state survive. A route drops a missing step only after its own tree loads. Undo of a deleted step never
-reopens it. Close restores the originating Board card or a surviving column; the Graph has a stable focusable
+reopens it. Close restores the originating Board card, else the Board's stop or its scroller; the Graph has a stable focusable
 canvas. A later deliberate focus move is respected.
 
 The document's heading, Description, Requires, Opens, Tree, My workspace and History share one scroll area between
