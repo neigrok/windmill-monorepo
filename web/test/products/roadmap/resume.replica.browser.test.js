@@ -17,6 +17,7 @@ import { hello, pull } from '../../../../packages/api-contract/sync/reference/se
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { RoadmapProduct } from '../../../../packages/api-contract/sync/reference/roadmap/product.js';
 import { beacon } from './browserFixture.js';
+import { catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const registryJson = readFileSync(new URL('../../../../packages/api-contract/sync/roadmap.registry.json', import.meta.url), 'utf8');
@@ -87,7 +88,7 @@ const plugin = { name: 'roadmap-resume-host', enforce: 'pre',
   },
 };
 
-const { output } = await build({ configFile: false, root, logLevel: 'silent', mode: 'development', plugins: [plugin],
+const { output } = await build({ configFile: false, root, logLevel: 'silent', mode: 'development', plugins: [catalogImports(), plugin],
   build: { write: false, minify: false, sourcemap: false, cssCodeSplit: false, modulePreload: false, target: 'es2022',
     rollupOptions: { input: '/resume-host-entry.js', output: { entryFileNames: 'host-entry.js' } } } });
 const files = new Map(output.map((file) => ['/' + file.fileName, file.type === 'chunk' ? file.code : file.source]));

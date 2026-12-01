@@ -6,6 +6,7 @@ import { createServer } from 'vite';
 import { beacon, withBrowserErrors } from '../browserFixture.js';
 
 import { ACTIVITY, LABELS, ROADMAP_SHEET, ROADMAP_VERBS, STEP_DETAIL, roadmapMatches, roadmapsHeading } from '../../../../src/products/roadmap/copy.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -57,7 +58,7 @@ let ready;
 function start() {
   ready ??= (async () => {
     server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-roadmap-sheet-test`,
-      plugins: [{ name: 'roadmap-sheet-test', enforce: 'pre',
+      plugins: [catalogImports(), { name: 'roadmap-sheet-test', enforce: 'pre',
         resolveId(id) {
           if (id === '/roadmap-sheet-entry.js') return '\0roadmap-sheet-entry';
           if (id.endsWith('/telemetry/beacon.js')) return '\0roadmap-sheet-beacon';

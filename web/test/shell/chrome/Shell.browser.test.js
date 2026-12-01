@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { createServer } from 'vite';
 import { beacon, withBrowserErrors } from '../../products/roadmap/browserFixture.js';
+import { catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const offline = { line: SYNC_STATUS.offline, short: SYNC_OFFLINE_SHORT, icon: 'offline', narrow: 'icon' };
@@ -38,7 +39,7 @@ let server, origin;
 const browsers = new Map();
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-shell-status-test`,
-    plugins: [{ name: 'shell-status-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'shell-status-test', enforce: 'pre',
       resolveId(id, importer) {
         if (id === '/shell-status-entry.js') return '\0shell-status-entry';
         if (id === './ShellHome.jsx' && importer?.endsWith('/shell/chrome/Shell.jsx')) return '\0shell-status-room';

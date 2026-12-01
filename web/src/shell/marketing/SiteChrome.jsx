@@ -119,6 +119,9 @@ export function SiteFrame({ path, header, footer, children }) {
     document.fonts?.ready.then(land);
   }, []);
 
+  // The page draws in the visitor's language now, so a first HTML the boot hid for being in another one shows.
+  useLayoutEffect(() => { document.documentElement.removeAttribute('data-wm-awaits-language'); }, []);
+
   // At night <html> is stamped the way scripts/appBoot.js stamps it — theme, brand, the ground and the browser's two
   // metas — so a page reached from a room without a document load is not left with the cream the Shell handed back
   // on its way out. By day <html> is not touched at all.

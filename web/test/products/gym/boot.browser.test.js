@@ -7,6 +7,7 @@ import { hello } from '../../../../packages/api-contract/sync/reference/server/p
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { registry } from '../../../src/platform/sync/schema.js';
 import { beacon, withBrowserErrors } from '../roadmap/browserFixture.js';
+import { catalogImports } from '../../../scripts/catalogs.js';
 
 // The gym room as the app boots it: the real account provider, sign-in door and shell over the browser's own engine, its
 // IndexedDB copy seeded by an earlier visit, and every `/v1` request the test's to answer or to hold.
@@ -70,7 +71,7 @@ let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-gym-boot-test`,
     define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('') },
-    plugins: [{ name: 'gym-boot-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'gym-boot-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/gym-boot-entry.js') return '\0gym-boot-entry';
         if (id.endsWith('/telemetry/beacon.js')) return '\0gym-boot-events';

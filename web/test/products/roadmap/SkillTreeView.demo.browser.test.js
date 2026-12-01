@@ -22,6 +22,7 @@ import { DEMO_COPY } from '../../../src/products/roadmap/copy.js';
 import { DEMO_TREE_ID } from '../../../src/products/roadmap/demo/demoStage.js';
 import { beacon, boardColumns } from './browserFixture.js';
 import { scene } from './skillTreeViewHost.js';
+import { catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const registryJson = readFileSync(new URL('../../../../packages/api-contract/sync/roadmap.registry.json', import.meta.url), 'utf8');
@@ -163,7 +164,7 @@ async function bundle(switched) {
   if (switched) process.env.VITE_ROADMAP_REPLICA_ROOM = 'on';
   else delete process.env.VITE_ROADMAP_REPLICA_ROOM;
   try {
-    const { output } = await build({ configFile: false, root, logLevel: 'silent', mode: 'development', plugins: [plugin],
+    const { output } = await build({ configFile: false, root, logLevel: 'silent', mode: 'development', plugins: [catalogImports(), plugin],
       build: { write: false, minify: false, sourcemap: false, cssCodeSplit: false, modulePreload: false, target: 'es2022',
         rollupOptions: { input: '/demo-host-entry.js', output: { entryFileNames: 'host-entry.js' } } } });
     return new Map(output.map((file) => ['/' + file.fileName, file.type === 'chunk' ? file.code : file.source]));

@@ -17,6 +17,7 @@ import { SyncStore } from '../../../../src/products/roadmap/sync/SyncStore.js';
 import { syncSession as platformSession } from '../../../../src/platform/sync/session.js';
 import { useRoomSyncNotices } from '../../../../src/products/roadmap/sync/useRoomSyncNotices.js';
 import { LAPSED_SESSION } from '../../../../src/products/roadmap/copy.js';
+import { BUILD_TARGET, catalogImports } from '../../../../scripts/catalogs.js';
 
 function roomProps(treeId) {
   const handle = (current = null) => ({ current });
@@ -38,7 +39,7 @@ const bundled = new Set(['products/roadmap/room/useRoomLoad.js', 'products/roadm
   'products/roadmap/persistence/HttpTreeRepository.js', 'products/roadmap/reportFailure.js']
   .map((path) => resolve(root, 'src', path)));
 const require = createRequire(import.meta.url);
-const result = await build({ configFile: false, root, logLevel: 'silent', plugins: [{
+const result = await build({ configFile: false, root, logLevel: 'silent', plugins: [catalogImports(), {
   name: 'room-load-reporting', enforce: 'pre',
   resolveId(id, importer) {
     if (id === 'room-load-entry') return id;
@@ -55,7 +56,7 @@ const result = await build({ configFile: false, root, logLevel: 'silent', plugin
     if (id === 'room-load-sentry') return 'export function captureError(kind, operation, stack) { globalThis.roomLoadIssues.push({ operation, stack }); }';
     if (id === 'room-load-beacon') return 'export function track(name, props) { globalThis.roomLoadEvents?.push([name, props]); }';
   },
-}], build: { write: false, minify: false, rollupOptions: { input: 'room-load-entry', preserveEntrySignatures: 'strict', output: { format: 'es', inlineDynamicImports: true } } } });
+}], build: { target: BUILD_TARGET, write: false, minify: false, rollupOptions: { input: 'room-load-entry', preserveEntrySignatures: 'strict', output: { format: 'es', inlineDynamicImports: true } } } });
 const captured = await import(`data:text/javascript;base64,${Buffer.from(result.output[0].code).toString('base64')}`);
 
 for (const demo of [false, true]) {

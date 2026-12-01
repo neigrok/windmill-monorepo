@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { withBrowserErrors } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 register('../../../jsxLoader.mjs', import.meta.url);
 const React = (await import('react')).default;
@@ -272,7 +273,7 @@ window.entryReady = true;
 let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-board-columns-test`,
-    plugins: [{ name: 'board-columns-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'board-columns-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/board-columns-entry.js') return '\0board-columns-entry';
         if (id.endsWith('/telemetry/beacon.js')) return '\0board-columns-beacon';

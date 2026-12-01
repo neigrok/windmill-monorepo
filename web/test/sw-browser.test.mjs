@@ -14,7 +14,7 @@ const ready = (async () => {
     if (path === '/sw.js') { response.setHeader('Content-Type', 'text/javascript'); response.end(worker); return; }
     if (path === '/offline-assets.json') {
       response.setHeader('Content-Type', 'application/json');
-      response.end(JSON.stringify([`/assets/${deployed}.js`, `/assets/${deployed}.css`])); return;
+      response.end(JSON.stringify({ shell: [`/assets/${deployed}.js`, `/assets/${deployed}.css`], locales: { en: [] } })); return;
     }
     if (path === `/assets/${deployed}.css` && failure === 'stall') return;
     if (path === `/assets/${deployed}.css` && failure === 'stalled-body') {
@@ -122,7 +122,7 @@ for (const [engine, launcher] of [['Chromium', chromium], ['WebKit', webkit]]) {
         return;
       }
       if (request.url === '/sw.js') { response.setHeader('Content-Type', 'text/javascript'); response.end(worker); return; }
-      if (request.url === '/offline-assets.json') { response.setHeader('Content-Type', 'application/json'); response.end('["/assets/room.js"]'); return; }
+      if (request.url === '/offline-assets.json') { response.setHeader('Content-Type', 'application/json'); response.end('{"shell":["/assets/room.js"],"locales":{"en":[]}}'); return; }
       if (request.url === '/assets/room.js') { response.setHeader('Content-Type', 'text/javascript'); response.end('document.body.dataset.room = "ready";'); return; }
       response.setHeader('Content-Type', 'text/html');
       response.end('<!doctype html><title>room</title><body><script type="module" src="/assets/room.js"></script>');
@@ -176,7 +176,7 @@ ${worker}`;
     if (!reachable) { request.socket.destroy(); return; }
     response.setHeader('Cache-Control', 'no-store');
     if (path === '/sw.js') { response.setHeader('Content-Type', 'text/javascript'); response.end(observed); return; }
-    if (path === '/offline-assets.json') { response.setHeader('Content-Type', 'application/json'); response.end('["/assets/room.js"]'); return; }
+    if (path === '/offline-assets.json') { response.setHeader('Content-Type', 'application/json'); response.end('{"shell":["/assets/room.js"],"locales":{"en":[]}}'); return; }
     if (path === '/assets/room.js') { response.setHeader('Content-Type', 'text/javascript'); response.end('document.body.dataset.room = "ready";'); return; }
     if (/^\/(v1|mcp|oauth\/token|og|models|favicon)/.test(path) && request.headers['sec-fetch-mode'] !== 'navigate') {
       response.setHeader('Content-Type', 'application/json'); response.end('{}'); return;

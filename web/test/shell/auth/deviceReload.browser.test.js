@@ -7,13 +7,14 @@ import { fileURLToPath } from 'node:url';
 import { beacon, withBrowserErrors } from '../../products/roadmap/browserFixture.js';
 import { scene } from '../../products/roadmap/skillTreeViewHost.js';
 import { LAPSED_SESSION, LOAD_ERROR } from '../../../src/products/roadmap/copy.js';
+import { catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const reference = fileURLToPath(new URL('../../../../packages/api-contract/sync/reference/', import.meta.url));
 const registryPath = fileURLToPath(new URL('../../../../packages/api-contract/sync/probe.registry.json', import.meta.url));
 let server, browser, origin;
 const ready = (async () => {
-  server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-device-reload-test`, plugins: [{
+  server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-device-reload-test`, plugins: [catalogImports(), {
     name: 'device-holder-fixture', enforce: 'pre',
     configureServer(server) {
       server.middlewares.use('/device-test', (_request, response) => {

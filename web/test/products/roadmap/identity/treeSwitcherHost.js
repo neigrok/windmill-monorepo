@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { createServer } from 'vite';
 import { beacon, roomPage, withBrowserErrors } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -38,7 +39,7 @@ export function createTreeSwitcherHost(name) {
     ready ??= (async () => {
       cacheDir = await mkdtemp(`${root}node_modules/.vite-tree-switcher-${name}-`);
       server = await createServer({ configFile: false, root, cacheDir,
-        plugins: [{ name: 'tree-switcher-test', enforce: 'pre',
+        plugins: [catalogImports(), { name: 'tree-switcher-test', enforce: 'pre',
           resolveId(id) {
             if (id === '/tree-switcher-entry.js') return '\0tree-switcher-entry';
             if (id.endsWith('/telemetry/beacon.js')) return '\0tree-switcher-beacon';

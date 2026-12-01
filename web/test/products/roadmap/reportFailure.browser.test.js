@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { beacon } from './browserFixture.js';
+import { catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const entry = `
@@ -53,7 +54,7 @@ let server, browser, origin, ready;
 function start() {
   ready ??= (async () => {
     server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-report-failure-test`,
-      plugins: [{ name: 'report-failure-test', enforce: 'pre',
+      plugins: [catalogImports(), { name: 'report-failure-test', enforce: 'pre',
         resolveId(id) {
           if (id === '/report-failure-entry.js') return '\0report-failure-entry';
           if (id.endsWith('/telemetry/beacon.js')) return '\0report-failure-beacon';

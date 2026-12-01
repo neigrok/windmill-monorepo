@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { withBrowserErrors } from '../../products/roadmap/browserFixture.js';
+import { catalogImports } from '../../../scripts/catalogs.js';
 
 // The bottom sheet in Chromium under React's StrictMode, as `npm run dev` renders it: StrictMode runs each layout effect,
 // its cleanup and the effect again, so the dialog is shown, closed and shown again as it mounts.
@@ -27,7 +28,7 @@ window.entryReady = true;
 let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-sheet-test`,
-    plugins: [{ name: 'sheet-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'sheet-test', enforce: 'pre',
       resolveId(id) { if (id === '/sheet-entry.js') return '\0sheet-entry'; },
       load(id) { if (id === '\0sheet-entry') return entry; },
       configureServer(vite) {

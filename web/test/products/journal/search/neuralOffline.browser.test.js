@@ -167,7 +167,7 @@ test('Chromium: with the connection back, reopening search brings meaning that n
 
 test('the build keeps search by meaning\'s worker and runtime out of the offline shell', { skip: missing }, async () => {
   await ready;
-  const shell = JSON.parse(readFileSync(join(dist, 'offline-assets.json'), 'utf8'));
+  const { shell } = JSON.parse(readFileSync(join(dist, 'offline-assets.json'), 'utf8'));
   assert.deepEqual(shell.filter((url) => /embedder\.worker|ort-wasm|transformers/.test(url)), []);
   assert.ok(shell.some((url) => /\/assets\/JournalApp-[\w-]+\.js$/.test(url)), 'the journal room, which holds the model\'s door, is in the shell');
 });

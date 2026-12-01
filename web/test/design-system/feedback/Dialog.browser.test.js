@@ -6,6 +6,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { parse } from 'acorn';
 import { beacon, withBrowserErrors } from '../../products/roadmap/browserFixture.js';
+import { catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const entry = `
@@ -58,7 +59,7 @@ window.paint({});
 let server, browser, origin, browserReady;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-dialog-test`,
-    plugins: [{ name: 'shared-dialog-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'shared-dialog-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/dialog-entry.js') return '\0dialog-entry';
         if (id.endsWith('/telemetry/beacon.js')) return '\0dialog-events';

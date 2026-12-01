@@ -3,6 +3,7 @@ import { after, test } from 'node:test';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
+import { catalogImports } from '../../../scripts/catalogs.js';
 
 let server, browser, origin;
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -97,7 +98,7 @@ const fixture = `
   }
 `;
 const ready = (async () => {
-  server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-journal-test`, plugins: [{
+  server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-journal-test`, plugins: [catalogImports(), {
     name: 'journal-hook-test',
     resolveId(id) { if (id === '/journal-hook-fixture.js') return '\0journal-hook-fixture'; },
     load(id) { if (id === '\0journal-hook-fixture') return fixture; },

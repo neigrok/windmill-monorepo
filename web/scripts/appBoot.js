@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import { AVAILABLE_LOCALES, SOURCE_LOCALE } from '../src/platform/i18n/index.js';
+import { catalogLocale } from './catalogs.js';
 
 // Paints a page's ground before the bundle arrives: an app room's own, or the family's on the brand
 // root and the product landings. Every other path is left alone — /t/:id share pages included.
@@ -70,6 +72,33 @@ function assetsFor(bundle, modules, alreadyNamed = []) {
   return assets.filter((asset) => !alreadyNamed.includes(asset));
 }
 
+// The catalogs a page awaits before its first message in `locale`: the catalog chunks the chunks it loads import, by
+// page path (the entry's under '').
+function catalogsFor(bundle, modulesByPath, locale) {
+  if (!bundle) return {};
+  const owner = (module) => Object.values(bundle).find(
+    (chunk) => chunk.modules && Object.keys(chunk.modules).some((id) => id.replace(/\\/g, '/').endsWith(module)),
+  );
+  const catalogs = (chunks) => {
+    const found = new Set();
+    const seen = new Set();
+    const walk = (chunk) => {
+      if (!chunk || seen.has(chunk.fileName)) return;
+      seen.add(chunk.fileName);
+      for (const name of chunk.dynamicImports ?? []) {
+        const imported = bundle[name];
+        if (imported?.modules && Object.keys(imported.modules).every((id) => catalogLocale(id) === locale)) found.add(`/${name}`);
+      }
+      for (const name of chunk.imports ?? []) walk(bundle[name]);
+    };
+    chunks.forEach(walk);
+    return [...found].sort();
+  };
+  const entry = Object.values(bundle).filter((chunk) => chunk.isEntry);
+  return Object.fromEntries(Object.entries({ '': entry, ...Object.fromEntries(Object.entries(modulesByPath)
+    .map(([path, modules]) => [path, modules.map(owner)])) }).map(([path, chunks]) => [path, catalogs(chunks)]).filter(([, urls]) => urls.length));
+}
+
 // `theme` null means the room follows the device.
 function readRooms(products) {
   return products
@@ -107,16 +136,27 @@ var g=G[t+'|'+b];if(g){d.style.setProperty('--wm-boot-ground',g);
 var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute('data-was',m.content);m.setAttribute('content',g)}}
 var c=document.querySelector('meta[name="color-scheme"]');if(c){c.setAttribute('data-was',c.content);c.setAttribute('content',t)}`;
 
-export function bootScript(rooms, landings, grounds, neutral, storageKey) {
+// The app language, as src/platform/i18n/index.js resolves it from the browser's languages, in ES5: the first the app
+// ships, matched by language alone (`in` is Indonesian), else the source language.
+const resolveLanguage = `var A=${JSON.stringify(AVAILABLE_LOCALES)},q=(typeof navigator!=='undefined'&&navigator.languages)||[],x=A[0];
+function lg(s){s=String(s).toLowerCase().replace(/_/g,'-').split('-')[0];return s==='in'?'id':s}
+find:for(var y=0;y<q.length;y++){for(var z=0;z<A.length;z++){if(lg(A[z])===lg(q[y])){x=A[z];break find}}}`;
+
+// `catalogs` holds, by locale other than the source, the catalog chunks each page path awaits (the entry's under '').
+// A visitor in another language preloads them with the page's code, and a landing's first HTML, written in the source
+// language, stays hidden until the page draws in the visitor's language (BOOT_STYLE bounds the wait).
+export function bootScript(rooms, landings, grounds, neutral, storageKey, catalogs = {}) {
   const table = rooms.map((room) => [room.path, room.brand, room.theme, room.assets]);
   const openPages = landings.map((landing) => [landing.path, landing.brand]);
-  return `(function(){var d=document.documentElement,p=location.pathname,k=null,b='clay',t=null,a=[];
-var R=${JSON.stringify(table)},L=${JSON.stringify(openPages)},G=${JSON.stringify(grounds)};
+  return `(function(){var d=document.documentElement,p=location.pathname,k=null,b='clay',t=null,a=[],w=null;
+var R=${JSON.stringify(table)},L=${JSON.stringify(openPages)},G=${JSON.stringify(grounds)},C=${JSON.stringify(catalogs)};
 if(p==='/app'||p.slice(0,5)==='/app/'){k='app';a=${JSON.stringify(neutral)};
-for(var i=0;i<R.length;i++){if(p===R[i][0]||p.slice(0,R[i][0].length+1)===R[i][0]+'/'){b=R[i][1];t=R[i][2];a=R[i][3];break}}}
-else{for(var j=0;j<L.length;j++){if(p===L[j][0]||p===L[j][0]+'/'){k='landing';b=L[j][1];break}}}
+for(var i=0;i<R.length;i++){if(p===R[i][0]||p.slice(0,R[i][0].length+1)===R[i][0]+'/'){b=R[i][1];t=R[i][2];a=R[i][3];w=R[i][0];break}}}
+else{for(var j=0;j<L.length;j++){if(p===L[j][0]||p===L[j][0]+'/'){k='landing';b=L[j][1];w=L[j][0];break}}}
 if(!k)return;
 ${resolveTheme(storageKey)}
+${resolveLanguage}
+if(x!=='${SOURCE_LOCALE}'){var c=C[x]||{};a=a.concat(c['']||[],c[w]||[]);if(k==='landing')d.setAttribute('data-wm-awaits-language',x)}
 for(var n=0;n<a.length;n++){var l=document.createElement('link'),u=a[n];
 if(u.slice(-4)==='.css'){l.rel='preload';l.as='style'}else{l.rel='modulepreload'}
 l.crossOrigin='';l.href=u;document.head.appendChild(l)}
@@ -133,9 +173,12 @@ ${STAMP}})();`;
 
 // The ground is a custom-property FALLBACK: an inline background would outlive the room. The no-JS
 // fallback body is hidden in an app room only, where the script that mounts over it is coming; a
-// landing shell or a static page keeps its body on screen.
+// landing shell or a static page keeps its body on screen, but for a visitor in another language a landing's
+// stays hidden until the page draws in that language (SiteFrame lifts the mark), or for 2.5 seconds at most.
 export const BOOT_STYLE = `html[data-wm-boot]{background:var(--surface-canvas,var(--wm-boot-ground))}
-html[data-wm-boot="app"] #root>main{display:none}`;
+html[data-wm-boot="app"] #root>main{display:none}
+html[data-wm-awaits-language] #root{visibility:hidden;animation:wm-awaits-language 0s 2.5s forwards}
+@keyframes wm-awaits-language{to{visibility:visible}}`;
 
 export function appBoot() {
   return {
@@ -154,13 +197,21 @@ export function appBoot() {
         const rooms = readRooms(PRODUCTS).map((room) => ({ ...room, assets: assetsFor(ctx.bundle, room.modules, alreadyNamed) }));
         const neutral = assetsFor(ctx.bundle, ['src/shell/chrome/Shell.jsx'], alreadyNamed);
         const landings = readLandings(PRODUCTS);
+        const { PRODUCT_LANDING_MODULE } = await import(new URL('../src/shell/marketing/landingHeads.js', import.meta.url).href);
+        const pages = {
+          ...Object.fromEntries(rooms.map((room) => [room.path, room.modules])),
+          ...Object.fromEntries(PRODUCTS.filter((product) => product.shell.status === 'open')
+            .map((product) => [product.shell.landingHref, [PRODUCT_LANDING_MODULE, product.landing.head.module]])),
+        };
+        const catalogs = Object.fromEntries(AVAILABLE_LOCALES.filter((locale) => locale !== SOURCE_LOCALE)
+          .map((locale) => [locale, catalogsFor(ctx.bundle, pages, locale)]).filter(([, paths]) => Object.keys(paths).length));
 
         return {
           html,
           tags: [
             // End of <head>: the script rewrites metas that do not exist at head-prepend.
             { tag: 'style', children: BOOT_STYLE, injectTo: 'head' },
-            { tag: 'script', children: bootScript(rooms, landings, grounds, neutral, KEY), injectTo: 'head' },
+            { tag: 'script', children: bootScript(rooms, landings, grounds, neutral, KEY, catalogs), injectTo: 'head' },
           ],
         };
       },

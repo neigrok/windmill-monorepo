@@ -6,6 +6,7 @@ import { hello } from '../../../../packages/api-contract/sync/reference/server/p
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { registry } from '../../../src/platform/sync/schema.js';
 import { beacon } from '../roadmap/browserFixture.js';
+import { catalogImports } from '../../../scripts/catalogs.js';
 
 // A workout on the web (web-device-parity §4): the real account provider and shell over the browser's own engine, its
 // copy seeded with the fixture's routine (Upper A) by an earlier visit, and every `/v1` request the test's to answer or to
@@ -94,7 +95,7 @@ let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-gym-live-test`,
     define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('') },
-    plugins: [{ name: 'gym-live-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'gym-live-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/gym-live-entry.js') return '\0gym-live-entry';
         if (id.endsWith('/telemetry/beacon.js')) return '\0gym-live-events';

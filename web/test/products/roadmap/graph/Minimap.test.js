@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { withBrowserErrors } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -42,7 +43,7 @@ after(async () => {
 test('Chromium: leaving Graph disconnects the minimap theme observer and tolerates a queued callback', async () => {
   server = await createServer({
     configFile: false, root, cacheDir: `${root}/node_modules/.vite-minimap-unmount-test`,
-    plugins: [{ name: 'minimap-unmount-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'minimap-unmount-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/minimap-entry.js') return '\0minimap-entry';
       },

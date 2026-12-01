@@ -1,28 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { catalogViolations, translatorViolations } from './copyAudit.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { AVAILABLE_LOCALES, SOURCE_LOCALE } from '../../../src/platform/i18n/index.js';
+import { parseMessage } from '../../../src/platform/i18n/message.js';
+import { catalogViolations, translationViolations, translatorViolations } from './copyAudit.mjs';
 
-for (const owner of [
+const OWNERS = [
   { namespace: 'shell', root: 'src/shell' },
   { namespace: 'ds', root: 'src/design-system' },
   { namespace: 'roadmap', root: 'src/products/roadmap' },
   { namespace: 'journal', root: 'src/products/journal' },
   { namespace: 'gym', root: 'src/products/gym' },
-]) {
-  test(`${owner.root}: every t() call asks for a literal ${owner.namespace}.* key its catalog holds, with the arguments its message shows, in every locale, and every message is asked for where it loads and parses`, () => {
+];
+
+for (const owner of OWNERS) {
+  test(`${owner.root}: every t() call asks for a literal ${owner.namespace}.* key its catalog holds, with the arguments its message shows, in every locale, every translation keeps what its English promises, and every message is asked for where it loads and parses`, () => {
     assert.deepEqual(catalogViolations(owner), []);
   });
-  test(`${owner.root}: each tier's translator holds and shows every key of the tiers it reads, in every locale`, async () => {
+  test(`${owner.root}: each tier's translator shows every English key of the tiers it reads and loads all of them in every other locale`, async () => {
     assert.deepEqual(await translatorViolations(owner), []);
   });
 }
 
 test('the catalog audit sees every rule fire on its fixture, read in its two locales and four tiers', () => {
-  assert.deepEqual(catalogViolations({ namespace: 'fixture', root: 'test/fixtures/i18n', locales: ['en', 'xx'] }), [
-    'test/fixtures/i18n/i18n/entry holds en.json, index.js, not en.json, index.js, xx.json',
+  assert.deepEqual(catalogViolations({ namespace: 'fixture', root: 'test/fixtures/i18n', locales: ['en', 'de'] }), [
+    'test/fixtures/i18n/i18n/entry holds en.json, index.js, not de.json, en.json, index.js',
     'Fixture.badShape is not fixture.dotted.camelCase',
     'en fixture.broken: message "{count, plural, one {a step}}" expects an other option in the plural at 29',
-    'xx fixture.greeting shows {nom} where en shows {name}',
+    'de fixture.greeting shows {nom} where en shows {name}',
     'fixture.headline is in both test/fixtures/i18n/i18n/entry/en.json and test/fixtures/i18n/i18n/en.json',
     "test/fixtures/i18n/Dynamic.js reads its owner's catalog other than as one static, relative import { t } from '…/i18n/index.js'",
     "test/fixtures/i18n/Relay.js reads its owner's catalog other than as one static, relative import { t } from '…/i18n/index.js'",
@@ -45,10 +51,78 @@ test('the catalog audit sees every rule fire on its fixture, read in its two loc
   ]);
 });
 
-test('the translator check sees a tier index that forgets a tier it reads or a locale', async () => {
-  assert.deepEqual(await translatorViolations({ root: 'test/fixtures/i18n-tiers', locales: ['en', 'xx'] }), [
-    'test/fixtures/i18n-tiers/i18n/landing/index.js gives en no tiers.front',
-    'test/fixtures/i18n-tiers/i18n/landing/index.js gives xx no 2 keys, tiers.front first',
+test('the translator check sees a tier index that forgets a tier it reads, and a locale with no catalog', async () => {
+  assert.deepEqual(await translatorViolations({ root: 'test/fixtures/i18n-tiers', locales: ['en', 'de', 'fr'] }), [
+    'test/fixtures/i18n-tiers/i18n/entry/index.js cannot load fr: ERR_MODULE_NOT_FOUND',
+    'test/fixtures/i18n-tiers/i18n/landing/index.js gives de no tiers.front',
+    'test/fixtures/i18n-tiers/i18n/landing/index.js cannot load fr: ERR_MODULE_NOT_FOUND',
     'test/fixtures/i18n-tiers/i18n/landing/index.js cannot show tiers.front: i18n: "tiers.front" cannot be shown: the en catalog has no "tiers.front"',
+    'test/fixtures/i18n-tiers/i18n/index.js cannot load fr: ERR_MODULE_NOT_FOUND',
   ]);
+});
+
+test('a translation keeps its English arguments, select options and numbers, and counts in every category its language picks', () => {
+  const english = {
+    steps: '{count, plural, one {# step} other {# steps}}',
+    day: '{kind, select, rest {Rest day} other {Day}}',
+    hello: 'Hello, {name}',
+    sets: '{count, plural, =0 {No sets} one {One set} other {# sets}}',
+  };
+  const cases = [
+    ['ru', english.steps, '{count, plural, one {# шаг} other {# шагов}}'],
+    ['ru', english.steps, '{count, plural, one {# шаг} few {# шага} many {# шагов} other {# шага}}'],
+    ['id', english.steps, '{count, plural, one {# langkah} other {# langkah}}'],
+    ['fr', english.sets, '{count, plural, =0 {Aucune série} one {Une série} many {# de séries} other {# séries}}'],
+    ['de', english.sets, '{count, plural, =0 {Keine Sätze} one {Ein Satz} other {# Sätze}}'],
+    ['de', english.steps, '{count, plural, =1 {ein Schritt} other {# Schritte}}'],
+    ['bn', english.day, '{kind, select, other {দিন}}'],
+    ['pt-BR', english.hello, 'Olá, {nome}'],
+    ['es', english.day, '{kind, select, rest {Día de descanso} other {Día}}'],
+  ];
+  assert.deepEqual(cases.map(([locale, source, translated]) => [locale, translationViolations(source, translated, locale)]), [
+    ['ru', ['counts {count} with no few option, which ru picks', 'counts {count} with no many option, which ru picks']],
+    ['ru', []],
+    ['id', ['counts {count} with a one option, which id never picks']],
+    ['fr', ['drops the number from its one option, which fr picks for more than one count']],
+    ['de', []],
+    ['de', []],
+    ['bn', ['selects {kind} on other where en selects on other, rest']],
+    ['pt-BR', ['shows {nome} where en shows {name}']],
+    ['es', []],
+  ]);
+});
+
+// A message written back in the ICU subset, so a translation can be made from the English it parses into.
+function written(nodes, inPlural = false) {
+  return nodes.map((node) => {
+    if (typeof node === 'string') return node.replace(/'/g, "''").replace(/[{}]/g, "'$&'").replace(/#/g, inPlural ? "'#'" : '#');
+    if (node.type === 'count') return '#';
+    if (node.type === 'argument') return `{${node.name}}`;
+    const options = Object.entries(node.options).map(([key, option]) => `${key} {${written(option, node.type === 'plural')}}`);
+    return `{${node.name}, ${node.type}, ${options.join(' ')}}`;
+  }).join('');
+}
+
+// The shape a complete translation into `locale` takes: every plural carries English's exact options and each category
+// the language picks, each spelled as English's other.
+function translatedShape(nodes, locale) {
+  const categories = new Intl.PluralRules(locale).resolvedOptions().pluralCategories;
+  return nodes.map((node) => {
+    if (typeof node === 'string' || !node.options) return node;
+    const spelled = (key) => (node.type === 'select' || key.startsWith('=') ? node.options[key] : node.options.other);
+    const keys = node.type === 'plural' ? [...Object.keys(node.options).filter((key) => key.startsWith('=')), ...categories] : Object.keys(node.options);
+    return { ...node, options: Object.fromEntries(keys.map((key) => [key, translatedShape(spelled(key), locale)])) };
+  });
+}
+
+test('every English message can be translated into each locale\'s plural categories, and the audit takes that translation whole', () => {
+  const english = Object.assign({}, ...OWNERS.flatMap(({ root }) => fs.readdirSync(root, { recursive: true })
+    .filter((file) => /(^|\/)i18n(\/[a-z]+)?\/en\.json$/.test(file))
+    .map((file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8')))));
+  const unfaithful = Object.entries(english).filter(([, message]) => JSON.stringify(parseMessage(written(parseMessage(message)))) !== JSON.stringify(parseMessage(message)));
+  const violations = AVAILABLE_LOCALES.filter((locale) => locale !== SOURCE_LOCALE).flatMap((locale) => Object.entries(english)
+    .flatMap(([key, message]) => translationViolations(message, written(translatedShape(parseMessage(message), locale)), locale)
+      .map((violation) => `${locale} ${key} ${violation}`)));
+  assert.ok(Object.keys(english).length > 1500, `read ${Object.keys(english).length} English messages`);
+  assert.deepEqual([unfaithful.map(([key]) => key), violations], [[], []]);
 });

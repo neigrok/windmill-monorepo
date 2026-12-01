@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 // The mic in a journal room of its own, with the account, the plan, telemetry and the microphone faked at their seams
 // and every server door answered by the test. The recorder hands over a real, decodable recording.
@@ -55,7 +56,7 @@ const sentry = 'export function captureError(kind, operation, stack, route, tags
 let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-talk-test`,
-    plugins: [{ name: 'talk-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'talk-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/talk-entry.js') return '\0talk-entry';
         if (id.endsWith('/auth/AuthProvider.jsx')) return '\0talk-auth';

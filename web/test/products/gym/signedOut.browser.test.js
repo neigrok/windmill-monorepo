@@ -17,6 +17,7 @@ import { Session, TrainingSet, TrainingSetValue } from '../../../src/products/gy
 import { AppendSet, ImportedSet, ImportSession, StartSession } from '../../../src/products/gym/domain/trainingActions.js';
 import { Harness } from '../../platform/domain-kit/harness.js';
 import { beacon } from '../roadmap/browserFixture.js';
+import { catalogImports } from '../../../scripts/catalogs.js';
 
 // The gym room signed out (web-device-parity §3, WD8), the sign-in that joins its work to an account holding training of
 // its own (WD9), and a start that lost a race (§4, WD4.3), in Chromium: the real account provider and shell over the
@@ -83,7 +84,7 @@ let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-gym-signed-out-test`,
     define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('') },
-    plugins: [{ name: 'gym-signed-out-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'gym-signed-out-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/gym-signed-out-entry.js') return '\0gym-signed-out-entry';
         if (id.endsWith('/telemetry/beacon.js')) return '\0gym-signed-out-events';

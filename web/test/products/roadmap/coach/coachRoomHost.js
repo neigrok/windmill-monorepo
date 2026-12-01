@@ -27,6 +27,7 @@ import { RoadmapProduct } from '../../../../../packages/api-contract/sync/refere
 import { ended, okAllowance } from '../../../platform/agent/playedAi.js';
 import { beacon, learnToSailNodes } from '../browserFixture.js';
 import { scene } from '../skillTreeViewHost.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const registryJson = readFileSync(new URL('../../../../../packages/api-contract/sync/roadmap.registry.json', import.meta.url), 'utf8');
@@ -207,7 +208,7 @@ const pluginFor = (realScene) => ({ name: 'roadmap-coach-room-host', enforce: 'p
 // One build of the host, the model server over it and one headless Chromium; `stop()` ends them. With `realScene` the
 // Graph is the room's own, drawn by SwiftShader where headless Chromium has no GPU.
 export async function startCoachRoom({ realScene = false } = {}) {
-  const { output } = await build({ configFile: false, root, logLevel: 'silent', mode: 'development', plugins: [pluginFor(realScene)],
+  const { output } = await build({ configFile: false, root, logLevel: 'silent', mode: 'development', plugins: [catalogImports(), pluginFor(realScene)],
     build: { write: false, minify: false, sourcemap: false, cssCodeSplit: false, modulePreload: false, target: 'es2022',
       rollupOptions: { input: '/coach-room-entry.js', output: { entryFileNames: 'host-entry.js' } } } });
   const files = new Map(output.map((file) => ['/' + file.fileName, file.type === 'chunk' ? file.code : file.source]));

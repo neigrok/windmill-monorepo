@@ -138,7 +138,13 @@ function refuseCount(name) {
   throw new MessageError('count', `plural argument "${name}" must be a number`);
 }
 
-export function formatMessage(nodes, args, pluralRules, notCounted = refuseCount) {
+function refuseAbsent(name) {
+  throw new MessageError('argument', `message needs the argument "${name}"`);
+}
+
+// `notCounted` and `absent` hear a plural count that is not a number and an argument the call did not pass; by default
+// they throw, and a lenient caller lets the message show its other branch and nothing in the argument's place.
+export function formatMessage(nodes, args, pluralRules, notCounted = refuseCount, absent = refuseAbsent) {
   const given = args ?? {};
   const parts = [];
   const push = (part) => {
@@ -155,7 +161,10 @@ export function formatMessage(nodes, args, pluralRules, notCounted = refuseCount
         push(String(count));
         continue;
       }
-      if (!Object.hasOwn(given, node.name)) throw new MessageError('argument', `message needs the argument "${node.name}"`);
+      if (!Object.hasOwn(given, node.name)) {
+        absent(node.name);
+        if (node.type === 'argument') continue;
+      }
       const value = given[node.name];
       if (node.type === 'argument') push(shown(value));
       else if (node.type === 'select') format(Object.hasOwn(node.options, String(value)) ? node.options[String(value)] : node.options.other, count);

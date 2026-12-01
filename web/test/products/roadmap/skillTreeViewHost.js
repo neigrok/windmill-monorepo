@@ -8,6 +8,7 @@ import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'n
 import { dirname, extname, join, resolve } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 import { beacon } from './browserFixture.js';
+import { BUILD_TARGET, catalogImports } from '../../../scripts/catalogs.js';
 
 // The real identity row exercises the host contract; HTTP and the default scene are deterministic fakes.
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -243,8 +244,8 @@ async function bundleHost(realScene) {
     return HOST_PLUGIN.load(id);
   } };
   const { output } = await build({
-    configFile: false, root, logLevel: 'silent', mode: 'development', plugins: [plugin],
-    build: {
+    configFile: false, root, logLevel: 'silent', mode: 'development', plugins: [catalogImports(), plugin],
+    build: { target: BUILD_TARGET,
       write: false, minify: false, sourcemap: false, cssCodeSplit: false, modulePreload: false,
       rollupOptions: { input: '/roadmap-host-entry.js', output: { entryFileNames: 'host-entry.js' } },
     },
