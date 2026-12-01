@@ -93,7 +93,7 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
-  # The checks that read this workflow, the deploy scripts and the production edge from the repository, apart from the
+  # The checks that read the workflows, the deploy scripts and the production edge from the repository, apart from the
   # build, so they report without waiting for the compile.
   check:
     runs-on: ubuntu-latest
@@ -111,7 +111,7 @@ jobs:
       - name: Roadmap's cutover runs its stages in order, restores before writes resume and prints only counts
         timeout-minutes: 10
         run: python3 backend/test/deploy/roadmap_cutover_test.py -v
-      - name: deploy.yml forwards the native-auth settings (it reads the repo, so it runs outside the image)
+      - name: deploy.yml forwards the native-auth settings
         run: python3 backend/test/e2e/deploy_auth_env_test.py
 
   # The builder stage, compiled once for the jobs below, which load it from the layer cache. Its Drogon layer, the
