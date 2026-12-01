@@ -19,7 +19,7 @@ FROM ubuntu:22.04 AS build
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates curl git cmake make g++ pkg-config python3 \
+      ca-certificates curl git cmake make g++ ccache pkg-config python3 \
       libjsoncpp-dev uuid-dev zlib1g-dev libssl-dev libc-ares-dev libbrotli-dev \
       libpq-dev libcurl4-openssl-dev postgresql-client \
  && rm -rf /var/lib/apt/lists/*
@@ -49,18 +49,17 @@ WORKDIR /src
 COPY . .
 COPY --from=contract / /contract/
 
-# Configure once, then build the two service binaries, the probe server the sync conformance runs against, the offline
-# tools and every test suite. Every suite ctest registers must be listed, or ctest fails on a missing executable, not a
-# red test.
-RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DWM_API_CONTRACT_DIR=/contract -DWM_DROGON_PREFIX=/opt/drogon \
+# Configure once, then build every default target in one parallel build: the two service binaries, the probe server the
+# sync conformance runs against, the offline tools and every test suite ctest registers. Naming targets would build
+# them one after another. ccache keeps up to 200 MB of objects, a few builds' worth, in a cache mount that no layer
+# carries and Backend CI keeps between runs (.github/workflows/backend.yml), so a rebuild compiles only what its change
+# reaches; the statistics it prints last are this build's own.
+RUN --mount=type=cache,id=backend-ccache,target=/root/.cache/ccache \
+    ccache --max-size=200M --zero-stats \
+ && cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DWM_API_CONTRACT_DIR=/contract -DWM_DROGON_PREFIX=/opt/drogon \
+      -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
  && cmake --build build -j"$(nproc)" \
-      --target windmill_server windmill_server_test_clock windmill_mcp windmill_mcp_http windmill_server_probe \
-               windmill_rotate_sync_epoch windmill_resum_sync_digests windmill_subtree_inventory windmill_roadmap_adopt \
-               windmill_domain_tests windmill_mcp_tests windmill_adapters_tests windmill_sync_tests
-
-# Tests are self-contained (in-memory fakes, no database) — run them in the build so a
-# red suite fails the image, and a PR that only builds this stage still gets tested.
-RUN ctest --test-dir build --output-on-failure
+ && ccache --show-stats
 RUN python3 deploy/sync_compatibility.py metadata /contract/sync build/sync-compatibility.json
 
 # Belt and braces: prove the binaries exist before we carry them to the runtime stage.
@@ -70,6 +69,13 @@ RUN test -x build/windmill_server && test -x build/windmill_mcp_http
 # engine links probe code, and the runtime stage carries schema.sql, never probe.sql.
 RUN ! nm -C build/windmill_server build/windmill_mcp_http build/windmill_resum_sync_digests build/windmill_roadmap_adopt \
   | grep -q 'wm::probe::'
+
+########################  test  ########################
+# Every suite ctest registers, side by side, with no database beside them, so their Postgres cases skip (RUNNING.md
+# §7); a suite with no TIMEOUT of its own fails after 10 minutes. The runtime stage takes its files from this stage, so
+# a red suite fails the image.
+FROM build AS test
+RUN ctest --test-dir build --output-on-failure --timeout 600 -j"$(nproc)"
 
 ########################  runtime  ########################
 # Same Ubuntu 22.04 userland as the builder, so glibc/libstdc++ ABI matches exactly.
@@ -92,14 +98,14 @@ RUN apt-get update \
       ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
-COPY --from=build /src/build/windmill_server   /usr/local/bin/windmill_server
-COPY --from=build /src/build/windmill_mcp_http  /usr/local/bin/windmill_mcp_http
-COPY --from=build /src/build/windmill_rotate_sync_epoch /usr/local/bin/windmill_rotate_sync_epoch
-COPY --from=build /src/build/windmill_resum_sync_digests /usr/local/bin/windmill_resum_sync_digests
-COPY --from=build /src/build/windmill_subtree_inventory /usr/local/bin/windmill_subtree_inventory
-COPY --from=build /src/build/windmill_roadmap_adopt /usr/local/bin/windmill_roadmap_adopt
-COPY --from=build /src/db/schema.sql            /app/db/schema.sql
-COPY --from=build /src/build/sync-compatibility.json /app/sync-compatibility.json
+COPY --from=test /src/build/windmill_server   /usr/local/bin/windmill_server
+COPY --from=test /src/build/windmill_mcp_http  /usr/local/bin/windmill_mcp_http
+COPY --from=test /src/build/windmill_rotate_sync_epoch /usr/local/bin/windmill_rotate_sync_epoch
+COPY --from=test /src/build/windmill_resum_sync_digests /usr/local/bin/windmill_resum_sync_digests
+COPY --from=test /src/build/windmill_subtree_inventory /usr/local/bin/windmill_subtree_inventory
+COPY --from=test /src/build/windmill_roadmap_adopt /usr/local/bin/windmill_roadmap_adopt
+COPY --from=test /src/db/schema.sql            /app/db/schema.sql
+COPY --from=test /src/build/sync-compatibility.json /app/sync-compatibility.json
 
 WORKDIR /app
 EXPOSE 8080 8090

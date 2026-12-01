@@ -71,11 +71,11 @@ export function SegmentedControl({ label, labelledBy, options, value, onChange }
 // its own sheet; every value is a token.
 const SEGMENTED_CSS = `
 .wm-segmented { position: relative; display: grid; gap: 2px; box-sizing: border-box; height: 28px; padding: 2px; border: none;
-  border-radius: var(--radius-full); background: var(--surface-sunken); font-family: var(--font-text); }
-.wm-segmented-thumb { position: absolute; top: 2px; left: 2px; height: 24px; box-sizing: border-box; border-radius: var(--radius-full);
+  border-radius: var(--radius-pill); background: var(--surface-sunken); font-family: var(--font-text); }
+.wm-segmented-thumb { position: absolute; top: 2px; left: 2px; height: 24px; box-sizing: border-box; border-radius: var(--radius-pill);
   background: var(--surface-card); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-xs); }
 .wm-segmented-segment { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 0;
-  height: 24px; padding: 0 10px 0 8px; border: none; border-radius: var(--radius-full); background: transparent; outline: none;
+  height: 24px; padding: 0 10px 0 8px; border: none; border-radius: var(--radius-pill); background: transparent; outline: none;
   color: var(--text-tertiary); font-family: inherit; font-size: 13px; font-weight: 400; line-height: 18px; cursor: pointer; }
 .wm-segmented-segment:hover { background: var(--surface-hover); color: var(--text-secondary); }
 .wm-segmented-segment[aria-checked="true"] { color: var(--text-primary); }

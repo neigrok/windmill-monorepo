@@ -34,12 +34,12 @@
    20px button — never told by weight. */
 .gym-log-chip, .gym-filter.is-chip {
   box-sizing: border-box; flex: none; height: 28px; display: inline-flex; align-items: center; gap: 2px; padding: 0 12px;
-  border: 1px solid transparent; border-radius: var(--radius-full); background: var(--gym-surface); color: var(--gym-ink); font: var(--gym-type-small);
+  border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--gym-surface); color: var(--gym-ink); font: var(--gym-type-small);
   white-space: nowrap;
 }
 .gym-log-chip, .gym-filter.is-chip.is-active { padding-right: 3px; border-color: var(--color-brand); }
 .gym-log-chip button, .gym-filter-clear {
-  flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-full);
+  flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-pill);
   background: transparent; color: var(--gym-ink-dim); cursor: pointer;
 }
 .gym-log-clear { border: 0; background: transparent; color: var(--gym-ink-dim); font: var(--gym-type-small); cursor: pointer; padding: 8px 0; }
@@ -89,7 +89,7 @@
 .gym-day.is-weigh-in .gym-day-band { background: transparent; border: 1px solid var(--gym-line-strong); }
 /* The weigh-in open in its popover or sheet: its band, or its row, takes the brand edge until it closes. */
 .gym-day.is-weigh-in.is-weighing .gym-day-band { border-color: var(--color-brand); }
-.gym-day.is-weight.is-weighing .gym-weight-row { box-shadow: inset 0 0 0 1px var(--color-brand); border-radius: 8px; }
+.gym-day.is-weight.is-weighing .gym-weight-row { box-shadow: inset 0 0 0 1px var(--color-brand); border-radius: var(--radius-mark); }
 .gym-day.is-weigh-in .gym-day-facts { grid-column: 2 / 10; padding-left: 108px; }
 
 .gym-move { min-height: var(--log-row); border-bottom: 1px solid var(--gym-line); font: var(--gym-type-body); }

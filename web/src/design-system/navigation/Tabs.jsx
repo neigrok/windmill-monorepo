@@ -22,7 +22,7 @@ export function Tabs({ tabs, value, onChange, variant = 'pill', label = undefine
     <div ref={list} {...(tablist ? { role: 'tablist', 'aria-label': label, onKeyDown: choose } : {})}
       style={line
         ? { display: 'flex', gap: 'var(--space-5)', borderBottom: '1px solid var(--border-subtle)', fontFamily: 'var(--font-text)' }
-        : { display: 'flex', gap: 4, padding: 4, background: 'var(--surface-sunken)', borderRadius: 'var(--radius-full)', width: 'fit-content', fontFamily: 'var(--font-text)' }}>
+        : { display: 'flex', gap: 4, padding: 4, background: 'var(--surface-sunken)', borderRadius: 'var(--radius-pill)', width: 'fit-content', fontFamily: 'var(--font-text)' }}>
       {tabs.map((tab) => {
         const isActive = tab.value === value;
         const semantics = tablist ? { type: 'button', role: 'tab', id: `${panels}-${tab.value}`, 'aria-controls': `${panels}-${tab.value}-panel`,
@@ -43,7 +43,7 @@ export function Tabs({ tabs, value, onChange, variant = 'pill', label = undefine
               cursor: 'pointer',
             } : {
               padding: '8px 18px',
-              borderRadius: 'var(--radius-full)',
+              borderRadius: 'var(--radius-pill)',
               border: 'none',
               background: isActive ? 'var(--surface-card)' : 'transparent',
               color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',

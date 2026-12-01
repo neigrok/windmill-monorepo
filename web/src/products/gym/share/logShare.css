@@ -11,8 +11,8 @@
 /* History and Updates: a legend over a segmented pair, the chosen one told by its raised ground, never by weight. */
 .gym-share-choice { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; border: 0; }
 .gym-share-choice legend { margin-bottom: 8px; padding: 0; color: var(--gym-ink-dim); font: var(--gym-type-head); }
-.gym-share-segments { align-self: flex-start; display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--gym-line); border-radius: var(--radius-sm); background: var(--gym-surface); }
-.gym-share-segments button { height: 32px; padding: 0 14px; border: 0; border-radius: 6px; background: transparent; color: var(--gym-ink-dim); font: var(--gym-type-small); cursor: pointer; }
+.gym-share-segments { align-self: flex-start; display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--gym-line); border-radius: var(--radius-pill); background: var(--gym-surface); }
+.gym-share-segments button { height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--gym-ink-dim); font: var(--gym-type-small); cursor: pointer; }
 .gym-share-segments button:hover { color: var(--gym-ink); }
 .gym-share-segments button[aria-pressed='true'] { background: var(--gym-raised); color: var(--gym-ink); }
 .gym-share-segments button:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; }
@@ -26,7 +26,7 @@
 .gym-share-date .gym-date-button svg { color: var(--gym-ink-dim); }
 
 /* What the link shows, and what it keeps back. */
-.gym-share-disclosure { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 16px; border: 1px solid var(--gym-line); border-radius: var(--radius-md); background: var(--gym-surface); }
+.gym-share-disclosure { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 16px; border: 1px solid var(--gym-line); border-radius: var(--radius-surface); background: var(--gym-surface); }
 .gym-share-disclosure p { display: flex; align-items: flex-start; gap: 12px; margin: 0; color: var(--gym-ink-dim); font: var(--gym-type-small); }
 .gym-share-disclosure p > span { display: flex; flex-direction: column; gap: 2px; }
 .gym-share-disclosure strong { color: var(--gym-ink); font: var(--gym-type-body); }
@@ -45,13 +45,13 @@
 .gym-share-active-row > span:last-child { color: var(--gym-ink-faint); font: var(--gym-type-small); }
 
 /* The link, ready or revoked. */
-.gym-share-link-card { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; margin: 0; padding: 20px; border: 1px solid var(--gym-line); border-radius: var(--radius-md); background: var(--gym-surface); font: var(--gym-type-body); }
+.gym-share-link-card { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; margin: 0; padding: 20px; border: 1px solid var(--gym-line); border-radius: var(--radius-surface); background: var(--gym-surface); font: var(--gym-type-body); }
 .gym-share-link-card > p { margin: 0; }
 .gym-share-link-card > p:first-child { font: var(--gym-type-label); }
 .gym-share-link-card .gym-share-meta { font: var(--gym-type-body); }
 .gym-share-url { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; height: 44px; margin: 0; padding: 12px 0; border: 0; background: none; color: var(--gym-ink); font: inherit; text-overflow: ellipsis; }
 .gym-share-view { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: 44px; padding: 0 20px; border: 1px solid var(--gym-line-strong);
-  border-radius: var(--radius-lg); color: var(--gym-ink); font: var(--gym-type-subhead); text-decoration: none; }
+  border-radius: var(--radius-pill); color: var(--gym-ink); font: var(--gym-type-subhead); text-decoration: none; }
 .gym-share-view:hover { background: var(--gym-raised); }
 .gym-log-share-revoke { align-self: flex-start; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; color: var(--alarm-ink); font: var(--gym-type-body); cursor: pointer; }
 

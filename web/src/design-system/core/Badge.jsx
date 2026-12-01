@@ -17,7 +17,7 @@ export function Badge({ children, tone = 'neutral', dot = false }) {
         alignItems: 'center',
         gap: '6px',
         padding: '3px 10px',
-        borderRadius: 'var(--radius-full)',
+        borderRadius: 'var(--radius-pill)',
         background: t.bg,
         color: t.fg,
         fontFamily: 'var(--font-text)',
@@ -27,7 +27,7 @@ export function Badge({ children, tone = 'neutral', dot = false }) {
         textTransform: 'uppercase',
       }}
     >
-      {dot && <span style={{ width: 6, height: 6, borderRadius: 999, background: t.fg }} />}
+      {dot && <span style={{ width: 6, height: 6, borderRadius: '50%', background: t.fg }} />}
       {children}
     </span>
   );

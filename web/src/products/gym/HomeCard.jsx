@@ -23,7 +23,7 @@ export default HomeCard;
 // its line the Body, its door the Label.
 const CSS = `
   .wm-ghc { display:flex; flex-direction:column; gap:8px; text-align:left; box-sizing:border-box;
-            background:var(--surface-card); border:1px solid var(--border-subtle); border-radius:var(--radius-xl);
+            background:var(--surface-card); border:1px solid var(--border-subtle); border-radius:var(--radius-frame);
             padding:20px 22px; box-shadow:var(--shadow-sm); text-decoration:none; cursor:pointer;
             transition:box-shadow 150ms var(--ease-standard), transform 150ms var(--ease-standard); }
   .wm-ghc:hover { box-shadow:var(--shadow-md); }
