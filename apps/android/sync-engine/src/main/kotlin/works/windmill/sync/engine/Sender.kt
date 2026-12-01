@@ -31,12 +31,18 @@ internal fun ReplicaState.pushRequest(intents: List<Intent>) = Json.objectOf("re
     "ackThrough" to meta.member("ackThrough"), "intents" to Json.Arr(intents.map { it.json }))
 // §7.4: every sent entry, and every entry it numbers, is first conformed (what the registry retires goes) and stored so; a sent one
 // changed takes a new digest, and one left with no delta and no command of its own ends as a silent fold ends it, a sent one first
-// giving its n back with every later sent entry, as a one-intent 400 does.
+// giving its n back with every later sent entry, as a one-intent 400 does. An emptied one held only what the server no longer keeps, so
+// what waits on its gesture hears it landed: an `ok` at no n and no seq.
 fun Engine.nextPush(limit: Int = Constants.PUSH_MAX_INTENTS): Json? = write(EngineOperation.push) { replica ->
     require(limit > 0)
     if (replica.state != "bound" || replica.meta.flag("authPaused")) return@write null
     val max = minOf(Constants.PUSH_MAX_INTENTS, limit)
     fun sent() = replica.entries().filter { it.state == "sent" }.sortedBy { it.json.member("n").long() }
+    fun endEmptied(entry: Entry) {
+        applyIntentResultDeviceWrites(replica, entry.intent, entry.gestureId, PushResult(0, PushResult.Verdict.Ok(0)),
+            replica.meta["serverEpoch"]?.orNull()?.str() ?: "")
+        replica.move(entry, "silent-fold", ended)
+    }
     for (entry in sent()) {
         if (entry.state != "sent") continue
         val conformed = entry.intent.conformed(registry)
@@ -45,7 +51,7 @@ fun Engine.nextPush(limit: Int = Constants.PUSH_MAX_INTENTS): Json? = write(Engi
             val n = entry.json.member("n").long()
             replica.meta = replica.meta.with("nextN" to Json.of(n))
             sent().filter { it.json.member("n").long() >= n }.forEach { replica.move(it, "rewind", ended) }
-            replica.move(entry, "silent-fold", ended)
+            endEmptied(entry)
             continue
         }
         entry.intent = conformed
@@ -64,7 +70,7 @@ fun Engine.nextPush(limit: Int = Constants.PUSH_MAX_INTENTS): Json? = write(Engi
             if (entry in back) { if (entry.intent.command != null) break; continue }
             val conformed = entry.intent.conformed(registry)
             if (conformed.json != entry.intent.json) {
-                if (registry.isEmpty(conformed)) { replica.move(entry, "silent-fold", ended); continue }
+                if (registry.isEmpty(conformed)) { endEmptied(entry); continue }
                 entry.intent = conformed
             }
             val n = replica.meta.member("nextN").long()

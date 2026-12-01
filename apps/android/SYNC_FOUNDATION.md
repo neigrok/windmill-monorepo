@@ -38,9 +38,11 @@ use strict JSON, account checks and cancellation. The runtime owns sender/puller
 request deadlines, server waits, backoff, heartbeat, holds, subscriptions and cleanup. Sign-in/out
 sessions pin decisions, account and hold generation. Lineage, fork guards, reidentification, epoch
 changes, refusal folding, restamping, write maps and intent-result/device hooks are transactional.
-The sender conforms each entry it numbers or sends again to the registry (engine §7.4): a write an older
-build queued lands without the names the registry retires, views draw a pending write with declared fields
-only, and an Undo or Redo kept from then restores only declared fields (`push/conform.json`).
+The sender conforms each entry it numbers or sends again to the registry (engine §7.4, `push/conform.json`):
+a queued write is sent without the names its registry retires, and an entry left with nothing ends silently,
+with no notice, while the intent-result hook answers its gesture `ok`. Views draw a pending write with
+declared fields only. A restore built at Reserve or Materialize names only declared fields; a restore an
+older build already bound is sent as bound, and admission's `invalid` settles its slot skipped.
 
 The release timer retries recoverable commit failures after a fixed, bounded one-second delay and
 preserves cancellation. Removal predictions stamp life dead, retain a minted/derived record's born,
