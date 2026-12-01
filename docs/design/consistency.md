@@ -50,7 +50,7 @@ matching the container does not establish that its inherited text is current.
   - *Roadmap and gym on web.* `web/src/products/roadmap/` and `web/src/products/gym/` draw the legacy steps
     (`--radius-sm` … `--radius-full`, `--look-radius-frame` and `--look-radius-inner`, gym's `--gym-card-radius`) and
     raw values until each room's own pass moves them onto the roles. `web/test/styles/radius.test.js` holds each
-    folder's count of corners off the scale to a ceiling that may only fall (roadmap 298, gym 158); lower it as a pass
+    folder's count of corners off the scale to a ceiling that may only fall (roadmap 283, gym 158); lower it as a pass
     lands, and retire the legacy block of `web/src/styles/tokens/radius.css` with the last. Roadmap Coach's panel,
     sheet, page and proposal review (`roadmap/coach/coach.css`, `coach/proposal/proposal.css`) already draw the roles;
     their boards on the Roadmap Coach page draw the corners from before the scale. For the designer: redraw them on the
@@ -63,6 +63,14 @@ matching the container does not establish that its inherited text is current.
   section `1755:5287`) swap the two fills and draw 36px rows 2px apart, a 6px padding and a 248px list. They draw the
   group hairline in `--border-subtle`, which equals the list's fill at night, so the build draws it in
   `--border-default`. For the designer: settle the menu once in the Design System library, for every room.
+- **The roadmap room's row against I.01.** The row under the head (`identity/RoadmapIdentity.jsx`,
+  `identity/identity.css`) stands 64px tall where [I.01](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1766-11075)
+  draws 54. Its progress is 700 14/20 where I.01 draws 13/18 tabular figures with the done count one step brighter. Its
+  view switch is a 44px track of two buttons with the room's own 20px glyphs and `aria-pressed`, where I.01 draws a 34px
+  radiogroup with lucide kanban and git-commit-graph. *Find a step* is 44px tall where I.01 draws 32. The title already
+  follows I.01 and I.12. The next landing, which adds Display ⌄ to this row, builds the row's heights and these parts.
+  The head's verbs have two states the build does not show: ✦ says no expanded state while the Coach or Ask AI it opened
+  stands, and the head's ⋯ shows no pressed state while Activity, which it holds, is open. To build: both states.
 
 ### Sync engine
 
