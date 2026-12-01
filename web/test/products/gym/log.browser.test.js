@@ -133,6 +133,7 @@ test('Chromium 1440: a cell edits in place, Escape cancels, a refused load stays
     await removeASet(page, cell, 4, 'Barbell Row');
     await page.getByRole('button', { name: 'Undo', exact: true }).waitFor();
     await page.waitForFunction(() => [...document.querySelectorAll('[data-session="ses_upper"] .gym-move')][1]?.querySelector('.gym-cell.is-held'));
+    await page.waitForFunction(() => (window.events ?? []).filter((event) => event.name === 'gym_log_set').length === 2);
     assert.deepEqual(await steps(page, 'gym_log_set'), [{ action: 'add', outcome: 'ok' }, { action: 'remove', outcome: 'ok' }]);
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await page.waitForFunction(() => ![...document.querySelectorAll('[data-session="ses_upper"] .gym-move')][1]?.querySelector('.gym-cell.is-held'));
@@ -321,6 +322,7 @@ test('Chromium 1440: Delete removes a focused set, the arrows step over a set it
     await page.keyboard.press('Delete');
     await page.getByRole('button', { name: 'Undo', exact: true }).waitFor();
     await page.waitForFunction(() => document.querySelector('[data-session="ses_upper"] .gym-move .gym-cell.is-held'));
+    await page.waitForFunction(() => (window.events ?? []).filter((event) => event.name === 'gym_log_set').length === 1);
     assert.deepEqual(await steps(page, 'gym_log_set'), [{ action: 'remove', outcome: 'ok' }]);
     await benchCell(page, 2).locator('button').first().focus();
     await page.keyboard.press('ArrowLeft');
