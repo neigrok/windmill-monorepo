@@ -110,6 +110,12 @@ export function domainReading(tree, progress = null) {
   return { graph, get states() { return reading.states; }, completed: reading.completed };
 }
 
+// Whether a hand marks the step, Complete and Reset writing its mark: not one that opens a tree, whatever the tree has
+// come to (`EffectsRead.marks`). A step the roadmap no longer holds, or a room with no roadmap, refuses nothing here.
+export function takesMark(tree, id) {
+  return readEffects(tree, [id])?.marks !== false;
+}
+
 // The domain's `EffectsRead` of `ids` over the room's roadmap: what a delete, a Reset, an attach or a new link would do.
 // `asked` names a draft's sides (`links`) or a roadmap attached (`attach: {complete}`). With no `progress`, only what no
 // mark changes is asked, read from the room's latest reading: what follows, the starting steps, the loops.

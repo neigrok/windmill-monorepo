@@ -40,7 +40,8 @@ final class RoadmapModel {
     let card: BoardRead.Card
     // The kind that owns the step's hue in the roadmap's legend; none where no kind wears it.
     let kind: Kind?
-    // Complete is offered on an Up next step that opens no roadmap, and Reset on a Done one.
+    // Complete is offered on an Up next step and Reset on a Done one, where the domain writes its mark: not on a step
+    // that opens a roadmap, whether that roadmap stands or is gone.
     let completes: Bool
     let resets: Bool
     // Delete is offered on every step but the one the roadmap keeps.
@@ -173,9 +174,10 @@ final class RoadmapModel {
         guard let held = tree.step(card.id) else { return nil }
         let read = openings[Array(card.id.utf8)]
         let opening = read.map { Opened($0, in: account, of: held) }
+        let marks = EffectsRead(graph, ids: [card.id]).marks == true
         return (Array(card.id.utf8), Row(
           step: held, card: card, kind: owners[Array(held.color.utf8)],
-          completes: owned && card.column == .upNext && read == nil, resets: owned && card.column == .done && read == nil,
+          completes: owned && card.column == .upNext && marks, resets: owned && card.column == .done && marks,
           deletes: owned && (kept.map { !$0.utf8.elementsEqual(card.id.utf8) } ?? true), opening: opening))
       }) { first, _ in first }
       id = ID(RecordID(listed.id))

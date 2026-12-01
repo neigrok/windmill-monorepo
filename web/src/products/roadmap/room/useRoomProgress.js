@@ -8,8 +8,8 @@ import { MilestoneLedger } from '../persistence/MilestoneLedger.js';
 import { ReturnLedger } from '../persistence/ReturnLedger.js';
 import { detectMilestones } from '../model/milestones.js';
 import { advanceProgress, milestoneAnnouncement, progressChanges } from '../model/progress.js';
-import { domainReading } from '../model/domainReads.js';
-import { Openings, takesMark } from '../model/Opening.js';
+import { domainReading, takesMark } from '../model/domainReads.js';
+import { Openings } from '../model/Opening.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
 import { markDoneTargets } from '../model/bulkSelection.js';
 
@@ -70,8 +70,8 @@ export class RoomProgress {
   // A mark the session refuses (the device's copy decides first) changes nothing either.
   mark(ids, target, wire = ids, at = Date.now()) {
     if (this.progressBlocked || (!this.collaborators.demo && !this.ownMarks)) return false;
-    const steps = this.collaborators.treeRef.current?.nodesById;
-    if (ids.some((id) => !takesMark(steps?.get(id)))) return false;
+    const tree = this.collaborators.treeRef.current;
+    if (ids.some((id) => !takesMark(tree, id))) return false;
     const next = advanceProgress(this.snapshot, ids, target, at);
     const { demo, sessionRef } = this.collaborators;
     if (!demo && sessionRef.current?.markProgress(wire, target) === false) return false;

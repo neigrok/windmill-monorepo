@@ -363,7 +363,8 @@ domain's `OpeningRead`): the roadmap, whether the step owns it as its subtree, t
 (open, complete, empty, loop, missing, unread; a pointer at a roadmap the phone holds no copy of, or one that is not the
 person's, reads as missing), its name and count, and the words the Board's pill, the Graph's line, the page's Roadmap
 row, its status row, its footer and its foot say of it. A step that opens a roadmap is complete as the roadmap is, so it
-takes no *Complete* or *Reset*, and a Done mark made by hand is set aside while it opens one that is not complete, which
+takes no *Complete* or *Reset*, nor does one whose roadmap is gone, as the domain writes no mark on either (the domain's
+`EffectsRead.marks`); a Done mark made by hand is set aside while it opens one that is not complete, which
 its footer says with the steps that lock again (`OpenRoadmap.setAside(of:)`, the domain's `EffectsRead.setAside`). `RoomStack.swift` is the room's one stack: going in (`goIn(_:by:)`) pushes a `Visit.roadmap`
 on the room's path, and the room makes the roadmap a room of its own (`inside`, in the role `.inside`, one deeper than the
 room it was gone into from, `outside`), which reads the phone's copy as that room last read it and holds its own Board,
