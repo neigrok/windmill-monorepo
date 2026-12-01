@@ -10,7 +10,7 @@ import { DeleteStep, RoadmapStep } from '../../../../src/products/roadmap/domain
 import { InadmissibleGuide } from '../../../../src/products/roadmap/guide/GuideDraft.js';
 import { RoadmapScopes } from '../../../../src/products/roadmap/domain/roadmapRules.js';
 import { ReplicaReading } from '../../../../src/products/roadmap/room/ReplicaReading.js';
-import { ReplicaSession, inverseOutcome } from '../../../../src/products/roadmap/room/ReplicaSession.js';
+import { ReplicaSession } from '../../../../src/products/roadmap/room/ReplicaSession.js';
 import { BoundaryFailure } from '../../../../src/products/roadmap/reportFailure.js';
 
 const committed = (outcome) => {
@@ -119,7 +119,7 @@ async function gestures() {
   const { reading } = await openRoom(a, tree);
   const told = { said: [], events: [], statuses: 0 };
   const reports = [];
-  const session = new ReplicaSession({ treeId: tree, runner: a.runner, roadmap: () => reading.roadmap(),
+  const session = new ReplicaSession({ treeId: tree, runner: a.runner, roadmap: () => reading.roadmap(), settles: () => a.engine.getSnapshot().state === 'bound',
     say: (words) => told.said.push(words), onStatus: () => { told.statuses += 1; }, track: (name, props) => told.events.push([name, props]),
     report: (operation, error, tags) => reports.push([operation, tags]) });
   const shown = () => Object.fromEntries(reading.roadmap().seed.nodes.map((step) => [step.label, step.prerequisites.map((id) => reading.roadmap().seed.nodes.find((each) => each.id === id)?.label ?? id)]));
@@ -387,7 +387,7 @@ test('the Undo of a Redo is checked as the gesture’s own: a kind removed, brou
   }
 });
 
-test('a receipt’s own Undo, the door Roadmap Coach’s Undo takes (`revert`), is checked as ⌘Z’s is, its receipt on the stack or kept out of it: a removed kind comes back not while a kind made since wears its hue, and answers refused; with the hue free it comes back', async () => {
+test('a receipt’s own Undo, the door Roadmap Coach’s Undo takes (`revert`), is checked as ⌘Z’s is, its receipt on the stack or kept out of it: a removed kind comes back not while a kind made since wears its hue, and answers unavailable; with the hue free it comes back', async () => {
   const { a, tree, reading, session, told, reports } = await gestures();
   try {
     const { CreateKind } = await import('../../../../src/products/roadmap/domain/kinds.js');
@@ -414,9 +414,9 @@ test('a receipt’s own Undo, the door Roadmap Coach’s Undo takes (`revert`), 
     const build = session.dispatch({ kind: 'RemoveKind', id: 'build' });
     const sun = session.keepUndoably({ kind: 'RemoveKind', id: kinds().find((kind) => kind.label === 'Sun').id });
     await Promise.all([build.act, sun.act]);
-    const onFreeHues = { outcomes: [inverseOutcome(await reverted(build)), inverseOutcome(await reverted(sun))], legend: legend() };
+    const onFreeHues = { outcomes: [await reverted(build), await reverted(sun)], legend: legend() };
     assert.deepEqual({ onTakenHues, onFreeHues, held: { stacked: session.undoStack, kept: session.kept }, events: told.events, reports }, {
-      onTakenHues: { answers: [{ kind: 'unavailable', requestId: null, reason: 'refused' }, { kind: 'unavailable', requestId: null, reason: 'refused' }],
+      onTakenHues: { answers: ['unavailable', 'unavailable'],
         legend: ['Build terracotta', 'Wind olive', 'Sun gold'] },
       onFreeHues: { outcomes: ['applied', 'applied'], legend: ['Build terracotta', 'Wind olive', 'Sun gold'] },
       held: { stacked: [], kept: [] },

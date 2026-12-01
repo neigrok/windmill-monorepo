@@ -334,7 +334,8 @@ export class ReplicaReading {
   // the open roadmap where it is the person's own (`mine`) and their roadmaps' names from any room.
   openWrites(mine) {
     const runner = new ActionRunner(new EngineReplica(this.engine), this.engine.registry, DEVICE_ZONE);
-    this.writes = new ReplicaSession({ treeId: this.treeId, runner, roadmap: () => this.roadmap(), say: this.say, onStatus: () => this.emitStatus() });
+    this.writes = new ReplicaSession({ treeId: this.treeId, runner, roadmap: () => this.roadmap(), say: this.say,
+      settles: () => this.engine.getSnapshot().state === 'bound', onStatus: () => this.emitStatus() });
     this.ready = mine;
   }
 

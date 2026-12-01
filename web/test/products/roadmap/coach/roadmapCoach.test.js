@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { called, coachOver, committed, done, messageOf, openRoom, sailing, settle } from './coachRig.js';
+import { called, coachOver, committed, done, messageOf, openRoom, sailing, settle, until } from './coachRig.js';
 
 const { installationOf } = await import('../../../../src/platform/ai/installation.js');
 const { Id } = await import('../../../../src/platform/domain-kit/entities.js');
@@ -101,6 +101,41 @@ test('an owner\'s "mark it done" turn marks the step on the copy through the roo
     ['roadmap_coach_write_undone', { ability: 'set_progress', outcome: 'undone' }],
   ] });
   assert.equal(JSON.stringify(told).includes('dock'), false, 'no word of the question, the answer or the step leaves in an event');
+});
+
+test('signed out, the browser\'s copy sends nothing, so no server ever settles an Undo: Undo of a new step and of a mark answers as the device draws it and records each receipt\'s fate, after the turn and while it answers', async (t) => {
+  const { a, tree, steps } = await sailing(t, { anonymous: true });
+  let finish;
+  const answering = new Promise((resolve) => { finish = resolve; });
+  const ai = playedAi([
+    async () => ended('tool_calls', [called('create_node', { treeId: tree, label: 'Read a tide table', prerequisites: [steps.dock] })]),
+    async ({ onText }) => { await onText('Added.'); return ended('completed', [{ text: 'Added.' }]); },
+    async () => ended('tool_calls', [called('set_progress', { treeId: tree, nodeId: steps.knot, status: 'complete' })]),
+    async ({ onText }) => { await onText('Marked. '); await answering; return ended('completed', [{ text: 'Marked.' }]); },
+  ]);
+  const { coach, told } = coachOver(a, ai);
+  coach.enterRoom(await openRoom(t, a, tree));
+  const added = await coach.send({ question: 'Add reading a tide table after the dock', about: { treeId: tree } });
+  await settle(coach);
+  const [step] = coach.getSnapshot().writes;
+  const labels = () => a.runner.read(RoadmapScopes.tree(tree), (read) => read.views.visible('drawn', 'node').map((record) => record.f.label[0]));
+  const before = labels().includes('Read a tide table');
+  assert.equal(await coach.undo(step), 'undone');
+
+  const marked = await coach.send({ question: 'I tied a bowline, mark it done', thread: added.thread });
+  await until(() => coach.getSnapshot().writes.length === 1, 'the mark offered in the band');
+  const [mark] = coach.getSnapshot().writes;
+  const markUndone = await coach.undo(mark);
+  finish();
+  await settle(coach);
+  const conversation = coach.records().read(RoadmapScopes.account, (read) => Conversation.read(read, added.thread));
+  assert.deepEqual({ before, after: labels().includes('Read a tide table'), markUndone, done: done(a, tree, steps.knot), seat: a.engine.device.activeReplica.meta.state,
+    fates: conversation.fates.map((fate) => [fate.messageId.equals(added.coach) ? 'added' : 'marked', fate.receipt, fate.fate]).sort(),
+    undoneTold: told.events.filter(([name]) => name === 'roadmap_coach_write_undone').map(([, props]) => props) }, {
+    before: true, after: false, markUndone: 'undone', done: false, seat: 'anon',
+    fates: [['added', 0, 'undone'], ['marked', 0, 'undone']],
+    undoneTold: [{ ability: 'create_node', outcome: 'undone' }, { ability: 'set_progress', outcome: 'undone' }],
+  });
 });
 
 test('a turn that proposes mints a pending proposal naming its message, and a second proposal about the same roadmap in the turn is refused one-proposal', async (t) => {

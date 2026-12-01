@@ -311,6 +311,35 @@ test('a signed-out browser asks on its installation credential, minting nothing 
   });
 });
 
+test('a signed-out browser\'s band Undo takes back the step Coach added and its receipt reads Undone, though no server settles an Undo of the browser\'s copy', async (t) => {
+  room.reset();
+  const context = await room.browser.newContext(DESK);
+  t.after(() => context.close());
+  await context.addInitScript(() => localStorage.setItem('windmill:ai-installation', 'A'.repeat(43)));
+  const page = await room.open(context, { seed: true });
+  await page.locator('[data-roadmap-coach]').click();
+  const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
+  await panel.waitFor();
+  await play(page, { calls: [{ name: 'create_node', input: { treeId: TREE, label: 'Read a tide table', prerequisites: ['wind'] } }] }, { text: 'Added.' });
+  await ask(page, 'add reading a tide table after the wind');
+  await answered(page, 'Added.');
+  await settled(page);
+  const band = page.locator('.st-board-toast');
+  await band.waitFor();
+  const added = { log: await log(page), band: await band.innerText(), tide: await page.locator('.st-board-card-title', { hasText: 'Read a tide table' }).count() };
+  await band.getByRole('button', { name: 'Undo', exact: true }).click();
+  await panel.locator('.st-coach-receipt', { hasText: 'Undone' }).waitFor();
+  await page.locator('.st-board-toast', { hasText: 'Undone' }).waitFor();
+  assert.deepEqual({ added, undone: { log: await log(page), band: await page.locator('.st-board-toast').innerText(), tide: await page.locator('.st-board-card-title', { hasText: 'Read a tide table' }).count(),
+    offered: await page.evaluate(() => window.pageCoach().getSnapshot().writes.length) },
+  events: await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_coach_write_undone').map(({ props }) => props)), issues: await page.evaluate(() => window.issues), failures: page.failures }, {
+    added: { log: ['add reading a tide table after the wind', 'Added. | Step added · Read a tide… · needs Read the… | Read Learn to sail · 8 steps · your progress'],
+      band: 'Step added · Read a tide… · needs Read the…\nUndo', tide: 1 },
+    undone: { log: ['add reading a tide table after the wind', 'Added. | Undone | Read Learn to sail · 8 steps · your progress'], band: 'Undone', tide: 0, offered: 0 },
+    events: [{ ability: 'create_node', outcome: 'undone' }], issues: [], failures: [],
+  });
+});
+
 test('a fresh chat greets and offers three questions; a question asked with no connection stays in the field under the offline notice; and each access state and each fault says its sentence, the field open under it for the question that asks again', async (t) => {
   const page = await room.ownersRoom(t);
   await page.locator('[data-roadmap-coach]').click();
