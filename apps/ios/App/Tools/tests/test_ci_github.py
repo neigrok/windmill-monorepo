@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import unittest
@@ -76,6 +77,27 @@ class CIGitHubTests(unittest.TestCase):
         with patch("builtins.print"):
             self.assertEqual([], ci_github.prune_caches(github, "ios-app-build-", "ios-app-build-27A-2026-12-02"))
         self.assertEqual([], unsaved.writes)
+
+
+class SparseCheckoutTests(unittest.TestCase):
+    def test_an_ios_job_with_a_sparse_checkout_runs_inside_what_it_checks_out(self):
+        workflows = sorted((Path(__file__).parents[5] / ".github/workflows").glob("ios*.yml"))
+        checked = []
+        for workflow in workflows:
+            text = workflow.read_text()
+            default = re.search(r"^defaults:\n  run:\n    working-directory: (\S+)$", text, re.M)
+            for block in re.split(r"^(?=  [\w-]+:$)", text.split("\njobs:\n", 1)[1], flags=re.M):
+                sparse = re.search(r"sparse-checkout: (.+)$((?:\n {12}\S.*)*)", block, re.M)
+                if not sparse:
+                    continue
+                paths = [sparse[1]] if sparse[1] != "|" else sparse[2].split()
+                own = re.search(r"^    defaults:\n      run:\n        working-directory: (\S+)$", block, re.M)
+                directory = (own or default)[1] if own or default else "."
+                job = block.split(":", 1)[0].strip()
+                checked.append(f"{workflow.name} {job}")
+                self.assertTrue(directory == "." or any(directory == path or directory.startswith(f"{path}/") for path in paths),
+                                f"{workflow.name} {job} runs in {directory}, outside its sparse checkout {paths}")
+        self.assertGreaterEqual(len(checked), 3, checked)
 
 
 if __name__ == "__main__":
