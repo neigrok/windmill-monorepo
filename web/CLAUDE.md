@@ -280,7 +280,8 @@ the site's events under the page it names on `<html data-page>` ([observability]
 family look, links `/events.js` too. The build fails a page that misses its look's links or the box `/appearance.js`
 fills, and one in the instrument look or linking `/events.js` that lacks the file or a page it knows.
 `test/scripts/staticInstrument.test.mjs` holds the static header, footer and switch to `shell/marketing/site.css`'s
-measures and colours. Missing landing modules or fallback bodies fail the build.
+measures and colours. Both look sheets open on the app's `styles/tokens/radius.css`, so a static page draws the app's
+corners. Missing landing modules or fallback bodies fail the build.
 
 Caddy serves real 404s, redirects extensionless static paths to their canonicals, serves the
 association file as JSON at its own address and forwards `/gallery` and `/t/:id` to the backend.

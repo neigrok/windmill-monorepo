@@ -12,12 +12,14 @@
   min-height: 100vh; font-family: var(--font-text); background: var(--look-ground); color: var(--look-ink-1);
 }
 .skip-link { position: absolute; left: 12px; top: -48px; z-index: 1000; padding: 10px 16px; border: 1px solid var(--look-line);
-             border-radius: 12px; background: var(--look-panel); color: var(--look-ink-1); font-family: var(--font-text);
+             border-radius: var(--radius-pill); background: var(--look-panel); color: var(--look-ink-1); font-family: var(--font-text);
              font-weight: 500; font-size: 14px; transition: top .15s ease; }
 .skip-link:focus { top: 12px; }
 .front-wrap { box-sizing: border-box; width: min(1312px, 100% - 2 * var(--front-gutter)); margin: 0 auto; }
 .front-rule { border-top: 1px solid var(--look-line); }
-.landing[data-look="instrument"] :is(a, button):focus-visible { outline: 2px solid var(--look-accent); outline-offset: 3px; border-radius: 4px; }
+.landing[data-look="instrument"] :is(a, button):focus-visible { outline: 2px solid var(--look-accent); outline-offset: 3px; }
+/* A ring follows its control's own corners; a text link or button, which draws none, rings as a mark. */
+:where(.landing[data-look="instrument"] :is(a, button):focus-visible) { border-radius: var(--radius-mark); }
 :where(.landing[data-look="instrument"]) :where(h1, h2, h3, p, ul, figure) { margin: 0; }
 :where(.landing[data-look="instrument"]) :where(ul) { padding: 0; list-style: none; }
 
@@ -39,7 +41,7 @@
               --text-tertiary: var(--look-ink-2); --shadow-xs: none; }
 .front-seat .wm-account-seat > button svg { width: 14px; height: 14px; }
 .front-pill { position: relative; display: inline-flex; align-items: center; flex: none; height: 32px; padding: 0 14px;
-              border-radius: var(--radius-full); background: var(--look-pill);
+              border-radius: var(--radius-pill); background: var(--look-pill);
               font-weight: 500; font-size: 13px; line-height: 16px; color: var(--look-pill-ink); white-space: nowrap; }
 .front-pill:hover { color: var(--look-pill-ink); background: color-mix(in srgb, var(--look-pill) 88%, var(--look-ink-1)); }
 
@@ -57,7 +59,7 @@
 .front-room-head .front-link { margin-top: 16px; }
 
 .front-picture { margin-top: 56px; overflow: hidden; border: 1px solid var(--look-line);
-                 border-radius: var(--look-radius-frame); background: var(--look-panel); }
+                 border-radius: var(--radius-frame); background: var(--look-panel); }
 .front-picture-bar { display: flex; align-items: center; height: 40px; padding: 0 20px; border-bottom: .5px solid var(--look-line);
                      font-size: 13px; line-height: 18px; color: var(--look-ink-3); }
 /* A picture takes the pointer: pictureMotion.js marks it pointed for a mouse or pen, and the picture's own sheet answers

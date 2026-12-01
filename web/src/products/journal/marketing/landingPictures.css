@@ -19,7 +19,7 @@
 .jnWindow-stamp i { width: 9px; height: 9px; border-radius: 50%; background: var(--color-brand); }
 .jnWindow-earlier { margin-top: 18px; font-size: 16px; line-height: 28px; color: var(--text-secondary); }
 .jnWindow-tonight { margin-top: 14px; font-size: 16px; line-height: 28px; }
-.jnWindow-echo { margin-top: 20px; padding: 15px 17px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--surface-card);
+.jnWindow-echo { margin-top: 20px; padding: 15px 17px; border: 1px solid var(--border-subtle); border-radius: var(--radius-surface); background: var(--surface-card);
                  font-size: 14.5px; line-height: 23px; color: var(--text-secondary); transition: border-color var(--duration-glow) linear; }
 /* The echo's edge kindles while the picture is pointed at, as the margin's seam does. */
 [data-pointed] .jnWindow-echo { border-color: color-mix(in srgb, var(--color-brand) 26%, transparent);
@@ -40,7 +40,7 @@
 
 /* ---- the search sheet ---- */
 .jnSearch { padding: 56px 16px; }
-.jnSearch-sheet { width: 720px; overflow: hidden; border: 1px solid var(--border-default); border-radius: 16px; background: var(--surface-card); }
+.jnSearch-sheet { width: 720px; overflow: hidden; border: 1px solid var(--border-default); border-radius: var(--radius-frame); background: var(--surface-card); }
 .jnSearch-query { display: flex; align-items: center; gap: 11px; padding: 15px 18px; border-bottom: 1px solid var(--border-subtle); font-size: 16px; line-height: 22px; }
 .jnSearch-query svg { color: var(--color-brand); }
 .jnSearch ul { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px 18px; }

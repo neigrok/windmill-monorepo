@@ -27,7 +27,7 @@ sign-in code appears in neither the subject nor the preheader.
 
 Every HTML file is the same shell: nested `role="presentation"` tables with inline CSS on the cream
 canvas `#F9F5EB`, a 520px column held by an MSO wrapper table for Outlook, and one sheet (`#FDFBF6`,
-1px `#E5D9C0` border, radius 12). The sheet opens with a hairline header: the Windmill wordmark as
+1px `#E5D9C0` border, radius 16). The sheet opens with a hairline header: the Windmill wordmark as
 live text, so blocked images never hide it, and a small mono tag naming the mail. A heading, one
 paragraph, then the mail's object (the code, the tree copy, the tree with its ready steps), the one
 button, fact rows, the raw URL in a quoted block and a closing line; the footer sits under the sheet.

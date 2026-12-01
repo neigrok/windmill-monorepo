@@ -64,7 +64,7 @@ const line = { margin: 0, fontSize: 'var(--text-base)' };
 const button = {
   minHeight: 44,
   padding: '0 var(--space-5)',
-  borderRadius: 'var(--radius-full)',
+  borderRadius: 'var(--radius-pill)',
   border: 'none',
   background: 'var(--color-brand)',
   color: 'var(--text-on-accent)',

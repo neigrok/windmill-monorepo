@@ -40,6 +40,18 @@ matching the container does not establish that its inherited text is current.
   `backend/deploy/Caddyfile` answers every page and API path with a 503 and one plain-text sentence,
   "Windmill is down for a planned update and will be back shortly." No board draws it. Draw the page a
   person lands on during a pause, in the brand's voice and both themes, and say what an open tab shows.
+- **Corners off the radius scale.** The scale (`brand-foundations.md`, Corner radii) is drawn by web outside two rooms
+  and by the Design System library, whose iOS and Android components bind the `Scale` collection's `radius/pill`
+  (443:8), `radius/frame` (443:9), `radius/surface` (443:10) and `radius/mark` (443:11), with iOS cards on
+  `ios/radius/card` 22, continuous; Material 3's stock FAB and number field keep their stock shapes. Where it does not
+  hold yet:
+  - *Roadmap and gym on web.* `web/src/products/roadmap/` and `web/src/products/gym/` draw the legacy steps
+    (`--radius-sm` … `--radius-full`, `--look-radius-frame` and `--look-radius-inner`, gym's `--gym-card-radius`) and
+    raw values until each room's own pass moves them onto the roles. `web/test/styles/radius.test.js` holds each
+    folder's count of corners off the scale to a ceiling that may only fall (roadmap 298, gym 182); lower it as a pass
+    lands, and retire the legacy block of `web/src/styles/tokens/radius.css` with the last.
+  - *iOS and Android.* Both apps draw their own corners until their radius pass (dogfood node
+    `radius-scale-native`).
 
 ### Sync engine
 
