@@ -3,6 +3,7 @@ import { readNavigation, requestNavigation } from '../../../shell/navigation.js'
 // edit routes by that tag, never by presence in the server list.
 
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { Check, Globe, Plus } from 'lucide-react';
 import { Icon } from '../../../design-system';
 import { reportUnexpectedFailure } from '../reportFailure.js';
 import { track } from '../../../telemetry/beacon.js';
@@ -41,7 +42,8 @@ function agoFrom(updatedAt) {
   return days < 7 ? t('roadmap.ago.daysShort', { count: days }) : t('roadmap.ago.weeksShort', { count: Math.round(days / 7) });
 }
 
-export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTitle, onDelete }) {
+// `guide` is the guide's own row (`GuideEntry`'s menu door), drawn last after a hairline; choosing it closes the menu.
+export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTitle, onDelete, guide = null }) {
   const [open, setOpen] = useState(false);
   const [trees, setTrees] = useState(null); // null = not loaded; [] = loaded, none
   const [hoverId, setHoverId] = useState(null);
@@ -278,7 +280,7 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 5,
           marginLeft: 0, padding: '0 4px 0 0',
-          border: 'none', borderRadius: 'var(--radius-full)', cursor: 'pointer',
+          border: 'none', borderRadius: 'var(--radius-pill)', cursor: 'pointer',
           background: open ? 'var(--color-brand-soft)' : 'transparent',
           boxShadow: open ? '0 0 0 1.5px var(--accent-terracotta-200)' : 'none',
           fontFamily: 'var(--font-text)', fontWeight: 700, fontSize: 24,
@@ -332,8 +334,7 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
                   ...row,
                   alignItems: cost ? 'flex-start' : 'center',
                   cursor: editing || confirming ? 'default' : 'pointer',
-                  background: isCurrent ? 'var(--color-brand-soft)'
-                    : hoverId === tree.id && !confirming ? 'var(--surface-hover)' : 'transparent',
+                  background: isCurrent || (hoverId === tree.id && !confirming) ? 'var(--surface-hover)' : 'transparent',
                   boxShadow: editing ? 'inset 0 0 0 1.5px var(--accent-terracotta-400)' : undefined,
                 }}
               >
@@ -389,19 +390,19 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
                     </button>
                   </span>
                 )}
-                {isCurrent && !editing && !confirming && <Check />}
+                {isCurrent && !editing && !confirming && <Check size={16} aria-hidden style={{ flex: 'none', color: 'var(--color-brand)' }} />}
               </div>
             );
           })}
 
-          <div style={divider} />
+          <div role="separator" style={divider} />
 
           <button type="button" role="menuitem" onClick={() => requestNavigation({ key: 'tree:new', run: (tx) => { setOpen(false); track('roadmap_sheet', { step: 'new', door: 'switcher' }); onNew(tx); } })}
             onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hover)'; }}
             onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
-            style={{ ...row, fontWeight: 800 }}>
-            <span style={bud} />
-            {t('roadmap.switcher.newTree')}
+            style={row}>
+            <Plus size={16} aria-hidden style={glyph} />
+            {ROADMAP_SHEET.newRoadmap}
           </button>
 
           <button type="button" role="menuitem" aria-label={t('roadmap.switcher.browse')}
@@ -409,10 +410,14 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
             onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hover)'; }}
             onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
             style={row}>
-            <span style={publicGlyph} aria-hidden><Icon name="compass" size={14} /></span>
-            <span style={{ flex: 1, fontWeight: 700 }}>{ROADMAP_SHEET.plantedInPublic}</span>
-            <span style={{ display: 'inline-flex', flex: 'none', color: 'var(--text-tertiary)' }} aria-hidden><Icon name="arrow-right" size={13} /></span>
+            <Globe size={16} aria-hidden style={glyph} />
+            {ROADMAP_SHEET.plantedInPublic}
           </button>
+
+          {guide && <>
+            <div role="separator" style={divider} />
+            <div style={{ display: 'contents' }} onClick={() => setOpen(false)}>{guide}</div>
+          </>}
         </div>
       )}
     </div>
@@ -465,14 +470,6 @@ function Caret() {
   );
 }
 
-function Check() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" style={{ flex: 'none', color: 'var(--accent-terracotta-600)' }}>
-      <path d="M2 6.5L4.8 9L10 3.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 // In a row aligned to its top the ring sits on the first line of the text beside it.
 function Ring({ done = 0, total, kind, onFirstLine = false }) {
   const hue = hueOf(kind).base;
@@ -489,38 +486,39 @@ function Ring({ done = 0, total, kind, onFirstLine = false }) {
   );
 }
 
-// As wide as its longest row would stand on one line, within the bounds: a confirming row's words wrap at the widest.
+// The menu and its rows as I.12 draws them: a 320px surface of 36px rows 2px apart; a confirming row's words wrap inside it.
 const menu = {
-  position: 'absolute', top: 'calc(100% + 8px)', left: 0, width: 'max-content', minWidth: 244, maxWidth: 300,
-  padding: 6, background: 'var(--surface-card)', border: '1px solid var(--border-subtle)',
-  borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-lg)', zIndex: 40,
+  position: 'absolute', top: 'calc(100% + 8px)', left: 0, display: 'flex', flexDirection: 'column', gap: 2,
+  width: 320, maxWidth: 'calc(100vw - 32px)', boxSizing: 'border-box', padding: 6,
+  background: 'var(--surface-card)', border: '1px solid var(--border-default)',
+  borderRadius: 'var(--radius-surface)', boxShadow: 'var(--shadow-lg)', zIndex: 40,
   fontFamily: 'var(--font-text)', animation: 'wm-fade-in-up var(--duration-fast) var(--ease-soft)',
 };
-const groupLabel = { padding: '4px 10px 6px', fontSize: '9px', fontWeight: 800, letterSpacing: '.07em', color: 'var(--text-tertiary)' };
-const row = { display: 'flex', alignItems: 'center', gap: 9, width: '100%', padding: '8px 10px', border: 'none', borderRadius: 'var(--radius-sm)', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', fontSize: 'var(--text-sm)', color: 'var(--text-primary)', boxSizing: 'border-box' };
+const groupLabel = { padding: '8px 8px 4px', fontSize: 11, lineHeight: '16px', fontWeight: 500, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-tertiary)' };
+const row = { display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 36, padding: '6px 8px', border: 'none', borderRadius: 'var(--radius-mark)', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', fontSize: 14, lineHeight: '20px', fontWeight: 400, color: 'var(--text-primary)', boxSizing: 'border-box' };
 const rowText = { display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 };
-const rowName = { fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
-const rowMeta = { fontSize: '9.5px', color: 'var(--text-tertiary)' };
+const rowName = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+const rowMeta = { fontSize: 12, lineHeight: '16px', color: 'var(--text-tertiary)' };
+const glyph = { flex: 'none', color: 'var(--text-secondary)' };
 const editField = {
   flex: 1, minWidth: 0, padding: 0, margin: 0, border: 'none', outline: 'none',
-  background: 'transparent', font: 'inherit', fontWeight: 700, color: 'var(--text-primary)',
+  background: 'transparent', font: 'inherit', color: 'var(--text-primary)',
 };
 const confirmCopy = { fontWeight: 700, overflowWrap: 'break-word' };
 const costLine = {
-  display: 'flex', gap: 6, padding: '6px 8px', borderRadius: 'var(--radius-sm)', background: 'var(--color-danger-bg)',
+  display: 'flex', gap: 6, padding: '6px 8px', borderRadius: 'var(--radius-mark)', background: 'var(--color-danger-bg)',
   color: 'var(--text-primary)', fontSize: 12, lineHeight: '16px', overflowWrap: 'break-word',
 };
 const costMark = { display: 'flex', flex: 'none', paddingTop: 1, color: 'var(--accent-brick-500)' };
 const confirmDeleteBtn = {
-  padding: '2px 8px', border: 'none', borderRadius: 'var(--radius-sm)', cursor: 'pointer',
+  padding: '2px 8px', border: 'none', borderRadius: 'var(--radius-mark)', cursor: 'pointer',
   background: 'var(--color-danger-bg)', color: 'var(--accent-brick-500)',
   fontFamily: 'inherit', fontSize: '10.5px', fontWeight: 800,
 };
 const confirmKeepBtn = {
-  padding: '2px 8px', border: 'none', borderRadius: 'var(--radius-sm)', cursor: 'pointer',
+  padding: '2px 8px', border: 'none', borderRadius: 'var(--radius-mark)', cursor: 'pointer',
   background: 'transparent', color: 'var(--text-tertiary)',
   fontFamily: 'inherit', fontSize: '10.5px', fontWeight: 700,
 };
-const divider = { height: 1, background: 'var(--border-subtle)', margin: '4px 6px' };
+const divider = { flex: 'none', height: 1, margin: '4px 0', background: 'var(--border-subtle)' };
 const bud = { width: 15, height: 15, flex: 'none', borderRadius: '50%', border: '2px dashed var(--accent-terracotta-400)', background: 'var(--color-brand-soft)', boxSizing: 'border-box' };
-const publicGlyph = { width: 16, height: 16, flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' };

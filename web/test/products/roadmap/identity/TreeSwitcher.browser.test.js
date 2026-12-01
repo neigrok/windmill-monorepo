@@ -5,6 +5,60 @@ import { createTreeSwitcherHost, openMenu } from './treeSwitcherHost.js';
 const { withSwitcher, close } = createTreeSwitcherHost('interactions');
 after(close);
 
+// The title menu read top to bottom as I.12 draws it: its rows and hairlines in order, the frame, a roadmap's row and the
+// glyphs that lead New roadmap and Planted in public.
+const titleMenu = (page) => page.getByRole('menu').evaluate((menu) => {
+  const resolved = (token) => {
+    const probe = document.createElement('span');
+    probe.style.color = `var(${token})`;
+    document.body.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  };
+  const style = getComputedStyle(menu);
+  const [current, other] = menu.querySelectorAll('.st-switcher-row');
+  const [name, meta] = current.querySelectorAll('span > span');
+  const font = (element) => `${getComputedStyle(element).fontWeight} ${getComputedStyle(element).fontSize}/${getComputedStyle(element).lineHeight}`;
+  return {
+    label: menu.firstElementChild.textContent,
+    parts: [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((part) => (part.getAttribute('role') === 'separator'
+      ? '—' : part.getAttribute('aria-label') ?? part.textContent)),
+    frame: { width: menu.getBoundingClientRect().width, radius: style.borderRadius, padding: style.padding, edge: [style.borderTopWidth, style.borderTopColor === resolved('--border-default')] },
+    row: { radius: getComputedStyle(current).borderRadius, name: font(name), meta: font(meta), height: current.getBoundingClientRect().height,
+      current: getComputedStyle(current).backgroundColor === resolved('--surface-hover'), other: getComputedStyle(other).backgroundColor,
+      check: getComputedStyle(current.querySelector('.lucide-check')).color === resolved('--color-brand') },
+    glyphs: [...menu.querySelectorAll('button[role="menuitem"] > svg')].map((glyph) => glyph.getAttribute('class')),
+  };
+});
+
+test('Chromium: the title menu reads as I.12 draws it, its guide last after a hairline, and choosing the guide closes the menu', async () => {
+  const rows = [
+    { id: 'sail', title: 'Learn to sail', origin: 'server', done: 16, total: 45 },
+    { id: 'run', title: 'Run a 10k', origin: 'server', done: 2, total: 4 },
+  ];
+  const drawn = (parts) => ({
+    label: 'YOURS', parts,
+    frame: { width: 320, radius: '12px', padding: '6px', edge: ['1px', true] },
+    row: { radius: '6px', name: '400 14px/20px', meta: '400 12px/16px', height: 48, current: true, other: 'rgba(0, 0, 0, 0)', check: true },
+    glyphs: ['lucide lucide-plus', 'lucide lucide-globe'],
+  });
+  const roadmaps = ['Learn to sail16 of 45 · synced', 'Run a 10k2 of 4 · synced', '—', 'New roadmap', 'Browse trees planted in public'];
+  await withSwitcher(rows, async (page) => {
+    await openMenu(page);
+    await page.getByRole('menuitem').filter({ hasText: 'Run a 10k' }).waitFor();
+    assert.deepEqual(await titleMenu(page), drawn([...roadmaps, '—', 'Add guide']));
+    await page.locator('#guide-row').click();
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    assert.deepEqual(await page.evaluate(() => [window.guideOpened, window.events]), [1, [{ name: 'roadmap_sheet', props: { step: 'open', door: 'switcher' } }]]);
+  }, { guide: 'Add guide' });
+  await withSwitcher(rows, async (page) => {
+    await openMenu(page);
+    await page.getByRole('menuitem').filter({ hasText: 'Run a 10k' }).waitFor();
+    assert.deepEqual(await titleMenu(page), drawn(roadmaps));
+  });
+});
+
 for (const engine of ['Chromium', 'WebKit']) {
   test(`${engine}: tablet touch exposes 44px switcher actions before hover`, async () => {
     await withSwitcher([{ id: 'sail', title: 'Learn to sail', origin: 'server' }], async (page) => {

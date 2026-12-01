@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
 import { withBrowserErrors } from '../browserFixture.js';
 import {
-  ELSEWHERE, GUIDE, WORDS, browserOnline, caretState, complaintsOf, events, field, hostGuideSurfaces, issues, open,
+  ELSEWHERE, GUIDE, WORDS, browserOnline, caretState, complaintsOf, events, field, guideRow, hostGuideSurfaces, issues, open,
   origin, prose, settled,
 } from './guideSurfacesHost.js';
 
@@ -53,7 +53,7 @@ for (const engine of [chromium, webkit]) {
     try {
       const sent = await serverDoor(page, ['lost', 503, 200]);
       await browserOnline(page, false);
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await page.keyboard.type(' Written');
       const fieldBox = () => field(page).evaluate((box) => [getComputedStyle(box).borderTopWidth, getComputedStyle(box).paddingTop]);
@@ -273,7 +273,7 @@ for (const engine of [chromium, webkit]) {
     try {
       const sent = await serverDoor(page, [403, 403]);
       await readableClipboard(page);
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await page.keyboard.type(' Written');
       await page.keyboard.press('Meta+Enter');
@@ -322,7 +322,7 @@ for (const engine of [chromium, webkit]) {
     const held = await open({ guide: GUIDE, door: 'server' }, { engine });
     try {
       const sent = await serverDoor(held, ['lost', 'lost', 'lost', 'lost']);
-      await held.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(held)).click();
       await held.getByRole('button', { name: 'Edit guide' }).click();
       await held.keyboard.type(' Written');
       await held.keyboard.down('Meta');
@@ -342,7 +342,7 @@ for (const engine of [chromium, webkit]) {
     try {
       const sent = await serverDoor(page, [403, 403, 403]);
       await readableClipboard(page);
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await page.keyboard.type(' Written');
       await page.keyboard.press('Tab');
@@ -422,7 +422,7 @@ for (const engine of [chromium, webkit]) {
     const page = await open({ guide: GUIDE, door: 'server' }, { engine, width: 1024, height: 800 });
     try {
       await serverDoor(page, [503, 503]);
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await page.keyboard.type(' Written');
       await page.getByRole('button', { name: 'Save' }).click();
@@ -497,12 +497,12 @@ for (const engine of [chromium, webkit]) {
   });
 }
 
-test('Chromium: a first guide the server refuses can be copied whole from the note; ⌘↩ leaves focus in the field, and after Done leaving it asks and returns to Add guide', async () => {
+test('Chromium: a first guide the server refuses can be copied whole from the note; ⌘↩ leaves focus in the field, and after Done leaving it asks and returns to the title, whose menu still offers Add guide', async () => {
   const page = await open({ door: 'server' }, { permissions: ['clipboard-read', 'clipboard-write'] });
   const complaints = complaintsOf(page);
   try {
     await serverDoor(page, [401]);
-    await page.getByRole('button', { name: 'Add guide', exact: true }).click();
+    await (await guideRow(page)).click();
     await page.keyboard.type('Maya and I take the dinghy out on Sundays.\nNext Sunday, practice coming alongside the dock.');
     await page.keyboard.press('Meta+Enter');
     await page.getByRole('alert').waitFor();
@@ -530,7 +530,8 @@ test('Chromium: a first guide the server refuses can be copied whole from the no
     await page.getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'Discard', exact: true }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
-    await page.waitForFunction(() => document.activeElement.matches('.st-guide-entry[aria-label="Add guide"]'));
+    await page.waitForFunction(() => document.activeElement.matches('.st-roadmap-switcher [aria-haspopup="menu"]'));
+    assert.equal(await (await guideRow(page)).getAttribute('aria-label'), 'Add guide');
     assert.deepEqual((await events(page)).slice(2), [
       { step: 'save', outcome: 'failed', length: '1-500', reason: 'refused' },
       { step: 'copy', outcome: 'copied' },
@@ -546,7 +547,7 @@ test('Chromium: a device tree whose store could not take the guide says the save
   const page = await open({ guide: GUIDE, door: 'device', device: true });
   try {
     await withBrowserErrors(page, async () => {
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await page.keyboard.type(' Written');
       await page.getByRole('button', { name: 'Save' }).click();
@@ -576,7 +577,7 @@ test('Chromium: a request lost while the browser is online reads as the server\'
   const complaints = complaintsOf(page);
   try {
     const sent = await serverDoor(page, ['lost', 200]);
-    await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+    await (await guideRow(page)).click();
     await page.getByRole('button', { name: 'Edit guide' }).click();
     await page.keyboard.type(' Written');
     await page.getByRole('button', { name: 'Save' }).click();
@@ -603,7 +604,7 @@ test('Chromium: a guide changed elsewhere while a failed save\'s line stands is 
   const complaints = complaintsOf(page);
   try {
     await serverDoor(page, [503]);
-    await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+    await (await guideRow(page)).click();
     await page.getByRole('button', { name: 'Edit guide' }).click();
     await page.keyboard.type(' Written');
     await page.getByRole('button', { name: 'Save' }).click();
@@ -629,7 +630,7 @@ test('Chromium: Load latest waits while a save is in flight, as Cancel does', as
         await gate;
         await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', 'access-control-allow-methods': 'PATCH', 'access-control-allow-headers': 'content-type' }, body: '{}' });
       });
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await page.keyboard.type(' Written');
       await page.evaluate((text) => window.setElsewhere(text), ELSEWHERE);

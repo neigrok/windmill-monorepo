@@ -1,33 +1,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
-import { GUIDE, events, field, hostGuideSurfaces, open, settled } from './guideSurfacesHost.js';
+import { GUIDE, events, field, guideRow, hostGuideSurfaces, open, settled, titleMenu } from './guideSurfacesHost.js';
 
 hostGuideSurfaces({ cache: 'guide-identity-entry-test' });
 
+const flashing = (element) => element.evaluate((entry) => entry.getAnimations().some((animation) => animation.animationName === 'wm-switcher-flash'));
+
 for (const engine of [chromium, webkit]) {
-  test(`${engine.name()}: real Tab reaches one compact Guide control, its count shares the ring and tooltip, Enter reads, and Escape returns`, async () => {
+  test(`${engine.name()}: real Tab reaches the guide at the foot of the title menu, Enter reads, and Escape returns to the title`, async () => {
     const page = await open({ band: 'tablet', above: [{ treeId: 'life', title: 'My life', text: 'Life guide' }, { treeId: 'year', title: 'My year', text: 'Year guide' }] },
       { engine, width: 744, height: 960, reducedMotion: 'reduce' });
     try {
-      for (let press = 0; press < 4; press += 1) await page.keyboard.press(engine === webkit ? 'Alt+Tab' : 'Tab');
-      const entry = page.getByRole('button', { name: 'Guide · 2 guides from above', exact: true });
-      assert.equal(await entry.evaluate((button) => button === document.activeElement), true);
-      assert.deepEqual(await entry.evaluate((button) => {
-        const count = button.querySelector('.st-guide-entry-count').getBoundingClientRect();
-        const box = button.getBoundingClientRect();
-        return { ring: getComputedStyle(button).outlineWidth, countInside: count.left >= box.left && count.right <= box.right };
-      }), { ring: '2px', countInside: true });
-      assert.equal(await page.getByRole('tooltip').textContent(), 'Guide · 2 guides from above');
+      const tab = engine === webkit ? 'Alt+Tab' : 'Tab';
+      await titleMenu(page).focus();
+      await page.keyboard.press('Enter');
+      const row = page.getByRole('menuitem', { name: 'Guide · 2 guides from above', exact: true });
+      await row.waitFor();
+      for (let press = 0; press < 12 && !await row.evaluate((button) => button === document.activeElement); press += 1) await page.keyboard.press(tab);
+      await page.waitForFunction(() => getComputedStyle(document.activeElement).outlineWidth === '2px', null, { timeout: 5000 });
+      assert.deepEqual(await row.evaluate((button) => ({
+        focused: button === document.activeElement,
+        last: [...button.closest('[role="menu"]').querySelectorAll('[role="menuitem"]')].at(-1) === button,
+        hairline: button.parentElement.previousElementSibling.getAttribute('role'),
+        text: button.textContent,
+        ring: getComputedStyle(button).outlineWidth,
+      })), { focused: true, last: true, hairline: 'separator', text: 'Guide2 guides from above', ring: '2px' });
       await page.keyboard.press('Enter');
       const note = page.getByRole('dialog', { name: 'Guide', exact: true });
       await note.waitFor();
+      assert.equal(await page.getByRole('menu').count(), 0);
       assert.deepEqual(await page.locator('.st-guide-from-text').allTextContents(), ['Life guide', 'Year guide']);
       assert.equal(await field(page).count(), 0);
       await page.keyboard.press('Escape');
       await note.waitFor({ state: 'detached' });
-      await page.waitForFunction(() => document.activeElement.matches('.st-guide-entry'));
-      assert.deepEqual(await events(page), [{ step: 'open', door: 'row', view: 'graph', role: 'owner', above: 'some' }]);
+      await page.waitForFunction(() => document.activeElement.matches('.st-roadmap-switcher [aria-haspopup="menu"]'));
+      assert.deepEqual(await events(page), [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'some' }]);
     } finally { await page.close(); }
   });
 
@@ -37,8 +45,10 @@ for (const engine of [chromium, webkit]) {
         { engine, width: own ? 1440 : 744, height: 960, reducedMotion: 'reduce' });
       try {
         if (!own) await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
-        for (let press = 0; press < 4; press += 1) await page.keyboard.press(engine === webkit ? 'Alt+Tab' : 'Tab');
-        assert.equal(await page.locator('.st-guide-entry').evaluate((button) => document.activeElement === button), true);
+        await titleMenu(page).focus();
+        await page.keyboard.press('Enter');
+        const row = page.getByRole('menuitem', { name: 'Guide · parent status unknown', exact: true });
+        await row.focus();
         await page.keyboard.press('Enter');
         const note = page.getByRole('dialog', { name: owner ? 'Guide' : 'Author’s note', exact: true });
         await note.waitFor();
@@ -63,48 +73,85 @@ for (const engine of [chromium, webkit]) {
         }
         await page.keyboard.press('Escape');
         await note.waitFor({ state: 'detached' });
-        await page.waitForFunction(() => document.activeElement.matches('.st-guide-entry'));
-        assert.deepEqual((await events(page))[0], { step: 'open', door: 'row', view: 'graph', role: owner ? 'owner' : 'reader', above: 'unread' });
+        await page.waitForFunction(() => document.activeElement.matches('.st-roadmap-switcher [aria-haspopup="menu"]'));
+        assert.deepEqual((await events(page))[0], { step: 'open', door: 'menu', view: 'graph', role: owner ? 'owner' : 'reader', above: 'unread' });
       } finally { await page.close(); }
     }
   });
 
-  test(`${engine.name()}: confirmed-empty Add enters writing directly through the keyboard`, async () => {
+  test(`${engine.name()}: confirmed-empty Add guide in the title menu enters writing directly through the keyboard`, async () => {
     const page = await open({}, { engine, reducedMotion: 'reduce' });
     try {
-      for (let press = 0; press < 4; press += 1) await page.keyboard.press(engine === webkit ? 'Alt+Tab' : 'Tab');
+      await titleMenu(page).focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('menuitem', { name: 'Add guide', exact: true }).focus();
       await page.keyboard.press('Enter');
       await page.getByRole('dialog', { name: 'Add guide' }).waitFor();
       assert.equal(await field(page).evaluate((element) => element === document.activeElement), true);
       await page.keyboard.press('Escape');
-      await page.waitForFunction(() => document.activeElement.matches('.st-guide-entry'));
+      await page.waitForFunction(() => document.activeElement.matches('.st-roadmap-switcher [aria-haspopup="menu"]'));
       assert.deepEqual(await events(page), [
-        { step: 'open', door: 'row', view: 'graph', role: 'owner', above: 'none' },
+        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' },
         { step: 'edit', via: 'add' }, { step: 'cancel' },
       ]);
     } finally { await page.close(); }
   });
+
+  test(`${engine.name()}: a reader's Guide icon stands only for a written guide, names itself Guide in its tooltip on hover and focus, and Escape hides the tooltip`, async () => {
+    const page = await open({ guide: GUIDE, role: 'reader', band: 'tablet' }, { engine, width: 744, reducedMotion: 'reduce' });
+    try {
+      const icon = page.getByRole('button', { name: 'Guide', exact: true });
+      await icon.hover();
+      assert.equal(await page.getByRole('tooltip').textContent(), 'Guide');
+      await page.mouse.move(700, 900);
+      await page.getByRole('tooltip').waitFor({ state: 'detached' });
+      await icon.focus();
+      assert.deepEqual(await page.getByRole('tooltip').evaluate((tooltip) => {
+        const bounds = tooltip.getBoundingClientRect();
+        return { text: tooltip.textContent, inside: bounds.left >= 0 && bounds.right <= innerWidth };
+      }), { text: 'Guide', inside: true });
+      await page.keyboard.press('Escape');
+      await page.getByRole('tooltip').waitFor({ state: 'detached' });
+      assert.equal(await icon.evaluate((button) => button === document.activeElement), true);
+      await page.keyboard.press('Enter');
+      const note = page.getByRole('dialog', { name: 'Author’s note', exact: true });
+      await note.waitFor();
+      await page.keyboard.press('Escape');
+      await note.waitFor({ state: 'detached' });
+      await page.waitForFunction(() => document.activeElement.matches('.st-guide-icon'));
+      assert.deepEqual(await events(page), [{ step: 'open', door: 'icon', view: 'graph', role: 'reader', above: 'none' }]);
+      await page.evaluate(() => window.setElsewhere(''));
+      await icon.waitFor({ state: 'detached' });
+    } finally { await page.close(); }
+  });
 }
 
-test('a remote Guide arrival flashes the wide entry once, while reduced motion and own saves stay still', async () => {
+test('a remote Guide arrival flashes the open title menu\'s guide row and a reader\'s icon once, while reduced motion and own saves stay still', async () => {
   for (const motion of ['no-preference', 'reduce']) {
     const page = await open({ guide: GUIDE }, { reducedMotion: motion });
     try {
-      const entry = page.locator('.st-guide-entry');
-      assert.equal(await entry.evaluate((button) => button.getAnimations().some((animation) => animation.animationName === 'wm-switcher-flash')), false);
+      const row = await guideRow(page);
+      assert.equal(await flashing(row), false);
       await page.evaluate(() => window.setElsewhere('A new first line.\nThe rest remains private.'));
-      assert.equal(await entry.textContent(), 'A new first line.');
-      assert.equal(await entry.evaluate((button) => button.getAnimations().some((animation) => animation.animationName === 'wm-switcher-flash')), motion !== 'reduce');
+      assert.equal(await row.locator('.st-guide-menu-row-detail').textContent(), 'A new first line.');
+      assert.equal(await flashing(row), motion !== 'reduce');
       await settled(page);
-      await entry.click();
+      await row.click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await field(page).fill('Saved here.');
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await page.keyboard.press('Escape');
       await page.getByRole('dialog').waitFor({ state: 'detached' });
-      assert.equal(await entry.textContent(), 'Saved here.');
-      assert.equal(await entry.evaluate((button) => button.getAnimations().some((animation) => animation.animationName === 'wm-switcher-flash')), false);
+      const saved = await guideRow(page);
+      assert.equal(await saved.locator('.st-guide-menu-row-detail').textContent(), 'Saved here.');
+      assert.equal(await flashing(saved), false);
     } finally { await page.close(); }
+    const reader = await open({ guide: GUIDE, role: 'reader' }, { reducedMotion: motion });
+    try {
+      const icon = reader.locator('.st-guide-icon');
+      await reader.evaluate(() => window.setElsewhere('A new first line.'));
+      assert.equal(await flashing(icon), motion !== 'reduce');
+    } finally { await reader.close(); }
   }
 });
 
@@ -113,7 +160,9 @@ for (const engine of [chromium, webkit]) {
     for (const owner of [true, false]) for (const focusClose of [false, true]) {
       const page = await open({ guide: GUIDE, aboveUnread: true, guideOwner: owner }, { engine, reducedMotion: 'reduce' });
       try {
-        for (let press = 0; press < 4; press += 1) await page.keyboard.press(engine === webkit ? 'Alt+Tab' : 'Tab');
+        await titleMenu(page).focus();
+        await page.keyboard.press('Enter');
+        await page.getByRole('menuitem', { name: 'Guide · parent status unknown', exact: true }).focus();
         await page.keyboard.press('Enter');
         const note = page.getByRole('dialog', { name: owner ? 'Guide' : 'Author’s note', exact: true });
         await note.waitFor();
@@ -127,26 +176,7 @@ for (const engine of [chromium, webkit]) {
         assert.equal(await page.getByRole('status').textContent(), 'Parent Guide status has not been confirmed.');
         await page.keyboard.press('Escape');
         await note.waitFor({ state: 'detached' });
-        await page.waitForFunction(() => document.activeElement.matches('.st-guide-entry'));
-      } finally { await page.close(); }
-    }
-  });
-
-  test(`${engine.name()}: concise Guide tooltips name the reader, confirmed parent count, unknown status or Add`, async () => {
-    for (const [options, label] of [
-      [{ role: 'reader' }, 'Author’s note'],
-      [{ above: [{ treeId: 'life', title: 'Life', text: 'Health first.' }] }, 'Guide · 1 guide from above'],
-      [{ above: [{ treeId: 'life', title: 'Life', text: 'Health first.' }, { treeId: 'year', title: 'Year', text: 'Learn to sail.' }] }, 'Guide · 2 guides from above'],
-      [{ aboveUnread: true }, 'Guide · parent status unknown'],
-      [{ guide: '' }, 'Add guide'],
-    ]) {
-      const page = await open({ guide: GUIDE, ...options, band: 'tablet' }, { engine, width: 744, reducedMotion: 'reduce' });
-      try {
-        for (let press = 0; press < 4; press += 1) await page.keyboard.press(engine === webkit ? 'Alt+Tab' : 'Tab');
-        assert.deepEqual(await page.getByRole('tooltip').evaluate((tooltip) => {
-          const bounds = tooltip.getBoundingClientRect();
-          return { text: tooltip.textContent, inside: bounds.left >= 0 && bounds.right <= innerWidth };
-        }), { text: label, inside: true });
+        await page.waitForFunction(() => document.activeElement.matches('.st-roadmap-switcher [aria-haspopup="menu"]'));
       } finally { await page.close(); }
     }
   });
@@ -154,7 +184,9 @@ for (const engine of [chromium, webkit]) {
   test(`${engine.name()}: remote Guide changes preserve the active draft and its discard confirmation focus`, async () => {
     const page = await open({ guide: GUIDE, aboveUnread: true }, { engine, reducedMotion: 'reduce' });
     try {
-      for (let press = 0; press < 4; press += 1) await page.keyboard.press(engine === webkit ? 'Alt+Tab' : 'Tab');
+      await titleMenu(page).focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('menuitem', { name: 'Guide · parent status unknown', exact: true }).focus();
       await page.keyboard.press('Enter');
       await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
       await page.keyboard.press('Enter');

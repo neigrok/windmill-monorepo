@@ -53,7 +53,7 @@ test('Chromium: the confirmation names the steps in the person’s other trees t
       seen.push(await confirmingRow(page));
       await page.getByRole('button', { name: 'Keep' }).click();
     }
-    const formed = (title, line, bold) => ({ question: `Delete ${title}? This can’t be undone`, line, bold, describedBy: line, ring: 'first line', cut: false, menu: 300 });
+    const formed = (title, line, bold) => ({ question: `Delete ${title}? This can’t be undone`, line, bold, describedBy: line, ring: 'first line', cut: false, menu: 320 });
     assert.deepEqual(seen, [
       formed('Reading list', 'Also removes the step that opens it in My year', ['My year']),
       formed('Spanish basics', 'Also removes 2 steps that open it in Summer plans', ['Summer plans']),
@@ -79,8 +79,8 @@ test('Chromium: a tree nothing opens, and any tree from a server that sends no o
       await page.getByRole('button', { name: 'Keep' }).click();
     }
     assert.deepEqual(seen, [
-      { question: 'Delete Summer plans? This can’t be undone', line: null, bold: [], describedBy: null, ring: 'centred', cut: false, menu: 300 },
-      { question: 'Delete A tree the server says nothing about? This can’t be undone', line: null, bold: [], describedBy: null, ring: 'centred', cut: false, menu: 300 },
+      { question: 'Delete Summer plans? This can’t be undone', line: null, bold: [], describedBy: null, ring: 'centred', cut: false, menu: 320 },
+      { question: 'Delete A tree the server says nothing about? This can’t be undone', line: null, bold: [], describedBy: null, ring: 'centred', cut: false, menu: 320 },
     ]);
   });
 });
