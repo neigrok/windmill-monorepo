@@ -1,8 +1,8 @@
 import XCTest
 
 // Roadmap Coach in the room (Roadmap · iOS section 11), on *Learn to sail* with Coach switched on and a turn played by the
-// service a Debug launch plays: the boards of part 1, then part 2's proposals, their review and a photo, and section 12's
-// review at the largest text and answer on iOS 18.
+// service a Debug launch plays: the boards of part 1, then part 2's proposals, their review and a photo, the New step form
+// whose draft Coach fills (section 05), and section 12's review at the largest text and answer on iOS 18.
 final class RoadmapCoachCaptures: DesignCapture {
   // The Board read, which shows once Up next heads it: at the largest text the groups below it stand past the fold.
   func coach(_ look: Look, board: String = "roadmap-learn-to-sail", arguments: [String] = []) -> XCUIApplication {
@@ -411,6 +411,133 @@ final class RoadmapCoachCaptures: DesignCapture {
       app.roadmapStep("Read the wind").tap()
       XCTAssertTrue(app.roadmapStepPage("Read the wind"))
       XCTAssertTrue(app.buttons["roadmap-complete"].waitForHittable(timeout: 10))
+      return app
+    }
+  }
+
+  // MARK: - Section 05: Coach fills the New step form
+
+  // New Step from the foot, a name typed and the keyboard put away by its return, so the form's composer stands at its foot.
+  func newStep(_ app: XCUIApplication, named name: String? = nil) {
+    XCTAssertTrue(app.buttons["roadmap-new-step"].waitForHittable(timeout: 10))
+    app.buttons["roadmap-new-step"].tap()
+    let field = app.descendants(matching: .any)["roadmap-form-name"]
+    XCTAssertTrue(field.waitForHittable(timeout: 10))
+    guard let name else { return }
+    field.tap()
+    field.typeText(name + "\n")
+    XCTAssertTrue(field.waitForValue(name))
+  }
+
+  // *Draft this step* from the form's composer, with a name typed: Coach fills the rest.
+  func drafted(_ look: Look) -> XCUIApplication {
+    let app = coach(look)
+    newStep(app, named: "Reefing basics")
+    XCTAssertTrue(field(app).waitForHittable(timeout: 10))
+    field(app).tap()
+    XCTAssertTrue(app.buttons["Draft this step"].waitForHittable(timeout: 10))
+    app.buttons["Draft this step"].tap()
+    XCTAssertTrue(app.staticTexts["Draft updated"].waitForExistence(timeout: 30))
+    return app
+  }
+
+  // 05.9: the draft Coach filled, Draft updated with Undo over the composer; 05.9b: its Undo, the sentence back in the field.
+  func testFormFilled() {
+    captureBoard("05.9-roadmap-form-coach-filled") { look in drafted(look) }
+    captureBoard("05.9b-roadmap-form-coach-undone") { look in
+      let app = drafted(look)
+      app.buttons["roadmap-undo"].tap()
+      XCTAssertTrue(field(app).waitForValue("Draft this step"))
+      return app
+    }
+  }
+
+  // 05.10b: the composer has the keyboard, with the attach circle and one suggestion.
+  func testFormComposerFocused() {
+    captureBoard("05.10b-roadmap-form-coach-composer") { look in
+      let app = coach(look)
+      newStep(app)
+      XCTAssertTrue(field(app).waitForHittable(timeout: 10))
+      field(app).tap()
+      XCTAssertTrue(app.buttons["Draft this step"].waitForExistence(timeout: 10))
+      return app
+    }
+  }
+
+  // 05.11: a question back; 05.11b: a fill refused, said in words, the typed name kept; 05.11c: a long answer in the sheet.
+  func testFormAnswers() {
+    let answers: [(String, String?, String)] = [
+      ("05.11-roadmap-form-coach-question", nil, "Something for stronger wind"),
+      ("05.11b-roadmap-form-coach-refused", "Reef", "Make it need and open Read the wind"),
+    ]
+    for (screen, name, sentence) in answers {
+      captureBoard(screen) { look in
+        let app = coach(look)
+        newStep(app, named: name)
+        ask(sentence, app)
+        XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-words"].waitForExistence(timeout: 30))
+        return app
+      }
+    }
+    captureBoard("05.11c-roadmap-form-coach-long-answer") { look in
+      let app = coach(look)
+      newStep(app)
+      ask("How do I practise reefing?", app)
+      XCTAssertTrue(app.buttons["roadmap-coach-close"].waitForExistence(timeout: 30))
+      XCTAssertTrue(app.staticTexts.matching(identifier: "roadmap-coach-answer").firstMatch.waitForLabel(
+        "Start on a calm day at the mooring, then reef under way in a light breeze. Practise the slab reef first: ease the vang, lower the "
+          + "halyard to the mark, hook the tack, tension the reefing line, and hoist again. Time yourself, and repeat until it takes under two minutes. "
+          + "Then try it on each tack, and once with someone else at the helm.", timeout: 30))
+      return app
+    }
+  }
+
+  // 05.12: Coach working: the step line and Stop, Create off, the form live.
+  func testFormWorking() {
+    captureBoard("05.12-roadmap-form-coach-working") { look in
+      let app = coach(look)
+      newStep(app, named: "Reefing basics")
+      ask("Make it open Leave the dock", app)
+      XCTAssertTrue(app.buttons["roadmap-coach-stop"].waitForExistence(timeout: 5))
+      return app
+    }
+  }
+
+  // 05.13: offline, the sentence kept and the room's one line over it; 05.14: the allowance used.
+  func testFormAccess() {
+    captureBoard("05.13-roadmap-form-coach-offline") { look in
+      let app = launch("roadmap-sync-offline", look, arguments: ["-roadmap-coach", "on", "-coach-play"])
+      XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "· Offline")).firstMatch.waitForExistence(timeout: 60))
+      newStep(app)
+      ask("Reefing", app)
+      XCTAssertTrue(app.staticTexts["Asking needs a connection."].waitForExistence(timeout: 30))
+      return app
+    }
+    captureBoard("05.14-roadmap-form-coach-allowance") { look in
+      let app = coach(look, arguments: ["-coach-allowance", "spent"])
+      newStep(app)
+      ask("Reefing", app)
+      XCTAssertTrue(app.staticTexts.matching(identifier: "roadmap-coach-notice").firstMatch.waitForExistence(timeout: 30))
+      return app
+    }
+  }
+
+  // 05.15: the form's conversation in History: a question back, a fill, and a turn cut short by closing the form.
+  func testFormConversationInHistory() {
+    captureBoard("05.15-roadmap-form-coach-history") { look in
+      let app = coach(look)
+      newStep(app)
+      ask("Something for stronger wind", app)
+      XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-words"].waitForExistence(timeout: 30))
+      ask("Reefing", app)
+      XCTAssertTrue(app.staticTexts["Draft updated"].waitForExistence(timeout: 30))
+      ask("Make it open Leave the dock", app)
+      XCTAssertTrue(app.buttons["roadmap-coach-stop"].waitForExistence(timeout: 5))
+      app.buttons["roadmap-form-cancel"].tap()
+      XCTAssertTrue(app.buttons["Discard"].waitForHittable(timeout: 10))
+      app.buttons["Discard"].tap()
+      history("Something for stronger wind", app)
+      XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-stopped"].waitForExistence(timeout: 30))
       return app
     }
   }

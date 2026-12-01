@@ -7,7 +7,7 @@ make, or a refusal ([Roadmap Coach](../../../../docs/foundation/roadmap-coach.md
 cases, each giving the function both and what it must answer:
 
 ```json
-{"case": "…", "about": "t_…", "given": {"trees": […], "held": […], "subtasks": […], "ids": […], "stamps": […], "seen": […], "proposed": […]}, "call": {"name": "…", "input": {…}}, "expect": {…}}
+{"case": "…", "about": "t_…", "given": {"trees": […], "held": […], "subtasks": […], "ids": […], "stamps": […], "seen": […], "proposed": […], "draft": {…}}, "call": {"name": "…", "input": {…}}, "expect": {…}}
 ```
 
 - `case` says what the case shows.
@@ -40,6 +40,10 @@ cases, each giving the function both and what it must answer:
   the same form, as the tool host noted them (§5): what the turn saw. A case that leaves them out saw nothing.
 - `given.proposed`, which a case may leave out, are the roadmaps the turn has proposed about already, which the tool host
   keeps (§8): a proposal about one of them is refused `one-proposal`, naming the roadmap, before anything else is read.
+- `given.draft`, in `draft_step`'s cases alone and there always, is the draft of the New step form the turn was asked from
+  (§6.2), whose roadmap is `about`: `{step, label, description, color, requires, opens, links}`, the id its new step
+  takes, the name as typed, the description, the hue it wears, the steps it requires and opens in the order chosen, and
+  the links it shares as `{url, label}`; or null, for a form that has closed.
 - `call` names the file's ability and gives its input. The input stands inside the ability's `input` schema, but in a
   case that expects `invalid-input`. A text of an input may hold U+0000, escaped in the file, where a case shows a direct
   write refusing text the domain cannot store. A lone surrogate is refused the same way, but no case here holds one: a
@@ -57,6 +61,8 @@ cases, each giving the function both and what it must answer:
     and its base, `[{t, id, register, stamp}]` (§7); and `folded`, `{kinds: [{id, label, hue, description}], steps:
     [{id, label, color, description, links, prerequisites, state}]}`, the present kinds and steps in the room's order
     once the record's changes have folded over the given roadmap again, which the record alone does not show;
+  - `{"draft": …, "result": {"filled": […]}}` for `draft_step`: the draft as the call leaves it, in `given.draft`'s shape,
+    and the fields whose value it changed, in the form's order;
   - `{"refused": {"code", "id"?, "at"?}}`: a code of §6.1, the id §6.1 says the refusal names, and, for a proposal,
     `at` as §7 says.
 
@@ -152,6 +158,10 @@ running an ability:
   header's title and step count the given roadmap's;
 - a write is an action §6 gives the ability, its input of the shape the domain's cases give that action, and
   `create_node`'s answer the id minted;
+- a draft's fill keeps the form's step, writes each field the call names as the domain stores it (a list without an id
+  named twice, a link's title left out empty) and no other, and answers as `filled` exactly the fields whose value
+  changed, in the form's order; a draft that is null is refused `no-draft`, and only it. How the form's link sheet
+  writes an address (`typedAddress`) is the executors' to claim;
 - a proposal's record is the call's changes with each ref under the id minted for it, in order; its `removes` name the
   steps its changes remove, each as the given roadmap holds it until a change names it; its base holds each register's
   stamp as `given.stamps` holds it, null for a record the roadmap does not hold, and the being there of every step a
@@ -187,5 +197,6 @@ which steps lie around the frontier and in what order they are taken, or which g
 the executors' to claim. `../check_test.py` holds a broken case for each refusal `check.py` makes. The web's runner,
 `web/test/products/roadmap/domain/abilities/corpus.test.js`, and the iPhone's,
 `apps/ios/Domain/Tests/RoadmapDomainTests/Coach/AbilitiesCorpusTests.swift`, each claim every file, `context.json` and
-`seen.json` among them. Each draws new ids from the case's `ids`, folds a minted proposal's record again over the case's
+`seen.json` among them; `draft_step.json` through the domain's `DraftStep` and `draftStep`, each case's draft
+beside its roadmaps. Each draws new ids from the case's `ids`, folds a minted proposal's record again over the case's
 roadmaps for `folded`, and compares each answer whole by canonical text.

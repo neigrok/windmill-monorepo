@@ -15,6 +15,11 @@ enum CoachReceiptLine {
     let step = receipt.label
     let first = receipt.prerequisites.first ?? ""
     switch receipt.change {
+    case .drafted:
+      let rows: [String: String] = ["label": String(localized: "Name"), "description": String(localized: "Description"), "kind": String(localized: "Kind"),
+                                    "requires": String(localized: "Requires"), "opens": String(localized: "Opens"), "links": String(localized: "Links")]
+      let fields = receipt.fields.compactMap { rows[$0] }.joined(separator: ", ")
+      return String(localized: "Draft updated · \(fields)", comment: "A Coach receipt: the New step form's rows Coach filled, by their names")
     case .completed: return cut([step]) { String(localized: "Marked done · \($0[0])", comment: "A Coach receipt: the step marked done") }
     case .reset: return cut([step]) { String(localized: "Marked not done · \($0[0])", comment: "A Coach receipt: the step marked not done") }
     case .linked:

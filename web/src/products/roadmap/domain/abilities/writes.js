@@ -20,6 +20,7 @@ import { StandingRoadmaps } from './standing.js';
 /** @typedef {import('./standing.js').StandingRoadmap} StandingRoadmap */
 /** @typedef {import('./answers.js').AbilityResponse} AbilityResponse */
 /** @typedef {import('./answers.js').RoomAct} RoomAct */
+/** @typedef {import('./answers.js').AbilityRefusal} AbilityRefusal */
 /** @typedef {() => string} IdSource the tool host's random source, drawn once for each new step */
 /** @typedef {{ treeId: string, nodeId: string, status: 'complete' | 'none' }} ProgressRequest */
 /**
@@ -38,8 +39,8 @@ function written(acts, result = {}) {
 // conversation; else the refusal of the call. A step the call names under a delete the person can still undo is not
 // ready, the first in the order named; a roadmap the person only reads takes no write; and a direct write names the
 // roadmap the conversation is about.
-/** @param {Standing} standing @param {string} treeId @param {string | null} about @param {readonly string[]} named @returns {{ roadmap: StandingRoadmap } | AbilityResponse} */
-function writable(standing, treeId, about, named) {
+/** @param {Standing} standing @param {string} treeId @param {string | null} about @param {readonly string[]} named @returns {{ roadmap: StandingRoadmap } | { refused: AbilityRefusal }} */
+export function writable(standing, treeId, about, named) {
   const opened = StandingRoadmaps.of(standing).open(treeId, about);
   if (!('roadmap' in opened)) return opened;
   const { roadmap } = opened;

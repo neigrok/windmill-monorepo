@@ -8,8 +8,10 @@ public enum AbilityClass: String, Sendable {
   case read, add, change, remove
 }
 
+// What a call of an ability does: it runs at once, mints a proposal the person reviews, fills the draft of a form the person
+// has open and reviews there, or is never offered.
 public enum AgentRule: String, Sendable {
-  case runs, proposes, withheld
+  case runs, proposes, drafts, withheld
 }
 
 public enum AbilitySeats: String, Sendable {

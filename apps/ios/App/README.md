@@ -215,20 +215,26 @@ band, read from the phone's copy, a photo in the draft, and each proposal: its c
 subtree through its parent's step (`bringUp`), the opening marking a proposal that no longer folds out of date and keeping
 why a roadmap still arriving, held deletes or a roadmap gone stop it, and run again where the copy changes under it, Apply
 as one act with the room's band offering its Undo and then settled, Reject, a row found applying settled and stray photo
-rows swept as Coach starts, and the draft cleared as the seat changes; `RoadmapTurnHost` is the Coach
+rows swept as Coach starts, and the draft cleared as the seat changes; while the New step form stands, its composer is
+the one Coach has (`enter`, `leave`): a conversation of its own about the form's roadmap, the room's composer held until the
+form closes, a turn the closing stops, and a fill's Undo (05.9 to 05.15); `RoadmapTurnHost` is the Coach
 engine's tool host over the room's runner and `RoadmapToolHost`, writing the turn's records as roadmap's acts under the
-turn's lease, the text at most once a second, a proposal through the tool host's propose route, and at the end the facts of
-its calls and receipts; `CoachProfile` reads the words the bundle carries from `packages/api-contract/roadmap/coach/` and
-the catalog; `CoachWords` words a receipt and a proposal, as `receipts.json` and `changes.json` hold them; `CoachComposer`
+turn's lease, the text at most once a second, a proposal through the tool host's propose route, a form turn's draft told
+beside the context and each `draft_step` call taken by the form in the span of its check, and at the end the facts of
+its calls and receipts, a form turn's fills as one `drafted` receipt; `CoachProfile` reads the words the bundle carries
+from `packages/api-contract/roadmap/coach/` and the catalog, and offers a form turn its roadmap's reads and `draft_step`
+alone; `CoachWords` words a receipt and a proposal, as `receipts.json` and `changes.json` hold them; `CoachComposer`
 is the composer, its suggestions, its attach menu and the photo in its draft, the turn's step line with Stop, and the notice
-above it; `CoachSheet` is the conversation sheet with History and What Coach Read, which takes the review's place while a
-proposal is reviewed, and whose close, as the review's, says *Close* before iOS 26 (12.10); `CoachReview` is the card
+above it, which in the New step form asks to describe the step and offers *Draft this step*; `CoachSheet` is the
+conversation sheet with History and What Coach Read, which takes the review's place while a proposal is reviewed, and
+over the New step form shows its one conversation with no History or New Chat, its stopped turns reading Stopped, and whose close, as the review's, says *Close* before iOS 26 (12.10); `CoachReview` is the card
 and the review sheet, whose Graph seats the review's union on the room's `RoadmapGraph` and draws its marks
 (`GraphMarks`), and whose Apply stands over Reject at the accessibility sizes, as the card's Review over Reject (12.4);
 `Sources/Coach/CoachPhoto.swift` prepares a photo for either room; and
 `PlayedAiService`, Debug alone, is the AI service a launch plays with `-coach-play` (and `-coach-allowance spent` or
 `capacity`), which the flows (`RoadmapCoachFlowTests`, `RoadmapProposalFlowTests`) and captures (`RoadmapCoachCaptures`)
-run their turns on, with `-coach-photo` handing Choose File a photo and `-coach-refuse arriving`, `heldDelete` or `gone`
+run their turns on, the New step form's stories among them (a fill, a question back, a fill refused, a long answer and
+one slow enough to Stop), with `-coach-photo` handing Choose File a photo and `-coach-refuse arriving`, `heldDelete` or `gone`
 refusing every Apply. A board launched with Coach runs the
 phone's clock, and the model server's with it, on from the board's moment (`RunningBoardClock`), so turns asked one after
 another are said in that order; `-board roadmap-signed-out` is a phone never signed in that holds *Learn to sail* with
@@ -626,7 +632,12 @@ and asks *Discard draft?* on a changed one, which a swipe down does not send awa
 change. A step that may go has *Delete Step* in the form, which asks there as its page does. The room's band stands at
 the sheet's foot, away while a field has the keyboard. Under the placement footer *Links* lists the links the step
 shares, each sliding left for *Delete*, over *Add Link*, which raises New Link over the form; a link there only stands,
-and opens on the step's page. Left out until its screen is built: Coach's composer.
+and opens on the step's page. With Coach on, a new step's form has Coach's composer at its foot (05.9 to 05.14), which
+leaves while a field has the keyboard: a sentence, or *Draft this step*, fills the draft through `StepDraft.fill`, which
+writes only the fields Coach changed onto the draft as it stands, and the band says *Draft updated* with an Undo that puts
+back what those fields held just before and the sentence (`undoFill`); a hand edit of a field Coach wrote retires the
+band, Coach's words stand over the composer until the next send or the first hand edit, words past three lines raise the
+conversation over the form (`CoachWordsSlot`), and *Create* waits while a turn runs. Nothing is written until *Create*.
 
 `Kinds/` is a roadmap's kinds. `Kinds/RoadmapLegend.swift` is the legend the open roadmap reads once. `Kinds/KindActs.swift`
 is the Kinds sheet's acts, each one act of the domain through the door, on an entry by its subject as the legend holds it
@@ -1553,7 +1564,6 @@ taken on an iPhone 17; 12.3 also passes on an iPhone SE's 375 × 667 pt, which i
 iPhone SE (3rd generation) zoomed to 320 × 568 pt and skips on any other screen. simctl sets no Display Zoom, so it is set in
 the simulator's Settings after each boot: Developer › Display Zoom › View, *Larger Text*, *Set*, then *Use Zoomed*, after
 which SpringBoard restarts zoomed until the simulator shuts down. 12.6 to 12.10 draw iOS 18 and skip on iOS 26 and later.
-12.3 and 12.8 differ from their boards by Coach's composer at the step form's foot, which the form does not have.
 
 ## TestFlight releases
 
