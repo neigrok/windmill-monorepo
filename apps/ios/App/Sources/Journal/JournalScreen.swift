@@ -224,7 +224,7 @@ struct JournalScreen: View {
   func dateRow(_ day: LocalDay, echoesVisible: Bool) -> some View {
     HStack(spacing: 6) {
       let today = day == model.editorDay
-      Text(date(day)).font(JournalType.date).tracking(JournalType.dateTracking).foregroundStyle(JournalPalette.inkDim)
+      Text(Self.date(day)).font(JournalType.date).tracking(JournalType.dateTracking).foregroundStyle(JournalPalette.inkDim)
         .accessibilityIdentifier(today ? "journal-date" : "")
         .inkAnchor("date", enabled: inkMounted && today, frames: $inkFrames)
       Spacer(minLength: 8)
@@ -354,9 +354,13 @@ struct JournalScreen: View {
       .font(ShellType.meta).lineSpacing(3).foregroundStyle(JournalPalette.inkFaint).inkAnchor("privacy", enabled: inkMounted, frames: $inkFrames)
   }
 
-  // The page's day in capitals, its weekday, day and month as the app's locale orders them: *WED, SEP 23*, *MI. 23. SEPT.*
-  func date(_ day: LocalDay) -> String {
+  // The page's day in capitals, in the order its language writes the date and with the formatter's names: *WED 23 SEP*.
+  static func date(_ day: LocalDay) -> String {
     let noon = Calendar(identifier: .gregorian).date(from: DateComponents(timeZone: .gmt, year: day.year, month: day.month, day: day.day, hour: 12))!
-    return noon.formatted(Date.FormatStyle(locale: .app, timeZone: .gmt).weekday(.abbreviated).day().month(.abbreviated)).uppercased(with: .app)
+    let style = Date.FormatStyle.app(in: .gmt)
+    let weekday = noon.formatted(style.weekday(.abbreviated)), number = noon.formatted(style.day()), month = noon.formatted(style.month(.abbreviated))
+    return String(localized: "journal.date-line", defaultValue: "\(weekday) \(number) \(month)",
+                  comment: "A journal page's date line, set in capitals: the weekday, the day of the month and the month, each already in your language (Wed, 23, Sep). Order them and add the marks your language writes a date with.")
+      .uppercased(with: .app)
   }
 }

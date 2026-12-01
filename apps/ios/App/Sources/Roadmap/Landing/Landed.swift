@@ -93,7 +93,7 @@ extension RoadmapModel {
           : String(localized: "\(removed.formatted(.list(type: .and).locale(.app))) were deleted on another device before it synced, so this step now follows \(after).",
                    comment: "A step page's footer: the steps deleted elsewhere that this step was linked from, and the steps it follows now")
         guard let made else { return deleted }
-        let day = made.date.formatted(.dateTime.day().month(.abbreviated).locale(.app))
+        let day = made.date.formatted(.app().day().month(.abbreviated))
         return String(localized: "Made on this phone on \(day). \(deleted)",
                       comment: "A step page's footer: the day this phone made the step, then what was deleted elsewhere and what it follows now")
       }

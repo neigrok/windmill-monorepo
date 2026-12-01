@@ -1803,6 +1803,62 @@
         }
       }
     },
+    "%lldh %@m" : {
+      "comment" : "A workout's length past an hour, in hours and two-digit minutes: 1h 05m",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$#@hours@ %2$@m"
+          },
+          "substitutions" : {
+            "hours" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%argh"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%argh"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lldm" : {
+      "comment" : "A workout's length under an hour, in minutes: 45m",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lldm"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lldm"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "+%@ over plan" : {
 
     },
@@ -3428,6 +3484,9 @@
     },
     "Free until renewed" : {
 
+    },
+    "Free workout" : {
+      "comment" : "A workout's name when it began from no routine"
     },
     "From %@" : {
       "comment" : "Who proposed a change: From Coach"
@@ -6747,6 +6806,9 @@
     "discards a workout · ends a share" : {
 
     },
+    "e1RM %@" : {
+      "comment" : "An estimated one-rep max: e1RM 102.5"
+    },
     "echo-day.open" : {
       "comment" : "The state of a day's echoes: their sheet is open",
       "extractionState" : "extracted_with_value",
@@ -6795,11 +6857,68 @@
     "from your voice note" : {
       "comment" : "Where an echoed passage came from"
     },
+    "gym-readout.last" : {
+      "comment" : "A load a plan leaves to last time's: last × 5, 60–last",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "last"
+          }
+        }
+      }
+    },
+    "gym-readout.max" : {
+      "comment" : "A rep target a plan leaves open, as many as the lifter can: 100 × max, 5–max",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "max"
+          }
+        }
+      }
+    },
+    "gym-readout.open" : {
+      "comment" : "A plan that sets no targets, as a line reads it: plan open",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "open"
+          }
+        }
+      }
+    },
     "journal pages" : {
       "comment" : "What the account already has, in the sign-in question"
     },
+    "journal.date-line" : {
+      "comment" : "A journal page's date line, set in capitals: the weekday, the day of the month and the month, each already in your language (Wed, 23, Sep). Order them and add the marks your language writes a date with.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@ %3$@"
+          }
+        }
+      }
+    },
     "kg" : {
       "comment" : "The kilogram unit"
+    },
+    "kg added" : {
+      "comment" : "A load added to the body's own weight: 10 kg added"
+    },
+    "kg each" : {
+      "comment" : "A load read per dumbbell, two lifted: 16 kg each"
+    },
+    "kg total" : {
+      "comment" : "A load read as the whole bar with its plates: 100 kg total"
     },
     "kg × 5" : {
 

@@ -24,14 +24,14 @@ struct MovementPlanLine: Equatable {
       sequence = []
     } else {
       facts = []
-      sequence = sets.map(Readout.shortSetTarget)
+      sequence = sets.map(GymReadout.shortSetTarget)
     }
   }
 
   static func load(_ weightKg: Double?, equipment: MovementEquipment) -> String? {
     guard let weightKg else { return nil }
     if equipment.kind == .bodyweight, weightKg == 0 { return String(localized: "bodyweight", comment: "A bodyweight movement's load with nothing added") }
-    return "\(Readout.weight(weightKg)) \(equipment.unit)"
+    return "\(GymReadout.weight(weightKg)) \(equipment.unit)"
   }
 
   var isOpen: Bool { facts.isEmpty && sequence.isEmpty }

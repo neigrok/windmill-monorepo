@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import DomainKit
 @testable import Windmill
 
 // The app speaks the first of the person's languages it ships, matched by language, else English; it formats in that
@@ -57,6 +58,20 @@ import Testing
     #expect(day.formatted(Date.FormatStyle(locale: bengali, timeZone: .gmt).day().year()).filter(\.isNumber).allSatisfy { $0.isASCII })
   }
 
+  // A phone on the Buddhist calendar that the app speaks English to counts its years as English does, in every date the
+  // app draws; one that reads the app's language keeps its own calendar, in every date alike.
+  @Test func everyDateTakesTheAppLocalesCalendar() {
+    let day = Date(timeIntervalSince1970: 1_764_612_000)
+    let english = Locale(app: "en", preferred: ["th-TH"], current: Locale(identifier: "th_TH@calendar=buddhist"))
+    #expect(english.calendar.identifier == .gregorian)
+    #expect(day.formatted(.app(english, in: .gmt).year()) == "2025")
+    #expect(GymDate(locale: english).draw(LocalDay("2025-12-01")!, .dateTime.year()) == "2025")
+    let buddhist = Locale(app: "en", preferred: ["en-TH"], current: Locale(identifier: "en_TH@calendar=buddhist"))
+    #expect(buddhist.calendar.identifier == .buddhist)
+    #expect(day.formatted(.app(buddhist, in: .gmt).year()).hasPrefix("2568"))
+    #expect(GymDate(locale: buddhist).draw(LocalDay("2025-12-01")!, .dateTime.year()).hasPrefix("2568"))
+  }
+
   // A count picks its plural form by the locale it resolves in: a phone in a language the app does not ship reads English,
   // so its one form is English's, where the phone's own rules would pick the other.
   @Test func aCountTakesItsPluralFormFromTheAppsLanguage() {
@@ -68,8 +83,8 @@ import Testing
   // A typed number reads in Swift's spelling whatever the keyboard wrote, and a field writes it back in the locale's mark.
   @Test func aTypedNumberReadsEveryScriptsDigitsAndDecimalMark() {
     let german = Locale(identifier: "de_DE")
-    #expect(["72,5", "72.5", "٧٢٫٥", "۷۲٫۵", "७२.५", "৭২,৫", "\u{200E}−72,5", "৪৮২৯১৩", "72 kg"].map { TypedNumber.plain($0, locale: german) }
-            == ["72.5", "72.5", "72.5", "72.5", "72.5", "72.5", "-72.5", "482913", "72 kg"])
+    #expect(["72,5", "72.5", "٧٢٫٥", "۷۲٫۵", "७२.५", "৭২,৫", "７２，５", "７２．５", "\u{200E}−72,5", "৪৮২৯১৩", "72 kg"].map { TypedNumber.plain($0, locale: german) }
+            == ["72.5", "72.5", "72.5", "72.5", "72.5", "72.5", "72.5", "72.5", "-72.5", "482913", "72 kg"])
     #expect([TypedNumber.typed("72.5", locale: german), TypedNumber.typed("72.5", locale: Locale(identifier: "en_US"))] == ["72,5", "72.5"])
   }
 }

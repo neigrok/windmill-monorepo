@@ -27,7 +27,7 @@ struct WorkoutInspectScreen: View {
         ContentUnavailableView("This workout is no longer here", systemImage: "iphone").listRowBackground(GymPalette.canvas)
       }
     }.listStyle(.insetGrouped).modifier(GymPage()).accessibilityIdentifier("recovery-inspect")
-      .roomTitle(workout?.name ?? Readout.noRoutine, subtitle: subtitle(recovery))
+      .roomTitle(workout?.name ?? GymReadout.noRoutine, subtitle: subtitle(recovery))
       .gymTabBar()
       .toolbar {
         if let recovery {

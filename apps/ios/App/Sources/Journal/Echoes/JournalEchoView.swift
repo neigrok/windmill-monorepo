@@ -234,7 +234,8 @@ enum JournalEchoStamp {
     let calendar = Calendar(identifier: .gregorian)
     guard let date = calendar.date(from: DateComponents(timeZone: TimeZone(secondsFromGMT: 0), year: day.year, month: day.month, day: day.day)) else { return "" }
     let formatter = DateFormatter()
-    formatter.locale = .app; formatter.calendar = calendar; formatter.timeZone = TimeZone(secondsFromGMT: 0)
+    formatter.locale = .app; formatter.calendar = Locale.app.calendar; formatter.timeZone = TimeZone(secondsFromGMT: 0)
+    formatter.formattingContext = .beginningOfSentence
     formatter.dateStyle = .long
     return formatter.string(from: date)
   }

@@ -56,7 +56,7 @@ struct SessionDetailScreen: View {
         ContentUnavailableView("This workout is no longer here", systemImage: "clock").listRowBackground(GymPalette.canvas)
       }
     }.listStyle(.insetGrouped).contentMargins(.top, RoomSpace.small, for: .scrollContent).modifier(GymPage())
-      .roomTitle(session?.name ?? Readout.noRoutine, subtitle: session.map { gym.dates.span($0.startedAt, $0.finishedAt) })
+      .roomTitle(session?.name ?? GymReadout.noRoutine, subtitle: session.map { gym.dates.span($0.startedAt, $0.finishedAt) })
       .gymTabBar().accessibilityIdentifier("gym-session-detail")
       .toolbar {
         if session != nil {

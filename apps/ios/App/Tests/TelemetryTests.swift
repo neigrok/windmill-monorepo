@@ -640,7 +640,7 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     event.context = ["echo": ["text": "private-marker", "date": "2026-10-08", "count": 3]]
     let scrubbed = try #require(CrashReports.scrub(event))
     #expect(scrubbed.tags == ["operation": "journal_echoes", "route": "/v1/journal", "failure_kind": "decode",
-                              "method": "GET", "platform": "ios"])
+                              "method": "GET", "platform": "ios", "app_language": Locale.app.language.languageCode!.identifier])
     #expect(scrubbed.message == nil && scrubbed.extra == nil)
     #expect(scrubbed.context?.isEmpty != false)
     let bytes = try JSONSerialization.data(withJSONObject: scrubbed.serialize())
@@ -826,7 +826,8 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
       event.message = SentryMessage(formatted: "private-marker")
       event.tags = ["operation": operation, "failure_kind": kind, "room": "journal", "page": "private-marker"]
       let scrubbed = try #require(CrashReports.scrub(event))
-      #expect(scrubbed.tags == ["operation": operation, "failure_kind": kind, "room": "journal", "platform": "ios"])
+      #expect(scrubbed.tags == ["operation": operation, "failure_kind": kind, "room": "journal", "platform": "ios",
+                                "app_language": Locale.app.language.languageCode!.identifier])
       let text = String(decoding: try JSONSerialization.data(withJSONObject: scrubbed.serialize()), as: UTF8.self)
       #expect(!text.contains("private-marker"))
     }
@@ -1071,7 +1072,8 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
         "subscriptionId": "a7d40c52-1e8b-4f3a-9c26-5b0e8c3a1f94"
       ]
       let scrubbed = try #require(CrashReports.scrub(event))
-      #expect(scrubbed.tags == ["operation": op, "route": "/v1/subscription", "failure_kind": "storekit", "store": "app_store", "platform": "ios"])
+      #expect(scrubbed.tags == ["operation": op, "route": "/v1/subscription", "failure_kind": "storekit", "store": "app_store", "platform": "ios",
+                                "app_language": Locale.app.language.languageCode!.identifier])
       let bytes = try JSONSerialization.data(withJSONObject: scrubbed.serialize())
       let text = String(decoding: bytes, as: UTF8.self)
       #expect(!text.contains("private-jws") && !text.contains("2000000123") && !text.contains("a7d40c52-1e8b-4f3a-9c26-5b0e8c3a1f94"))

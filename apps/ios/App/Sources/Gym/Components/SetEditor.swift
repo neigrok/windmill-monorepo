@@ -76,9 +76,8 @@ struct LoadField: View {
 
   var standsFor: Double? { LoadText.standsFor(typed, signed: basis.signed, opening: opening, clearable: kind.clearable) }
 
-  // The placeholder stands only in an empty field, so a long one, *Gewicht*, never widens a field that holds a load.
   var body: some View {
-    TextField(typed.isEmpty ? kind.placeholder : "", text: $typed).keyboardType(.decimalPad).focused(focus)
+    TextField(kind.placeholder, text: $typed).keyboardType(.decimalPad).focused(focus)
       .onAppear { typed = LoadText.typed(load) }
       .onChange(of: focus.wrappedValue) { _, typing in
         typed = LoadText.typed(load)
@@ -244,7 +243,7 @@ struct RestPicker: View {
     }
     if case .gone = outcome.refusal { return true }
     if case .invalid(let violation) = outcome.refusal, violation.rule == SetRules.loadFloor {
-      failure = String(localized: "Enter 0 or more, or cancel to keep \(Readout.weight(original.weightKg))"); return false
+      failure = String(localized: "Enter 0 or more, or cancel to keep \(GymReadout.weight(original.weightKg))"); return false
     }
     guard outcome.refusal == nil else { failure = gym.error; return false }
     original = gym.sets.first { $0.id == original.id } ?? value

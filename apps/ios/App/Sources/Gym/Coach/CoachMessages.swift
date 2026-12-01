@@ -301,7 +301,7 @@ struct CoachAnswerView: View {
       ChangeBlock(kind: .added, title: exercise.name, fields: [
         ProposalDiff.Field(String(localized: "Name"), before: nil, after: exercise.name),
         ProposalDiff.Field(String(localized: "Equipment"), before: nil, after: MovementEquipment(exercise).title),
-        ProposalDiff.Field(String(localized: "Step", comment: "A movement's load step"), before: nil, after: String(localized: "\(Readout.weight(exercise.stepKg)) kg")),
+        ProposalDiff.Field(String(localized: "Step", comment: "A movement's load step"), before: nil, after: String(localized: "\(GymReadout.weight(exercise.stepKg)) kg")),
       ]).padding(.vertical, 4)
     }.modifier(ChangeCard()).accessibilityElement(children: .combine).accessibilityIdentifier("coach-made-movement")
   }

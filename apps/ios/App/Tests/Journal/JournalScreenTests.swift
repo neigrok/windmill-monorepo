@@ -101,6 +101,12 @@ nonisolated final class ClockCountingReplica: Replica {
     }
   }
 
+  // The date line keeps the design's order in English, the weekday, the day and the month, its names from the formatter.
+  @Test func theDateLineReadsWeekdayDayMonthInCapitals() throws {
+    try #require(Locale.app.language.languageCode == "en")
+    #expect(["2026-09-23", "2026-12-01"].map { JournalScreen.date(LocalDay($0)!) } == ["WED 23 SEP", "TUE 1 DEC"])
+  }
+
   @Test func inkFontIsRegisteredFromTheAppBundle() throws {
     let font = try #require(UIFont(name: "Caveat-Regular", size: 26))
     #expect(font.familyName == "Caveat")

@@ -85,6 +85,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # A string owed a translation fails here in seconds, before the toolchain and the builds.
+      - name: Check every string is translated
+        working-directory: apps/ios/App
+        run: python3 Tools/string_catalogs.py --translations
+
       # One package checkout per app, laid out as apps/ios lays out the apps: the probe build, the domain kit's layering
       # test and the Release build resolve each app's packages once.
       - name: Share the apps' package checkouts

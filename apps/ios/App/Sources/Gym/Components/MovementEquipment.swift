@@ -44,7 +44,7 @@ struct MovementEquipment {
     case .other, nil: nil
     }
   }
-  var unit: String { Readout.loadUnit(equipment: value, loadCount: loadCount) }
+  var unit: String { GymReadout.loadUnit(equipment: value, loadCount: loadCount) }
   var help: String {
     switch kind {
     case .dumbbell: loadCount == 1 ? String(localized: "Enter the dumbbell’s weight. Volume counts one dumbbell.")

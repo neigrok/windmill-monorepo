@@ -247,7 +247,7 @@ struct ActivityDays {
   func time(of instant: Instant, on day: Day) -> String {
     let date = Date(timeIntervalSince1970: Double(instant.ms) / 1_000)
     let zone = TimeZone(secondsFromGMT: now.zone.offsetSeconds(at: instant)) ?? .gmt
-    var style = Date.FormatStyle(locale: .app, timeZone: zone)
+    var style = Date.FormatStyle.app(in: zone)
     guard day == .earlier else { return style.hour().minute().format(date) }
     style = style.day().month(.abbreviated)
     let year = LocalDay(instant, in: now.zone).year
