@@ -17,9 +17,20 @@ inline std::string gymSetRequestHash(Json::Value request, const std::string& ses
   request["note"] = request.get("note", "");
   double weight = std::round(request["weightKg"].asDouble() * 100) / 100;
   request["weightKg"] = weight == 0 ? 0.0 : weight;
-  if (request["rpe"].isNull()) request.removeMember("rpe");
-  else request["rpe"] = std::round(request["rpe"].asDouble() * 10) / 10;
   return gymRequestHash(request);
+}
+
+// Whether a set's receipt holds this request. A receipt minted while a set could carry an RPE (sync registry 15 and
+// before) hashed it in, at a tenth within 1 to 10, and a retry can no longer name one: such a receipt holds the request
+// one of those ninety-one values completes.
+inline bool gymSetReceiptHolds(const std::string& receipt, const Json::Value& request, const std::string& session) {
+  if (receipt == gymSetRequestHash(request, session)) return true;
+  Json::Value rated = request;
+  for (int tenths = 10; tenths <= 100; ++tenths) {
+    rated["rpe"] = tenths / 10.0;
+    if (receipt == gymSetRequestHash(rated, session)) return true;
+  }
+  return false;
 }
 
 inline std::string gymImportRequestHash(const Json::Value& args) {

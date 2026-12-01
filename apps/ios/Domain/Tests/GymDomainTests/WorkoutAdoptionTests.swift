@@ -13,7 +13,7 @@ struct WorkoutAdoptionTests {
     _ = try h.runner.run(StartSession(id: session, startedAt: start))
     let exercise = SeedExercises.all.first!
     let set = TrainingSet(id: h.runner.mint(TrainingSet.self), sessionId: session, exerciseId: exercise.id,
-      weightKg: 60, reps: 8, rpe: 7.5, note: "Durable full set", completedAt: Instant(ms: start.ms + 1_000))
+      weightKg: 60, reps: 8, note: "Durable full set", completedAt: Instant(ms: start.ms + 1_000))
     _ = try h.runner.run(AppendSet(set))
     var corrected = set; corrected.weightKg = 62.5
     #expect(try h.runner.run(CorrectSet(corrected)).receipt != nil)
@@ -34,6 +34,22 @@ struct WorkoutAdoptionTests {
     #expect(snapshot.count == 1 && snapshot[0].sets[0].weightKg == 62.5)
     #expect(try SignedOutWorkout(snapshot[0].json) == snapshot[0])
     #expect(try h.drawn(TrainingSet.self).map(\.id) == [set.id])
+  }
+
+  // A copy an earlier build saved names each set's rpe, which a set no longer has; it reads as the same workout.
+  @Test func aCopyAnEarlierBuildSavedReadsWithoutAFieldItsSetsNoLongerHave() throws {
+    let session = Session(id: ID("saved-session"), startedAt: Instant(ms: TrainingTests.now - 10_000), finishedAt: Instant(ms: TrainingTests.now),
+                          closedBy: "finish")
+    let set = TrainingSet(id: ID("saved-set-1"), sessionId: session.id, exerciseId: SeedExercises.all.first!.id, weightKg: 60, reps: 8,
+                          note: "Kept note", completedAt: Instant(ms: TrainingTests.now - 9_000))
+    let copy = SignedOutWorkout(session: session, sets: [set])
+    guard case .object(var saved) = copy.json, case .array(let rows)? = saved["sets"], case .object(var row)? = rows.first else {
+      Issue.record("The copy saved no set"); return
+    }
+    row["rpe"] = 8; saved["sets"] = .array([.object(row)])
+    #expect(try SignedOutWorkout(.object(saved)) == copy)
+    #expect(try SignedOutWorkout(.object(saved)).importAction.sets.map(\.json) == [["id": "saved-set-1", "exerciseId": set.exerciseId.json,
+      "weightKg": 60, "reps": 8, "completedAt": .of(set.completedAt), "note": "Kept note"]])
   }
 
   @Test func openAnonymousWorkoutKeepsItsStartAndDurableRecoverySnapshot() throws {

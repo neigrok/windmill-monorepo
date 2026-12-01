@@ -1004,11 +1004,11 @@ TEST(gym_the_log_row_names_its_heaviest_set_and_reads_one_line_per_movement) {
   h.repo.db.seed(Exercise{ExerciseId{"chin-up"}, "Chin-up", Pattern::pull, Equipment::bodyweight, 2.5, false});
   h.repo.db.seed(Exercise{ExerciseId{"pull-up"}, "Pull-up", Pattern::pull, Equipment::bodyweight, 2.5, false});
   h.repo.db.seedSession(Session{sid(), uid(), 1'700'000'000'000, 1'700'003'600'000});
-  h.repo.db.seedSet(Set{setId("set_00000001"), sid(), ExerciseId{"back-squat"}, 0, 100, 1, std::nullopt, "", 1'700'000'060'000});
-  h.repo.db.seedSet(Set{setId("set_00000002"), sid(), ExerciseId{"bench-press"}, 0, 90, 8, std::nullopt, "", 1'700'000'120'000});
-  h.repo.db.seedSet(Set{setId("set_00000003"), sid(), ExerciseId{"chin-up"}, 0, 0, 10, std::nullopt, "", 1'700'000'180'000});
-  h.repo.db.seedSet(Set{setId("set_00000004"), sid(), ExerciseId{"pull-up"}, 0, -20, 8, std::nullopt, "", 1'700'000'240'000});
-  h.repo.db.seedSet(Set{setId("set_00000005"), sid(), ExerciseId{"pull-up"}, 0, -10, 6, std::nullopt, "", 1'700'000'300'000});
+  h.repo.db.seedSet(Set{setId("set_00000001"), sid(), ExerciseId{"back-squat"}, 0, 100, 1, "", 1'700'000'060'000});
+  h.repo.db.seedSet(Set{setId("set_00000002"), sid(), ExerciseId{"bench-press"}, 0, 90, 8, "", 1'700'000'120'000});
+  h.repo.db.seedSet(Set{setId("set_00000003"), sid(), ExerciseId{"chin-up"}, 0, 0, 10, "", 1'700'000'180'000});
+  h.repo.db.seedSet(Set{setId("set_00000004"), sid(), ExerciseId{"pull-up"}, 0, -20, 8, "", 1'700'000'240'000});
+  h.repo.db.seedSet(Set{setId("set_00000005"), sid(), ExerciseId{"pull-up"}, 0, -10, 6, "", 1'700'000'300'000});
 
   const ToolResult listed = me.call("list_sessions", Json::Value(Json::objectValue));
 
@@ -1029,8 +1029,8 @@ TEST(gym_the_log_row_breaks_a_tie_across_movements_by_the_lower_set_id) {
   MemoryHarness h;
   const Agent me{h.tools, uid()};
   h.repo.db.seedSession(Session{sid(), uid(), 1'700'000'000'000, 1'700'003'600'000});
-  h.repo.db.seedSet(Set{setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 0, 100, 5, std::nullopt, "", 1'700'000'060'000});
-  h.repo.db.seedSet(Set{setId("set_00000002"), sid(), ExerciseId{"back-squat"}, 0, 100, 5, std::nullopt, "", 1'700'000'120'000});
+  h.repo.db.seedSet(Set{setId("set_00000001"), sid(), ExerciseId{"bench-press"}, 0, 100, 5, "", 1'700'000'060'000});
+  h.repo.db.seedSet(Set{setId("set_00000002"), sid(), ExerciseId{"back-squat"}, 0, 100, 5, "", 1'700'000'120'000});
 
   const ToolResult listed = me.call("list_sessions", Json::Value(Json::objectValue));
 
@@ -2158,7 +2158,7 @@ TEST(gym_log_sets_is_atomic_ordered_and_keeps_original_retry_identity) {
   const ToolResult replay = me.call("log_sets", args);
   CHECK_EQ(body(replay), parse(R"({"sessionId":"ses_batch001","applied":true,"replayed":true,"sessionDeleted":false,"sets":[{"id":"set_batch001","setNumber":1,"status":"replayed"},{"id":"set_batch002","status":"deleted"}]})"));
   const std::vector<Set> standing{Set{SetId{"set_batch001"}, SessionId{"ses_batch001"}, ExerciseId{"bench-press"}, 1,
-                                      80, 3, std::nullopt, "", h.clock.now - 1000}};
+                                      80, 3, "", h.clock.now - 1000}};
   CHECK_EQ(h.training.detail(h.user, SessionId{"ses_batch001"})->sets, standing);
   args["sets"][0]["reps"] = 3;
   CHECK(me.call("log_sets", args).isError);
@@ -2251,12 +2251,9 @@ TEST(gym_all_five_reads_capture_only_the_session_scope_they_actually_served) {
                         1'700'000'900'000, std::nullopt, PlanSnapshot{"Push A", {}}};
   h.repo.db.sessions.push_back(session);
   h.repo.db.sets = {
-      Set{SetId{"set_evidence1"}, session.id, ExerciseId{"bench-press"}, 1, 20, 5,
-          std::nullopt, "", 1'700'000'100'000},
-      Set{SetId{"set_evidence2"}, session.id, ExerciseId{"bench-press"}, 2, 80, 5,
-          std::nullopt, "", 1'700'000'200'000},
-      Set{SetId{"set_evidence3"}, session.id, ExerciseId{"back-squat"}, 1, 100, 5,
-          std::nullopt, "", 1'700'000'200'000}};
+      Set{SetId{"set_evidence1"}, session.id, ExerciseId{"bench-press"}, 1, 20, 5, "", 1'700'000'100'000},
+      Set{SetId{"set_evidence2"}, session.id, ExerciseId{"bench-press"}, 2, 80, 5, "", 1'700'000'200'000},
+      Set{SetId{"set_evidence3"}, session.id, ExerciseId{"back-squat"}, 1, 100, 5, "", 1'700'000'200'000}};
   AskTools hands{h.tools, ThreadId{"thr_evidence1"}};
   const ToolCaller caller{uid(), ToolScope::everything()};
   const std::vector<std::pair<std::string, Json::Value>> calls = {
@@ -2296,8 +2293,7 @@ TEST(gym_refused_oversized_batches_leave_no_evidence_from_unserved_rows) {
   h.repo.db.sessions.push_back(session);
   for (int index = 1; index <= 50; ++index)
     h.repo.db.sets.emplace_back(SetId{"set_evidence" + std::to_string(index)}, session.id,
-        ExerciseId{"bench-press"}, index, 80, 5, std::nullopt,
-        std::string(4000, 'x'), 1'700'000'100'000);
+        ExerciseId{"bench-press"}, index, 80, 5, std::string(4000, 'x'), 1'700'000'100'000);
   AskTools hands{h.tools, ThreadId{"thr_evidence1"}};
   const ToolCaller caller{uid(), ToolScope::everything()};
 

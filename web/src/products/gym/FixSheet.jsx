@@ -9,7 +9,7 @@ import { readSetFields } from './correction/correction.js';
 
 // Fix set on a phone, from a set of the log (WL.5 · 390): Cancel and Save in its head, the load focused over the reps'
 // stepper, the set's note, and Delete set last. The load is typed in kilograms, as every gym field is, and says what it also
-// reads in pounds. It sends load, reps and note alone, so a stored rating stays as it is.
+// reads in pounds. It sends only the load, reps and note that changed.
 // `set` is the table's cell; `onSave(changes)` answers null when the fix landed and the refusal to draw when it did not.
 export function FixSheet({ set, ordinal, movement, day, exercise = null, note = '', onSave, onDelete, onClose }) {
   const shownLoad = fmtKg(set.weightKg);
@@ -28,7 +28,7 @@ export function FixSheet({ set, ordinal, movement, day, exercise = null, note = 
   const save = async (event) => {
     event.preventDefault();
     if (busy) return;
-    const parsed = readSetFields({ weightKg: load, reps, rpe: '', note: text });
+    const parsed = readSetFields({ weightKg: load, reps, note: text });
     if (parsed.reason) { setRefusal(parsed.reason); return; }
     const weightKg = load === shownLoad ? set.weightKg : parsed.value.weightKg;
     const changes = { ...(weightKg !== set.weightKg ? { weightKg } : {}), ...(parsed.value.reps !== set.reps ? { reps: parsed.value.reps } : {}),

@@ -84,7 +84,7 @@ public enum Journal {
         "serverInternal": false,
       ],
     ],
-    "minVersion": 15,
+    "minVersion": 16,
     "products": [
       "journal": [
         "codes": ["claim-conflict"],
@@ -208,6 +208,6 @@ public enum Journal {
         "type": "journalState",
       ],
     ],
-    "version": 15,
+    "version": 16,
   ]
 }

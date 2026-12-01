@@ -33,13 +33,12 @@ drogon::HttpResponsePtr readSession(TrainingApi& api, const std::string& session
 Set loggedSet(const std::string& session = "ses_11111111", const std::string& id = "set_11111111",
               const std::string& exercise = "bench-press", double weightKg = 82.5,
               std::uint64_t completedAt = 1'700'000'060'000) {
-  return Set{setId(id), sid(session), ExerciseId{exercise}, 0, weightKg, 8,
-             std::nullopt, "", completedAt};
+  return Set{setId(id), sid(session), ExerciseId{exercise}, 0, weightKg, 8, "", completedAt};
 }
 
 // The same set as an agent's door writes it.
 SetWrite setWrite(const std::string& id, double weightKg, std::uint64_t completedAt) {
-  return SetWrite{setId(id), ExerciseId{"bench-press"}, weightKg, 8, std::nullopt, "",
+  return SetWrite{setId(id), ExerciseId{"bench-press"}, weightKg, 8, "",
                   completedAt};
 }
 
@@ -198,11 +197,10 @@ TEST(gym_list_sessions_carries_the_sessions_estimate_not_its_top_sets) {
   h.repo.db.sessions.push_back(
       Session{sid("ses_11111111"), user, 1'700'000'000'000, 1'700'000'300'000});
   h.repo.db.sets.push_back(Set{setId("set_11111111"), sid("ses_11111111"), ExerciseId{"back-squat"},
-                            1, 100.0, 5, std::nullopt, "", 1'700'000'060'000});
+                            1, 100.0, 5, "", 1'700'000'060'000});
   for (int number = 2; number <= 4; ++number)
     h.repo.db.sets.push_back(Set{setId("set_1111111" + std::to_string(number)), sid("ses_11111111"),
-                              ExerciseId{"back-squat"}, number, 95.0, 10,
-                              std::nullopt, "",
+                              ExerciseId{"back-squat"}, number, 95.0, 10, "",
                               1'700'000'060'000 + static_cast<std::uint64_t>(number) * 1'000});
 
   drogon::HttpResponsePtr response =
@@ -490,7 +488,7 @@ TEST(gym_last_never_closes_the_live_session_it_is_prefilling) {
   CHECK_EQ(live, (std::optional<Session>{Session{sid("ses_22222222"), h.user, 1'700'000'110'000}}));
   CHECK_EQ(next.error, AppendError::none);
   CHECK_EQ(next.set, (std::optional<Set>{Set{setId("set_33333333"), sid("ses_22222222"), ExerciseId{"bench-press"},
-                                             2, 102.5, 8, std::nullopt, "", 1'700'000'130'000}}));
+                                             2, 102.5, 8, "", 1'700'000'130'000}}));
   CHECK(h.failures.messages.empty());
 }
 
@@ -601,8 +599,7 @@ void trained(Harness& h, const wm::UserId& caller, const std::string& session,
                                     rtId("rt_11111111"), plan});
   for (int number = 1; number <= 4; ++number)
     h.repo.db.sets.push_back(Set{setId("set_" + session.substr(4) + std::to_string(number)),
-                              sid(session), ExerciseId{"back-squat"}, number, weightKg, reps,
-                              std::nullopt, "",
+                              sid(session), ExerciseId{"back-squat"}, number, weightKg, reps, "",
                               startedAtMs + static_cast<std::uint64_t>(number) * 60'000});
 }
 }
@@ -723,19 +720,16 @@ TEST(gym_stats_progress_requires_a_signed_in_owner) {
   CHECK_EQ(dump(bodyOf(response)), std::string(R"({"error":"sign in to open your training log"})"));
 }
 
-TEST(gym_stats_progress_answers_the_complete_qualified_identity_and_effort_contract) {
+TEST(gym_stats_progress_answers_the_complete_qualified_identity_contract) {
   Harness h;
   const UserId user = h.signIn("s-live");
   h.repo.db.sessions.push_back(Session{sid("ses_11111111"), user, 1'700'000'000'000, 1'700'000'060'000});
   h.repo.db.sets = {
-      {setId("set_11111111"), sid("ses_11111111"), ExerciseId{"bench-press"}, 1,
-       100, 1, std::nullopt, "private note", 1'700'000'010'000},
-      {setId("set_11111112"), sid("ses_11111111"), ExerciseId{"bench-press"}, 2,
-       90, 10, 6.5, "", 1'700'000'020'000},
-      {setId("set_11111113"), sid("ses_11111111"), ExerciseId{"bench-press"}, 3,
-       90, 8, 7.5, "", 1'700'000'030'000},
-      {setId("set_11111114"), sid("ses_11111111"), ExerciseId{"chin-up"}, 1,
-       -10, 8, 8, "", 1'700'000'040'000}};
+      {setId("set_11111111"), sid("ses_11111111"), ExerciseId{"bench-press"}, 1, 100, 1, "private note",
+       1'700'000'010'000},
+      {setId("set_11111112"), sid("ses_11111111"), ExerciseId{"bench-press"}, 2, 90, 11, "", 1'700'000'020'000},
+      {setId("set_11111113"), sid("ses_11111111"), ExerciseId{"bench-press"}, 3, 90, 8, "", 1'700'000'030'000},
+      {setId("set_11111114"), sid("ses_11111111"), ExerciseId{"chin-up"}, 1, -10, 8, "", 1'700'000'040'000}};
   const auto request = getRequest("/v1/gym/stats", "s-live");
   request->setParameter("projection", "progress");
 
@@ -744,10 +738,10 @@ TEST(gym_stats_progress_answers_the_complete_qualified_identity_and_effort_contr
   CHECK_EQ(response->getStatusCode(), drogon::k200OK);
   CHECK_EQ(dump(bodyOf(response)), std::string(
       R"({"asOf":1700000000000,"sessions":[{"movements":[)"
-      R"({"estimate":{"e1rm":114.0,"reps":8,"rpe":7.5,"setId":"set_11111113","weightKg":90.0},)"
+      R"({"estimate":{"e1rm":114.0,"reps":8,"setId":"set_11111113","weightKg":90.0},)"
       R"("exerciseId":"bench-press","heaviest":{"reps":1,"setId":"set_11111111","weightKg":100.0},)"
       R"("workingSetCount":3},)"
-      R"({"exerciseId":"chin-up","heaviest":{"reps":8,"rpe":8.0,"setId":"set_11111114","weightKg":-10.0},)"
+      R"({"exerciseId":"chin-up","heaviest":{"reps":8,"setId":"set_11111114","weightKg":-10.0},)"
       R"("workingSetCount":1}],"sessionId":"ses_11111111","startedAt":1700000000000}]})"));
 }
 
@@ -757,7 +751,7 @@ TEST(gym_stats_progress_empty_is_explicit_and_another_owner_has_no_rows) {
   h.repo.db.sessions.push_back(Session{sid("ses_11111111"), uid("other"),
                                       1'700'000'000'000, 1'700'000'060'000});
   h.repo.db.sets.push_back(Set{setId("set_11111111"), sid("ses_11111111"),
-      ExerciseId{"bench-press"}, 1, 100, 1, 8, "", 1'700'000'030'000});
+      ExerciseId{"bench-press"}, 1, 100, 1, "", 1'700'000'030'000});
   const auto request = getRequest("/v1/gym/stats", "s-live");
   request->setParameter("projection", "progress");
 
@@ -1097,7 +1091,7 @@ TEST(gym_import_with_a_spent_session_id_is_409_session_id_taken_whoever_spent_it
   CHECK_EQ(dump(bodyOf(rewritten)), std::string(R"({"code":"session-id-taken","error":"that session id is taken"})"));
   CHECK_EQ(h.repo.log.setsOf(sid("ses_import01")),
            (std::vector<Set>{Set{setId("set_import01"), sid("ses_import01"), ExerciseId{"bench-press"}, 1, 60, 8,
-                                 std::nullopt, "", 1'699'993'400'000}}));
+                                 "", 1'699'993'400'000}}));
   CHECK(h.failures.messages.empty());
 }
 
@@ -1170,6 +1164,8 @@ TEST(gym_import_that_cannot_be_read_is_400_with_the_sentence_that_says_why) {
   unknownField["joinOpenSession"] = false;
   Json::Value unknownSetField = good;
   unknownSetField["sets"][0]["setNumber"] = 1;
+  Json::Value ratedSet = good;
+  ratedSet["sets"][0]["rpe"] = 8;
   Json::Value outside = good;
   outside["sets"][0]["completedAt"] = Json::Value::UInt64(1'699'996'400'001);
   Json::Value unknownExercise = good;
@@ -1180,7 +1176,10 @@ TEST(gym_import_that_cannot_be_read_is_400_with_the_sentence_that_says_why) {
                        R"(finishedAt, routineId, sets."})"));
   CHECK_EQ(refusal(unknownSetField),
            std::string(R"({"error":"sets[0]: unknown set field \"setNumber\". A set takes: id, exerciseId, )"
-                       R"(weightKg, reps, completedAt, rpe, note."})"));
+                       R"(weightKg, reps, completedAt, note."})"));
+  CHECK_EQ(refusal(ratedSet),
+           std::string(R"({"error":"sets[0]: unknown set field \"rpe\". A set takes: id, exerciseId, )"
+                       R"(weightKg, reps, completedAt, note."})"));
   CHECK_EQ(refusal(importBody("ses_import01", 1'699'996'400'000, 1'699'992'800'000, {})),
            std::string(R"({"error":"finishedAt must be at or after startedAt"})"));
   CHECK_EQ(refusal(importBody("ses_import01", 1'699'992'800'000, 1'700'000'000'001, {})),
@@ -1276,7 +1275,7 @@ TEST(gym_log_share_http_mints_replays_lists_revokes_and_never_exposes_private_fi
 }
 
 // A phone's `gym.correctSession` keeps the frozen plan, clears what it names, and moves the read's tag, a rename alone included.
-TEST(gym_atomic_correction_keeps_the_frozen_plan_clears_rpe_and_refreshes_the_name_etag) {
+TEST(gym_atomic_correction_keeps_the_frozen_plan_clears_the_note_and_refreshes_the_name_etag) {
   if (!std::getenv("WM_PG_TEST")) SKIP("set WM_PG_TEST=1 for Postgres");
   DoorApis h;
   h.clock.now = 1'700'000'100'000;
@@ -1284,10 +1283,10 @@ TEST(gym_atomic_correction_keeps_the_frozen_plan_clears_rpe_and_refreshes_the_na
                                      ProposalDoor::mcp).error, RoutineWriteError::none);
   const SessionId id{"ses_correct01"};
   REQUIRE_EQ(h.door.importSession(h.user, SessionImport{id, 1'700'000'000'000, 1'700'000'003'000, rtId("rt_original1"),
-      {SetWrite{setId("set_correct01"), ExerciseId{"bench-press"}, 80, 8, 8, "private",
+      {SetWrite{setId("set_correct01"), ExerciseId{"bench-press"}, 80, 8, "private",
                 1'700'000'001'000}}}).error, BatchLogError::none);
   const auto before = readSession(h.trainingApi, id.str(), "s-door");
-  Json::Value correction = wm::parse(R"({"sessionId":"ses_correct01","requestId":"fix_correct01","startedAt":1700000000000,"finishedAt":1700000003000,"routineName":"Historical name","sets":[{"id":"set_correct01","exerciseId":"bench-press","setNumber":1,"weightKg":80,"reps":8,"rpe":null,"note":"","completedAt":1700000001000}]})");
+  Json::Value correction = wm::parse(R"({"sessionId":"ses_correct01","requestId":"fix_correct01","startedAt":1700000000000,"finishedAt":1700000003000,"routineName":"Historical name","sets":[{"id":"set_correct01","exerciseId":"bench-press","setNumber":1,"weightKg":80,"reps":8,"note":"","completedAt":1700000001000}]})");
 
   REQUIRE_EQ(GymDoor::refusal(h.door.command(h.user, "gym.correctSession", correction)), std::string());
   const auto after = readSession(h.trainingApi, id.str(), "s-door", before->getHeader("ETag"));

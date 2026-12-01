@@ -41,17 +41,14 @@ void runTrainingRead(Json::ArrayIndex index) {
   }
   if (vector["input"]["read"] == "GymEstimateScore") {
     const auto estimate = [](const Json::Value& value) {
-      return Estimate::of(value["weightKg"].asDouble(), value["reps"].asInt(),
-                          value.isMember("rpe") ? std::optional(value["rpe"].asDouble()) : std::nullopt);
+      return Estimate::of(value["weightKg"].asDouble(), value["reps"].asInt());
     };
     const auto left = estimate(input["left"]), right = estimate(input["right"]);
     const Json::Value result = left && right ? Json::Value(left->score == right->score ? 0 : left->score < right->score ? -1 : 1) : Json::Value();
     CHECK_EQ(sync::jcs(result), sync::jcs(vector["expect"]["result"]));
     return;
   }
-  std::optional<double> rpe;
-  if (input.isMember("rpe")) rpe = input["rpe"].asDouble();
-  const std::optional<Estimate> estimate = Estimate::of(input["weightKg"].asDouble(), input["reps"].asInt(), rpe);
+  const std::optional<Estimate> estimate = Estimate::of(input["weightKg"].asDouble(), input["reps"].asInt());
   const Json::Value answered = estimate && estimate->e1rm ? Json::Value(*estimate->e1rm) : Json::Value(Json::nullValue);
   CHECK_EQ(sync::jcs(answered), sync::jcs(vector["expect"]["result"]));
 }
@@ -77,28 +74,28 @@ const ExerciseId kBench{"bench-press"};
 EstimatedFact estimated(const PerformedFact& set) { return EstimatedFact{set, *set.estimate()}; }
 
 ProgressSet benched(const SessionId& session, std::uint64_t startedAtMs, const std::string& id, double weightKg,
-                    int reps, std::optional<double> rpe = std::nullopt) {
-  return ProgressSet{session, startedAtMs, kBench, PerformedFact{SetId{id}, weightKg, reps, rpe}};
+                    int reps) {
+  return ProgressSet{session, startedAtMs, kBench, PerformedFact{SetId{id}, weightKg, reps}};
 }
 }
 
 TEST(gym_estimate_is_stated_to_a_tenth_as_the_last_step) {
-  CHECK_EQ(Estimate::stated(*Estimate::of(100, 5, std::nullopt)->e1rm), 116.7);
-  CHECK_EQ(Estimate::stated(*Estimate::of(100, 1, std::nullopt)->e1rm), 100.0);
-  CHECK_EQ(Estimate::stated(*Estimate::of(62.5, 5, 8.5)->e1rm), 72.9);
+  CHECK_EQ(Estimate::stated(*Estimate::of(100, 5)->e1rm), 116.7);
+  CHECK_EQ(Estimate::stated(*Estimate::of(100, 1)->e1rm), 100.0);
+  CHECK_EQ(Estimate::stated(*Estimate::of(62.5, 5)->e1rm), 72.9);
 }
 
 // 70 × 10 and 80 × 5 differ in Epley's last bit only; their scores are the one equal number.
 TEST(gym_estimate_scores_are_exact_where_epley_values_are_not) {
-  const Estimate tens = *Estimate::of(70, 10, std::nullopt);
-  const Estimate fives = *Estimate::of(80, 5, std::nullopt);
+  const Estimate tens = *Estimate::of(70, 10);
+  const Estimate fives = *Estimate::of(80, 5);
 
   CHECK(tens.e1rm != fives.e1rm);
   CHECK_EQ(tens.score, fives.score);
   CHECK_EQ(tens.score.digits, "28");
   CHECK_EQ(tens.score.exponent, 4);
-  CHECK_EQ(Estimate::of(100, 1, std::nullopt)->score.digits, "3");
-  CHECK_EQ(Estimate::of(100, 1, std::nullopt)->score.exponent, 5);
+  CHECK_EQ(Estimate::of(100, 1)->score.digits, "3");
+  CHECK_EQ(Estimate::of(100, 1)->score.exponent, 5);
 }
 
 TEST(gym_estimate_scores_preserve_large_decimal_ties_and_order_without_integer_overflow) {
@@ -111,40 +108,34 @@ TEST(gym_estimate_scores_preserve_large_decimal_ties_and_order_without_integer_o
 }
 
 TEST(gym_progress_qualifies_raw_sets_before_selecting_the_estimate) {
-  const std::vector<ProgressSet> history{benched(kFirst, 1'000, "set_00000001", 100, 1, 8),
+  const std::vector<ProgressSet> history{benched(kFirst, 1'000, "set_00000001", 100, 1),
                                          benched(kFirst, 1'000, "set_00000002", 90, 11),
-                                         benched(kFirst, 1'000, "set_00000003", 90, 10, 6.5),
-                                         benched(kFirst, 1'000, "set_00000004", 90, 8, 7)};
+                                         benched(kFirst, 1'000, "set_00000003", 90, 8)};
 
   CHECK_EQ(statsProgress(history, 2'000),
-           (StatsProgress{2'000, {{kFirst, 1'000, {{kBench, 4, history[0].performed,
-               estimated(history[3].performed), std::nullopt}}}}}));
-  CHECK_EQ(history[3].performed.estimate()->e1rm, 114.0);
+           (StatsProgress{2'000, {{kFirst, 1'000, {{kBench, 3, history[0].performed,
+               estimated(history[2].performed), std::nullopt}}}}}));
+  CHECK_EQ(history[2].performed.estimate()->e1rm, 114.0);
 }
 
 TEST(gym_progress_estimate_boundaries_keep_every_performed_fact) {
   struct Example {
     double weightKg;
     int reps;
-    std::optional<double> rpe;
     std::optional<double> estimate;
   };
   const std::vector<Example> examples{
-      {100.01, 1, std::nullopt, 100.01},
-      {90, 2, std::nullopt, 96},
-      {90, 10, std::nullopt, 120},
-      {90, 11, std::nullopt, std::nullopt},
-      {90, 99, std::nullopt, std::nullopt},
-      {90, 0, std::nullopt, std::nullopt},
-      {90, 8, 6, std::nullopt},
-      {90, 8, 6.5, std::nullopt},
-      {90, 8, 7, 114},
-      {90, 8, 7.5, 114},
-      {90, 8, 10, 114},
-      {0, 8, 10, std::nullopt},
-      {-20, 8, 10, std::nullopt}};
+      {100.01, 1, 100.01},
+      {90, 2, 96},
+      {90, 8, 114},
+      {90, 10, 120},
+      {90, 11, std::nullopt},
+      {90, 99, std::nullopt},
+      {90, 0, std::nullopt},
+      {0, 8, std::nullopt},
+      {-20, 8, std::nullopt}};
   for (const Example& example : examples) {
-    const PerformedFact set{SetId{"set_00000001"}, example.weightKg, example.reps, example.rpe};
+    const PerformedFact set{SetId{"set_00000001"}, example.weightKg, example.reps};
     std::optional<EstimatedFact> estimate;
     if (example.estimate) estimate = estimated(set);
     const StatsProgress expected{2'000, {{kFirst, 1'000,
@@ -155,14 +146,13 @@ TEST(gym_progress_estimate_boundaries_keep_every_performed_fact) {
   }
 }
 
-TEST(gym_progress_ties_name_one_stable_set_and_retain_its_actual_effort) {
-  const std::vector<ProgressSet> history{benched(kFirst, 1'000, "set_00000001", 75, 10, 7.5),
+TEST(gym_progress_ties_name_one_stable_set) {
+  const std::vector<ProgressSet> history{benched(kFirst, 1'000, "set_00000001", 75, 10),
                                          benched(kFirst, 1'000, "set_00000002", 100, 1),
-                                         benched(kFirst, 1'000, "set_00000003", 100, 2, 6),
-                                         benched(kFirst, 1'000, "set_00000004", 100, 2, 6.5)};
+                                         benched(kFirst, 1'000, "set_00000003", 100, 1)};
 
   CHECK_EQ(statsProgress(history, 2'000),
-           (StatsProgress{2'000, {{kFirst, 1'000, {{kBench, 4, history[2].performed,
+           (StatsProgress{2'000, {{kFirst, 1'000, {{kBench, 3, history[1].performed,
                estimated(history[0].performed), std::nullopt}}}}}));
 }
 
@@ -176,12 +166,12 @@ TEST(gym_progress_does_not_round_away_a_higher_estimate) {
   CHECK_EQ(history[1].performed.estimate()->e1rm, 100.02 * 1.1);
 }
 
-TEST(gym_progress_keeps_signed_zero_and_low_effort_movements_without_estimates) {
+TEST(gym_progress_keeps_signed_zero_and_past_ten_rep_movements_without_estimates) {
   const std::vector<ProgressSet> history{
-      {kFirst, 1'000, ExerciseId{"chin-up"}, {SetId{"set_00000001"}, -20, 8, std::nullopt}},
-      {kFirst, 1'000, ExerciseId{"chin-up"}, {SetId{"set_00000002"}, -10, 6, 8}},
-      {kFirst, 1'000, ExerciseId{"dip"}, {SetId{"set_00000003"}, 0, 10, std::nullopt}},
-      {kFirst, 1'000, ExerciseId{"press"}, {SetId{"set_00000004"}, 80, 8, 6.5}}};
+      {kFirst, 1'000, ExerciseId{"chin-up"}, {SetId{"set_00000001"}, -20, 8}},
+      {kFirst, 1'000, ExerciseId{"chin-up"}, {SetId{"set_00000002"}, -10, 6}},
+      {kFirst, 1'000, ExerciseId{"dip"}, {SetId{"set_00000003"}, 0, 10}},
+      {kFirst, 1'000, ExerciseId{"press"}, {SetId{"set_00000004"}, 80, 12}}};
 
   CHECK_EQ(statsProgress(history, 2'000), (StatsProgress{2'000, {{kFirst, 1'000, {
       {ExerciseId{"chin-up"}, 2, history[1].performed, std::nullopt, std::nullopt},
@@ -192,10 +182,10 @@ TEST(gym_progress_keeps_signed_zero_and_low_effort_movements_without_estimates) 
 // However the sets arrive, a session comes out once with its movements in id order, and sessions in time order.
 TEST(gym_progress_groups_sets_whatever_order_they_arrive_in) {
   const std::vector<ProgressSet> history{
-      {kSecond, 2'000, ExerciseId{"squat"}, {SetId{"set_00000004"}, 100, 5, std::nullopt}},
-      {kFirst, 1'000, kBench, {SetId{"set_00000002"}, 80, 5, std::nullopt}},
-      {kSecond, 2'000, kBench, {SetId{"set_00000003"}, 82.5, 5, std::nullopt}},
-      {kFirst, 1'000, kBench, {SetId{"set_00000001"}, 80, 5, std::nullopt}}};
+      {kSecond, 2'000, ExerciseId{"squat"}, {SetId{"set_00000004"}, 100, 5}},
+      {kFirst, 1'000, kBench, {SetId{"set_00000002"}, 80, 5}},
+      {kSecond, 2'000, kBench, {SetId{"set_00000003"}, 82.5, 5}},
+      {kFirst, 1'000, kBench, {SetId{"set_00000001"}, 80, 5}}};
 
   CHECK_EQ(progressSessions(history), (std::vector<ProgressSession>{
       {kFirst, 1'000, {{kBench, 2, history[3].performed, estimated(history[3].performed), std::nullopt}}},
@@ -213,7 +203,7 @@ TEST(gym_progress_retains_complete_lifetime_sessions_and_uncapped_movements) {
     for (int index = 0; index < 32; ++index) {
       const ExerciseId exercise{"ex_" + std::to_string(10'000'000 + index)};
       const PerformedFact set{SetId{"set_" + std::to_string(10'000'000 + day * 32 + index)},
-                              day == 0 ? 150.0 : 100.0, 1, std::nullopt};
+                              day == 0 ? 150.0 : 100.0, 1};
       history.push_back(ProgressSet{session, startedAtMs, exercise, set});
       facts.movements.push_back(MovementSessionFact{exercise, 1, set, estimated(set), std::nullopt});
     }
@@ -224,8 +214,8 @@ TEST(gym_progress_retains_complete_lifetime_sessions_and_uncapped_movements) {
 }
 
 TEST(gym_progress_preserves_distinct_session_ids_at_the_same_instant) {
-  const PerformedFact first{SetId{"set_00000001"}, 100, 1, std::nullopt};
-  const PerformedFact second{SetId{"set_00000002"}, 100, 1, std::nullopt};
+  const PerformedFact first{SetId{"set_00000001"}, 100, 1};
+  const PerformedFact second{SetId{"set_00000002"}, 100, 1};
 
   CHECK_EQ(statsProgress({{kFirst, 1'000, kBench, first}, {kSecond, 1'000, kBench, second}}, 2'000),
            (StatsProgress{2'000, {{kFirst, 1'000, {{kBench, 1, first, estimated(first), std::nullopt}}},
@@ -236,12 +226,12 @@ TEST(gym_progress_of_an_empty_log_retains_only_the_read_instant) {
   CHECK_EQ(statsProgress({}, 2'000), (StatsProgress{2'000, {}}));
 }
 
-TEST(gym_progress_bodyweight_most_reps_stays_independent_of_added_load_and_effort) {
+TEST(gym_progress_bodyweight_most_reps_stays_independent_of_added_load) {
   const ExerciseId exercise{"chin-up"};
-  const PerformedFact added{SetId{"set_00000001"}, 10, 6, {}};
-  const PerformedFact best{SetId{"set_00000002"}, 0, 14, 6};
-  const PerformedFact tie{SetId{"set_00000003"}, 0, 14, 9};
-  const PerformedFact assisted{SetId{"set_00000004"}, -20, 20, {}};
+  const PerformedFact added{SetId{"set_00000001"}, 10, 6};
+  const PerformedFact best{SetId{"set_00000002"}, 0, 14};
+  const PerformedFact tie{SetId{"set_00000003"}, 0, 14};
+  const PerformedFact assisted{SetId{"set_00000004"}, -20, 20};
   const auto progress = statsProgress({{kFirst, 1000, exercise, added}, {kFirst, 1000, exercise, best},
                                        {kFirst, 1000, exercise, tie}, {kFirst, 1000, exercise, assisted}}, 2000);
   REQUIRE_EQ(progress.sessions.size(), 1u);
@@ -256,10 +246,10 @@ TEST(gym_progress_session_names_the_movement_holding_its_heaviest_set) {
   const Session session{kFirst, UserId{"u1"}, 1'000};
   const ExerciseId squat{"back-squat"};
   const ExerciseId pullUp{"pull-up"};
-  const PerformedFact single{SetId{"set_00000001"}, 100, 1, std::nullopt};
-  const PerformedFact eights{SetId{"set_00000002"}, 90, 8, std::nullopt};
-  const PerformedFact deep{SetId{"set_00000003"}, -20, 8, std::nullopt};
-  const PerformedFact light{SetId{"set_00000004"}, -10, 6, std::nullopt};
+  const PerformedFact single{SetId{"set_00000001"}, 100, 1};
+  const PerformedFact eights{SetId{"set_00000002"}, 90, 8};
+  const PerformedFact deep{SetId{"set_00000003"}, -20, 8};
+  const PerformedFact light{SetId{"set_00000004"}, -10, 6};
   const MovementSessionFact squats{squat, 1, single, estimated(single), std::nullopt};
   const MovementSessionFact pullUps{pullUp, 2, light, std::nullopt, std::nullopt};
 
@@ -276,8 +266,8 @@ TEST(gym_progress_session_names_the_movement_holding_its_heaviest_set) {
 // Two movements' heaviest sets tie on load and reps: the session's is the lower set id, whichever movement sorts first.
 TEST(gym_progress_session_breaks_a_tie_across_movements_by_the_lower_set_id) {
   const ExerciseId squat{"back-squat"};
-  const PerformedFact squats{SetId{"set_00000002"}, 100, 5, std::nullopt};
-  const PerformedFact benches{SetId{"set_00000001"}, 100, 5, std::nullopt};
+  const PerformedFact squats{SetId{"set_00000002"}, 100, 5};
+  const PerformedFact benches{SetId{"set_00000001"}, 100, 5};
   const MovementSessionFact bench{kBench, 1, benches, estimated(benches), std::nullopt};
 
   const ProgressSession worked =
@@ -332,7 +322,7 @@ TEST(gym_series_records_step_only_on_a_stated_improvement) {
 // heaviest and no step.
 TEST(gym_series_records_lead_with_the_baseline_and_step_on_a_higher_score) {
   const MovementSeries series{
-      progressSessions({benched(kFirst, 1'000, "set_00000001", 100, 5), benched(kSecond, 2'000, "set_00000002", 120, 5, 6),
+      progressSessions({benched(kFirst, 1'000, "set_00000001", 100, 5), benched(kSecond, 2'000, "set_00000002", 120, 12),
                         benched(SessionId{"ses_00000003"}, 3'000, "set_00000003", 102.5, 5),
                         benched(SessionId{"ses_00000004"}, 4'000, "set_00000004", 101, 5)}),
       kBench};

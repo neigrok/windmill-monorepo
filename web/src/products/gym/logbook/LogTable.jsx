@@ -274,7 +274,7 @@ function EditingCell({ band, row, cell, index, name, cells }) {
   const cancel = ({ focus = true } = {}) => { editor.cancelled(); close(focus ? cell.setId ?? lastSetOf(row) : null); };
   const commit = async ({ focus = true, then = null } = {}) => {
     if (saving.current) return;
-    const parsed = readSetFields({ weightKg: load, reps, rpe: '', note });
+    const parsed = readSetFields({ weightKg: load, reps, note });
     if (parsed.reason) { editor.inputRefused(); refuse(parsed.reason); return; }
     const weightKg = load === shownLoad ? cell.weightKg : parsed.value.weightKg;
     const changes = { ...(weightKg !== cell.weightKg || fresh ? { weightKg } : {}), ...(parsed.value.reps !== cell.reps || fresh ? { reps: parsed.value.reps } : {}),

@@ -57,10 +57,10 @@ test('a fix under a barbell’s load floor keeps the stored load and names it, w
   assert.deepEqual(gym.owed(), ['ready update set set0000002 weightKg']);
 });
 
-test('a fix that sends nothing writes nothing, and a fix sends load, reps and note alone so a stored rating stays', async (t) => {
+test('a fix that sends nothing writes nothing, and a fix writes only what it sends', async (t) => {
   browserWith();
   const gym = await gymAccount(t, [confirmed('session', 'session0001', { startedAt: 1_755_000_000_000, finishedAt: 1_755_003_600_000 }),
-    confirmed('set', 'set0000001', { sessionId: 'session0001', exerciseId: 'back-squat', setNumber: 1, weightKg: 100, reps: 5, rpe: 8, note: '', completedAt: 1_755_000_600_000 })]);
+    confirmed('set', 'set0000001', { sessionId: 'session0001', exerciseId: 'back-squat', setNumber: 1, weightKg: 100, reps: 5, note: '', completedAt: 1_755_000_600_000 })]);
   const room = await logInARoom(t);
   const { band, row, cell } = room.cellOf('set0000001');
   assert.equal(await room.table().editor.fix(band, row, cell, {}), null);

@@ -33,12 +33,12 @@ import SyncCore
     #expect(RepsWheel.counts(around: 120) == Array(1...99) + [120])
   }
 
-  @Test func draftAcceptsSignedLoadsClearEffortAndNotesAndRefusesEachBoundInOrder() throws {
+  @Test func draftAcceptsSignedLoadsAndAClearedNoteAndRefusesEachBoundInOrder() throws {
     let workouts = WorkoutStateTests(), (_, gym) = try workouts.fixture()
     let draft = SetFixDraft(workouts.value(gym, session: workouts.finished(gym)), account: nil)
-    draft.weightKg = -20.5; draft.reps = 99; draft.rpe = nil; draft.note = ""
+    draft.weightKg = -20.5; draft.reps = 99; draft.note = ""
     #expect(draft.problem == nil)
-    #expect([draft.value.weightKg, Double(draft.value.reps)] == [-20.5, 99] && draft.value.rpe == nil && draft.value.note == "")
+    #expect([draft.value.weightKg, Double(draft.value.reps)] == [-20.5, 99] && draft.value.note == "")
     draft.weightKg = .nan; #expect(draft.problem == "That is not a number yet.")
     draft.weightKg = 500.01; #expect(draft.problem == nil)
     draft.weightKg = .greatestFiniteMagnitude; #expect(draft.problem == nil)
@@ -64,18 +64,17 @@ import SyncCore
     #expect(draft.noteBytes == 4_001 && draft.noteCounter == "4001 of 4000 bytes" && !draft.save(gym))
   }
 
-  @Test(arguments: [Optional<Double>.none] + (0...8).map { Optional(6 + Double($0) / 2) })
-  func fixCanSetAndClearEveryEffortChoice(rpe: Double?) throws {
+  @Test func fixSetsAndClearsTheNoteOfTheSameSet() throws {
     let workouts = WorkoutStateTests(), (_, gym) = try workouts.fixture(), workout = try workouts.begin(gym)
     workout.logSet()
     let old = try #require(workout.sets.first), draft = SetFixDraft(old, account: gym.account)
-    draft.rpe = rpe; draft.note = "Private effort note"
+    draft.note = "Private set note"
     #expect(draft.save(gym))
     let changed = try #require(workout.sets.first)
-    #expect(changed.rpe == rpe && changed.note == "Private effort note")
+    #expect(changed.note == "Private set note")
     #expect(changed.id == old.id && changed.completedAt == old.completedAt && changed.setNumber == old.setNumber)
-    draft.rpe = nil; draft.note = ""; #expect(draft.save(gym))
-    #expect(workout.sets.first?.rpe == nil && workout.sets.first?.note == "")
+    draft.note = ""; #expect(draft.save(gym))
+    #expect(workout.sets.first?.note == "")
   }
 
   @Test func failedFixRetainsDraftAndOriginalWhileRetryLeavesTargetsAlone() throws {
@@ -83,7 +82,7 @@ import SyncCore
     let plan = try workouts.routine(gym, scheme: [SetTarget(reps: 5, weightKg: 40)]), workout = try workouts.begin(gym, routine: plan)
     workout.logSet()
     let original = try #require(workout.sets.first), draft = SetFixDraft(original, account: gym.account)
-    draft.weightKg = 42.5; draft.reps = 6; draft.rpe = 8.5; draft.note = "Private correction"
+    draft.weightKg = 42.5; draft.reps = 6; draft.note = "Private correction"
     harness.failNextCommit()
     #expect(!draft.save(gym) && !draft.busy && draft.failure == "The log didn’t answer — that set wasn’t changed.")
     #expect(workout.sets == [original] && draft.value.weightKg == 42.5 && draft.value.note == "Private correction")
@@ -125,7 +124,7 @@ import SyncCore
     let logs = TrainingLogUITests(), (harness, gym) = logs.fixture()
     let value = try logs.session(gym, daysAgo: 1)
     let original = try #require(gym.sets.first { $0.sessionId == value.id }), draft = SetFixDraft(original, account: nil)
-    draft.weightKg = 80; draft.reps = 8; draft.rpe = 8.5; draft.note = "Private note"
+    draft.weightKg = 80; draft.reps = 8; draft.note = "Private note"
     harness.failNextCommit()
     #expect(!draft.save(gym) && draft.failure == "The log didn’t answer — that set wasn’t changed.")
     #expect(gym.sets.first { $0.id == original.id } == original)

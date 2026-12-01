@@ -14,7 +14,7 @@ test('a workout is a band of movement rows in first-logged order, each set a cel
     confirmed('session', 'ses_a', { startedAt: at(17, 0), finishedAt: at(18, 0), historyRoutineId: 'rt_upper', displayName: 'Upper A' }),
     confirmed('set', 'set_1', { sessionId: 'ses_a', exerciseId: 'bench-press', weightKg: 80, reps: 5, completedAt: at(17, 1) }),
     confirmed('set', 'set_2', { sessionId: 'ses_a', exerciseId: 'dumbbell-row', weightKg: 30, reps: 10, completedAt: at(17, 2) }),
-    confirmed('set', 'set_3', { sessionId: 'ses_a', exerciseId: 'bench-press', weightKg: 80, reps: 5, rpe: 9, completedAt: at(17, 3) }),
+    confirmed('set', 'set_3', { sessionId: 'ses_a', exerciseId: 'bench-press', weightKg: 80, reps: 5, completedAt: at(17, 3) }),
     confirmed('set', 'set_4', { sessionId: 'ses_a', exerciseId: 'dumbbell-row', weightKg: 30, reps: 10, completedAt: at(17, 4) }),
     confirmed('set', 'set_5', { sessionId: 'ses_a', exerciseId: 'bench-press', weightKg: 80, reps: 4, completedAt: at(17, 5) }),
     confirmed('set', 'set_6', { sessionId: 'ses_a', exerciseId: 'pull-up', weightKg: 0, reps: 8, completedAt: at(17, 6) }),
