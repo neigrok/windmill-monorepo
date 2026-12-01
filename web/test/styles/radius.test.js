@@ -9,7 +9,7 @@ const SCALE = 'src/styles/tokens/radius.css';
 
 // Each of these is redrawn by its own pass and keeps the legacy scale until then: its count of corners off the roles may
 // only fall.
-const CEILINGS = { 'src/products/roadmap/': 299, 'src/products/gym/': 184 };
+const CEILINGS = { 'src/products/roadmap/': 298, 'src/products/gym/': 183 };
 
 const ROLE = String.raw`var\(--radius-(?:pill|frame|surface|mark)\)`;
 const CORNER = new RegExp(String.raw`^(?:${ROLE}|0|\d+%|calc\(${ROLE} - \d+(?:\.\d+)?px\))$`);

@@ -146,7 +146,8 @@ pointer, and once as it comes into view on a phone
     highlights, checkboxes.
   - A shape nested inside another, closer to its edge than the outer radius, takes the outer
     radius minus the gap, never more: a surface sits 4px inside a frame, a mark 6px inside a
-    menu. Any other gap is written as the role less it (`calc(var(--radius-surface) - 7px)`).
+    menu. Any other gap is written as the role less it (`calc(var(--radius-surface) - 7px)`). The
+    rule caps rectangles only: a pill control stays a pill wherever it sits.
   - Geometry-led shapes follow their own shape: dots, avatars, progress bars, grabbers, skeleton
     lines, the roadmap's nodes and circles. A focus ring follows its element's corners; a text
     link or text button, which draws none, rings as a `mark`. Emails, which cannot read custom
