@@ -146,8 +146,8 @@ BOTH SKINS    a room is one room at any hour. The same place, lit differently �
               not a warm day bolted onto a cool night.
 WHOLE         the entire ramp, in luminance order — every surface / border / text
               role reads through var(--neutral-*), so they move together. Plus the
-              two surfaces colors.css states as literals: --surface-sunken and
-              --surface-overlay.
+              two surfaces colors.css states as literals, --surface-sunken and
+              --surface-overlay, and the ground's own --text-tertiary (below).
 NEVER         the semantics. olive = success, gold = warning, brick = danger,
               sky = info, in every room, on every ground.
 GATES         §4's contrast gates hold on the new ground: primary text ≥ 12:1,
@@ -166,22 +166,24 @@ no half-measure, no brand tint mixed into the shared ramp.
 The family is therefore type, spacing, radii, shadows, motion, voice, the semantic bindings,
 and this section's rules — not the warm ramp.
 
-### The three grandfathered tertiaries
+### The tertiary ink, ground by ground
 
-Three ramps do not clear the tertiary gate:
+`--text-tertiary` reads no ramp step. Each ground states its own faint ink: the ramp's 500 where
+that step clears 4.5:1 for small text on the ground's canvas, card and raised surface, and where it
+fell short, that step lifted along its own hue by the smallest step that clears all three.
 
-| ramp | `--text-tertiary` | on canvas | measured |
-|---|---|---|---|
-| family cream (`:root`, clay) | `#92805F` | `#F9F5EB` | **3.52:1** |
-| journal's night | `#737476` | `#0B0E16` | **4.12:1** |
-| gym's night | `#727771` | `#0B1111` | **4.17:1** |
+| ground | `--text-tertiary` | canvas · card · raised |
+|---|---|---|
+| family cream (`:root`: clay, roadmap by day) | `#77684E` | 4.98 · 5.42 · 4.52 |
+| family night (clay, roadmap) | `#8B8984` | 5.63 · 5.12 · 4.54 |
+| journal by day | `#5E6979` | 5.19 · 5.57 · 4.62 |
+| journal's night | `#898A8C` | 5.58 · 5.09 · 4.55 |
+| gym by day (pietra) | `#625C58` | 5.35 · 6.10 · 4.74 |
+| gym's night | `#8A8F89` | 5.78 · 5.23 · 4.66 |
 
-They stay, and they carry a usage rule that is not optional: at these three values
-`--text-tertiary` is **non-essential ink only** — timestamps, units, meta, disabled states. It
-may not carry navigation, labels, or anything a person has to read to use the room. The /app
-shell's nav and tab labels use `--text-secondary` for this reason.
-
-**A new ground gets no such licence.** 4.5 is the gate, measured on the real pixels.
+Journal's canvas re-points it by day to its warm ink `#74654F` (5.27 · 5.65 · 4.69). The ramp's
+500 steps keep their values for the faint marks that are not text. A new ground states its tertiary
+the same way: 4.5 is the gate, measured on the real pixels.
 
 ## 5. Starting a sibling — the order that works
 

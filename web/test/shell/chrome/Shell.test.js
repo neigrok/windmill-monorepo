@@ -240,8 +240,9 @@ test('a room\'s published actions sit before the seat: icons named by their word
   const { registerRoomActions } = await loadScreen('shell/roomActions.jsx');
   const Share = () => null;
   const Plus = () => null;
-  const share = () => {};
-  const add = () => {};
+  const chosen = [];
+  const share = (opener) => chosen.push(['share', opener]);
+  const add = (opener) => chosen.push(['add', opener]);
   const room = registerRoomActions();
   room.publish([{ id: 'share', label: 'Share log', icon: Share, onSelect: share },
     { id: 'add', label: 'Add past workout', icon: Plus, labelled: true, onSelect: add }]);
@@ -256,10 +257,14 @@ test('a room\'s published actions sit before the seat: icons named by their word
   const slot = elementsOf(view.tree).find((element) => element.type?.name === 'RoomActions');
   const rendered = renderHook(t, () => slot.type(slot.props));
   const icon = elementsOf(rendered.tree).find((element) => element.props?.className === 'wm-head-action');
-  assert.deepEqual({ name: icon.props['aria-label'], onClick: icon.props.onClick }, { name: 'Share log', onClick: share });
   const labelled = elementsOf(rendered.tree).find((element) => element.type?.name === 'Button');
-  assert.deepEqual({ text: labelled.props.children, onClick: labelled.props.onClick, variant: labelled.props.variant }, { text: 'Add past workout', onClick: add, variant: 'secondary' });
   const menu = elementsOf(rendered.tree).find((element) => element.type?.name === 'Menu');
-  assert.deepEqual({ label: menu.props.label, items: menu.props.items.map(({ label, run }) => ({ label, run })) },
-    { label: 'More actions', items: [{ label: 'Add past workout', run: add }, { label: 'Share log', run: share }] });
+  assert.deepEqual({ name: icon.props['aria-label'], text: labelled.props.children, variant: labelled.props.variant, menu: menu.props.label,
+    items: menu.props.items.map(({ label }) => label) },
+  { name: 'Share log', text: 'Add past workout', variant: 'secondary', menu: 'More actions', items: ['Add past workout', 'Share log'] });
+  // A wide action is handed the control that chose it, for a popover to hang from; the narrow menu's row is gone as it runs.
+  icon.props.onClick({ currentTarget: 'the share icon' });
+  labelled.props.onClick({ currentTarget: 'the add button' });
+  for (const item of menu.props.items) item.run();
+  assert.deepEqual(chosen, [['share', 'the share icon'], ['add', 'the add button'], ['add', null], ['share', null]]);
 });

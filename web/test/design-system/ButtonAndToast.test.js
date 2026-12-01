@@ -23,6 +23,7 @@ test('a button given an href is an anchor, and a disabled one is no longer a des
   assert.equal(plain.props.type, 'button');
   assert.equal(plain.props.disabled, false);
   assert.equal(plain.props.style.width, undefined);
+  assert.equal(plain.props.style.fontWeight, 500, 'a label at 500 at every size, so no page is anchored by its buttons');
 });
 
 test('a transient carries its take-back and its dismissal, and the tone is one edge', async () => {
@@ -38,6 +39,7 @@ test('a transient carries its take-back and its dismissal, and the tone is one e
   assert.equal(buttons.length, 2);
   assert.equal(buttons[0].props.children, 'Undo');
   assert.equal(buttons[0].props.style.color, 'var(--color-brand)', 'an undo is not a warning');
+  assert.deepEqual([tree.props.style.fontWeight, buttons[0].props.style.fontWeight], [400, 500], 'the sentence at 400, its take-back at 500');
   assert.equal(buttons[1].props['aria-label'], 'Dismiss');
   buttons[0].props.onClick();
   buttons[1].props.onClick();

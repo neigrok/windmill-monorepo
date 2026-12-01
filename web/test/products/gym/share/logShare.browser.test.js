@@ -74,3 +74,67 @@ test('Chromium: a shared log that answers 500 or does not answer is reported und
     assert.deepEqual(await page.evaluate(() => window.issues ?? []), [], 'an expired or revoked link is no fault of ours');
   }
 });
+
+// Share log's own page, from setup to a link and its revoke, over a browser copy of three workouts; the server's links
+// are the test's to answer. Its classes are its own: ShareWorkout's panel styles .gym-share-terms and .gym-share-revoke.
+function threeWorkouts(now = Date.now()) {
+  const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
+  return [2, 9, 16].flatMap((daysAgo, index) => {
+    const startedAt = midnight.getTime() - daysAgo * 86400000 + 17 * 3600000;
+    return [confirmed('session', `ses_${index}`, { startedAt, finishedAt: startedAt + 3600000, displayName: 'Upper A', historyRoutineId: 'routineUpperA' }),
+      confirmed('set', `set_${index}`, { sessionId: `ses_${index}`, exerciseId: 'bench-press', weightKg: 80, reps: 5, note: '', completedAt: startedAt + 300000 })];
+  });
+}
+
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  test(`Chromium ${width}: Share log’s terms and its link page keep their own type, Revoke link in quiet alarm ink and the one commit a button of its own size`, async (t) => {
+    const { context, tab } = await browserWith(t, { width, height, rows: threeWorkouts(), colorScheme: 'dark' });
+    const now = Date.now();
+    const share = { id: 'lsh_0001', token: 'tok_0001', url: 'https://example.test/gym#/gym/shared-log/tok_0001', scope: 'all', mode: 'snapshot', createdAt: now, expiresAt: now + 30 * 86400000 };
+    await context.route('**/v1/gym/**', (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path === '/v1/gym/log-shares' && request.method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ shares: [] }) });
+      if (path === '/v1/gym/log-shares' && request.method() === 'POST') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(share) });
+      if (path.startsWith('/v1/gym/log-shares/') && request.method() === 'DELETE') return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+      if (path.startsWith('/v1/gym/shared-logs/')) {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [], summary: { sessions: 3, sets: 3, reps: 15, tonnageKg: 1200 }, months: [], exercises: [], routines: [], next: null }) });
+      }
+      return route.fallback();
+    });
+    const page = await tab('#/gym/share-log');
+    await withBrowserErrors(page, async () => {
+      const terms = page.locator('.gym-log-share-terms');
+      await terms.waitFor();
+      assert.deepEqual(await terms.evaluate((block) => [getComputedStyle(block).marginTop, getComputedStyle(block).rowGap, getComputedStyle(block.firstElementChild).fontSize]),
+        ['0px', '2px', '13px'], 'the terms as the frame spaces them, two Small lines 2px apart');
+      await page.getByRole('button', { name: 'Preview', exact: true }).click();
+      await page.waitForFunction(() => !document.querySelector('.gym-share-preview-actions button')?.disabled, undefined, { timeout: 20000 });
+      await page.getByRole('button', { name: 'Create link', exact: true }).click();
+      await page.locator('.gym-share-link-card').waitFor();
+      const folder = process.env.WM_LOG_SHOTS;
+      if (folder) { mkdirSync(folder, { recursive: true }); await page.screenshot({ path: `${folder}/share-link-${width}.png` }); }
+      const revoke = page.getByRole('button', { name: 'Revoke link', exact: true });
+      const alarm = await page.evaluate(() => {
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--alarm-ink)';
+        document.querySelector('.gym-log-share').append(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      });
+      assert.deepEqual(await revoke.evaluate((button) => { const style = getComputedStyle(button); return [button.className, style.fontSize, style.fontWeight, style.color, style.borderTopStyle]; }),
+        ['gym-log-share-revoke', '14px', '400', alarm, 'none'], 'Revoke link: 14 at 400 in alarm ink, no border');
+      const copy = page.getByRole('button', { name: 'Copy link', exact: true });
+      const [box, column] = [await copy.boundingBox(), await page.locator('.gym-log-share').boundingBox()];
+      assert.ok(box.width < 200 && box.width < column.width / 2, `Copy link is a button of its own size (${box.width} in ${column.width})`);
+      if (width < 760) {
+        assert.ok(Math.round(width - (box.x + box.width)) === 16, `pinned in the right thumb’s reach (${JSON.stringify(box)})`);
+      }
+      await revoke.click();
+      const fresh = page.getByRole('button', { name: 'New link', exact: true });
+      await fresh.waitFor();
+      assert.ok((await fresh.boundingBox()).width < 200, 'New link too');
+    });
+  });
+}

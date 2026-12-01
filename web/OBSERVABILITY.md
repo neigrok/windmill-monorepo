@@ -297,7 +297,7 @@ set of labels, an unknown one sending nothing. Never a movement's or a routine's
   and `action: fix` for a weigh-in opened from the table, its menu or its chart.
 
 The writes underneath keep the room's `gym_action`: `set-correct` for a cell or Fix set, `session-correct` for an added set
-(the runtime's `addSet`), `bodyweight-save` (refused with `code: domain` when the sheet refuses the number), and for a
+(the runtime's `addSet`), `bodyweight-save` (refused with `code: domain` when Weigh in refuses the number), and for a
 removal `delete` with `held` as the hold lands. The engine's release at the deadline tells no `gym_action`; an Undo that
 takes the hold back is `delete` with `undone`, one that finds nothing left `delete` with `closed`. An unexpected failure
 reports `gym-set-correct`, `gym-session-correct`, `gym-bodyweight-save`, `gym-delete` or `gym-undo` with the error's stack

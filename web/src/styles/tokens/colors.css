@@ -77,7 +77,7 @@
   /* ---- Text ---- */
   --text-primary: var(--neutral-900);
   --text-secondary: var(--neutral-600);
-  --text-tertiary: var(--neutral-500);
+  --text-tertiary: #77684E;            /* its own step: 4.98 / 5.42 / 4.52 on canvas, card and raised */
   --text-on-accent: #FFFFFF;
   --switch-knob: #FFFFFF;             /* the Switch's thumb, on the brand or neutral-300 track */
   --text-link: var(--accent-terracotta-600);
@@ -179,7 +179,7 @@
   --neutral-200: #222224;  /* raised: hover, chips, badges; subtle borders */
   --neutral-300: #2E2E32;  /* default borders, dull node body */
   --neutral-400: #4A4A4F;  /* strong borders, locked node icon */
-  --neutral-500: #7E7C77;  /* tertiary text */
+  --neutral-500: #7E7C77;  /* faint marks; tertiary text is its own step below */
   --neutral-600: #B4B2AC;  /* secondary text */
   --neutral-700: #CFCDC8;
   --neutral-800: #E3E1DC;
@@ -201,7 +201,7 @@
   /* ---- Text ---- */
   --text-primary: var(--neutral-900);
   --text-secondary: var(--neutral-600);
-  --text-tertiary: var(--neutral-500);
+  --text-tertiary: #8B8984;            /* its own step: 5.63 / 5.12 / 4.54 on canvas, card and raised */
   --text-on-accent: #1B1408;           /* dark ink on bright accent fills */
   --switch-knob: var(--neutral-900);
   --text-link: var(--accent-terracotta-400);

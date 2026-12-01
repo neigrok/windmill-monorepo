@@ -5,7 +5,9 @@ import './roomActions.css';
 
 // The active room's verbs in the head it sits under, through one lease at a time as roomStatus.js publishes its status.
 // An action is `{ id, label, icon, labelled, onSelect }`: `label` is the room's own translated words, `icon` a component the
-// head draws at 16px, and the one `labelled` action shows its words beside its icon. The head knows nothing of any room.
+// head draws at 16px, and the one `labelled` action shows its words beside its icon. `onSelect` is handed the control that
+// chose it, so a room can hang a popover from it; from the narrow ⋯ menu, whose row is gone as it runs, it is handed none.
+// The head knows nothing of any room.
 let current = null;
 let publisher = null;
 const listeners = new Set();
@@ -63,14 +65,14 @@ export function RoomActions({ actions }) {
     <div className="wm-head-actions">
       <div className="wm-head-actions-wide">
         {actions.map(({ id, label, icon: ActionIcon, labelled, onSelect }) => (labelled
-          ? <Button key={id} variant="secondary" size="sm" icon={<ActionIcon size={16} aria-hidden="true" />} onClick={onSelect}>{label}</Button>
+          ? <Button key={id} variant="secondary" size="sm" icon={<ActionIcon size={16} aria-hidden="true" />} onClick={(event) => onSelect(event.currentTarget)}>{label}</Button>
           : <Tooltip key={id} label={label} side="bottom">
-            <button type="button" className="wm-head-action" aria-label={label} onClick={onSelect}><ActionIcon size={16} aria-hidden="true" /></button>
+            <button type="button" className="wm-head-action" aria-label={label} onClick={(event) => onSelect(event.currentTarget)}><ActionIcon size={16} aria-hidden="true" /></button>
           </Tooltip>))}
       </div>
       <div className="wm-head-actions-narrow">
         <Menu label={t('shell.chrome.roomActions')} items={[...actions].reverse()
-          .map(({ label, icon: ActionIcon, onSelect }) => ({ label, run: onSelect, icon: <ActionIcon size={16} aria-hidden="true" /> }))} />
+          .map(({ label, icon: ActionIcon, onSelect }) => ({ label, run: () => onSelect(null), icon: <ActionIcon size={16} aria-hidden="true" /> }))} />
       </div>
     </div>
   );
