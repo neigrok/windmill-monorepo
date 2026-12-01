@@ -76,8 +76,9 @@ struct LoadField: View {
 
   var standsFor: Double? { LoadText.standsFor(typed, signed: basis.signed, opening: opening, clearable: kind.clearable) }
 
+  // The placeholder stands only in an empty field, so a long one, *Gewicht*, never widens a field that holds a load.
   var body: some View {
-    TextField(kind.placeholder, text: $typed).keyboardType(.decimalPad).focused(focus)
+    TextField(typed.isEmpty ? kind.placeholder : "", text: $typed).keyboardType(.decimalPad).focused(focus)
       .onAppear { typed = LoadText.typed(load) }
       .onChange(of: focus.wrappedValue) { _, typing in
         typed = LoadText.typed(load)

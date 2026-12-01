@@ -556,13 +556,15 @@ struct WorkoutRack: View {
   }
   var body: some View {
     let basis = MovementEquipment(workout.selected.flatMap { workout.gym.catalogue.find($0) })
+    // What the numeral draws: the field's text, or its placeholder while it is empty.
+    let typed = shown ?? LoadText.typed(workout.weightKg), drawn = typed.isEmpty ? LoadField.Kind.logged.placeholder : typed
     let numeral = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: RoomSpace.small))
       : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: RoomSpace.related))
     VStack(spacing: RoomSpace.inset) {
       numeral {
         LoadField(load: Binding(get: { workout.weightKg }, set: { workout.typeLoad($0) }).optional, kind: .logged, basis: basis,
                   focus: loadFocused, identifier: "workout-load")
-          .modifier(GymNumeral(points: numeralPoints(shown ?? LoadText.typed(workout.weightKg))))
+          .modifier(GymNumeral(points: numeralPoints(drawn)))
           .tint(GymPalette.accent).fixedSize(horizontal: true, vertical: false)
           .accessibilityLabel(Self.spokenWeight(workout.weightKg, basis: basis))
         Text(basis.unit).font(.title3).foregroundStyle(GymPalette.inkDim).fixedSize()
