@@ -901,9 +901,9 @@ still by standing its own run off by as much, counted net of any scroll the brow
 renders a settle before its scroll event), never by moving the scroll the columns share, in place of the
 browser's scroll anchoring, which the Board turns off and WebKit lacks; as the view rises toward the run's top
 the run eases back into place in step with the scroll. Only a card in view anchors: with none in view, nothing a
-person sees needs holding. The run holds its whole height as its least height, so it never stands short mid-commit
-while React replaces a spacer (browsers lay out then when they blur a removed focused card, and a short run would
-pull back the shared scroll). The roving stop and the selected step always render, so focus and a reveal reach
+person sees needs holding. After each commit and each measurement a run holds the height it has as its least, so it
+never stands short mid-commit while React replaces a spacer (browsers lay out then when they blur a removed focused
+card, and a short run would pull back the shared scroll); a run that really shrinks lets go once React is done. The roving stop and the selected step always render, so focus and a reveal reach
 them anywhere; a card moving between columns stays rendered out of view only while it travels. Above twelve, Done folds to its twelve newest
 completions and a Show all row (`Board.shownCards`).
 

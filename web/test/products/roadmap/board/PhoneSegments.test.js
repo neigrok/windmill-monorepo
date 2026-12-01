@@ -53,13 +53,9 @@ function card(column, kind, id, title, { reason = null, excerpt = null, selected
     + '</span></button>';
 }
 
-// The run holds its whole estimated height as its least: three cards with a reason line in Locked, one with a reason and one
-// with an excerpt in Up next, two plain and one with an excerpt in Done.
-const RUN_HEIGHTS = { locked: 232, upNext: 154, done: 190 };
-
 function pane(name, title, shown, cards) {
   return `<div id=":R0:panel-${name}" role="tabpanel" aria-labelledby=":R0:tab-${name}" class="st-board-phone-pane ${shown ? 'is-shown' : ''} " tabindex="-1" data-column="${name}" data-board-scroller="">`
-    + `<h2 class="st-board-phone-heading">${title}</h2><div class="st-board-cards" style="min-height:${RUN_HEIGHTS[name]}px">${cards.join('')}</div></div>`;
+    + `<h2 class="st-board-phone-heading">${title}</h2><div class="st-board-cards">${cards.join('')}</div></div>`;
 }
 
 function learnToSailMarkup(shown, selectedId = null) {

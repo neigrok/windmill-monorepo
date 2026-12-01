@@ -68,11 +68,6 @@ export class CardStack {
 
   get count() { return this.heights.length; }
 
-  // The whole run's height. The run holds it as its least height, which React writes after the cards and spacers inside it:
-  // mid-commit, with a spacer replaced and the focused card removed (when browsers lay out), the run never stands short,
-  // which would pull back the scroll the columns share.
-  get height() { return this.count === 0 ? 0 : this.span(0, this.count - 1); }
-
   // The cards any part of which lies between top and bottom.
   rangeIn(top, bottom) {
     if (this.count === 0) return { first: 0, last: -1 };
@@ -342,13 +337,14 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
     const view = scrollerRef.current.getBoundingClientRect();
     const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
     let top = list.getBoundingClientRect().top - view.top;
+    const start = top;
     const places = [];
     for (const element of list.children) {
       const height = element.classList.contains('st-board-cards-spacer') ? parseFloat(element.style.height) || 0 : element.getBoundingClientRect().height;
       if (element.dataset.stepId) places.push({ id: element.dataset.stepId, top, bottom: top + height });
       top += height + gap;
     }
-    return { places, height: view.height };
+    return { places, height: view.height, run: Math.max(0, top - gap - start) };
   };
 
   // The first card in view and where it stands, as of the Board's last scroll; none when no card stands in the view, since a
@@ -361,7 +357,9 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
 
   // Cards above the anchor that settled to their measured height, or took a spacer's place, stand the run off by as much as
   // the anchor moved beyond the scroll since it was marked, which WebKit may not have announced yet, so the view holds still:
-  // scroll anchoring done here, since the Board turns the browser's off and WebKit has none.
+  // scroll anchoring done here, since the Board turns the browser's off and WebKit has none. Then the run holds the height it
+  // has now as its least: mid-commit, with a spacer replaced and browsers laying out (as they do when the focused card is
+  // removed), a run standing short would pull back the scroll the columns share. It lets go of that height once React is done.
   const keepAnchor = () => {
     const held = anchor.current;
     const now = held?.id && depth() > 0 ? placesInView().places.find((place) => place.id === held.id) : null;
@@ -370,6 +368,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
       if (Math.abs(drift) >= 0.5) standOff(shift.current - drift);
     }
     markAnchor();
+    listRef.current.style.minHeight = `${placesInView().run}px`;
   };
 
   // As the view rises toward the run's top, the run eases back into its place in step with the scroll, and stands there by
@@ -466,7 +465,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
 
   return (
     <>
-      <div className="st-board-cards" ref={listRef} style={{ minHeight: stack.height }}>
+      <div className="st-board-cards" ref={listRef}>
         {items.map((item) => {
           if (typeof item !== 'number') return <div key={`spacer-${item.from}`} className="st-board-cards-spacer" style={{ height: item.spacer }} aria-hidden />;
           const card = cards[item];

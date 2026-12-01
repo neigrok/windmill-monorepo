@@ -344,6 +344,16 @@ for (const { width, height, breakpoint } of [
         t.diagnostic(`${width}: stillness ${JSON.stringify(watches)}`);
         assert.deepEqual(watches.map(({ worst, scrolled }) => ({ worst: worst <= 1, scrolled })), watches.map(() => ({ worst: true, scrolled: 0 })));
         assert.ok(watches.slice(1).some(({ changes }) => changes > 0), 'stepping up rendered cards above the view');
+        if (breakpoint === 'desktop') {
+          await page.evaluate(() => {
+            const view = window.scrollers()[0].getBoundingClientRect();
+            [...document.querySelectorAll('[data-column="locked"] .st-board-card')].find((card) => card.getBoundingClientRect().top > view.top + 100).focus();
+          });
+          await page.keyboard.press('End');
+          await page.waitForFunction(() => document.activeElement.dataset.stepId === 'l3999');
+          await page.evaluate(() => window.settle());
+          assert.deepEqual(await page.evaluate(() => window.focusedStanding()), { step: 'l3999', clearOfHeading: true, clearOfBottom: true });
+        }
         await page.evaluate(() => window.climb());
         assert.deepEqual(await page.evaluate(() => window.firstCards()), atRest);
 
