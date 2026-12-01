@@ -41,8 +41,7 @@ struct CorpusTests {
       switch operation {
       case "activity": return try account.graph(tree).map { ActivityRead($0, step: try input.optionalString("step")).form } ?? .null
       case "effects":
-        let (ids, links, attach) = try EffectsRead.asked(input)
-        return account.graph(tree).map { EffectsRead($0, ids: ids, links: links, attach: attach).form } ?? .null
+        return try account.graph(tree).map { try EffectsRead.asked(input, over: $0).form } ?? .null
       case "progress": return account.progress(tree)?.form ?? .null
       case "guides": return .array(account.guides(tree).map(\.form))
       case "openings": return .array(account.openings(of: tree).map(\.form))
@@ -58,8 +57,7 @@ struct CorpusTests {
     case "board": return BoardRead(FollowGraph(tree), try BoardQuery(form: input["query"] ?? [:])).form
     case "diagnostics": return Diagnostics(FollowGraph(tree)).form
     case "effects":
-      let (ids, links, attach) = try EffectsRead.asked(input)
-      return EffectsRead(FollowGraph(tree), ids: ids, links: links, attach: attach).form
+      return try EffectsRead.asked(input, over: FollowGraph(tree)).form
     case "landing":
       let own = try input.member("edges").asArray().map { link in
         let ends = try link.asArray().map { try $0.asString() }

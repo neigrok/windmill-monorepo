@@ -287,6 +287,9 @@ export class EffectsRead {
     return this.#graph.unlocksAt(only);
   }
 
+  // Whether Complete and Reset write the one step's mark: not on a step that owns a subtree or holds a pointer.
+  get marks() { return this.#only < 0 ? null : this.#graph.tree.index.takesMark[this.#only] === 1; }
+
   // What attaching a roadmap does to the steps after a marked step: a roadmap that is not complete sets the mark aside,
   // so the steps that stood Up next by the step's completion lock again.
   get attachRelocks() {
@@ -321,6 +324,6 @@ export class EffectsRead {
 
   result() {
     return { kept: this.kept, under: this.under, takesEveryStart: this.takesEveryStart, deletable: this.deletable, follow: this.follow,
-      relocks: this.relocks, setAside: this.setAside, attachRelocks: this.attachRelocks, loops: this.loops };
+      marks: this.marks, relocks: this.relocks, setAside: this.setAside, attachRelocks: this.attachRelocks, loops: this.loops };
   }
 }

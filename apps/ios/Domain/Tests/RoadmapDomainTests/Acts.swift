@@ -115,8 +115,7 @@ struct RoadmapAct {
     case "RecolourKind": self.init(RecolourKind(tree: tree, kind: try input.id("kind"), hue: try input.member("hue").asString()), result: { .null })
     case "DeleteKind": self.init(DeleteKind(tree: tree, kind: try input.id("kind")), result: { .null })
     case "Complete":
-      let act = MarkStep.complete(tree: tree, step: try input.id("step"), outOfOrder: try input.optionalBool("outOfOrder") ?? false,
-                                  opensStanding: try input.optionalBool("opensStanding") ?? false)
+      let act = MarkStep.complete(tree: tree, step: try input.id("step"), outOfOrder: try input.optionalBool("outOfOrder") ?? false)
       self.init(act, result: { .null })
     case "Reset": self.init(MarkStep.reset(tree: tree, step: try input.id("step")), result: { .null })
     case "SetPointer": self.init(PointStep.set(tree: tree, step: try input.id("step"), opens: try input.id("opens")), result: { .null })

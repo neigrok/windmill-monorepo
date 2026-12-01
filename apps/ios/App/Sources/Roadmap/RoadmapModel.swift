@@ -40,8 +40,6 @@ final class RoadmapModel {
     let card: BoardRead.Card
     // The kind that owns the step's hue in the roadmap's legend; none where no kind wears it.
     let kind: Kind?
-    // The step's pointer opens a roadmap that stands, which the domain asks of whoever completes the step.
-    let opensStanding: Bool
     // Complete is offered on an Up next step that opens no roadmap, and Reset on a Done one.
     let completes: Bool
     let resets: Bool
@@ -177,7 +175,6 @@ final class RoadmapModel {
         let opening = read.map { Opened($0, in: account, of: held) }
         return (Array(card.id.utf8), Row(
           step: held, card: card, kind: owners[Array(held.color.utf8)],
-          opensStanding: read.map { $0.opening.kind == .pointer && account.location(of: $0.opening.tree).standing == .standing } ?? false,
           completes: owned && card.column == .upNext && read == nil, resets: owned && card.column == .done && read == nil,
           deletes: owned && (kept.map { !$0.utf8.elementsEqual(card.id.utf8) } ?? true), opening: opening))
       }) { first, _ in first }
@@ -985,7 +982,7 @@ final class RoadmapModel {
   // page tells its acts as the web's step page does.
   func complete(_ row: Row, by door: Door) {
     guard case .open(let open) = phase else { return }
-    let mark = MarkStep.complete(tree: open.id, step: ID(RecordID(row.id)), opensStanding: row.opensStanding)
+    let mark = MarkStep.complete(tree: open.id, step: ID(RecordID(row.id)))
     guard let written = write(mark, as: "mark").committed else { return }
     if door == .page { telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "complete"]) }
     else { telemetry.event("roadmap_board_complete", properties: ["door": door.rawValue]) }

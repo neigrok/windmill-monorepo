@@ -423,6 +423,9 @@ public struct EffectsRead: Sendable {
     return graph.opens[only].map { graph.tree.index.ids[$0] }
   }
 
+  // Whether Complete and Reset write the one step's mark: not on a step that owns a subtree or holds a pointer.
+  public var marks: Bool? { only.map { graph.tree.index.takesMark[$0] } }
+
   // What attaching a roadmap does to the steps after a marked step: a roadmap that is not complete sets the mark aside,
   // so the steps that stood Up next by the step's completion lock again.
   public var attachRelocks: [String]? {

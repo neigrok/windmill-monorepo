@@ -228,7 +228,6 @@ extension RoomAct {
     case .mark(let act):
       var input: JSON.Object = ["tree": act.tree.json, "step": act.step.json]
       if act.outOfOrder { input["outOfOrder"] = true }
-      if act.opensStanding { input["opensStanding"] = true }
       return ["action": act.completes ? "Complete" : "Reset", "input": .object(input)]
     case .changeStep(let act): return ["action": "ChangeStep", "input": ["tree": act.tree.json, "step": act.step.json, "changes": act.changes.form]]
     case .addSubtask(let act):

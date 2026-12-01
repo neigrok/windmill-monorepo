@@ -88,7 +88,7 @@ import Synchronization
     let opening = try #require(learn.opening)
     #expect([opening.tree, String(opening.owned), opening.face.rawValue, opening.title ?? "", "\(opening.done) of \(opening.total)"]
       == [sail.tree.description, "false", "open", "Learn to sail", "3 of 8"])
-    #expect(!learn.completes && !learn.resets && model.shown?.setAside(of: learn) == nil && learn.opensStanding)
+    #expect(!learn.completes && !learn.resets && model.shown?.setAside(of: learn) == nil)
     #expect(try shown("Learn to sail", in: model) == [
       "upNext", "open", "Learn to sail · 3 of 8", "3 of 8 done", "Build · 5 to go in Learn to sail",
       "Done when every step in Learn to sail is done.", "Open Roadmap",

@@ -495,7 +495,7 @@ import SyncTesting
     let atRest = board(model)
 
     let opens = try row("Tie a bowline", in: model)
-    #expect(opens.opensStanding && !opens.completes && !opens.resets && opens.deletes)
+    #expect(!opens.completes && !opens.resets && opens.deletes)
     model.complete(opens, by: .menu)
     #expect(model.band == nil)
 

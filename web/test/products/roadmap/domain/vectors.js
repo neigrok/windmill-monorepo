@@ -77,7 +77,7 @@ function actOf(input) {
     case 'RecolourKind': return new RecolourKind(given.tree, given.kind, given.hue);
     case 'MoveKind': return new MoveKind(given.tree, given.kind, given.below);
     case 'DeleteKind': return new DeleteKind(given.tree, given.kind);
-    case 'Complete': return Complete(given.tree, given.step, { outOfOrder: given.outOfOrder ?? false, opensStanding: given.opensStanding ?? false });
+    case 'Complete': return Complete(given.tree, given.step, { outOfOrder: given.outOfOrder ?? false });
     case 'Reset': return Reset(given.tree, given.step);
     case 'SetPointer': return SetPointer(given.tree, given.step, given.opens);
     case 'ClearPointer': return ClearPointer(given.tree, given.step);
