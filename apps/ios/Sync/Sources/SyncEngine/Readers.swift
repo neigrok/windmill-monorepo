@@ -12,8 +12,11 @@ final class TransactionActContext: ActContext {
   var minted: [ScopeRef: TransactionReader] = [:]
   var borrowed: Set<ScopeRef> = []
   var loans: [TransactionReader] = []
-  // The scopes no load borrowed that a mint found new since the act last staged, which no read can find held until it stages.
+  // The scopes no load borrowed that the act mints in, new when first minted there: each segment there needs its governing
+  // record (`SyncEngine.commitAct`).
   var newMints: Set<ScopeRef> = []
+  // Of them, those checked new since the act last staged, which no read can find held until it stages again.
+  var checkedSinceStage: Set<ScopeRef> = []
   var failure: (any Error)?
   var isOpen = true
   var loading = true
@@ -57,7 +60,7 @@ final class TransactionActContext: ActContext {
   func mintID(_ type: String, in scope: ScopeRef) throws -> RecordID {
     try finishLoad()
     do {
-      if !borrowed.contains(scope) && !newMints.contains(scope) {
+      if !borrowed.contains(scope) && !checkedSinceStage.contains(scope) {
         guard let governing = core.registry.governingRecord(of: scope), !(try tx.holdsScope(scope, in: replica)) else {
           let error = CommitFailure.malformed("load must borrow an existing scope before minting there")
           failure = failure ?? error
@@ -71,6 +74,7 @@ final class TransactionActContext: ActContext {
           throw error
         }
         newMints.insert(scope)
+        checkedSinceStage.insert(scope)
       }
       if minted[scope] == nil {
         minted[scope] = try TransactionReader(tx, core: core, scope: scope, deviceNow: instance.deviceNow, actor: actor)
@@ -94,7 +98,7 @@ final class TransactionActContext: ActContext {
     do { gesture = try segment(reader) }
     catch { failure = failure ?? reader.failure; throw error }
     try reader.finish()
-    newMints.removeAll()
+    checkedSinceStage.removeAll()
     return try staging.stage(gesture, in: scope)
   }
 

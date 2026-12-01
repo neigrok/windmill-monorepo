@@ -138,6 +138,25 @@ struct ActTests {
     #expect(try rig.engine.read(tree) { try $0.drawn("tag", result.value)?.values["label"] } == "New")
   }
 
+  // An act that mints in a new scope needs that scope's governing record before a segment there, a part staged between
+  // the mint and the segment included.
+  @Test func aMintInANewScopeIsStillCheckedAfterAPartIsStaged() throws {
+    let tree = ScopeRef.tree("b_00000001")
+    let expected = CommitFailure(.malformed, "an act must create the governing record before using identities in its new scope")
+    for stages in [false, true] {
+      let rig = try Rig()
+      let before = try rig.store.read { try $0.device(rows: true).json }
+      #expect(throws: expected, "stages \(stages)") {
+        try rig.engine.commitAct({ context -> (ActRequest?, RecordID) in
+          let id = try context.mintID("tag", in: tree)
+          if stages { _ = try context.stage(Rig.scope) { _ in Gesture(changes: [Rig.card("card0001", "First")]) } }
+          return (ActRequest(scopes: [tree]), id)
+        }, segment: { id, _, _ in Gesture(changes: [.create("tag", id: .given(id), ["label": "Orphan"])]) })
+      }
+      #expect(try rig.store.read { try $0.device(rows: true).json } == before, "stages \(stages)")
+    }
+  }
+
   @Test func caughtLoadFailureAndLateReadsCannotEnterDecideOrMint() throws {
     let rig = try Rig()
     let before = try rig.store.read { try $0.device(rows: true).json }
