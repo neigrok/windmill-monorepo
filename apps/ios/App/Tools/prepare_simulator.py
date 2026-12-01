@@ -1,10 +1,10 @@
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 import plistlib
 import subprocess
 import sys
+import time
 
 APP = "works.windmill.app"
 AUTOMATION = ("ApplicationAccessibilityEnabled", "AutomationEnabled")
@@ -16,13 +16,14 @@ DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
 # A first boot takes 2 to 6 minutes on a runner, and a fresh runner's first create or delete starts CoreSimulator and the
 # runtime, which can take minutes. A device that fails or outlasts a limit is deleted and a fresh one made once more, under
-# a new name when the failed one could not be deleted. An attempt lasts at most its create and delete, its boot, writes and
-# reads, and the boot's wait; the workflow's step limit holds every attempt.
+# a new name when the failed one could not be deleted. An attempt lasts at most its create and delete, its boot and the
+# boot's wait, and the writes and reads that share one limit; the workflow's step limit holds every attempt.
 DEVICE_SECONDS = 5 * 60
 SIMCTL_SECONDS = 2 * 60
 BOOT_SECONDS = 7 * 60
+SETTINGS_SECONDS = 4 * 60
 ATTEMPTS = 2
-ATTEMPT_SECONDS = 2 * DEVICE_SECONDS + 3 * SIMCTL_SECONDS + BOOT_SECONDS
+ATTEMPT_SECONDS = 2 * DEVICE_SECONDS + SIMCTL_SECONDS + BOOT_SECONDS + SETTINGS_SECONDS
 
 
 def first_boot_preferences(now):
@@ -57,32 +58,28 @@ def simctl(*arguments, timeout=SIMCTL_SECONDS):
                           timeout=timeout).stdout.strip()
 
 
-def side_by_side(commands):
-    with ThreadPoolExecutor(len(commands)) as pool:
-        return list(pool.map(lambda arguments: simctl(*arguments), commands))
-
-
 def prepare(device, devices):
     seed(devices / device / "data/Library/Preferences", first_boot_preferences(datetime.now(timezone.utc)))
     subprocess.run(["defaults", "write", "com.apple.iphonesimulator", "ConnectHardwareKeyboard", "-bool", "false"], check=True)
     simctl("boot", device)
     simctl("bootstatus", device, "-b", timeout=BOOT_SECONDS)
-    # The first boot rewrites some seeded domains, so what the tests rely on is written again and read back. A spawn mostly
-    # waits on the freshly booted device, so the writes run side by side, and then the reads.
-    side_by_side([
-        ("spawn", device, "launchctl", "setenv", "TZ", "UTC"),
-        ("spawn", device, "defaults", "write", "NSGlobalDomain", "AppleLanguages", "-array", "en"),
-        ("spawn", device, "defaults", "write", "NSGlobalDomain", "AppleLocale", "-string", "en_US"),
-        *[("spawn", device, "defaults", "write", "com.apple.Accessibility", setting, "-bool", "true") for setting in AUTOMATION],
-        ("ui", device, "appearance", "light"),
-        ("ui", device, "content_size", "large"),
-        ("status_bar", device, "override", *STATUS_BAR),
-    ])
-    kept = dict(zip(["TZ", "AppleLocale", *AUTOMATION], side_by_side([
-        ("getenv", device, "TZ"),
-        ("spawn", device, "defaults", "read", "NSGlobalDomain", "AppleLocale"),
-        *[("spawn", device, "defaults", "read", "com.apple.Accessibility", setting) for setting in AUTOMATION],
-    ])))
+    # The first boot rewrites some seeded domains, so what the tests rely on is written again and read back, one call at a time.
+    deadline = time.monotonic() + SETTINGS_SECONDS
+    def setting(*arguments):
+        return simctl(*arguments, timeout=max(deadline - time.monotonic(), 1))
+    setting("spawn", device, "launchctl", "setenv", "TZ", "UTC")
+    setting("spawn", device, "defaults", "write", "NSGlobalDomain", "AppleLanguages", "-array", "en")
+    setting("spawn", device, "defaults", "write", "NSGlobalDomain", "AppleLocale", "-string", "en_US")
+    for name in AUTOMATION:
+        setting("spawn", device, "defaults", "write", "com.apple.Accessibility", name, "-bool", "true")
+    setting("ui", device, "appearance", "light")
+    setting("ui", device, "content_size", "large")
+    setting("status_bar", device, "override", *STATUS_BAR)
+    kept = {
+        "TZ": setting("getenv", device, "TZ"),
+        "AppleLocale": setting("spawn", device, "defaults", "read", "NSGlobalDomain", "AppleLocale"),
+        **{name: setting("spawn", device, "defaults", "read", "com.apple.Accessibility", name) for name in AUTOMATION},
+    }
     expected = {"TZ": "UTC", "AppleLocale": "en_US", **{setting: "1" for setting in AUTOMATION}}
     if kept != expected:
         raise SystemExit(f"The simulator kept {kept}; UI tests need {expected}.")

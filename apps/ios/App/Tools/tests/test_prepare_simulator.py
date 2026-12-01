@@ -82,9 +82,7 @@ class PrepareSimulatorTests(unittest.TestCase):
     ]
 
     def assertPrepared(self, calls):
-        self.assertEqual(calls[:3], self.boot)
-        self.assertCountEqual(calls[3:11], self.writes)
-        self.assertCountEqual(calls[11:], self.reads)
+        self.assertEqual(calls, [*self.boot, *self.writes, *self.reads])
 
     def test_boots_then_writes_and_reads_back_what_the_tests_rely_on(self):
         calls, run = self.answering(self.kept)
@@ -140,6 +138,19 @@ class PrepareSimulatorTests(unittest.TestCase):
         step = workflow.split("- name: Create and prepare the simulator", 1)[1].split("- name:", 1)[0]
         limit = int(re.search(r"timeout-minutes: (\d+)", step)[1])
         self.assertGreaterEqual(limit * 60, prepare_simulator.ATTEMPTS * prepare_simulator.ATTEMPT_SECONDS)
+
+    def test_the_writes_and_reads_share_one_limit(self):
+        limits = []
+        def run(command, **options):
+            limits.append(options.get("timeout"))
+            return subprocess.CompletedProcess(command, 0, stdout=self.kept.get(tuple(command[-2:]), "") + "\n", stderr="")
+        clock = iter(range(0, 1000, 10))
+        with patch.object(prepare_simulator.subprocess, "run", side_effect=run), \
+                patch.object(prepare_simulator.time, "monotonic", side_effect=lambda: next(clock)), patch("builtins.print"):
+            prepare_simulator.prepare("SIM", self.devices)
+        settings = prepare_simulator.SETTINGS_SECONDS
+        self.assertEqual(limits, [None, prepare_simulator.SIMCTL_SECONDS, prepare_simulator.BOOT_SECONDS,
+                                  *[settings - 10 * step for step in range(1, 13)]])
 
     def test_a_device_that_kept_another_setting_fails_the_preparation(self):
         _, run = self.answering(self.kept | {("com.apple.Accessibility", "ApplicationAccessibilityEnabled"): "0"})
