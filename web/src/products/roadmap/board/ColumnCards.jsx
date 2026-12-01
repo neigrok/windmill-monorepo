@@ -1,6 +1,6 @@
-// A column's run of step cards: only the cards in view render, each measured as it paints, with a spacer standing in for
-// every stretch skipped. A folded Done ends with the Show all row. Steps that arrive while the Board is mounted wake once.
-// A step the room has a landing line for (§6) carries it under its card, and says when the line is in view.
+// A column's run of step cards: only the cards in the Board scroller's view render, each measured as it paints, with a spacer
+// standing in for every stretch skipped. A folded Done ends with the Show all row. Steps that arrive while the Board is
+// mounted wake once. A step the room has a landing line for (§6) carries it under its card, and says when the line is in view.
 
 import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { regroup, DONE_RECENT_LIMIT } from './Board.js';
@@ -264,17 +264,21 @@ export function useRegroup(board, { quiet = 0, phone = false, root } = {}) {
   return { ...state, arrived, pinned, settle };
 }
 
-// The run scrolls inside its parent, the column. The roving stop, a card focus is moving to and the selected step always
-// render, so focus and a reveal from the Graph reach them wherever the column has scrolled.
+// The run scrolls in the Board's scroller around it (`data-board-scroller`), which from 744px every column's run shares. The
+// roving stop, a card focus is moving to and the selected step always render, so focus and a reveal from the Graph reach
+// them wherever the Board has scrolled.
 export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVED, selectedId, onSelect, onExpandDone, swipe = false, onComplete, selection = null, selectable, onHold, leaving = NOTHING_ARRIVED, pinned = NOTHING_ARRIVED, dimmed = NOTHING_ARRIVED, marks = null }) {
   const [swiped, setSwiped] = useState(null);
   const openTree = useContext(TreeDoor);
   const landed = useContext(Landed);
   const listRef = useRef(null);
+  const scrollerRef = useRef(null);
   const heights = useRef(new Map());
   const lineHeights = useRef(new Map());
   const latest = useRef(null);
   const anchor = useRef(null);
+  const lead = useRef(0);
+  const depthSeen = useRef(0);
   const observer = useRef(null);
   const observed = useRef(new Set());
   const refocus = useRef(false);
@@ -300,66 +304,81 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   }, [stack, range, stopId, pendingId, selectedId, pinned]);
   latest.current = stack;
 
+  // Where the scroller's view begins, in px from the run's top edge.
+  const viewTop = () => scrollerRef.current.getBoundingClientRect().top - listRef.current.getBoundingClientRect().top;
+
   const follow = () => {
-    const list = listRef.current;
-    const scroller = list?.parentElement;
-    if (!scroller) return;
-    const top = scroller.getBoundingClientRect().top - list.getBoundingClientRect().top;
-    const next = latest.current.rangeIn(top, top + scroller.clientHeight);
+    const top = viewTop();
+    const next = latest.current.rangeIn(top, top + scrollerRef.current.clientHeight);
     setRange((current) => (current.first === next.first && current.last === next.last ? current : next));
   };
 
-  // The first card in view and where it stands, as of the column's last scroll.
+  // The run stands `px` off its place: the room a settle above the view takes or gives back, so the cards in view hold
+  // still without moving the scroll every column shares.
+  const standOff = (px) => {
+    lead.current = px;
+    listRef.current.style.marginTop = px === 0 ? '' : `${px}px`;
+  };
+
+  // How far below the run's own place the view begins; above zero once the run's top has scrolled out of view.
+  const depth = () => viewTop() + lead.current;
+
+  // The first card in view and where it stands, as of the Board's last scroll.
   const markAnchor = () => {
     const list = listRef.current;
-    const scroller = list.parentElement;
-    const viewTop = scroller.getBoundingClientRect().top;
-    const first = [...list.children].find((element) => element.dataset.stepId && element.getBoundingClientRect().bottom > viewTop);
+    const viewEdge = scrollerRef.current.getBoundingClientRect().top;
+    const first = [...list.children].find((element) => element.dataset.stepId && element.getBoundingClientRect().bottom > viewEdge);
     anchor.current = first
-      ? { id: first.dataset.stepId, offset: first.getBoundingClientRect().top - viewTop, scrollTop: scroller.scrollTop }
+      ? { id: first.dataset.stepId, offset: first.getBoundingClientRect().top - viewEdge, scrollTop: scrollerRef.current.scrollTop }
       : null;
   };
 
-  // Cards above the anchor that settled to their measured height, or took a spacer's place, move the scroll by as much,
-  // so the view holds still: scroll anchoring done here, since the columns turn the browser's off and WebKit has none.
+  // Cards above the anchor that settled to their measured height, or took a spacer's place, stand the run off by as much,
+  // so the view holds still: scroll anchoring done here, since the Board turns the browser's off and WebKit has none.
   const keepAnchor = () => {
     const held = anchor.current;
-    const list = listRef.current;
-    const scroller = list.parentElement;
-    const element = held && Math.abs(scroller.scrollTop - held.scrollTop) < 1
-      ? list.querySelector(`:scope > [data-step-id="${CSS.escape(held.id)}"]`)
+    const scroller = scrollerRef.current;
+    const element = held && Math.abs(scroller.scrollTop - held.scrollTop) < 1 && depth() > 0
+      ? listRef.current.querySelector(`:scope > [data-step-id="${CSS.escape(held.id)}"]`)
       : null;
     if (element) {
       const drift = element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - held.offset;
-      if (Math.abs(drift) >= 0.5) scroller.scrollTop += drift;
+      if (Math.abs(drift) >= 0.5) standOff(lead.current - drift);
     }
     markAnchor();
   };
 
-  // The column's size sets the run's gap and width; a card's settled size replaces its estimate.
+  // As the view rises toward the run's top, the run eases back into its place in step with the scroll, and stands there by
+  // the time its top comes into view.
+  const easeBack = () => {
+    const was = depthSeen.current;
+    const now = depth();
+    depthSeen.current = now;
+    if (lead.current === 0 || now >= was) return;
+    standOff(now <= 0 ? 0 : lead.current * (now / was));
+  };
+
+  // The run's width and gap shape every estimate; a card's settled size replaces its estimate; the scroller's size sets the view.
   useLayoutEffect(() => {
     const list = listRef.current;
-    const scroller = list.parentElement;
+    const scroller = list.closest('[data-board-scroller]');
+    scrollerRef.current = scroller;
+    depthSeen.current = depth();
     observer.current = new ResizeObserver((entries) => {
       let changed = false;
-      for (const entry of entries) {
-        const line = entry.target.dataset.landedFor;
-        if (line !== undefined) {
-          const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.target.offsetHeight;
-          if (height === 0 || lineHeights.current.get(line) === height) continue;
-          lineHeights.current.set(line, height);
-          changed = true;
-          continue;
-        }
-        const id = entry.target.dataset.stepId;
-        if (id === undefined) {
+      for (const { target, borderBoxSize } of entries) {
+        if (target === scroller) continue;
+        if (target === list) {
           const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
           setRun((current) => (current.gap === gap && current.width === list.clientWidth ? current : { gap, width: list.clientWidth }));
           continue;
         }
-        const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.target.offsetHeight;
-        if (height === 0 || heights.current.get(id) === height) continue;
-        heights.current.set(id, height);
+        const line = target.dataset.landedFor;
+        const sizes = line === undefined ? heights.current : lineHeights.current;
+        const id = line ?? target.dataset.stepId;
+        const height = borderBoxSize?.[0]?.blockSize ?? target.offsetHeight;
+        if (height === 0 || sizes.get(id) === height) continue;
+        sizes.set(id, height);
         changed = true;
       }
       if (changed) {
@@ -370,8 +389,10 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
       }
     });
     observer.current.observe(scroller);
+    observer.current.observe(list);
     const scrolled = () => {
       setSwiped(null);
+      easeBack();
       markAnchor();
       follow();
     };
