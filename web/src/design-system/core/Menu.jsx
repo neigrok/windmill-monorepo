@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { keyMark } from './keyMark.js';
 
 // An overflow menu: one opener and the short list of acts it holds. The opener is ⋯ unless `trigger` draws its words, as a
@@ -8,13 +9,12 @@ import { keyMark } from './keyMark.js';
 // destructive act, `keys` as `aria-keyshortcuts` writes the shortcut ('A', '?', 'Meta+K'), drawn as a key mark at the
 // row's end with its modifiers as symbols, and `startsGroup` for a hairline above it unless it is first. It closes on the
 // act, on Escape, and on a pointer landing anywhere outside it, so a menu can never be left open behind the screen that
-// opened it; when an act leaves focus nowhere, focus returns to the opener. Styled by `.wm-menu-*` in styles/global.css
+// opened it. An act runs with the list closed and focus on the opener, so what the act opens returns focus there. Styled by `.wm-menu-*` in styles/global.css
 // off the shared roles, so it resolves into any room.
 
 export function Menu({ label, items, trigger = null, opener = null }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
-  const returning = useRef(false);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -33,13 +33,11 @@ export function Menu({ label, items, trigger = null, opener = null }) {
     };
   }, [open]);
 
-  useEffect(() => {
-    if (open || !returning.current) return;
-    returning.current = false;
-    const held = document.activeElement;
-    if (held && held !== document.body && held.isConnected) return;
+  const choose = (item) => {
+    flushSync(() => setOpen(false));
     box.current?.querySelector('[aria-haspopup="menu"]')?.focus();
-  }, [open]);
+    item.run();
+  };
 
   const wiring = { 'aria-label': label, 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: () => setOpen((held) => !held) };
   return (
@@ -59,7 +57,7 @@ export function Menu({ label, items, trigger = null, opener = null }) {
                 role="menuitem"
                 className={item.tone === 'danger' ? 'wm-menu-item is-danger' : 'wm-menu-item'}
                 aria-keyshortcuts={item.keys || undefined}
-                onClick={() => { returning.current = true; setOpen(false); item.run(); }}
+                onClick={() => choose(item)}
               >
                 {item.icon ?? null}
                 {item.label}
