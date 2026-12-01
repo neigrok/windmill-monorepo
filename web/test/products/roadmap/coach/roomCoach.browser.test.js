@@ -334,7 +334,7 @@ test('a signed-out browser\'s band Undo takes back the step Coach added and its 
   t.after(() => context.close());
   await context.addInitScript(() => localStorage.setItem('windmill:ai-installation', 'A'.repeat(43)));
   const page = await room.open(context, { seed: true });
-  await page.locator('[data-roadmap-coach]').click();
+  await page.locator('[data-room-action="coach"]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await panel.waitFor();
   await play(page, { calls: [{ name: 'create_node', input: { treeId: TREE, label: 'Read a tide table', prerequisites: ['wind'] } }] }, { text: 'Added.' });
