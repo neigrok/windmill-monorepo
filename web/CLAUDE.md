@@ -168,7 +168,9 @@ Copy is read through a translator from catalogs, in eight languages: English (`e
   language, always with Latin digits (`-u-nu-latn`, so Bengali reads 1234 and not ১২৩৪). Call `Intl` with it; never
   `toLocale*String()`, a locale literal or a hand-written month table, AM/PM or `k`. `dateParts(at, options)` gives a
   date's parts in the form that date gives them (a month inside a day), for a message that sets them in its own
-  order; a month standing alone is `Intl` with no day. `decimalText` spells a reading's decimals.
+  order; a month standing alone is `Intl` with no day. A heading or line that opens with such a name passes through
+  `capitalized` (French `Mercredi`, Russian `Среда`); inside a sentence it keeps its lower case. `decimalText` spells a
+  reading's decimals.
 - A field a person types a number into opens on `decimalField(value)`, every digit with the formatting locale's
   separator, and reads what was typed with `parseDecimal`, which takes `,` or `.` as the decimal separator, a sign (`+`,
   `-` or `−`) and an exponent, and answers NaN for anything that is not one number: `72,5` is 72.5 and `+2,5` is 2.5 in

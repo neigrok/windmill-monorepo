@@ -10,7 +10,7 @@ import { OpeningBar, OpeningGlyph } from '../OpeningMarks.jsx';
 import { useTreeDoor } from '../room/useTreeVisit.js';
 import { t } from '../i18n/index.js';
 import { kindChoices } from '../model/Legend.js';
-import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
+import { FORMAT_LOCALE, capitalized } from '../../../platform/i18n/index.js';
 
 const EMPTY_WORKSPACE = { subtasks: [], note: '', links: [] };
 const noop = () => {};
@@ -33,7 +33,7 @@ function relativeTime(at, now) {
 }
 
 function absoluteTime(at) {
-  return `${MONTH_DAY_YEAR.format(at)} · ${CLOCK.format(at)}`;
+  return `${capitalized(MONTH_DAY_YEAR.format(at))} · ${CLOCK.format(at)}`;
 }
 
 // Authored intent that travels with the tree, distinct from the per-user workspace.

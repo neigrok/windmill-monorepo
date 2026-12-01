@@ -8,7 +8,7 @@ import { PageEchoes } from './echoes/PageEchoes.jsx';
 import { writerTookTheScroll } from './openingGesture.js';
 import { proseRuns } from './links.js';
 import { t } from './i18n/index.js';
-import { FORMAT_LOCALE } from '../../platform/i18n/index.js';
+import { FORMAT_LOCALE, capitalized } from '../../platform/i18n/index.js';
 
 const MONTH_YEAR = new Intl.DateTimeFormat(FORMAT_LOCALE, { month: 'long', year: 'numeric' });
 
@@ -280,7 +280,7 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, holdWrit
 
 function MonthDivider({ iso }) {
   const [year, month] = iso.split('-').map(Number);
-  return <div className="journal-month">{MONTH_YEAR.format(new Date(year, month - 1, 1))}</div>;
+  return <div className="journal-month">{capitalized(MONTH_YEAR.format(new Date(year, month - 1, 1)))}</div>;
 }
 
 // The writing and its echoes share one positioning context, .journal-page.

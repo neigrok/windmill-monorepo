@@ -57,6 +57,12 @@ export function dateParts(at, options, locale = FORMAT_LOCALE) {
   return parts;
 }
 
+// A heading or line that opens with a name Intl spells in lower case (French mercredi, Russian среда) starts with a
+// capital, cased in the app language; inside a sentence the name keeps its lower case.
+export function capitalized(text) {
+  return text ? text.charAt(0).toLocaleUpperCase(APP_LOCALE) + text.slice(1) : text;
+}
+
 // A number as the person reads it: the formatting locale's decimal separator, at most `digits` decimals, never grouped.
 // From 1e21, where JavaScript writes an exponent, it keeps that form rather than spell every digit.
 export function decimalText(value, digits = 2, locale = FORMAT_LOCALE) {

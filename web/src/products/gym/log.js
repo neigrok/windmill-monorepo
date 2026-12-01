@@ -4,7 +4,7 @@ import { round } from './logger/ladder.js';
 import { t } from './i18n/entry/index.js';
 import { inDisplayUnit, LB, unitSymbol, weightUnit } from './units.js';
 import { inLoggedOrder } from './domain/training.js';
-import { FORMAT_LOCALE, dateParts, decimalText } from '../../platform/i18n/index.js';
+import { FORMAT_LOCALE, capitalized, dateParts, decimalText } from '../../platform/i18n/index.js';
 
 // A day's names as a date spells them in the formatting locale, set in the catalog's order: `Mon 3 Nov`, `27 Jul`.
 const DAY = { weekday: 'short', day: 'numeric', month: 'short' };
@@ -191,8 +191,13 @@ export function shortDayLabel(ms) {
   return t('gym.log.shortDay', { date: day, month });
 }
 
+// A day label where it starts a heading or a line: `Mon 3 Nov`, French `Lun. 3 nov.`.
+export function dayHeading(ms) {
+  return capitalized(dayLabel(ms));
+}
+
 export function weekdayName(ms) {
-  return WEEKDAY_NAME.format(ms);
+  return capitalized(WEEKDAY_NAME.format(ms));
 }
 
 export function timeLabel(ms) {
@@ -201,7 +206,7 @@ export function timeLabel(ms) {
 }
 
 export function whenLabel(ms) {
-  return `${dayLabel(ms)} · ${timeLabel(ms)}`;
+  return `${dayHeading(ms)} · ${timeLabel(ms)}`;
 }
 
 // Past six days a weekday alone would repeat, so `arrivedLabel` takes the date instead.
@@ -209,16 +214,16 @@ const WEEKDAY_MS = 6 * 86400000;
 
 export function arrivedLabel(ms, now = Date.now()) {
   if (now - ms >= WEEKDAY_MS) return whenLabel(ms);
-  return t('gym.log.weekdayAt', { weekday: dateParts(ms, DAY).weekday, time: timeLabel(ms) });
+  return capitalized(t('gym.log.weekdayAt', { weekday: dateParts(ms, DAY).weekday, time: timeLabel(ms) }));
 }
 
 // The routine is the title above this line, so the day leads it.
 export function sessionMetaLabel(session, setCount) {
   const day = dayLabel(session.startedAt);
   const started = timeLabel(session.startedAt);
-  if (!isFinished(session)) return t('gym.log.sessionMetaOpen', { day, started, sets: setCountLabel(setCount) });
+  if (!isFinished(session)) return capitalized(t('gym.log.sessionMetaOpen', { day, started, sets: setCountLabel(setCount) }));
   const length = durLabel(session.finishedAt - session.startedAt);
-  return t('gym.log.sessionMetaFinished', { day, started, finished: timeLabel(session.finishedAt), length, sets: setCountLabel(setCount) });
+  return capitalized(t('gym.log.sessionMetaFinished', { day, started, finished: timeLabel(session.finishedAt), length, sets: setCountLabel(setCount) }));
 }
 
 // Calendar days, not elapsed hours: both instants fall back to their own local midnight first.

@@ -6,7 +6,7 @@ import { build } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  APP_LOCALE, AVAILABLE_LOCALES, FORMAT_LOCALE, createTranslator, dateParts, decimalField, decimalText, formattingLocale,
+  APP_LOCALE, AVAILABLE_LOCALES, FORMAT_LOCALE, capitalized, createTranslator, dateParts, decimalField, decimalText, formattingLocale,
   loadTranslation, parseDecimal, resolveLocale,
 } from '../../../src/platform/i18n/index.js';
 
@@ -180,4 +180,14 @@ test('a date\'s parts are spelled as the date spells them, so a month inside a d
   assert.deepEqual([dateParts(may, { day: 'numeric', month: 'long' }, 'ru-u-nu-latn').month, new Intl.DateTimeFormat('ru', { month: 'long' }).format(may)], ['мая', 'май']);
   assert.deepEqual(dateParts(may, { day: '2-digit', month: 'short' }, 'bn-u-nu-latn').day, '03');
   assert.deepEqual(dateParts(undefined, { weekday: 'short', day: 'numeric', month: 'short' }), { weekday: '', day: '', month: '', year: '' });
+});
+
+test('a line that opens with a name Intl spells in lower case starts with a capital, and English stays as Intl spells it', () => {
+  const wednesday = new Date(2026, 9, 28, 12);
+  const opening = (locale, options) => capitalized(new Intl.DateTimeFormat(`${locale}-u-nu-latn`, options).format(wednesday));
+  assert.deepEqual([
+    opening('fr', { weekday: 'long' }), opening('ru', { weekday: 'long' }), opening('es', { month: 'long', year: 'numeric' }),
+    opening('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' }), opening('en', { weekday: 'short', day: 'numeric', month: 'short' }),
+    opening('bn', { weekday: 'long' }), capitalized('3 nov.'), capitalized(''),
+  ], ['Mercredi', 'Среда', 'Octubre de 2026', 'Qua., 28 de out.', 'Wed, Oct 28', 'বুধবার', '3 nov.', '']);
 });
