@@ -93,10 +93,11 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
-  # The builder stage compiles everything and runs ctest, so a red suite fails here. Its Drogon layer, the pinned
-  # release with the patches in backend/third_party/drogon, comes out of this cache until the pin or a patch changes.
-  test:
+  # The checks that read this workflow, the deploy scripts and the production edge from the repository, apart from the
+  # build, so they report without waiting for the compile.
+  check:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - name: Verify deployment workflow and image context
@@ -110,8 +111,36 @@ jobs:
       - name: Roadmap's cutover runs its stages in order, restores before writes resume and prints only counts
         timeout-minutes: 10
         run: python3 backend/test/deploy/roadmap_cutover_test.py -v
+      - name: deploy.yml forwards the native-auth settings (it reads the repo, so it runs outside the image)
+        run: python3 backend/test/e2e/deploy_auth_env_test.py
+
+  # The builder stage, compiled once for the jobs below, which load it from the layer cache. Its Drogon layer, the
+  # pinned release with the patches in backend/third_party/drogon, comes out of that cache until the pin or a patch
+  # changes. ccache starts from the objects this branch's newest build kept, or else main's, and keeps its own once the
+  # build passes, unless one kept for the same sources is already there: a commit compiles only what its change reaches.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
       - uses: docker/setup-buildx-action@v4
-      - name: Build + test (builder stage)
+        id: buildx
+      - name: Restore the compiler cache
+        id: ccache
+        uses: actions/cache@v5
+        with:
+          path: ccache
+          key: backend-ccache-${{ hashFiles('backend/**', 'packages/api-contract/**') }}
+          restore-keys: backend-ccache-
+      # Copies the restored objects into the Dockerfile's cache mount, and back out once the job has passed, before the
+      # cache above is saved.
+      - name: Mount the compiler cache in the build
+        uses: reproducible-containers/buildkit-cache-dance@v3.4.0
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          cache-map: '{"ccache": {"target": "/root/.cache/ccache", "id": "backend-ccache"}}'
+          skip-extraction: ${{ steps.ccache.outputs.cache-hit }}
+      - name: Build (builder stage)
         uses: docker/build-push-action@v7
         with:
           context: backend
@@ -121,16 +150,93 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # The builder stage the test job built and cached, run again against a Postgres service: the domain, mcp,
-  # sync and adapters suites with their WM_PG_TEST cases, the domain suite's pattern fuzz over cases
-  # the JS reference generated and answered for a fresh seed, and what engine.md asks of a deployment (§9.1's
-  # credential cases and §6.8's idle live socket) against windmill_server_probe and windmill_server, through the
-  # production Caddyfile over HTTP/1.1 and HTTP/2. On the runner itself: re-applying schema.sql, as every deploy does,
-  # changes nothing.
+  # Every suite ctest registers, run side by side in the test stage over the builder stage the build job compiled, so a
+  # red suite fails here. The runtime image is built from this stage.
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v4
+      - name: Test (test stage)
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          build-contexts: contract=packages/api-contract
+          target: test
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # The suites with WM_PG_TEST cases, run over the builder stage the build job compiled against a Postgres service: the
+  # domain, mcp, sync and adapters suites, the domain suite's pattern fuzz over cases the JS reference generated and
+  # answered for a fresh seed, and the Python suites that drive the tools and the server. The suites share tables, so
+  # each runner holds a Postgres of its own.
   postgres:
-    needs: test
+    name: postgres (${{ matrix.suites }})
+    needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        suites:
+          - adapters
+          - sync|mcp
+          - domain|sync_epoch|subtree_inventory|roadmap_adopt|roadmap_routes|server_stop
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: windmill_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/windmill_test
+      WM_SYNC_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/windmill_sync_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v4
+      - name: Load the builder stage
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          build-contexts: contract=packages/api-contract
+          target: build
+          load: true
+          tags: windmill-backend-build
+          cache-from: type=gha
+      - name: Prepare isolated REST and sync databases
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/db/schema.sql
+          createdb --maintenance-db="$DATABASE_URL" windmill_sync_test
+          psql "$WM_SYNC_DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/db/schema.sql -f backend/db/probe.sql
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "20"
+      - name: Generate pattern cases from the JS reference
+        run: node backend/test/platform/domain/sync/reference_pattern_cases.mjs > "$RUNNER_TEMP/pattern-cases.json"
+      - name: Run the ${{ matrix.suites }} suites against Postgres
+        run: |
+          docker run --rm --network host -e WM_PG_TEST=1 -e DATABASE_URL -e WM_SYNC_DATABASE_URL \
+            -e WM_PATTERN_CASES=/cases/pattern-cases.json -v "$RUNNER_TEMP:/cases:ro" \
+            windmill-backend-build ctest --test-dir build -R '^(${{ matrix.suites }})$' --output-on-failure
+
+  # What engine.md asks of a deployment (§9.1's credential cases and §6.8's idle live socket), against the builder
+  # stage's windmill_server_probe and windmill_server, directly and through the production Caddyfile over HTTP/1.1 and
+  # HTTP/2, and client recovery after restoring an older dump. On the runner itself: re-applying schema.sql, as every
+  # deploy does, changes nothing.
+  e2e:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:16
@@ -151,7 +257,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: docker/setup-buildx-action@v4
-      - name: Load the tested builder stage
+      - name: Load the builder stage
         uses: docker/build-push-action@v7
         with:
           context: backend
@@ -172,13 +278,6 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "20"
-      - name: Generate pattern cases from the JS reference
-        run: node backend/test/platform/domain/sync/reference_pattern_cases.mjs > "$RUNNER_TEMP/pattern-cases.json"
-      - name: Run the domain, mcp, sync, adapters, epoch tool, subtree inventory, roadmap adoption, roadmap routes and server stop suites against Postgres
-        run: |
-          docker run --rm --network host -e WM_PG_TEST=1 -e DATABASE_URL -e WM_SYNC_DATABASE_URL \
-            -e WM_PATTERN_CASES=/cases/pattern-cases.json -v "$RUNNER_TEMP:/cases:ro" \
-            windmill-backend-build ctest --test-dir build -R '^(domain|sync|adapters|mcp|sync_epoch|subtree_inventory|roadmap_adopt|roadmap_routes|server_stop)$' --output-on-failure
       - name: Prove client recovery after restoring an older dump
         run: |
           sudo apt-get update
@@ -192,7 +291,7 @@ jobs:
           PATH="/usr/lib/postgresql/16/bin:$PATH" node backend/test/e2e/sync_epoch_restore.mjs --maintenance-db "$DATABASE_URL" \
             --server-bin "$RUNNER_TEMP/windmill_server" --clock-server-bin "$RUNNER_TEMP/windmill_server_test_clock" \
             --rotate-bin "$RUNNER_TEMP/windmill_rotate_sync_epoch"
-      - name: Serve windmill_server_probe from the tested builder stage
+      - name: Serve windmill_server_probe from the builder stage
         run: |
           docker run -d --name probe --network host -e DATABASE_URL="$WM_SYNC_DATABASE_URL" -e PORT=18613 windmill-backend-build build/windmill_server_probe
           for ((attempt=0; attempt<50; attempt++)); do
@@ -203,9 +302,7 @@ jobs:
           exit 1
       - name: Probe credentials and the idle live socket, directly and through the production edge (engine.md §9.1, §6.8)
         run: WM_E2E_DB="$WM_SYNC_DATABASE_URL" PORT=18613 EDGE_PORT=18643 node backend/test/e2e/deployment_conformance.mjs
-      - name: deploy.yml forwards the native-auth settings (it reads the repo, so it runs outside the image)
-        run: python3 backend/test/e2e/deploy_auth_env_test.py
-      - name: Serve windmill_server from the tested builder stage
+      - name: Serve windmill_server from the builder stage
         run: |
           docker run -d --name server --network host -e DATABASE_URL="$WM_DEPLOYMENT_DATABASE_URL" \
             -e PORT=18614 windmill-backend-build build/windmill_server
@@ -408,7 +505,7 @@ jobs:
     uses: ./.github/workflows/ai.yml
 
   build-and-push:
-    needs: [test, postgres, subscriptions-db, subscriptions, ai]
+    needs: [check, test, postgres, e2e, subscriptions-db, subscriptions, ai]
     if: github.event_name != 'pull_request' && !inputs.verify_live_coach && !inputs.verify_live_anonymous_coach
     runs-on: ubuntu-latest
     permissions:

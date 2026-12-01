@@ -537,20 +537,18 @@ dropdb -h /tmp wm_rest_test
 dropdb -h /tmp wm_sync_test
 ```
 
-The Docker build runs `ctest` with no database beside it, so its Postgres cases skip. Backend CI's
-`postgres` job runs them: it loads the builder stage the `test` job built and runs the `domain`,
-`mcp`, `sync`, `adapters`, `sync_epoch`, `subtree_inventory`, `roadmap_adopt`, `roadmap_routes` and `server_stop` tests
-in one `ctest` run
-under `WM_PG_TEST` against a Postgres 16 service
-with the same two-database setup above (`windmill_test` for `DATABASE_URL`, `windmill_sync_test` for
-`WM_SYNC_DATABASE_URL`). It then serves the stage's own `windmill_server_probe` on the sync database
-and runs `test/e2e/deployment_conformance.mjs` against it, and serves `windmill_server` on a third
-database holding `db/schema.sql` alone, where `WM_E2E_CATALOG=products` runs the same direct and edge
-suite over the product composition's catalog, roadmap's scopes withheld there with `ROADMAP_ENGINE_ENABLED` unset, and
-its three product scopes. On the runner
-itself, `test/deploy/schema_reapplication_test.py` checks that re-applying `db/schema.sql`, as every
-deploy does, changes nothing, and that repeated application removes retired cutover storage and the
-retired tree columns while preserving live rows.
+The Docker build's `test` stage runs `ctest` with no database beside it, so its Postgres cases skip. Backend CI's
+`postgres` job runs them over the builder stage the `build` job compiled: the `domain`, `mcp`, `sync`, `adapters`,
+`sync_epoch`, `subtree_inventory`, `roadmap_adopt`, `roadmap_routes` and `server_stop` tests under `WM_PG_TEST`, dealt
+over three runners because the suites share tables, each against a Postgres 16 service of its own with the same
+two-database setup above (`windmill_test` for `DATABASE_URL`, `windmill_sync_test` for `WM_SYNC_DATABASE_URL`). Its
+`e2e` job serves the stage's own `windmill_server_probe` on a sync database and runs
+`test/e2e/deployment_conformance.mjs` against it, and serves `windmill_server` on a third database holding
+`db/schema.sql` alone, where `WM_E2E_CATALOG=products` runs the same direct and edge suite over the product
+composition's catalog, roadmap's scopes withheld there with `ROADMAP_ENGINE_ENABLED` unset, and its three product
+scopes. On that runner itself, `test/deploy/schema_reapplication_test.py` checks that re-applying `db/schema.sql`, as
+every deploy does, changes nothing, and that repeated application removes retired cutover storage and the retired tree
+columns while preserving live rows.
 
 The domain suite's pattern fuzz matches the sync registry's `Pattern` against the JS reference
 (`packages/api-contract/sync/reference/core/registry.js`) on patterns and values the reference
