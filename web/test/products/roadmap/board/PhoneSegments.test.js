@@ -205,6 +205,16 @@ async function openBoardPage(viewport, errors, nodes, completed) {
   await page.evaluate(([nodes, completed]) => openBoard(nodes, completed), [nodes, completed]);
   await page.getByRole('tablist').waitFor();
   await page.evaluate(() => document.fonts.ready);
+  // The window settles once its cards are measured: wait until the rendered cards hold still for eight frames, two seconds at most.
+  await page.evaluate(async () => {
+    let last = '';
+    for (let still = 0, count = 0; still < 8 && count < 120; count += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const now = [...document.querySelectorAll('.st-board-card')].map((card) => card.dataset.stepId).join();
+      still = now === last ? still + 1 : 0;
+      last = now;
+    }
+  });
   return page;
 }
 

@@ -333,16 +333,15 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
       : null;
   };
 
-  // Cards above the anchor that settled to their measured height, or took a spacer's place, stand the run off by as much,
-  // so the view holds still: scroll anchoring done here, since the Board turns the browser's off and WebKit has none.
+  // Cards above the anchor that settled to their measured height, or took a spacer's place, stand the run off by as much as
+  // the anchor moved beyond the scroll since it was marked, which WebKit may not have announced yet, so the view holds still:
+  // scroll anchoring done here, since the Board turns the browser's off and WebKit has none.
   const keepAnchor = () => {
     const held = anchor.current;
     const scroller = scrollerRef.current;
-    const element = held && Math.abs(scroller.scrollTop - held.scrollTop) < 1 && depth() > 0
-      ? listRef.current.querySelector(`:scope > [data-step-id="${CSS.escape(held.id)}"]`)
-      : null;
+    const element = held && depth() > 0 ? listRef.current.querySelector(`:scope > [data-step-id="${CSS.escape(held.id)}"]`) : null;
     if (element) {
-      const drift = element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - held.offset;
+      const drift = element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - held.offset + scroller.scrollTop - held.scrollTop;
       if (Math.abs(drift) >= 0.5) standOff(shift.current - drift);
     }
     markAnchor();
