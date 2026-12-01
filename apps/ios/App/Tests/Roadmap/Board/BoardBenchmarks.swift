@@ -18,10 +18,10 @@ import SyncSchema
 // the frame the keystroke's redraw stands in. The domain's reading after a change, which the room takes on the main
 // actor, is held to a frame after a change of marks alone and to the web's 50 ms after a change of the roadmap's
 // records. The budgets are held here on the Mac that runs the simulator: the share says how wide the margin is for a
-// phone, which is slower. The screen's own benchmark, `RoadmapBoardBenchmarks`, measures
-// the first frame and a scroll. Recolor and Delete N Steps are measured as the acts they write, against the App Hang
-// report's two seconds. The suite runs only under WM_BOARD_BENCH=1, which `Tools/board_bench.sh` sets on a
-// Release-configuration build.
+// phone, which is slower. The screen's own benchmark, `RoadmapBoardBenchmarks`, measures the first frame and a scroll.
+// Recolor and Delete N Steps, and a paste of a thousand steps, are measured as the acts they write, against the App Hang
+// report's two seconds; a roadmap planted at its cap is reported beside them. The suite runs only under
+// WM_BOARD_BENCH=1, which `Tools/board_bench.sh` sets on a Release-configuration build.
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["WM_BOARD_BENCH"] == "1", "the Board's benchmarks run under WM_BOARD_BENCH=1"))
 @MainActor struct BoardBenchmarks {
   // A roadmap's records as the room's views hold them: its entry in the person's list, and every record of its tree scope
@@ -202,5 +202,45 @@ import SyncSchema
       held.append(report("Delete of \(parts) steps", [deleting], budgetMs: 2_000))
     }
     #expect(held == [true, true, true, true])
+  }
+
+  // Paste Steps (02.17) of a thousand steps under a heading the roadmap has no kind for, read over the roadmap's legend
+  // under its starting step as the room reads it, and written as the room writes it, one act of a `CreateKind` and an
+  // `ImportSteps`, on a phone never signed in that planted a roadmap of a thousand, three thousand or five thousand
+  // steps, each following the one before. The room writes on the main actor, so each is held to the App Hang report's
+  // two seconds, however large the roadmap the paste lands in.
+  @Test func aPasteOfAThousandStepsIsWrittenBeforeTheAppHangs() throws {
+    let text = "## Harbour log\n" + (1...1_000).map { "- Log harbour \($0)" }.joined(separator: "\n")
+    var holds: [Bool] = []
+    for size in [1_000, 3_000, 5_000] {
+      let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+      let steps = (0..<size).map { ImportedStep(key: "s\($0)", RoadmapStep.Changes(label: "Sail leg \($0 + 1)", color: "sky")) }
+      let roadmap = CreateRoadmap(title: "Round the coast", steps: ImportedSteps(steps: steps, links: (1..<size).map { (from: "s\($0 - 1)", to: "s\($0)") }))
+      guard case .committed(let planted, _) = try phone.runner.runAct(roadmap) else { throw AppFailure(message: "The roadmap was not planted.") }
+      let held = try records(of: planted.tree, on: phone)
+      let account = RoadmapAccount([try RoadmapTree(id: planted.tree, listed: held.listed, tree: held.tree, overlay: held.overlay)])
+      let open = try #require(account.list().first.flatMap { RoadmapModel.OpenRoadmap($0, in: account) })
+      let kinds = open.legend.entries.map { (entry: RoadmapLegend.Entry) -> RoadmapPlan.Kind in
+        RoadmapPlan.Kind(id: entry.kind?.id ?? "hue:\(entry.hue)", hue: entry.hue, label: entry.kind?.label ?? "", description: entry.kind?.description ?? "")
+      }
+      let plan = RoadmapPlan(reading: text, over: kinds, into: true)
+      let graft = try #require(plan.graft(under: open.effects(of: []).under, held: open.tree.nodes.map(\.id), liveKinds: kinds))
+      let began = ContinuousClock.now
+      let pasted = try phone.runner.runComposed(graft.acts(in: planted.tree))
+      guard case .committed = pasted else { throw AppFailure(message: "The paste wrote nothing: \(pasted).") }
+      holds.append(report("Paste of 1,000 steps into \(size.formatted()) steps", [ms(ContinuousClock.now - began)], budgetMs: 2_000))
+    }
+    #expect(holds == [true, true, true])
+  }
+
+  // A roadmap planted at the steps the registry lets it hold (10.6a's), in one `CreateRoadmap`, as a plan or a quest of
+  // that size plants it. It is reported beside the App Hang report's two seconds, and held to none.
+  @Test func aRoadmapAtItsCapIsPlanted() throws {
+    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                        rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let began = ContinuousClock.now
+    let planted = try RoadmapFixture.plantFull(phone.runner)
+    _ = report("Plant of \(planted.steps.count.formatted()) steps (reported, held to no budget)", [ms(ContinuousClock.now - began)], budgetMs: 2_000)
   }
 }
