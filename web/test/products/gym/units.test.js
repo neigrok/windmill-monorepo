@@ -188,3 +188,13 @@ test('a field opens on its number in the formatting locale\'s decimals, every di
     ['72,5', '47,502', '-20', '72,5']);
   assert.deepEqual([decimalField(72.5, german), decimalField(47.502, german)].map(parseDecimal), [72.5, 47.502]);
 });
+
+// The domain kit's readouts are English with point decimals, pinned by the shared vectors. A screen spells weights, units,
+// days, durations and placeholders itself (log.js, the gym catalogs), so only the domain reads them; ProposalDiff's lines,
+// which the Coach card draws, are the one place a screen still shows them.
+test('no gym screen shows the domain kit\'s English readouts but the Coach card\'s ProposalDiff', () => {
+  const screens = sourceFiles(GYM).filter((file) => !path.relative(GYM, file).startsWith(`domain${path.sep}`));
+  const readers = (pattern) => screens.filter((file) => pattern.test(fs.readFileSync(file, 'utf8'))).map((file) => path.relative(GYM, file)).sort();
+  assert.deepEqual([readers(/(^|[^A-Za-z])Readout\./), readers(/WeightLadder\.labels/), readers(/\bProposalDiff\b/)],
+    [[], [], ['coach/CoachProposal.jsx', 'coach/conversations.js']]);
+});
