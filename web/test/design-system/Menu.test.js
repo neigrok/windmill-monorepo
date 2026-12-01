@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import React from 'react';
 
-import { browserWith, findByClass, loadScreen, renderHook, textOf } from '../products/gym/harness.mjs';
+import { browserWith, elementsOf, findByClass, loadScreen, renderHook, textOf } from '../products/gym/harness.mjs';
 
 const DS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/design-system');
 
@@ -92,11 +93,66 @@ test('Escape and a pointer outside close it, and the listeners live only while i
   assert.equal(isOpen(), false);
 });
 
+test('a row\'s keys are a key mark at its end and its aria-keyshortcuts, and a group\'s first row has a hairline above it', async (t) => {
+  listeningWindow();
+  const { Menu } = await loadScreen('design-system/core/Menu.jsx');
+  const ran = [];
+  const menu = renderHook(t, () => Menu({ label: 'More actions', items: [
+    { label: 'New step', startsGroup: true, run: () => ran.push('New step') },
+    { label: 'Activity', keys: 'A', startsGroup: true, run: () => ran.push('Activity') },
+    { label: 'Export', run: () => ran.push('Export') },
+    { label: 'Keyboard shortcuts', keys: '?', run: () => ran.push('Keyboard shortcuts') },
+  ] }));
+  findByClass(menu.tree, 'wm-menu-open')[0].props.onClick();
+  const drawn = elementsOf(findByClass(menu.tree, 'wm-menu-list')[0]).filter((element) => ['menuitem', 'separator'].includes(element.props.role))
+    .map((element) => {
+      if (element.props.role === 'separator') return { type: element.type, className: element.props.className, children: element.props.children };
+      return {
+        shortcut: element.props['aria-keyshortcuts'],
+        children: element.props.children.map((child) => (React.isValidElement(child)
+          ? { type: child.type, className: child.props.className, hidden: child.props['aria-hidden'], text: textOf(child) } : child)),
+      };
+    });
+  const key = (text) => ({ type: 'kbd', className: 'wm-menu-key', hidden: 'true', text });
+  assert.deepEqual(drawn, [
+    { shortcut: undefined, children: [null, 'New step', null] },
+    { type: 'span', className: 'wm-menu-separator', children: undefined },
+    { shortcut: 'A', children: [null, 'Activity', key('A')] },
+    { shortcut: undefined, children: [null, 'Export', null] },
+    { shortcut: '?', children: [null, 'Keyboard shortcuts', key('?')] },
+  ]);
+  findByClass(menu.tree, 'wm-menu-item')[1].props.onClick();
+  assert.deepEqual(ran, ['Activity']);
+});
+
+test('an opener the caller draws is handed the menu\'s wiring and whether its list is open, in place of the ⋯', async (t) => {
+  listeningWindow();
+  const { Menu } = await loadScreen('design-system/core/Menu.jsx');
+  const handed = [];
+  const opener = (wiring) => {
+    handed.push(wiring);
+    const { open, ...button } = wiring;
+    return React.createElement('button', { type: 'button', className: open ? 'mine is-open' : 'mine', ...button });
+  };
+  const menu = renderHook(t, () => Menu({ label: 'More actions', items: items([]), opener }));
+  assert.equal(findByClass(menu.tree, 'wm-menu-open').length, 0);
+  const wiring = (open) => ({ 'aria-label': 'More actions', 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: handed.at(-1).onClick, open });
+  assert.deepEqual(handed.at(-1), wiring(false));
+  findByClass(menu.tree, 'mine')[0].props.onClick();
+  assert.deepEqual(handed.at(-1), wiring(true));
+  assert.deepEqual(findByClass(menu.tree, 'wm-menu-item').map(textOf), ['Duplicate', 'Delete']);
+  findByClass(menu.tree, 'mine')[0].props.onClick();
+  assert.deepEqual(handed.at(-1), wiring(false));
+  assert.equal(findByClass(menu.tree, 'wm-menu-list').length, 0);
+});
+
 test('the menu paints off the shared roles alone, and gym reaches it through the index', () => {
   const css = fs.readFileSync(path.join(DS, '../styles/global.css'), 'utf8');
-  for (const rule of ['.wm-menu {', '.wm-menu-open {', '.wm-menu-list {', '.wm-menu-item {']) {
+  for (const rule of ['.wm-menu {', '.wm-menu-open {', '.wm-menu-list {', '.wm-menu-item {', '.wm-menu-separator {', '.wm-menu-key {']) {
     assert.equal(css.includes(rule), true, rule);
   }
+  const corner = (rule) => css.slice(css.indexOf(`${rule} {`)).match(/border-radius:\s*([^;]+);/)[1];
+  assert.deepEqual(['.wm-menu-list', '.wm-menu-item', '.wm-menu-key'].map(corner), ['var(--radius-surface)', 'var(--radius-mark)', 'var(--radius-mark)']);
   const block = css.slice(css.indexOf('.wm-menu {'));
   assert.equal(/--gym-/.test(block), false, 'no product token in the design system');
   assert.equal(fs.readFileSync(path.join(DS, 'index.js'), 'utf8').includes("export { Menu } from './core/Menu.jsx';"), true);
