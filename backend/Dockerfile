@@ -72,9 +72,10 @@ RUN ! nm -C build/windmill_server build/windmill_mcp_http build/windmill_resum_s
 
 ########################  test  ########################
 # Every suite ctest registers, side by side, with no database beside them, so their Postgres cases skip (RUNNING.md
-# §7). The runtime stage takes its files from this stage, so a red suite fails the image.
+# §7); a suite with no TIMEOUT of its own fails after 10 minutes. The runtime stage takes its files from this stage, so
+# a red suite fails the image.
 FROM build AS test
-RUN ctest --test-dir build --output-on-failure -j"$(nproc)"
+RUN ctest --test-dir build --output-on-failure --timeout 600 -j"$(nproc)"
 
 ########################  runtime  ########################
 # Same Ubuntu 22.04 userland as the builder, so glibc/libstdc++ ABI matches exactly.
