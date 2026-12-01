@@ -120,14 +120,15 @@ class FixSheetNumberEntryTests {
     fun aGermanLoadShowsItsCommaAndReadsBothSeparators() {
         val saved = mutableListOf<SetFix>()
         sheet(saved)
-        compose.onNodeWithContentDescription("Load, kg").assertTextEquals("82,5")
-        compose.onNodeWithContentDescription("Load, kg").performClick().performTextReplacement("72,25")
-        compose.onNodeWithContentDescription("Load, kg").assertTextEquals("72,25")
-        compose.onNodeWithContentDescription("Load, kg").performImeAction()
-        compose.onNodeWithContentDescription("Load, kg").assertTextEquals("72,25")
-        compose.onNodeWithContentDescription("Load, kg").performTextReplacement("70.5")
-        compose.onNodeWithContentDescription("Load, kg").assertTextEquals("70,5")
-        compose.onNodeWithText("Save fix").performClick()
+        val load = string(R.string.gym_logger_stepper_spoken, string(R.string.gym_logger_load), string(R.string.gym_readout_kg))
+        compose.onNodeWithContentDescription(load).assertTextEquals("82,5")
+        compose.onNodeWithContentDescription(load).performClick().performTextReplacement("72,25")
+        compose.onNodeWithContentDescription(load).assertTextEquals("72,25")
+        compose.onNodeWithContentDescription(load).performImeAction()
+        compose.onNodeWithContentDescription(load).assertTextEquals("72,25")
+        compose.onNodeWithContentDescription(load).performTextReplacement("70.5")
+        compose.onNodeWithContentDescription(load).assertTextEquals("70,5")
+        compose.onNodeWithText(string(R.string.gym_fix_save)).performClick()
         compose.runOnIdle { assertEquals(listOf(SetFix(weightKg = 70.5)), saved) }
     }
 

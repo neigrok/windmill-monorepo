@@ -54,34 +54,42 @@ class TranslationsTests {
 
     private fun specifiers(text: String): Set<String> = specifier.findAll(text.replace("%%", "")).map { it.value }.toSet()
 
-    // An ASCII quote Android does not read as itself: one not escaped with a backslash.
-    private fun bareQuote(text: String): Boolean = Regex("""(?<!\\)['"]""").containsMatchIn(text)
+    // A message that takes arguments is formatted, and there a `%` that opens no placeholder and is no `%%` throws.
+    private fun strayPercent(text: String, formatted: Boolean): Boolean = formatted && '%' in specifier.replace(text.replace("%%", ""), "")
+
+    // Translations write typographic quotes; an ASCII one, escaped or not, is a slip.
+    private fun asciiQuote(text: String): Boolean = Regex("""['"]""").containsMatchIn(text)
 
     // What a translation gets wrong against its English, one line per fault, by resource name.
     private fun faults(english: Catalog, translation: Catalog, language: Locale): List<String> {
         val rules = PluralRules.forLocale(language)
         val categories = rules.keywords.toSortedSet()
-        // A form that can only ever mean exactly one may say so in words, as English "a set" does.
+        // A form that can only ever mean exactly one may say so in words, as English "a set" does, dropping the count alone.
         val oneIsOne = rules.getAllKeywordValues("one")?.toSet() == setOf(1.0)
         val missing = (english.names - translation.names).map { "$it: missing" }
         val extra = (translation.names - english.names).map { "$it: ${if (it in english.fixed) "not for translation" else "not in English"}" }
         val kind = (translation.strings.keys.filter { it in english.plurals } + translation.plurals.keys.filter { it in english.strings })
             .map { "$it: ${if (it in english.plurals) "a string where English has plurals" else "plurals where English has a string"}" }
         val strings = translation.strings.filterKeys { it in english.strings }.flatMap { (name, text) ->
+            val said = specifiers(english.strings.getValue(name))
             listOfNotNull(
-                "$name: placeholders ${specifiers(text)} for ${specifiers(english.strings.getValue(name))}"
-                    .takeIf { specifiers(text) != specifiers(english.strings.getValue(name)) },
-                "$name: an ASCII quote".takeIf { bareQuote(text) },
+                "$name: placeholders ${specifiers(text)} for $said".takeIf { specifiers(text) != said },
+                "$name: a % that opens no placeholder".takeIf { strayPercent(text, said.isNotEmpty()) },
+                "$name: an ASCII quote".takeIf { asciiQuote(text) },
             )
         }
         val plurals = translation.plurals.filterKeys { it in english.plurals }.flatMap { (name, items) ->
-            val said = specifiers(english.plurals.getValue(name).getValue("other"))
-            val forms = listOfNotNull("$name: forms ${items.keys.toSortedSet()} for ${language.language}'s $categories".takeIf { items.keys.toSortedSet() != categories })
-            forms + items.flatMap { (quantity, text) ->
-                val dropsTheNumber = quantity == "one" && oneIsOne && specifiers(text).all { it in said }
+            val forms = english.plurals.getValue(name)
+            val said = specifiers(forms.getValue("other"))
+            // The count is what English's own one-form drops, or the only placeholder there is.
+            val count = (said - specifiers(forms["one"] ?: forms.getValue("other"))).ifEmpty { said.takeIf { it.size == 1 }.orEmpty() }
+            val wrongForms = listOfNotNull("$name: forms ${items.keys.toSortedSet()} for ${language.language}'s $categories".takeIf { items.keys.toSortedSet() != categories })
+            wrongForms + items.flatMap { (quantity, text) ->
+                val dropsTheCount = quantity == "one" && oneIsOne && specifiers(text).all { it in said } && (said - specifiers(text)).all { it in count }
                 listOfNotNull(
-                    "$name/$quantity: placeholders ${specifiers(text)} for $said".takeIf { specifiers(text) != said && !dropsTheNumber },
-                    "$name/$quantity: an ASCII quote".takeIf { bareQuote(text) },
+                    "$name/$quantity: placeholders ${specifiers(text)} for $said".takeIf { specifiers(text) != said && !dropsTheCount },
+                    "$name/$quantity: a % that opens no placeholder".takeIf { strayPercent(text, said.isNotEmpty()) },
+                    "$name/$quantity: an ASCII quote".takeIf { asciiQuote(text) },
                 )
             }
         }
@@ -194,5 +202,34 @@ class TranslationsTests {
             "gym_sets/other: an ASCII quote",
         ), faults(english, wrong, russian))
         assertEquals(listOf("gym_sets: forms [one, other] for id's [other]"), faults(english, indonesian, Locale.forLanguageTag("id")))
+    }
+
+    // A formatted message's stray `%`, an escaped ASCII quote, and a one-form that drops more than the count.
+    @Test fun theCheckFindsAFormatSlipAndAOneFormThatLosesItsOtherValue() {
+        val english = Catalog.read(listOf("""
+            <resources>
+                <string name="gym_x">%1${'$'}s of %2${'$'}s</string>
+                <string name="gym_y">Done</string>
+                <plurals name="gym_done">
+                    <item quantity="one">%1${'$'}s of %2${'$'}s set</item>
+                    <item quantity="other">%1${'$'}s of %2${'$'}s sets</item>
+                </plurals>
+            </resources>
+        """.trimIndent()))
+        val slips = Catalog.read(listOf("""
+            <resources>
+                <string name="gym_x">%1${'$'}s von %2${'$'}s, zu 100%</string>
+                <string name="gym_y">Fertig\'s</string>
+                <plurals name="gym_done">
+                    <item quantity="one">Ein Satz von %1${'$'}s</item>
+                    <item quantity="other">%1${'$'}s von %2${'$'}s Sätzen</item>
+                </plurals>
+            </resources>
+        """.trimIndent()))
+        assertEquals(listOf(
+            "gym_x: a % that opens no placeholder",
+            "gym_y: an ASCII quote",
+            "gym_done/one: placeholders [%1\$s] for [%1\$s, %2\$s]",
+        ), faults(english, slips, Locale.GERMAN))
     }
 }

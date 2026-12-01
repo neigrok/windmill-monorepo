@@ -1,6 +1,7 @@
 package works.windmill.gym.ui
 
 import works.windmill.platform.R as PlatformR
+import works.windmill.platform.i18n.formats
 import works.windmill.platform.i18n.joined
 import works.windmill.platform.i18n.text
 import works.windmill.platform.i18n.Words
@@ -462,7 +463,7 @@ private fun SessionHead(summary: SessionSummary) {
     val colors = MaterialTheme.colorScheme
     val gymColors = MaterialTheme.gymColors
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(headLine(summary).text(), style = WindmillType.detail, color = colors.onSurfaceVariant)
+        Text(formats().capitalized(headLine(summary).text()), style = WindmillType.detail, color = colors.onSurfaceVariant)
         Text(stringResource(R.string.gym_session_volume), style = WindmillType.caption, color = colors.onSurfaceVariant)
         Text(summary.tonnageKg?.let { stringResource(R.string.gym_readout_kilograms, Readout.weight(it).text()) } ?: "—",
             style = GymType.sessionVolume, color = colors.onSurface)

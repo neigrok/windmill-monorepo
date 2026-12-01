@@ -103,8 +103,21 @@ class AppLanguageTests {
         ), written)
     }
 
+    // A line that opens with a weekday takes the capital its language gives a sentence's start: French writes weekdays lowercase.
     @Test fun textOpeningALineTakesTheLanguagesCapital() {
         assertEquals(listOf("Today", "Heute", "Вчера", "আজ"), listOf("en" to "today", "de" to "heute", "ru" to "вчера", "bn" to "আজ").map { (tag, text) -> formats(tag).capitalized(text) })
+        val french = formats("fr-FR-u-nu-latn")
+        assertEquals(listOf("mardi", "Mardi"), french.date(LocalDate.of(2026, 11, 3), "EEEE").let { listOf(it, french.capitalized(it)) })
+    }
+
+    // A value that rounds to zero carries no sign, and a weight is written in one run of digits.
+    @Test fun aRoundedZeroHasNoSignAndAMeasureIsNotGrouped() {
+        val english = formats("en-US-u-nu-latn")
+        assertEquals(listOf("0", "0", "0", "−0.1", "−0.01", "+0.5", "0"),
+            listOf(english.number(-0.0, 2), english.number(-0.004, 2), english.number(-0.04, 1), english.number(-0.05, 1),
+                english.number(-0.006, 2), english.number(0.5, 1, signed = true), english.number(0.0, 1, signed = true)))
+        assertEquals(listOf("12,345", "12345", "12345.5"), listOf(english.number(12345), english.number(12345, grouped = false),
+            english.number(12345.5, 2, grouped = false)))
     }
 
     // Spelled under the system's language, a number argument and a number value are written as that language writes them.

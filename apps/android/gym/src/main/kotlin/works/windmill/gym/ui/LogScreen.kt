@@ -64,6 +64,7 @@ import works.windmill.platform.telemetry.LocalTelemetry
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.ui.graphics.Color
+import works.windmill.platform.i18n.formats
 import works.windmill.platform.i18n.text
 import works.windmill.platform.i18n.Words
 
@@ -211,7 +212,7 @@ fun LogScreen(
                 }
                 days.forEach { day ->
                     item("header:day:${day.date}") {
-                        Text(day.heading.text(), style = WindmillType.detailLabel, color = colors.onSurfaceVariant)
+                        Text(formats().capitalized(day.heading.text()), style = WindmillType.detailLabel, color = colors.onSurfaceVariant)
                     }
                     items(day.entries, key = { "entry:${it.key}" }) { entry ->
                         when (entry) {

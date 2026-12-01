@@ -363,9 +363,9 @@ Russian, Bengali and Indonesian. `AppLanguage` (`platform/i18n/AppLanguage.kt`) 
 languages it ships, matched by language alone (de-AT is German, pt-PT Portuguese, `in` and `id` Indonesian), else
 English. On Android 13 and later the system's per-app language setting offers the eight that
 `app/src/main/res/xml/locales_config.xml` lists, and the language chosen there stands first in that list; the app has
-no picker of its own. The build reads its `localeFilters` off the same file, so library strings, such as Material's
-date picker, speak only those languages. Debug builds carry the pseudolocales: Developer options' English (XA)
-draws every string longer and accented, for checking layouts.
+no picker of its own. The build reads its `localeFilters` off the same file, so a release build's library strings, such
+as Material's date picker, speak only those languages. Debug builds carry the pseudolocales, and with them the
+libraries' Arabic: Developer options' English (XA) draws every string longer and accented, for checking layouts.
 
 Copy a person reads is a string resource in the module that reads it:
 `gym/src/main/res/values/strings_<area>.xml`, one file per area (the welcome carousel keeps `onboarding.xml`),
@@ -380,8 +380,10 @@ A new or changed string ships in all eight languages in the same change: its tra
 beside `values/`, in a file of the same name, translatable entries only. A plural gives every form its language uses:
 one, few, many and other in Russian; one, many and other in Spanish, French and Portuguese; other alone in
 Indonesian; one and other in German and Bengali. `TranslationsTests` (`:app`) reads every `values*/` file of the three
-modules and fails on a missing or extra name, a placeholder that differs from the English, a plural form the language
-lacks or does not use, and an ASCII quote; lint's `MissingTranslation` and `ExtraTranslation` fail the build too.
+modules and fails on a missing or extra name, a string where English has plurals or the reverse, a placeholder that
+differs from the English, a `%` that opens no placeholder in a formatted message, a plural form the language lacks or
+does not use, a one-form that drops more than the count, and an ASCII quote; lint's `MissingTranslation` and
+`ExtraTranslation` fail every build, release included.
 
 - A composable reads `stringResource(R.string.x, …)`; code outside composition reads `context.getString(…)`.
 - Copy decided where no Context stands — a readout in `gym/presentation`, a store's refusal, Coach's models, a
@@ -395,10 +397,12 @@ lacks or does not use, and an ASCII quote; lint's `MissingTranslation` and `Extr
   string, and a number is never spelled out in words: other languages agree a number word with its noun.
 - `Formats` writes numbers, days and clock times in the formatting locale: the app's language with the person's region
   when they speak it (en-GB, de-AT), Latin digits always (`-u-nu-latn`, Bengali included). A whole number (`Int`,
-  `Long`) handed to a message or to `pluralString` is written by it; a decimal is `Words.Number(value, fraction)`;
-  a day is `Words.Date(date, skeleton)` with a Unicode date skeleton (`dMMMy`, `EEEdMMM`, `MMMM`), so the locale
-  orders it and names its weekday and month; a clock time is `Words.Time` on the phone's 24-hour or 12-hour setting;
-  a range is `Readout.range`. A composable reads `formats()`. No month table, AM/PM or hand-joined digits.
+  `Long`) handed to a message or to `pluralString` is written by it, grouped as the locale groups thousands; a decimal
+  is `Words.Number(value, fraction)`, and a weight, load, tonnage or estimate is `grouped = false`, one run of digits; a
+  value that rounds to zero carries no sign; a day is `Words.Date(date, skeleton)` with a Unicode date skeleton
+  (`dMMMy`, `EEEdMMM`, `MMMM`), so the locale orders it and names its weekday and month; a clock time is `Words.Time`
+  on the phone's 24-hour or 12-hour setting; a range is `Readout.range`. A composable reads `formats()`. No month
+  table, AM/PM or hand-joined digits.
 - Placeholders are positional `%1$s`, given a value `Formats` already wrote. `%d` and `%f` format in the system's
   locale and print Bengali digits on a Bengali phone.
 - A number field holds its value with a point (`NumberEntry.text`, `Bodyweight.field`) and shows the person's own
@@ -407,7 +411,8 @@ lacks or does not use, and an ASCII quote; lint's `MissingTranslation` and `Extr
 - A sentence is one message: a value fills a placeholder, never a fragment beside it. Words said one after another
   join through `platform_words_joined` ("%1$s · %2$s"), which is `translatable="false"`. A word that could read two
   ways ("Set", "max", "All") carries a translator note above it.
-- Translated text is capitalised in the app's language (`Formats.capitalized`); no code reads meaning out of it.
+- Translated text is capitalised in the app's language (`Formats.capitalized`), as a line that opens with a weekday is
+  (French and Russian write weekdays lowercase); no code reads meaning out of it.
 - User content, server text, test tags, telemetry names and log lines stay in Kotlin.
 - `CopyInResourcesTests` (`:app`) reads the main Kotlin of `:app`, `:platform` and `:gym`, previews aside, and fails on:
   - a literal of two words or more, unless it is handed to `check`, `checkNotNull`, `require`, `requireNotNull`,

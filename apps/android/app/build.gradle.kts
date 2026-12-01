@@ -174,8 +174,8 @@ android {
     lint {
         checkDependencies = true
         error += "UnusedResources"
-        // A string some shipped language lacks, or one only a translation holds, fails the build.
-        error += listOf("MissingTranslation", "ExtraTranslation", "MissingQuantity", "ImpliedQuantity")
+        // A string some shipped language lacks, or one only a translation holds, fails every build, release included.
+        fatal += listOf("MissingTranslation", "ExtraTranslation")
         // Lint's plural table predates CLDR's `many` for Spanish, French and Portuguese, which Android's ICU picks, and it
         // reads the locale config's `id` as another language than Indonesian's folder `in`; TranslationsTests checks both.
         disable += listOf("UnusedQuantity", "UnusedTranslation")
@@ -222,7 +222,7 @@ dependencies {
 }
 
 // ObservabilityDocTests reads the sources it names and the doc it holds to them; ThemeRolesTests and CopyInResourcesTests
-// read every screen, and CopyInResourcesTests the manifests.
+// read every screen, CopyInResourcesTests the manifests, and TranslationsTests every module's resources.
 tasks.withType<Test>().configureEach {
     val doc = rootProject.file("../../docs/ANDROID_OBSERVABILITY.md")
     systemProperty("windmill.android", rootProject.projectDir.absolutePath)
@@ -230,6 +230,6 @@ tasks.withType<Test>().configureEach {
     inputs.file(doc)
     for (module in listOf("app", "platform", "gym")) inputs.dir(rootProject.file("$module/src/main/kotlin"))
     for (module in listOf("app", "gym")) inputs.dir(rootProject.file("$module/src/debug/kotlin"))
-    inputs.dir(rootProject.file("app/src/main/res"))
+    for (module in listOf("app", "platform", "gym")) inputs.dir(rootProject.file("$module/src/main/res"))
     for (module in listOf("app", "gym")) inputs.file(rootProject.file("$module/src/main/AndroidManifest.xml"))
 }

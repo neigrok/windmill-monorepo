@@ -25,8 +25,9 @@ sealed interface Words : Serializable {
     // Text that already is what is said: a name, the server's own sentence.
     data class Plain(val text: String) : Words
 
-    // A number in the app's language, with at most `fraction` decimals; `signed` writes a plus before a positive one.
-    data class Number(val value: kotlin.Number, val fraction: Int = 0, val signed: Boolean = false) : Words
+    // A number in the app's language, with at most `fraction` decimals; `signed` writes a plus before a positive one, and
+    // `grouped` off keeps a measure such as a weight in one run of digits.
+    data class Number(val value: kotlin.Number, val fraction: Int = 0, val signed: Boolean = false, val grouped: Boolean = true) : Words
 
     // A calendar day in the app's language, from a Unicode date skeleton such as "dMMMy" or "EEEEdMMM".
     data class Date(val date: LocalDate, val skeleton: String) : Words
@@ -38,7 +39,7 @@ sealed interface Words : Serializable {
         is Message -> if (args.isEmpty()) context.getString(id) else context.getString(id, *args.spelled(context))
         is Counted -> context.pluralString(id, count, *args.spelled(context))
         is Plain -> text
-        is Number -> Formats(context).number(value, fraction, signed)
+        is Number -> Formats(context).number(value, fraction, signed, grouped)
         is Date -> Formats(context).date(date, skeleton)
         is Time -> Formats(context).time(time, hours24)
     }

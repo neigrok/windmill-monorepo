@@ -68,8 +68,8 @@ class FinishTests {
         }
     }
 
-    @Test fun volumeKeepsOrdinaryGroupingAndUsesCompleteFiniteScientificReadouts() {
-        assertEquals(listOf("0", "2,505", "1,234.56", null, null),
+    @Test fun volumeIsOneRunOfDigitsAndUsesCompleteFiniteScientificReadouts() {
+        assertEquals(listOf("0", "2505", "1234.56", null, null),
             listOf(0.0, 2505.0, 1234.56, null, Double.POSITIVE_INFINITY).map { Finish.volume(it)?.spelled() })
         assertEquals("1.7976931348623157e+308", Finish.volume(Double.MAX_VALUE).spelled())
         assertEquals("1e+21", Finish.volume(1e21).spelled())

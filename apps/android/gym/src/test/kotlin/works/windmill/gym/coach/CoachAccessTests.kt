@@ -147,7 +147,7 @@ class CoachAccessTests {
             Board(CoachTurnRefusal.Shortfall(null), false, "Your AI allowance has no room for this request.", null),
             Board(CoachTurnRefusal.Allowance("concurrency_exhausted"), true, "Your earlier AI requests hold every slot you have. Each frees when its cost is confirmed, at most 10 minutes after it began.", null),
             Board(CoachTurnRefusal.Allowance("concurrency_exhausted"), false, "Your earlier AI requests hold every slot you have. Each frees when its cost is confirmed, at most 10 minutes after it began.", null),
-            Board(CoachTurnRefusal.Unanswered, false, "Coach didn’t answer. Try again in a moment", null),
+            Board(CoachTurnRefusal.Unanswered, false, "Coach didn’t answer. Try again in a moment.", null),
         )) {
             assertEquals(board.words, board.refusal.said(board.anonymous, clock24 = false, zone = utc).spelled())
             assertEquals(board.words, board.door, board.refusal.recovery(board.anonymous))
