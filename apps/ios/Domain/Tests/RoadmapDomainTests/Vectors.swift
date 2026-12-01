@@ -324,13 +324,13 @@ extension BoardRead {
 }
 
 extension EffectsRead {
-  // A case's read over `graph`: its selection, the draft's sides it names (its roadmap as stored where it names none, no
-  // roadmap where it names null), the roadmap it attaches, complete or not, and the steps it grafts, as `ImportSteps`
-  // takes them.
-  static func asked(_ input: JSON, over graph: FollowGraph) throws -> EffectsRead {
+  // A case's read over `graph`, read from `account` where the case gives one: its selection, the draft's sides it names
+  // (its roadmap as stored where it names none, no roadmap where it names null, else the roadmap of that id), the roadmap
+  // it attaches, complete or not, and the steps it grafts, as `ImportSteps` takes them.
+  static func asked(_ input: JSON, over graph: FollowGraph, in account: RoadmapAccount? = nil) throws -> EffectsRead {
     let strings = { (list: JSON) throws -> [String] in try list.asArray().map { try $0.asString() } }
     let links = try input["links"].map { links in
-      let roadmap = try links["roadmap"].map { roadmap -> Links.Roadmap in roadmap.isNull ? .none : .opens(complete: try roadmap.member("complete").asBool()) }
+      let roadmap = try links["roadmap"].map { roadmap -> Links.Roadmap in roadmap.isNull ? .none : .opens(try roadmap.asString()) }
       return Links(requires: try strings(links.member("requires")), opens: try strings(links.member("opens")), roadmap: roadmap ?? .asStored)
     }
     let graft = try input.optional("graft") { graft in
@@ -347,7 +347,7 @@ extension EffectsRead {
                                done: try graft.optional("done", strings) ?? [])
     }
     return EffectsRead(graph, ids: try strings(input.member("ids")), links: links, attach: try input["attach"].map { try $0.member("complete").asBool() },
-                       graft: graft)
+                       graft: graft, account: account)
   }
 
   var form: JSON {

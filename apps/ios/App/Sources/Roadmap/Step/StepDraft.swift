@@ -202,12 +202,12 @@ final class StepDraft: Identifiable {
 
   // Where the step lands once written, as the domain reads it over the draft's sides (`EffectsRead.lands`), as the web's
   // editor does (`StepDraft.placement`): its group, and the steps it requires that are not done, in the order chosen. The
-  // roadmap it opens is the draft's where the draft changes it, complete or not as the person's account reads it.
+  // roadmap it opens is the draft's where the draft changes it, which the person's account reads as it would the pointer.
   var lands: EffectsRead.Lands? {
-    let roadmap: EffectsRead.Links.Roadmap = fields.roadmap == base.roadmap ? .asStored
-      : fields.roadmap.map { .opens(complete: room.account.isComplete($0)) } ?? .none
+    guard let open else { return nil }
+    let roadmap: EffectsRead.Links.Roadmap = fields.roadmap == base.roadmap ? .asStored : fields.roadmap.map { .opens($0) } ?? .none
     let links = EffectsRead.Links(requires: fields.step.requires, opens: fields.step.opens, roadmap: roadmap)
-    return open?.effects(of: [step.description], links: links).lands
+    return EffectsRead(open.graph, ids: [step.description], links: links, account: room.account).lands
   }
 
   // Whether the form says where the step will land: of a new step, and of a step only where the change would move it to

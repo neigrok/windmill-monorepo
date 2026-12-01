@@ -159,6 +159,7 @@ export class ReplicaRoadmap {
           status: step.status === 'none' ? undefined : step.status,
           description: step.description || undefined, links: step.links.length ? step.links : undefined,
           opens: pointer?.present ? pointer.opens : undefined,
+          ...(step.branch ? { owns: step.branch } : {}),
           ...(openings.has(step.id) ? { opening: openings.get(step.id) } : {}),
         };
       }),

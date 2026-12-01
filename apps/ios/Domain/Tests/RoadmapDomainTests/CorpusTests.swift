@@ -41,7 +41,7 @@ struct CorpusTests {
       switch operation {
       case "activity": return try account.graph(tree).map { ActivityRead($0, step: try input.optionalString("step")).form } ?? .null
       case "effects":
-        return try account.graph(tree).map { try EffectsRead.asked(input, over: $0).form } ?? .null
+        return try account.graph(tree).map { try EffectsRead.asked(input, over: $0, in: account).form } ?? .null
       case "progress": return account.progress(tree)?.form ?? .null
       case "guides": return .array(account.guides(tree).map(\.form))
       case "openings": return .array(account.openings(of: tree).map(\.form))

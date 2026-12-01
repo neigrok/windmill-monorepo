@@ -576,7 +576,7 @@ export class ProposalFold {
     const state = roadmap.state(nodeId);
     return { writes: [{ t: 'progress', id: nodeId, register: 'mark', value: { status, outOfOrder: false } }], unchanged: (state === 'complete') === (status === 'complete'),
       marks: () => {
-        if (roadmap.openings.has(nodeId)) return refusal(AbilityCodes.opensRoadmap, nodeId);
+        if (new EffectsRead(roadmap.graph, [nodeId]).marks === false) return refusal(AbilityCodes.opensRoadmap, nodeId);
         return status === 'complete' && state === 'locked' ? refusal(AbilityCodes.stepLocked, nodeId) : null;
       } };
   }

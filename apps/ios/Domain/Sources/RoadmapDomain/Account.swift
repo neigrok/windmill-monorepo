@@ -324,6 +324,21 @@ public struct RoadmapAccount: Sendable {
     })
   }
 
+  // The account as a pointer from `step` in roadmap `tree` to `target` would leave it: the pointer replaces any the step
+  // holds, and a step the roadmap holds no record of stands in it. What the step comes to is then the account's own rule:
+  // a pointer at a root that stands follows that roadmap, one at anything else dangles and leaves the step its mark.
+  public func pointing(_ step: String, in tree: String, at target: String) -> RoadmapAccount {
+    let trees = self.trees.map { (held: RoadmapTree) -> RoadmapTree in
+      guard held.id.utf8.elementsEqual(tree.utf8) else { return held }
+      let holds = held.nodes.contains { $0.id.utf8.elementsEqual(step.utf8) }
+      return RoadmapTree(id: held.id, present: held.present, read: held.read, own: held.own, updatedAt: held.updatedAt,
+                         stampedAt: held.stampedAt, parent: held.parent, meta: held.meta,
+                         nodes: holds ? held.nodes : held.nodes + [Step(id: step)], edges: held.edges, kinds: held.kinds,
+                         marks: held.marks, pointers: held.pointers + [RoadmapTree.Pointer(node: step, present: true, opens: target)])
+    }
+    return RoadmapAccount(trees, told: told.map { Told(tree: String(decoding: $0.key, as: UTF8.self), counts: $0.value) })
+  }
+
   // The graph of a standing roadmap that is read, its steps complete and dated as the account reads them.
   public func graph(_ id: String) -> FollowGraph? {
     guard let tree = standingTree(id), let progress = progress(id) else { return nil }

@@ -902,7 +902,7 @@
       ],
       "tree": "T",
       "ids": ["new"],
-      "links": {"requires": ["plan"], "opens": [], "roadmap": {"complete": true}}
+      "links": {"requires": ["plan"], "opens": [], "roadmap": "S"}
     },
     "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": [], "opens": ["plan"]}, "lands": {"column": "done", "unmet": []}, "pasted": null}
   },
@@ -934,7 +934,7 @@
       ],
       "tree": "T",
       "ids": ["sail"],
-      "links": {"requires": ["plan"], "opens": [], "roadmap": {"complete": false}}
+      "links": {"requires": ["plan"], "opens": [], "roadmap": "S"}
     },
     "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": true, "follow": [], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["sail"], "opens": ["plan", "sail"]}, "lands": {"column": "upNext", "unmet": []}, "pasted": null}
   },
@@ -1000,5 +1000,91 @@
       "links": {"requires": ["plan"], "opens": []}
     },
     "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": true, "follow": [], "marks": false, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["sail"], "opens": ["plan", "sail"]}, "lands": {"column": "done", "unmet": []}, "pasted": null}
+  },
+  {
+    "name": "A new step its draft points at a complete subtree lands Up next: a pointer opens only a root, so it dangles and the step holds no mark",
+    "input": {
+      "operation": "effects",
+      "trees": [
+        {
+          "id": "T",
+          "meta": {"title": "My year"},
+          "nodes": [
+            {"id": "plan", "label": "Plan the year", "ord": "a0"},
+            {"id": "knots", "label": "Knots", "ord": "a1", "branch": "K"}
+          ],
+          "edges": [{"from": "plan", "to": "knots", "present": true}],
+          "marks": [{"node": "plan", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 1000}],
+          "pointers": []
+        },
+        {
+          "id": "K",
+          "parent": {"tree": "T", "step": "knots"},
+          "meta": {"title": "Knots"},
+          "nodes": [
+            {"id": "bowline", "label": "Tie a bowline", "ord": "a0"}
+          ],
+          "marks": [{"node": "bowline", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 3000}]
+        }
+      ],
+      "tree": "T",
+      "ids": ["new"],
+      "links": {"requires": ["plan"], "opens": [], "roadmap": "K"}
+    },
+    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": [], "opens": ["plan"]}, "lands": {"column": "upNext", "unmet": []}, "pasted": null}
+  },
+  {
+    "name": "A new step its draft points at its own roadmap lands Up next: the pointer closes a loop, which never completes",
+    "input": {
+      "operation": "effects",
+      "trees": [
+        {
+          "id": "T",
+          "meta": {"title": "My year"},
+          "nodes": [
+            {"id": "plan", "label": "Plan the year", "ord": "a0"}
+          ],
+          "edges": [],
+          "marks": [{"node": "plan", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 1000}],
+          "pointers": []
+        }
+      ],
+      "tree": "T",
+      "ids": ["new"],
+      "links": {"requires": ["plan"], "opens": [], "roadmap": "T"}
+    },
+    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": [], "opens": ["plan"]}, "lands": {"column": "upNext", "unmet": []}, "pasted": null}
+  },
+  {
+    "name": "A step whose subtree is gone takes no mark of its own, its mark counted as it reads",
+    "input": {
+      "operation": "effects",
+      "trees": [
+        {
+          "id": "T",
+          "meta": {"title": "My year"},
+          "nodes": [
+            {"id": "plan", "label": "Plan the year", "ord": "a0"},
+            {"id": "sail", "label": "Learn to sail", "ord": "a1", "branch": "S"},
+            {"id": "maya", "label": "Take Maya sailing", "ord": "a2"}
+          ],
+          "edges": [{"from": "plan", "to": "sail", "present": true}, {"from": "sail", "to": "maya", "present": true}],
+          "marks": [{"node": "plan", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 1000}, {"node": "sail", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 2000}],
+          "pointers": []
+        },
+        {
+          "id": "S",
+          "present": false,
+          "parent": {"tree": "T", "step": "sail"},
+          "meta": {"title": "Learn to sail"},
+          "nodes": [
+            {"id": "dinghy", "label": "Sail a dinghy", "ord": "a0"}
+          ]
+        }
+      ],
+      "tree": "T",
+      "ids": ["sail"]
+    },
+    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya"], "marks": false, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["sail", "maya"], "opens": ["plan", "sail"]}, "lands": null, "pasted": null}
   }
 ]

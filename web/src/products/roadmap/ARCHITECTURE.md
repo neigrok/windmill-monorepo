@@ -464,8 +464,9 @@ them.
 
 The domain's `completedOf` (`domain/account.js`, which `model/domainReads.js` reads the room's tree through) is the one
 rule: a step that opens a tree is complete exactly when that tree is, whatever its mark and its prerequisites, and one
-whose pointer leads nowhere follows its mark. No hand marks a step that opens a tree, its pointer leading nowhere or
-not, as the domain writes no mark on one (`takesMark`, `model/domainReads.js`, the domain's `EffectsRead.marks`): no door
+whose pointer leads nowhere follows its mark. No hand marks a step that opens or owns a tree, its pointer leading
+nowhere or its subtree gone or not, as the domain writes no mark on one (`takesMark`, `model/domainReads.js`, the domain's
+`EffectsRead.marks`, over the room's records, which carry the subtree a step owns as `owns`): no door
 offers Complete or Reset on it, `markDoneTargets` leaves it out, and `RoomProgress.mark` changes and sends nothing for
 one. A mark that such a step already holds, made before the pointer arrived, is set aside
 (`SyncSession.owedFrames`): it stays on the device as it is, and while the lattice record holds a pointer it is not sent
