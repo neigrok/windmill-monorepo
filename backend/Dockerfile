@@ -49,19 +49,16 @@ WORKDIR /src
 COPY . .
 COPY --from=contract / /contract/
 
-# Configure once, then build the two service binaries, the probe server the sync conformance runs against, the offline
-# tools and every test suite. Every suite ctest registers must be listed, or ctest fails on a missing executable, not a
-# red test. ccache keeps its objects in a cache mount, which no layer carries and Backend CI keeps between runs
-# (.github/workflows/backend.yml), so a rebuild compiles only what its change reaches; the statistics it prints last
-# are this build's own.
+# Configure once, then build every default target in one parallel build: the two service binaries, the probe server the
+# sync conformance runs against, the offline tools and every test suite ctest registers. Naming targets would build
+# them one after another. ccache keeps up to 200 MB of objects, a few builds' worth, in a cache mount that no layer
+# carries and Backend CI keeps between runs (.github/workflows/backend.yml), so a rebuild compiles only what its change
+# reaches; the statistics it prints last are this build's own.
 RUN --mount=type=cache,id=backend-ccache,target=/root/.cache/ccache \
-    ccache --zero-stats \
+    ccache --max-size=200M --zero-stats \
  && cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DWM_API_CONTRACT_DIR=/contract -DWM_DROGON_PREFIX=/opt/drogon \
       -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
- && CCACHE_MAXSIZE=1G cmake --build build -j"$(nproc)" \
-      --target windmill_server windmill_server_test_clock windmill_mcp windmill_mcp_http windmill_server_probe \
-               windmill_rotate_sync_epoch windmill_resum_sync_digests windmill_subtree_inventory windmill_roadmap_adopt \
-               windmill_domain_tests windmill_mcp_tests windmill_adapters_tests windmill_sync_tests \
+ && cmake --build build -j"$(nproc)" \
  && ccache --show-stats
 RUN python3 deploy/sync_compatibility.py metadata /contract/sync build/sync-compatibility.json
 
