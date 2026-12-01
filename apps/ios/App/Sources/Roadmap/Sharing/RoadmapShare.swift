@@ -7,7 +7,9 @@ import RoadmapDomain
 // the open roadmap. It reads the roadmap's visibility from the phone's copy and writes it by the domain's `SetVisibility`
 // through the room's write door, `public` on and `private` off; the server then writes the reach of the roadmap and of
 // every subtree under it. A link opens for no one until the server holds the change, so the switch waits for an account
-// and a connection. While the roadmap is public the sheet hands out its share address (§4), with a connection or without.
+// and a connection, and while the phone's copy and Windmill's differ the sentence under it says when the link opens, or
+// that the old one keeps opening (09.1d to 09.1g). While the roadmap is public the sheet hands out its share address (§4),
+// with a connection or without.
 @Observable @MainActor
 final class ShareSheet: Identifiable {
   unowned let room: RoadmapModel
@@ -16,10 +18,14 @@ final class ShareSheet: Identifiable {
   // The visibility the switch last wrote, which it shows until the phone's copy is read again with it, so it never snaps
   // back.
   private(set) var turned: Bool?
+  // Windmill holds the roadmap public: the visibility of the server's copy as the phone last heard it, its confirmed row,
+  // which a change made on the phone reaches once it is sent and received.
+  private(set) var publicOnWindmill = false
 
   init(of tree: DomainKit.ID<RoadmapEntry>, room: RoadmapModel) {
     self.room = room
     self.tree = tree
+    follow()
   }
 
   // The roadmap, while the room has it open.
@@ -43,9 +49,16 @@ final class ShareSheet: Identifiable {
   // The visibility the phone's copy holds.
   var held: Bool { open?.tree.meta?.visibility == "public" }
 
-  // The phone's copy was read again: once it holds what the switch wrote, the switch reads it from there.
+  // The phone's copy was read again: once it holds what the switch wrote, the switch reads it from there, and what Windmill
+  // holds is read again beside it.
   func follow() {
     if turned == held { turned = nil }
+    do {
+      let confirmed = try room.runner.read(tree.tree) { try $0.confirmed(RoadmapMeta.self, RoadmapMeta.singleton) }
+      publicOnWindmill = try confirmed.map { try RoadmapMeta(Fields($0)).visibility == "public" } ?? false
+    } catch {
+      room.report(read: error)
+    }
   }
 
   // A step of the roadmap owns a subtree, which goes public with it (09.1c).
@@ -60,9 +73,23 @@ final class ShareSheet: Identifiable {
     return room.links?.sources.address(of: tree.description)
   }
 
-  // The one sentence under the switch that is true now (09.1a to 09.2b): why the switch waits, else who can see the roadmap.
+  // The sentence under the switch that is true now: signed out, why the switch waits (09.2a); while Windmill does not hold
+  // the phone's change yet, when its link opens (09.1d, 09.1e) or that the old link keeps opening (09.1f), offline adding
+  // when; else, offline, why the switch waits (09.2b), or who can see the roadmap (09.1a to 09.1c).
   var footer: String {
     if !signedIn { return String(localized: "Sign in to share a roadmap.") }
+    if isPublic && !publicOnWindmill {
+      switch (online, subtrees) {
+      case (true, false): return String(localized: "This link opens once the change reaches Windmill. Then anyone with it can view and fork this roadmap, and it can appear in the public gallery.")
+      case (true, true): return String(localized: "This link opens once the change reaches Windmill. Then anyone with it can view and fork this roadmap, subtrees included, and it can appear in the public gallery.")
+      case (false, false): return String(localized: "This link opens once the change reaches Windmill, when you’re online again. Then anyone with it can view and fork this roadmap, and it can appear in the public gallery.")
+      case (false, true): return String(localized: "This link opens once the change reaches Windmill, when you’re online again. Then anyone with it can view and fork this roadmap, subtrees included, and it can appear in the public gallery.")
+      }
+    }
+    if !isPublic && publicOnWindmill {
+      if !online { return String(localized: "The link keeps opening until the change reaches Windmill, when you’re online again.") }
+      return String(localized: "The link keeps opening until the change reaches Windmill.")
+    }
     if !online { return String(localized: "Sharing needs a connection.") }
     if !isPublic { return String(localized: "Only you can view this roadmap.") }
     if subtrees { return String(localized: "Anyone with this link can view and fork this roadmap, subtrees included, and it can appear in the public gallery.") }
@@ -130,8 +157,8 @@ struct ToldPress: PrimitiveButtonStyle {
   }
 }
 
-// The Share sheet (09.1a to 09.2b): a medium sheet with its close button, the switch over the sentence true now, and while
-// the roadmap is public Share Link, the system's share sheet, and Copy Link. Signed out the switch is dimmed and Sign In
+// The Share sheet (09.1a to 09.2b, 09.1d to 09.1g): a medium sheet with its close button, the switch over the sentence true
+// now, and while the roadmap is public Share Link, the system's share sheet, and Copy Link. Signed out the switch is dimmed and Sign In
 // stands at the sheet's foot, opening the shell's sign-in over the sheet.
 struct RoadmapShare: View {
   let share: ShareSheet
@@ -147,7 +174,9 @@ struct RoadmapShare: View {
             .foregroundStyle(turns ? RoadmapPalette.ink : RoadmapPalette.inkFaint).tint(RoadmapPalette.accent).disabled(!turns)
             .listRowBackground(RoadmapPalette.card).accessibilityIdentifier("roadmap-share-public")
         } footer: {
-          Text(share.footer).foregroundStyle(RoadmapPalette.inkDim).accessibilityIdentifier("roadmap-share-footer")
+          // Once the change reaches Windmill, the sentence that waited on it fades into the one true now (09.1d to 09.1b).
+          Text(share.footer).foregroundStyle(RoadmapPalette.inkDim).contentTransition(.opacity).animation(.default, value: share.footer)
+            .accessibilityIdentifier("roadmap-share-footer")
         }
         if let address = share.address {
           Section {

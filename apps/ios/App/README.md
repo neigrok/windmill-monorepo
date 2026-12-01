@@ -563,7 +563,7 @@ lands. A fork that comes to nothing says *Couldn’t fork this roadmap. Try agai
 request and what it tells, its holder deciding what the copy does. `SharingRequests` makes the three requests over HTTP
 with the account's token; a 503 is the server busy, and a request given up is no failure.
 
-Share (`RoadmapShare.swift`, 09.1a to 09.2b) is a medium sheet the title menu's *Share* raises over a root
+Share (`RoadmapShare.swift`, 09.1a to 09.2b, 09.1d to 09.1g) is a medium sheet the title menu's *Share* raises over a root
 (`ShareSheet`, which the room holds as `share` and lets go once another roadmap is open); a roadmap gone into has none.
 Its one switch, *Public link*, reads the roadmap's `visibility` from the phone's copy and writes it by the domain's
 `SetVisibility` through the room's write door, `public` on and `private` off, with no Undo and nothing to confirm, and
@@ -571,8 +571,14 @@ shows the choice at once while the phone's copy is read again; the
 server then writes the reach of the roadmap and of every subtree under it. The switch needs an account and a connection:
 signed out it is dimmed, the footer says *Sign in to share a roadmap.* and *Sign In* at the sheet's foot opens the shell's
 sign-in over the sheet (`AppModel.RoomSignIn.share`); offline it is dimmed and the footer says *Sharing needs a
-connection.* Otherwise the footer is the one sentence true now, naming subtrees where a step owns one. While the roadmap
-is public, with a connection or without, *Share Link* hands its share address (`/t/<id>` on the site,
+connection.* A link opens for no one until Windmill holds the change, so the sheet reads Windmill's visibility beside the
+phone's: the confirmed row of the roadmap's meta, the server's copy as the phone last heard it
+(`ScopeReader.confirmed`), read again with each read of the phone's copy (`ShareSheet.publicOnWindmill`). Public on the
+phone and not on Windmill, the footer says *This link opens once the change reaches Windmill.* before what public means;
+private on the phone while Windmill holds it public, *The link keeps opening until the change reaches Windmill.*;
+offline, either adds *when you’re online again*. Once the change arrives the sentence fades into the one true now.
+Otherwise the footer is the one sentence true now, naming subtrees where a step owns one. While the roadmap is public,
+with a connection or without, *Share Link* hands its share address (`/t/<id>` on the site,
 `RoadmapCover.Sources.address(of:)`) to the system's share sheet and *Copy Link* puts it on the pasteboard. Export
 (`RoadmapExport.swift`, 09.3, 07.11b), in the title menu and in a roadmap gone into's … menu, writes the open roadmap by
 the domain's `PlanFile(_:in:)`, the plan grammar's file of the phone's copy as the room shows it, and hands it to the

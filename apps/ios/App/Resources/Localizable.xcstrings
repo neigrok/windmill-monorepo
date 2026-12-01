@@ -4970,6 +4970,12 @@
     "The link is live" : {
 
     },
+    "The link keeps opening until the change reaches Windmill, when you’re online again." : {
+
+    },
+    "The link keeps opening until the change reaches Windmill." : {
+
+    },
     "The log" : {
 
     },
@@ -5107,6 +5113,18 @@
 
     },
     "This is no longer available." : {
+
+    },
+    "This link opens once the change reaches Windmill, when you’re online again. Then anyone with it can view and fork this roadmap, and it can appear in the public gallery." : {
+
+    },
+    "This link opens once the change reaches Windmill, when you’re online again. Then anyone with it can view and fork this roadmap, subtrees included, and it can appear in the public gallery." : {
+
+    },
+    "This link opens once the change reaches Windmill. Then anyone with it can view and fork this roadmap, and it can appear in the public gallery." : {
+
+    },
+    "This link opens once the change reaches Windmill. Then anyone with it can view and fork this roadmap, subtrees included, and it can appear in the public gallery." : {
 
     },
     "This movement is no longer available." : {
