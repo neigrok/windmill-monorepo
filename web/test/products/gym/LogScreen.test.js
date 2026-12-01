@@ -57,10 +57,10 @@ test('a fix under a barbell’s load floor keeps the stored load and names it, w
   assert.deepEqual(gym.owed(), ['ready update set set0000002 weightKg']);
 });
 
-test('a fix that sends nothing writes nothing, and a fix sends load, reps and note alone so a stored rating stays', async (t) => {
+test('a fix that sends nothing writes nothing, and a fix writes only what it sends', async (t) => {
   browserWith();
   const gym = await gymAccount(t, [confirmed('session', 'session0001', { startedAt: 1_755_000_000_000, finishedAt: 1_755_003_600_000 }),
-    confirmed('set', 'set0000001', { sessionId: 'session0001', exerciseId: 'back-squat', setNumber: 1, weightKg: 100, reps: 5, rpe: 8, note: '', completedAt: 1_755_000_600_000 })]);
+    confirmed('set', 'set0000001', { sessionId: 'session0001', exerciseId: 'back-squat', setNumber: 1, weightKg: 100, reps: 5, note: '', completedAt: 1_755_000_600_000 })]);
   const room = await logInARoom(t);
   const { band, row, cell } = room.cellOf('set0000001');
   assert.equal(await room.table().editor.fix(band, row, cell, {}), null);
@@ -99,7 +99,7 @@ test('the log waits for the initial pull before claiming an empty or unmatched h
   assert.equal(textOf(notice(view.tree.selected)), 'This session isn’t in your log.');
 });
 
-test('the log draws arrived sessions without claiming totals or an end before the initial pull', async (t) => {
+test('the log draws arrived sessions without claiming totals before the initial pull, and a log that holds every page simply ends', async (t) => {
   browserWith();
   const { engine } = await gymAccount(t, sessionWithASet());
   await engine.write(null, (device) => { device.activeReplica.cursors['self/gym'].booted = false; }, ['self/gym']);
@@ -111,7 +111,7 @@ test('the log draws arrived sessions without claiming totals or an end before th
   await engine.write(null, (device) => { device.activeReplica.cursors['self/gym'].booted = true; }, ['self/gym']);
   await settle();
   room.view.redraw();
-  assert.equal(room.table().foot.state, 'end');
+  assert.equal(room.table().foot.state, null);
   assert.deepEqual(findByClass(room.screen(), 'gym-log-count').map(textOf), ['1 workout · 1 set · 5 reps · loads in kg']);
 });
 
@@ -196,7 +196,7 @@ test('a workout’s day menu offers its share only to an account the shell has s
   assert.deepEqual(await menu({ anonymous: true }), { items: ['review', 'discard'], share: null, editable: false });
 });
 
-test('a workout’s rows name the basis each load is read in, and only each and added are said', async (t) => {
+test('a workout’s rows say only added, beside a bodyweight movement, and a dumbbell’s load reads as itself', async (t) => {
   browserWith();
   await gymAccount(t, [
     confirmed('session', 'session0001', { startedAt: 1_755_000_000_000, finishedAt: 1_755_003_600_000 }),
@@ -206,10 +206,10 @@ test('a workout’s rows name the basis each load is read in, and only each and 
   ]);
   const room = await logInARoom(t);
   assert.deepEqual(room.table().bands[0].rows.map(({ name, basis }) => ({ name, basis })), [
-    { name: 'Dumbbell Bench Press', basis: 'each' }, { name: 'Goblet Squat', basis: null }, { name: 'Pull Up', basis: 'added' },
+    { name: 'Dumbbell Bench Press', basis: null }, { name: 'Goblet Squat', basis: null }, { name: 'Pull Up', basis: 'added' },
     { name: 'Back Squat', basis: null }, { name: 'Leg Press', basis: null }]);
   const { cellLoad } = await loadScreen('products/gym/logbook/LogTable.jsx');
-  assert.deepEqual([cellLoad(16, 'each'), cellLoad(-10, 'added'), cellLoad(10, 'added'), cellLoad(0, 'added'), cellLoad(100, null)], ['16', '−10', '+10', 'bw', '100']);
+  assert.deepEqual([cellLoad(16, null), cellLoad(-10, 'added'), cellLoad(10, 'added'), cellLoad(0, 'added'), cellLoad(100, null)], ['16', '−10', '+10', 'bw', '100']);
 });
 
 test('a set removed and then a set added to the same workout: Undo still brings the removed set back', async (t) => {

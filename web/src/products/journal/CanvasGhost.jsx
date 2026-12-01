@@ -13,7 +13,7 @@ const LINE_WIDTHS = ['100%', '94%', '88%', '40%'];
 // The track is 24px tall on a 6px bed; the heads are mood's 14px circle and energy's 6x16 capsule,
 // resting at the left inset because a ghost of an unwritten day has no value to show.
 const ROW = { display: 'grid', gridTemplateColumns: '54px 1fr 30px', columnGap: 10, alignItems: 'center' };
-const HEADS = { mood: { width: 14, height: 14, radius: 'var(--radius-full)' }, energy: { width: 6, height: 16, radius: '3px' } };
+const HEADS = { mood: { width: 14, height: 14 }, energy: { width: 6, height: 16 } };
 
 export function CanvasGhost() {
   return (
@@ -35,7 +35,7 @@ export function CanvasGhost() {
             <div key={field} style={ROW}>
               <GhostBar width={34} height={10} tone="var(--neutral-200)" />
               <div style={{ position: 'relative', height: 24, display: 'flex', alignItems: 'center' }}>
-                <GhostBar width="100%" height={6} radius="var(--radius-full)" />
+                <GhostBar width="100%" height={6} />
                 <span style={{ position: 'absolute', left: 0, display: 'inline-flex' }}>
                   <GhostBar {...HEADS[field]} tone="var(--neutral-200)" />
                 </span>

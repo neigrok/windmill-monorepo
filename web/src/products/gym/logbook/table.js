@@ -3,17 +3,15 @@ import { Instant, LocalDay } from '../../../platform/domain-kit/time.js';
 import { roundToQuantum } from '../../../../../packages/api-contract/sync/reference/core/values.js';
 import { Bodyweight, WeighInRules } from '../domain/bodyweight.js';
 import { closedOnItsOwn, groupByExercise, sameSet } from '../log.js';
-import { movementRead, progressSnapshot } from '../progress/progress.js';
 import { BODYWEIGHT_ONLY } from './history.js';
 
 // The log as a paper table, newest first: a band per finished workout holding one row per movement with its sets across,
 // and a band per weigh-in on a day with no workout; under the Bodyweight filter, every weigh-in with the routine trained
 // that day and a gap row where more than a week passed without one. `sessions` and `next` are a history
-// page, `weighIns` the bodyweight entries, `catalog` the movements, `progress` the progress read, `filters` the history
-// query, `notes` the ids of sets holding a note and `marksClosed` whether a workout that closed on its own is marked — the
-// owner's log asks both, a shared log neither — and `zone` the zone that makes a day local.
-export function logTable({ sessions, next = null, weighIns = [], catalog = [], progress = null, filters = {}, notes = new Set(),
-  marksClosed = false, zone, now = Date.now() }) {
+// page, `weighIns` the bodyweight entries, `catalog` the movements, `filters` the history query, `notes` the ids of sets
+// holding a note and `marksClosed` whether a workout that closed on its own is marked — the owner's log asks both, a shared
+// log neither — and `zone` the zone that makes a day local.
+export function logTable({ sessions, next = null, weighIns = [], catalog = [], filters = {}, notes = new Set(), marksClosed = false, zone }) {
   const days = weighInDays(weighIns, filters);
   if (filters.only === BODYWEIGHT_ONLY) {
     const trained = new Map();
@@ -28,7 +26,6 @@ export function logTable({ sessions, next = null, weighIns = [], catalog = [], p
     });
   }
 
-  const estimates = movementEstimates(progress, catalog, now);
   const weighed = new Map(days.map((entry) => [entry.day, entry]));
   const workouts = sessions.map((session) => {
     const day = LocalDay.in(new Instant(session.startedAt), zone).text;
@@ -43,15 +40,14 @@ export function logTable({ sessions, next = null, weighIns = [], catalog = [], p
         .map(([exerciseId, sets]) => {
           const movement = catalog.find((entry) => entry.id === exerciseId);
           const totals = session.movements.find((entry) => entry.exerciseId === exerciseId);
-          const estimate = estimates.of(exerciseId, session.id);
           return {
-            // Null when neither the catalogue nor the set names the movement: the table never shows an id.
-            exerciseId, name: movement?.name || sets[0].exercise || null, basis: basisOf(movement),
+            // Null when neither the catalogue nor the set names the movement: the table never shows an id. A bodyweight
+            // movement's load is what is added to the body; every other load reads as itself.
+            exerciseId, name: movement?.name || sets[0].exercise || null, basis: movement?.equipment === 'bodyweight' ? 'added' : null,
             // A row whose sets a delete's window holds has left the page's totals; its own reps stand in.
             reps: totals?.reps ?? sets.reduce((sum, set) => sum + set.reps, 0), tonnageKg: totals?.tonnageKg ?? null,
             cells: sets.map((set, index) => ({ setId: set.id, weightKg: set.weightKg, reps: set.reps, hasNote: notes.has(set.id),
               same: index > 0 && sameSet(set, sets[index - 1]) })),
-            e1rm: estimate.e1rm, best: estimate.best,
           };
         }),
     };
@@ -78,29 +74,4 @@ function weighInDays(weighIns, filters) {
       changeKg: before ? roundToQuantum(entry.weightKg - before.weightKg, WeighInRules.kg.quantum) : null,
       sinceDays: before ? LocalDay.parse(before.dateLocal).daysUntil(LocalDay.parse(entry.dateLocal)) : null };
   }).filter((entry) => entry.day.startsWith(scope)).reverse();
-}
-
-// A barbell's load is the whole bar and says nothing; a pair of dumbbells reads each, a bodyweight movement what is added.
-function basisOf(movement) {
-  if (movement?.equipment === 'dumbbell' && movement.loadCount !== 1) return 'each';
-  if (movement?.equipment === 'bodyweight') return 'added';
-  return null;
-}
-
-// Each movement's estimate per workout as its progress reads it, and whether that workout holds the movement's best.
-function movementEstimates(progress, catalog, now) {
-  const standing = progressSnapshot(progress, now);
-  const movements = new Map();
-  return {
-    of(exerciseId, sessionId) {
-      if (!movements.has(exerciseId)) {
-        const read = movementRead(standing, exerciseId, catalog.find((entry) => entry.id === exerciseId)?.equipment, now);
-        movements.set(exerciseId, { bySession: new Map(read.estimates.map((point) => [point.id.record, point.fact.estimate.e1rm])),
-          best: read.best?.id.record ?? null });
-      }
-      const movement = movements.get(exerciseId);
-      const e1rm = movement.bySession.get(sessionId) ?? null;
-      return { e1rm, best: e1rm !== null && movement.best === sessionId };
-    },
-  };
 }

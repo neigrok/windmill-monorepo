@@ -239,6 +239,8 @@ public struct TypeDef: Sendable {
   public let governsTree: Bool
   public let origins: [Origin]
   public let fields: [FieldDef]
+  // §2.4 the field and text names this type once declared and now does not; a pending write sheds them (§7.4).
+  public let retired: [String]
   public let cap: Int?
   public let visibleWhen: [String]?
   public let primary: Bool
@@ -260,7 +262,7 @@ public struct TypeDef: Sendable {
       try object.expectKeys(
         required: ["type", "scope", "identity", "life", "origins", "fields"],
         optional: ["idSpace", "idPattern", "idDomain", "key", "singletonId", "derive", "seeded", "mint", "wholePut", "revivable", "deadRows",
-                   "governs", "cap", "visibleWhen", "primary", "headline"])
+                   "governs", "cap", "visibleWhen", "primary", "headline", "retired"])
       name = try object.member("type").asString()
       guard RegistryName.isTypeOrField(name) else { throw RegistryError("\(name) is not a type name") }
       scope = try ScopeKind(text: object.member("scope").asString())
@@ -302,6 +304,7 @@ public struct TypeDef: Sendable {
       } ?? false
       origins = try object.member("origins").asDistinctStrings().map { try Origin(decoding: $0) }
       fields = try object.member("fields").asObject().members.map { try FieldDef(name: $0.key, json: $0.value) }
+      retired = try object["retired"]?.asDistinctStrings() ?? []
       cap = try object["cap"].map { Int(try $0.asInteger(atLeast: 1)) }
       visibleWhen = try object["visibleWhen"]?.asDistinctStrings()
       primary = try object["primary"].map { primary in
@@ -365,6 +368,7 @@ public struct TypeDef: Sendable {
     guard visibleWhen?.isEmpty != true else { throw RegistryError("visibleWhen names at least one field") }
     guard fields.filter(\.parent).count <= 1 else { throw RegistryError("at most one field is the parent") }
     for name in visibleWhen ?? [] where field(name) == nil { throw RegistryError("visibleWhen names the unknown field \(name)") }
+    for name in retired where field(name) != nil { throw RegistryError("\(name) is both retired and declared") }
     for field in fields {
       guard case .fracKey? = field.domain?.shape, !hasBorn else { continue }
       throw RegistryError("field \(field.name): an order field belongs to a minted or derived type")
@@ -424,6 +428,7 @@ public struct TypeDef: Sendable {
     object["governs"] = governsTree ? "tree" : nil
     object["cap"] = cap.map { JSON($0) }
     object["visibleWhen"] = visibleWhen.map { .array($0.map { .string($0) }) }
+    object["retired"] = retired.isEmpty ? nil : .array(retired.map { .string($0) })
     object["primary"] = primary ? true : nil
     object["headline"] = headline ? true : nil
     return .object(object)
@@ -795,6 +800,8 @@ public struct Quantum: Sendable, Hashable {
 public struct Domain: Sendable {
   public let nullable: Bool
   public let shape: Shape
+  // §2.4 an object domain's property names it once declared and now does not; a pending write sheds them (§7.4).
+  public let retired: [String]
 
   public indirect enum Shape: Sendable {
     case string(allowed: [String]?, pattern: Pattern?, bounds: Bounds?)
@@ -851,7 +858,7 @@ public struct Domain: Sendable {
         items: try Domain(json: object.member("items")),
         maxItems: try object["maxItems"].map { Int(try $0.asInteger(atLeast: 0)) })
     case "object":
-      try object.expectKeys(required: ["type", "properties"], optional: ["nullable", "required"])
+      try object.expectKeys(required: ["type", "properties"], optional: ["nullable", "required", "retired"])
       shape = .object(
         properties: try object.member("properties").asObject().members.map { (name: $0.key, domain: try Domain(json: $0.value)) },
         required: try object["required"]?.asDistinctStrings() ?? [])
@@ -859,6 +866,12 @@ public struct Domain: Sendable {
       throw RegistryError("\(type) is not a domain type")
     }
     nullable = try object["nullable"]?.asBool() ?? false
+    retired = try object["retired"]?.asDistinctStrings() ?? []
+    if case .object(let properties, _) = shape {
+      for name in retired where properties.contains(where: { $0.name.utf8.elementsEqual(name.utf8) }) {
+        throw RegistryError("\(name) is both retired and declared")
+      }
+    }
   }
 
   var json: JSON {
@@ -888,6 +901,7 @@ public struct Domain: Sendable {
       object["type"] = "object"
       object["properties"] = .object(JSON.Object(uniqueKeysWithValues: properties.map { ($0.name, $0.domain.json) }))
       object["required"] = required.isEmpty ? nil : .array(required.map { .string($0) })
+      object["retired"] = retired.isEmpty ? nil : .array(retired.map { .string($0) })
     }
     object["nullable"] = nullable ? true : nil
     return .object(object)

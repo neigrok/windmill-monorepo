@@ -20,26 +20,25 @@ struct EstimateScore {
 };
 
 // The one e1RM rule (brand foundations, Gym), the `GymEstimate` both phones and the web hold and
-// packages/api-contract/gym/domain/training-reads.json pins. A set earns an estimate only at a positive load, for one
-// to ten reps, unrated or at an RPE of seven or more: one rep is the load itself, more is Epley. `e1rm` keeps full
-// precision, and every reply states it to a tenth with `stated` as its last step. `score` is how two estimates
-// compare, exactly where their Epley values cannot: the load in whole cents times 30 for one rep, or 30 + reps.
+// packages/api-contract/gym/domain/training-reads.json pins. A set earns an estimate only at a positive finite load, for
+// one to ten reps: one rep is the load itself, more is Epley. `e1rm` keeps full precision, and every reply states it to
+// a tenth with `stated` as its last step. `score` is how two estimates compare, exactly where their Epley values
+// cannot: the load in whole cents times 30 for one rep, or 30 + reps.
 struct Estimate {
   std::optional<double> e1rm;
   EstimateScore score;
 
-  static std::optional<Estimate> of(double weightKg, int reps, std::optional<double> rpe);
+  static std::optional<Estimate> of(double weightKg, int reps);
   static double stated(double e1rm);
 
   bool operator==(const Estimate&) const = default;
 };
 
-// A set as every derived read takes it: its identity, its load, its reps and the effort it was rated at.
+// A set as every derived read takes it: its identity, its load and its reps.
 struct PerformedFact {
   SetId set;
   double weightKg;
   int reps;
-  std::optional<double> rpe;
 
   std::optional<Estimate> estimate() const;
   // The heaviest-set rule: more load, then more reps, then the lower set id.

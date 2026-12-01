@@ -1,3 +1,12 @@
+/* The brand's one radius scale, a step per role (docs/design/brand-foundations.md, Corner radii). */
+:root {
+  --radius-pill: 999px;
+  --radius-frame: 16px;
+  --radius-surface: 12px;
+  --radius-mark: 6px;
+}
+
+/* The legacy scale: read only by products/roadmap and products/gym until their own pass moves them onto the roles. */
 :root {
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -5,4 +14,6 @@
   --radius-xl: 24px;
   --radius-2xl: 32px;
   --radius-full: 999px;
+  --look-radius-frame: var(--radius-frame);
+  --look-radius-inner: var(--radius-surface);
 }

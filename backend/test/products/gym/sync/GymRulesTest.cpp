@@ -35,7 +35,7 @@ TEST(gym_prefs_keep_unwritten_defaults_off_the_wire) {
 TEST(gym_additive_correction_keeps_more_than_two_hundred_standing_sets) {
   Json::Value input;
   for (const auto& vector : corpus::readCorpusFile(WM_SYNC_CONTRACT_DIR "/corpus/gym/admit.json")) {
-    if (vector["name"] == "an additive correction keeps unnamed sets and creates the missing set with its rpe and note") input = vector["input"];
+    if (vector["name"] == "an additive correction keeps unnamed sets and creates the missing set with its note") input = vector["input"];
   }
   REQUIRE(input.isObject());
   auto& rows = input["state"]["rows"]["acct:A/gym"];

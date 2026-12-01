@@ -38,6 +38,11 @@ use strict JSON, account checks and cancellation. The runtime owns sender/puller
 request deadlines, server waits, backoff, heartbeat, holds, subscriptions and cleanup. Sign-in/out
 sessions pin decisions, account and hold generation. Lineage, fork guards, reidentification, epoch
 changes, refusal folding, restamping, write maps and intent-result/device hooks are transactional.
+The sender conforms each entry it numbers or sends again to the registry (engine §7.4, `push/conform.json`):
+a queued write is sent without the names its registry retires, and an entry left with nothing ends silently,
+with no notice, while the intent-result hook answers its gesture `ok`. Views draw a pending write with
+declared fields only. A restore built at Reserve or Materialize names only declared fields; a restore an
+older build already bound is sent as bound, and admission's `invalid` settles its slot skipped.
 
 The release timer retries recoverable commit failures after a fixed, bounded one-second delay and
 preserves cancellation. Removal predictions stamp life dead, retain a minted/derived record's born,
@@ -97,7 +102,7 @@ Step mode leaves sender waits pending until the caller advances its virtual cloc
 retry, and live/pull answers remain bound to the requested replica across lineage changes. Live
 channels close on replica renewal, leave, authentication pause and shutdown.
 
-Gym consumes registry v15/minimum 15. The model server binds the Coach conversation types `thread` and
+Gym consumes registry v16/minimum 16. The model server binds the Coach conversation types `thread` and
 `message` (gym Coach §9.1), and authors routine revision/original count,
 proposal base revision/name/change count, note content time and immutable Coach creation snapshots.
 The gym domain decodes that metadata without including it in client fields, plans or guards;
@@ -160,7 +165,7 @@ commits and forbids pushing.
 
 ## Interpretations and discrepancies
 
-- Generate the full gym+journal+roadmap composition v15/minVersion 15; production automatic
+- Generate the full gym+journal+roadmap composition v16/minVersion 16; production automatic
   subscriptions remain gym-only. Journal client vectors and fuzz are mandatory. The corpus README
   includes `journal/claim-edit.json`, which §11.1's table omits; the client runner claims it too.
 - The runner guard follows Kotlin's coroutine context through an injected pure port. It cannot

@@ -57,7 +57,7 @@ export default HomeCard;
 
 const CSS = `
   .wm-rhc { display:flex; flex-direction:column; gap:8px; text-align:left; box-sizing:border-box;
-            background:var(--surface-card); border:1px solid var(--border-subtle); border-radius:var(--radius-xl);
+            background:var(--surface-card); border:1px solid var(--border-subtle); border-radius:var(--radius-frame);
             padding:20px 22px; box-shadow:var(--shadow-sm); text-decoration:none; cursor:pointer;
             transition:box-shadow 150ms var(--ease-standard), transform 150ms var(--ease-standard); }
   .wm-rhc:hover { box-shadow:var(--shadow-md); }

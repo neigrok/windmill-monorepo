@@ -48,16 +48,16 @@ export const styles = {
   readonly: { fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-secondary)' },
   tag: {
     fontSize: '9px', fontWeight: 800, letterSpacing: '.05em', color: 'var(--accent-olive-600)',
-    background: 'var(--accent-olive-50)', borderRadius: 'var(--radius-full)', padding: '2px 8px', flex: 'none',
+    background: 'var(--accent-olive-50)', borderRadius: 'var(--radius-pill)', padding: '2px 8px', flex: 'none',
   },
   neutralTag: {
     fontSize: '9px', fontWeight: 800, letterSpacing: '.05em', color: 'var(--text-secondary)',
-    background: 'var(--surface-sunken)', borderRadius: 'var(--radius-full)', padding: '2px 8px', flex: 'none',
+    background: 'var(--surface-sunken)', borderRadius: 'var(--radius-pill)', padding: '2px 8px', flex: 'none',
   },
   dashedRow: {
     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, width: '100%',
     padding: '10px', marginTop: 8, boxSizing: 'border-box',
-    border: '1px dashed var(--border-strong)', borderRadius: 'var(--radius-md)', background: 'transparent',
+    border: '1px dashed var(--border-strong)', borderRadius: 'var(--radius-surface)', background: 'transparent',
     fontFamily: 'var(--font-text)', fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--text-secondary)',
     textDecoration: 'none', cursor: 'pointer',
   },
@@ -75,7 +75,7 @@ export function QuietX({ label, onClick, disabled = false }) {
       onMouseLeave={() => setHover(false)}
       style={{
         width: 26, height: 26, flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        border: 'none', borderRadius: 'var(--radius-full)', cursor: disabled ? 'default' : 'pointer',
+        border: 'none', borderRadius: 'var(--radius-pill)', cursor: disabled ? 'default' : 'pointer',
         background: hover && !disabled ? 'var(--surface-hover)' : 'transparent',
         color: hover && !disabled ? 'var(--text-primary)' : 'var(--text-tertiary)',
         opacity: disabled ? 0.4 : 1, fontSize: 16, lineHeight: 1,

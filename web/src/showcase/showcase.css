@@ -51,7 +51,7 @@
   color: var(--color-brand-hover);
   background: var(--color-brand-soft);
   padding: 4px 12px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   margin-bottom: var(--space-5);
 }
 .wm-hero h1 {
@@ -127,7 +127,7 @@
   gap: var(--space-3);
 }
 .wm-swatch {
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   border: 1px solid var(--border-subtle);
   overflow: hidden;
   background: var(--surface-card);
@@ -175,7 +175,7 @@
   max-width: 640px;
   height: 460px;
   margin: 0 auto;
-  border-radius: var(--radius-2xl);
+  border-radius: var(--radius-frame);
   border: 1px solid var(--border-subtle);
   background:
     radial-gradient(600px 300px at 50% 45%, var(--accent-olive-50), transparent 70%),
@@ -207,6 +207,6 @@
   font-size: 12px;
   background: var(--surface-sunken);
   padding: 1px 6px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-mark);
   color: var(--text-secondary);
 }

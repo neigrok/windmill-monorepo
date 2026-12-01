@@ -297,7 +297,7 @@ const notYou = {
   marginLeft: 'auto',
   flexShrink: 0,
   border: 'none',
-  borderRadius: 'var(--radius-sm)',
+  borderRadius: 'var(--radius-mark)',
   background: 'none',
   minHeight: 44,
   padding: '0 4px',
@@ -327,7 +327,7 @@ const CONSENT_CSS = `
     padding:32px 16px; background:var(--surface-canvas); font-family:var(--font-text); color:var(--text-primary); }
   .wm-oc-card { width:440px; max-width:100%; flex:none; box-sizing:border-box; margin:auto;
     padding:32px; background:var(--surface-card); border:1px solid var(--border-subtle);
-    border-radius:24px; box-shadow:var(--shadow-sm); }
+    border-radius:var(--radius-frame); box-shadow:var(--shadow-sm); }
   .wm-oc-dot { width:8px; height:8px; box-sizing:border-box; flex:none; border-radius:50%;
     background:var(--text-tertiary); }
   .wm-oc-dot--delete { border:1px solid var(--text-secondary); background:transparent; }
@@ -337,7 +337,7 @@ const CONSENT_CSS = `
   @keyframes wm-oc-wake { 0% { transform:scale(.82); opacity:0; } 55% { transform:scale(1.04); opacity:1; } 100% { transform:scale(1); } }
   .wm-oc-btn { flex:1; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;
     min-height:44px; box-sizing:border-box; font-family:var(--font-text); font-size:var(--text-sm); font-weight:500;
-    padding:12px 16px; border-radius:var(--radius-full); border:1px solid var(--border-subtle);
+    padding:12px 16px; border-radius:var(--radius-pill); border:1px solid var(--border-subtle);
     background:transparent; color:var(--text-primary);
     transition:background var(--duration-fast) var(--ease-standard); }
   .wm-oc-btn:hover { background:var(--surface-hover); }

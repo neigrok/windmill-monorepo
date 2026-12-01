@@ -89,6 +89,19 @@ class FixSheetLayoutTests {
             field.top >= head.bottom && field.bottom <= save.top)
     }
 
+    // The note follows the reps across the body's one gap: no field stands between the numbers and the note.
+    @Test
+    fun theNoteFollowsTheRepsAcrossTheBodysOneGap() {
+        val set = TrainingSet(id = "set_7", exerciseId = "bench-press", setNumber = 7, weightKg = 80.0, reps = 8, completedAtMs = 0)
+        compose.setContent {
+            GymMaterial { FixSheet(set, "Bench Press", 7, null,
+                onSave = { FixOutcome.Corrected(it.corrected(set)) }, onDelete = {}, onClose = {}) }
+        }
+        val reps = compose.onNodeWithContentDescription("Reps").getBoundsInRoot()
+        val note = compose.onNodeWithText("Set note").getBoundsInRoot()
+        assertEquals("Reps $reps, then the note $note", 12f, (note.top - reps.bottom).value, 0.5f)
+    }
+
     @Test
     fun signedLoadAndItsRefusalRemainEditableWithLargeTextAndKeyboardHeight() {
         val saved = mutableListOf<SetFix>()

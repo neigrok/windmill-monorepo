@@ -70,8 +70,6 @@ test('the instrument tokens are the front page\'s, resolved off the family ramp 
     '--look-line': 'color-mix(in srgb, var(--look-ink-1) 12%, transparent)',
     '--look-line-firm': 'color-mix(in srgb, var(--look-ink-1) 16%, transparent)',
     '--look-wash': 'color-mix(in srgb, var(--look-ink-1) 7%, transparent)',
-    '--look-radius-frame': '16px',
-    '--look-radius-inner': '12px',
   };
   assert.deepEqual(instrumentTokens(token('looks.css'), token('colors.css')), {
     day: {
@@ -104,6 +102,14 @@ test('/fonts.css is the app\'s font tokens with each face served under /fonts/, 
   assert.deepEqual([...emitted.keys()].filter((name) => name.startsWith('fonts/')), ['fonts/inter-latin-ext-wght-normal.woff2', 'fonts/inter-latin-wght-normal.woff2']);
   assert.deepEqual(emitted.get('fonts/inter-latin-wght-normal.woff2'), readFileSync(new URL('../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2', import.meta.url)));
   assert.equal(/@font-face/.test(emitted.get('instrument.css') + emitted.get('chrome.css')), false);
+});
+
+test('each look\'s sheet carries the app\'s radius scale, so a static page draws the app\'s corners', () => {
+  const emitted = new Map();
+  staticPageAssets().generateBundle.call({ emitFile: ({ fileName, source }) => emitted.set(fileName, source) });
+  for (const sheet of ['chrome.css', 'instrument.css']) {
+    assert.ok(emitted.get(sheet).includes(token('radius.css')), `${sheet} does not carry styles/tokens/radius.css`);
+  }
 });
 
 test('/instrument.css holds the day tokens, only what night changes, then the look\'s chrome', () => {

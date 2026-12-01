@@ -108,7 +108,7 @@ const textarea = {
   resize: 'vertical',
   padding: '12px 14px',
   boxSizing: 'border-box',
-  borderRadius: 'var(--radius-lg)',
+  borderRadius: 'var(--radius-surface)',
   borderWidth: 1.5,
   borderStyle: 'solid',
   borderColor: 'var(--border-default)',

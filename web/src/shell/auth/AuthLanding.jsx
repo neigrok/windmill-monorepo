@@ -107,7 +107,7 @@ const column = {
 const goldDot = {
   width: '12px',
   height: '12px',
-  borderRadius: 'var(--radius-full)',
+  borderRadius: '50%',
   background: 'var(--accent-gold-500)',
   ['--nd-glow']: 'var(--kind-gold-glow)',
   animation: 'wm-soft-pulse var(--duration-glow) var(--ease-glow) infinite',

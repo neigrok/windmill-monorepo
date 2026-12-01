@@ -120,7 +120,6 @@ class TrainingWireTests {
 
         assertEquals(3, set.setNumber)
         assertEquals("note is a String on the wire, so an absent one is empty and not missing", "", set.note)
-        assertNull(set.rpe)
         assertEquals(1_754_300_000_000, set.completedAtMs)
     }
 
@@ -131,7 +130,6 @@ class TrainingWireTests {
         val written = fields(queued)
 
         assertNull("a set this device minted has no number until the log gives it one", written["setNumber"])
-        assertNull(written["rpe"])
         assertEquals(1_754_300_000_000, written["completedAt"]?.jsonPrimitive?.long)
     }
 
