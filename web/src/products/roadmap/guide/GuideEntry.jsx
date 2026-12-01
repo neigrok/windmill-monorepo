@@ -9,7 +9,10 @@ import { guideExcerpt, hasGuide } from './GuideDraft.js';
 import { useArrivalFade } from './useGuide.js';
 import './guide.css';
 
-export function GuideEntry({ guide, band, view, door = 'row' }) {
+// The guide's door on the tree. `door` names it: `menu`, the owner's row at the foot of the title menu from 744px;
+// `icon`, a visitor's Guide icon from 744px, shown once the author wrote one, which on phones is the reader's row below
+// the head; `sheet`, the owner's row in the Roadmap sheet on phones.
+export function GuideEntry({ guide, band, view, door }) {
   const [tooltip, setTooltip] = useState(false);
   const phone = band === 'phone';
   const written = hasGuide(guide.text);
@@ -19,7 +22,8 @@ export function GuideEntry({ guide, band, view, door = 'row' }) {
   const title = reads ? (guide.owner ? GUIDE.title : GUIDE.authorsNote) : GUIDE.add;
   const firstLine = guideExcerpt(guide.text);
   const name = written ? guideLabel({ owner: guide.owner, excerpt: firstLine }) : title;
-  const Glyph = reads ? BookOpen : Plus;
+  const label = unknown ? t('roadmap.guide.parentUnknownLabel')
+    : above > 0 ? t('roadmap.guide.parentsLabel', { label: written ? name : GUIDE.title, count: above }) : name;
   const excerpt = useRef(null);
   const aboveId = useId();
   useArrivalFade(excerpt, guide.arrival);
@@ -45,12 +49,12 @@ export function GuideEntry({ guide, band, view, door = 'row' }) {
   };
 
   if (door === 'sheet') {
-    const label = unknown ? t('roadmap.guide.parentUnknownLabel')
+    const sheetLabel = unknown ? t('roadmap.guide.parentUnknownLabel')
       : above > 0 ? t('roadmap.guide.parentsLabel', { label: GUIDE.title, count: above }) : title;
     const line = unknown ? t('roadmap.guide.unknownPhone')
       : above > 0 ? t('roadmap.guide.parentsPhone', { count: above }) : title;
     return (
-      <button ref={guide.entry} type="button" className="st-guide-sheet-entry" aria-label={label}
+      <button ref={guide.entry} type="button" className="st-guide-sheet-entry" aria-label={sheetLabel}
         aria-haspopup="dialog" aria-expanded={Boolean(guide.opened)} onClick={open}>
         <BookOpen size={20} strokeWidth={2} aria-hidden />
         <span>{line}</span>
@@ -59,9 +63,25 @@ export function GuideEntry({ guide, band, view, door = 'row' }) {
     );
   }
 
-  if (phone) {
+  if (door === 'menu') {
+    const detail = unknown ? (written ? t('roadmap.guide.unknownExcerpt', { excerpt: firstLine }) : null)
+      : above > 0 ? (written ? t('roadmap.guide.parentsExcerpt', { count: above, excerpt: firstLine }) : t('roadmap.guide.parentsCount', { count: above }))
+      : written ? firstLine : null;
     return (
-      <button ref={guide.entry} type="button" className="st-guide-row" aria-label={unknown ? t('roadmap.guide.parentUnknownLabel') : name} aria-describedby={!unknown && above > 0 ? aboveId : undefined}
+      <button ref={guide.entry} type="button" role="menuitem" className="st-guide-menu-row" aria-label={label} aria-haspopup="dialog" onClick={open}>
+        <BookOpen size={16} aria-hidden />
+        <span className="st-guide-menu-row-text">
+          <span className="st-guide-menu-row-title">{title}</span>
+          {detail && <span ref={excerpt} className="st-guide-menu-row-detail">{detail}</span>}
+        </span>
+      </button>
+    );
+  }
+
+  if (phone) {
+    const Glyph = reads ? BookOpen : Plus;
+    return (
+      <button ref={guide.entry} type="button" className="st-guide-row" aria-label={unknown ? label : name} aria-describedby={!unknown && above > 0 ? aboveId : undefined}
         aria-haspopup="dialog" onClick={open}>
         <Glyph size={20} strokeWidth={1.67} aria-hidden />
         <span className="st-guide-row-text">
@@ -76,34 +96,23 @@ export function GuideEntry({ guide, band, view, door = 'row' }) {
     );
   }
 
-  const tooltipLabel = unknown ? t('roadmap.guide.parentUnknownLabel')
-    : above > 0 ? t('roadmap.guide.parentsLabel', { label: GUIDE.title, count: above }) : title;
+  if (!written) return null;
   const tooltipShown = tooltip && !guide.opened;
-  const label = unknown ? t('roadmap.guide.parentUnknownLabel')
-    : above > 0 ? t('roadmap.guide.parentsLabel', { label: written ? name : GUIDE.title, count: above }) : name;
-  const line = unknown ? (written ? t('roadmap.guide.unknownExcerpt', { excerpt: firstLine }) : t('roadmap.guide.unknown'))
-    : above > 0 ? (written ? t('roadmap.guide.parentsExcerpt', { count: above, excerpt: firstLine }) : t('roadmap.guide.parentsCount', { count: above }))
-    : written ? firstLine : GUIDE.add;
-  if (!reads && !guide.owner) return null;
   return (
-    <div onMouseEnter={() => setTooltip(true)} onMouseLeave={() => setTooltip(false)}
+    <span className="st-guide-icon-seat" onMouseEnter={() => setTooltip(true)} onMouseLeave={() => setTooltip(false)}
       onFocus={() => setTooltip(true)} onBlur={() => setTooltip(false)}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || !tooltipShown) return;
         event.preventDefault();
         event.stopPropagation();
         setTooltip(false);
-      }}
-      className={`st-guide-entry-seat${band === 'tablet' ? ' st-guide-entry-seat--compact' : ''}`}>
-      <Tooltip label={tooltipLabel} side="bottom" open={tooltipShown}>
-        <button ref={guide.entry} type="button" className={`st-guide-entry${reads ? '' : ' st-guide-entry--add'}`}
-          aria-label={label} aria-haspopup="dialog" aria-expanded={Boolean(guide.opened)} onClick={open}>
-          <Glyph size={20} strokeWidth={2} aria-hidden />
-          {band === 'tablet' ? (unknown || above > 0) && (
-            <span className="st-guide-entry-count" aria-hidden>{unknown ? '?' : above}</span>
-          ) : <span ref={excerpt} className="st-guide-entry-excerpt" aria-hidden>{line}</span>}
+      }}>
+      <Tooltip label={GUIDE.title} side="bottom" open={tooltipShown}>
+        <button ref={guide.entry} type="button" className="st-guide-icon" aria-label={GUIDE.title}
+          aria-haspopup="dialog" aria-expanded={Boolean(guide.opened)} onClick={open}>
+          <BookOpen size={16} aria-hidden />
         </button>
       </Tooltip>
-    </div>
+    </span>
   );
 }

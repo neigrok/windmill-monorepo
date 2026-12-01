@@ -421,7 +421,6 @@
   "roadmap.guide.title": "Guide",
   "roadmap.guide.unknownPhone": "Guide · ?",
   "roadmap.guide.parentsPhone": "Guide · +{count} from above",
-  "roadmap.guide.unknown": "Guide · unknown",
   "roadmap.guide.unknownExcerpt": "? · {excerpt}",
   "roadmap.honesty.belongsTo": "This tree belongs to {author}.",
   "roadmap.honesty.belongsToSomeone": "This tree belongs to someone else.",

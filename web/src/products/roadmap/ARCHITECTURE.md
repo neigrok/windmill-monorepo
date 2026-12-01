@@ -152,7 +152,7 @@ one-level nested display closes its own expansion, leaving its children availabl
 or the flat list. Collapse restores flat peers, and search always shows flat matching rows. Rows navigate only
 returned IDs. The popover focuses Search, its first action
 or Retry list after the read; Escape restores the trigger, outside dismissal preserves the clicked focus,
-and late replies cannot reopen it. Browser history supplies Back. New tree and the gallery use their existing
+and late replies cannot reopen it. Browser history supplies Back. New roadmap and the gallery use their existing
 navigation callbacks.
 
 After a load through `LatticeReading`, `SyncSession` owns the durable lattice. Local gestures and remote frames both
@@ -696,23 +696,21 @@ answer still shows. A tree answered twice stands once, where it stood farthest, 
 among the others, and a tree with no title takes *Untitled roadmap*. The open event says what the entry knew at the
 press: `none`, `some`, or `unread` while the read has not answered or after it failed, by its status or its shape.
 
-The guide is a note on the tree. From 744px `GuideEntry` stands immediately after `ViewSwitch` in `RoadmapIdentity`,
-shared by Board and Graph. The first nonblank line is ellipsised in a seat capped at 200px from 1024–1279 and 320px
-from 1280px. At 744–1023 the 44px-high control holds a 20px book icon and, when applicable, the actual parent count
-or an unknown marker inside the same focus ring. Known inherited-only entries say “2 guides from above”; a guide of
-its own adds “+2 above ·” before its first line. Pending or failed parent reads show “Guide · unknown” without own
-text, or “? ·” before its first line, and the accessible name and tooltip say “Guide · parent status unknown”.
-The tooltip is the concise Guide or Author’s note title, the confirmed parent count, or the unknown-status label;
-own-only and confirmed-parent accessible names retain the own excerpt. These entries open reading. Only a
-confirmed-empty owner's entry offers dashed Add guide and opens writing directly;
-a reader never gets Add. Readers with an own guide retain Author's note as the accessible name. On phones an owner
-opens Guide from the Roadmap sheet: a single 48px row says Add guide when confirmed empty, Guide for own text,
-Guide · +N from above for confirmed inheritance, or Guide · ? for unknown parent status. Readers keep their
-Author’s note row below the head and a read-only bottom sheet.
+The guide is a note on the tree, and `GuideEntry` is its door, which `door` names, on Board and Graph alike. From 744px
+an owner's is `menu`: the last row of the title menu, after a hairline (`TreeSwitcher`'s `guide`), a 16px book beside
+Guide, or Add guide when the guide is confirmed empty, over a detail line: the first nonblank line, “2 guides from
+above” for known inherited-only guides, “+2 above ·” before its own first line, or “? ·” before it while the parents'
+read is pending or failed. Its accessible name keeps the own excerpt and the confirmed parent count, or says “Guide ·
+parent status unknown”. Choosing it closes the menu; Add guide opens writing directly and the rest open reading. A
+visitor's is `icon`: from 744px a 32px book icon whose name and tooltip are Guide, standing only once the author wrote
+one, so a reader never gets Add. On phones an owner opens Guide from the Roadmap sheet (`sheet`): a single 48px row
+says Add guide when confirmed empty, Guide for own text, Guide · +N from above for confirmed inheritance, or Guide · ?
+for unknown parent status. A reader's `icon` on a phone is the Author’s note row below the head, and the note a
+read-only bottom sheet.
 `GuideNote` opens a modal window 24px inside the viewport from 744px. The owner phone page fills the screen below
 the 52px Shell, with a 72px heading, flexible body and keyboard-aware actions. Its Roadmap sheet stays mounted,
 hidden and inert beneath it. Close returns focus to that sheet’s Guide row. If a band, view or role change removes
-the sheet, the connected wide entry or roadmap title takes focus instead. The wide viewer
+the sheet, the connected door, the roadmap title or the title menu's trigger takes focus instead. The wide viewer
 keeps “Parent Guide status has not been confirmed.” visible while parent status is unknown, below the own text when
 present; on the owner phone it precedes the text. Without own text an owner may Add guide beneath the notice. Unknown
 parent status always opens reading first, with no count or retry action. A reader cannot add or edit.
@@ -743,7 +741,8 @@ key is one press. The note keeps its draft, and the focus a stop held, across a 
 when the tree changes or the route excludes Guide. A role change retains the active draft and its recovery state;
 a save after ownership is lost is refused. Leaving a draft returns to where writing began (the note read, or the
 entry for a guide begun from confirmed-empty Add guide), at once when nothing changed and through Discard draft?
-when something did. A first Save from direct Add returns to the entry too. Closing hands focus back to the entry.
+when something did. A first Save from direct Add returns to the entry too. Closing hands focus back to the entry, or,
+for the title menu's row, which closed with its menu, to the menu's trigger.
 A remote clear while parent status is unknown moves focus from removed prose to Add guide for the owner or Close
 for a reader. Escape dismisses a shown entry tooltip before the room handles another Escape. The
 status line above the field on desktop and in the footer on phones: a guide changed elsewhere mid-edit says so and
@@ -762,7 +761,8 @@ down. From 744px the line and the actions share one tinted block and the field r
 line is a block above the actions. A sheet too short for what it holds lets the field give up height first, the
 caret's line kept in view, and then scrolls under Cancel and the footer's button, which stay at its foot. Editing the
 draft or Load latest clears the line and brings Save back. A guide set elsewhere replaces the entry's line and the read note's text with one
-crossfade (`useArrivalFade`), and the wide entry wears the 700ms inset gold arrival ring; neither animates under
+crossfade (`useArrivalFade`), and the Guide icon, or the title menu's row while the menu stands open, wears the 700ms
+inset gold arrival ring; neither animates under
 reduced motion. The note dissolves in and out over 160ms. `useGraphGeometry` clears the measured identity row,
 refusal banner, dock, legend and camera controls; the Guide adds no canvas reservation. Opening its modal leaves
 that framing unchanged.
@@ -773,7 +773,8 @@ original text after Unicode lowercasing. Its current row comes from the host pro
 locked counts from the same unfiltered Board model as Next. At 1,000 or more total steps it uses
 `exactProgress` when both state counts are supplied, otherwise the truthful done/total `progressLabel`. Other
 roadmaps come from `listAllTrees`, or where the room reads the device's copy from the copy's list. Readers never receive the owner sheet. `TreeSwitcher` is the row's
-equivalent from 744px and owns rename and delete. Its row actions appear on hover or while the row contains
+equivalent from 744px and owns rename and delete: the title menu I.12 draws, a 320px surface of 36px rows under Yours,
+then New roadmap and Planted in public, and the guide's row last after a hairline. Its row actions appear on hover or while the row contains
 keyboard focus, and stay visible on coarse-pointer tablets at 744–1023px, with 44px targets. Rename commits on
 Enter or blur; Escape cancels and returns focus to Rename. Keep or Escape in a delete confirmation returns focus
 to Delete; the next Escape closes the menu and returns focus to its trigger. Removing another tree moves focus
@@ -1595,7 +1596,11 @@ copy dates them by the person's own time (Reading the device's copy, above).
 
 **Sharing.** `ShareDialog` waits for successful publication before copying a public `/t/:id` link. The owner
 sees that anyone can view or fork it and that it may appear in the gallery. Clipboard failure leaves the URL
-selectable; owners can make a tree private again.
+selectable; owners can make a tree private again. Chosen from a control (`anchor`, the head's Share icon), it is a
+popover 6px under that control and flush with its right edge (I.07): a modal dialog named by its title that starts on
+its first button, keeps Tab inside, holds the room's keys, and closes on Escape, its ×, a press outside it or the
+control pressed again, handing focus back to the control unless the press took it elsewhere. Chosen from a menu row,
+which hands no control, it is a dialog.
 
 ## Open work
 
