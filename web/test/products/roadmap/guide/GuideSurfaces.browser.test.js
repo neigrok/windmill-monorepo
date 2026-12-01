@@ -70,6 +70,8 @@ for (const engine of [chromium, webkit]) {
     try {
       await withBrowserErrors(page, async () => {
         const entry = page.getByRole('button', { name: 'Guide', exact: true });
+        // The title's face lands after mount and moves the icon; a pointer placed before that presses beside it.
+        await settled(page);
         await entry.hover();
         await settled(page);
         await page.mouse.down();

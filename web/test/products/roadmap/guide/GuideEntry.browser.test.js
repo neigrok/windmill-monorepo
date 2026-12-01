@@ -131,6 +131,7 @@ for (const engine of [chromium, webkit]) {
     const page = await open({ subtree: true, band: 'tablet' }, { engine, width: 744, reducedMotion: 'reduce' });
     try {
       const add = page.getByRole('button', { name: 'Add guide', exact: true });
+      await settled(page);
       await add.hover();
       assert.deepEqual({
         menu: await titleMenu(page).count(),

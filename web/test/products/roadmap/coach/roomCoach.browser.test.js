@@ -272,6 +272,7 @@ test('a reader\'s head carries Coach\'s ✦ before Share and Fork, named and key
   await page.locator('.st-roadmap-progress').waitFor();
   const summon = page.locator('.wm-head [data-room-action="coach"]');
   await summon.waitFor();
+  await page.evaluate(() => document.fonts.ready);
   await summon.hover();
   const tooltip = summon.locator('..').locator(':scope > span');
   await tooltip.waitFor();
