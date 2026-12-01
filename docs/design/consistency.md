@@ -51,7 +51,10 @@ matching the container does not establish that its inherited text is current.
     (`--radius-sm` … `--radius-full`, `--look-radius-frame` and `--look-radius-inner`, gym's `--gym-card-radius`) and
     raw values until each room's own pass moves them onto the roles. `web/test/styles/radius.test.js` holds each
     folder's count of corners off the scale to a ceiling that may only fall (roadmap 298, gym 158); lower it as a pass
-    lands, and retire the legacy block of `web/src/styles/tokens/radius.css` with the last.
+    lands, and retire the legacy block of `web/src/styles/tokens/radius.css` with the last. Roadmap Coach's panel,
+    sheet, page and proposal review (`roadmap/coach/coach.css`, `coach/proposal/proposal.css`) already draw the roles;
+    their boards on the Roadmap Coach page draw the corners from before the scale. For the designer: redraw them on the
+    roles.
   - *iOS and Android.* Both apps draw their own corners until their radius pass (dogfood node
     `radius-scale-native`).
 
@@ -1100,6 +1103,78 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
     dialog* below). 10.4 draws it 460 px wide, with compact answers and the paragraph in the secondary ink. The web keeps
     540 px, large answers and the lead in the primary ink. 10.4 also draws Discard's label in the danger colour, where
     flow 50 and the web give Add and Discard equal weight.
+- **Roadmap Coach on the web · a card's rows (07.1, 08.1, 10.2, 10.3).** The boards draw a row as the step's name over
+  label and value lines (*Needs · Sail a triangle*, an old value struck beside the new), two rows, then *1 more change*.
+  The card is built in the words every surface shares (`packages/api-contract/roadmap/coach/changes.json`): a row is
+  its symbol and its line (*Add Sail with an instructor*), the facts under it (*Kind · Build*, *Requires · Sail a
+  triangle*, *Removes · Link from Sail a triangle*) and its footer, the first three rows, then *and 1 more*, which
+  unfolds the rest in place. To draw: the card in those words, three rows, with the unfolded state.
+- **Roadmap Coach on the web · the review bar's exit (07.2).** The board draws the bar as its count, Reject and Apply.
+  The 07 NOTE names an exit and a proposal out of date leaves the bar no other button, so it is built with a leading ×
+  named *Exit preview*; Esc and the card's pressed Reviewing end Preview too. To draw: the bar with its exit, and the bar
+  of a proposal out of date, its sentence and the exit alone.
+- **Roadmap Coach on the web · Preview on the Board (07 NOTE).** No board draws it; it is built from the NOTE's sentence.
+  A step the proposal adds is a dashed card in its column, one it removes is struck at 60 per cent where it stood, and one
+  it changes, or whose links change, wears a dot; each says its mark under its title, *New step*, *Remove step* or
+  *Changed*. The column counts and the row's progress read the roadmap as the proposal would leave it. In a window of
+  1160 to 1439 the docked panel leaves the room its tablet layout, two columns and a rail: a change in the railed column
+  shows only once its Show stands the column up, and the rail wears no mark of it. To draw: the Board under Preview, at
+  1440 and at 1280, and whether a rail says it holds a change.
+- **Roadmap Coach on the web · the review sheet's Changes (08.2).** 08.2 draws the Graph tab alone. Changes is built on
+  the iPhone's 11.11 in the web's parts: a section a row, the step or kind with its symbol and what happens to it at the
+  line's end, its facts, a rewritten description with the old words struck over the new, and its footer. To draw: 08.2's
+  Changes tab.
+- **Roadmap Coach on the web · the review sheet's Graph (08.2).** The board draws the whole roadmap fitted into the
+  sheet, 34 px discs and 12 px names. A roadmap as the room lays it out is wider than a phone, and fitted its names fall
+  under 7 px, so the Graph is built at one fixed scale, 40 px discs and 11 px names, in a box that scrolls both ways and
+  opens on the steps the proposal touches. It does not pinch. To draw or rule: the Graph scrolling, or another way to
+  keep a wide roadmap's names readable in the sheet.
+- **Roadmap Coach on the web · the widths between the phone and 1440.** Section 07 draws the docked panel at 1440 and
+  section 08 the phone's page; no board draws the widths between. From 1160 the panel docks beside a room that wears
+  the layout of the width it keeps, its tablet layout below 1440. From 744 to 1159 Coach is section 07's panel in a
+  bottom sheet over the room, at most 640 wide and 720 tall, 24 px top corners over a scrim. To draw: Coach at 744, at
+  1024 and docked at 1280.
+- **Roadmap Coach on the web · the review bar in a room narrower than 1024 (07.2).** 07.2 draws the bar at the foot of a
+  1024 room, beside the Graph's camera controls. In the narrower room a docked panel leaves in a 1160 to 1439 window the
+  two would overlap, so the bar sits one row higher, above the controls, over the Board as over the Graph. To draw: 07.2
+  at 1280.
+- **Roadmap Coach on the web · History.** No web board draws History; it is built from the iPhone's 11.7 and 11.7b in the
+  panel and on the page. Each row has a trash button, shown on hover or focus where the device hovers and always on
+  touch, where the iPhone swipes; the roadmap filter is a native select under the History title, where the iPhone's
+  title is a menu. To draw: History in the panel and on the phone's page.
+- **Roadmap Coach on the web · no New chat.** The web has no control that starts a new conversation. Opening Coach from
+  closed starts a fresh chat unless the conversation it held has a turn running here or a proposal pending, and History
+  reaches every other. To draw or rule: whether the panel needs a New chat control.
+- **Roadmap Coach on the web · allowance used, signed in.** Built with gym's web sentence and its *use again on* line and
+  no button (Roadmap Coach R-12); signed out it is the iPhone's sentence with Sign in. No web board draws either. To
+  draw: both notices in the panel.
+- **Roadmap Coach on the web · the phone's roadmap sheet (08.3).** The board draws four full-width rows. The shipped
+  roadmap sheet keeps its form, the title, the guide row, its verbs as four tiles, Activity and the roadmaps list, with
+  Coach the first tile in the soft brand fill and brand ink. To draw: 08.3 on the shipped sheet.
+- **Roadmap Coach on the web · the Shell's head on the phone's page (08.1).** The board draws the head 44 px tall; the
+  shipped Shell's head is 52 px, and the Coach page stands under it. To redraw 08.1 on the 52 px head.
+- **Roadmap Coach on the web · a reader on a phone.** A reader's phone sheet has no Coach tile, so a reader on a phone
+  reaches Coach from a step's menu alone. No board draws a reader's Coach below 1440 (10.1 is the panel). To draw or
+  rule: a reader's door to Coach on a phone.
+- **Roadmap Coach on the web · the phone's page on a share opened by its path.** A share opened as `/t/<id>` has no hash
+  for the page's address to stand on, so the Coach page is held in the room's state there and the browser's Back does not
+  close it; its own Back does. To rule: whether a share's Coach page needs an address.
+- **Roadmap Coach on the web · the band of a turn that writes more than once.** No board draws it. One band stands for
+  all of a turn's direct writes: one write reads its receipt, more read their count, *2 changes made*, with one Undo
+  that takes them all back; where only some come back the band reads *1 of 2 undone*. Both sentences are the build's
+  own. To draw: the band with a count, and the partly undone line.
+- **Roadmap Coach on the web · Coach's band beside a held delete.** No board draws the two together. Coach's band, a
+  receipt's or an Apply's, waits while a band that holds a delete stands, a step's or a conversation's, and shows for its
+  own six seconds once that one has left. To draw: the order of the two bands.
+- **Roadmap Coach on the web · History's lines no board gives.** A filter that leaves no rows reads *No conversations
+  about Learn to sail.*, and a delete the store failed reads *Couldn't delete the conversation* in the band. Both are
+  the build's own words.
+- **Roadmap Coach on the web · a reader's running line and questions.** A reader's step line reads *Reading this
+  roadmap…*, *Searching this roadmap…* and *Checking this roadmap…* where an owner's says *your roadmap*, and a
+  reader's fresh chat about a step offers two questions, without *Split this step*. No board draws a reader's turn
+  running or a reader's chat about a step.
+- **Roadmap Coach on the web · a step opened from the phone's Coach page.** Its Back reads *Coach*, where a step opened
+  from the Board reads the roadmap's title. No board draws that step.
 - **Step relations · "Opens", "Unlocks" and "Tree" (18–22, 27, 28).** The approved step editor heads the steps a
   step unlocks with *Opens*; the Board card says *Unlocks*. The approved
   [28 · A node opens a tree](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=876-48881) calls the tree a

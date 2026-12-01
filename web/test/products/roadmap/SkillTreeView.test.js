@@ -4,18 +4,19 @@ import { closuresIn } from './sourceClosures.js';
 
 const host = await closuresIn('SkillTreeView.jsx');
 
-test('the creation verb opens its composer for the owner on either view', () => {
-  for (const [active, owner] of [[true, false], [true, true], [false, false], [false, true]]) {
+test('the creation verb opens its composer for the owner on either view, and for nobody while a proposal\'s Preview stands', () => {
+  for (const [active, owner, previewing] of [[true, false, false], [true, true, false], [false, false, false], [false, true, false], [true, true, true], [false, true, true]]) {
     const calls = [];
     const open = host.callback('newStepFromBoard', {
       document: { activeElement: null },
       boardActive: active,
       owner,
+      proposals: { previewing },
       setBoardComposer: (draft) => calls.push(['composer', { ...draft }]),
       track: (name, props) => calls.push(['event', name, { ...props }]),
     });
     open('verbs');
-    assert.deepEqual(calls, owner ? [
+    assert.deepEqual(calls, owner && !previewing ? [
       ['composer', { door: 'verbs', view: active ? 'board' : 'tree', opener: null }],
       ['event', 'roadmap_board_create', { step: 'open', door: 'verbs', view: active ? 'board' : 'graph' }],
     ] : []);

@@ -2,7 +2,8 @@
 // D-4 A direct write's receipt as the conversation shows it (design, Receipts; packages/api-contract/roadmap/coach/receipts.json):
 // one line of at most eight words that states what Coach wrote, made from the receipt's facts and never from the model's text.
 // A name too long for the line is cut a word at a time, the part with the most words first and the later of two, never to
-// nothing, an ellipsis where it was cut. A receipt whose write was undone reads Undone.
+// nothing, an ellipsis where it was cut. A receipt whose write was undone reads Undone, as the room's band does of an Undo
+// that took back every write it asked for.
 
 import { t } from '../i18n/index.js';
 
@@ -58,4 +59,12 @@ export function receiptLine(receipt, fate = null) {
       return cut({ step }, (shown) => t('roadmap.coach.receipt.changed', { step: shown.step }));
     default: return cut({ step }, (shown) => t('roadmap.coach.receipt.changed', { step: shown.step }));
   }
+}
+
+// What the room's band says once an Undo of `asked` writes has come back, `undone` of them taken back.
+/** @param {number} undone @param {number} asked */
+export function undoneLine(undone, asked) {
+  if (undone === asked) return t('roadmap.coach.receipt.undone');
+  if (undone === 0) return t('roadmap.coach.band.notUndone');
+  return t('roadmap.coach.band.partlyUndone', { undone, count: asked });
 }

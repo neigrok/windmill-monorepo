@@ -15,7 +15,7 @@ function GesturePill({ children }) {
   return <span className="st-gesture">{children}</span>;
 }
 
-export function ShortcutsDialog({ open, onClose, readOnly = false, owner = !readOnly, view = 'graph', graphAvailable = true }) {
+export function ShortcutsDialog({ open, onClose, readOnly = false, owner = !readOnly, view = 'graph', graphAvailable = true, coach = false }) {
   const [platform, setPlatform] = useState(detectPlatform);
   const board = view === 'board';
   const shownPlatform = board ? detectPlatform() : platform;
@@ -34,7 +34,7 @@ export function ShortcutsDialog({ open, onClose, readOnly = false, owner = !read
       </div>}>
 
       <div className="st-sc-grid">
-        {visibleGroups(readOnly, view, owner, graphAvailable).map((group) => (
+        {visibleGroups(readOnly, view, owner, graphAvailable, coach).map((group) => (
           <section className="st-sc-group" key={group.id}>
             <h3 className="st-sc-heading">{group.title}</h3>
             <ul className="st-sc-list">

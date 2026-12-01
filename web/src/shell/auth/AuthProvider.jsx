@@ -6,6 +6,7 @@ import { closeAccount as requestAccountClosure, listSessions } from './AccountCl
 import { DeviceSeat, DocumentDataScope, ProductQuestions } from './accountChange.js';
 import { requestNavigation } from '../navigation.js';
 import { PRODUCTS } from '../products.js';
+import { installationOf } from '../../platform/ai/installation.js';
 import { syncSession } from '../../platform/sync/session.js';
 import { captureError } from '../../telemetry/sentry.js';
 import { track } from '../../telemetry/beacon.js';
@@ -132,6 +133,9 @@ export default function AuthProvider({ children }) {
     if (revision === roomOwnership.current.revision)
       dataScope.reconcile(syncSession.engine, roomOwnership.current.scopeTicket ?? dataScope.ticket);
     syncSession.publish({ signedIn: Boolean(value.account), account: value.account?.id ?? null });
+    // The page's AI installation hears who holds the seat once it is settled, so a sign-in binds it only when the engine's
+    // has completed, and one cancelled at its question binds nothing. It waits for nothing here and reports its own failures.
+    installationOf(API_BASE).signedInAs(value.account?.id ?? null);
     if (value.confirmed) remember(value.user);
   }, [seat, dataScope]);
   const signedOut = useCallback(() => {

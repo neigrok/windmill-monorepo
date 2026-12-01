@@ -11,7 +11,7 @@ import { Plan } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Valid } from '../../../platform/domain-kit/validation.js';
 import { precondition } from '../../../platform/domain-kit/values.js';
-import { CoachMessage, CoachProposal, CoachThread, CoachWriteFate, CoachWriteFateValue, TurnMark, changesCounted, forgetPictures, shownProposal } from './conversation.js';
+import { CoachMessage, CoachPicture, CoachProposal, CoachThread, CoachWriteFate, CoachWriteFateValue, TurnMark, changesCounted, forgetPictures, shownProposal } from './conversation.js';
 import { RoadmapRefusals, RoadmapScopes, gone, writeIn } from './roadmapRules.js';
 
 /** @typedef {import('../../../platform/domain-kit/values.js').Json} Json */
@@ -104,6 +104,8 @@ export class CoachReceipt {
 // A turn's mark as this device holds it: the Coach message the turn writes and the round in flight, `callId` null before
 // the first. A row in any other shape is no mark.
 export class RunningMark {
+  static prefix = 'runningTurn:';
+
   /** @param {Id<CoachMessageValue>} message @param {string | null} callId @param {number} bytesBefore */
   constructor(message, callId, bytesBefore) {
     this.message = message;
@@ -118,7 +120,7 @@ export class RunningMark {
   // The mark a row holds, or null for a row that is no mark.
   /** @param {string} key @param {any} value */
   static of(key, value) {
-    const id = key.slice('runningTurn:'.length);
+    const id = key.slice(RunningMark.prefix.length);
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
     if (Object.keys(value).sort().join() !== 'bytesBefore,callId') return null;
     const { callId, bytesBefore } = value;
@@ -126,14 +128,47 @@ export class RunningMark {
     if (!Number.isSafeInteger(bytesBefore) || bytesBefore < 0) return null;
     return new RunningMark(new Id(id, CoachMessage), callId, bytesBefore);
   }
+
+  // Every turn this device marks, in message id order; a row that is no mark is none.
+  /** @param {Reader} read */
+  static all(read) {
+    const rows = read.devices(RunningMark.prefix);
+    return Object.keys(rows).sort(compareText).flatMap((key) => RunningMark.of(key, rows[key]) ?? []);
+  }
 }
 
 // Coach's message while its writer has not ended it: this replica's, and running, or `interrupted` by another device
 // while this device's mark names it.
 /** @param {CoachMessageValue} message @param {string} replica @param {boolean} marked */
-function writersOwn(message, replica, marked) {
+export function writersOwn(message, replica, marked) {
   if (!message.isCoach || message.replica !== replica) return false;
   return message.state === 'running' || (message.state === 'interrupted' && marked);
+}
+
+// The turns this replica still writes: each turn this device marks whose Coach message its writer has not ended. A
+// conversation that holds one is answering, in every tab of the browser.
+/** @param {Reader} read @returns {{ mark: RunningMark, message: CoachMessageValue }[]} */
+export function turnsStillWritten(read) {
+  const messages = read.repository(CoachMessage);
+  return RunningMark.all(read).flatMap((mark) => {
+    const message = messages.find(mark.message, 'drawn');
+    return message !== null && writersOwn(message, read.replica, true) ? [{ mark, message }] : [];
+  });
+}
+
+// Whether a turn this replica still writes answers in the conversation `thread`, in any tab of the browser.
+/** @param {Reader} read @param {Id<CoachThreadValue>} thread */
+export function threadAnswering(read, thread) {
+  return turnsStillWritten(read).some(({ message }) => message.threadId.equals(thread));
+}
+
+// §11 The device rows a finished sign-out takes from the account's replica: every turn's mark, and every picture but
+// those a message the server has not taken names, which stay with the unsent work a Keep keeps.
+/** @param {Reader} read @returns {string[]} */
+export function coachRowsAtSignOut(read) {
+  const unsent = read.repository(CoachMessage).all('drawn').filter((message) => read.confirmed(CoachMessage, message.id) === null);
+  const kept = new Set(unsent.flatMap((message) => message.pictures.map((picture) => CoachPicture.rowKey(picture.id))));
+  return [...Object.keys(read.devices(RunningMark.prefix)), ...Object.keys(read.devices(CoachPicture.rowKey(''))).filter((key) => !kept.has(key))].sort(compareText);
 }
 
 // A write to a turn its writer can no longer make: another replica's, or ended.
@@ -219,7 +254,7 @@ export class RecoverMark {
 
   /** @param {ActReader} read */
   load(read) {
-    return read.inScope(RoadmapScopes.account, (account) => ({ rows: account.devices('runningTurn:') }));
+    return read.inScope(RoadmapScopes.account, (account) => ({ rows: account.devices(RunningMark.prefix) }));
   }
 
   /** @param {ReturnType<RecoverMark['load']>} loaded */

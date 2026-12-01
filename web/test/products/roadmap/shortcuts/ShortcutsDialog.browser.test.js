@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { createServer } from 'vite';
+import { roomPage } from '../browserFixture.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -39,7 +40,7 @@ const ready = (async () => {
       configureServer(server) {
         server.middlewares.use('/shortcuts-test', (_request, response) => {
           response.setHeader('Content-Type', 'text/html');
-          response.end('<!doctype html><html data-brand="roadmap" data-theme="light"><body><div id="root"></div><script type="module" src="/shortcuts-entry.js"></script></body></html>');
+          response.end('<!doctype html><html data-brand="roadmap" data-theme="light">' + roomPage + '<div id="root"></div><script type="module" src="/shortcuts-entry.js"></script></body></html>');
         });
       },
     }], optimizeDeps: { include: ['react', 'react-dom/client'] }, server: { host: '127.0.0.1', port: 0 } });

@@ -20,17 +20,12 @@ const { GymRefusals } = await import('../../../../src/products/gym/domain/gymRul
 const { GymTurnTelemetry } = await import('../../../../src/products/gym/coach/turnTelemetry.js');
 const { gymRoutes } = await import('../../../../src/products/gym/routes.js');
 const { Harness } = await import('../../../platform/domain-kit/harness.js');
+const { ended, runtime } = await import('../../../platform/agent/playedAi.js');
 const { reidentify } = await import('../../../../../packages/api-contract/sync/reference/client/lifecycle.js');
 
 const allowance = (code, remaining) => ({ tier: 'free', period: 'calendar_month_utc', limit: '1', used: '0', reserved: '0', remaining,
   resetsAt: 1790000000000, budgetResetsAt: null, code, capabilities: { text: { large: 'large', medium: 'medium', small: 'small' }, transcription: false } });
-const ended = (stop, parts) => ({ id: 9, event: 'ended', data: { stop, message: { role: 'assistant', parts, carry: 'c' }, charged: '0', allowance: null } });
 const quietTimers = { setInterval: () => null, clearInterval() {}, setTimeout, clearTimeout };
-
-function runtime(withLock = (id, options, body) => body(true)) {
-  let serial = 0;
-  return { now: () => 0, newId: () => `call${String(++serial).padStart(18, '0')}`, withLock };
-}
 
 async function phone(t) {
   const harness = await Harness.open({ registry, product: new GymProduct(), scope: CoachMessage.scope });

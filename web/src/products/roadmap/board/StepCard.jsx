@@ -1,5 +1,7 @@
 // One step on the Board: the kind rail, the title, the reason line and a two-line excerpt; the whole card opens its
 // step. A step that opens a tree wears the tree's pill between the reason and the excerpt, and the pill opens the tree.
+// Under Roadmap Coach's Preview a card wears its step's `mark` (07 · NOTE): a dashed ghost for a step a proposal adds, struck
+// for one it removes, a dot for one it changes, and none where it keeps the step. A card with a mark opens nothing.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
@@ -8,11 +10,17 @@ import { HoldGesture, HOLD_MS } from '../input/HoldGesture.js';
 import { hueOf } from '../theme.js';
 import { OpeningBar, OpeningGlyph } from '../OpeningMarks.jsx';
 import { completeStepAction, openTreeAction, STEP_DETAIL, TREE, reasonLine, treeLine } from '../copy.js';
+import { t } from '../i18n/index.js';
 
 const SWIPE_ACTION_GAP = 8;
 const SWIPE_HAPTIC_MS = 8;
 
-export const StepCard = React.memo(function StepCard({ card, selected = false, arrived = false, tabIndex = 0, onSelect, swipe = false, open = false, onSwipe, onComplete, onOpenTree: openTree = null, leaving = false, dimmed = false, selecting = false, checked = false, onHold }) {
+export const StepCard = React.memo(function StepCard({ card, selected = false, arrived = false, tabIndex = 0, onSelect, swipe = false, open = false, onSwipe, onComplete, onOpenTree: openTree = null, leaving = false, dimmed = false, selecting = false, checked = false, onHold, mark = null }) {
+  const proposed = mark === null || mark === 'kept' ? null : {
+    added: t('roadmap.coach.change.addedSubtitle'),
+    removed: t('roadmap.coach.change.removedSubtitle'),
+    changed: t('roadmap.coach.proposal.changedStep'),
+  }[mark];
   const reason = reasonLine(card);
   const description = card.step.description?.trim() ?? '';
   const kind = hueOf(card.step.color);
@@ -21,13 +29,15 @@ export const StepCard = React.memo(function StepCard({ card, selected = false, a
   const cardButton = (
     <button
       type="button"
-      className={`st-board-card st-board-card--${card.column}${arrived ? ' is-arrived' : ''}${leaving ? ' is-leaving' : ''}${dimmed ? ' is-restored' : ''}${checked ? ' is-selected' : ''}`}
+      className={`st-board-card st-board-card--${card.column}${arrived ? ' is-arrived' : ''}${leaving ? ' is-leaving' : ''}${dimmed ? ' is-restored' : ''}${checked ? ' is-selected' : ''}${mark ? ` is-proposed is-proposed-${mark}` : ''}`}
       style={{ '--st-board-rail': kind.base }}
       data-step-id={card.id}
       tabIndex={tabIndex}
       aria-current={selected ? 'true' : undefined}
       aria-pressed={selecting ? checked : undefined}
+      aria-disabled={mark ? 'true' : undefined}
       onClick={(event) => {
+        if (mark) return;
         if (leads && !selecting && event.target.closest('.st-board-tree-pill')) openTree(card.id, 'pill');
         else onSelect(card.id);
       }}
@@ -35,6 +45,7 @@ export const StepCard = React.memo(function StepCard({ card, selected = false, a
       <span className="st-board-card-rail" aria-hidden />
       <span className="st-board-card-content">
         <span className="st-board-card-title">{card.step.label}</span>
+        {proposed && <span className="st-board-card-proposed"><span className="st-board-card-proposed-dot" aria-hidden />{proposed}</span>}
         {reason && <span className="st-board-card-reason">{reason}</span>}
         {pill && (
           <span className={`st-board-tree-pill st-board-tree-pill--${card.opening.face}${leads ? ' st-board-tree-pill--leads' : ''}`}>

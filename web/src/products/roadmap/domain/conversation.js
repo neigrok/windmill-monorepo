@@ -67,6 +67,17 @@ export const CoachThread = new EntityType({
   ],
 });
 
+// §8 The bounds of a turn's first content, gym Coach's: the earlier conversation's last turns and the bytes it is put into
+// words within; the original of a picture a device keeps, by its longest edge and its bytes; and the copy the model reads.
+export const CoachTurnBounds = Object.freeze({
+  historyTurns: 24,
+  historyBytes: 24_000,
+  pictureEdge: 4096,
+  pictureBytes: 5 * 1024 * 1024,
+  modelPictureEdge: 1568,
+  modelPictureBytes: 1024 * 1024,
+});
+
 // A picture on a message: its id on the device that sent it while `localOnly`.
 export class CoachPicture {
   /** @param {string} id @param {string} mediaType @param {boolean} [localOnly] */
@@ -93,6 +104,56 @@ export class CoachPicture {
 
   /** @param {import('../../../platform/domain-kit/entities.js').Fields} f */
   static decode(f) { return new CoachPicture(f.string('id'), f.string('mediaType'), f.bool('localOnly', false)); }
+}
+
+// A picture as the device that sent it keeps it (§9), the value of its `picture:<id>` row: the original the person chose,
+// with its type and its size in pixels, and the copy the model reads, a JPEG, each in base64. A turn's opening writes the
+// row with its records (`OpenTurn`'s `kept`); only the model copy leaves the device, with the question it was sent with.
+export class CoachPictureRow {
+  /** @param {string} id @param {{ mediaType: string, width: number, height: number, original: string, model: string }} kept */
+  constructor(id, { mediaType, width, height, original, model }) {
+    this.id = id;
+    this.mediaType = mediaType;
+    this.width = width;
+    this.height = height;
+    this.original = original;
+    this.model = model;
+    Object.freeze(this);
+  }
+
+  // The row of a picture prepared for a question, each copy `{ mediaType, width, height, data }` within its bounds.
+  /**
+   * @param {string} id
+   * @param {{ mediaType: string, width: number, height: number, data: string }} original
+   * @param {{ width: number, height: number, data: string }} model
+   */
+  static of(id, original, model) {
+    precondition(Math.max(original.width, original.height) <= CoachTurnBounds.pictureEdge
+      && CoachPictureRow.bytes(original.data) <= CoachTurnBounds.pictureBytes, 'a picture keeps its original within its bounds');
+    precondition(Math.max(model.width, model.height) <= CoachTurnBounds.modelPictureEdge
+      && CoachPictureRow.bytes(model.data) <= CoachTurnBounds.modelPictureBytes, 'a picture sends its model copy within its bounds');
+    return new CoachPictureRow(id, { mediaType: original.mediaType, width: original.width, height: original.height, original: original.data, model: model.data });
+  }
+
+  // The bytes a base64 text holds.
+  /** @param {string} data */
+  static bytes(data) { return Math.floor((data.length * 3) / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0); }
+
+  // The picture as the question's message names it.
+  get picture() { return new CoachPicture(this.id, this.mediaType, true); }
+
+  /** @returns {Json} */
+  get json() { return { mediaType: this.mediaType, width: this.width, height: this.height, original: this.original, model: this.model }; }
+
+  // The row a device holds under a picture's id; a value in any other shape is no picture.
+  /** @param {string} id @param {Json} json */
+  static decode(id, json) {
+    if (json === null || typeof json !== 'object' || Array.isArray(json)) return null;
+    const { mediaType, width, height, original, model } = json;
+    const base64 = (/** @type {unknown} */ data) => typeof data === 'string' && data.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/u.test(data);
+    if (typeof mediaType !== 'string' || !Number.isSafeInteger(width) || !Number.isSafeInteger(height) || !base64(original) || !base64(model)) return null;
+    return new CoachPictureRow(id, { mediaType, width: Number(width), height: Number(height), original: String(original), model: String(model) });
+  }
 }
 
 /** @typedef {'person' | 'coach'} Role */
@@ -324,6 +385,13 @@ export class Conversation {
     // The proposals each message minted, in the messages' order, then by birth and id, as the device shows them.
     this.proposals = Object.freeze(this.messages.flatMap((message) => proposals.filter((shown) => shown.proposal.messageId.equals(message.id))));
     Object.freeze(this);
+  }
+
+  // §8 The earlier conversation a turn's first content carries: what was said before the turn's own two messages, its last
+  // `historyTurns` turns, oldest first. Its bytes are bounded where it is put into words (`coach/profile.js`).
+  /** @param {{ person: Id<CoachMessageValue>, coach: Id<CoachMessageValue> }} turn */
+  earlier(turn) {
+    return this.messages.filter((message) => !message.id.equals(turn.person) && !message.id.equals(turn.coach)).slice(-CoachTurnBounds.historyTurns * 2);
   }
 
   /** @param {Reader} read @param {Id<CoachThreadValue>} thread */
