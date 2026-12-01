@@ -14,7 +14,7 @@
   --border-strong: #B29F7B;
   --text-primary: #211B13;
   --text-secondary: #6F5F45;
-  --text-tertiary: #92805F;
+  --text-tertiary: #77684E;
   --text-on-accent: #FFFFFF;
   --text-link: #9D5330;
   --text-link-hover: #7C3F23;
@@ -44,7 +44,7 @@ html[data-theme="dark"] {
   --border-strong: #4A4A4F;
   --text-primary: #F2F0EB;
   --text-secondary: #B4B2AC;
-  --text-tertiary: #7E7C77;
+  --text-tertiary: #8B8984;
   --text-on-accent: #1B1408;
   --text-link: #D08A5E;
   --text-link-hover: #EAC6B0;

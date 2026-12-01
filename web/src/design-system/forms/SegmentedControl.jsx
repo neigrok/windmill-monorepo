@@ -76,7 +76,7 @@ const SEGMENTED_CSS = `
   background: var(--surface-card); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-xs); }
 .wm-segmented-segment { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 0;
   height: 24px; padding: 0 10px 0 8px; border: none; border-radius: var(--radius-full); background: transparent; outline: none;
-  color: var(--text-tertiary); font-family: inherit; font-size: var(--text-xs); font-weight: 700; line-height: 1; cursor: pointer; }
+  color: var(--text-tertiary); font-family: inherit; font-size: 13px; font-weight: 400; line-height: 18px; cursor: pointer; }
 .wm-segmented-segment:hover { background: var(--surface-hover); color: var(--text-secondary); }
 .wm-segmented-segment[aria-checked="true"] { color: var(--text-primary); }
 .wm-segmented-segment[aria-checked="true"]:hover { background: transparent; }

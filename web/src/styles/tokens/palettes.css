@@ -120,6 +120,7 @@
   --surface-hover: var(--neutral-200);
   --surface-sunken: #050506;
   --surface-overlay: rgba(3, 3, 4, 0.72);
+  --text-tertiary: #8B8984;   /* 5.63 / 5.12 / 4.54 on canvas, card and raised */
 
   --color-brand: var(--accent-terracotta-400); /* the lit step — 7.0:1 on the ground */
   --color-brand-hover: var(--accent-terracotta-200);
@@ -166,6 +167,7 @@
   --surface-sunken: var(--neutral-100);
   --surface-hover: var(--neutral-100);
   --surface-overlay: rgba(22, 30, 40, 0.45);
+  --text-tertiary: #5E6979;   /* 5.19 / 5.57 / 4.62 on canvas, card and raised */
 }
 
 [data-theme="dark"][data-brand="journal"] {
@@ -189,6 +191,7 @@
   --surface-hover: var(--neutral-200);
   --surface-sunken: #060910;
   --surface-overlay: rgba(3, 5, 10, 0.72);
+  --text-tertiary: #898A8C;   /* 5.58 / 5.09 / 4.55 on canvas, card and raised */
 
   --color-brand: var(--lamp-400);
   --color-brand-hover: var(--lamp-200);
@@ -237,6 +240,7 @@
   --surface-sunken: var(--neutral-100);
   --surface-hover: var(--neutral-100);
   --surface-overlay: rgba(26, 25, 24, 0.45);
+  --text-tertiary: #625C58;   /* 5.35 / 6.10 / 4.74 on canvas, card and raised */
 }
 
 [data-theme="dark"][data-brand="gym"] {
@@ -259,6 +263,7 @@
   --surface-hover: var(--neutral-200);
   --surface-sunken: #060C0C;
   --surface-overlay: rgba(3, 6, 6, 0.72);
+  --text-tertiary: #8A8F89;   /* 5.78 / 5.23 / 4.66 on canvas, card and raised */
 
   --color-brand: var(--accent-verdigris-400);  /* 9.46:1 on --text-on-accent; 9.87 / 8.93 / 7.95 on canvas, card and raised */
   --color-brand-hover: var(--accent-verdigris-300);
@@ -272,14 +277,16 @@
    THE ROLES THAT READ THROUGH A RE-POINTED RAMP
    ------------------------------------------------------------
    A custom property is substituted where it is DECLARED, and the answer is what inherits.
-   colors.css declares `--text-primary: var(--neutral-900)` and its eight siblings at `:root`, so
-   they resolve against the FAMILY ramp; a room re-pointing `--neutral-900` further down would move
-   the ramp and nothing else. Dark rooms are covered by colors.css's `[data-theme="dark"]` block,
-   which re-declares all nine on the element carrying the theme; the light grounds restate them
-   here, and a fourth room joins by adding one selector.
+   colors.css declares `--text-primary: var(--neutral-900)` and its siblings at `:root`, so they
+   resolve against the FAMILY ramp; a room re-pointing `--neutral-900` further down would move the
+   ramp and nothing else. Dark rooms are covered by colors.css's `[data-theme="dark"]` block, which
+   re-declares them on the element carrying the theme; the light grounds restate them here, and a
+   fourth room joins by adding one selector.
 
    `--surface-canvas/card/sunken/hover` are already restated in each ground block, and
-   `--surface-overlay` is per-room ink, so both stay above.
+   `--surface-overlay` is per-room ink, so both stay above. So is `--text-tertiary`: the faint ink
+   reads no ramp step, and each ground states the value that clears 4.5:1 for small text on its
+   canvas, card and raised surface, the ramp's 500 lifted along its own hue where that step fell short.
    ============================================================ */
 [data-theme="light"][data-brand="journal"],
 [data-theme="light"][data-brand="gym"] {
@@ -289,7 +296,6 @@
   --border-strong: var(--neutral-400);
   --text-primary: var(--neutral-900);
   --text-secondary: var(--neutral-600);
-  --text-tertiary: var(--neutral-500);
 }
 
 /* ============================================================

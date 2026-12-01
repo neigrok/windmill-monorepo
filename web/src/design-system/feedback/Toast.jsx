@@ -29,7 +29,7 @@ export function Toast({ children, tone = 'success', onClose, action = null }) {
         boxShadow: 'var(--shadow-lg)',
         fontFamily: 'var(--font-text)',
         fontSize: 'var(--text-sm)',
-        fontWeight: 600,
+        fontWeight: 400,
         color: 'var(--text-primary)',
         animation: 'wm-fade-in-up var(--duration-base) var(--ease-soft)',
         minWidth: 240,
@@ -49,7 +49,7 @@ export function Toast({ children, tone = 'success', onClose, action = null }) {
             background: 'transparent',
             color: 'var(--color-brand)',
             font: 'inherit',
-            fontWeight: 800,
+            fontWeight: 500,
             cursor: 'pointer',
           }}
         >

@@ -39,7 +39,7 @@ export function Tabs({ tabs, value, onChange, variant = 'pill', label = undefine
               borderBottom: `2px solid ${isActive ? 'var(--color-brand)' : 'transparent'}`,
               background: 'transparent',
               color: isActive ? 'var(--text-primary)' : 'var(--text-tertiary)',
-              font: '700 14px/20px var(--font-text)',
+              font: '400 14px/20px var(--font-text)',
               cursor: 'pointer',
             } : {
               padding: '8px 18px',
@@ -47,7 +47,7 @@ export function Tabs({ tabs, value, onChange, variant = 'pill', label = undefine
               border: 'none',
               background: isActive ? 'var(--surface-card)' : 'transparent',
               color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
-              fontWeight: 700,
+              fontWeight: 400,
               fontSize: 'var(--text-sm)',
               boxShadow: isActive ? 'var(--shadow-xs)' : 'none',
               cursor: 'pointer',

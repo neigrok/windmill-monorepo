@@ -1936,13 +1936,13 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
     links offers Copy answer only (owner rulings), as task 116 builds. One difference remains: the
     menu opens below the bubble over the composer, where 08.67 flips it above. iOS renders no link
     (`Gym/Coach/CoachMessages.swift`); 08.66–08.67 iOS are 🚧.
-  - *D4 · Faint ink.* Android Dark `inkFaint` is `#898E88` (`ui/GymSkin.kt`, task 115), and the
-    Design System library's `dark/text/tertiary` Gym value is `#898E88`, published; the Gym file has
-    not accepted that update, so its boards still resolve `text/tertiary` Dark to `#727771`. The
-    library's `dark/ios/gym/ink-faint` is `#898E88` too, not yet published. iOS `gym/ink-faint` Dark
-    is still `#727771` (`Theme.xcassets/gym/ink-faint.colorset`, `ios/ios-redesign.md`) though iOS
-    draws text in it (planned rows, Edit sets numbers). Web gym-night `--neutral-500` is still
-    `#727771`.
+  - *D4 · Faint ink.* Web gym night's `--text-tertiary` is `#8A8F89`, as is the Design System library's
+    `dark/text/tertiary` Gym value, which waits for the owner's Publish; the Gym file's boards resolve
+    `text/tertiary` Dark to `#898E88`, the library's last published value. Android Dark `inkFaint` is
+    `#898E88` (`ui/GymSkin.kt`, task 115), one step under. The library's `dark/ios/gym/ink-faint` is
+    `#898E88`, not yet published. iOS `gym/ink-faint` Dark is still `#727771`
+    (`Theme.xcassets/gym/ink-faint.colorset`, `ios/ios-redesign.md`) though iOS draws text in it (planned
+    rows, Edit sets numbers).
   - *D5 · Window sizes (owner rulings).* Every screen no board draws uses the bounded column; the
     rail grows with 200 % text; 03.52 follows its caption and the rack stays as today. Every modal
     sheet is bounded to 560 dp and centred (`platform/design/WindmillSheet.kt`, 02.27). The rail,

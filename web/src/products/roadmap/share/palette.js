@@ -30,7 +30,7 @@ for (const name of KIND_ORDER) DARK_KINDS[name] = { c: NIGHT.NODE_COLORS[name].b
 export const SHARE_PALETTE = {
   light: {
     mat: '#FFFFFF', panel: '#F9F5EB', edge: '#E5D9C0',
-    text: '#211B13', sub: '#6F5F45', tert: '#92805F',
+    text: '#211B13', sub: '#6F5F45', tert: '#77684E',
     track: '#E5D9C0', bark: '#9C6B44', dimEdge: '#D3C2A0',
     brand: '#BC6C42', gradA: '#BC6C42', gradB: '#C4972F',
     avail: '#FFFFFF', glowOp: 0.42, shadow: '0 4px 18px rgba(33,27,19,.14)',
@@ -38,7 +38,7 @@ export const SHARE_PALETTE = {
   },
   dark: {
     mat: '#171719', panel: NIGHT.BACKGROUND.canvas, edge: '#222224',
-    text: '#F2F0EB', sub: '#B4B2AC', tert: '#7E7C77',
+    text: '#F2F0EB', sub: '#B4B2AC', tert: '#8B8984',
     track: '#222224', bark: NIGHT.BARK, dimEdge: NIGHT.CONNECTOR.inactive,
     brand: '#D08A5E', gradA: '#D08A5E', gradB: NIGHT.NODE_COLORS.gold.base,
     avail: '#050506', glowOp: 0.62, shadow: '0 4px 18px rgba(0,0,0,.45)',
