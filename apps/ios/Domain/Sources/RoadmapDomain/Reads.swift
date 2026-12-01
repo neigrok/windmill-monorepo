@@ -360,6 +360,12 @@ public struct EffectsRead: Sendable {
     public let opens: [String]
   }
 
+  // A step a paste brings, in the state it lands in.
+  public struct Pasted: Sendable, Equatable {
+    public let key: String
+    public let state: StepState
+  }
+
   public let kept: String?
   // Where a paste lands: the first starting step in authored order, none where every step follows another.
   public let under: String?
@@ -372,8 +378,9 @@ public struct EffectsRead: Sendable {
   let drafted: String?
   let links: Links?
   let attach: Bool?
+  let graft: RoadmapPlan.Graft?
 
-  public init(_ graph: FollowGraph, ids: [String], links: Links? = nil, attach complete: Bool? = nil) {
+  public init(_ graph: FollowGraph, ids: [String], links: Links? = nil, attach complete: Bool? = nil, graft: RoadmapPlan.Graft? = nil) {
     let index = graph.tree.index
     let slots = ids.compactMap(index.slot(of:))
     let chosen = Set(slots)
@@ -384,6 +391,7 @@ public struct EffectsRead: Sendable {
     drafted = Set(ids.map { Array($0.utf8) }).count == 1 ? ids.first : nil
     self.links = links
     attach = complete
+    self.graft = graft
     kept = graph.starting.count == 1 ? graph.starting[0] : nil
     under = graph.starting.first
     takesEveryStart = !graph.starting.isEmpty && graph.starting.allSatisfy { index.slot(of: $0).map(chosen.contains) == true }
@@ -450,6 +458,27 @@ public struct EffectsRead: Sendable {
       return passed.filter { $0 < index.ids.count }.sorted().map { index.ids[$0] }
     }
     return Loops(requires: reached(links?.opens, index.children), opens: reached(links?.requires, index.parents))
+  }
+
+  // Each step a graft brings, in its order, in the state it lands in: read over the roadmap as the graft would leave it,
+  // each step no other step of the graft leads to following `under`, the roadmap's own steps complete as the graph
+  // counts them, and the graft's steps by the marks it brings, as none of them opens a roadmap.
+  public var pasted: [Pasted]? {
+    guard let graft else { return nil }
+    let tree = graph.tree
+    let led = Set(graft.imported.links.map { Array($0.to.utf8) })
+    let rooted = graft.under.map { under in
+      graft.imported.steps.filter { !led.contains(Array($0.key.utf8)) }.map { RoadmapTree.Edge(from: under, to: $0.key, present: true) }
+    } ?? []
+    let grafted = RoadmapTree(id: tree.id, present: tree.present, read: tree.read, own: tree.own, updatedAt: tree.updatedAt,
+                              stampedAt: tree.stampedAt, parent: tree.parent, meta: tree.meta,
+                              nodes: tree.nodes + graft.imported.steps.map(\.planted),
+                              edges: tree.edges + rooted + graft.imported.links.map { RoadmapTree.Edge(from: $0.from, to: $0.to, present: true) },
+                              kinds: tree.kinds, marks: tree.marks, pointers: tree.pointers)
+    let complete = Set(tree.index.ids.indices.filter { graph.done[$0] }.map { Array(tree.index.ids[$0].utf8) } + graft.done.map { Array($0.utf8) })
+    let done = grafted.index.ids.map { complete.contains(Array($0.utf8)) }
+    let states = FollowGraph(grafted, done: done, dateAt: done.map { _ in nil }).states
+    return graft.imported.steps.map { Pasted(key: $0.key, state: states[$0.key] ?? .available) }
   }
 }
 

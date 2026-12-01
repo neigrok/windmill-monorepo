@@ -333,8 +333,8 @@ which the system may ask the person to allow, and says *Paste not allowed* with 
 in Settings, where they did not (02.16c); and otherwise reads it into the open roadmap by `RoadmapPlan` over the
 roadmap's legend, the domain's legend shown (`LegendRead.shown`), grafted under its starting step, the first in authored
 order of the steps that follow nothing (the domain's `EffectsRead.under`), the grammar run off the main actor. A text that lands no step says *No text to
-paste* too. The read-back is a medium sheet of its counts and each step in the state it will land in
-(`Graft.landing(in:)`); *Add* writes the steps with the marks the text brings done and the kinds it adds as one act, and
+paste* too. The read-back is a medium sheet of its counts and each step in the state it will land in,
+read over the roadmap's own graph as *Add* would leave it (`Graft.landing(over:)`, the domain's `EffectsRead.pasted`); *Add* writes the steps with the marks the text brings done and the kinds it adds as one act, and
 the band says *Added N steps* with *Undo* for six seconds over the steps washed in their groups; an *Add* the domain
 refuses leaves the sheet open, *Add* off, and says why under its counts in the room's words (`pasteWords`); *Cancel*
 writes nothing. The room reads the clipboard through a `Clipboard`, which Set Aside's *Copy* writes to, the system's in

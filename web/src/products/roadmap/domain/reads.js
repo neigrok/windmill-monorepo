@@ -212,6 +212,7 @@ export function landingFacts(graph, edges) {
 
 // A draft's two sides of one step: the steps it would require and the steps it would open.
 /** @typedef {{requires: string[], opens: string[]}} StepLinks */
+/** @typedef {{imported: {steps: {key: string, label?: string, color?: string}[], links: [string, string][]}, under: string|null, done?: string[]}} Graft */
 
 // What deleting `ids`, resetting one, attaching a roadmap to one or linking one would do (the corpus README's
 // `effects`); each fact past the starting steps walks the graph when asked. `links` are a draft's sides of the one step,
@@ -229,9 +230,11 @@ export class EffectsRead {
   #links;
   /** @type {{complete: boolean}|null} */
   #attach;
+  /** @type {Graft|null} */
+  #graft;
 
-  /** @param {FollowGraph} graph @param {string[]} ids @param {{links?: StepLinks|null, attach?: {complete: boolean}|null}} [asked] */
-  constructor(graph, ids, { links = null, attach = null } = {}) {
+  /** @param {FollowGraph} graph @param {string[]} ids @param {{links?: StepLinks|null, attach?: {complete: boolean}|null, graft?: Graft|null}} [asked] */
+  constructor(graph, ids, { links = null, attach = null, graft = null } = {}) {
     const slots = ids.flatMap((id) => {
       const slot = graph.slot.get(id);
       return slot === undefined ? [] : [slot];
@@ -244,6 +247,7 @@ export class EffectsRead {
     this.#drafted = new Set(ids).size === 1 ? ids[0] ?? null : null;
     this.#links = links;
     this.#attach = attach;
+    this.#graft = graft;
     this.kept = graph.starting.length === 1 ? graph.starting[0] ?? null : null;
     this.under = graph.starting[0] ?? null;
     this.takesEveryStart = graph.starting.length > 0 && graph.starting.every((id) => chosen.has(graph.slot.get(id) ?? -1));
@@ -322,8 +326,28 @@ export class EffectsRead {
     return { requires: reached(this.#links?.opens, graph.children), opens: reached(this.#links?.requires, graph.parents) };
   }
 
+  // Each step a graft brings, in its order, in the state it lands in: read over the roadmap as the graft would leave it,
+  // each step no other step of the graft leads to following `under`, the roadmap's own steps complete as the graph
+  // counts them, and the graft's steps by the marks it brings, as none of them opens a roadmap.
+  get pasted() {
+    if (this.#graft === null) return null;
+    const { imported, under, done = [] } = this.#graft;
+    const graph = this.#graph;
+    const tree = graph.tree.json;
+    const led = new Set(imported.links.map(([, to]) => to));
+    const rooted = under === null ? [] : imported.steps.filter((step) => !led.has(step.key)).map((step) => ({ from: under, to: step.key, present: true }));
+    const grafted = new RoadmapTree({
+      ...tree,
+      nodes: [...tree.nodes ?? [], ...imported.steps.map(({ key, label = '', color }) => (color === undefined ? { id: key, label } : { id: key, label, color }))],
+      edges: [...tree.edges ?? [], ...rooted, ...imported.links.map(([from, to]) => ({ from, to, present: true }))],
+    });
+    const complete = new Set([...graph.ids.filter((_, slot) => graph.done[slot] === 1), ...done]);
+    const states = new FollowGraph(grafted, complete).states;
+    return imported.steps.map((step) => ({ key: step.key, state: states.get(step.key) ?? 'available' }));
+  }
+
   result() {
     return { kept: this.kept, under: this.under, takesEveryStart: this.takesEveryStart, deletable: this.deletable, follow: this.follow,
-      marks: this.marks, relocks: this.relocks, setAside: this.setAside, attachRelocks: this.attachRelocks, loops: this.loops };
+      marks: this.marks, relocks: this.relocks, setAside: this.setAside, attachRelocks: this.attachRelocks, loops: this.loops, pasted: this.pasted };
   }
 }
