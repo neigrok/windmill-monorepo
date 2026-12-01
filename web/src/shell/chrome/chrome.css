@@ -60,7 +60,7 @@
 .wm-switch-btn[aria-current='page'] {
   background: transparent;
   color: var(--text-primary);
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .wm-switch-btn > span,
@@ -68,10 +68,11 @@
   grid-area: 1 / 1;
 }
 
+/* The room's name at the current room's weight, unseen, holds each link at the width it takes when current. */
 .wm-switch-btn::after {
   content: attr(data-label);
   visibility: hidden;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 a.wm-switch-btn:hover {
@@ -107,7 +108,7 @@ a.wm-switch-btn:hover {
   color: var(--text-secondary);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
-  font-weight: 600;
+  font-weight: 400;
   white-space: nowrap;
 }
 
@@ -119,7 +120,7 @@ a.wm-switch-btn:hover {
   color: var(--text-primary);
   font-family: var(--font-text);
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -176,7 +177,6 @@ a.wm-switch-btn:hover {
     padding-inline: 13px;
     font-size: 13px;
     line-height: normal;
-    font-weight: 600;
   }
 
   .wm-switch-btn::after {
@@ -378,7 +378,7 @@ a.wm-switch-btn:hover {
 
 .wm-home-cell-name {
   font-family: var(--font-text);
-  font-weight: 700;
+  font-weight: 500;
   font-size: 17px;
   color: var(--text-primary);
 }
@@ -397,7 +397,7 @@ a.wm-switch-btn:hover {
 }
 
 .wm-home-cell-link {
-  font-weight: 700;
+  font-weight: 500;
   font-size: 13.5px;
   color: var(--text-link);
 }

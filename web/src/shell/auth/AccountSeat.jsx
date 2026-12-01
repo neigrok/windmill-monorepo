@@ -96,7 +96,7 @@ export function AccountSeat({ user, status, size = 36, onSignIn, onSignOut, onSe
           transition: 'transform var(--duration-fast) var(--ease-standard)',
         }}
       >
-        {display === 'label' ? <span style={{ color: 'var(--text-primary)', font: '700 13px/18px var(--font-text)' }}>{t('shell.account.label')}</span> : <>
+        {display === 'label' ? <span style={{ color: 'var(--text-primary)', font: '500 13px/18px var(--font-text)' }}>{t('shell.account.label')}</span> : <>
         <span
           style={{
             position: 'absolute',
