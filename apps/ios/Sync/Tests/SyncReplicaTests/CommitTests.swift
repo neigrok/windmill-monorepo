@@ -1,6 +1,6 @@
 import SyncAPI
 import SyncCore
-import SyncReplica
+@testable import SyncReplica
 import SyncTesting
 import Testing
 
@@ -133,17 +133,98 @@ struct CommitTests {
     }
   }
 
-  // A commit as the store's Action plans it (`planOverReads`): over the rows its read set names, then again over each it
-  // finds unread.
+  // An act's segments read the types its views carry from the segment before rather than loading them: each plans as one
+  // over every row does, and the views it leaves hold each type they carry as a fresh fold of every row does, a held
+  // segment's records drawn and not stored. Anchored moves read the cards whole, so the views carry them; segments that
+  // retire a held removal or supersede an earlier gesture of the anonymous replica read them again and carry nothing on.
+  @Test func aCommitThroughAnActsCarriedViewsDecidesAsOneOverEveryRow() throws {
+    var random = SeededRandom.fromEnvironment()
+    let planner = CommitPlanner(registry: Self.probe)
+    let confirmed = try Self.replica()
+    var meta = ReplicaMeta(replica: "rp_1", state: .anon)
+    meta.hlc = confirmed.meta.hlc
+    var whole = LoadedReplica(meta: meta, confirmed: [Self.product: confirmed.rows(Self.product), Self.overlay: confirmed.rows(Self.overlay)],
+                              wholeScopes: true)
+    let views = ActViews()
+    let cards = ["card0001", "card0002", "card0003", "card0004"]
+    var unsent: [String] = []
+    var (carriedSteps, endedSteps) = (0, 0)
+    for step in 0..<300 {
+      var (scope, gesture) = Self.gesture(&random)
+      if scope == Self.product && random.chance(0.3) {
+        gesture = Gesture(changes: [.move("card", RecordID(random.pick(cards)), to: OrderAnchor(field: "ord", below: nil))])
+      }
+      gesture.gestureId = "step\(step)"
+      gesture.hold = random.chance(0.3)
+      if scope == Self.product && random.chance(0.25) { gesture.retire = [RecordRef(type: "card", id: RecordID(random.pick(cards)))] }
+      if scope == Self.product && random.chance(0.1), let earlier = unsent.randomElement(using: &random) { gesture.supersede = [earlier] }
+      let instance = Self.instance(4000 + Int64(step))
+      let partial: (replica: LoadedReplica, outcome: CommitOutcome)
+      do {
+        partial = try Self.planOverReads(gesture, in: scope, over: whole, by: planner, as: instance, views: views)
+      } catch {
+        var unchanged = whole
+        #expect(throws: (any Error).self, "seed \(random.seed), step \(step): planned over every row where the act's plan threw \(error)") {
+          _ = try planner.commit(gesture, in: scope, to: &unchanged, as: instance, identities: try QueuedIdentities([:]), gestureIdTaken: false)
+        }
+        continue
+      }
+      let wholeOutcome = try planner.commit(gesture, in: scope, to: &whole, as: instance, identities: try QueuedIdentities([:]), gestureIdTaken: false)
+      #expect(partial.outcome == wholeOutcome, "seed \(random.seed), step \(step)")
+      #expect(partial.replica.writes == Array(whole.writes.suffix(partial.replica.writes.count)), "seed \(random.seed), step \(step)")
+      if case .committed(let receipt) = wholeOutcome {
+        unsent.removeAll { receipt.retired.contains($0) || receipt.superseded.contains($0) }
+        if scope == Self.product && !receipt.localIds.isEmpty { unsent.append(receipt.gestureId) }
+        if !receipt.retired.isEmpty || !receipt.superseded.isEmpty { endedSteps += 1 }
+      }
+      for (scope, carried) in views.carried {
+        for view in [carried.drawn, carried.stored] where !view.wholeTypes.isEmpty {
+          carriedSteps += 1
+          let fresh = try ScopeView(whole, scope, view.mode, registry: Self.probe)
+          for type in view.wholeTypes {
+            #expect(view.records(ofType: type) == fresh.records(ofType: type), "seed \(random.seed), step \(step), \(scope) \(view.mode) \(type)")
+          }
+        }
+      }
+    }
+    #expect(carriedSteps > 100 && endedSteps > 10, "seed \(random.seed): \(carriedSteps) carried, \(endedSteps) ended")
+  }
+
+  // A segment that retires a held removal after an earlier segment of its act carried the cards whole plans over a
+  // fresh view, so it reads the cards its load left out for the carry: its anchored move decides as over every row.
+  @Test func aSegmentThatRetiresAfterACarriedTypeReadsTheTypeAgain() throws {
+    let planner = CommitPlanner(registry: Self.probe)
+    var whole = try Self.replica()
+    _ = try planner.commit(Gesture(changes: [.delete("card", "card0002")], hold: true, gestureId: "held"), in: Self.product,
+                           to: &whole, as: Self.instance(4000), identities: try QueuedIdentities([:]), gestureIdTaken: false)
+    let views = ActViews()
+    let first = Gesture(changes: [.move("card", "card0001", to: OrderAnchor(field: "ord", below: nil))], gestureId: "act1")
+    _ = try Self.planOverReads(first, in: Self.product, over: whole, by: planner, as: Self.instance(4001), views: views)
+    _ = try planner.commit(first, in: Self.product, to: &whole, as: Self.instance(4001), identities: try QueuedIdentities([:]), gestureIdTaken: false)
+    #expect(views.types(in: Self.product) == ["card"])
+    let second = Gesture(changes: [.move("card", "card0003", to: OrderAnchor(field: "ord", below: nil))],
+                         retire: [RecordRef(type: "card", id: "card0002")], gestureId: "act2")
+    let (partial, outcome) = try Self.planOverReads(second, in: Self.product, over: whole, by: planner, as: Self.instance(4002), views: views)
+    let wholeOutcome = try planner.commit(second, in: Self.product, to: &whole, as: Self.instance(4002), identities: try QueuedIdentities([:]),
+                                          gestureIdTaken: false)
+    guard case .committed(let receipt) = outcome else { Issue.record("the retiring move was not committed: \(outcome)"); return }
+    #expect(outcome == wholeOutcome && receipt.retired == ["held"])
+    #expect(partial.writes == Array(whole.writes.suffix(partial.writes.count)))
+    #expect(views.types(in: Self.product).isEmpty)
+  }
+
+  // A commit as the store's Action plans it (`planOverReads`): over the rows its read set names, less the types an act's
+  // `views` carry, then again over each it finds unread.
   static func planOverReads(_ gesture: Gesture, in scope: ScopeRef, over whole: LoadedReplica, by planner: CommitPlanner,
-                            as instance: Instance) throws -> (replica: LoadedReplica, outcome: CommitOutcome) {
+                            as instance: Instance, views: ActViews? = nil) throws -> (replica: LoadedReplica, outcome: CommitOutcome) {
     var reads = planner.reads(of: gesture, in: scope)
+    reads[scope]?.types.subtract(views?.types(in: scope) ?? [])
     var draws: [Draw] = []
     while true {
       var partial = try Self.partial(whole, reads: reads)
       do {
         let outcome = try planner.commit(gesture, in: scope, to: &partial, as: instance, identities: try QueuedIdentities([:]),
-                                         gestureIdTaken: false, draws: draws)
+                                         gestureIdTaken: false, draws: draws, views: views)
         return (partial, outcome)
       } catch let unread as UnreadRows {
         reads[scope, default: RowSelection()].keys.formUnion(unread.keys)

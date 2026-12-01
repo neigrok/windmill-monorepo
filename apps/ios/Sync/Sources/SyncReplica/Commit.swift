@@ -18,12 +18,13 @@ public struct CommitPlanner: Sendable {
   // `gestureIdTaken`: an outbox entry or a notice of any replica on the device carries the gesture's given id (§2.5).
   // `draws`: the ids an earlier plan of this commit drew before it stopped at `UnreadRows`, taken again first.
   // `capture`: an opted act segment's capture command, which joins the gesture when it writes a delta (§7.3).
+  // `views`: the views an act's segments carry, which this one reads through and leaves its own in.
   public func commit(_ gesture: Gesture, in scope: ScopeRef, to replica: inout LoadedReplica, as instance: Instance,
                      identities: IdentitySource, gestureIdTaken: Bool, draws: [Draw] = [],
-                     actOffset: Int? = nil, actFirstOrder: Int64? = nil, capture: String? = nil) throws -> CommitOutcome {
+                     actOffset: Int? = nil, actFirstOrder: Int64? = nil, capture: String? = nil, views: ActViews? = nil) throws -> CommitOutcome {
     try checkWritable(replica.meta)
     return try commitGesture(gesture, in: scope, to: &replica, as: instance, identities: identities, gestureIdTaken: gestureIdTaken,
-                             draws: draws, actOffset: actOffset, actFirstOrder: actFirstOrder, capture: capture)
+                             draws: draws, actOffset: actOffset, actFirstOrder: actFirstOrder, capture: capture, views: views)
   }
 
   // The rows a commit of `gesture` reads, for its Action to load first with the entries that touch them: the records its
@@ -91,7 +92,7 @@ public struct CommitPlanner: Sendable {
   // which the diff reads and which the replica becomes once the commit is accepted.
   func commitGesture(_ gesture: Gesture, in scope: ScopeRef, to replica: inout LoadedReplica, as instance: Instance,
                      identities: IdentitySource, gestureIdTaken: Bool, draws: [Draw], actOffset: Int?, actFirstOrder: Int64?,
-                     capture: String?) throws -> CommitOutcome {
+                     capture: String?, views: ActViews?) throws -> CommitOutcome {
     guard registry.scopeKind(of: scope) != nil else { throw CommitFailure.malformed("\(scope) is no scope of the registry") }
     let product = try product(of: scope)
     if let taken = gesture.gestureId, gestureIdTaken { throw CommitFailure.malformed("the gesture id \(taken) is taken") }
@@ -120,10 +121,11 @@ public struct CommitPlanner: Sendable {
     guard !fold.reachesUnreadEntries else { throw UnreadRows(everyEntry: true, draws: draws) }
     var retired = replica
     try fold.apply(to: &retired)
+    let carried = try views?.views(for: scope, ending: !ending.isEmpty, over: replica, draws: draws)
     var builder = DeltaBuilder(
       registry: registry, replica: retired, scope: scope, stamp: stamp, physNow: physNow,
-      drawn: try ScopeView(retired, scope, .drawn, registry: registry),
-      stored: try ScopeView(retired, scope, .stored, registry: registry), identities: identities, draws: draws)
+      drawn: try ScopeView(retired, scope, .drawn, registry: registry, carrying: carried?.drawn),
+      stored: try ScopeView(retired, scope, .stored, registry: registry, carrying: carried?.stored), identities: identities, draws: draws)
     let deltas: [Delta]
     let predict: [Delta]
     do {
@@ -223,6 +225,7 @@ public struct CommitPlanner: Sendable {
         baseTexts: builder.baseTexts.filter { texts.contains($0.key) })
     }
     for entry in entries { replica.apply(.putEntry(entry)) }
+    try views?.committed(entries, in: scope, over: builder.drawn, builder.stored, ended: !ending.isEmpty)
 
     for row in gesture.local {
       if let value = row.value {
@@ -317,8 +320,10 @@ public struct CommitPlanner: Sendable {
   func oneDeltaPerRecord(_ built: [(change: Change, delta: Delta)]) throws -> [Delta] {
     var deltas: [Delta] = []
     var changes: [[Change]] = []
+    var places: [RecordKey: Int] = [:]
     for (change, delta) in built {
-      guard let index = deltas.firstIndex(where: { $0.key == delta.key }) else {
+      guard let index = places[delta.key] else {
+        places[delta.key] = deltas.count
         deltas.append(delta)
         changes.append([change])
         continue
@@ -362,25 +367,33 @@ public struct CommitPlanner: Sendable {
   }
 
   // A type grows only where a delta shows a record `stored` does not, so only such a type is counted; one the load did not
-  // read whole is uncounted.
+  // read whole is uncounted. The deltas change only the records they name, so a type's count after them is its count in
+  // `stored` and the difference those records make.
   func capCount(_ deltas: [Delta], stored: ScopeView) throws -> CapCount {
-    var after = stored
-    for delta in deltas { try after.fold(delta) }
+    var after: [RecordKey: ViewRecord] = [:]
+    for delta in deltas { after[delta.key] = try stored.folding(delta, into: after[delta.key] ?? stored.loaded[delta.key]) }
     var types: [String] = []
     for delta in deltas where !types.contains(delta.key.type) { types.append(delta.key.type) }
+    let shown = { (key: RecordKey) -> (before: Bool, after: Bool) in
+      (stored.loaded[key].map(stored.isVisible) == true, after[key].map(stored.isVisible) == true)
+    }
     let grown = types.compactMap { (type: String) -> (name: String, cap: Int)? in
       guard let cap = registry.type(type)?.cap else { return nil }
-      let shows = deltas.contains { (delta: Delta) -> Bool in
-        delta.key.type.utf8.elementsEqual(type.utf8) && after.record(delta.key).map(after.isVisible) == true
-          && stored.record(delta.key).map(stored.isVisible) != true
-      }
+      let shows = after.keys.contains { $0.type.utf8.elementsEqual(type.utf8) && shown($0) == (false, true) }
       return shows ? (type, cap) : nil
     }
     let uncounted = grown.map(\.name).filter { !stored.covers(type: $0) }
     guard uncounted.isEmpty else { return .uncounted(uncounted) }
     let over = grown.first { (type: (name: String, cap: Int)) -> Bool in
-      let count = after.visibleCount(type.name)
-      return count > type.cap && count > stored.visibleCount(type.name)
+      let before = stored.visibleCount(type.name)
+      let count = after.keys.filter { $0.type.utf8.elementsEqual(type.name.utf8) }.reduce(before) { count, key in
+        switch shown(key) {
+        case (false, true): count + 1
+        case (true, false): count - 1
+        default: count
+        }
+      }
+      return count > type.cap && count > before
     }
     return over.map { .over($0.name, cap: $0.cap) } ?? .within
   }

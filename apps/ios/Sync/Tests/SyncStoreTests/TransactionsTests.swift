@@ -122,7 +122,7 @@ struct TransactionsTests {
   // A commit reads what it touches by key: the ids it mints once drawn, the entries that touch the records it reads, the
   // held gestures when it retires, and the commit orders above what it read; a delete and an edit of a capped type read
   // the one record, not the type; a push result's `ok` reads its own entry, and an epoch the replica already holds reads
-  // no entry. Each finds its replica's handle by id once. Every statement
+  // no entry. Each finds its replica's handle by id once, and reads its device rows once however many plans it loads. Every statement
   // searches an index but each commit's read of the one device row, and none reads more for a fuller store.
   @Test func aCommitAndAPushResultReadByKeyWhateverTheStoreHolds() throws {
     let runs = try [0, 40].map(Self.readsOfACommitAndAResult)
@@ -161,7 +161,7 @@ struct TransactionsTests {
     let mint: [String] = [
       device, replica, replica, cursors, confirmed, anyRow, spent, above(1), known, deviceRows, active,
       replica, cursors, confirmed, row("lap", "0123456789ABCDEF"), anyRow, spent, touching("lap", "0123456789ABCDEF"), above(1), known,
-      deviceRows, active,
+      active,
     ]
     let result: [String] = [
       replica, replica, cursors, "SELECT local_id FROM outbox WHERE replica = 1 AND state = 'sent' AND n = 1", above(2), entry("s0/0"), known,
@@ -530,6 +530,66 @@ struct TransactionsTests {
       }
       #expect(try [releaseAt("g0/0"), releaseAt("g1/0")] == [9, second])
     }
+  }
+
+  // A transaction reads a replica's device rows once, however many loads read them, and again only after it writes one:
+  // a savepoint that rolls back, by its answer or by a throw, drops what it wrote, so the rows read as the savepoint found
+  // them. A savepoint inside another drops only its own writes, and an outer one rolled back drops what an inner one kept.
+  @Test func aTransactionReadsItsDeviceRowsOnceAndASavepointRolledBackForgetsWhatItWrote() throws {
+    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
+      LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .bound, account: "A"), wholeScopes: true),
+    ]), registry: Self.probe)
+    let taken = try Self.readsRecorded(by: store)
+    struct Thrown: Error {}
+    let notes = try store.transaction(.commit) { db -> [JSON?] in
+      let tx = StoreTransaction(db: db, registry: Self.probe)
+      let note = { () throws -> JSON? in try tx.replica("rp_1", entries: EntrySelection())!.deviceRows["probe"]?["note"] }
+      let write = { (value: JSON?) throws in
+        var replica = try tx.replica("rp_1", entries: EntrySelection())!
+        replica.apply(value.map { .putDeviceRow(product: "probe", key: "note", $0) } ?? .deleteDeviceRow(product: "probe", key: "note"))
+        try BatchWriter(tx).apply(replica.batch)
+      }
+      var notes = [try note(), try note()]
+      try write(1)
+      notes += [try note(), try note()]
+      try tx.inSavepoint {
+        try write(2)
+        notes.append(try note())
+        return .rollback
+      }
+      notes.append(try note())
+      #expect(throws: Thrown.self) {
+        try tx.inSavepoint {
+          try write(nil)
+          notes.append(try note())
+          throw Thrown()
+        }
+      }
+      notes.append(try note())
+      try tx.inSavepoint {
+        try write(3)
+        try tx.inSavepoint {
+          try write(4)
+          return .rollback
+        }
+        notes.append(try note())
+        return .commit
+      }
+      notes.append(try note())
+      try tx.inSavepoint {
+        try tx.inSavepoint {
+          try write(5)
+          return .commit
+        }
+        notes.append(try note())
+        return .rollback
+      }
+      notes.append(try note())
+      return notes
+    }
+    #expect(notes == [nil, nil, 1, 1, 2, 1, nil, 1, 3, 3, 5, 3])
+    #expect(try store.read { tx in try tx.replica("rp_1")!.deviceRows["probe"]?["note"] } == 3)
+    #expect(taken().filter { $0.hasPrefix("SELECT product, key, value FROM device_row") }.count == 11)
   }
 
   // A load reads an entry's row only when its transaction holds no copy: a whole type an entry of many records touches

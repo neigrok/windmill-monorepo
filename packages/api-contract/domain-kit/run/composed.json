@@ -267,6 +267,112 @@
     }
   },
   {
+    "name": "an engine refusal of the last part, which no part reads through, refuses the whole composed act in that part's words, and nothing is written",
+    "input": {
+      "before": [
+        [
+          {
+            "scope": "self/probe",
+            "plan": [
+              {
+                "op": "insert",
+                "t": "card",
+                "id": "card0001",
+                "f": {
+                  "title": "One",
+                  "claim": ""
+                },
+                "below": null
+              },
+              {
+                "op": "insert",
+                "t": "card",
+                "id": "card0002",
+                "f": {
+                  "title": "Two",
+                  "claim": ""
+                },
+                "below": null
+              }
+            ]
+          }
+        ]
+      ],
+      "parts": [
+        {
+          "scope": "self/probe",
+          "plan": [
+            {
+              "op": "insert",
+              "t": "card",
+              "id": "card0003",
+              "f": {
+                "title": "Three",
+                "claim": ""
+              },
+              "below": null
+            }
+          ]
+        },
+        {
+          "scope": "self/probe",
+          "plan": [
+            {
+              "op": "insert",
+              "t": "card",
+              "id": "card0004",
+              "f": {
+                "title": "Four",
+                "claim": ""
+              },
+              "below": null
+            }
+          ]
+        }
+      ],
+      "steps": [],
+      "inspect": [
+        {
+          "scope": "self/probe",
+          "t": "card"
+        }
+      ]
+    },
+    "expect": {
+      "outcome": {
+        "kind": "refused",
+        "part": 1,
+        "refusal": {
+          "refused": {
+            "code": "cap",
+            "detail": {
+              "cap": 3,
+              "type": "card"
+            },
+            "path": "predicted",
+            "subject": {
+              "id": "card0004",
+              "t": "card"
+            }
+          }
+        }
+      },
+      "records": [
+        [
+          {
+            "id": "card0001",
+            "title": "One"
+          },
+          {
+            "id": "card0002",
+            "title": "Two"
+          }
+        ]
+      ],
+      "results": []
+    }
+  },
+  {
     "name": "an Undo of a composed act takes back every part",
     "input": {
       "before": [

@@ -1412,9 +1412,9 @@ extension ActionRunner {
 ```
 
 - **In order.** Each part loads through an `ActReader` and decides as `runAct` decides one act (§9.5), but reads
-  through every segment of the parts before it: the runner stages each part's segments with the engine's
-  `ActContext.stage` (engine §7.1) once the part decides, checking `firstGone` and translating each against the
-  tentative projection, and opens the next part's load with `ActContext.beginPart`. A later part therefore reads an earlier part's create, update or removal, and an
+  through every segment of the parts before it: the runner checks `firstGone` for each part's segments and translates
+  each against the tentative projection of the segments before it, stages with the engine's `ActContext.stage`
+  (engine §7.1) every segment a later part reads through, and opens the next part's load with `ActContext.beginPart`. A later part therefore reads an earlier part's create, update or removal, and an
   identity it mints avoids theirs. Decisions stay pure: staging is the engine's, inside the one transaction.
 - **All or nothing.** A part's refusal, a failed check, a gone record, or a segment the engine would refuse
   locally refuses the whole act before anything is written, as `refused(part, refusal)`, the refusal in that

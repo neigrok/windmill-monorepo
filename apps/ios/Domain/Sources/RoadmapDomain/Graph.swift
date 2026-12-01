@@ -52,6 +52,41 @@ struct Components: Sendable {
   }
 }
 
+// The vertices of a graph that wait for nothing, the lowest index taken first: a binary heap, so a walk that places
+// the first ready vertex of a graph of n vertices costs n log n.
+struct VertexHeap {
+  var vertices: [Int]
+
+  // Vertices in ascending order are a heap already.
+  init(ascending vertices: [Int]) {
+    self.vertices = vertices
+  }
+
+  mutating func push(_ vertex: Int) {
+    vertices.append(vertex)
+    var at = vertices.count - 1
+    while at > 0, vertices[(at - 1) / 2] > vertices[at] {
+      vertices.swapAt((at - 1) / 2, at)
+      at = (at - 1) / 2
+    }
+  }
+
+  mutating func pop() -> Int? {
+    guard let first = vertices.first else { return nil }
+    vertices.swapAt(0, vertices.count - 1)
+    vertices.removeLast()
+    var at = 0
+    while 2 * at + 1 < vertices.count {
+      let left = 2 * at + 1
+      let child = left + 1 < vertices.count && vertices[left + 1] < vertices[left] ? left + 1 : left
+      guard vertices[child] < vertices[at] else { break }
+      vertices.swapAt(child, at)
+      at = child
+    }
+    return first
+  }
+}
+
 extension Collection where Element == UInt32 {
   // The bits set in a row of 32-bit words, ascending.
   func forEachBit(_ body: (Int) -> Void) {

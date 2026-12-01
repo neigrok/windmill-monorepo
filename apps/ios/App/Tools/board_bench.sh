@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The Board's budget (Roadmap on iOS §5) at 5,000 steps, inside an iOS simulator: `BoardBenchmarks` hosted in the app
 # (the room's read of the open roadmap, the domain's reading after a change of marks and of a step, the Board read under
-# each query, a tap's read of a step an unsent entry planted, and Recolor and Delete N Steps of a hundred and a thousand
-# steps against the App Hang report's two seconds)
+# each query, a tap's read of a step an unsent entry planted, Recolor and Delete N Steps of a hundred and a thousand
+# steps, and a paste of a thousand steps into roadmaps of a thousand, three thousand and five thousand, against the App
+# Hang report's two seconds, with a roadmap planted at its cap reported beside them)
 # and `RoadmapBoardBenchmarks` on its screen (the switch to the Board's first frame, and the frames scripted flings are
 # given). Both run on a Release-configuration build that compiles the Roadmap room and its simulator boards in, which no
 # release carries. Each measure prints one `bench` line beside its budget, and a measure over its budget fails the run.

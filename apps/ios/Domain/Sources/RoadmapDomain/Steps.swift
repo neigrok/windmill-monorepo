@@ -274,32 +274,42 @@ struct StepsImport {
   // A loop among the import's links is refused before an id is minted, a step past a bound at its place in the import.
   init(_ imported: ImportedSteps, into roadmap: RoadmapTree, under: ID<RoadmapStep>?, in scope: ScopeRef, at moment: Moment,
        ids: ActIDSource) throws(Violation) {
-    let keys = imported.steps.map { Array($0.key.utf8) }
-    precondition(Set(keys).count == keys.count, "an import names each step once")
+    var places: [[UInt8]: Int] = [:]
+    for (index, step) in imported.steps.enumerated() {
+      precondition(places.updateValue(index, forKey: Array(step.key.utf8)) == nil, "an import names each step once")
+    }
     var links: [(from: Int, to: Int)] = []
+    var linked: Set<[Int]> = []
     for link in imported.links {
-      guard let from = keys.firstIndex(of: Array(link.from.utf8)), let to = keys.firstIndex(of: Array(link.to.utf8)) else {
+      guard let from = places[Array(link.from.utf8)], let to = places[Array(link.to.utf8)] else {
         preconditionFailure("an import links its own steps")
       }
-      if !links.contains(where: { $0.from == from && $0.to == to }) { links.append((from, to)) }
+      if linked.insert([from, to]).inserted { links.append((from, to)) }
     }
-    var parents = [[Int]](repeating: [], count: keys.count)
-    for link in links { parents[link.to].append(link.from) }
+    var parents = [[Int]](repeating: [], count: imported.steps.count)
+    var children = [[Int]](repeating: [], count: imported.steps.count)
+    for link in links {
+      parents[link.to].append(link.from)
+      children[link.from].append(link.to)
+    }
     let loops = Components(parents).componentOf
     if let loop = links.firstIndex(where: { $0.from == $0.to || loops[$0.from] == loops[$0.to] }) {
       throw Violation(rule: RoadmapChecks.cycle, path: Path("links") + loop, reason: .custom(links[loop].from == links[loop].to ? "self" : "loop"))
     }
     let minted = imported.steps.map { (step: ImportedStep) -> ID<RoadmapStep> in ids.mint(RoadmapStep.self, inScope: scope) }
-    var waiting = keys.indices.map { (index: Int) -> Int in parents[index].count }
+    var waiting = parents.map(\.count)
+    var ready = VertexHeap(ascending: waiting.indices.filter { waiting[$0] == 0 })
     var lastOrd: [ID<RoadmapStep>?: FractionalKey] = [:]
     lastOrd[under] = roadmap.index.lastKey(under: under?.description)
     var units: [ImportUnit] = []
-    while units.count < keys.count {
-      // The first step that waits for no step before it is placed, and counted no more.
-      guard let index = waiting.firstIndex(of: 0) else { preconditionFailure("an import without a loop orders every step") }
-      waiting[index] = -1
-      for link in links where link.from == index { waiting[link.to] -= 1 }
-      let leading = links.filter { $0.to == index }.map { minted[$0.from] }
+    while units.count < imported.steps.count {
+      // The first step that waits for no step before it is placed, and the steps that follow it wait for it no more.
+      guard let index = ready.pop() else { preconditionFailure("an import without a loop orders every step") }
+      for next in children[index] {
+        waiting[next] -= 1
+        if waiting[next] == 0 { ready.push(next) }
+      }
+      let leading = parents[index].map { minted[$0] }
       let parent = leading.first ?? under
       let ord = FractionalKey(after: lastOrd[parent])
       lastOrd[parent] = ord
