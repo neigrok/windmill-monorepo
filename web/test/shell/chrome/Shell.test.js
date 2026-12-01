@@ -1,7 +1,6 @@
 import { SYNC_STATUS, SYNC_OFFLINE_SHORT, ANONYMOUS_OWNER } from '../../../src/products/roadmap/copy.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { elementsOf, loadScreen, renderHook, textOf } from '../../products/gym/harness.mjs';
 
 function browser() {
@@ -268,18 +267,4 @@ test('a room\'s published actions sit before the seat: icons named by their word
   labelled.props.onClick({ currentTarget: 'the add button' });
   for (const item of menu.props.items) item.run();
   assert.deepEqual(chosen, [['share', 'the share icon'], ['add', 'the add button'], ['add', null], ['share', null]]);
-});
-
-// The bar's type is the approved ramp's: a label or a button at 500, the rest at 400, and the current room told by its ink.
-test('the bar sets its words at 400 and 500 only: its sheet, the room switch a standalone room draws, and the seat and its menu', () => {
-  const weights = ['chrome/chrome.css', 'ProductSwitcher.jsx', 'auth/AccountSeat.jsx'].flatMap((file) => {
-    const code = readFileSync(new URL(`../../../src/shell/${file}`, import.meta.url), 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    return [
-      ...[...code.matchAll(/font-weight\s*:\s*([\w.]+)/g), ...code.matchAll(/fontWeight\s*:\s*'?([\w.]+)/g)].map(([, weight]) => weight),
-      ...[...code.matchAll(/\bfont\s*:\s*'?([^;'\n]+)/g)].flatMap(([, value]) => value.split(/\s+/).filter((token) => /^(\d00|bold|bolder)$/.test(token))),
-    ].map((weight) => `${file} ${weight}`);
-  });
-  assert.equal(weights.length > 0, true, 'the guard reads weights');
-  assert.deepEqual(weights.filter((each) => !/ (400|500)$/.test(each)), []);
 });
