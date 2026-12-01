@@ -1,5 +1,5 @@
-// The /app shell: a room switcher, the account seat, and the active room. data-brand and
-// data-theme are stamped together — palettes.css keys a room's ground on the pair.
+// The /app shell: a head of the brand mark, the room tabs centred and, at its end, the room's status, its verbs and the account
+// seat, over the active room. data-brand and data-theme are stamped together — palettes.css keys a room's ground on the pair.
 
 import React, { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CloudOff } from 'lucide-react';
@@ -134,7 +134,7 @@ export function Shell({ location, acceptedPathname = location.pathname, neutral 
   const room = resolveRoom(location.pathname, neutral, roomProduct);
   const redirect = room.redirect ?? null;
   const theme = room.scope.theme ?? appearance;
-  const sharedShell = Boolean(room.product?.shell.sharedShell);
+  const signIn = Boolean(roomStatus || room.product?.shell.signInSeat) && status === 'ghost';
 
   // Attributes, then the browser's chrome: scripts/appBoot.js emits the rule that paints the ground
   // off data-wm-boot, and the address bar is told that ground on every room or theme change.
@@ -156,6 +156,12 @@ export function Shell({ location, acceptedPathname = location.pathname, neutral 
     restoreBrowserChrome();
   }, []);
 
+  // A phone's tabs scroll where they do not fit: the current room's stands in view as the room or the head's end changes.
+  const tabs = useRef(null);
+  useLayoutEffect(() => {
+    tabs.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [room.kind, room.product?.id, Boolean(roomStatus), roomActions.length, signIn]);
+
   useEffect(() => {
     if (!redirect) return;
     if (redirect.external) { window.location.replace(redirect.href); return; }
@@ -164,33 +170,35 @@ export function Shell({ location, acceptedPathname = location.pathname, neutral 
 
   return (
     <PageFrame className="wm-shell" ref={lendDoorSkin} data-brand={room.scope.brand} data-theme={theme} contentClassName="wm-room" header={<>
-      <header className={`wm-head${sharedShell ? ' wm-head--shared' : ''}${roomStatus ? ' wm-head--status' : ''}${roomActions.length ? ' wm-head--actions' : ''}`}>
+      <header className={`wm-head${roomStatus ? ' wm-head--status' : ''}${roomActions.length ? ' wm-head--actions' : ''}${signIn ? ' wm-head--sign-in' : ''}`}>
         <a className="wm-head-mark" href="/" title="Windmill" aria-label={t('shell.chrome.homeMark')}><BrandMark size={30} /></a>
-        <nav className="wm-switch" aria-label={t('shell.chrome.rooms')}>
+        <nav ref={tabs} className="wm-switch" aria-label={t('shell.chrome.rooms')}>
           <RoomLink href="/app" label={t('shell.chrome.home')} active={room.kind === 'home' && !redirect} />
           {PRODUCTS.filter((p) => p.shell?.status === 'open').map((p) => (
             <RoomLink key={p.id} href={p.shell.room} label={p.label} active={room.product?.id === p.id} />
           ))}
         </nav>
-        {roomStatus && <RoomStatus status={roomStatus.status} />}
-        {roomActions.length > 0 && <RoomActions actions={roomActions} />}
-        {/* The seat is always clay; both scope attributes ride together, keyed on the pair. */}
-        <div className="wm-head-seat" data-brand="clay" data-theme={theme}>
-          {(roomStatus || sharedShell) && status === 'ghost' ? (
-            <button type="button" className="wm-head-sign-in" onClick={openSignInDoor}>{t('shell.auth.signIn')}</button>
-          ) : (
-            <AccountSeat
-              user={user}
-              status={status}
-              size={30}
-              display="avatar"
-              onSignIn={openSignInDoor}
-              onSettings={() => navigate('/app/settings')}
-              onConnect={() => navigate('/app/connect')}
-              onSignOut={signOut}
-              offered={offered}
-            />
-          )}
+        <div className="wm-head-end">
+          {roomStatus && <RoomStatus status={roomStatus.status} />}
+          {roomActions.length > 0 && <RoomActions actions={roomActions} />}
+          {/* The seat is always clay, both scope attributes riding together; signed out, a room may ask for Sign in instead. */}
+          <div className="wm-head-seat" data-brand="clay" data-theme={theme}>
+            {signIn ? (
+              <button type="button" className="wm-head-sign-in" onClick={openSignInDoor}>{t('shell.auth.signIn')}</button>
+            ) : (
+              <AccountSeat
+                user={user}
+                status={status}
+                size={30}
+                display="avatar"
+                onSignIn={openSignInDoor}
+                onSettings={() => navigate('/app/settings')}
+                onConnect={() => navigate('/app/connect')}
+                onSignOut={signOut}
+                offered={offered}
+              />
+            )}
+          </div>
         </div>
       </header></>}>
       <main className="wm-room-content">

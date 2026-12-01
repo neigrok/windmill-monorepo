@@ -7,9 +7,9 @@ import './roomActions.css';
 // The active room's verbs in the head it sits under, through one lease at a time as roomStatus.js publishes its status.
 // An action is `{ id, label, icon, labelled, overflow, keys, onSelect }`: `label` is the room's own translated words, `icon`
 // a component the head draws at 16px, and the one `labelled` action shows its words beside its icon. An `overflow` action
-// is a row of the head's own ⋯, drawn last, nearest the seat, with `keys`, its shortcut as `aria-keyshortcuts` writes it.
-// `onSelect` is handed the control that chose it, so a room can hang a popover from it; from a menu row, which is gone as
-// it runs, it is handed none. The head knows nothing of any room.
+// is a row of the head's own ⋯, drawn last, nearest the seat. `keys` is its shortcut as `aria-keyshortcuts` writes it,
+// marked on its row, or named in an icon's tooltip. `onSelect` is handed the control that chose it, so a room can hang a
+// popover from it; from a menu row, which is gone as it runs, it is handed none. The head knows nothing of any room.
 let current = null;
 let publisher = null;
 const listeners = new Set();
@@ -63,32 +63,46 @@ export function useRoomActions() {
   return publication?.actions ?? [];
 }
 
-// The room's verbs as a head draws them before its seat, the shell's or a room's own: each an icon with its words as a
-// tooltip, the labelled one a button with its words, then one ⋯ whose rows are the overflow ones and their key marks.
-// Under 760 one ⋯ holds them all: the head's verbs, the one drawn nearest the seat first, then a hairline and the overflow.
+// The head's control for the action `id` takes focus: the action's own icon or button where the head shows one, else the ⋯
+// that holds it, so a room hands focus back to whichever opened what it closes. It answers whether a control took it.
+export function focusRoomAction(id) {
+  const shown = (selector) => [...document.querySelectorAll(selector)].find((control) => control.getClientRects().length > 0);
+  const action = CSS.escape(id);
+  const control = shown(`button[data-room-action="${action}"], [data-room-action="${action}"] button`) ?? shown('[data-room-actions-more]');
+  control?.focus({ preventScroll: true });
+  return Boolean(control);
+}
+
+// The room's verbs as a head draws them before its seat, the shell's or a room's own: each an icon with its words and its key
+// as a tooltip, the labelled one a button with its words, then one ⋯ whose rows are the overflow ones and their key marks.
+// Under 760 the same ⋯ holds them all: the head's verbs, the one drawn nearest the seat first, then a hairline and the
+// overflow.
 export function RoomActions({ actions }) {
   const more = t('shell.chrome.roomActions');
   const verbs = actions.filter((action) => !action.overflow);
   const overflow = actions.filter((action) => action.overflow);
-  const row = ({ id, label, icon: ActionIcon, onSelect }) => ({ id, label, icon: <ActionIcon size={16} aria-hidden="true" />, run: () => onSelect(null) });
+  const glyph = (ActionIcon) => <ActionIcon size={16} aria-hidden="true" />;
+  const row = ({ id, label, icon, onSelect }) => ({ id, label, icon: glyph(icon), run: () => onSelect(null) });
+  const opener = ({ open, ...wiring }) => (
+    <Tooltip label={more} side="bottom" disabled={open}>
+      <button type="button" className="wm-head-action" data-room-actions-more="" {...wiring}>{glyph(Ellipsis)}</button>
+    </Tooltip>
+  );
   return (
     <div className="wm-head-actions">
       <div className="wm-head-actions-wide">
-        {verbs.map(({ id, label, icon: ActionIcon, labelled, onSelect }) => (labelled
-          ? <Button key={id} variant="secondary" size="sm" icon={<ActionIcon size={16} aria-hidden="true" />} onClick={(event) => onSelect(event.currentTarget)}>{label}</Button>
-          : <Tooltip key={id} label={label} side="bottom">
-            <button type="button" className="wm-head-action" aria-label={label} onClick={(event) => onSelect(event.currentTarget)}><ActionIcon size={16} aria-hidden="true" /></button>
+        {verbs.map(({ id, label, icon, labelled, keys, onSelect }) => (labelled
+          ? <span key={id} className="wm-head-labelled" data-room-action={id}>
+            <Button variant="secondary" size="sm" icon={glyph(icon)} onClick={(event) => onSelect(event.currentTarget)}>{label}</Button>
+          </span>
+          : <Tooltip key={id} label={label} keys={keys} side="bottom">
+            <button type="button" className="wm-head-action" aria-label={label} aria-keyshortcuts={keys} data-room-action={id}
+              onClick={(event) => onSelect(event.currentTarget)}>{glyph(icon)}</button>
           </Tooltip>))}
-        {overflow.length > 0 && (
-          <Menu label={more} items={overflow.map((action) => ({ ...row(action), keys: action.keys }))} opener={({ open, ...wiring }) => (
-            <Tooltip label={more} side="bottom" disabled={open}>
-              <button type="button" className="wm-head-action" {...wiring}><Ellipsis size={16} aria-hidden="true" /></button>
-            </Tooltip>
-          )} />
-        )}
+        {overflow.length > 0 && <Menu label={more} items={overflow.map((action) => ({ ...row(action), keys: action.keys }))} opener={opener} />}
       </div>
       <div className="wm-head-actions-narrow">
-        <Menu label={more} items={[
+        <Menu label={more} opener={opener} items={[
           ...[...verbs].reverse().map(row),
           ...overflow.map((action, index) => ({ ...row(action), startsGroup: index === 0 })),
         ]} />

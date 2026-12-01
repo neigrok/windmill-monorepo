@@ -63,15 +63,34 @@ test('a room that left cannot publish over or release the next room\'s actions',
 function drawnOf(element) {
   if (element.type.name === 'Tooltip') {
     const button = element.props.children;
-    return { icon: button.props.children.type.name, name: button.props['aria-label'], tooltip: element.props.label, className: button.props.className };
+    return { icon: button.props.children.type.name, name: button.props['aria-label'], tooltip: element.props.label, tooltipKeys: element.props.keys,
+      keys: button.props['aria-keyshortcuts'], action: button.props['data-room-action'], className: button.props.className };
   }
-  if (element.type.name === 'Button') return { labelled: element.props.children, icon: element.props.icon.type.name, variant: element.props.variant, size: element.props.size };
+  if (element.props.className === 'wm-head-labelled') {
+    const button = element.props.children;
+    return { labelled: button.props.children, icon: button.props.icon.type.name, variant: button.props.variant, size: button.props.size,
+      action: element.props['data-room-action'] };
+  }
   return {
     menu: element.props.label,
     opener: element.props.opener ? 'head' : 'menu',
     rows: element.props.items.map(({ label, icon, keys, startsGroup }) => ({ label, icon: icon.type.name, keys, startsGroup })),
   };
 }
+
+// The ⋯ a menu's opener draws, open or shut: the same 32px pill wide and narrow.
+function openerOf(menu, open) {
+  const onClick = () => {};
+  const tooltip = menu.props.opener({ 'aria-label': 'More actions', 'aria-haspopup': 'menu', 'aria-expanded': open, onClick, open });
+  const button = tooltip.props.children;
+  return { tooltip: tooltip.props.label, side: tooltip.props.side, hidden: tooltip.props.disabled, type: button.type,
+    props: { ...button.props, onClick: button.props.onClick === onClick, children: button.props.children.type } };
+}
+
+const drawnOpener = (open) => ({ tooltip: 'More actions', side: 'bottom', hidden: open, type: 'button', props: {
+  type: 'button', className: 'wm-head-action', 'data-room-actions-more': '', 'aria-label': 'More actions', 'aria-haspopup': 'menu',
+  'aria-expanded': open, onClick: true, children: Ellipsis,
+} });
 
 function headOf(t, actions) {
   const view = renderHook(t, () => RoomActions({ actions }));
@@ -90,7 +109,7 @@ function lease(chosen) {
   return [
     { id: 'share', label: 'Share roadmap', icon: Share, labelled: false, overflow: false, onSelect: choose('share') },
     { id: 'activity', label: 'Activity', icon: Activity, labelled: false, overflow: true, keys: 'A', onSelect: choose('activity') },
-    { id: 'ask', label: 'Ask AI', icon: Sparkle, labelled: false, overflow: false, onSelect: choose('ask') },
+    { id: 'ask', label: 'Ask AI', icon: Sparkle, labelled: false, overflow: false, keys: 'Meta+K', onSelect: choose('ask') },
     { id: 'export', label: 'Export', icon: Download, labelled: false, overflow: true, onSelect: choose('export') },
     { id: 'new-step', label: 'New step', icon: Plus, labelled: true, overflow: false, onSelect: choose('new-step') },
     { id: 'shortcuts', label: 'Keyboard shortcuts', icon: Keyboard, labelled: false, overflow: true, keys: '?', onSelect: choose('shortcuts') },
@@ -102,9 +121,9 @@ test('wide, the icons and the labelled button stand in published order and one �
   const chosen = [];
   const { wide } = headOf(t, lease(chosen));
   assert.deepEqual(wide.map(drawnOf), [
-    { icon: 'Share', name: 'Share roadmap', tooltip: 'Share roadmap', className: 'wm-head-action' },
-    { icon: 'Sparkle', name: 'Ask AI', tooltip: 'Ask AI', className: 'wm-head-action' },
-    { labelled: 'New step', icon: 'Plus', variant: 'secondary', size: 'sm' },
+    { icon: 'Share', name: 'Share roadmap', tooltip: 'Share roadmap', tooltipKeys: undefined, keys: undefined, action: 'share', className: 'wm-head-action' },
+    { icon: 'Sparkle', name: 'Ask AI', tooltip: 'Ask AI', tooltipKeys: 'Meta+K', keys: 'Meta+K', action: 'ask', className: 'wm-head-action' },
+    { labelled: 'New step', icon: 'Plus', variant: 'secondary', size: 'sm', action: 'new-step' },
     { menu: 'More actions', opener: 'head', rows: [
       { label: 'Activity', icon: 'Activity', keys: 'A', startsGroup: undefined },
       { label: 'Export', icon: 'Download', keys: undefined, startsGroup: undefined },
@@ -113,20 +132,11 @@ test('wide, the icons and the labelled button stand in published order and one �
   ]);
 
   const more = wide[3];
-  const onClick = () => {};
-  const opener = (open) => {
-    const tooltip = more.props.opener({ 'aria-label': 'More actions', 'aria-haspopup': 'menu', 'aria-expanded': open, onClick, open });
-    const button = tooltip.props.children;
-    return { tooltip: tooltip.props.label, side: tooltip.props.side, hidden: tooltip.props.disabled, type: button.type, props: { ...button.props, children: button.props.children.type } };
-  };
-  const drawnOpener = (open) => ({ tooltip: 'More actions', side: 'bottom', hidden: open, type: 'button', props: {
-    type: 'button', className: 'wm-head-action', 'aria-label': 'More actions', 'aria-haspopup': 'menu', 'aria-expanded': open, onClick, children: Ellipsis,
-  } });
-  assert.deepEqual(opener(false), drawnOpener(false));
-  assert.deepEqual(opener(true), drawnOpener(true), 'the tooltip steps aside while the list is open');
+  assert.deepEqual(openerOf(more, false), drawnOpener(false));
+  assert.deepEqual(openerOf(more, true), drawnOpener(true), 'the tooltip steps aside while the list is open');
 
   wide[0].props.children.props.onClick({ currentTarget: 'the share icon' });
-  wide[2].props.onClick({ currentTarget: 'the new step button' });
+  wide[2].props.children.props.onClick({ currentTarget: 'the new step button' });
   for (const item of more.props.items) item.run();
   assert.deepEqual(chosen, [['share', 'the share icon'], ['new-step', 'the new step button'], ['activity', null], ['export', null], ['shortcuts', null]]);
 });
@@ -136,11 +146,11 @@ test('wide, a lease with no overflow draws no ⋯: its icons and labelled button
   const chosen = [];
   const { wide, narrow } = headOf(t, lease(chosen).filter((action) => !action.overflow));
   assert.deepEqual(wide.map(drawnOf), [
-    { icon: 'Share', name: 'Share roadmap', tooltip: 'Share roadmap', className: 'wm-head-action' },
-    { icon: 'Sparkle', name: 'Ask AI', tooltip: 'Ask AI', className: 'wm-head-action' },
-    { labelled: 'New step', icon: 'Plus', variant: 'secondary', size: 'sm' },
+    { icon: 'Share', name: 'Share roadmap', tooltip: 'Share roadmap', tooltipKeys: undefined, keys: undefined, action: 'share', className: 'wm-head-action' },
+    { icon: 'Sparkle', name: 'Ask AI', tooltip: 'Ask AI', tooltipKeys: 'Meta+K', keys: 'Meta+K', action: 'ask', className: 'wm-head-action' },
+    { labelled: 'New step', icon: 'Plus', variant: 'secondary', size: 'sm', action: 'new-step' },
   ]);
-  assert.deepEqual(drawnOf(narrow), { menu: 'More actions', opener: 'menu', rows: [
+  assert.deepEqual(drawnOf(narrow), { menu: 'More actions', opener: 'head', rows: [
     { label: 'New step', icon: 'Plus', keys: undefined, startsGroup: undefined },
     { label: 'Ask AI', icon: 'Sparkle', keys: undefined, startsGroup: undefined },
     { label: 'Share roadmap', icon: 'Share', keys: undefined, startsGroup: undefined },
@@ -151,7 +161,9 @@ test('narrow, one ⋯ holds the head\'s verbs nearest the seat first, a hairline
   browserWith();
   const chosen = [];
   const { narrow } = headOf(t, lease(chosen));
-  assert.deepEqual(drawnOf(narrow), { menu: 'More actions', opener: 'menu', rows: [
+  assert.deepEqual(openerOf(narrow, false), drawnOpener(false), 'narrow, the ⋯ is the wide head\'s 32px pill');
+  assert.deepEqual(openerOf(narrow, true), drawnOpener(true));
+  assert.deepEqual(drawnOf(narrow), { menu: 'More actions', opener: 'head', rows: [
     { label: 'New step', icon: 'Plus', keys: undefined, startsGroup: undefined },
     { label: 'Ask AI', icon: 'Sparkle', keys: undefined, startsGroup: undefined },
     { label: 'Share roadmap', icon: 'Share', keys: undefined, startsGroup: undefined },
@@ -162,7 +174,7 @@ test('narrow, one ⋯ holds the head\'s verbs nearest the seat first, a hairline
 
   const { Menu } = await loadScreen('design-system/core/Menu.jsx');
   const menu = renderHook(t, () => Menu(narrow.props));
-  findByClass(menu.tree, 'wm-menu-open')[0].props.onClick();
+  findByClass(menu.tree, 'wm-head-action')[0].props.onClick();
   const list = findByClass(menu.tree, 'wm-menu-list')[0];
   assert.deepEqual(elementsOf(list).filter((element) => ['menuitem', 'separator'].includes(element.props.role))
     .map((element) => (element.props.role === 'separator' ? '—' : textOf(element))),

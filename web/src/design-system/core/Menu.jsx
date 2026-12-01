@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { keyMark } from './keyMark.js';
 
 // An overflow menu: one opener and the short list of acts it holds. The opener is ⋯ unless `trigger` draws its words, as a
 // heading that is also a menu does, or `opener` draws the whole button from the wiring the menu hands it and whether the
@@ -9,7 +10,6 @@ import React, { useEffect, useRef, useState } from 'react';
 // act, on Escape, and on a pointer landing anywhere outside it, so a menu can never be left open behind the screen that
 // opened it; when an act leaves focus nowhere, focus returns to the opener. Styled by `.wm-menu-*` in styles/global.css
 // off the shared roles, so it resolves into any room.
-const KEY_MARKS = { Meta: '⌘', Control: '⌃', Alt: '⌥', Shift: '⇧' };
 
 export function Menu({ label, items, trigger = null, opener = null }) {
   const [open, setOpen] = useState(false);
@@ -63,7 +63,7 @@ export function Menu({ label, items, trigger = null, opener = null }) {
               >
                 {item.icon ?? null}
                 {item.label}
-                {item.keys ? <kbd className="wm-menu-key" aria-hidden="true">{item.keys.split('+').map((key) => KEY_MARKS[key] ?? key).join('')}</kbd> : null}
+                {item.keys ? <kbd className="wm-menu-key" aria-hidden="true">{keyMark(item.keys)}</kbd> : null}
               </button>
             </React.Fragment>
           ))}

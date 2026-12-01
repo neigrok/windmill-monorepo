@@ -1,6 +1,8 @@
 import React from 'react';
+import { keyMark } from '../core/keyMark.js';
 
-export function Tooltip({ children, label, side = 'top', disabled = false, open, align = 'center' }) {
+// `keys`, a shortcut as `aria-keyshortcuts` writes it, is named after the words as the Menu marks it on a row.
+export function Tooltip({ children, label, keys = null, side = 'top', disabled = false, open, align = 'center' }) {
   const [show, setShow] = React.useState(false);
   const visible = open ?? show;
   const position = align === 'end' ? { right: 0 } : { left: '50%', transform: 'translateX(-50%)' };
@@ -35,6 +37,7 @@ export function Tooltip({ children, label, side = 'top', disabled = false, open,
           }}
         >
           {label}
+          {keys && <kbd aria-hidden="true" style={{ marginLeft: 8, font: 'inherit', opacity: 0.7 }}>{keyMark(keys)}</kbd>}
         </span>
       )}
     </span>

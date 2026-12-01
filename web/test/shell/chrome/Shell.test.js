@@ -40,15 +40,26 @@ test('an account replacement replaces the whole room with the existing loading s
   assert.deepEqual(elementsOf(rendered.tree).filter((element) => element.type === PreviousRoom).map((element) => element.props), [{}]);
 });
 
-test('the unpublished Shell header contains only its unchanged mark, navigation and seat', async (t) => {
+// The head's three parts: the mark, the room tabs, and its end, which holds the room's status, its verbs and the seat.
+const headOf = (tree) => {
+  const header = elementsOf(tree).find((element) => element.type === 'header');
+  const [mark, nav, end] = header.props.children;
+  return {
+    className: header.props.className,
+    parts: [mark, nav, end].map((element) => [element.type, element.props.className]),
+    end: end.props.children.filter(Boolean).map((element) => element.type?.name ?? element.props.className),
+  };
+};
+
+test('the unpublished Shell header holds its mark, its room tabs, and the seat alone at its end', async (t) => {
   browser();
   const { Shell } = await loadScreen('shell/chrome/Shell.jsx');
   const view = renderHook(t, () => Shell({ location }), { context });
-  const header = elementsOf(view.tree).find((element) => element.type === 'header');
-  assert.equal(header.props.className, 'wm-head');
-  assert.deepEqual(header.props.children.filter(Boolean).map((element) => [element.type, element.props.className]), [
-    ['a', 'wm-head-mark'], ['nav', 'wm-switch'], ['div', 'wm-head-seat'],
-  ]);
+  assert.deepEqual(headOf(view.tree), {
+    className: 'wm-head',
+    parts: [['a', 'wm-head-mark'], ['nav', 'wm-switch'], ['div', 'wm-head-end']],
+    end: ['wm-head-seat'],
+  });
 });
 
 test('the seat shows a member the rows product sessions offer', async (t) => {
@@ -201,15 +212,15 @@ test('a signed-out visitor in a route-named room gets the drawn Sign in, not the
   ], ['wm-head-sign-in', 'wm-head-sign-in', 'AccountSeat', 'AccountSeat']);
 });
 
-test('roadmap alone wears the Shared Shell, and its head says so with no status published', async (t) => {
+test('every room wears the same head, and roadmap alone asks for a signed-out Sign in seat', async (t) => {
   browser();
   const { Shell } = await loadScreen('shell/chrome/Shell.jsx');
   const { PRODUCTS } = await loadScreen('shell/products.js');
-  const headOf = (pathname) => elementsOf(renderHook(t, () => Shell({ location: { pathname, hash: '', search: '' } }), { context }).tree)
-    .find((element) => element.type === 'header').props.className;
-  assert.deepEqual(PRODUCTS.filter((product) => product.shell?.sharedShell).map((product) => product.id), ['roadmap']);
-  assert.deepEqual(['/app/roadmap', '/app/journal', '/app/gym', '/app'].map(headOf),
-    ['wm-head wm-head--shared', 'wm-head', 'wm-head', 'wm-head']);
+  const headIn = (pathname) => headOf(renderHook(t, () => Shell({ location: { pathname, hash: '', search: '' } }), { context }).tree);
+  assert.deepEqual(PRODUCTS.filter((product) => product.shell?.signInSeat).map((product) => product.id), ['roadmap']);
+  assert.deepEqual(PRODUCTS.filter((product) => 'sharedShell' in (product.shell ?? {})).map((product) => product.id), []);
+  const unpublished = { className: 'wm-head', parts: [['a', 'wm-head-mark'], ['nav', 'wm-switch'], ['div', 'wm-head-end']], end: ['wm-head-seat'] };
+  assert.deepEqual(['/app/roadmap', '/app/journal', '/app/gym', '/app'].map(headIn), [unpublished, unpublished, unpublished, unpublished]);
 });
 
 test('each room link reserves its own label without changing the visible text or link semantics', async (t) => {
@@ -249,11 +260,11 @@ test('a room\'s published actions sit before the seat: icons named by their word
   t.after(room.release);
   const { Shell } = await loadScreen('shell/chrome/Shell.jsx');
   const view = renderHook(t, () => Shell({ location }), { context });
-  const header = elementsOf(view.tree).find((element) => element.type === 'header');
-  assert.equal(header.props.className, 'wm-head wm-head--actions');
-  assert.deepEqual(header.props.children.filter(Boolean).map((element) => element.type?.name ?? element.props.className), [
-    'wm-head-mark', 'wm-switch', 'RoomActions', 'wm-head-seat',
-  ]);
+  assert.deepEqual(headOf(view.tree), {
+    className: 'wm-head wm-head--actions',
+    parts: [['a', 'wm-head-mark'], ['nav', 'wm-switch'], ['div', 'wm-head-end']],
+    end: ['RoomActions', 'wm-head-seat'],
+  });
   const slot = elementsOf(view.tree).find((element) => element.type?.name === 'RoomActions');
   const rendered = renderHook(t, () => slot.type(slot.props));
   const icon = elementsOf(rendered.tree).find((element) => element.props?.className === 'wm-head-action');
