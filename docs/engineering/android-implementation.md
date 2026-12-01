@@ -120,9 +120,9 @@ and lifecycle assertions, and restore mutated launch intents in `finally`. The e
 constructs only the launch gate instead of starting the Application twice. A deliberate assertion
 after an external intent completes with one expected failure and XML output in 14.782 seconds.
 
-CI bounds the Gradle step to 55 minutes within a 60-minute job and always uploads unit XML and HTML
-reports with 14-day retention. This budget accommodates the verified 31-minute healthy CI run and
-leaves time to upload diagnostics after a step timeout. The focused gym checks pass 36 cases in each variant; onboarding
+CI deals `./gradlew build` over five parallel runners, bounds each runner's Gradle step to 30 minutes
+within a 45-minute job, and always uploads the unit XML and HTML reports of every part that runs tests,
+with 14-day retention, so a step timeout still leaves diagnostics. The focused gym checks pass 36 cases in each variant; onboarding
 passes 35 in each variant, with no skips. All 22 capture and release-tool tests pass.
 
 The local full `./gradlew build` passes in 10 minutes 49 seconds, including lint and APK packaging.

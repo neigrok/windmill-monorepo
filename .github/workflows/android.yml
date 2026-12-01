@@ -36,9 +36,34 @@ defaults:
     working-directory: apps/android
 
 jobs:
-  build-and-test:
+  tools:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - run: python3 -m unittest discover -s tools/tests -v
+
+  # `./gradlew build`, dealt over five runners. Each part runs its own tasks, and rest runs `build` without them,
+  # so a task no part names still runs.
+  build-and-test:
+    name: build-and-test (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: sync-testing
+            tasks: :sync-testing:check
+          - part: gym-debug
+            tasks: :gym:testDebugUnitTest
+          - part: gym-release
+            tasks: :gym:testReleaseUnitTest
+          - part: lint
+            tasks: lint
+          - part: rest
+            tasks: build -x :sync-testing:check -x :gym:testDebugUnitTest -x :gym:testReleaseUnitTest -x lint
     steps:
       - uses: actions/checkout@v5
 
@@ -47,9 +72,18 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: gradle
 
-      - run: python3 -m unittest discover -s tools/tests -v
+      # Gradle's downloads, transforms and compiled build scripts, one entry per set of build files. Every part
+      # restores it; rest, which resolves nearly every dependency the build has, keeps it after a green build.
+      - name: Restore Gradle's caches
+        id: gradle-caches
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            !~/.gradle/caches/modules-2/files-2.1/org.robolectric/android-all-instrumented
+          key: android-gradle-${{ hashFiles('apps/android/**/*.gradle*', 'apps/android/**/gradle-wrapper.properties', 'apps/android/gradle/*.versions.toml') }}
 
       # Robolectric's android-all jars come through Gradle (the root robolectricAndroidAll<sdk> configurations),
       # before any test runs, retrying Maven Central's 429s with backoff. They are kept right after they
@@ -80,16 +114,27 @@ jobs:
       # The ladder test finds packages/api-contract/gym-ladder.json by walking up from the project
       # directory, so the whole repo must be checked out.
       - name: Build and test
-        run: ./gradlew build
-        timeout-minutes: 55
+        run: ./gradlew ${{ matrix.tasks }}
+        timeout-minutes: 30
         env:
           ANDROID_SENTRY_DSN: https://ci-placeholder@telemetry.invalid/1
 
+      - name: Keep Gradle's caches
+        if: matrix.part == 'rest' && steps.gradle-caches.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            !~/.gradle/caches/modules-2/files-2.1/org.robolectric/android-all-instrumented
+          key: ${{ steps.gradle-caches.outputs.cache-primary-key }}
+
+      # Lint runs no unit tests.
       - name: Upload unit test diagnostics
-        if: always()
+        if: always() && matrix.part != 'lint'
         uses: actions/upload-artifact@v5
         with:
-          name: android-unit-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          name: android-unit-tests-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             apps/android/**/build/test-results/**
             apps/android/**/build/reports/tests/**
@@ -98,7 +143,7 @@ jobs:
 
   signing-input:
     if: startsWith(github.ref, 'refs/tags/android-v') || github.event_name == 'workflow_dispatch'
-    needs: build-and-test
+    needs: [tools, build-and-test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
