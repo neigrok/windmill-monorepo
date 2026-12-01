@@ -20,7 +20,7 @@ enum AccountDeletion: Equatable {
 
   // 27d: the last day a sign-in brings the account back, in the person's locale.
   static func returnLine(_ closingOn: Date, locale: Locale = .app) -> String {
-    let day = closingOn.formatted(Date.FormatStyle(locale: locale).month(.abbreviated).day())
+    let day = closingOn.formatted(.app(locale).month(.abbreviated).day())
     return String(localized: "Sign in before \(day) to bring it back.", comment: "The account's last day back: Sign in before Dec 8 to bring it back.")
   }
 }

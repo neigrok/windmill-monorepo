@@ -276,7 +276,7 @@ struct HiddenWorkoutAccessory: View {
     TimelineView(.periodic(from: .now, by: 1)) { _ in
       let now = (try? gym.runner.moment().now) ?? Instant(Date.now)
       let clock = WorkoutClocks.reading(WorkoutClocks(session: session, sets: gym.sets, now: now).workoutMs)
-      let name = session.name ?? Readout.noRoutine
+      let name = session.name ?? GymReadout.noRoutine
       Button(action: open) {
         HStack(spacing: RoomSpace.related) {
           Image(systemName: "dumbbell.fill").foregroundStyle(GymPalette.accent)

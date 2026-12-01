@@ -43,7 +43,7 @@ nonisolated struct MovementLedger: Equatable {
     let target: SetTarget?
     let place: Place
     var set: TrainingSet? { if case .logged(let set) = place { set } else { nil } }
-    var reading: String { reps.map { Readout.effort(load: load ?? "—", reps: $0) } ?? Readout.openTarget }
+    var reading: String { reps.map { GymReadout.effort(load: load ?? "—", reps: $0) } ?? GymReadout.open }
   }
   let sets: [TrainingSet]
   let plan: RoutineEntry?
@@ -56,7 +56,7 @@ nonisolated struct MovementLedger: Equatable {
   // and no set logged today changes them.
   var rows: [Row] {
     let logged = sets.enumerated().map { index, set in
-      Row(id: index, marker: SetRow.marker(set, in: sets), load: Readout.weight(set.weightKg), reps: String(set.reps), target: nil, place: .logged(set))
+      Row(id: index, marker: SetRow.marker(set, in: sets), load: GymReadout.weight(set.weightKg), reps: String(set.reps), target: nil, place: .logged(set))
     }
     let expected = Prefill.expectedLoads(lifted: performed, planEntry: plan, lastTime: lastTime)
     return logged + [open(at: performed, expected: expected, place: .current)]
@@ -67,11 +67,11 @@ nonisolated struct MovementLedger: Equatable {
   func open(at slot: Int, expected: [Double?], place: Place) -> Row {
     let target = slot < targets.count ? targets[slot] : nil
     let load = target == nil ? nil : expected[slot - performed]
-    return Row(id: sets.count + slot - performed, marker: "\(slot + 1)", load: load.map { Readout.weight($0) },
-               reps: target.map { Readout.repTarget($0.reps) }, target: target, place: place)
+    return Row(id: sets.count + slot - performed, marker: "\(slot + 1)", load: load.map { GymReadout.weight($0) },
+               reps: target.map { GymReadout.repTarget($0.reps) }, target: target, place: place)
   }
   // Planned rows state the plan, so the line under the name speaks only for a planned movement that holds no targets.
-  var planLine: String? { plan != nil && targets.isEmpty ? String(localized: "plan \(Readout.openTarget)", comment: "What a movement's plan holds: plan 3 × 5, or plan open") : nil }
+  var planLine: String? { plan != nil && targets.isEmpty ? String(localized: "plan \(GymReadout.open)", comment: "What a movement's plan holds: plan 3 × 5, or plan open") : nil }
   // This workout's count: the sets against the plan's, or alone where the movement has no targets.
   var tally: String { targets.isEmpty ? GymCount.of(performed, .set) : String(localized: "\(performed) of \(targets.count) sets", locale: .app) }
   var complete: Bool { !targets.isEmpty && performed >= targets.count }
@@ -812,7 +812,7 @@ extension GymModel {
     let fields = notice.values(of: subject)
     guard let exercise = try? fields["exerciseId"]?.asString(), let weight = try? fields["weightKg"]?.asDouble(),
           let reps = try? fields["reps"]?.asInteger() else { return reason }
-    let set = "\(catalogue.find(ID(RecordID(exercise)))?.name ?? String(localized: "Movement")) \(Readout.effort(weightKg: weight, reps: Int(reps)))"
+    let set = "\(catalogue.find(ID(RecordID(exercise)))?.name ?? String(localized: "Movement")) \(GymReadout.effort(weightKg: weight, reps: Int(reps)))"
     if case .full(_, let cap, _) = notice.refusal { return String(localized: "\(set) not sent. Room for \(cap) sets — remove one.", locale: .app) }
     return String(localized: "\(set) not sent. \(reason)")
   }

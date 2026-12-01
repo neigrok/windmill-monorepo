@@ -25,7 +25,7 @@ import SyncCore
     self.session = session; self.suggestsKeep = suggestsKeep
     self.sets = sets.filter { $0.sessionId == session.id }.sorted { $0.completedAt == $1.completedAt ? $0.id < $1.id : $0.completedAt < $1.completedAt }
     changes = PlanChanges(session: session, routine: routine)
-    self.routine = routine?.name ?? session.name ?? Readout.noRoutine
+    self.routine = routine?.name ?? session.name ?? GymReadout.noRoutine
   }
   var offersSave: Bool { changes.offer == .save && !routineMoved }
   // Done with the switch on saves this workout's plan as the routine, only while the routine stands at the revision the
@@ -49,12 +49,12 @@ import SyncCore
   }
   var slight: Bool { sets.count < 4 }
   var title: String { slight ? String(localized: "Ended early.") : String(localized: "Well done.") }
-  func subtitle(_ dates: GymDate) -> String { "\(session.name ?? Readout.noRoutine) · \(dates.subtitle(session.startedAt))" }
+  func subtitle(_ dates: GymDate) -> String { "\(session.name ?? GymReadout.noRoutine) · \(dates.subtitle(session.startedAt))" }
   // Each movement once, in the order its first set was logged, with its sets; then each planned movement never begun.
   var performed: [(exerciseId: ID<Exercise>, reading: String)] {
     let logged = SetRow.movements(sets)
     let begun = logged.map { id in
-      (exerciseId: id, reading: Readout.target(sets.filter { $0.exerciseId == id }.map { SetTarget(reps: $0.reps, weightKg: $0.weightKg) }))
+      (exerciseId: id, reading: GymReadout.target(sets.filter { $0.exerciseId == id }.map { SetTarget(reps: $0.reps, weightKg: $0.weightKg) }))
     }
     let unbegun = (session.plan?.entries ?? []).map(\.exerciseId).filter { !logged.contains($0) }.map { (exerciseId: $0, reading: String(localized: "not started")) }
     return begun + unbegun
@@ -87,12 +87,12 @@ nonisolated struct WorkoutReview: Decodable, Sendable {
     func sentence(_ catalogue: Catalogue, dates: GymDate) -> String? {
       guard let previous, let previousAt, value.isFinite, previous.isFinite, weightKg.isFinite else { return nil }
       let name = catalogue.find(ID(RecordID(exerciseId)))?.name ?? String(localized: "Movement")
-      let past = String(localized: "past \(Readout.weight(previous)) from \(dates.day(Instant(ms: previousAt), inSentence: true))",
+      let past = String(localized: "past \(GymReadout.weight(previous)) from \(dates.day(Instant(ms: previousAt), inSentence: true))",
                         comment: "The record a set beat: past 100 from Sep 23, or past 100 from yesterday")
       switch kind {
-      case "e1rm": return String(localized: "\(name) e1RM \(Readout.weight(value)) kg — \(past).")
-      case "heaviest": return String(localized: "\(name) \(Readout.weight(value)) kg × \(reps) — \(past).", locale: .app)
-      case "reps-at-weight": return String(localized: "\(name) \(reps) reps at \(Readout.weight(weightKg)) kg — \(past).", locale: .app)
+      case "e1rm": return String(localized: "\(name) e1RM \(GymReadout.weight(value)) kg — \(past).")
+      case "heaviest": return String(localized: "\(name) \(GymReadout.weight(value)) kg × \(reps) — \(past).", locale: .app)
+      case "reps-at-weight": return String(localized: "\(name) \(reps) reps at \(GymReadout.weight(weightKg)) kg — \(past).", locale: .app)
       default: return nil
       }
     }
@@ -101,7 +101,7 @@ nonisolated struct WorkoutReview: Decodable, Sendable {
     let sets: Int
     let reps: Int
     let weightKg: Double
-    var reading: String { "\(sets) × \(reps)" + (weightKg == 0 ? "" : " · \(Readout.weight(weightKg))") }
+    var reading: String { "\(sets) × \(reps)" + (weightKg == 0 ? "" : " · \(GymReadout.weight(weightKg))") }
   }
   struct Planned: Decodable, Sendable {
     struct Target: Decodable, Sendable { let reps: Int?; let weightKg: Double? }
@@ -132,7 +132,7 @@ nonisolated struct WorkoutReview: Decodable, Sendable {
     var detail: String {
       if let planned, let top = planned.top {
         let short = top.reps.map { now.reps < $0 } == true && (top.weightKg.map { now.weightKg <= $0 } ?? true)
-        return short ? String(localized: "planned \(Readout.target(planned.scheme)) — did \(now.reading)") : "\(Readout.target(planned.scheme)) → \(now.reading)"
+        return short ? String(localized: "planned \(GymReadout.target(planned.scheme)) — did \(now.reading)") : "\(GymReadout.target(planned.scheme)) → \(now.reading)"
       }
       if let before { return "\(before.reading) → \(now.reading)" }
       return now.reading

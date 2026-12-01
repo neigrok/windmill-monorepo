@@ -52,7 +52,7 @@ struct WorkoutScreen: View {
       .sensoryFeedback(.success, trigger: workout.receipt?.session.id) { (old: ID<Session>?, new: ID<Session>?) in
         old == nil && new != nil
       }
-      .roomTitle(workout.session?.name ?? Readout.noRoutine,
+      .roomTitle(workout.session?.name ?? GymReadout.noRoutine,
                  subtitle: workout.session.flatMap { session in session.isOpen ? String(localized: "Started \(dates.time(session.startedAt))") : nil })
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -463,7 +463,7 @@ struct WorkoutLedgerRow: View {
   var spoken: String {
     switch row.place {
     case .logged(let set):
-      let load = Readout.weight(set.weightKg)
+      let load = GymReadout.weight(set.weightKg)
       if unsent { return String(localized: "Set \(row.marker), logged, \(load) kilograms, \(set.reps) reps, on this phone", locale: .app) }
       return String(localized: "Set \(row.marker), logged, \(load) kilograms, \(set.reps) reps", locale: .app)
     case .current: return String(localized: "Set \(row.marker), current, \(row.target.map { Self.expected(row.load, by: $0) } ?? String(localized: "open target"))")
@@ -479,7 +479,7 @@ struct WorkoutLedgerRow: View {
 
   // The numbers the plan asks for, in words: the load, the reps, or both; nil when it asks for neither.
   static func asked(_ target: SetTarget?) -> String? {
-    let numbers = [target?.weightKg.map { String(localized: "\(Readout.weight($0)) kilograms") }, target?.reps.map { GymCount.of($0, .rep) }].compactMap { $0 }
+    let numbers = [target?.weightKg.map { String(localized: "\(GymReadout.weight($0)) kilograms") }, target?.reps.map { GymCount.of($0, .rep) }].compactMap { $0 }
     return numbers.isEmpty ? nil : numbers.joined(separator: ", ")
   }
 }
@@ -538,33 +538,33 @@ struct WorkoutRack: View {
   @State var unitWidth = 0.0
   // The text the load field shows, as it reports it; nil until it has.
   @State var shown: String?
-  // The numeral's size: its scaled size, or smaller so its text, measured with its own face and the field's clearance
-  // around it, fits the row beside the unit, half the size at the least. The room is the row's width less the unit and its
+  // The numeral's size: its scaled size, or smaller so the field, measured with its own face and its clearance around it,
+  // fits the row beside the unit, half the size at the least. The field is as wide as the wider of its text and its
+  // placeholder, *Load* in English and a longer word in other languages. The room is the row's width less the unit and its
   // spacing; at accessibility sizes the unit sits under the numeral. A `TextField` takes no `minimumScaleFactor`: with
   // one, its layout never settles at large text.
   func numeralPoints(_ text: String) -> CGFloat {
     let full = min(numeralSize, GymNumeral.cap)
     let room = typeSize.isAccessibilitySize ? numeralWidth : numeralWidth - unitWidth - RoomSpace.related
     guard room > 0 else { return full }
-    let width = (text as NSString).size(withAttributes: [.font: GymNumeral.uiFont(full)]).width + RoomSpace.related
+    let width = [text, LoadField.Kind.logged.placeholder].map { ($0 as NSString).size(withAttributes: [.font: GymNumeral.uiFont(full)]).width }.max()!
+      + RoomSpace.related
     return width > room ? max(full / 2, full * room / width) : full
   }
   // VoiceOver hears the numeral in its load basis, *Weight, 100 kg total*, and Log set with the set it logs.
-  static func spokenWeight(_ weightKg: Double, basis: MovementEquipment) -> String { String(localized: "Weight, \(Readout.weight(weightKg)) \(basis.unit)") }
+  static func spokenWeight(_ weightKg: Double, basis: MovementEquipment) -> String { String(localized: "Weight, \(GymReadout.weight(weightKg)) \(basis.unit)") }
   static func spokenLog(_ weightKg: Double, reps: Int) -> String {
-    String(localized: "Log set, \(Readout.weight(weightKg)) kilograms, \(reps) reps", locale: .app)
+    String(localized: "Log set, \(GymReadout.weight(weightKg)) kilograms, \(reps) reps", locale: .app)
   }
   var body: some View {
     let basis = MovementEquipment(workout.selected.flatMap { workout.gym.catalogue.find($0) })
-    // What the numeral draws: the field's text, or its placeholder while it is empty.
-    let typed = shown ?? LoadText.typed(workout.weightKg), drawn = typed.isEmpty ? LoadField.Kind.logged.placeholder : typed
     let numeral = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: RoomSpace.small))
       : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: RoomSpace.related))
     VStack(spacing: RoomSpace.inset) {
       numeral {
         LoadField(load: Binding(get: { workout.weightKg }, set: { workout.typeLoad($0) }).optional, kind: .logged, basis: basis,
                   focus: loadFocused, identifier: "workout-load")
-          .modifier(GymNumeral(points: numeralPoints(drawn)))
+          .modifier(GymNumeral(points: numeralPoints(shown ?? LoadText.typed(workout.weightKg))))
           .tint(GymPalette.accent).fixedSize(horizontal: true, vertical: false)
           .accessibilityLabel(Self.spokenWeight(workout.weightKg, basis: basis))
         Text(basis.unit).font(.title3).foregroundStyle(GymPalette.inkDim).fixedSize()
@@ -600,7 +600,7 @@ struct WorkoutRack: View {
   // Four keys step the load by its band; a signed basis leads them with a fifth, ±, the same whether the pad is up or not.
   func ladder(_ basis: MovementEquipment) -> some View {
     let keys = typeSize.isAccessibilitySize ? 2 : basis.signed ? 5 : 4
-    let labels = WeightLadder.labels(workout.weightKg)
+    let labels = GymReadout.ladder(workout.weightKg)
     return LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: keys), spacing: RoomSpace.related) {
       if basis.signed { FlipSignKey(load: $workout.weightKg.optional, identifier: "workout-load", asKey: true) }
       ForEach(0..<4) { index in

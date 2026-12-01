@@ -11,6 +11,8 @@ struct WindmillApp: App {
   @State var workoutLink = false
   // A roadmap's address on the site that came before the model was ready, which it follows once it is.
   @State var roadmapLink: URL?
+  // The locale every view formats in, read again when the phone's region or clock changes.
+  @State var locale = Locale.app
   @UIApplicationDelegateAdaptor(OnboardingLaunchDelegate.self) var launchDelegate
   let settings: AppSettings
   let telemetry: AppTelemetry
@@ -72,8 +74,9 @@ struct WindmillApp: App {
     }
     .modifier(AppStartup(model: model))
     .modifier(StoreKitMessagesModifier(enabled: !settings.automated))
-    // Every view formats its numbers, dates and plurals in the app's language, not the phone's.
-    .environment(\.locale, .app)
+    // Every view formats its numbers, dates and plurals in the app's language, not the phone's, and in its calendar.
+    .environment(\.locale, locale).environment(\.calendar, locale.calendar)
+    .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in locale = .app }
     .task(id: scenePhase) {
       guard scenePhase == .active, model == nil else { return }
       await Task.yield()

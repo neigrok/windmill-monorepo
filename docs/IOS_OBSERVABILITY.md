@@ -22,7 +22,8 @@ Debug telemetry is disabled unless `WM_DEBUG_TELEMETRY=YES` is set. Simulator-on
 These switches and the authentication fixtures are absent from Release builds.
 
 Every event carries `platform=ios`, `version`, `build`, release `ios-<version>-<source revision>` and
-`environment`. Sentry uses the same release, environment and build as its distribution. Revision
+`environment`. A Sentry event also carries `app_language`, the language code of the language the app speaks
+(`Locale.app`: `en`, `de`, `es`, `fr`, `pt`, `ru`, `bn` or `id`), so a report says which language's screens it came from. Sentry uses the same release, environment and build as its distribution. Revision
 comes from `WM_SOURCE_REVISION`, `GITHUB_SHA`, or the local Git HEAD. Release defaults to `production`,
 Debug to `development`. The default API base is `https://windmill.works`; local verification overrides
 `WM_SERVER_BASE_URL` or uses `-server http://127.0.0.1:8089`.

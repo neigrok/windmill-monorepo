@@ -266,7 +266,17 @@ def main():
                                                  "app extracts; with --check, fail when a committed catalog differs or owes a translation.")
     parser.add_argument("--derived-data", type=Path, help="An existing Release simulator build to read instead of building.")
     parser.add_argument("--check", action="store_true", help="Change nothing; exit 1 when a catalog is not current or not translated.")
+    parser.add_argument("--translations", action="store_true",
+                        help="Build nothing and change nothing; exit 1 when a string of any catalog lacks a translation.")
     arguments = parser.parse_args()
+    if arguments.translations:
+        owed = [f"{folder}/{name}: {line}" for folder, _ in TARGETS.values() for name in ("Localizable.xcstrings", "InfoPlist.xcstrings")
+                for line in untranslated(parsed(APP / folder / name))]
+        if owed:
+            print(*owed[:100], sep="\n")
+            raise SystemExit(f"error: {len(owed)} translations are owed; give each new string its translation in every language.")
+        print(f"Every string is translated into {', '.join(LANGUAGES)}.")
+        return
     malformations = [f"{folder}/Localizable.xcstrings: {line}" for folder, _ in TARGETS.values()
                      for line in malformed(parsed(APP / folder / "Localizable.xcstrings"))]
     if malformations:

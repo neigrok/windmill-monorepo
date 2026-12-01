@@ -221,7 +221,7 @@ struct CoachNoticeBand: View {
     case .allowanceUsed(let signedIn, let renews):
       if !signedIn { String(localized: "You have used all of your AI allowance. Sign in to continue.") }
       else if let renews {
-        String(localized: "You have used all of your AI allowance. It renews on \(Date(timeIntervalSince1970: Double(renews.ms) / 1_000).formatted(.dateTime.day().month(.wide).locale(.app))).",
+        String(localized: "You have used all of your AI allowance. It renews on \(Date(timeIntervalSince1970: Double(renews.ms) / 1_000).formatted(.app().day().month(.wide))).",
                comment: "Coach's notice when the allowance is spent, signed in: the day it renews")
       } else { String(localized: "You have used all of your AI allowance.") }
     case .capacityUsed: String(localized: "Coach’s shared free AI capacity is unavailable for today. Signing in does not bypass this limit.")

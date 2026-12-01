@@ -290,7 +290,7 @@ struct CoachHistoryView: View {
     if let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today), Calendar.current.isDate(date, inSameDayAs: yesterday) {
       return String(localized: "Yesterday")
     }
-    return date.formatted(.dateTime.day().month(.abbreviated).locale(.app))
+    return date.formatted(.app().day().month(.abbreviated))
   }
 }
 

@@ -87,9 +87,9 @@ struct LogDatedChart: View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(alignment: .top, spacing: 8) {
         ZStack(alignment: .topLeading) {
-          VStack(alignment: .leading) { ForEach(ticks, id: \.self) { Text(Readout.weight($0)) } }.hidden()
+          VStack(alignment: .leading) { ForEach(ticks, id: \.self) { Text(GymReadout.weight($0)) } }.hidden()
           ForEach(ticks, id: \.self) { value in
-            Text(Readout.weight(value)).fixedSize().frame(height: 14).offset(y: y(value, height: height) - 7)
+            Text(GymReadout.weight(value)).fixedSize().frame(height: 14).offset(y: y(value, height: height) - 7)
           }
         }.font(.caption2).foregroundStyle(GymPalette.inkDim).frame(minWidth: 24, maxHeight: height, alignment: .topLeading)
           .frame(height: height, alignment: .top).accessibilityHidden(true)
@@ -282,7 +282,7 @@ extension MovementProgress {
     estimates.compactMap { point in
       guard let fact = point.fact.estimate, let value = fact.e1rm else { return nil }
       return LogPlotPoint(id: point.id.description, date: point.startedAt.date, value: value,
-        label: String(localized: "\(Readout.estimatedWeight(value)) kg est · \(dates.day(point.startedAt)) · \(Readout.effort(weightKg: fact.weightKg, reps: fact.reps))"))
+        label: String(localized: "\(GymReadout.estimatedWeight(value)) kg est · \(dates.day(point.startedAt)) · \(GymReadout.effort(weightKg: fact.weightKg, reps: fact.reps))"))
     }
   }
 }

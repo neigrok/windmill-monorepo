@@ -34,16 +34,12 @@ nonisolated enum PlanFormat {
 
   static func shortDate(_ epochMs: Int64, locale: Locale = .app, timeZone: TimeZone = .autoupdatingCurrent) -> String {
     let date = Date(timeIntervalSince1970: Double(epochMs) / 1000.0)
-    var style = Date.FormatStyle(locale: locale).month(.abbreviated).day()
-    style.timeZone = timeZone
-    return date.formatted(style)
+    return date.formatted(.app(locale, in: timeZone).month(.abbreviated).day())
   }
 
   static func fullDate(_ epochMs: Int64, locale: Locale = .app, timeZone: TimeZone = .autoupdatingCurrent) -> String {
     let date = Date(timeIntervalSince1970: Double(epochMs) / 1000.0)
-    var style = Date.FormatStyle(locale: locale).month(.abbreviated).day().year()
-    style.timeZone = timeZone
-    return date.formatted(style)
+    return date.formatted(.app(locale, in: timeZone).month(.abbreviated).day().year())
   }
 
   static func money(_ money: SubscriptionMoney, locale: Locale = .app) -> String {

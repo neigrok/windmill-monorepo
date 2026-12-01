@@ -118,7 +118,7 @@ nonisolated struct TalkBand: Equatable, Sendable {
   // The allowance used, with the day its budget returns on this phone's calendar; with no day, the first sentence alone.
   static func allowanceUsed(_ returnsAt: Instant?) -> String {
     guard let returnsAt else { return String(localized: "Your AI allowance is used.") }
-    let day = Date(timeIntervalSince1970: Double(returnsAt.ms) / 1_000).formatted(Date.FormatStyle(locale: .app).day().month(.wide))
+    let day = Date(timeIntervalSince1970: Double(returnsAt.ms) / 1_000).formatted(.app().day().month(.wide))
     return String(localized: "Your AI allowance is used. Talk returns on \(day).", comment: "The band when the AI allowance is used: the day it returns, 1 October")
   }
 }

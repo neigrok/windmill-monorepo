@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import DomainKit
+import GymDomain
 @testable import Windmill
 
 @Suite struct GymFormatTests {
@@ -62,6 +63,36 @@ import DomainKit
             == ["This deletes the workout and its 1 set. You can’t undo this.", "This deletes the workout and its \(thousands) sets. You can’t undo this."])
   }
 
+  // In English the room's readout reads exactly as GymDomain's; in another language its numbers and words are that
+  // language's. The shared readout stays the vectors' English.
+  @Test func theReadoutReadsAsTheSharedOneInEnglishAndInTheAppsLanguageElsewhere() {
+    let english = Locale.app.language.languageCode == "en"
+    let loads = [72.5, 100, 72.25, 102.256, -5, 0, -0.0, 1_000.5, 12_500, .nan, .infinity]
+    let sets = [[], [SetTarget(reps: 5, weightKg: 100)], Array(repeating: SetTarget(reps: 5, weightKg: 100), count: 3),
+                [SetTarget(reps: 5, weightKg: 60), SetTarget(reps: 8, weightKg: 72.5)], [SetTarget(reps: 5, weightKg: 72.5), SetTarget(reps: nil, weightKg: nil)],
+                [SetTarget(reps: nil, weightKg: nil)], [SetTarget(reps: 3, weightKg: nil), SetTarget(reps: 3, weightKg: 40)]]
+    if english {
+      #expect(loads.map { GymReadout.weight($0) } == loads.map { Readout.weight($0) })
+      #expect(loads.filter(\.isFinite).map { GymReadout.ladder($0) } == loads.filter(\.isFinite).map { WeightLadder.labels($0) })
+      #expect(sets.map { GymReadout.target($0) } == sets.map { Readout.target($0) })
+      #expect(sets.flatMap { $0 }.map(GymReadout.setTarget) == sets.flatMap { $0 }.map(Readout.setTarget))
+      #expect(sets.flatMap { $0 }.map(GymReadout.shortSetTarget) == sets.flatMap { $0 }.map(Readout.shortSetTarget))
+      #expect([1, 59_999, 2_700_000, 3_900_000, 36_000_000].map { GymReadout.duration($0) } == [1, 59_999, 2_700_000, 3_900_000, 36_000_000].map { Readout.duration($0) })
+      #expect([0, 1, 3, 40].map { GymReadout.ago(Instant(ms: 1_790_424_000_000 - Int64($0) * 86_400_000), now: Instant(ms: 1_790_424_000_000), zone: FixedZone(offsetSeconds: 0)) }
+              == [0, 1, 3, 40].map { Readout.ago(days: $0) })
+      #expect([102.26, 82.4].map { GymReadout.estimate($0) } == [102.26, 82.4].map { Readout.estimate($0) })
+      #expect(GymReadout.noRoutine == Readout.noRoutine && GymReadout.open == Readout.openTarget)
+      for (equipment, count) in [("dumbbell", 2), ("dumbbell", 1), ("barbell", 1), ("bodyweight", 1), ("machine", 1), ("cable", 1), ("kettlebell", 1), ("other", 1), ("hammer", 1)] {
+        #expect(GymReadout.loadUnit(equipment: equipment, loadCount: count) == Readout.loadUnit(equipment: equipment, loadCount: count))
+      }
+    }
+    let german = Locale(identifier: "de_DE@numbers=latn")
+    #expect([72.5, 100, -2.5, 12_500.25].map { GymReadout.weight($0, locale: german) } == ["72,5", "100", "−2,5", "12500,25"])
+    let now = Instant(ms: 1_790_424_000_000)
+    #expect([0, 1, 3].map { GymReadout.ago(Instant(ms: now.ms - Int64($0) * 86_400_000), now: now, zone: FixedZone(offsetSeconds: 0), locale: german) }
+            == ["heute", "gestern", "vor 3 Tagen"])
+  }
+
   @Test func theFormsFollowThePersonsLocale() {
     let british = formatter(locale: "en_GB"), german = formatter(locale: "de_DE")
     #expect([british.rowDay(LocalDay("2026-09-23")!), british.day(LocalDay("2026-09-23")!), british.subtitle(LocalDay("2025-09-23")!),
@@ -70,5 +101,11 @@ import DomainKit
     #expect([german.day(LocalDay("2026-09-23")!), german.subtitle(LocalDay("2026-09-23")!),
              german.span(Instant(ms: 1_790_164_800_000), Instant(ms: 1_790_167_500_000))]
             == ["23. Sept.", "Mi. 23. Sept.", "Mi. 23. Sept. · 12:00–12:45"])
+    // A line that starts with a weekday or month starts with a capital, where the language's names are lowercase.
+    let french = formatter(locale: "fr_FR"), russian = formatter(locale: "ru_RU")
+    #expect([french.rowDay(LocalDay("2026-10-28")!), french.subtitle(LocalDay("2026-10-28")!), french.month(LocalDay("2026-10-28")!),
+             french.monthTick(LocalDay("2026-08-28")!), french.day(LocalDay("2026-10-20")!)]
+            == ["Mer. 28", "Mer. 28 oct.", "Octobre", "Août", "20 oct."])
+    #expect([russian.subtitle(LocalDay("2026-10-28")!), russian.month(LocalDay("2026-10-28")!)] == ["Ср, 28 окт.", "Октябрь"])
   }
 }

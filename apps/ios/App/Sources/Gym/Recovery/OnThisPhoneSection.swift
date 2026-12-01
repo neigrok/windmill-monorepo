@@ -152,7 +152,7 @@ extension GymModel {
 }
 
 extension SignedOutWorkout {
-  var name: String { session.name ?? Readout.noRoutine }
+  var name: String { session.name ?? GymReadout.noRoutine }
 
   func title(_ dates: GymDate) -> String { "\(name) · \(dates.day(session.startedAt)) · \(GymCount.of(sets.count, .set))" }
 }

@@ -1290,8 +1290,11 @@ The app and its Live Activity extension speak English and seven more languages: 
 languages the app ships, matched by language — `de-AT` reads German, `pt-PT` Brazilian Portuguese, `in` Indonesian —
 else English (`Tests/Theme/AppLocaleTests.swift`). Copy reads from String Catalogs, every string in all eight languages;
 the App Shortcut phrases alone stay in code and in English, since Siri's phrases localize through an
-`AppShortcuts.xcstrings`, which the app does not have. What the server sends and the display strings the domains produce
-stay as they come. Each bundle has two catalogs: `Resources/Localizable.xcstrings` and `Resources/InfoPlist.xcstrings`
+`AppShortcuts.xcstrings`, which the app does not have. What the server sends stays as it comes. The gym draws its
+numbers and words — loads, schemes, units, *max*, *last*, *open*, *Free workout*, how long ago — through `GymReadout`
+(`Sources/Gym/Components/GymFormat.swift`), which reads in English exactly as GymDomain's `Readout`, the shared vectors'
+English, and in every other language as that language writes them; the other display strings the domains produce stay
+as they come. Each bundle has two catalogs: `Resources/Localizable.xcstrings` and `Resources/InfoPlist.xcstrings`
 for the app, `WorkoutActivityWidget/Localizable.xcstrings` and `WorkoutActivityWidget/InfoPlist.xcstrings` for the
 extension. `WorkoutActivityShared/` and `Sources/Theme/` compile into both bundles, so their strings stand in both
 catalogs. A key is its English text. An `InfoPlist.xcstrings` entry is kept by hand under the Info.plist key it
@@ -1301,11 +1304,16 @@ localizes: the name under the icon, `CFBundleDisplayName`, and any `…UsageDesc
 duration and plural is written in: the app's language, with the phone's region, clock, first weekday, units and calendar
 when the person reads that language, and the language's own conventions when the app fell back to English. Its digits
 are Latin in every language, Bengali included. `Locale.current` is no stand-in: it keeps the phone's region and digits
-whatever language the app fell back to. The scene's root sets `Locale.app` as SwiftUI's `\.locale`, and so does each view
-that hosts itself outside the scene — a workout page in its pager, each Live Activity region — so a `Text` interpolation,
-a `DatePicker` and a chart format in it. Code that formats a value passes it: `.formatted(… .locale(.app))`,
-`Date.FormatStyle(locale: .app)`, a `DateFormatter`'s `locale`, a duration's `.time(pattern:)` or `.units(…)`, and
-`uppercased(with: .app)` for copy set in capitals. A clock, *2:14*, is a duration the locale writes, *2.14* in
+whatever language the app fell back to. `Locale.app` is read anew each time, and the scene's root sets it again when the
+phone's region or clock changes. The root sets it as SwiftUI's `\.locale`, with its calendar as `\.calendar`, and so
+does each view that hosts itself outside the scene — a workout page in its pager, each Live Activity region — so a
+`Text` interpolation, a `DatePicker` and a chart format in it. Code that formats a value passes it:
+`.formatted(… .locale(.app))`, a date's `.app()` style (`Date.FormatStyle(locale:)` alone keeps the phone's calendar),
+a `DateFormatter`'s `locale` and `calendar`, a duration's `.time(pattern:)` or `.units(…)`, and `uppercased(with: .app)`
+for copy set in capitals. A date set in a fixed design, the journal's *WED 23 SEP*, takes its order from a catalog
+message and its names from the formatter; a date that starts its line starts with the capital its language gives a
+sentence's start (`GymDate.heading`), *Mer. 28 oct.* in French. Counts are grouped as the locale groups them, *1,234
+sets*; loads and weights never are, *12500 kg*. A clock, *2:14*, is a duration the locale writes, *2.14* in
 Indonesian, never joined by hand.
 
 **Number entry.** A field where a person types a number — a load, a weigh-in, a sign-in code — reads it with
@@ -1370,8 +1378,9 @@ form takes the key's placeholders; a substitution counts one of the key's `%lld`
 whose `CFBundleLocalizations` must name English and the languages the tool's `LANGUAGES` lists. With
 `--derived-data <path>` it reads an existing Release simulator build instead of building; `--check` changes nothing and
 fails when a catalog differs, or when a string of any of the four catalogs, not marked off for translators, lacks a
-translation as above in any language, which [CI](../../../.github/workflows/ios.yml) runs on its Release build. A new
-string ships in all eight languages or not at all.
+translation as above in any language, which [CI](../../../.github/workflows/ios.yml) runs on its Release build.
+`--translations` builds nothing and fails on that last finding alone; CI runs it as its first step, so a string owed a
+translation fails in seconds. A new string ships in all eight languages or not at all.
 
 `python3 Tools/check_copy_literals.py` fails on a literal a person could read that is no key of its bundle's catalog,
 matched with each interpolation as a placeholder, in `Sources/`, `WorkoutActivityShared/` and `WorkoutActivityWidget/`;

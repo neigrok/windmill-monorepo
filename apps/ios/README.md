@@ -65,7 +65,8 @@ formats every number, date and plural in `Locale.app`, the app's language with L
 string follows, the command that regenerates the catalogs and the checks that keep English out of Swift and every string
 translated. The Swift packages hold no catalog:
 the display strings the domain kit and the product domains produce are English, pinned by the shared vectors every
-implementation reproduces, and the App shows them as they come.
+implementation reproduces. The App's gym draws its own readout of the log's numbers and words in the app's language
+(`GymReadout`), the same text in English; the other domain strings it shows as they come.
 
 ## Build and test
 
@@ -163,10 +164,11 @@ credentials and sample counts remain failures.
 **Property tests** draw a fresh seed on every run and name it in any failure. Replay one with
 `SYNC_SEED=<seed> swift test --filter <test>`.
 
-[CI](../../.github/workflows/ios.yml) pins Xcode 27.1 and the iOS 27 SDK. Its packages/builds job checks the
-generated registry, tests `WindmillSync`, `WindmillDomain` and `SyncTestingSurface` with the explicit import check,
-checks the App tools, and builds SyncProbe and the App in Release for the simulator's arm64 slice. A pull request runs
-32 seeds of the replay fuzz, a push to main 128. The App's Release build compiles every Sync
+[CI](../../.github/workflows/ios.yml) pins Xcode 27.1 and the iOS 27 SDK. Its packages/builds job first checks that every
+string of the App's catalogs is translated ([Localization](App/README.md#localization)), then checks the generated
+registry, tests `WindmillSync`, `WindmillDomain` and `SyncTestingSurface` with the explicit import check, checks the App
+tools, and builds SyncProbe and the App in Release for the simulator's arm64 slice. A pull request runs 32 seeds of the
+replay fuzz, a push to main 128. The App's Release build compiles every Sync
 library for iOS, and its products check that the App's String Catalogs are current ([Localization](App/README.md#localization)). Over
 WindmillKit's build and the Release build, `App/Tools/warning_gate.py` reads the compiler's serialized diagnostics and
 fails on any warning but a deprecation kept from the App's or WindmillKit's sources, naming file, line and group: the

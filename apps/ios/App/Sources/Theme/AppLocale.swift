@@ -3,9 +3,12 @@ import Foundation
 // The locale every number, date, list and plural the app writes is formatted in. Its language is the one the bundle
 // speaks: the first of the person's languages it ships, matched by language (de-AT reads de, pt-PT pt-BR), else English.
 // When the person reads that language, the phone's region, clock, first weekday, units and calendar stay theirs; when the
-// bundle fell back to English, the language's own conventions stand. Digits are Latin in every language.
+// bundle fell back to English, the language's own conventions stand. Digits are Latin in every language. It is read anew each
+// time, so a change of region or clock applies without a relaunch; a change of language relaunches the app.
 extension Locale {
-  nonisolated static let app = Locale(app: Bundle.main.preferredLocalizations.first ?? "en", preferred: Locale.preferredLanguages, current: .current)
+  nonisolated static var app: Locale {
+    Locale(app: Bundle.main.preferredLocalizations.first ?? "en", preferred: Locale.preferredLanguages, current: .current)
+  }
 
   nonisolated init(app language: String, preferred: [String], current: Locale) {
     let spoken = Locale.Language(identifier: language)
@@ -22,11 +25,19 @@ extension Locale {
   }
 }
 
+// A date in a locale and that locale's own calendar. `Date.FormatStyle(locale:)` keeps the phone's calendar, so a phone on the
+// Buddhist calendar the app speaks English to would count its years in one calendar and its other dates in another.
+extension FormatStyle where Self == Date.FormatStyle {
+  nonisolated static func app(_ locale: Locale = .app, in zone: TimeZone = .autoupdatingCurrent) -> Date.FormatStyle {
+    Date.FormatStyle(locale: locale, calendar: locale.calendar, timeZone: zone)
+  }
+}
+
 // A number as a person types it, read whatever their keyboard writes: the decimal digits of any script, the point, the
-// comma, the Arabic separator or the locale's as the decimal mark, the typographic minus as a sign, and direction marks
+// comma, their full-width forms, the Arabic separator or the locale's as the decimal mark, the typographic minus as a sign, and direction marks
 // dropped. Its plain spelling reads in Swift: *72,5*, *٧٢٫٥* and *72.5* are all *72.5*; anything else stays as typed.
 nonisolated enum TypedNumber {
-  static let separators: Set<Character> = [".", ",", "٫"]
+  static let separators: Set<Character> = [".", ",", "٫", "．", "，"]
   static let directionMarks: Set<Character> = ["\u{200E}", "\u{200F}", "\u{061C}"]
 
   static func plain(_ text: String, locale: Locale = .app) -> String {
