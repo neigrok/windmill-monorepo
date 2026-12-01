@@ -1,0 +1,270 @@
+name: iOS App tests
+
+# The App's unit and UI tests, one lane per simulator; App/Tools/ci_lanes.py says what each run's lanes test. A pull request's
+# lanes each build the tests from the cached package checkouts; on main and nightly one job builds them and every lane runs
+# those products. iOS CI calls it for pull requests and main; iOS nightly calls it with the nightly classes, which skip unless
+# the runner sees WM_NIGHTLY_UI=1.
+
+on:
+  workflow_call:
+    inputs:
+      run:
+        description: The run of App/Tools/ci_lanes.py, pull-request, main or nightly.
+        type: string
+        required: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+  TZ: UTC
+
+jobs:
+  # The lanes' selection, checked before any simulator starts: every standard UI class runs once on main, the opt-in ones
+  # keep their guards, and every smoke method exists in its class.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      lanes: ${{ steps.lanes.outputs.lanes }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: apps/ios/App
+
+      - name: Check UI lane coverage
+        run: python3 apps/ios/App/Tools/ci_lanes.py check
+
+      - name: List the lanes
+        id: lanes
+        env:
+          RUN: ${{ inputs.run }}
+        run: |
+          lanes=$(python3 apps/ios/App/Tools/ci_lanes.py lanes "$RUN")
+          echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
+
+  # The App and its unit and UI test bundles, built once and handed to every lane.
+  build:
+    if: inputs.run != 'pull-request'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: apps/ios/App
+    env:
+      IOS_SENTRY_DSN: https://nonproduction@example.invalid/1
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select Xcode 27.1
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.1.app
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew install xcodegen
+
+      # iOS CI's packages job keeps the checkouts and Sentry's frameworks; a miss resolves them from the network.
+      - name: Restore the package checkouts
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/source-packages
+          key: ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}
+          restore-keys: ios-source-packages-
+
+      # A build on a runner takes 7 to 12 minutes; one that stalls fails at the limit rather than at the job's.
+      - name: Build the App's tests
+        timeout-minutes: 25
+        run: |
+          python3 Tools/generate_project.py
+          xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/ios-app-build" -clonedSourcePackagesDirPath "$RUNNER_TEMP/source-packages/App" ARCHS=arm64
+
+      # An artifact keeps no file modes, so the products travel as a tar.
+      - name: Package the App's tests
+        run: tar -C "$RUNNER_TEMP/ios-app-build/Build" -cf "$RUNNER_TEMP/ios-app-tests.tar" Products
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-app-tests
+          path: ${{ runner.temp }}/ios-app-tests.tar
+          retention-days: 1
+          compression-level: 1
+          overwrite: true
+
+  lane:
+    name: ${{ matrix.lane }}
+    needs: [plan, build]
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: xcode-27
+    timeout-minutes: ${{ inputs.run == 'pull-request' && 50 || 80 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.lanes) }}
+    defaults:
+      run:
+        working-directory: apps/ios/App
+    env:
+      IOS_SENTRY_DSN: https://nonproduction@example.invalid/1
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select Xcode 27.1
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.1.app
+          xcodebuild -version
+
+      # Spotlight indexes the checkout and the build while the tests run, and the app under test needs that CPU.
+      - name: Stop Spotlight indexing
+        run: |
+          sudo mdutil -a -i off || true
+          mdutil -s /System/Volumes/Data
+
+      - name: Install XcodeGen
+        if: inputs.run == 'pull-request'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew install xcodegen
+
+      - name: Restore the package checkouts
+        if: inputs.run == 'pull-request'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/source-packages
+          key: ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}
+          restore-keys: ios-source-packages-
+
+      # The build finishes and releases its memory before the simulator boots, so neither slows the other.
+      - name: Build the App's tests
+        if: inputs.run == 'pull-request'
+        timeout-minutes: 25
+        run: |
+          python3 Tools/generate_project.py
+          xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/ios-app-build" -clonedSourcePackagesDirPath "$RUNNER_TEMP/source-packages/App" ARCHS=arm64
+
+      - name: Fetch the App's tests
+        if: inputs.run != 'pull-request'
+        uses: actions/download-artifact@v4
+        with:
+          name: ios-app-tests
+          path: ${{ runner.temp }}
+
+      - name: Unpack the App's tests
+        if: inputs.run != 'pull-request'
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios-app-build/Build"
+          tar -C "$RUNNER_TEMP/ios-app-build/Build" -xf "$RUNNER_TEMP/ios-app-tests.tar"
+
+      - name: Create and prepare the simulator
+        id: simulator
+        timeout-minutes: 25
+        run: |
+          device=$(python3 Tools/prepare_simulator.py "Windmill CI ${{ matrix.lane }}")
+          echo "UI_SIMULATOR=$device" >> "$GITHUB_ENV"
+
+      # One line every 15 s of the runner's load, swap and busiest processes, simulator daemons included, for triage.
+      - name: Record the runner's load
+        run: |
+          cat > "$RUNNER_TEMP/ios-load.sh" <<'SH'
+          while true; do
+            load=$(sysctl -n vm.loadavg | awk '{print $2}')
+            swap=$(sysctl -n vm.swapusage | sed -E 's/.*used = ([0-9.]+M).*/\1/')
+            free=$(memory_pressure -Q | awk '/percentage/ {print $5}')
+            top=$(ps -Ao %cpu=,comm= -r | head -4 | awk '{cpu = $1; $1 = ""; n = split($0, path, "/"); printf "%s %s, ", path[n], cpu}')
+            echo "$(date -u +%H:%M:%S) load $load swap $swap free $free top $top"
+            sleep 15
+          done
+          SH
+          nohup bash "$RUNNER_TEMP/ios-load.sh" > "$RUNNER_TEMP/ios-load.log" 2>&1 &
+
+      # The unit tests run first, on the freshly booted device as the app's host; the UI tests then start from a new install.
+      - name: Run the unit tests
+        id: unit
+        if: matrix.unit
+        shell: bash
+        run: |
+          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/ios-app-build/Build/Products/*.xctestrun)" \
+            -destination "platform=iOS Simulator,id=$UI_SIMULATOR" -only-testing:WindmillTests \
+            -resultBundlePath "$RUNNER_TEMP/ios-unit-tests.xcresult" 2>&1 | tee "$RUNNER_TEMP/ios-unit-tests.log"
+
+      - name: Run the UI tests
+        id: ui
+        if: ${{ matrix.ui != '' && !cancelled() && steps.simulator.outcome == 'success' }}
+        shell: bash
+        env:
+          TEST_RUNNER_WM_NIGHTLY_UI: ${{ matrix.nightly && '1' || '' }}
+        run: |
+          if [ "${{ matrix.unit }}" = true ]; then xcrun simctl uninstall "$UI_SIMULATOR" works.windmill.app; fi
+          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/ios-app-build/Build/Products/*.xctestrun)" \
+            -destination "platform=iOS Simulator,id=$UI_SIMULATOR" \
+            -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
+            -testLanguage en -testRegion US \
+            -resultBundlePath "$RUNNER_TEMP/ios-ui-${{ matrix.lane }}.xcresult" \
+            ${{ matrix.ui }} 2>&1 | tee "$RUNNER_TEMP/ios-ui-${{ matrix.lane }}.log"
+
+      - name: Check every selected UI test ran once
+        if: ${{ !cancelled() && steps.ui.outcome == 'success' }}
+        env:
+          UI_TEST_SELECTION: ${{ matrix.ui }}
+          UI_TEST_LOG: ${{ runner.temp }}/ios-ui-${{ matrix.lane }}.log
+        run: python3 Tools/check_ui_results.py
+
+      # Each failed test's app hierarchy at its failure, so the job log alone shows what the screen held.
+      - name: Show the screens of failed UI tests
+        if: ${{ failure() && steps.ui.outcome == 'failure' }}
+        env:
+          UI_RESULT: ${{ runner.temp }}/ios-ui-${{ matrix.lane }}.xcresult
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import tempfile
+          from pathlib import Path
+
+          bundle = os.environ["UI_RESULT"]
+          if not Path(bundle).exists():
+              raise SystemExit("No result bundle: the lane failed before its tests ran.")
+          summary = json.loads(subprocess.check_output(["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", bundle]))
+          failures = {}
+          for failure in summary.get("testFailures", []):
+              failures.setdefault(failure["testIdentifierString"], []).append(failure["failureText"])
+          for test, texts in failures.items():
+              print(f"::group::{test}")
+              print("\n".join(texts))
+              exported = Path(tempfile.mkdtemp())
+              subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", bundle, "--output-path", str(exported),
+                              "--test-id", test], check=True, stdout=subprocess.DEVNULL)
+              for entry in json.loads((exported / "manifest.json").read_text()):
+                  for attachment in entry["attachments"]:
+                      if attachment["suggestedHumanReadableName"].startswith("App UI hierarchy"):
+                          print((exported / attachment["exportedFileName"]).read_text())
+              print("::endgroup::")
+          PY
+
+      - name: Show the runner's load
+        if: ${{ always() }}
+        run: |
+          echo "::group::Runner load every 15 s"
+          cat "$RUNNER_TEMP/ios-load.log" 2>/dev/null || echo "No load was recorded."
+          echo "::endgroup::"
+
+      # A failed lane keeps its result bundles and logs, the unit tests' among them, for three days.
+      - name: Retain failed test results
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-${{ matrix.lane }}-results-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ios-unit-tests.xcresult
+            ${{ runner.temp }}/ios-unit-tests.log
+            ${{ runner.temp }}/ios-ui-${{ matrix.lane }}.xcresult
+            ${{ runner.temp }}/ios-ui-${{ matrix.lane }}.log
+          retention-days: 3
+
+      - name: Delete the simulator
+        if: ${{ always() && env.UI_SIMULATOR != '' }}
+        timeout-minutes: 2
+        run: xcrun simctl delete "$UI_SIMULATOR"

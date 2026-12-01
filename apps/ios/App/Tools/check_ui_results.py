@@ -4,7 +4,7 @@ import os
 import re
 
 
-# The skips a shard may hold, each with its one reason: a fixture the shard does not run.
+# The skips a lane may hold, each with its one reason: a fixture the lane does not run.
 EXPECTED_SKIPS = {
     ("GymIntegrationFlowTests", "testFiniteLoadsKeepTheirValueOnThePadAndSyncBeyondTheOldLimitIncludingZero"):
         "requires the isolated schema10 load fixture",

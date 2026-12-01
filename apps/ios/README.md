@@ -161,42 +161,49 @@ credentials and sample counts remain failures.
 **Property tests** draw a fresh seed on every run and name it in any failure. Replay one with
 `SYNC_SEED=<seed> swift test --filter <test>`.
 
-[CI](../../.github/workflows/ios.yml) pins Xcode 27.1, the iOS 27 SDK, and runs five parallel jobs. The packages/builds job checks the
+[CI](../../.github/workflows/ios.yml) pins Xcode 27.1 and the iOS 27 SDK. Its packages/builds job checks the
 generated registry, tests `WindmillSync`, `WindmillDomain` and `SyncTestingSurface` with the explicit import check,
 checks the App tools, builds SyncProbe and the App in Release for the simulator's arm64 slice, and runs SyncProbe's own
-tests. A pull request runs
-32 seeds of the replay fuzz, a push to main 128. The App's Release build compiles every Sync library for iOS, and its
-products check that the App's String Catalogs are current ([Localization](App/README.md#localization)). Over
+tests. A pull request runs 32 seeds of the replay fuzz, a push to main 128. The App's Release build compiles every Sync
+library for iOS, and its products check that the App's String Catalogs are current ([Localization](App/README.md#localization)). Over
 WindmillKit's build and the Release build, `App/Tools/warning_gate.py` reads the compiler's serialized diagnostics and
 fails on any warning but a deprecation kept from the App's or WindmillKit's sources, naming file, line and group: the
 warnings a `@preconcurrency` downgrade leaves, which warnings as errors do not escalate (kit §10.1). Run it the same way
-locally, over a derived data folder or a package's `.build`. The
-unit tests compile `SyncTesting`. The probe build, the layering test and the Release build share one package checkout
-per app, under `WM_SOURCE_PACKAGES`. App unit tests run the `WindmillUnitTests` scheme on an iPhone 17 on iOS 27.0, the newest runtime Xcode 27.1 runs
-that carries one (its own iOS 27.1 runtime carries only the iPhone Duo; the image's iOS 27.2 runtime carries one too,
-but needs Xcode 27.2), which builds the app and `WindmillTests` without the UI tests. Three UI shards, balanced on measured test times, select each standard
-`WindmillUITests` class once:
+locally, over a derived data folder or a package's `.build`. The App's unit tests compile `SyncTesting`. The
+probe build, the layering test and the Release build share one package checkout per app, under `WM_SOURCE_PACKAGES`.
+The job keeps those checkouts and Sentry's frameworks in the Actions cache for every iOS job that builds the App, keyed
+on the App's and SyncProbe's `project.yml` and the packages' `Package.resolved`; a job that misses resolves them from
+the network. A build that stalls fails after 25 minutes rather than at its job's limit.
 
-| Shard | Classes |
+Beside it, [the App's tests](../../.github/workflows/ios-app-tests.yml) run in lanes, one simulator each;
+`App/Tools/ci_lanes.py` says what each lane runs:
+
+| Run | Lanes |
 |---|---|
-| `integration-roadmap` | `GymIntegrationFlowTests`, `RoadmapFlowTests`, `RoadmapLandingFlowTests`, `RoadmapIntegrationFlowTests` |
-| `gym-journal` | `GymCoachFlowTests`, `GymAnonymousCoachFlowTests`, `GymWorkoutFlowTests`, `GymRecoveryFlowTests`, `JournalFlowTests`, `JournalIntegrationFlowTests`, `JournalEchoFlowTests`, `RoadmapNestedFlowTests` |
-| `shell-offline-system` | `OfflineFlowTests`, `OnboardingFlowTests`, `ShellFlowTests`, `RoadmapSharingFlowTests`, `WorkoutActivityFlowTests`, `WorkoutOutsideFlowTests` |
+| Pull request | `unit`, the App's unit tests; `smoke`, twelve UI methods across the rooms |
+| Main and dispatch | `gym-journal`, the unit tests, then the gym, workout and journal classes; `roadmap-shell`, the shell, offline, onboarding, echo and roadmap classes |
+| iOS nightly | main's two lanes, and `nightly`: `NightlyFlowTests` and `GymNightlyFlowTests` with `WM_NIGHTLY_UI=1` |
 
-Each test job builds its own App, and the packages job checks that the UI class partition stays complete. The opt-in
-classes stay out of it and keep their guards: the design capture suite in `App/UITests/DesignCapture/` (how to run and
-export it is in [the App README](App/README.md#design-captures)), and `NightlyFlowTests` and `GymNightlyFlowTests`,
-which [iOS nightly](../../.github/workflows/ios-nightly.yml) runs once a day with `WM_NIGHTLY_UI=1`, beside a replay
-fuzz of 128 seeds that starts each day where the day before ended. Every shard, the nightly one included, runs
-[one definition](../../.github/workflows/ios-ui-tests.yml). Each UI shard
-creates its own iPhone 17 on iOS 27.0 and prepares it with `App/Tools/prepare_simulator.py <udid>`, which prepares a
-new local simulator the same way: it seeds English/US preferences, Live Activity consent and completed Apple
-Intelligence notification state before boot, waits for boot completion, then sets and checks accessibility
-automation, UTC, a fixed status bar and the software keyboard, with autocorrection and predictions off. The shard
-builds its tests before it runs them, so the build's memory is free before the first launch, turns off Spotlight
-indexing on the runner, and logs the runner's load every 15 seconds. Tests run serially on that UUID, and a result check requires every selected test to run
-exactly once and pass, or skip for its one reason in `App/Tools/check_ui_results.py`'s `EXPECTED_SKIPS`, a fixture the
-shard does not run. A shard's budget for setup, build, tests and cleanup is 75 minutes; the shards take 40 to 62 minutes. A
-failed shard prints each failed test's app hierarchy at its failure and retains its logs and xcresult
-bundle for three days. Cleanup deletes the device even after failure. CI does not run `e2e.sh`, which needs the local
-backend.
+A pull request's lanes each build the App's tests. On main and nightly one job builds them and hands the products and
+their `.xctestrun` to every lane, which runs them with `test-without-building`. A run holds at most three macOS runners
+at once. A newer push cancels a pull request's run; on main a running full suite finishes, and the newest push waits in
+its place. Before any lane starts, the lanes' check requires every standard `WindmillUITests` class in exactly one of
+main's lanes, every smoke method in its class, and the opt-in classes behind their guards: the design capture suite in
+`App/UITests/DesignCapture/` (how to run and export it is in [the App README](App/README.md#design-captures)), and
+`NightlyFlowTests` and `GymNightlyFlowTests`, which [iOS nightly](../../.github/workflows/ios-nightly.yml) runs once a
+day, beside a replay fuzz of 128 seeds that starts each day where the day before ended.
+
+Each lane makes its own iPhone 17 on iOS 27.0, the newest runtime Xcode 27.1 runs that carries one (its own iOS 27.1
+runtime carries only the iPhone Duo; the image's iOS 27.2 runtime carries one too, but needs Xcode 27.2), with
+`App/Tools/prepare_simulator.py <name>`, which makes and prepares a local simulator the same way and prints its UDID: it
+seeds English/US preferences, Live Activity consent and completed Apple Intelligence notification state before boot,
+waits for boot completion, then sets and checks accessibility automation, UTC, a fixed status bar and the software
+keyboard, with autocorrection and predictions off. A boot that aborts or outlasts nine minutes is deleted and a fresh
+device booted once more. The lane turns off Spotlight indexing on the runner and logs the runner's load every 15
+seconds. The unit tests run first, with the app as their host on the fresh device; the UI tests then start from a new
+install and run serially on that UUID, and a result check requires every selected UI test, each smoke method included,
+to run exactly once and pass, or skip for its one reason in `App/Tools/check_ui_results.py`'s `EXPECTED_SKIPS`, a
+fixture the lane does not run. A lane's budget is 50 minutes on a pull request and 80 on main. A failed lane prints
+each failed UI test's app hierarchy at its failure and retains its result bundles and logs, the unit tests' among
+them, for three days as the run's artifact `ios-<lane>-results-<attempt>`. Cleanup deletes the device even after
+failure. CI does not run `e2e.sh`, which needs the local backend.
