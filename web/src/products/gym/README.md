@@ -195,7 +195,7 @@ bodyweight repetition records remain independent of assisted and loaded sets. Eq
 resolve through the current catalogue for old and new sets. Dumbbell entries are per dumbbell; volume
 multiplies by the configured one or two dumbbells. Other equipment counts the entered external load once. Estimates
 retain the entered unit. Seed and custom names continue to identify the same movement throughout history. The log's
-rows name a basis only where a load is not the whole bar: `each` for a pair of dumbbells, `added` for bodyweight. Fix set,
+rows name a basis only for a bodyweight movement that carries a load: `added`. Fix set,
 the log's open cell, workout corrections and past-workout entry name each load's basis from the catalogue: `kg each` for
 a pair of dumbbells, `kg added` for bodyweight (`assisted` below zero), `kg total` for barbells and the plain unit for one
 dumbbell and otherwise; rows read in the display unit, typed fields in kilograms. Every volume

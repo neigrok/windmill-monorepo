@@ -468,3 +468,72 @@ for (const width of [1440, 1280]) {
     });
   });
 }
+
+test('Chromium 1440: each ⋯ of a day has a name of its own, and a keyboard reaches a row’s ⋯ from its last set and adds a set from it, under a filter too', async (t) => {
+  const { tab } = await browserWith(t, { width: 1440, height: 900, rows: week(), colorScheme: 'dark' });
+  const page = await tab('#/gym');
+  await withBrowserErrors(page, async () => {
+    const row = page.locator('[data-session="ses_upper"] .gym-move').nth(1);
+    await row.waitFor();
+    await page.mouse.move(5, 5);
+    const day = await page.locator('[data-session="ses_upper"] .gym-day-band .gym-col-date').textContent();
+    assert.deepEqual(await page.locator('[data-session="ses_upper"] .gym-menu-open').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
+      [`Workout of ${day}`, ...['Bench Press', 'Barbell Row', 'Overhead Press', 'Pull Up', 'Incline Dumbbell Press', 'Face Pull'].map((movement) => `${movement}, ${day}`)]);
+
+    await row.locator('.gym-cell').nth(3).locator('button').first().focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), `Barbell Row, ${day}`);
+    assert.equal(await row.locator('.gym-menu').evaluate((menu) => getComputedStyle(menu).opacity), '1', 'the focused ⋯ shows');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Add a set to Barbell Row');
+    await page.keyboard.press('Enter');
+    await page.getByLabel('Barbell Row set 5 reps', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+
+    await page.evaluate(() => { window.location.hash = '#/gym/log?exercise=bench-press'; });
+    const folded = page.locator('[data-session="ses_upper"].is-folded .gym-move');
+    await folded.waitFor();
+    await page.mouse.move(5, 5);
+    await folded.locator('.gym-cell').nth(4).locator('button').first().focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), `Bench Press, ${day}`);
+  });
+});
+
+for (const width of [1440, 800]) {
+  test(`Chromium ${width}: a long routine set as the filter keeps to its head, and its name wraps in the list clear of its count`, async (t) => {
+    const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+    const row = (type, id, fields) => ({ t: type, id, born: stamp, life: ['alive', stamp], f: Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, [value, stamp]])) });
+    const rows = [['ses_long', 2, 'Full Body Strength and Conditioning Block Two', 'routineLong'], ['ses_upper', 4, 'Upper A', 'routineUpperA']]
+      .flatMap(([id, daysAgo, name, routineId]) => {
+        const startedAt = midnight.getTime() - daysAgo * DAY + 17 * 3600000;
+        return [row('session', id, { startedAt, finishedAt: startedAt + 3600000, displayName: name, historyRoutineId: routineId }),
+          row('set', `set_${id}`, { sessionId: id, exerciseId: 'back-squat', weightKg: 100, reps: 5, note: '', completedAt: startedAt + 600000 })];
+      });
+    const { tab } = await browserWith(t, { width, height: 900, rows, colorScheme: 'dark' });
+    const page = await tab('#/gym/log?routine=routineLong');
+    await withBrowserErrors(page, async () => {
+      await page.locator('[data-session="ses_long"]').waitFor();
+      const edges = await page.evaluate(() => ({ routine: document.querySelector('.gym-log-columns .gym-col-routine .gym-filter-open').getBoundingClientRect().right,
+        movement: document.querySelector('.gym-log-columns .gym-col-movement').getBoundingClientRect().left }));
+      assert.ok(edges.routine <= edges.movement, `the Routine head ends before the Movement head begins (${JSON.stringify(edges)})`);
+      await page.getByRole('button', { name: 'Routine: Full Body Strength and Conditioning Block Two', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Routine' });
+      await panel.waitFor();
+      await panel.evaluate((layer) => Promise.all(layer.getAnimations().map((animation) => animation.finished)));
+      await shot(page, `routine-long-${width}`);
+      assert.deepEqual(await panel.evaluate((layer) => {
+        const edge = layer.getBoundingClientRect();
+        return [[edge.left + 6, edge.top + 6], [edge.right - 6, edge.top + 6], [edge.left + 6, edge.bottom - 6], [edge.right - 6, edge.bottom - 6]]
+          .map(([x, y]) => layer.contains(document.elementFromPoint(x, y)));
+      }), [true, true, true, true], 'the list is whole');
+      assert.deepEqual(await panel.getByRole('option').filter({ hasText: 'Full Body Strength' }).evaluate((option) => {
+        const name = option.querySelector('.gym-filter-name');
+        const box = name.getBoundingClientRect();
+        const count = option.querySelector('.gym-filter-count').getBoundingClientRect();
+        const list = option.closest('.gym-filter-layer').getBoundingClientRect();
+        return { wraps: box.height > 30, fits: name.scrollWidth <= name.clientWidth, clearOfCount: box.right <= count.left, inList: count.right <= list.right };
+      }), { wraps: true, fits: true, clearOfCount: true, inList: true });
+    });
+  });
+}

@@ -185,7 +185,7 @@ function MovementRow({ band, row, cells, lead = null }) {
         {row.cells.map((cell, index) => <SetCell key={cell.setId} band={band} row={row} cell={cell} index={index} name={name} basis={row.basis} cells={cells} />)}
         {adding && <SetCell band={band} row={row} cell={fresh} index={row.cells.length} name={name} basis={row.basis} cells={cells} />}
       </span>
-      <span role="gridcell" className="gym-col-menu">{editor && <DayMenu band={band} editor={editor} add={add} quiet={!lead && !narrow} />}</span>
+      <span role="gridcell" className="gym-col-menu">{editor && <DayMenu band={band} editor={editor} movement={name} add={add} quiet={!lead && !narrow} />}</span>
       {editing?.refusal && editing.sessionId === band.sessionId && editing.exerciseId === row.exerciseId
         && <p className="gym-move-refusal" role="alert">{editing.refusal}</p>}
     </div>
@@ -353,10 +353,10 @@ function nextEditable(grid, from, index, direction) {
 
 const lastSetOf = (row) => row.cells.at(-1)?.setId ?? null;
 
-// The day's menu, from its band and from a row of it: a movement's row leads with `add`, its Add a set, then Edit workout,
-// Share workout, Session review, then Discard workout in alarm ink, and the plan snapshot line under them. Which acts a day
-// offers is the editor's to say.
-function DayMenu({ band, editor, add = null, quiet = false }) {
+// The day's menu, from its band and from a row of it: a movement's row names its menu by its `movement` and leads with
+// `add`, its Add a set, then Edit workout, Share workout, Session review, then Discard workout in alarm ink, and the plan
+// snapshot line under them. Which acts a day offers is the editor's to say.
+function DayMenu({ band, editor, movement = null, add = null, quiet = false }) {
   const [open, setOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
   const box = useRef(null);
@@ -379,7 +379,8 @@ function DayMenu({ band, editor, add = null, quiet = false }) {
       items[(items.indexOf(document.activeElement) + step + items.length) % items.length]?.focus();
     }}>
       <button type="button" className="gym-menu-open" aria-haspopup="menu" aria-expanded={open}
-        aria-label={t('gym.logbook.dayMenu', { day: dayLabel(band.startedAt) })} onClick={() => setOpen((shown) => !shown)}>
+        aria-label={movement ? t('gym.logbook.movementMenu', { movement, day: dayLabel(band.startedAt) }) : t('gym.logbook.dayMenu', { day: dayLabel(band.startedAt) })}
+        onClick={() => setOpen((shown) => !shown)}>
         <MoreHorizontal size={16} aria-hidden="true" />
       </button>
       {open && !sharing && <span className="gym-menu-list" role="menu">

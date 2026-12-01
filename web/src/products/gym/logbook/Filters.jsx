@@ -20,7 +20,7 @@ export function FilterControl({ kind, label, value = null, narrow = false, onCle
       <button ref={opener} type="button" className="gym-filter-open" aria-haspopup="dialog" aria-expanded={open} onClick={toggle}
         aria-label={value ? t('gym.logbook.filterSet', { filter: label, value }) : label}>
         {value && !narrow && <span className="gym-filter-dot" aria-hidden="true" />}
-        <span>{value ?? label}</span>
+        <span className="gym-filter-label">{value ?? label}</span>
         {!narrow && <Chevron size={14} aria-hidden="true" />}
       </button>
       {value && narrow && onClear && <button type="button" className="gym-filter-clear" aria-label={t('gym.logbook.clearFilter', { filter: label })}

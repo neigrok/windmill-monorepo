@@ -712,6 +712,7 @@
   "gym.logbook.clearFilter": "Clear {filter}",
   "gym.logbook.date": "Date",
   "gym.logbook.dayMenu": "Workout of {day}",
+  "gym.logbook.movementMenu": "{movement}, {day}",
   "gym.logbook.deleteSet": "Delete set",
   "gym.logbook.discardWorkout": "Discard workout",
   "gym.logbook.earlierYear": "Earlier year",

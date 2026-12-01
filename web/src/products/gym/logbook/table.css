@@ -64,7 +64,11 @@
 .gym-log-columns .gym-col-date, .gym-log-columns .gym-col-routine, .gym-log-columns .gym-col-movement { position: relative; }
 /* A head opens its list under it, so no head clips what it holds, whatever a column's rows do with their overflow. */
 .gym-log-columns [role='columnheader'] { overflow: visible; }
-.gym-log-columns :is(.gym-col-routine, .gym-col-movement) > .gym-filter { margin-left: -8px; }
+/* A head keeps to its column, a long value ending in an ellipsis: Routine and Movement sit 8px left of theirs. */
+.gym-log-columns .gym-filter { max-width: 100%; }
+.gym-log-columns :is(.gym-col-routine, .gym-col-movement) > .gym-filter { margin-left: -8px; max-width: calc(100% + 8px); }
+.gym-log-columns .gym-filter-open { max-width: 100%; min-width: 0; }
+.gym-log-columns .gym-filter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .gym-col-set { text-align: right; padding-right: 12px; font-variant-numeric: tabular-nums; }
 .gym-col-menu { grid-column: 10; display: flex; justify-content: center; }
 
@@ -128,15 +132,17 @@
 .gym-cell.is-done { background: var(--set-done-soft); transition: background 600ms var(--ease-standard); }
 .gym-cell-note { position: absolute; top: 5px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--gym-ink-dim); }
 .gym-cell-ordinal { margin-right: auto; padding-left: 6px; color: var(--gym-ink-faint); font: 400 11px/14px var(--font-text); }
-.gym-move .gym-menu.is-quiet { visibility: hidden; }
-.gym-move:hover .gym-menu.is-quiet, .gym-menu.is-quiet:focus-within { visibility: visible; }
-/* Under a filter and in the weight history each line is its own day, and its ⋯ shows on the line under the pointer or with
-   focus (WL.4, WL.14); a screen with no pointer keeps it shown. */
+/* A row's quiet ⋯ shows on the row under the pointer, with focus inside it, or while its menu is open. It is hidden by
+   opacity alone, so Tab still reaches it: it holds the row's Add a set. */
+.gym-move .gym-menu.is-quiet { opacity: 0; }
+.gym-move:hover .gym-menu.is-quiet, .gym-menu.is-quiet:focus-within, .gym-menu.is-quiet:has([aria-expanded='true']) { opacity: 1; }
+/* Under a filter and in the weight history each line is its own day, and its ⋯ shows the same way (WL.4, WL.14); a screen
+   with no pointer keeps it shown. */
 @media (hover: hover) {
-  .gym-day.is-folded .gym-move .gym-menu, .gym-weight-row .gym-menu { visibility: hidden; }
+  .gym-day.is-folded .gym-move .gym-menu, .gym-weight-row .gym-menu { opacity: 0; }
   .gym-day.is-folded .gym-move:hover .gym-menu, .gym-day.is-folded .gym-move .gym-menu:focus-within,
   .gym-day.is-folded .gym-move .gym-menu:has([aria-expanded='true']), .gym-weight-row:hover .gym-menu,
-  .gym-weight-row .gym-menu:focus-within, .gym-weight-row .gym-menu:has([aria-expanded='true']) { visibility: visible; }
+  .gym-weight-row .gym-menu:focus-within, .gym-weight-row .gym-menu:has([aria-expanded='true']) { opacity: 1; }
 }
 
 /* The open cell: load and reps, each a field over its own line. */
@@ -236,12 +242,15 @@
 }
 .gym-filter-open:hover, .gym-filter-open[aria-expanded='true'] { background: var(--gym-surface); color: var(--gym-ink); }
 .gym-filter.is-active .gym-filter-open { color: var(--color-brand); }
-.gym-filter-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-brand); }
+.gym-filter-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--color-brand); }
+.gym-filter-open > svg { flex: none; }
 .gym-filter-open:focus-visible, .gym-filter-option:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 .gym-filter-layer {
   position: absolute; inset: auto; top: calc(100% + 4px); left: 0; z-index: 8; width: 296px; max-height: 420px; margin: 0; padding: 6px;
   box-sizing: border-box; overflow: auto; border: 1px solid var(--gym-line-strong); border-radius: 12px; background: var(--gym-raised);
   color: var(--gym-ink); box-shadow: var(--shadow-lg); animation: wm-fade-in-up 180ms var(--ease-standard);
+  /* A head's cell may keep its text on one line; a list's names wrap. */
+  white-space: normal;
 }
 .gym-filter.is-date .gym-filter-layer { width: 272px; }
 .gym-filter-layer.is-sheet {
