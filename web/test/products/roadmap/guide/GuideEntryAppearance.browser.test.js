@@ -18,7 +18,7 @@ test('the owner\'s guide row at the foot of the title menu says each state as I.
     ]) {
       const page = await open({ ...options, band: width < 1024 ? 'tablet' : 'desktop' }, { width, height: 960, reducedMotion: 'reduce' });
       try {
-        await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
+        await page.evaluate((value) => { document.documentElement.setAttribute('data-brand', 'roadmap'); document.documentElement.setAttribute('data-theme', value); }, theme);
         await page.evaluate(() => document.fonts.ready);
         const row = await guideRow(page);
         const actual = await row.evaluate((button) => {
@@ -58,7 +58,7 @@ test('a reader\'s Guide icon stands after the title from 744px as I.11 draws it,
     for (const written of [true, false]) {
       const page = await open({ guide: written ? GUIDE : '', role: 'reader', band: width < 1024 ? 'tablet' : 'desktop' }, { width, height: 960, reducedMotion: 'reduce' });
       try {
-        await page.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
+        await page.evaluate((value) => { document.documentElement.setAttribute('data-brand', 'roadmap'); document.documentElement.setAttribute('data-theme', value); }, theme);
         const icon = page.locator('.st-guide-icon');
         if (!written) {
           assert.equal(await icon.count(), 0, `${width} ${theme}`);
