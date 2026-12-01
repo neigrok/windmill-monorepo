@@ -7,8 +7,8 @@ import SyncCore
 // Paste Steps (Roadmap · iOS 02.16 to 02.18, 02.16b, 02.16c), in the foot's + menu: the copied text read into the open
 // roadmap by the plan grammar, which binds a heading to a kind the roadmap has or adds one and renames none, and read back
 // before anything is written, each step in the state it will land in under the roadmap's starting step. Add writes them
-// as one act, the domain's `ImportSteps` with the marks the plan brings done (R-15) and `CreateKind` for each kind it
-// adds, whose one Undo takes the paste back whole; Cancel writes nothing. An Add the domain refuses leaves the sheet open
+// as one act, `CreateKind` for each kind the plan adds and then the domain's `ImportSteps` with the marks the plan brings
+// done (R-15), whose one Undo takes the paste back whole; Cancel writes nothing. An Add the domain refuses leaves the sheet open
 // and says why under its counts. The room looks at the clipboard before it reads it, which asks the person nothing, so a
 // clipboard with no text says so in the band; a read the person did not allow says so with Settings. The text is read by
 // the grammar off the main actor.
@@ -42,7 +42,7 @@ final class PastedSteps: Identifiable {
     switch room.write(graft.acts(in: tree), as: "ImportSubgraph") {
     case .committed(let result, let receipt):
       room.pasting = nil
-      let planted = result.first as? [(key: String, id: DomainKit.ID<RoadmapStep>)] ?? []
+      let planted = result.last as? [(key: String, id: DomainKit.ID<RoadmapStep>)] ?? []
       room.telemetry.event("roadmap_board_create", properties: ["step": "saved", "door": "paste", "view": room.view(of: open).rawValue,
                                                                 "count": RoadmapModel.bucket(landing.count)])
       room.show(RoadmapModel.Band(.added(steps: landing.count), of: receipt, act: .step("graft"), arrived: planted.map(\.id.description)))

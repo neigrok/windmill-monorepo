@@ -132,7 +132,8 @@ extension ActionRunner {
   }
 
   // §9.7 several acts as one. Each part loads through the segments of the parts before it, which the engine stages on the
-  // act's tentative copy, and then decides. A refusal of any part, a failed check, a gone record or a segment the engine
+  // act's tentative copy, and then decides; the last part's segments, which no part reads through, are not staged, and
+  // are checked and refused as they commit. A refusal of any part, a failed check, a gone record or a segment the engine
   // refuses locally refuses the whole act before anything is written. The parts' segments then commit as one act: one
   // gesture id, one hold (held when any part's plan holds) and one Undo carrying every part's recipes.
   public func runComposed<Refusal: ProductRefusal>(_ parts: [AnyActAction<Refusal>]) throws -> ComposedOutcome<Refusal> {
@@ -157,6 +158,10 @@ extension ActionRunner {
               act = plan
             }
             for scoped in act.segments {
+              guard part < parts.count - 1 else {
+                segments.append(PartSegment(part: part, scoped: scoped))
+                continue
+              }
               let staged: StagedRefusal?
               do { staged = try context.stage(scoped.scope) { (input: any CommitContext) throws -> Gesture in try segment(scoped, in: input) } }
               catch let prediction as ActPrediction { return (nil, .done(.refused(part: part, refusal: Refusal(prediction.refusal)))) }
