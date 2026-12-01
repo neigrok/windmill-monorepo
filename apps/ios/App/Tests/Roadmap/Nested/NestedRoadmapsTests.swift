@@ -5,9 +5,11 @@ import RoadmapDomain
 import SyncAPI
 import SyncCore
 import SyncEngine
+import enum SyncEngine.Reply
 import SyncModelServer
 import SyncSchema
 import SyncTesting
+import Synchronization
 @testable import Windmill
 
 // A step that opens a roadmap (Roadmap on iOS §6; Roadmap · iOS 04.6, 07.1 to 07.11b): what the room shows of it on the
@@ -311,15 +313,44 @@ import SyncTesting
     #expect(try saved() == ["Practise at the market, twice"])
   }
 
-  // A roadmap reads as not read yet until the room first reads it, whole or as made on this phone. Once read, it stays read
-  // while pulls land its views one at a time: the roadmaps made here as the server takes them in, and another phone's
-  // large change pulled in slowly. So every room two deep keeps its stack; a stack that pops never comes back by itself, so
-  // the stack as it stands once the change has landed tells of every read before.
-  @Test func theRoomTwoDeepKeepsItsStackWhileAnotherPhonesLargeChangeLandsViewByView() async throws {
+  // The model server, answering each pull for the scopes `passes` lets through, so a test lands a roadmap's tree scope
+  // before its overlay.
+  nonisolated final class GatedPulls: SyncTransport {
+    enum Passes: Sendable {
+      case all, products, trees
+
+      func lets(_ scope: ScopeRef) -> Bool {
+        switch (self, scope.kind) {
+        case (.all, _), (_, .product), (_, .device), (.trees, .tree): true
+        case (.products, _), (.trees, _): false
+        }
+      }
+    }
+
+    let base: JournalModelTransport
+    let passes = Mutex(Passes.all)
+
+    init(_ base: JournalModelTransport) { self.base = base }
+
+    func hello(token: SessionToken?) async -> Reply<HelloResponse> { await base.hello(token: token) }
+    func push(_ request: PushRequest, token: SessionToken) async -> Reply<PushResponse> { await base.push(request, token: token) }
+    func pull(_ request: PullRequest, token: SessionToken?) async -> Reply<PullResponse> {
+      let passes = passes.withLock { $0 }
+      return await base.pull(PullRequest(scopes: request.scopes.filter { passes.lets($0.scope) }), token: token)
+    }
+    func openLive(token: SessionToken) async -> Reply<any LiveConnection> { await base.openLive(token: token) }
+  }
+
+  // Roadmaps made on this phone read as read before the account pulls them. Their tree scopes then land with the server's
+  // receipt while their overlays have yet to: each still reads as read, and the room two deep keeps every screen. Once
+  // the overlays land, each is read whole.
+  @Test func aRoadmapMadeHereStaysReadTwoDeepWhileItsTreeScopeLandsBeforeItsOverlay() async throws {
     let server = JournalModelTransport()
-    let app = try LineageFlowTests().fixture(server)
+    let gate = GatedPulls(server)
+    let app = try LineageFlowTests().fixture(server, syncTransport: gate)
     defer { app.gym.stop() }
     try await app.signIn(server.identity(email: "roadmap-nested@example.com"))
+    gate.passes.withLock { $0 = .products }
     let model = try #require(app.roadmap)
     let runner = try #require(app.runtime).roadmapRunner
     let sail = try RoadmapFixture.plantLearnToSail(runner)
@@ -338,54 +369,29 @@ import SyncTesting
                  RoadmapModel.Stacked(depth: 1, visit: .roadmap(spanish.tree.description, by: .foot)),
                  RoadmapModel.Stacked(depth: 2, visit: .step(order, by: .card)),
                  RoadmapModel.Stacked(depth: 2, visit: .note(of: order))]
-    #expect(model.stack == stack)
-
-    // The other phone, new to the account, pulls the list before the roadmaps, each pull answered half a second late: it
-    // reads the roadmaps it lists as not read yet, and shows none, until their views first hold them whole.
-    server.state.withLock { $0.pullsAnsweredBeforeHold = .max; $0.pullDelaySeconds = 0.5 }
-    let other = try LineageFlowTests().fixture(server, seed: 29)
-    defer { other.gym.stop() }
-    try await other.signIn(server.identity(email: "roadmap-nested@example.com"))
-    await other.runtime?.engine.start()
-    let elsewhere = try #require(other.roadmap)
-    elsewhere.roomOpened()
-    var unread = false
-    try await settle(elsewhere) { room in
-      unread = unread || (!room.account.trees.isEmpty && room.account.trees.allSatisfy { $0.read == .unread } && room.shown == nil)
-      return room.roadmaps.count == 3 && room.roadmaps.allSatisfy { room.account.graph($0.id) != nil }
+    let stands = { (room: RoadmapModel) -> Bool in
+      room.stack == stack && room.inside === inside && inside.inside === deepest && deepest.inside == nil
+        && [room, inside, deepest].map { $0.shown?.listed.title } == ["Become a day skipper", "Learn to sail", "Spanish B1"]
     }
-    #expect(unread)
+    #expect(stands(model))
 
-    // It adds 40 steps to each and marks two of each done, and this phone's pulls are answered 150 ms late.
-    server.state.withLock { $0.pullDelaySeconds = 0.15 }
-    let otherRunner = try #require(other.runtime).roadmapRunner
-    for planted in [sail, skipper, spanish] {
-      for added in 1...40 {
-        guard case .committed = try otherRunner.runAct(CreateStep(tree: planted.tree, step: RoadmapStep.Changes(label: "Extra \(added)", color: "sky"))) else {
-          Issue.record("Extra \(added) was not added")
-          return
-        }
-      }
-      for step in planted.steps.suffix(2) {
-        guard case .committed = try otherRunner.runAct(MarkStep.complete(tree: planted.tree, step: step.id)) else {
-          Issue.record("a step was not marked done")
-          return
-        }
-      }
+    let pulled = { (room: RoadmapModel, kind: (ScopeRef) -> Bool) -> Bool in
+      let views = room.views.filter { kind($0.key.scope) }.values.map(\.state)
+      return views.count == 3 * (kind(sail.tree.tree) ? RoadmapModel.treeTypes.count : RoadmapModel.overlayTypes.count)
+        && views.allSatisfy { if case .loaded(let held) = $0 { held.firstPullComplete && held.records.allSatisfy { $0.ru != nil } } else { false } }
     }
-    let landed = { (room: RoadmapModel) -> [Int] in room.roadmaps.map { room.account.graph($0.id)?.tree.index.nodes.count ?? 0 }.sorted() }
-    // Both rooms are read every few milliseconds, between the views that land, as the app reads a room on each view's
-    // change, and both phones are asked to sync every 200 reads.
-    for turn in 0..<4_000 where landed(model) != [43, 47, 48] {
-      if turn % 200 == 0 { other.runtime?.engine.foreground(); app.runtime?.engine.foreground() }
-      try await Task.sleep(for: .milliseconds(3))
-      model.observe()
-      elsewhere.observe()
-    }
+    let trees = { (scope: ScopeRef) -> Bool in if case .tree = scope.kind { true } else { false } }
+    let overlays = { (scope: ScopeRef) -> Bool in if case .overlay = scope.kind { true } else { false } }
+    gate.passes.withLock { $0 = .trees }
+    app.runtime?.engine.foreground()
+    try await settle(model) { pulled($0, trees) }
+    #expect(!pulled(model, overlays))
+    #expect(stands(model))
 
-    #expect(landed(model) == [43, 47, 48])
-    #expect(model.stack == stack && model.inside === inside && inside.inside === deepest && deepest.inside == nil)
-    #expect([model, inside, deepest].map { $0.shown?.listed.title } == ["Become a day skipper", "Learn to sail", "Spanish B1"])
+    gate.passes.withLock { $0 = .all }
+    app.runtime?.engine.foreground()
+    try await settle(model) { pulled($0, overlays) }
+    #expect(stands(model))
   }
 
   @Test func attachingChangingAndDetachingEachTakeUndoAndADoneMarkIsSetAsideNotLost() async throws {

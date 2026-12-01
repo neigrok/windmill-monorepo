@@ -557,7 +557,8 @@ final class RoadmapModel {
   // Each listed roadmap's tree scope as the domain last read it, which a change of marks alone reads the roadmap over.
   @ObservationIgnored var treeScopes = TreeScopes()
   // The listed roadmaps the room has read since it last started over, whole or as made on this phone: one stays read while
-  // a later pull lands its views one at a time, so the room goes on showing what it read last.
+  // a pull lands its views, so the room goes on showing what it read last, for as long as its entry is alive and its
+  // tree scope holds its meta.
   @ObservationIgnored var readOnce: Set<ID<RoadmapEntry>> = []
   // A roadmap the room made, or brought back by Undo, which it opens once the list holds it.
   @ObservationIgnored var arriving: String?
@@ -751,9 +752,11 @@ final class RoadmapModel {
       loaded = loaded && tree.count == Self.treeTypes.count && overlay.count == Self.overlayTypes.count
       guard loaded else { continue }
       overlays[id] = overlay.flatMap(\.records)
+      let stands = listed.life?.isAlive == true && tree.contains { $0.records.contains { $0.type == RoadmapMeta.type } }
+      if !stands { readOnce.remove(id) }
       let roadmap = try RoadmapTree(id: id, listed: listed, scope: treeScopes.scope(of: id, in: tree), overlay: overlays[id],
                                     read: readOnce.contains(id) || list.firstPullComplete && (tree + overlay).allSatisfy(\.firstPullComplete))
-      if roadmap.read == .loaded { readOnce.insert(id) }
+      if stands && roadmap.read == .loaded { readOnce.insert(id) }
       trees.append(roadmap)
     }
     views = views.filter { scopes.contains($0.key.scope) }
