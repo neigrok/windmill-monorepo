@@ -1372,14 +1372,22 @@ for (const [width, height, theme, reducedMotion] of [
         return [style.fontSize, style.fontWeight];
       })), [['15px', '800'], ['15px', '800']]);
       const bounds = await button.boundingBox();
-      await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-      const feedback = await reason.evaluate((reason) => {
-        const [animation] = reason.getAnimations();
-        animation.pause();
-        return {
-          duration: animation.effect.getTiming().duration,
-          frames: animation.effect.getKeyframes().map(({ transform, opacity }) => transform ?? opacity),
+      // The nudge runs 150 ms under reduced motion, less than a busy round trip: it is caught as it starts.
+      await reason.evaluate((reason) => {
+        const animate = reason.animate.bind(reason);
+        reason.animate = (...args) => {
+          delete reason.animate;
+          window.nudge = animate(...args);
+          window.nudge.pause();
+          return window.nudge;
         };
+      });
+      await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await page.waitForFunction(() => window.nudge);
+      const feedback = await page.evaluate(() => {
+        const read = { duration: window.nudge.effect.getTiming().duration, frames: window.nudge.effect.getKeyframes().map(({ transform, opacity }) => transform ?? opacity) };
+        window.nudge.finish();
+        return read;
       });
       assert.deepEqual(feedback, reducedMotion === 'reduce'
         ? { duration: 150, frames: ['1', '0.6', '1'] }
