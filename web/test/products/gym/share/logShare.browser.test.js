@@ -38,11 +38,14 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
       if (folder) { mkdirSync(folder, { recursive: true }); await page.screenshot({ path: `${folder}/shared-${width}.png` }); }
       assert.equal(await page.locator('[role="grid"]').getAttribute('aria-readonly'), 'true');
       assert.equal(await page.locator('[role="grid"] [role="gridcell"] button, [role="grid"] [role="gridcell"] input').count(), 0, 'no cell opens');
-      assert.equal(await page.locator('.gym-menu, .gym-cell.is-ghost').count(), 0, 'no day menu and no added set');
+      assert.equal(await page.locator('.gym-menu').count(), 0, 'no menu, so no set is added');
       assert.equal(await page.locator('.gym-cell-note').count(), 0, 'no set carries a note mark');
       assert.equal(await page.locator('[data-session="ses_b"] .gym-fact[title]').count(), 0, 'a workout that closed on its own is not marked for a stranger');
       assert.equal(await page.locator('.gym-day.is-weigh-in, .gym-weight-row').count(), 0, 'no weigh-in');
       assert.equal(await page.locator('.wm-head-actions').count(), 0, 'no verb in the shell bar');
+      assert.deepEqual(await page.locator('.gym-log-columns [role="columnheader"]').allTextContents(),
+        width > 760 ? ['Date', 'Routine', 'Movement', '1', '2', '3', '4', '5'] : ['1', '2', '3', '4', '5'], 'no estimate column');
+      assert.equal(await page.locator('.gym-log-foot').count(), 0, 'a log that holds every page simply ends');
       assert.deepEqual(await page.locator('[data-session="ses_a"] .gym-move').first().locator('.gym-cell').allTextContents(), ['80 × 5', '80 × 5']);
       assert.equal(/left shoulder|easy|knees/.test(await page.locator('.gym-read-only-log').innerText()), false);
     });

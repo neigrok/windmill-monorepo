@@ -173,7 +173,7 @@ export function ReadOnlyLog({ token = null, preview = null, hash = '', onReady =
   useEffect(() => { onReady?.(history.phase === 'ready'); }, [history.phase, onReady]);
   const catalog = history.data?.exercises ?? [];
   const bands = useMemo(() => logTable({ sessions: history.data?.sessions ?? [], next: history.data?.next ?? null, catalog,
-    progress: history.data?.progress ?? null, filters, zone: deviceZone }), [history.data, hash, localFilters]);
+    filters, zone: deviceZone }), [history.data, hash, localFilters]);
   const share = preview ?? history.data?.share;
   const move = (change) => {
     const next = { ...filters, ...change, selected: null };
@@ -215,7 +215,7 @@ export function ReadOnlyLog({ token = null, preview = null, hash = '', onReady =
         {!railFits && rail}
         <div className="gym-log-caption"><span className="gym-log-count">{history.data?.summary ? historyTotals(history.data.summary, 'kg') : t('gym.share.openingLog')}</span></div>
         <LogTable bands={bands} view={filters.exercise ? 'folded' : 'days'} heads={narrow ? null : controls} narrow={narrow} density={filters.density} unit="kg"
-          highlight={filters.selected} foot={ready && bands.length ? { state: history.data?.next ? ({ idle: 'more', loading: 'loading', failed: 'failed' }[history.more]) : 'end', onLoad: history.load } : null} />
+          highlight={filters.selected} foot={ready && bands.length && history.data?.next ? { state: { idle: 'more', loading: 'loading', failed: 'failed' }[history.more], onLoad: history.load } : null} />
         {ready && bands.length === 0 && <section className="gym-log-state gym-log-empty"><p>{t('gym.logbook.noMatches')}</p>
           <Button variant="secondary" size="sm" onClick={() => move({ year: null, month: null, exercise: '', routine: '' })}>{t('gym.share.clearFilters')}</Button></section>}
       </div>
