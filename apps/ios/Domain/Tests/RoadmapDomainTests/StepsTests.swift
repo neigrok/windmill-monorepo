@@ -4,6 +4,7 @@ import RoadmapDomain
 import SyncAPI
 import SyncCore
 import SyncModelServer
+import SyncTesting
 import Testing
 
 // A roadmap's steps and links: each case of steps-actions.json by its complete decision, and, over the real engine, a
@@ -14,6 +15,44 @@ struct StepsTests {
     for scene in [vector, vector.withRecordsReversed] {
       let actual = try RoadmapAct.decision(scene)
       #expect(actual == vector.expect, "\(vector)\n  got    \(actual.jcsText)\n  expect \(vector.expect.jcsText)")
+    }
+  }
+
+  // An import places its steps as it always has, the first step that waits for no step before it first, over random
+  // imports whose links run against the import's order and repeat: the steps it creates are in the order a walk that
+  // looks for that step afresh each time takes them, on the first paste case's roadmap.
+  @Test func anImportPlacesItsStepsFirstReadyFirst() throws {
+    var random = SeededRandom.fromEnvironment()
+    let paste = try #require(try Contract.vectors("roadmap/domain/steps-actions.json").first { $0.input["action"] == .string("ImportSteps") })
+    for round in 0..<40 {
+      let count = Int.random(in: 1...160, using: &random)
+      let rank = (0..<count).shuffled(using: &random)
+      var links: [(from: Int, to: Int)] = []
+      for to in 0..<count {
+        let earlier = (0..<count).filter { rank[$0] < rank[to] }
+        for _ in 0..<min(earlier.count, Int.random(in: 0...3, using: &random)) { links.append((earlier.randomElement(using: &random)!, to)) }
+      }
+      var waiting = (0..<count).map { step in Set(links.filter { $0.to == step }.map(\.from)).count }
+      var placed: [Int] = []
+      while let next = waiting.firstIndex(of: 0) {
+        waiting[next] = -1
+        for to in Set(links.filter { $0.from == next }.map(\.to)) { waiting[to] -= 1 }
+        placed.append(next)
+      }
+      var input = try paste.input.asObject()
+      var act = try input.member("input").asObject()
+      act["imported"] = [
+        "steps": .array((0..<count).map { ["key": .string("k\($0)"), "label": .string("Step \($0)")] }),
+        "links": .array(links.map { .array([.string("k\($0.from)"), .string("k\($0.to)")]) }),
+      ]
+      act["under"] = nil
+      input["input"] = .object(act)
+      input["ids"] = .array((0..<count).map { .string("m\($0)") })
+      let decision = try RoadmapAct.decision(Vector(file: paste.file, name: "import \(round)", input: .object(input), expect: .null))
+      let created = try decision.member("decision").member("write").member("segments").asArray().flatMap { segment in
+        try segment.member("gesture").member("changes").asArray().filter { $0["t"] == .string("node") }.map { try $0.member("id") }
+      }
+      #expect(created == placed.map { .string("m\($0)") }, "seed \(random.seed), round \(round)")
     }
   }
 
