@@ -311,6 +311,83 @@ import SyncTesting
     #expect(try saved() == ["Practise at the market, twice"])
   }
 
+  // A roadmap reads as not read yet until the room first reads it, whole or as made on this phone. Once read, it stays read
+  // while pulls land its views one at a time: the roadmaps made here as the server takes them in, and another phone's
+  // large change pulled in slowly. So every room two deep keeps its stack; a stack that pops never comes back by itself, so
+  // the stack as it stands once the change has landed tells of every read before.
+  @Test func theRoomTwoDeepKeepsItsStackWhileAnotherPhonesLargeChangeLandsViewByView() async throws {
+    let server = JournalModelTransport()
+    let app = try LineageFlowTests().fixture(server)
+    defer { app.gym.stop() }
+    try await app.signIn(server.identity(email: "roadmap-nested@example.com"))
+    let model = try #require(app.roadmap)
+    let runner = try #require(app.runtime).roadmapRunner
+    let sail = try RoadmapFixture.plantLearnToSail(runner)
+    let skipper = try RoadmapFixture.plant(RoadmapFixture.others[1], opening: sail.tree, by: runner)
+    let spanish = try spanish(under: sail, by: runner)
+    app.preferences.set(skipper.tree.description, forKey: RoadmapModel.lastOpen)
+    await app.runtime?.engine.start()
+    model.roomOpened()
+    try await settle(model) { room in room.roadmaps.count == 3 && room.roadmaps.allSatisfy { room.account.graph($0.id) != nil } }
+    let (inside, deepest) = try twoDeep(model)
+    let learn = try row("Learn to sail", in: model).id, wind = try row("Read the wind", in: inside).id
+    let order = try row("Order at a café", in: deepest).id
+    let stack = [RoadmapModel.Stacked(depth: 0, visit: .step(learn, by: .card)),
+                 RoadmapModel.Stacked(depth: 0, visit: .roadmap(sail.tree.description, by: .foot)),
+                 RoadmapModel.Stacked(depth: 1, visit: .step(wind, by: .card)),
+                 RoadmapModel.Stacked(depth: 1, visit: .roadmap(spanish.tree.description, by: .foot)),
+                 RoadmapModel.Stacked(depth: 2, visit: .step(order, by: .card)),
+                 RoadmapModel.Stacked(depth: 2, visit: .note(of: order))]
+    #expect(model.stack == stack)
+
+    // The other phone, new to the account, pulls the list before the roadmaps, each pull answered half a second late: it
+    // reads the roadmaps it lists as not read yet, and shows none, until their views first hold them whole.
+    server.state.withLock { $0.pullsAnsweredBeforeHold = .max; $0.pullDelaySeconds = 0.5 }
+    let other = try LineageFlowTests().fixture(server, seed: 29)
+    defer { other.gym.stop() }
+    try await other.signIn(server.identity(email: "roadmap-nested@example.com"))
+    await other.runtime?.engine.start()
+    let elsewhere = try #require(other.roadmap)
+    elsewhere.roomOpened()
+    var unread = false
+    try await settle(elsewhere) { room in
+      unread = unread || (!room.account.trees.isEmpty && room.account.trees.allSatisfy { $0.read == .unread } && room.shown == nil)
+      return room.roadmaps.count == 3 && room.roadmaps.allSatisfy { room.account.graph($0.id) != nil }
+    }
+    #expect(unread)
+
+    // It adds 40 steps to each and marks two of each done, and this phone's pulls are answered 150 ms late.
+    server.state.withLock { $0.pullDelaySeconds = 0.15 }
+    let otherRunner = try #require(other.runtime).roadmapRunner
+    for planted in [sail, skipper, spanish] {
+      for added in 1...40 {
+        guard case .committed = try otherRunner.runAct(CreateStep(tree: planted.tree, step: RoadmapStep.Changes(label: "Extra \(added)", color: "sky"))) else {
+          Issue.record("Extra \(added) was not added")
+          return
+        }
+      }
+      for step in planted.steps.suffix(2) {
+        guard case .committed = try otherRunner.runAct(MarkStep.complete(tree: planted.tree, step: step.id)) else {
+          Issue.record("a step was not marked done")
+          return
+        }
+      }
+    }
+    let landed = { (room: RoadmapModel) -> [Int] in room.roadmaps.map { room.account.graph($0.id)?.tree.index.nodes.count ?? 0 }.sorted() }
+    // Both rooms are read every few milliseconds, between the views that land, as the app reads a room on each view's
+    // change, and both phones are asked to sync every 200 reads.
+    for turn in 0..<4_000 where landed(model) != [43, 47, 48] {
+      if turn % 200 == 0 { other.runtime?.engine.foreground(); app.runtime?.engine.foreground() }
+      try await Task.sleep(for: .milliseconds(3))
+      model.observe()
+      elsewhere.observe()
+    }
+
+    #expect(landed(model) == [43, 47, 48])
+    #expect(model.stack == stack && model.inside === inside && inside.inside === deepest && deepest.inside == nil)
+    #expect([model, inside, deepest].map { $0.shown?.listed.title } == ["Become a day skipper", "Learn to sail", "Spanish B1"])
+  }
+
   @Test func attachingChangingAndDetachingEachTakeUndoAndADoneMarkIsSetAsideNotLost() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }

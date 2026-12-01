@@ -462,7 +462,7 @@ final class AppModel {
   func beforeAccountChange() {
     journal.talkSeatWillChange()
     roadmap?.flush()
-    roadmap?.landed.forget()
+    roadmap?.forgetAccount()
     buyWindmillOneSheet = false
     subscription.resetForAccountChange()
   }
@@ -974,7 +974,7 @@ final class AppModel {
     email = ""; code = ""; codeSentAt = nil; appleReceiptEmail = ""
     keepDismissed = false; welcome = true; preferences.set(true, forKey: "roomWelcomeRequired"); preferences.removeObject(forKey: "lastRoom"); clearAdoptionAnswers(); refresh()
     preferences.removeObject(forKey: RoadmapModel.lastOpen); preferences.removeObject(forKey: RoadmapModel.lastLens)
-    preferences.removeObject(forKey: RoadmapModel.toldNotices); roadmap?.landed.forget()
+    preferences.removeObject(forKey: RoadmapModel.toldNotices); roadmap?.forgetAccount()
     preferences.set(false, forKey: "keepDismissed")
   }
 

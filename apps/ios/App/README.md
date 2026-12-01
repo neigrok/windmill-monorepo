@@ -255,7 +255,9 @@ screen stands over it. The foot's + is a button whose tap is New step and whose
 context menu, on a long press, offers *New Step* and *Paste Steps* (02.16). Before the phone's copy is first read the room is its
 bar alone, the room capsule and the account, and a large spinner shows once the read has run half a second
 (`RoadmapRoom.FirstRead`, 01.5b), which is told, and how the wait ended: read, failed, or the room put away first; a read that fails says *Couldn’t load this roadmap* and *The copy on this iPhone
-couldn’t be read.* with *Try Again*, which asks the engine for every view anew (01.5c). The title's progress is joined by
+couldn’t be read.* with *Try Again*, which asks the engine for every view anew (01.5c). A roadmap read once, whole or as made on this phone, stays shown, with
+every screen on the stack over it, while a later pull lands its views one at a time (`RoadmapModel.readOnce`); *Try Again*
+and an account change wait for each roadmap to be read again. The title's progress is joined by
 *Offline* while the engine's status says the phone has no connection (10.1). The title's menu (`RoadmapTitle`,
 `.toolbarTitleMenu`) fits the screen of every iPhone (01.3): it leads with *N Set Aside* while a change is set aside
 (10.5a), then lists the three most recent roadmaps by name, the open one checked, with *All Roadmaps…* and *New
