@@ -65,6 +65,8 @@ class TranslationsTests {
         val oneIsOne = rules.getAllKeywordValues("one")?.toSet() == setOf(1.0)
         val missing = (english.names - translation.names).map { "$it: missing" }
         val extra = (translation.names - english.names).map { "$it: ${if (it in english.fixed) "not for translation" else "not in English"}" }
+        val kind = (translation.strings.keys.filter { it in english.plurals } + translation.plurals.keys.filter { it in english.strings })
+            .map { "$it: ${if (it in english.plurals) "a string where English has plurals" else "plurals where English has a string"}" }
         val strings = translation.strings.filterKeys { it in english.strings }.flatMap { (name, text) ->
             listOfNotNull(
                 "$name: placeholders ${specifiers(text)} for ${specifiers(english.strings.getValue(name))}"
@@ -83,7 +85,7 @@ class TranslationsTests {
                 )
             }
         }
-        return missing + extra + strings + plurals
+        return missing + extra + kind + strings + plurals
     }
 
     // Resource folders name Indonesian by Android's legacy code.
@@ -148,6 +150,9 @@ class TranslationsTests {
         val wrong = Catalog.read(listOf("""
             <resources>
                 <string name="gym_x">%1${'$'}d из %2${'$'}s</string>
+                <plurals name="gym_y">
+                    <item quantity="other">Готово</item>
+                </plurals>
                 <string name="gym_fixed">%1${'$'}s · %2${'$'}s</string>
                 <string name="gym_z">Лишняя</string>
                 <plurals name="gym_sets">
@@ -180,9 +185,9 @@ class TranslationsTests {
         assertEquals(emptyList<String>(), faults(english, right, russian))
         assertEquals(emptyList<String>(), faults(english, german, Locale.GERMAN))
         assertEquals(listOf(
-            "gym_y: missing",
             "gym_fixed: not for translation",
             "gym_z: not in English",
+            "gym_y: plurals where English has a string",
             "gym_x: placeholders [%1\$d, %2\$s] for [%1\$s, %2\$s]",
             "gym_sets: forms [few, one, other] for ru's [few, many, one, other]",
             "gym_sets/one: placeholders [] for [%1\$s]",

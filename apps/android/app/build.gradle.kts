@@ -176,6 +176,9 @@ android {
         error += "UnusedResources"
         // A string some shipped language lacks, or one only a translation holds, fails the build.
         error += listOf("MissingTranslation", "ExtraTranslation", "MissingQuantity", "ImpliedQuantity")
+        // Lint's plural table predates CLDR's `many` for Spanish, French and Portuguese, which Android's ICU picks, and it
+        // reads the locale config's `id` as another language than Indonesian's folder `in`; TranslationsTests checks both.
+        disable += listOf("UnusedQuantity", "UnusedTranslation")
         // It reads this module's manifest alone; `:gym`'s removes the initializer, and WindmillApplicationTests pins the merged manifest.
         disable += "RemoveWorkManagerInitializer"
     }
