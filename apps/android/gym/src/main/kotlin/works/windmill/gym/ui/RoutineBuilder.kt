@@ -1,6 +1,7 @@
 package works.windmill.gym.ui
 
 import works.windmill.platform.R as PlatformR
+import works.windmill.platform.i18n.formats
 import works.windmill.platform.i18n.text
 import works.windmill.platform.design.WindmillType
 import androidx.compose.material3.MaterialTheme
@@ -581,7 +582,7 @@ private fun BuildStep(
                     history.forEachIndexed { index, workout ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 7.dp).testTag("routine-history-row"),
                             verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(Words.Date(java.time.Instant.ofEpochMilli(workout.startedAtMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate(), "EEEMMMd").text(),
+                            Text(formats().capitalized(Words.Date(java.time.Instant.ofEpochMilli(workout.startedAtMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate(), "EEEMMMd").text()),
                                 style = GymType.historyTitle, color = colors.onSurface)
                             val sets = pluralString(R.plurals.gym_builder_history_sets, workout.setCount, workout.setCount)
                             val movements = pluralString(R.plurals.gym_builder_history_movements, workout.exercises.size, workout.exercises.size)

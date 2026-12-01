@@ -53,6 +53,7 @@ import works.windmill.platform.opening
 import works.windmill.platform.telemetry.LocalTelemetry
 import android.text.format.DateFormat
 import androidx.compose.ui.platform.LocalContext
+import works.windmill.platform.i18n.formats
 import works.windmill.platform.i18n.Words
 import works.windmill.platform.i18n.pluralString
 import works.windmill.platform.i18n.text
@@ -291,7 +292,7 @@ fun WorkoutInspectScreen(state: RecoveryState, events: RecoveryEvents, read: Rec
         LazyColumn(Modifier.fillMaxSize().testTag("recovery-inspect"), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 0.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             row.workout?.let { copy ->
-                item("date") { Text(Readout.day(copy.session.startedAtMs).text(), style = WindmillType.detail, color = colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
+                item("date") { Text(formats().capitalized(Readout.day(copy.session.startedAtMs).text()), style = WindmillType.detail, color = colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
                 item("facts") { RecoveryFacts(row, state.catalog) }
             }
             item("reason") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

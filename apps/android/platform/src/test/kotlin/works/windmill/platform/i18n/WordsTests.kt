@@ -1,5 +1,6 @@
 package works.windmill.platform.i18n
 
+import android.icu.text.PluralRules
 import android.os.Bundle
 import android.os.Parcel
 import androidx.compose.material3.Text
@@ -49,13 +50,16 @@ class WordsTests {
         )
     }
 
-    // A shipped language picks its own categories; this module's English stands in for the Russian words a translation holds.
+    // A shipped language picks its own categories, whatever words its forms hold: under Russian, 21 takes the form 1 takes
+    // and 25 the form 5 takes, where English rules would give 21 the form of 2.
     @Test fun aShippedLanguagePicksItsOwnPluralCategories() {
         RuntimeEnvironment.setQualifiers("ru")
         val context = RuntimeEnvironment.getApplication()
-        val one = listOf(1, 21, 101, 1_000_001)
-        assertEquals(counts.map { if (it in one) deleted(1).replaceFirst("1", it.toString()) else deleted(it).replace(",", "") },
-            counts.map { context.pluralString(R.plurals.platform_delete_unconfirmed_changes, it, it.toString()) })
+        val rules = PluralRules.forLocale(Locale.forLanguageTag("ru"))
+        val sample = mapOf("one" to 1, "few" to 2, "many" to 5)
+        fun said(count: Int) = context.pluralString(R.plurals.platform_delete_unconfirmed_changes, count, "N")
+        assertEquals(counts.map { said(sample.getValue(rules.select(it.toDouble()))) }, counts.map(::said))
+        assertEquals(listOf("one", "one", "few", "many"), listOf(1, 21, 22, 25).map { rules.select(it.toDouble()) })
     }
 
     @Test fun aComposedPluralReadsInEnglishUnderArabic() {

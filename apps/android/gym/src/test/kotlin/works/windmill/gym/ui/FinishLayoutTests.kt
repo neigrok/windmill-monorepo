@@ -102,7 +102,7 @@ class FinishLayoutTests {
                 }
             }
         }
-        for (text in listOf("2,700 kg", "Duration", "Sets", "Volume")) {
+        for (text in listOf("2700 kg", "Duration", "Sets", "Volume")) {
             val node = compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
             val layouts = mutableListOf<TextLayoutResult>()
             node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
@@ -145,7 +145,7 @@ class FinishLayoutTests {
         assertTrue(count.left >= duration.right - 0.5f)
         assertTrue(volume.top > duration.bottom)
         assertEquals(duration.left, volume.left, 0.5f)
-        val total = compose.onNodeWithText("2,400 kg").fetchSemanticsNode()
+        val total = compose.onNodeWithText("2400 kg").fetchSemanticsNode()
         val layouts = mutableListOf<TextLayoutResult>()
         total.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
         assertEquals(1, layouts.single().lineCount)
@@ -192,18 +192,18 @@ class FinishLayoutTests {
     @Test
     fun atLargeTextAVolumeNoSizeFitsWholeKeepsItsNumberOnOneLineAndDropsOnlyItsUnit() {
         val finished = FinishedSession(Session("done", startedAtMs = 1_000, finishedAtMs = 3_121_000),
-            listOf(TrainingSet("set", "bench-press", weightKg = 12_437.75, reps = 1, completedAtMs = 2_000)), null)
+            listOf(TrainingSet("set", "bench-press", weightKg = 124_377.75, reps = 1, completedAtMs = 2_000)), null)
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
                 GymMaterial { FinishScreen(finished, listOf(Exercise("bench-press", "Bench Press", "press", "barbell"))) }
             }
         }
-        val node = compose.onNodeWithText("12,437.75 kg").performScrollTo().assertIsDisplayed()
+        val node = compose.onNodeWithText("124377.75 kg").performScrollTo().assertIsDisplayed()
         val layouts = mutableListOf<TextLayoutResult>()
         node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
         val layout = layouts.single()
         assertEquals(16f, layout.layoutInput.style.fontSize.value)
-        assertEquals(listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1), "12,437.75 kg".indices.filter { it != 9 }.map(layout::getLineForOffset))
+        assertEquals(listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1), "124377.75 kg".indices.filter { it != 9 }.map(layout::getLineForOffset))
         assertFalse(layout.hasVisualOverflow)
     }
 

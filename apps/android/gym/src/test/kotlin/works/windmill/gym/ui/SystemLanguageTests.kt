@@ -43,5 +43,5 @@ class SystemLanguageTests {
 
     @Test @Config(qualifiers = "uk-w412dp-h915dp-xhdpi") fun aUkrainianPhoneReadsEnglish() = readsEnglish()
 
-    @Test @Config(qualifiers = "de-w412dp-h915dp-xhdpi") fun aGermanPhoneReadsEnglish() = readsEnglish()
+    @Test @Config(qualifiers = "pl-w412dp-h915dp-xhdpi") fun aPolishPhoneReadsEnglish() = readsEnglish()
 }

@@ -18,12 +18,14 @@ import java.time.LocalTime
 import java.time.ZoneOffset
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.pow
 
 // The language the app speaks: the first of the person's languages it ships, matched by language alone, else English.
 // The per-app language Android 13 and later offers stands first in that list, so it is the person's choice when made.
 object AppLanguage {
     // English first: the source and the fallback. The same eight stand in res/xml/locales_config.xml, which the build
-    // reads for its locale filters; ShippedLanguagesTests holds the three together.
+    // reads for its locale filters; TranslationsTests holds the config, this list and the translation folders together.
     val shipped: List<Locale> = listOf("en", "de", "es", "fr", "pt", "ru", "bn", "id").map(Locale::forLanguageTag)
 
     fun of(languages: LocaleList): Locale {
@@ -68,14 +70,17 @@ class Formats(val locale: Locale) {
 
     fun typed(text: String): String = text.replace(point, '.')
 
-    // At most `fraction` decimals with trailing zeros dropped, the locale's separators and a real U+2212 minus; `signed`
-    // writes a plus before a positive number too.
-    fun number(value: Number, fraction: Int = 0, signed: Boolean = false): String {
+    // At most `fraction` decimals with trailing zeros dropped, the locale's separators and a real U+2212 minus. A value
+    // that rounds to zero carries no sign; `signed` writes a plus before a positive number; `grouped` off leaves a
+    // measure such as a weight in one run of digits, as 12345 kg.
+    fun number(value: Number, fraction: Int = 0, signed: Boolean = false, grouped: Boolean = true): String {
         val format = NumberFormat.getNumberInstance(locale)
         format.maximumFractionDigits = fraction
         format.roundingMode = BigDecimal.ROUND_HALF_UP
-        val written = format.format(value).replace('-', '−')
-        if (signed && value.toDouble() > 0) return "+$written"
+        format.isGroupingUsed = grouped
+        val rounded = value.toDouble().let { it.isFinite() && abs(it) * 10.0.pow(fraction) < 0.5 }
+        val written = format.format(if (rounded) 0 else value).replace('-', '−')
+        if (signed && !rounded && value.toDouble() > 0) return "+$written"
         return written
     }
 

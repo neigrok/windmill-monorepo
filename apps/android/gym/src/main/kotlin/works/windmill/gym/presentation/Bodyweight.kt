@@ -64,7 +64,7 @@ object Bodyweight {
         if (date.isAfter(today)) inTheFuture else null
 
     // Two decimals stored; trailing zeros are not drawn: 82.40 reads 82.4, 82.00 reads 82.
-    fun kilograms(weightKg: Double): Words = Words.Number(stored(weightKg), fraction = 2)
+    fun kilograms(weightKg: Double): Words = Words.Number(stored(weightKg), fraction = 2, grouped = false)
 
     // The weight as its field holds it, with a point; the field shows the person's own separator.
     fun field(weightKg: Double): String = stored(weightKg).toPlainString()
