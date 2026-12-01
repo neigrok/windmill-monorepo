@@ -10,8 +10,9 @@ import { useArrivalFade } from './useGuide.js';
 import './guide.css';
 
 // The guide's door on the tree. `door` names it: `menu`, the owner's row at the foot of the title menu from 744px;
-// `icon`, a visitor's Guide icon from 744px, shown once the author wrote one, which on phones is the reader's row below
-// the head; `sheet`, the owner's row in the Roadmap sheet on phones.
+// `icon`, the icon after the title from 744px where no title menu holds the guide: a visitor's, shown once the author
+// wrote one, which on phones is the reader's row below the head, and an owner's in a sub-roadmap, Add guide with a plus
+// until there is a guide to read; `sheet`, the owner's row in the Roadmap sheet on phones.
 export function GuideEntry({ guide, band, view, door }) {
   const [tooltip, setTooltip] = useState(false);
   const phone = band === 'phone';
@@ -96,7 +97,9 @@ export function GuideEntry({ guide, band, view, door }) {
     );
   }
 
-  if (!written) return null;
+  if (!written && !guide.owner) return null;
+  const words = reads ? GUIDE.title : GUIDE.add;
+  const Glyph = reads ? BookOpen : Plus;
   const tooltipShown = tooltip && !guide.opened;
   return (
     <span className="st-guide-icon-seat" onMouseEnter={() => setTooltip(true)} onMouseLeave={() => setTooltip(false)}
@@ -107,10 +110,10 @@ export function GuideEntry({ guide, band, view, door }) {
         event.stopPropagation();
         setTooltip(false);
       }}>
-      <Tooltip label={GUIDE.title} side="bottom" open={tooltipShown}>
-        <button ref={guide.entry} type="button" className="st-guide-icon" aria-label={GUIDE.title}
+      <Tooltip label={words} side="bottom" open={tooltipShown}>
+        <button ref={guide.entry} type="button" className="st-guide-icon" aria-label={words}
           aria-haspopup="dialog" aria-expanded={Boolean(guide.opened)} onClick={open}>
-          <BookOpen size={16} aria-hidden />
+          <Glyph size={16} aria-hidden />
         </button>
       </Tooltip>
     </span>

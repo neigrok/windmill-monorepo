@@ -294,6 +294,31 @@ hostTest('Chromium: a Graph refusal stays below the identity row and its title, 
   } finally { await page.close(); }
 });
 
+hostTest('Chromium: an owner inside a sub-roadmap, which has no title menu, adds its first guide from the Add guide icon after the title, which then reads Guide', async () => {
+  const { page, errors } = await openHost({ width: 1440, height: 960, shell: true, subtree: true, surface: 'board' });
+  try {
+    const add = page.locator('.st-roadmap-identity .st-guide-icon');
+    await add.waitFor();
+    assert.deepEqual(await page.locator('.st-roadmap-identity').evaluate((row) => ({
+      menu: row.querySelectorAll('.st-roadmap-switcher').length,
+      title: row.querySelector('.st-roadmap-context h1')?.textContent ?? null,
+      icon: row.querySelector('.st-guide-icon').getAttribute('aria-label'),
+      glyph: row.querySelector('.st-guide-icon svg').getAttribute('class'),
+    })), { menu: 0, title: 'Learn to sail', icon: 'Add guide', glyph: 'lucide lucide-plus' });
+    await add.click();
+    await page.getByRole('dialog', { name: 'Add guide' }).waitFor();
+    await page.keyboard.type('One step a week.');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement === document.querySelector('.st-guide-icon'));
+    assert.deepEqual({ guide: await page.evaluate(() => window.session.lattice.guide), icon: await add.getAttribute('aria-label'), events: await guideEvents(page) }, {
+      guide: 'One step a week.', icon: 'Guide',
+      events: [{ step: 'open', door: 'icon', view: 'board', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' }, { step: 'save', outcome: 'saved', length: '1-500' }],
+    });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 for (const role of ['owner', 'reader']) {
   const door = role === 'owner' ? '.st-roadmap-switcher [aria-haspopup="menu"]' : '.st-guide-icon';
   hostTest(`Chromium: at 744px the step document keeps the ${role}'s guide door mounted and inert beneath it, and Close restores it where it stood`, async () => {

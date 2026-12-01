@@ -58,9 +58,11 @@ window.mount = (options = {}) => {
     // what it held as it mounted.
     const mountedAbove = useRef(guide?.above);
     useEffect(() => { if (guide && guide.above !== mountedAbove.current) window.aboveTaken = true; }, [guide?.above]);
-    const entry = guide && React.createElement(GuideEntry, { guide, band, view: 'graph', door: owner && !phone ? 'menu' : 'icon' });
+    // A sub-roadmap has no title menu, so its owner's guide is an icon after the title, as a reader's is.
+    const menu = owner && !phone && !options.subtree;
+    const entry = guide && React.createElement(GuideEntry, { guide, band, view: 'graph', door: menu ? 'menu' : 'icon' });
     const sheet = useMemo(() => ({ current: { id: 'sail', title: 'Learn to sail', done: 3, total: 8 }, listTrees: async () => [] }), []);
-    const switcher = owner && !phone ? React.createElement(TreeSwitcher, { current: sheet.current, listTrees: sheet.listTrees, onNew() {}, guide: entry }) : null;
+    const switcher = menu ? React.createElement(TreeSwitcher, { current: sheet.current, listTrees: sheet.listTrees, onNew() {}, guide: entry }) : null;
     const sheetEntry = guide && React.createElement(GuideEntry, { guide, band, view: 'graph', door: 'sheet' });
     const door = holder ? (treeId, by) => { window.entered.push([treeId, by]); return true; } : null;
     return React.createElement(TreeDoor.Provider, { value: door }, React.createElement('div', { className: 'st-root' },
@@ -71,7 +73,7 @@ window.mount = (options = {}) => {
           phone && !owner ? entry : null)
         : phone
         ? React.createElement('div', { className: 'st-board st-board--phone', style: { paddingTop: 112 } }, entry)
-        : React.createElement(RoadmapIdentity, { band, view: 'tree', role: owner ? 'owner' : 'reader', title: 'Learn to sail', progress: { done: 3, total: 8 }, onSwitchView: () => {}, switcher, guide: owner ? null : entry }),
+        : React.createElement(RoadmapIdentity, { band, view: 'tree', role: owner ? 'owner' : 'reader', title: 'Learn to sail', progress: { done: 3, total: 8 }, onSwitchView: () => {}, switcher, guide: menu ? null : entry }),
       guide?.opened && React.createElement(GuideNote, { guide, band, view: 'graph' })));
   }
   flushSync(() => root.render(React.createElement(Room)));

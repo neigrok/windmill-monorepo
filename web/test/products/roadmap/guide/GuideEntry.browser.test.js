@@ -126,6 +126,37 @@ for (const engine of [chromium, webkit]) {
   });
 }
 
+for (const engine of [chromium, webkit]) {
+  test(`${engine.name()}: in a sub-roadmap, which has no title menu, an owner's icon is Add guide with a plus until a guide is written, then Guide`, async () => {
+    const page = await open({ subtree: true, band: 'tablet' }, { engine, width: 744, reducedMotion: 'reduce' });
+    try {
+      const add = page.getByRole('button', { name: 'Add guide', exact: true });
+      await add.hover();
+      assert.deepEqual({
+        menu: await titleMenu(page).count(),
+        icon: await add.evaluate((button) => ({ door: button.className, glyph: button.querySelector('svg').getAttribute('class'), afterTitle: Boolean(button.closest('.st-guide-icon-seat')?.previousElementSibling?.matches('.st-roadmap-context')) })),
+        tooltip: await page.getByRole('tooltip').textContent(),
+      }, { menu: 0, icon: { door: 'st-guide-icon', glyph: 'lucide lucide-plus', afterTitle: true }, tooltip: 'Add guide' });
+      await add.click();
+      await page.getByRole('dialog', { name: 'Add guide' }).waitFor();
+      assert.equal(await field(page).evaluate((element) => element === document.activeElement), true);
+      await page.keyboard.type('A first guide');
+      await page.keyboard.press('Control+Enter');
+      await page.getByRole('dialog').waitFor({ state: 'detached' });
+      const guide = page.getByRole('button', { name: 'Guide', exact: true });
+      await page.waitForFunction(() => document.activeElement === document.querySelector('.st-guide-icon'));
+      assert.deepEqual({
+        writes: await page.evaluate(() => window.writes),
+        glyph: await guide.evaluate((button) => button.querySelector('svg').getAttribute('class')),
+        events: await events(page),
+      }, {
+        writes: ['A first guide'], glyph: 'lucide lucide-book-open',
+        events: [{ step: 'open', door: 'icon', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' }, { step: 'save', outcome: 'saved', length: '1-500' }],
+      });
+    } finally { await page.close(); }
+  });
+}
+
 test('a remote Guide arrival flashes the open title menu\'s guide row and a reader\'s icon once, while reduced motion and own saves stay still', async () => {
   for (const motion of ['no-preference', 'reduce']) {
     const page = await open({ guide: GUIDE }, { reducedMotion: motion });

@@ -637,7 +637,7 @@ with the way out (*Detach one side.*, *Choose another, or detach it.*) for the p
 The host mounts one `RoadmapIdentity` above both layers for every role and band, passing `demo` for the
 sample. It persists across switches and precedes the Board in DOM and tab order. While the Board awaits its
 roadmap the row names no title or progress; after a failed load it offers no switch. The row holds the title, a
-visitor's guide beside it from 744px, progress, the view switch (each view named beside its glyph from 744px, the glyphs alone
+visitor's guide beside it from 744px, or an owner's inside a sub-roadmap, progress, the view switch (each view named beside its glyph from 744px, the glyphs alone
 on a phone), *Find a step* and the Graph's Next; the room's verbs are the head's. `room/useRowVerbs.js` owns the query
 handoff, the read models, the switcher and the sheet. From 744px the title is the roadmap's name at 20px semibold from the
 row's edge; an owner's is the title menu's trigger, a 32px pill with a chevron that stands 8px out into the row's margin
@@ -719,7 +719,8 @@ above” for known inherited-only guides, “+2 above ·” before its own first
 read is pending or failed. Its accessible name keeps the own excerpt and the confirmed parent count, or says “Guide ·
 parent status unknown”. Choosing it closes the menu; Add guide opens writing directly and the rest open reading. A
 visitor's is `icon`: from 744px a 32px book icon whose name and tooltip are Guide, standing only once the author wrote
-one, so a reader never gets Add. On phones an owner opens Guide from the Roadmap sheet (`sheet`): a single 48px row
+one, so a reader never gets Add. Inside a sub-roadmap, which has no title menu, an owner's is `icon` too, and stands
+always: a plus named Add guide while the guide is confirmed empty, which opens writing directly, else the book. On phones an owner opens Guide from the Roadmap sheet (`sheet`): a single 48px row
 says Add guide when confirmed empty, Guide for own text, Guide · +N from above for confirmed inheritance, or Guide · ?
 for unknown parent status. A reader's `icon` on a phone is the Author’s note row below the head, and the note a
 read-only bottom sheet.
