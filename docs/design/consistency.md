@@ -1205,7 +1205,7 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   tree loops back or has no steps keeps the loop's or the empty tree's line. The tablet band and C on a card whose tree
   loops back (*Won’t complete by itself*) or is not found (*Can’t complete yet*) follow the desktop boards. Under guides
   from above, the wide entry follows [39 · Inherited Guide](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1143-75474):
-  a known parent count or unknown marker in the identity row. Owner phones follow
+  a known parent count or unknown marker, on the detail line of the title menu's guide row (I.12). Owner phones follow
   [38 · Guide from the Roadmap sheet](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1130-100932)
   and [42 · Unknown parent Guide](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1178-28969): the
   sheet’s 48px Guide row opens a full page below the Shell and keeps its focus return. Confirmed inherited-only

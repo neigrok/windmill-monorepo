@@ -1089,7 +1089,7 @@ the title alone.
 
 ## Creating and editing steps
 
-New step on the identity row, phone band, empty state or complete state opens the creation-only `StepComposer`.
+New step in the head, on the phone band, in the empty state or in the complete state opens the creation-only `StepComposer`.
 `StepDraft` owns its validation, dirty comparison and stable identity; where it lands is the domain's (`EffectsRead.lands`, read by `StepDraft.placement`). The picker changes draft
 prerequisites until Create; a view change or owner loss removes this composer. The host dispatches one
 `CreateNode` with all prerequisite edges stamped together. Failure retains the exact request for Retry. A
