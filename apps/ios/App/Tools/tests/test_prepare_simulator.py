@@ -1,4 +1,7 @@
 from datetime import datetime, timezone
+import hashlib
+import itertools
+import json
 from pathlib import Path
 import plistlib
 import re
@@ -22,17 +25,31 @@ class PrepareSimulatorTests(unittest.TestCase):
     def plist(self, domain):
         return plistlib.loads((self.devices / "SIM/data/Library/Preferences" / f"{domain}.plist").read_bytes())
 
+    def verb(self, command):
+        if command[:2] != self.simctl:
+            return command[0]
+        return command[4] if command[2] == "--set" else command[2]
+
     def answering(self, answers, failures=()):
         calls = []
         failing = list(failures)
         def run(command, **options):
             calls.append(command)
-            if failing and command[2:3] == [failing[0][0]]:
+            verb = self.verb(command)
+            if failing and verb == failing[0][0]:
                 error = failing.pop(0)[1]
                 raise error(command, options["timeout"]) if error is subprocess.TimeoutExpired else error
-            stdout = answers.get(tuple(command[-2:]), "SIM" if command[2:3] == ["create"] else "")
+            if command[:2] == ["tar", "-xf"]:
+                (Path(command[-1]) / "SETTLED").mkdir()
+                (Path(command[-1]) / "SETTLED/device.plist").write_bytes(b"")
+            stdout = answers.get(tuple(command[-2:]), "SIM" if verb in ("create", "clone") else "")
             return subprocess.CompletedProcess(command, 0, stdout=stdout + "\n", stderr="")
         return calls, patch.object(prepare_simulator.subprocess, "run", side_effect=run)
+
+    def settled(self):
+        archive = self.devices / "settled.tar.zst"
+        archive.write_bytes(b"")
+        return archive
 
     def test_first_boot_preferences_merge_over_what_the_device_holds(self):
         preferences = self.devices / "SIM/data/Library/Preferences"
@@ -133,11 +150,115 @@ class PrepareSimulatorTests(unittest.TestCase):
         creates = [call[3] for call in calls if call[:3] == self.simctl + ["create"]]
         self.assertEqual(["Windmill CI unit", "Windmill CI unit 2"], creates)
 
+    def test_a_settled_device_is_unpacked_into_a_set_of_its_own_and_cloned_into_the_default_set(self):
+        calls, run = self.answering(self.kept)
+        with run, patch("builtins.print"):
+            self.assertEqual("SIM", prepare_simulator.create("Windmill CI unit", self.devices, self.settled()))
+        shelf = calls[0][-1]
+        self.assertEqual(calls[:2], [
+            ["tar", "-xf", str(self.devices / "settled.tar.zst"), "-C", shelf],
+            self.simctl + ["--set", shelf, "clone", "SETTLED", "Windmill CI unit", str(self.devices)],
+        ])
+        self.assertPrepared(calls[2:])
+        self.assertFalse(Path(shelf).exists())
+
+    def test_a_settled_device_that_aborts_its_boot_gives_way_to_a_fresh_one(self):
+        aborted = subprocess.CalledProcessError(-6, ["xcrun", "simctl", "bootstatus"], stderr="bootstatus died")
+        calls, run = self.answering(self.kept, failures=[("bootstatus", aborted)])
+        with run, patch("builtins.print"):
+            self.assertEqual("SIM", prepare_simulator.create("Windmill CI unit", self.devices, self.settled()))
+        self.assertEqual([self.verb(call) for call in calls[:8]],
+                         ["tar", "clone", "defaults", "boot", "bootstatus", "delete", "create", "defaults"])
+        self.assertPrepared(calls[7:])
+
+    def test_without_a_settled_device_a_fresh_one_is_made(self):
+        calls, run = self.answering(self.kept)
+        with run, patch("builtins.print"):
+            prepare_simulator.create("Windmill CI unit", self.devices, self.devices / "settled.tar.zst")
+        self.assertEqual(calls[0], self.simctl + ["create", "Windmill CI unit", prepare_simulator.DEVICE_TYPE, prepare_simulator.RUNTIME])
+        self.assertPrepared(calls[1:])
+
+    def sampled(self, minutes):
+        samples = iter(range(1 + 12 * len(minutes)))
+        def clock(seconds):
+            return f"{int(seconds // 60)}:{seconds % 60:05.2f}"
+        def ps(_):
+            sample = next(samples)
+            used = sum(minutes[:sample // 12]) + (sample % 12) * (minutes[sample // 12] / 12 if sample // 12 < len(minutes) else 0)
+            return "\n".join([
+                f"  90     1   0:01.00 launchd_sim {self.devices}/SIM/data/var/run/launchd_bootstrap.plist",
+                f"  91    90   {clock(used)} /Library/Developer/CoreSimulator/Volumes/iOS/SpringBoard",
+                f"  80     1   0:01.00 launchd_sim {self.devices}/OTHER/data/var/run/launchd_bootstrap.plist",
+                f"  81    80   {clock(sample * 60.0)} /Library/Developer/CoreSimulator/Volumes/iOS/PosterBoard",
+                f"  70     1   {clock(sample * 60.0)} /usr/libexec/mds",
+            ])
+        return ps
+
+    def keeping(self, minutes, clock):
+        calls, run = self.answering(self.kept)
+        ps = self.sampled(minutes)
+        def answer(command, **options):
+            if command[0] == "ps":
+                calls.append(command)
+                return subprocess.CompletedProcess(command, 0, stdout=ps(command), stderr="")
+            if command[:2] == ["tar", "--zstd"]:
+                Path(command[3]).write_bytes(b"settled" * 2**18)
+            return run.kwargs["side_effect"](command, **options)
+        patches = [patch.object(prepare_simulator.subprocess, "run", side_effect=answer),
+                   patch.object(prepare_simulator.time, "sleep"),
+                   patch.object(prepare_simulator.time, "monotonic", side_effect=clock),
+                   patch("builtins.print")]
+        return calls, patches
+
+    def test_a_device_is_archived_once_its_own_processes_stayed_quiet_for_three_straight_minutes(self):
+        calls, patches = self.keeping([300, 60, 6, 6, 30, 6, 6, 6], clock=lambda: 0)
+        with patches[0], patches[1], patches[2], patches[3] as printed:
+            prepare_simulator.keep("Windmill CI settled", self.devices, self.devices / "kept/settled.tar.zst")
+        self.assertEqual([call.args[0] for call in printed.call_args_list], [
+            "Prepared SIM: {'TZ': 'UTC', 'AppleLocale': 'en_US', 'ApplicationAccessibilityEnabled': '1', 'AutomationEnabled': '1'}",
+            *[f"Minute {minute}: SIM's processes used {used} CPU seconds"
+              for minute, used in enumerate([300, 60, 6, 6, 30, 6, 6, 6], start=1)],
+            f"Kept SIM in {self.devices / 'kept/settled.tar.zst'}: 1 MB",
+        ])
+        self.assertEqual([self.verb(call) for call in calls].count("ps"), 1 + 12 * 8)
+        self.assertEqual(calls[-3:], [
+            self.simctl + ["shutdown", "SIM"],
+            ["tar", "--zstd", "-cf", str(self.devices / "kept/settled.tar.zst"), "-C", str(self.devices), "SIM"],
+            self.simctl + ["delete", "SIM"],
+        ])
+
+    def test_a_device_that_does_not_settle_in_time_is_deleted_and_nothing_is_archived(self):
+        clock = itertools.count(0, 600)
+        calls, patches = self.keeping([300] * 5, clock=lambda: next(clock))
+        with patches[0], patches[1], patches[2], patches[3], self.assertRaises(SystemExit) as failure:
+            prepare_simulator.keep("Windmill CI settled", self.devices, self.devices / "settled.tar.zst")
+        self.assertEqual(str(failure.exception), "SIM did not settle in 40 minutes.")
+        self.assertEqual(calls[-1], self.simctl + ["delete", "SIM"])
+        self.assertNotIn("shutdown", [self.verb(call) for call in calls])
+        self.assertFalse((self.devices / "settled.tar.zst").exists())
+
+    def test_the_cache_key_names_the_xcode_build_the_runtime_build_and_this_preparation(self):
+        runtimes = {"runtimes": [{"identifier": "com.apple.CoreSimulator.SimRuntime.iOS-26-5", "buildversion": "23F77"},
+                                 {"identifier": prepare_simulator.RUNTIME, "buildversion": "24A434"}]}
+        _, run = self.answering({("xcodebuild", "-version"): "Xcode 27.1\nBuild version 27A9275",
+                                 ("runtimes", "--json"): json.dumps(runtimes)})
+        with run:
+            key = prepare_simulator.cache_key()
+        preparation = hashlib.sha256(Path(prepare_simulator.__file__).read_bytes()).hexdigest()[:12]
+        self.assertEqual(key, f"ios-simulator-27A9275-24A434-{preparation}")
+
     def test_the_workflow_step_holds_every_attempt_at_its_longest(self):
         workflow = (Path(__file__).parents[5] / ".github/workflows/ios-app-tests.yml").read_text()
         step = workflow.split("- name: Create and prepare the simulator", 1)[1].split("- name:", 1)[0]
         limit = int(re.search(r"timeout-minutes: (\d+)", step)[1])
-        self.assertGreaterEqual(limit * 60, prepare_simulator.ATTEMPTS * prepare_simulator.ATTEMPT_SECONDS)
+        self.assertGreaterEqual(limit * 60, prepare_simulator.UNPACK_SECONDS + prepare_simulator.ATTEMPTS * prepare_simulator.ATTEMPT_SECONDS)
+
+    def test_the_workflow_step_that_keeps_a_device_holds_its_attempts_its_settling_and_its_archive(self):
+        workflow = (Path(__file__).parents[5] / ".github/workflows/ios-app-tests.yml").read_text()
+        step = workflow.split("- name: Settle a simulator", 1)[1].split("- name:", 1)[0]
+        limit = int(re.search(r"timeout-minutes: (\d+)", step)[1])
+        self.assertGreaterEqual(limit * 60, prepare_simulator.ATTEMPTS * prepare_simulator.ATTEMPT_SECONDS + prepare_simulator.SETTLE_SECONDS
+                                + 2 * prepare_simulator.DEVICE_SECONDS + prepare_simulator.ARCHIVE_SECONDS)
 
     def test_the_writes_and_reads_share_one_limit(self):
         limits = []

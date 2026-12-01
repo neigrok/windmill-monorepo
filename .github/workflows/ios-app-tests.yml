@@ -142,6 +142,60 @@ jobs:
           compression-level: 1
           overwrite: true
 
+  # A first boot spends some 20 minutes of a runner's cores on work no test needs, so main keeps a device that finished it,
+  # one for each Xcode build, runtime build and version of App/Tools/prepare_simulator.py, and every lane boots a copy.
+  simulator:
+    if: github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: write
+    defaults:
+      run:
+        working-directory: apps/ios/App
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: apps/ios/App
+
+      - name: Select Xcode 27.1
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.1.app
+          xcodebuild -version
+
+      - name: Name the settled simulator
+        id: settled-key
+        timeout-minutes: 8
+        run: echo "key=$(python3 Tools/prepare_simulator.py key)" >> "$GITHUB_OUTPUT"
+
+      - name: Look for the settled simulator
+        id: settled
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ios-simulator.tar.zst
+          key: ${{ steps.settled-key.outputs.key }}
+          lookup-only: true
+
+      - name: Settle a simulator
+        if: steps.settled.outputs.cache-hit != 'true'
+        timeout-minutes: 106
+        run: python3 Tools/prepare_simulator.py keep "Windmill CI settled" "$RUNNER_TEMP/ios-simulator.tar.zst"
+
+      - name: Keep the settled simulator
+        if: steps.settled.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ios-simulator.tar.zst
+          key: ${{ steps.settled-key.outputs.key }}
+
+      # The repository's Actions cache is shared and full, so main keeps one settled simulator: the one it just saved.
+      - name: Drop the older settled simulators
+        if: steps.settled.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 Tools/ci_github.py prune-caches ios-simulator- "${{ steps.settled-key.outputs.key }}"
+
   lane:
     name: ${{ matrix.lane }}
     needs: [plan, build]
@@ -186,11 +240,23 @@ jobs:
           SH
           nohup bash "$RUNNER_TEMP/ios-load.sh" > "$RUNNER_TEMP/ios-load.log" 2>&1 &
 
+      # Main's settled simulator for this Xcode, runtime and preparation; on a miss the lane makes a fresh device.
+      - name: Name the settled simulator
+        id: settled-key
+        timeout-minutes: 8
+        run: echo "key=$(python3 Tools/prepare_simulator.py key)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the settled simulator
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ios-simulator.tar.zst
+          key: ${{ steps.settled-key.outputs.key }}
+
       - name: Create and prepare the simulator
         id: simulator
         timeout-minutes: 48
         run: |
-          device=$(python3 Tools/prepare_simulator.py "Windmill CI ${{ matrix.lane }}")
+          device=$(python3 Tools/prepare_simulator.py create "Windmill CI ${{ matrix.lane }}" --settled "$RUNNER_TEMP/ios-simulator.tar.zst")
           echo "UI_SIMULATOR=$device" >> "$GITHUB_ENV"
 
       - name: Install XcodeGen

@@ -1,9 +1,14 @@
 import argparse
 from datetime import datetime, timezone
+import hashlib
+import json
 from pathlib import Path
 import plistlib
+import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 APP = "works.windmill.app"
@@ -17,13 +22,24 @@ RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
 # A first boot takes 2 to 6 minutes on a runner, and a fresh runner's first create or delete starts CoreSimulator and the
 # runtime, which can take minutes. A device that fails or outlasts a limit is deleted and a fresh one made once more, under
 # a new name when the failed one could not be deleted. An attempt lasts at most its create and delete, its boot and the
-# boot's wait, and the writes and reads that share one limit; the workflow's step limit holds every attempt.
+# boot's wait, and the writes and reads that share one limit; unpacking a settled device has a limit of its own, and the
+# workflow's step limit holds every attempt.
 DEVICE_SECONDS = 5 * 60
 SIMCTL_SECONDS = 2 * 60
 BOOT_SECONDS = 7 * 60
 SETTINGS_SECONDS = 4 * 60
+UNPACK_SECONDS = 2 * 60
 ATTEMPTS = 2
 ATTEMPT_SECONDS = 2 * DEVICE_SECONDS + SIMCTL_SECONDS + BOOT_SECONDS + SETTINGS_SECONDS
+# After its first boot a device spends some 20 minutes of a runner's cores on work no test needs: snapshots of every
+# poster and widget, Spotlight and Screen Time extraction. Main keeps a device that finished that work, and a device made
+# from it boots without it. A device has settled once its own processes, each a child of its launchd_sim, used less than
+# a fifth of a core in each of three straight minutes.
+SAMPLE_SECONDS = 5
+QUIET_CPU_SECONDS = 12
+QUIET_MINUTES = 3
+SETTLE_SECONDS = 40 * 60
+ARCHIVE_SECONDS = 10 * 60
 
 
 def first_boot_preferences(now):
@@ -95,12 +111,27 @@ def deleted(device):
         return False
 
 
-def create(name, devices):
+# The settled device is unpacked into a device set of its own and cloned into the default one, which a running
+# CoreSimulator would not rescan for a folder put there.
+def unpacked(name, settled, devices):
+    shelf = Path(tempfile.mkdtemp(prefix="settled-simulator-"))
+    try:
+        subprocess.run(["tar", "-xf", str(settled), "-C", str(shelf)], check=True, capture_output=True, timeout=UNPACK_SECONDS)
+        source = next(shelf.glob("*/device.plist")).parent.name
+        return simctl("--set", str(shelf), "clone", source, name, str(devices), timeout=DEVICE_SECONDS)
+    finally:
+        shutil.rmtree(shelf, ignore_errors=True)
+
+
+def create(name, devices, settled=None):
     named = name
     for attempt in range(1, ATTEMPTS + 1):
         device = None
         try:
-            device = simctl("create", named, DEVICE_TYPE, RUNTIME, timeout=DEVICE_SECONDS)
+            if attempt == 1 and settled and settled.exists():
+                device = unpacked(named, settled, devices)
+            else:
+                device = simctl("create", named, DEVICE_TYPE, RUNTIME, timeout=DEVICE_SECONDS)
             prepare(device, devices)
             return device
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
@@ -115,11 +146,78 @@ def create(name, devices):
     raise SystemExit(f"No simulator named {name!r} booted in {ATTEMPTS} attempts.")
 
 
+def cpu_seconds(clock):
+    days, _, rest = clock.rpartition("-")
+    seconds = 0.0
+    for part in rest.split(":"):
+        seconds = seconds * 60 + float(part)
+    return seconds + 86400 * int(days or 0)
+
+
+def device_processes(device):
+    rows = [row.split(None, 3) for row in subprocess.run(["ps", "-Ao", "pid=,ppid=,time=,args="], check=True,
+                                                         capture_output=True, text=True, timeout=SIMCTL_SECONDS).stdout.splitlines()]
+    launchd = {pid for pid, _, _, command in rows if command.startswith("launchd_sim ") and f"/{device}/" in command}
+    return {pid: cpu_seconds(clock) for pid, parent, clock, _ in rows if launchd & {pid, parent}}
+
+
+def settle(device):
+    deadline = time.monotonic() + SETTLE_SECONDS
+    seen, quiet, minute = device_processes(device), 0, 0
+    while quiet < QUIET_MINUTES:
+        if time.monotonic() > deadline:
+            raise SystemExit(f"{device} did not settle in {SETTLE_SECONDS // 60} minutes.")
+        used = 0.0
+        for _ in range(60 // SAMPLE_SECONDS):
+            time.sleep(SAMPLE_SECONDS)
+            now = device_processes(device)
+            used += sum(cpu - seen.get(pid, 0.0) for pid, cpu in now.items())
+            seen = now
+        minute += 1
+        quiet = quiet + 1 if used < QUIET_CPU_SECONDS else 0
+        print(f"Minute {minute}: {device}'s processes used {used:.0f} CPU seconds", file=sys.stderr)
+
+
+def keep(name, devices, settled):
+    device = create(name, devices)
+    try:
+        settle(device)
+        simctl("shutdown", device, timeout=DEVICE_SECONDS)
+        settled.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["tar", "--zstd", "-cf", str(settled), "-C", str(devices), device], check=True, capture_output=True,
+                       timeout=ARCHIVE_SECONDS)
+    finally:
+        deleted(device)
+    print(f"Kept {device} in {settled}: {settled.stat().st_size // 2**20} MB", file=sys.stderr)
+
+
+def cache_key():
+    xcode = re.search(r"Build version (\S+)", subprocess.run(["xcodebuild", "-version"], check=True, capture_output=True,
+                                                             text=True, timeout=SIMCTL_SECONDS).stdout)[1]
+    runtimes = json.loads(simctl("list", "runtimes", "--json"))["runtimes"]
+    runtime = next(runtime["buildversion"] for runtime in runtimes if runtime["identifier"] == RUNTIME)
+    preparation = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
+    return f"ios-simulator-{xcode}-{runtime}-{preparation}"
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Create an iPhone 17 on iOS 27.0 and prepare it the way the iOS UI tests run on; "
-                                                 "print its UDID.")
-    parser.add_argument("name", help="The new simulator's name.")
-    print(create(parser.parse_args().name, Path.home() / "Library/Developer/CoreSimulator/Devices"))
+    parser = argparse.ArgumentParser(description="Make the iPhone 17 on iOS 27.0 the iOS UI tests run on.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    create_command = commands.add_parser("create", help="Make and prepare a device, from a settled one when given; print its UDID.")
+    create_command.add_argument("name", help="The new simulator's name.")
+    create_command.add_argument("--settled", type=Path, help="A settled device's archive, used when it exists.")
+    keep_command = commands.add_parser("keep", help="Make a device, wait until its first boot's work is done, and archive it.")
+    keep_command.add_argument("name", help="The device's name while it settles.")
+    keep_command.add_argument("settled", type=Path, help="The archive to write.")
+    commands.add_parser("key", help="Print the cache key of the settled device: the Xcode, the runtime and this tool.")
+    arguments = parser.parse_args()
+    devices = Path.home() / "Library/Developer/CoreSimulator/Devices"
+    if arguments.command == "key":
+        print(cache_key())
+    elif arguments.command == "keep":
+        keep(arguments.name, devices, arguments.settled)
+    else:
+        print(create(arguments.name, devices, arguments.settled))
 
 
 if __name__ == "__main__":
