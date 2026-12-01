@@ -70,7 +70,6 @@ import SyncCore
     let defects: [(String, AiSocketFrame)] = [
       ("half a message", .text(String(text.prefix(text.count / 2)))),
       ("a binary message", .binary(Array(text.utf8))),
-      ("a second started", .text(started.jcsText)),
       ("an unnamed field", .text(try wire.field("liveEvents").array[1].changed(["language"], to: "en").jcsText)),
       ("turn zero", .text(try wire.field("liveEvents").array[1].changed(["turn"], to: 0).jcsText)),
       ("a charge on a completed end", .text(try wire.field("liveTerminals").field("completed").changed(["charged"], to: 1).jcsText)),
@@ -110,6 +109,26 @@ import SyncCore
       #expect(socket.closed)
       #expect(diagnostics.reports == ["ai-live/wire"], "\(name)")
     }
+  }
+
+  // A second `started` on the open session is the service's defect, reported, and reaches the reader as itself, the
+  // connection left open for its reader to close.
+  @Test func aSecondStartedReachesTheReaderAsItself() async throws {
+    let wire = try Self.wire()
+    let started = try wire.field("liveEvents").array[0]
+    let socket = PlayedSocket([.success(.text(started.jcsText)), .success(.text(started.jcsText))])
+    let diagnostics = PolicyDiagnostics()
+    let client = ServiceAiClient(transport: PlayedLiveDoor([.success(Self.pass("pass"))], upgrades: [.open(socket)]), clock: LiveClock(),
+                                 diagnostics: diagnostics, credentials: { _ in AiCredentials() })
+    guard case .started(let connection) = try await client.openLive(callId: "abcdefghijklmnopqrstuv", use: AiUse(name: "journal.talk", version: 1, label: "talk"),
+                                                                    seat: Seat(kind: .anon, key: "seat"), livenessMs: 2_000) else {
+      Issue.record("the session did not start"); return
+    }
+    #expect(try await connection.next() == .started(callId: try started.field("callId").string, remainingSeconds: Int(try started.field("remainingSeconds").integer)))
+    #expect(!socket.closed && !connection.finished)
+    #expect(diagnostics.reports == ["ai-live/wire"])
+    connection.close()
+    #expect(socket.closed)
   }
 
   @Test func aTerminalWithACodeTheClientDoesNotKnowStillDeliversItsWords() async throws {

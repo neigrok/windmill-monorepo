@@ -293,7 +293,8 @@ Journal Talk's driver (`TalkDriver`, [Journal Talk](foundation/journal-talk.md) 
 door and the capture, and tells what broke through `TalkTelemetry`:
 
 - The live door's own reports, from the AI client: a Sentry Issue and `client_error` under `ai-live` with `room` journal,
-  failure_kind wire (a message it cannot read, the first one included, a refused upgrade of 400, a redirect or a second
+  failure_kind wire (a message it cannot read, the first one included, a second `started` on an open session, which still
+  reaches the take and ends it as a defect, a refused upgrade of 400, a redirect or a second
   401, a handshake that answers no subprotocol or another one), transport (a socket or upgrade error that is no dropped
   network), code (a last
   message's code the client does not know) or refusal (a first failure `invalid_request` or `conflict`); and under

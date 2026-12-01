@@ -547,7 +547,7 @@ import WindmillPlatform
           while let message = try? await connection.next() {
             guard !Task.isCancelled, let self, let input = TakeInput(message, of: callId) else { return }
             switch message {
-            case .text, .turn: self.feed(input)
+            case .started, .text, .turn: self.feed(input)
             // A last message bridges only as the provider's failure while listening.
             case .end(let end):
               self.doors[callId] = nil
@@ -761,10 +761,11 @@ extension TakeInput {
     }
   }
 
-  // A message of an open session: a wire defect is unreadable, and a loss the driver did not cause is lost; one it caused
-  // is none.
+  // A message of an open session, a second `started` among them: a wire defect is unreadable, and a loss the driver did
+  // not cause is lost; one it caused is none.
   init?(_ message: AiLiveMessage, of callId: String) {
     switch message {
+    case .started: self = .heard(callId: callId, .started)
     case .text(let turn, let delta): self = .heard(callId: callId, .text(turn: turn, delta: delta))
     case .turn(let turn, let text): self = .heard(callId: callId, .turn(turn, text: text))
     case .end(let end) where end.stop == .failed: self = .heard(callId: callId, .failed(code: end.code ?? "", text: end.text))

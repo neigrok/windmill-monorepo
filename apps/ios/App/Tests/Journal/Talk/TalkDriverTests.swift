@@ -2194,11 +2194,9 @@ extension Contract {
   // word. From the step at which a running take leaves its day, it shows the page that step was given, which on a device
   // is today's as stored, the new day's, where a story's one page is the take's own: `page` is compared with today's. A
   // story feeds `recover` itself, the room's and the driver's alike, so the driver plays it with its own recovery of an
-  // ended take off, over the journal's scope pulled whole. Every story is played but those of `unplayable`:
-  // `defect-started-twice`, whose second `started` the live connection gives as a wire defect: the take reads it as
-  // unreadable, which ends it the same way, and its mark keeps the time the session was last read; and the two whose
+  // ended take off, over the journal's scope pulled whole. Every story is played but the two of `unplayable`, whose
   // recovery begins with no mark stored, which the driver does not step, so that a launch with no mark tells nothing.
-  nonisolated static let unplayable: Set<String> = ["defect-started-twice", "recover-no-mark", "unsaved-recovery-begun-on-no-stored-mark"]
+  nonisolated static let unplayable: Set<String> = ["recover-no-mark", "unsaved-recovery-begun-on-no-stored-mark"]
 
   nonisolated static func playable() throws -> [String] {
     try Contract.files(under: "journal/talk/takes").filter { file in !unplayable.contains { file.hasSuffix("/\($0).json") } }
