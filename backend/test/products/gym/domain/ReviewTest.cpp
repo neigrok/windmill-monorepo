@@ -17,10 +17,8 @@ const std::uint64_t kWeek = 604'800'000;
 
 std::uint64_t at(int minutes) { return kStart + static_cast<std::uint64_t>(minutes) * 60'000; }
 
-Set setOf(const std::string& exercise, double weightKg, int reps, std::uint64_t atMs,
-          std::optional<double> rpe = std::nullopt) {
-  return Set{SetId{"set_00000001"}, SessionId{"ses_00000001"}, ExerciseId{exercise}, 1, weightKg,
-             reps, rpe, "", atMs};
+Set setOf(const std::string& exercise, double weightKg, int reps, std::uint64_t atMs) {
+  return Set{SetId{"set_00000001"}, SessionId{"ses_00000001"}, ExerciseId{exercise}, 1, weightKg, reps, "", atMs};
 }
 
 Set squat(double weightKg, int reps, std::uint64_t atMs) {
@@ -32,10 +30,9 @@ Set bench(double weightKg, int reps, std::uint64_t atMs) {
 }
 
 // A set of a finished session that started at `startedAtMs`, standing before today's.
-ProgressSet stood(const std::string& exercise, double weightKg, int reps, std::uint64_t startedAtMs = kStart - kWeek,
-                  std::optional<double> rpe = std::nullopt) {
+ProgressSet stood(const std::string& exercise, double weightKg, int reps, std::uint64_t startedAtMs = kStart - kWeek) {
   return ProgressSet{SessionId{"ses_" + std::to_string(startedAtMs)}, startedAtMs, ExerciseId{exercise},
-                     PerformedFact{SetId{"set_" + std::to_string(startedAtMs)}, weightKg, reps, rpe}};
+                     PerformedFact{SetId{"set_" + std::to_string(startedAtMs)}, weightKg, reps}};
 }
 
 double epley(double weightKg, int reps) { return weightKg * (1.0 + reps / 30.0); }
@@ -66,8 +63,7 @@ std::vector<Set> fourFives(double weightKg) {
 
 TEST(top_e1rm_is_absent_when_no_set_earned_an_estimate) {
   std::vector<Set> sets = {setOf("chin-up", 0, 9, at(5)), setOf("lateral-raise", 20, 12, at(9)),
-                           setOf("bench-press", 80, 5, at(13), 6.5),
-                           setOf("chin-up", 0, 6, at(17))};
+                           setOf("bench-press", 80, 11, at(13)), setOf("chin-up", 0, 6, at(17))};
 
   Review result = review(adHoc(), sets, SessionHistory{});
 
@@ -240,20 +236,6 @@ TEST(the_span_runs_to_the_finish_and_to_the_last_set_while_the_session_is_open) 
   CHECK_EQ(review(open, {}, SessionHistory{}).stats.durationMs, 0ull);
 }
 
-// A set under RPE 7 earns no estimate, so it can set no e1RM record; the bar it moved is still the heaviest.
-TEST(a_set_under_rpe_seven_earns_no_estimate_record_and_still_counts_as_the_heaviest) {
-  SessionHistory history;
-  history.standing = {stood("back-squat", 100, 5, kStart - kWeek, 8)};
-  std::vector<Set> sets(4, setOf("back-squat", 105, 5, at(10), 6));
-
-  Review result = review(legs(), sets, history);
-
-  CHECK_EQ(result.stats.topE1rm, std::nullopt);
-  REQUIRE(result.record.has_value());
-  CHECK_EQ(*result.record, (PersonalRecord{RecordKind::heaviest, ExerciseId{"back-squat"}, 105.0, 105.0, 5, 100.0,
-                                           kStart - kWeek}));
-}
-
 // 80 × 5 equals 70 × 10 by the rule, so it beats nothing: the record it earns is the heavier bar.
 TEST(an_equal_estimate_is_no_e1rm_record) {
   SessionHistory history;
@@ -287,7 +269,7 @@ WorkedSession earned(const std::string& id, std::uint64_t startedAtMs, double we
   std::vector<ProgressSet> worked;
   for (int n = 0; n < sets; ++n)
     worked.push_back(ProgressSet{SessionId{id}, startedAtMs, ExerciseId{"back-squat"},
-                                 PerformedFact{SetId{id + "_" + std::to_string(n)}, weightKg, 5, std::nullopt}});
+                                 PerformedFact{SetId{id + "_" + std::to_string(n)}, weightKg, 5}});
   return WorkedSession{SessionId{id}, finished, std::move(worked)};
 }
 }

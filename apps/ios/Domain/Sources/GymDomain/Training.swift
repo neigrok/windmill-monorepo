@@ -80,39 +80,35 @@ public struct TrainingSet: ProductEntity, Writable, Removable, Equatable {
   public let exerciseId: ID<Exercise>
   public var weightKg: Double
   public var reps: Int
-  public var rpe: Double?
   public var note: String
   public let completedAt: Instant
   public let setNumber: Int?
 
   public init(id: ID<TrainingSet>, sessionId: ID<Session>, exerciseId: ID<Exercise>, weightKg: Double,
-              reps: Int, rpe: Double? = nil, note: String = "",
-              completedAt: Instant, setNumber: Int? = nil) {
+              reps: Int, note: String = "", completedAt: Instant, setNumber: Int? = nil) {
     self.id = id; self.sessionId = sessionId; self.exerciseId = exerciseId; self.weightKg = weightKg
-    self.reps = reps; self.rpe = rpe; self.note = note
-    self.completedAt = completedAt; self.setNumber = setNumber
+    self.reps = reps; self.note = note; self.completedAt = completedAt; self.setNumber = setNumber
   }
 
   public init(_ r: Fields) throws(DecodeError) {
     self.init(id: ID(r.id), sessionId: try r.ref("sessionId", Session.self), exerciseId: try r.ref("exerciseId", Exercise.self),
               weightKg: try r.double("weightKg"), reps: try r.int("reps"),
-              rpe: try r.optionalDouble("rpe"), note: try r.string("note", default: ""), completedAt: try r.instant("completedAt"),
+              note: try r.string("note", default: ""), completedAt: try r.instant("completedAt"),
               setNumber: r.serial("setNumber"))
   }
 
   public var fields: [String: JSON] {
     ["sessionId": sessionId.json, "exerciseId": exerciseId.json, "weightKg": .of(weightKg), "reps": JSON(reps),
-     "rpe": .of(rpe), "note": .string(note), "completedAt": .of(completedAt)]
+     "note": .string(note), "completedAt": .of(completedAt)]
   }
   public func volumeKg(on exercise: Exercise?) -> Double? {
     VolumePart(id: id.json.jcsText, weightKg: weightKg, reps: reps, loadCount: exercise?.loadCount).kg
   }
-  public var e1rm: Double? { GymEstimate.value(weightKg: weightKg, reps: reps, rpe: rpe) }
+  public var e1rm: Double? { GymEstimate.value(weightKg: weightKg, reps: reps) }
 
   public static let checks: [Check<TrainingSet>] = [
     Check("weightKg") { s, _ in s.weightKg = try SetRules.weightKg.apply(s.weightKg, at: "weightKg") },
     Check("reps") { s, _ in s.reps = try SetRules.reps.apply(s.reps, at: "reps") },
-    Check("rpe") { s, _ in s.rpe = try SetRules.rpe.apply(s.rpe, at: "rpe") },
     Check("note") { s, _ in s.note = try SetRules.note.apply(s.note, at: "note") },
     Check("completedAt") { s, _ in try SessionRules.instant(s.completedAt, rule: "set.completedAt", at: "completedAt") },
   ]
@@ -121,13 +117,12 @@ public struct TrainingSet: ProductEntity, Writable, Removable, Equatable {
 public enum SetRules {
   public static let weightKg = NumberSpec("set.weightKg", quantum: 0.01)
   public static let reps = NumberSpec("set.reps", min: 1, max: 500, integer: true)
-  public static let rpe = NumberSpec("set.rpe", min: 1, max: 10, quantum: 0.1)
   public static let note = TextSpec("set.note", unit: .bytes, min: 0, max: 4000, trim: false, nfc: false)
   public static let maxNumber = 2_147_483_647
   // The reps a lifter enters for a set they performed; `reps` admits up to 500 for history brought in from elsewhere.
   public static let loggedReps = 1...99
   public static let loadFloor = "set.loadFloor"
-  static let rules: [Rule] = [.local(weightKg), .local(reps), .local(rpe), .local(note),
+  static let rules: [Rule] = [.local(weightKg), .local(reps), .local(note),
                               .local("set.completedAt", subject: TrainingSet.type), .local(loadFloor, subject: TrainingSet.type),
                               .local("set.identity", subject: TrainingSet.type), .local("set.setNumber", subject: TrainingSet.type)]
 

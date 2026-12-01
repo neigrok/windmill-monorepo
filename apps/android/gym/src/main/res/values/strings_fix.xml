@@ -3,8 +3,11 @@
     <string name="gym_fix_no_answer">The log didn’t answer — that set wasn’t changed.</string>
     <string name="gym_fix_title">Fix set</string>
     <string name="gym_fix_subtitle_spoken">%1$s, set %2$s</string>
-    <string name="gym_fix_effort">Effort</string>
+    <string name="gym_fix_note_label">Set note</string>
     <string name="gym_fix_add_note">Add a note</string>
+    <string name="gym_fix_note_caption">A record for you — not an instruction to Coach.</string>
+    <string name="gym_fix_note_too_long">A set note runs to 4000 bytes.</string>
+    <string name="gym_fix_note_counter">%1$s of %2$s bytes</string>
     <string name="gym_fix_delete_set">Delete set</string>
     <string name="gym_fix_routine_keeps_targets">%1$s keeps its planned targets.</string>
     <string name="gym_fix_save">Save fix</string>

@@ -79,7 +79,7 @@ refuses every other write: the write rules are the engine's, tested on the real 
 **The sync engine is the writer of gym's training records.** The binding lives in `sync/`: the pure rules and the nine
 commands in `GymRules`, their registry and binding in `GymProduct`, receipts and command books
 through `GymState`, and the stores over gym's tables in `PgGym`.
-`windmill_gym` embeds `gym.registry.json` (version 15, minimum 15), and
+`windmill_gym` embeds `gym.registry.json` (version 16, minimum 16), and
 `platform/infra/SyncProducts` seals it with journal's into the catalog `windmill_server` serves at
 `/v1/sync`. Phones and web write sets, deletions, corrections, routine edits, proposal apply and
 dismiss, renames, notes, weigh-ins and preferences through `/v1/sync`, as the registry and
@@ -460,7 +460,7 @@ binding's, `sync/GymRules` (§5).
 
 `Exercise` (id, name, pattern, equipment, stepKg, custom, aliases, loadCount) · `Session` (id, user,
 startedAtMs, finishedAtMs?, routine?, plan?, closedBy?, displayName? — plan absent = ad-hoc) · `Set`
-(id, session, exercise, setNumber, weightKg, reps, rpe?, note, completedAtMs) · `SetBatch` (one
+(id, session, exercise, setNumber, weightKg, reps, note, completedAtMs) · `SetBatch` (one
 session's sets, 1–200 or 0–200 for an import, validated whole) · `PlanSnapshot` of `PlanEntry` (exercise, sets,
 restSeconds? — an empty `sets` is `open`; in a `SetTarget` an absent reps is `max`) · `Routine` of
 `RoutineEntry`, plus `defaultStepKg(Equipment)`.
@@ -551,9 +551,9 @@ four hours of the last activity, staying at that activity when the tap came late
 ### 4.3 The review (`domain/Review.h`)
 
 - **`Estimate::of` (`domain/Progress.h`) is the one e1RM rule** (brand foundations, `GymEstimate` on
-  every phone and the web): a positive load for one to ten reps, unrated or at RPE 7 or more; one rep is
-  the load itself, more is Epley. Everything else has no estimate — a chin-up at 0 kg, a band-assisted
-  pull-up at −20, twelve reps, a set at RPE 6. The value keeps full precision; two estimates compare by
+  every phone and the web): a positive finite load for one to ten reps; one rep is the load itself, more
+  is Epley. Everything else has no estimate — a chin-up at 0 kg, a band-assisted pull-up at −20, twelve
+  reps. The value keeps full precision; two estimates compare by
   `score` (the load in whole cents × 30 for one rep, × (30 + reps) for more), which is exact where the
   two Epley doubles are not; the wire states each estimate to a tenth with `Estimate::stated`, last.
   The domain suite claims the `GymEstimate` cases of `packages/api-contract/gym/domain/training-reads.json`,
@@ -994,8 +994,8 @@ between a door's read and its admission reaches the engine's own refusal.
 | Door · callers | Read under the lock, answered without admitting | Engine refusal → outcome |
 |---|---|---|
 | `start` · `start_session` | after its own `closeStale`: the caller's session under the id, or the one the caller's start receipt names → `gym.start`, which replays the receipt; else, with a session open: `joinOpenSession: false` → `alreadyOpen`, a malformed id or a receipt of the caller's whose workout is gone → the open session; else `gym.start` joins it, the id reserved as spent when no receipt holds it. With none open: any receipt under the id → `idTaken`; `startedAt` more than 5 min past the server's now → `clockAhead` with the gap; a routine the caller cannot read → `unknownRoutine`; else `gym.start` creates | `session-open` → `alreadyOpen`; `id-taken`, `id-spent` → `idTaken`; `ok` → the session its write map names |
-| `append` · `log_set` | the session absent, another account's or discarded → `notFound`; a standing set under the id in this session → that set, in another → `idTaken`; a set receipt under the id, the caller's → `deleted`, another's → `idTaken`; a deleted `gym_set_revisions` row of the caller's → `deleted`; a finished session the set cannot continue (`lateSetLands`) → `finished`; a `completedAt` more than 5 min past the server's now → `clockAhead` with the gap; a movement the caller cannot see → `unknownExercise`; a load, at the cent grid, below the movement's load floor → `belowFloor`, naming the movement; else a `set` create, its load and rpe at the columns' precision | `id-taken` → `idTaken`; `id-spent`, `record-dead` → `deleted`; `unknown-record`, `parent-dead` → `notFound`; `session-finished` → `finished`; `unknown-exercise` → `unknownExercise` |
-| `appendSets` · `log_sets` | `SetBatch` before the call (1–200 sets, unique ids, no `completedAt` in the future, two decimals of load and one of rpe); under the lock the session absent → `notFound`, a set before the session's start → the batch's sentence; per set in id order its receipt, another owner's or another hash → `payloadConflict`, this hash → replayed; per new set a deleted `gym_set_revisions` row → `deleted`, a finished session it cannot continue → `finished`, a movement the caller cannot see → `unknownExercise`, a load below the movement's load floor → `belowFloor`; every new set in one intent, and none → the replay | `append`'s mapping, plus `payload-conflict` → `payloadConflict`, the refused set named by the engine's `detail.id` |
+| `append` · `log_set` | the session absent, another account's or discarded → `notFound`; a standing set under the id in this session → that set, in another → `idTaken`; a set receipt under the id, the caller's → `deleted`, another's → `idTaken`; a deleted `gym_set_revisions` row of the caller's → `deleted`; a finished session the set cannot continue (`lateSetLands`) → `finished`; a `completedAt` more than 5 min past the server's now → `clockAhead` with the gap; a movement the caller cannot see → `unknownExercise`; a load, at the cent grid, below the movement's load floor → `belowFloor`, naming the movement; else a `set` create, its load at the column's precision | `id-taken` → `idTaken`; `id-spent`, `record-dead` → `deleted`; `unknown-record`, `parent-dead` → `notFound`; `session-finished` → `finished`; `unknown-exercise` → `unknownExercise` |
+| `appendSets` · `log_sets` | `SetBatch` before the call (1–200 sets, unique ids, no `completedAt` in the future, two decimals of load); under the lock the session absent → `notFound`, a set before the session's start → the batch's sentence; per set in id order its receipt, another owner's or another hash → `payloadConflict`, this hash → replayed; per new set a deleted `gym_set_revisions` row → `deleted`, a finished session it cannot continue → `finished`, a movement the caller cannot see → `unknownExercise`, a load below the movement's load floor → `belowFloor`; every new set in one intent, and none → the replay | `append`'s mapping, plus `payload-conflict` → `payloadConflict`, the refused set named by the engine's `detail.id` |
 | `importSession` · `import_session`, `POST /v1/gym/sessions/import` | before the call: a finish at or after the start and not in the future, `SetBatch` (0–200 sets) inside that interval, then `closeStale`; under the lock the session receipt under the id, the caller's with this import's hash → the replay (`sessionDeleted` once discarded), else `payloadConflict`; a routine the caller cannot read → `unknownRoutine`; per set in id order a set receipt, the caller's with this hash → `idTaken`, else `payloadConflict`; per set a deleted `gym_set_revisions` row → `deleted`, a movement the caller cannot see → `unknownExercise`, and for an `entered` import a load below the movement's load floor → `belowFloor`; else `gym.importSession` | `session-overlap` → `overlap` with the crossing session; `payload-conflict` → `payloadConflict`; `id-taken` → `idTaken`; `unknown-exercise` → `unknownExercise` |
 | `finish` · `finish_session` | the session absent or another account's → `notFound`; `canFinishAt` false over its sets → `badInstant`; else `gym.finish` | `unknown-record`, `record-dead` → `notFound`; `bad-instant` → `badInstant`; `ok` → the session as it now stands |
 | `discard` · `discard_session` | the session absent or another account's → `notFound`; unfinished, stale or not → `open`; else the session's death, which kills its sets | `unknown-record`, `record-dead` → `notFound`; `session-open` → `open` |
@@ -1151,7 +1151,10 @@ key. `PgGym` writes a set's receipt, its request hash (`gymSetRequestHash`, SHA-
 normalized fields at the precision the columns store) and owner, in the admission that creates the
 set, from a phone and a door alike. `gym.start` and `gym.importSession` write the session's, mapping
 its id to the session it started or joined; an import's receipt also keeps the import's arguments,
-set notes included, as does a correction's row of `gym_correction_receipts`. Receipts survive
+set notes included, as does a correction's row of `gym_correction_receipts`. A set receipt minted while a set
+could carry an RPE (registry 15 and before) hashed it in: `gymSetReceiptHolds` holds a retry equal but for it. An
+import receipt that keeps its arguments is hashed from them again, and `db/schema.sql` strips `rpe` from every kept
+request, so the engine's replay comparison and the door's both hold that retry. Receipts survive
 session deletion and cascade with the account, so a door never accepts an id a receipt holds through
 another path. Validation or a conflict rolls back every new row and receipt with its admission.
 

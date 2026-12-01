@@ -13,10 +13,9 @@
 using namespace wm::gym;
 
 namespace {
-Set set(double weightKg, int reps, std::optional<double> rpe = std::nullopt, std::string note = "",
-        std::string id = "set_00000001") {
+Set set(double weightKg, int reps, std::string note = "", std::string id = "set_00000001") {
   return Set{SetId{std::move(id)}, SessionId{"ses_00000001"}, ExerciseId{"bench-press"}, 0,
-             weightKg, reps, rpe, std::move(note), 1'700'000'000'000};
+             weightKg, reps, std::move(note), 1'700'000'000'000};
 }
 
 // The sentence the constructor refused with, or empty when it built.
@@ -85,10 +84,7 @@ TEST(set_construction_accepts_the_full_legal_range) {
   CHECK_EQ(set(std::numeric_limits<double>::max(), 1).weightKg, std::numeric_limits<double>::max());
   CHECK_EQ(set(80.0, 1).reps, 1);
   CHECK_EQ(set(80.0, 500).reps, 500);
-  CHECK_EQ(set(80.0, 8, 8.5).rpe, std::optional<double>(8.5));
-  CHECK_EQ(set(80.0, 8, 1.0).rpe, std::optional<double>(1.0));
-  CHECK_EQ(set(80.0, 8, 10.0).rpe, std::optional<double>(10.0));
-  CHECK_EQ(set(80.0, 8, std::nullopt, std::string(4000, 'x')).note.size(),
+  CHECK_EQ(set(80.0, 8, std::string(4000, 'x')).note.size(),
            static_cast<std::size_t>(4000));
 }
 
@@ -97,25 +93,20 @@ TEST(set_construction_rejects_out_of_range_fields) {
   CHECK(rejects([] { set(80.0, 501); }));
   CHECK(rejects([] { set(std::numeric_limits<double>::infinity(), 8); }));
   CHECK(rejects([] { set(std::numeric_limits<double>::quiet_NaN(), 8); }));
-  CHECK(rejects([] { set(80.0, 8, 0.5); }));
-  CHECK(rejects([] { set(80.0, 8, 10.5); }));
-  CHECK(rejects([] { set(80.0, 8, std::nullopt, std::string(4001, 'x')); }));
-  CHECK(rejects([] { set(80.0, 8, std::nullopt, "", "set_001"); }));   // 7 chars
-  CHECK(rejects([] { set(80.0, 8, std::nullopt, "", "bad id 00"); }));
+  CHECK(rejects([] { set(80.0, 8, std::string(4001, 'x')); }));
+  CHECK(rejects([] { set(80.0, 8, "", "set_001"); }));   // 7 chars
+  CHECK(rejects([] { set(80.0, 8, "", "bad id 00"); }));
   // Postgres text stops at a NUL, so the note would be stored truncated — refuse it instead.
+  CHECK(rejects([] { set(80.0, 8, std::string("before\0after", 12)); }));
   CHECK(rejects([] {
-    set(80.0, 8, std::nullopt, std::string("before\0after", 12));
+    Set{SetId{"set_00000001"}, SessionId{"ses_00000001"}, ExerciseId{"bench-press"}, 0, 80.0, 8, "", 0};  // no completion instant
   }));
   CHECK(rejects([] {
-    Set{SetId{"set_00000001"}, SessionId{"ses_00000001"}, ExerciseId{"bench-press"}, 0, 80.0, 8,
-        std::nullopt, "", 0};                        // no completion instant
-  }));
-  CHECK(rejects([] {
-    Set{SetId{"set_00000001"}, SessionId{"ses_00000001"}, ExerciseId{"bench-press"}, 0, 80.0, 8,
-        std::nullopt, "", kMaxInstantMs + 1};        // nanoseconds, not ms
+    Set{SetId{"set_00000001"}, SessionId{"ses_00000001"}, ExerciseId{"bench-press"}, 0, 80.0, 8, "",
+        kMaxInstantMs + 1};                          // nanoseconds, not ms
   }));
   CHECK_EQ((Set{SetId{"set_00000001"}, SessionId{"ses_00000001"}, ExerciseId{"bench-press"}, 0,
-                80.0, 8, std::nullopt, "", kMaxInstantMs}).completedAtMs,
+                80.0, 8, "", kMaxInstantMs}).completedAtMs,
            kMaxInstantMs);
 }
 
@@ -283,7 +274,7 @@ TEST(a_set_below_its_movements_floor_names_the_movement) {
       Exercise{ExerciseId{"goblet-squat"}, "Goblet Squat", Pattern::squat, Equipment::dumbbell, 2.0, false, {}, 1},
       Exercise{ExerciseId{"pull-up"}, "Pull Up", Pattern::pull, Equipment::bodyweight, 2.5, false}};
   const auto setOf = [](const char* exercise, double weightKg) {
-    return Set{SetId{"set_00000001"}, SessionId{"ses_00000001"}, ExerciseId{exercise}, 1, weightKg, 5, std::nullopt, "", 1};
+    return Set{SetId{"set_00000001"}, SessionId{"ses_00000001"}, ExerciseId{exercise}, 1, weightKg, 5, "", 1};
   };
   CHECK_EQ(movementBelowFloor(setOf("back-squat", -0.01), catalog), std::optional<Exercise>(catalog[0]));
   CHECK_EQ(movementBelowFloor(setOf("back-squat", 0), catalog), std::optional<Exercise>());
@@ -313,7 +304,7 @@ TEST(can_finish_at_refuses_a_finish_before_the_workouts_last_set) {
   const std::uint64_t t = 1'700'000'000'000;
   const Session session = openSession(t);
   const auto setAt = [](std::uint64_t completedAtMs, const char* id, const char* sessionId = "ses_00000001") {
-    return Set{SetId{id}, SessionId{sessionId}, ExerciseId{"bench-press"}, 1, 60, 5, std::nullopt, "", completedAtMs};
+    return Set{SetId{id}, SessionId{sessionId}, ExerciseId{"bench-press"}, 1, 60, 5, "", completedAtMs};
   };
   const std::vector<Set> sets{setAt(t + 3'600'000, "set_00000002"), setAt(t + 60'000, "set_00000001")};
   CHECK_EQ(lastActivityAt(session, sets), t + 3'600'000);
@@ -343,8 +334,7 @@ TEST(is_stale_counts_four_hours_from_the_last_activity) {
   const std::uint64_t t = 1'700'000'000'000;
   const Session open = openSession(t);
   const auto setAt = [](std::uint64_t completedAtMs, const char* id) {
-    return Set{SetId{id}, SessionId{"ses_00000001"}, ExerciseId{"bench-press"}, 1, 60, 5,
-               std::nullopt, "", completedAtMs};
+    return Set{SetId{id}, SessionId{"ses_00000001"}, ExerciseId{"bench-press"}, 1, 60, 5, "", completedAtMs};
   };
   CHECK_FALSE(isStale(open, {}, t + kAutoCloseMs - 1));   // just under, counted from the start
   CHECK(isStale(open, {}, t + kAutoCloseMs));              // exactly four hours
@@ -402,8 +392,8 @@ TEST(storable_text_is_what_a_text_column_can_take_and_nothing_else) {
   CHECK_FALSE(storableText("ok \xF0\x9F\x92"));
 
   CHECK(rejects([] {
-    Set{SetId{"set_11111111"}, SessionId{"ses_11111111"}, ExerciseId{"bench-press"}, 1, 82.5, 8,
-        std::nullopt, "\xED\xA0\x80", 1'700'000'000'000};
+    Set{SetId{"set_11111111"}, SessionId{"ses_11111111"}, ExerciseId{"bench-press"}, 1, 82.5, 8, "\xED\xA0\x80",
+        1'700'000'000'000};
   }));
   CHECK(rejects([] {
     Exercise{ExerciseId{"ex_11111111"}, "Zercher \xED\xA0\x80 Squat", Pattern::squat,

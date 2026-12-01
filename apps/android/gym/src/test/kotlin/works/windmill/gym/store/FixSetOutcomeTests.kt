@@ -46,7 +46,7 @@ class FixSetOutcomeTests {
             room.select(null)
             val session = room.workout(finish = false)
             val set = room.store.workout.sets.single()
-            val fix = SetFix(weightKg = 12.5, reps = 8, note = "private note", rpe = 8.5, rpeNamed = true)
+            val fix = SetFix(weightKg = 12.5, reps = 8, note = "private note")
             telemetry.events.clear()
             assertEquals(FixOutcome.Corrected(fix.corrected(set)), room.store.workout.fixSet(session.id, set.id, fix, FixOrigin.Workout))
             assertEquals(listOf(fix.corrected(set)), room.store.workout.sets)

@@ -150,18 +150,28 @@ internal sealed interface SlotRecipe {
     val json: Json
     // How many conditional operations its result reports: one a restore operation, one for an atomic product command.
     val count: Int
+    // The recipe naming only what `registry` declares, whatever registry its act, request or cancellation was kept under (§7.3 Materialize).
+    fun declaredIn(registry: Registry): SlotRecipe
     data class Restore(override val command: String, val operations: List<PlannedOperation>) : SlotRecipe {
         override val count: Int get() = operations.size
         override val json: Json get() = Json.objectOf("kind" to Json.of("restore"), "command" to Json.of(command), "operations" to Json.Arr(operations.map(PlannedOperation::json)))
+        // A field operation on a field or text the registry does not declare goes; a created record's values keep their declared ones.
+        override fun declaredIn(registry: Registry): SlotRecipe = copy(operations = operations
+            .filter { it !is PlannedOperation.Field || it.target.declaredIn(registry) }
+            .map { if (it is PlannedOperation.CreateRecord) it.copy(values = it.values.declaredIn(registry.type(it.record.key.type))) else it })
     }
     data class Product(val recipe: UndoRecipe.Product) : SlotRecipe {
         override val command: String get() = recipe.command
         override val count: Int get() = 1
         override val json: Json get() = recipe.json
+        // Its evidence owns only declared fields.
+        override fun declaredIn(registry: Registry): SlotRecipe =
+            copy(recipe = recipe.copy(evidence = recipe.evidence.copy(ownedFields = recipe.evidence.ownedFields.filter { it.declaredIn(registry) })))
     }
     data class Withdrawn(override val command: String) : SlotRecipe {
         override val count: Int get() = 1
         override val json: Json get() = Json.objectOf("kind" to Json.of("withdrawn"), "command" to Json.of(command))
+        override fun declaredIn(registry: Registry): SlotRecipe = this
     }
     companion object {
         operator fun invoke(json: Json): SlotRecipe = when (json.member("kind").str()) {

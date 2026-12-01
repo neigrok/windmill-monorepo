@@ -18,8 +18,8 @@ import { GymEstimate, PerformedFact, StatsProgress, TrainingLog } from './traini
 /** @typedef {import('./training.js').SessionValue} SessionValue */
 /** @typedef {import('./training.js').TrainingSetValue} TrainingSetValue */
 /** @typedef {Record<string, any>} Document */
-/** @typedef {{ exerciseId: import('../../../platform/domain-kit/entities.js').RecordID, weightKg: number, reps: number, rpe: number | null,
- * at: number, setId: import('../../../platform/domain-kit/entities.js').RecordID }} Mark */
+/** @typedef {{ exerciseId: import('../../../platform/domain-kit/entities.js').RecordID, weightKg: number, reps: number, at: number,
+ * setId: import('../../../platform/domain-kit/entities.js').RecordID }} Mark */
 /** @typedef {{ marks: Map<number, Mark>, heaviest: Mark | null,
  * estimate: { fact: import('./trainingReads.js').EstimatedFact, at: number } | null, estimatesComplete: boolean }} Standing */
 /** @typedef {{before?: number, beforeId?: string, limit?: number, from?: number, until?: number, exercise?: string, routine?: string, projection?: string}} HistoryQuery */
@@ -42,8 +42,7 @@ export function exerciseDocument(value) {
 /** @param {TrainingSetValue} value @returns {Document} */
 export function setDocument(value) {
   return { id: value.id.record, exerciseId: value.exerciseId.record, ...(value.setNumber === null ? {} : { setNumber: value.setNumber }),
-    weightKg: value.weightKg, reps: value.reps, note: value.note, completedAt: value.completedAt.ms,
-    ...(value.rpe === null ? {} : { rpe: value.rpe }) };
+    weightKg: value.weightKg, reps: value.reps, note: value.note, completedAt: value.completedAt.ms };
 }
 
 /** @param {Reader} read @param {ProposalValue} value @returns {Document} */
@@ -148,7 +147,7 @@ export class TrainingHistory {
           const marks = earned.get(key) ?? new Map();
           const held = marks.get(set.weightKg);
           if (!held || set.reps > held.reps) marks.set(set.weightKg, { exerciseId: set.exerciseId.record,
-            weightKg: set.weightKg, reps: set.reps, rpe: set.rpe, at: point.startedAt.ms, setId: set.id.record });
+            weightKg: set.weightKg, reps: set.reps, at: point.startedAt.ms, setId: set.id.record });
           earned.set(key, marks);
         }
         /** @type {Document[]} */
@@ -161,7 +160,7 @@ export class TrainingHistory {
           /** @param {string} kind @param {Document} mark @param {number} value @param {number} previous @param {number} previousAt */
           const add = (kind, mark, value, previous, previousAt) => candidates.push({ kind, exerciseId: fact.exerciseId.record,
             value, weightKg: mark.weightKg, reps: mark.reps, previous, previousAt, at: point.startedAt.ms,
-            score: GymEstimate.score(mark.weightKg, mark.reps, mark.rpe ?? null) ?? EstimateScore.zero });
+            score: GymEstimate.score(mark.weightKg, mark.reps) ?? EstimateScore.zero });
           const currentEstimate = fact.estimate;
           if (fact.estimatesComplete && prior.estimatesComplete && currentEstimate?.e1rm != null && prior.estimate?.fact.e1rm != null
             && GymEstimate.stated(currentEstimate.e1rm) > GymEstimate.stated(prior.estimate.fact.e1rm)) {
@@ -331,7 +330,7 @@ export class TrainingHistory {
     const routines = this.read.repository(Routine).all('drawn').filter((value) => value.entries.some((entry) => entry.exerciseId.record === exerciseId))
       .sort((a, b) => a.position - b.position || Id.compare(a.id, b.id));
     /** @param {any} point @param {'estimate' | 'heaviest'} field */
-    const fact = (point, field) => { const value = point.fact[field]; const e1rm = field === 'estimate' ? value.e1rm : GymEstimate.value(value.weightKg, value.reps, value.rpe);
+    const fact = (point, field) => { const value = point.fact[field]; const e1rm = field === 'estimate' ? value.e1rm : GymEstimate.value(value.weightKg, value.reps);
       return { weightKg: value.weightKg, reps: value.reps, at: point.startedAt.ms, ...(e1rm === null ? {} : { e1rm }) }; };
     const series = movement.chartWindow(this.read.moment.now, this.read.moment.zone).estimates.map((point) => fact(point, 'estimate'));
     const records = movement.records.map((point) => fact(point, 'estimate')).reverse();
@@ -356,7 +355,7 @@ export class TrainingHistory {
       const progress = this.log.progress.movement(new Id(exerciseId, Exercise));
       const record = this.record(exerciseId);
       return { exerciseId, lastTrainedAt: progress.sessions.at(-1)?.startedAt.ms,
-        points: progress.sessions.map((point) => { const value = point.fact.heaviest; const e1rm = GymEstimate.value(value.weightKg, value.reps, value.rpe);
+        points: progress.sessions.map((point) => { const value = point.fact.heaviest; const e1rm = GymEstimate.value(value.weightKg, value.reps);
           return { at: point.startedAt.ms, weightKg: value.weightKg, reps: value.reps, ...(e1rm === null ? {} : { e1rm }) }; }),
         ...(record?.bestE1rm ? { bestE1rm: record.bestE1rm } : {}), ...(record?.heaviest ? { heaviest: record.heaviest } : {}) };
     }).sort((a, b) => (b.lastTrainedAt ?? 0) - (a.lastTrainedAt ?? 0) || compareText(a.exerciseId, b.exerciseId));

@@ -208,7 +208,7 @@ Domain domainOf(const Json::Value& json, const std::string& path) {
                   .maxItems = reader.optionalInteger("maxItems", 0)};
   }
   if (type == "object") {
-    const Reader reader(json, path, {"type", "nullable", "properties", "required"});
+    const Reader reader(json, path, {"type", "nullable", "properties", "required", "retired"});
     Domain domain{.type = Domain::Type::object, .nullable = reader.optionalBoolean("nullable")};
     const Json::Value& properties = reader.value("properties");
     if (!properties.isObject()) reader.fail("has \"properties\" that are not an object");
@@ -221,6 +221,14 @@ Domain domainOf(const Json::Value& json, const std::string& path) {
       const bool declared = std::any_of(domain.properties.begin(), domain.properties.end(),
                                         [&name](const Domain::Property& property) { return property.name == name; });
       if (!declared) reader.fail("requires the undeclared property \"" + name + "\"");
+    }
+    // §2.4: the property names the domain once declared; admission ignores them, and none is declared again.
+    if (reader.has("retired")) {
+      for (const std::string& name : reader.names("retired", &memberNames(), true)) {
+        const bool declared = std::any_of(domain.properties.begin(), domain.properties.end(),
+                                          [&name](const Domain::Property& property) { return property.name == name; });
+        if (declared) reader.fail("both declares and retires the property \"" + name + "\"");
+      }
     }
     return domain;
   }
@@ -463,7 +471,8 @@ void checkType(const Reader& reader, const TypeDef& type) {
 TypeDef typeOf(const Json::Value& json, const std::string& elementPath) {
   const Reader element(json, elementPath,
                        {"type", "scope", "identity", "idSpace", "idPattern", "idDomain", "key", "singletonId", "derive", "mint", "seeded",
-                        "life", "wholePut", "revivable", "deadRows", "governs", "origins", "fields", "cap", "visibleWhen", "primary", "headline"});
+                        "life", "wholePut", "revivable", "deadRows", "governs", "origins", "fields", "retired", "cap", "visibleWhen", "primary",
+                        "headline"});
   const std::string name = element.name("type", memberNames());
   const Reader reader = element.under("registry.types." + name);
   TypeDef type{
@@ -526,6 +535,11 @@ TypeDef typeOf(const Json::Value& json, const std::string& elementPath) {
   for (const std::string& fieldName : fields.getMemberNames()) {
     if (!memberNames().matches(fieldName)) reader.fail("names the field \"" + fieldName + "\" against " + memberNames().source());
     type.fields.emplace(fieldName, fieldOf(fieldName, fields[fieldName], reader.at("fields." + fieldName)));
+  }
+  // §2.4: the field and text names the type once declared; admission ignores them, and none is declared again.
+  if (reader.has("retired")) {
+    for (const std::string& name : reader.names("retired", &memberNames(), true))
+      if (type.fields.count(name) != 0) reader.fail("both declares and retires the field \"" + name + "\"");
   }
 
   checkType(reader, type);

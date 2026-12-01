@@ -167,14 +167,32 @@ public struct PushPlanner: Sendable {
   // alone grew after commit (a restamp adds digits, a write map lengthens an id): it is refused too-large at
   // `deviceNow` instead, and each later entry is read again, as its fold may have ended or changed it, and what is held
   // back is found again, as an orphan's refusal frees what waited on it. `limit`, after a several-intent 400 or 413,
-  // sends at most that many sent entries and numbers none beyond them. The request, or nil when there is nothing to
-  // send.
+  // sends at most that many sent entries and numbers none beyond them. Every entry it sends again or numbers is first
+  // conformed to the registry (§7.4) and stored so: a sent one changed takes its new digest, and one left with nothing
+  // ends as a silent fold ends it, a sent one first giving its n back, with every later sent entry, as a one-intent 400
+  // does. The request, or nil when there is nothing to send.
   public func number(_ replica: inout LoadedReplica, limit: Int? = nil, at deviceNow: Int64) throws -> PushRequest? {
     guard replica.meta.state == .bound, !replica.meta.authPaused, let account = replica.meta.account else { return nil }
     let maxIntents = min(limits.pushMaxIntents, limit ?? .max)
     let sent = { (replica: LoadedReplica) in replica.outbox.filter { $0.state == .sent }.sorted { $0.n! < $1.n! } }
     let request = { (replica: LoadedReplica, intents: [Intent]) in
       PushRequest(replica: replica.meta.replica, account: account, ackThrough: replica.meta.ackThrough, intents: intents)
+    }
+    for candidate in sent(replica) {
+      guard let entry = replica.entry(candidate.localId), entry.state == .sent, let n = entry.n else { continue }
+      var declared = entry
+      declared.intent = registry.conformed(entry.intent)
+      guard declared.intent != entry.intent else { continue }
+      if declared.isEmpty(in: registry) {
+        replica.update { $0.nextN = n }
+        for later in sent(replica) where later.n! >= n { try replica.move(later.localId, .rewind) }
+        try replica.move(entry.localId, .silentFold)
+        continue
+      }
+      replica.update(entry: entry.localId) { stored in
+        stored.intent = declared.intent
+        stored.digest = declared.intent.digest
+      }
     }
     if !sent(replica).contains(where: { $0.intent.command != nil }) {
       var intents = sent(replica).map(\.intent)
@@ -190,6 +208,15 @@ public struct PushPlanner: Sendable {
         if back.contains(entry.commitOrder) {
           if entry.intent.command != nil { break }
           continue
+        }
+        let declared = registry.conformed(entry.intent)
+        if declared != entry.intent {
+          entry.intent = declared
+          if entry.isEmpty(in: registry) {
+            try replica.move(entry.localId, .silentFold)
+            continue
+          }
+          replica.update(entry: entry.localId) { $0.intent = declared }
         }
         var intent = entry.intent
         intent.n = replica.meta.nextN
