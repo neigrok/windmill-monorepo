@@ -410,14 +410,17 @@ test('Chromium 1440: an add that breaks is reported once under its write and rea
   });
 });
 
-test('Chromium 390: a movement line’s ⋯ adds a set in the sheet, prefilled from the last set, with no note and no Delete', async (t) => {
+test('Chromium 390: a movement line’s one Add a set button opens the sheet, prefilled from the last set, with no note and no Delete', async (t) => {
   const { tab } = await browserWith(t, { width: 390, height: 844, rows: week(), colorScheme: 'dark' });
   const page = await tab('#/gym');
   await withBrowserErrors(page, async () => {
     const row = page.locator('[data-session="ses_upper"] .gym-move').nth(1);
     await row.waitFor();
-    await row.locator('.gym-menu-open').click();
-    await row.getByRole('menuitem', { name: 'Add a set to Barbell Row', exact: true }).click();
+    assert.deepEqual({ controls: await row.locator('.gym-col-menu button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
+      menus: await row.locator('[aria-haspopup="menu"], .gym-menu').count() }, { controls: ['Add a set to Barbell Row'], menus: 0 },
+      'the line offers Add a set alone; the day’s acts stay on the band’s ⋯');
+    assert.equal(await page.locator('[data-session="ses_upper"] .gym-day-band [aria-haspopup="menu"]').count(), 1);
+    await row.getByRole('button', { name: 'Add a set to Barbell Row', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'Add a set' });
     await sheet.waitFor();
     await shot(page, 'add-390');

@@ -94,8 +94,8 @@ bands, newest first: one per workout with a row per movement and its sets across
 workout, woven in only down to the oldest loaded workout while older pages wait. `logbook/LogTable.jsx` draws them,
 filtered from the column heads in `logbook/Filters.jsx`: `?year`, `?month`, `?exercise`, `?routine`, and
 `?only=bodyweight`, which lists weigh-ins alone and is never written beside a movement or a routine. A cell writes through
-`fixSet`. Add a set, first in a movement row's ⋯, opens a new cell after the row's last set, or on a phone the Fix set
-sheet as a new set, and writes through `addSet`. A set is removed from the open cell's details, the Fix set sheet or with
+`fixSet`. Add a set, first in a movement row's ⋯, opens a new cell after the row's last set; on a phone the movement
+line's Add a set button opens the Fix set sheet as a new set. Either writes through `addSet`. A set is removed from the open cell's details, the Fix set sheet or with
 Delete on a focused set, through the room's held delete, struck through until its window closes. While it shows, the log
 puts Share log, Weigh in and Add past workout in the shell bar through `shell/roomActions.jsx`; standalone, `GymApp`'s
 head draws them. `#/gym/bodyweight` opens the log under its Bodyweight
