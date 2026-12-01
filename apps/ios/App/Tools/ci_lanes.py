@@ -27,15 +27,15 @@ SMOKE = {
     "RoadmapCoachFlowTests": ["testAQuestionFromTheBoardStreamsItsAnswerIntoTheSheet"],
 }
 
-# Minutes on the xcode-27 image: gym-journal holds 38 of UI and the unit tests' 16, roadmap-shell 53 of UI.
+# Median minutes over five runs on the xcode-27 image: gym-journal holds 42 of UI and the unit tests' 16, roadmap-shell 58 of UI.
 FULL = {
     "gym-journal": [
         "GymWorkoutFlowTests", "GymIntegrationFlowTests", "GymCoachFlowTests", "GymAnonymousCoachFlowTests",
         "GymRecoveryFlowTests", "WorkoutActivityFlowTests", "WorkoutOutsideFlowTests", "JournalFlowTests",
-        "JournalIntegrationFlowTests", "JournalTalkFlowTests", "JournalTalkIntegrationFlowTests",
+        "JournalIntegrationFlowTests", "JournalTalkFlowTests", "JournalTalkIntegrationFlowTests", "JournalEchoFlowTests",
     ],
     "roadmap-shell": [
-        "ShellFlowTests", "OfflineFlowTests", "OnboardingFlowTests", "JournalEchoFlowTests", "RoadmapFlowTests",
+        "ShellFlowTests", "OfflineFlowTests", "OnboardingFlowTests", "RoadmapFlowTests",
         "RoadmapNestedFlowTests", "RoadmapSharingFlowTests", "RoadmapProposalFlowTests", "RoadmapCoachFlowTests",
         "RoadmapLandingFlowTests", "RoadmapIntegrationFlowTests", "RoadmapCoachIntegrationFlowTests",
     ],

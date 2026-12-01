@@ -181,7 +181,7 @@ Beside it, [the App's tests](../../.github/workflows/ios-app-tests.yml) run in l
 | Run | Lanes |
 |---|---|
 | Pull request | `unit`, the App's unit tests; `smoke`, twelve UI methods across the rooms |
-| Main and dispatch | `gym-journal`, the unit tests, then the gym, workout and journal classes; `roadmap-shell`, the shell, offline, onboarding, echo and roadmap classes |
+| Main and dispatch | `gym-journal`, the unit tests, then the gym, workout and journal classes; `roadmap-shell`, the shell, offline, onboarding and roadmap classes |
 | iOS nightly | main's two lanes, and `nightly`: `NightlyFlowTests` and `GymNightlyFlowTests` with `WM_NIGHTLY_UI=1` |
 
 A pull request's lanes each build the App's tests. On main and nightly one job builds them and hands the products and
