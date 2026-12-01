@@ -3,11 +3,15 @@
 
 import React from 'react';
 import { t } from './i18n/index.js';
+import { FORMAT_LOCALE } from '../../platform/i18n/index.js';
 
+const CLOCK = new Intl.DateTimeFormat(FORMAT_LOCALE, { hour: 'numeric', minute: '2-digit' });
+
+// The learned hour as the formatting locale tells the time on the hour: 9:00 AM, 09:00.
 function hourLabel(ms) {
-  const hour = new Date(ms).getHours();
-  if (hour < 12) return t('journal.nudge.hourAm', { hour: hour % 12 || 12 });
-  return t('journal.nudge.hourPm', { hour: hour % 12 || 12 });
+  const hour = new Date(ms);
+  hour.setMinutes(0, 0, 0);
+  return CLOCK.format(hour);
 }
 
 export function NudgePanel({ nudge, onClose }) {

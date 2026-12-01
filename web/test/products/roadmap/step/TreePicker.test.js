@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -96,7 +97,7 @@ let ready;
 function start() {
   ready ??= (async () => {
     server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-tree-picker-test`,
-      plugins: [{ name: 'tree-picker-test', enforce: 'pre',
+      plugins: [catalogImports(), { name: 'tree-picker-test', enforce: 'pre',
         resolveId(id) {
           if (id === '/tree-picker-entry.js') return '\0tree-picker-entry';
           if (id.endsWith('/telemetry/beacon.js')) return '\0tree-picker-beacon';

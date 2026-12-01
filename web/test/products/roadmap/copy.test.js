@@ -29,6 +29,7 @@ import {
   unlocksWhen,
   completedStepsToast,
   exactProgress,
+  graftedToast,
   LINK_COPIED,
   EMPTY_ROADMAP,
   LOAD_ERROR,
@@ -146,7 +147,7 @@ test('copy — one word per state, one title per column, one label per sort', ()
 test('copy — counts are full with separators, and compact from 1,000 only when asked', () => {
   assert.deepEqual([0, 999, 1000, 3200, 12345].map((count) => formatCount(count)), ['0', '999', '1,000', '3,200', '12,345']);
   assert.deepEqual([999, 1000, 1770, 1800, 3200, 12345, 999_949, 999_950, 1_250_000].map((count) => formatCount(count, { compact: true })), [
-    '999', '1k', '1.8k', '1.8k', '3.2k', '12.3k', '999.9k', '1m', '1.3m',
+    '999', '1K', '1.8K', '1.8K', '3.2K', '12.3K', '999.9K', '1M', '1.3M',
   ]);
 });
 
@@ -163,7 +164,7 @@ test('copy — headings, progress and the Done fold speak in steps', () => {
   assert.equal(columnHeadingLabel({ column: 'locked', count: 1 }), 'Locked, 1 step');
   assert.equal(progressFigure({ done: 3, total: 8 }), '3/8');
   assert.equal(progressFigure({ done: 3200, total: 5000 }), '3,200/5,000');
-  assert.equal(progressFigure({ done: 3200, total: 5000, compact: true }), '3.2k/5k');
+  assert.equal(progressFigure({ done: 3200, total: 5000, compact: true }), '3.2K/5K');
   assert.equal(progressLabel({ done: 3, total: 8 }), '3 of 8 steps done');
   assert.equal(progressLabel({ done: 0, total: 1 }), '0 of 1 step done');
   assert.equal(showAllDone({ total: 3200 }), 'Show all 3,200');
@@ -495,7 +496,7 @@ test('copy — roadmap headings and matches use full counts', async () => {
     roadmapMatches({ shown: 0, total: 8 }),
     roadmapMatches({ shown: 1, total: 1 }),
     roadmapMatches({ shown: 1200, total: 3400 }),
-  ], ['0 of 8 roadmaps', '1 of 1 roadmaps', '1,200 of 3,400 roadmaps']);
+  ], ['0 of 8 roadmaps', '1 of 1 roadmap', '1,200 of 3,400 roadmaps']);
 });
 
 test('copy — demo bylines match the wave 8 contract', async () => {
@@ -626,3 +627,9 @@ test('a subtree a step owns is gone into by Open subtree and says how far it is,
     ['Open tree', 'Open the subtree of Learn to sail', 'Open the tree of Learn to sail']);
 });
 
+
+test('copy — a paste under a step names it, under a step with no name says the tree in its own sentence, and at the root says neither', () => {
+  assert.deepEqual([
+    graftedToast({ count: 3, target: { label: 'Read the wind' } }), graftedToast({ count: 1, target: { label: '' } }), graftedToast({ count: 2 }),
+  ], ['Added 3 steps under “Read the wind”', 'Added 1 step under “the tree”', `Added 2 steps`]);
+});

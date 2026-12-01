@@ -7,6 +7,7 @@ import { createServer } from 'vite';
 import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { registry } from '../../../src/platform/sync/schema.js';
+import { catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const now = 1_800_000_000_000;
@@ -74,7 +75,7 @@ let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-plan-test`,
     define: { 'import.meta.env.VITE_SENTRY_DSN': JSON.stringify('https://abcd@sentry.invalid/23') },
-    plugins: [{ name: 'plan-test',
+    plugins: [catalogImports(), { name: 'plan-test',
       resolveId(id) { if (id === '/plan-entry.js') return '\0plan-entry'; },
       load(id) { if (id === '\0plan-entry') return entry; },
       configureServer(server) {

@@ -815,7 +815,7 @@ test('the two shape refusals are struck on this surface: an open line disables, 
   // And the sheet opens on what the row holds: no target is invented for the lifter to delete.
   assert.equal(rules.includes('targetDraftOf'), false);
   assert.equal(/NEW_ENTRY_SETS|NEW_ENTRY_REPS|targetSets|targetReps|targetWeightKg/.test(rules), false, 'the triple is gone from the rules');
-  assert.equal(rules.includes("weight: set.weightKg == null ? '' : String(set.weightKg),"), true);
+  assert.equal(rules.includes("weight: set.weightKg == null ? '' : decimalField(set.weightKg),"), true);
 });
 
 test('the create door asks how a movement is loaded, and mints nothing before it is answered', () => {

@@ -13,6 +13,7 @@ import { createServer } from 'node:http';
 import { build } from 'vite';
 import { chromium } from 'playwright';
 import { beacon } from '../../products/roadmap/browserFixture.js';
+import { BUILD_TARGET, catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const entry = `
@@ -46,7 +47,7 @@ createRoot(document.getElementById('root')).render(e('div', { style: { width: 60
 let server, browser, origin;
 const ready = (async () => {
   const { output } = await build({ configFile: false, root, logLevel: 'silent', mode: 'development',
-    plugins: [{ name: 'picture-motion-fixture', enforce: 'pre', resolveId(id) {
+    plugins: [catalogImports(), { name: 'picture-motion-fixture', enforce: 'pre', resolveId(id) {
       if (id === '/picture-motion.js') return '\0entry';
       if (id.endsWith('/auth/AuthProvider.jsx')) return '\0auth';
       if (id.endsWith('/auth/SignInDoor.jsx')) return '\0door';
@@ -58,7 +59,7 @@ const ready = (async () => {
       if (id === '\0door') return 'export const useSignInDoor = () => () => {}; export const useSignInDoorHost = () => () => {};';
       if (id === '\0events') return beacon;
       if (id === '\0sentry') return 'export function captureError(kind, operation, stack, route, tags) { (window.captured ??= []).push([kind, operation, route, stack.length > 0, tags ?? null]); }';
-    } }], build: { write: false, minify: false, cssCodeSplit: false, modulePreload: false,
+    } }], build: { target: BUILD_TARGET, write: false, minify: false, cssCodeSplit: false, modulePreload: false,
       rollupOptions: { input: '/picture-motion.js', output: { entryFileNames: 'entry.js' } } } });
   const files = new Map(output.map((file) => ['/' + file.fileName, file.type === 'chunk' ? file.code : file.source]));
   const css = [...files.keys()].find((name) => name.endsWith('.css'));

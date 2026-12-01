@@ -6,6 +6,7 @@ import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { ZERO_DIGEST, replaceRow } from '../../../../packages/api-contract/sync/reference/core/digest.js';
 import { Cursor } from '../../../../packages/api-contract/sync/reference/core/wire.js';
+import { catalogImports } from '../../../scripts/catalogs.js';
 
 let server, browser, origin;
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -13,7 +14,7 @@ const referencePath = fileURLToPath(new URL('../../../../packages/api-contract/s
 const registryPath = fileURLToPath(new URL('../../../../packages/api-contract/sync/probe.registry.json', import.meta.url));
 const probeRegistry = JSON.parse(readFileSync(registryPath, 'utf8'));
 const ready = (async () => {
-  server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-transport-test`, plugins: [{ name: 'transport-test-page', configureServer(server) {
+  server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-transport-test`, plugins: [catalogImports(), { name: 'transport-test-page', configureServer(server) {
     server.middlewares.use('/transport-test', (_request, response) => {
       response.setHeader('Content-Type', 'text/html'); response.end('<!doctype html><title>Sync transport test</title>');
     });

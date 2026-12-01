@@ -8,13 +8,9 @@ import { PageEchoes } from './echoes/PageEchoes.jsx';
 import { writerTookTheScroll } from './openingGesture.js';
 import { proseRuns } from './links.js';
 import { t } from './i18n/index.js';
+import { FORMAT_LOCALE } from '../../platform/i18n/index.js';
 
-const MONTHS = [
-  t('journal.canvas.month.january'), t('journal.canvas.month.february'), t('journal.canvas.month.march'),
-  t('journal.canvas.month.april'), t('journal.canvas.month.may'), t('journal.canvas.month.june'),
-  t('journal.canvas.month.july'), t('journal.canvas.month.august'), t('journal.canvas.month.september'),
-  t('journal.canvas.month.october'), t('journal.canvas.month.november'), t('journal.canvas.month.december'),
-];
+const MONTH_YEAR = new Intl.DateTimeFormat(FORMAT_LOCALE, { month: 'long', year: 'numeric' });
 
 const SETTLE_FRAMES = 6;   // how long a flight keeps correcting while the canvas grows under it
 
@@ -284,7 +280,7 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, holdWrit
 
 function MonthDivider({ iso }) {
   const [year, month] = iso.split('-').map(Number);
-  return <div className="journal-month">{t('journal.canvas.monthHeading', { month: MONTHS[month - 1], year })}</div>;
+  return <div className="journal-month">{MONTH_YEAR.format(new Date(year, month - 1, 1))}</div>;
 }
 
 // The writing and its echoes share one positioning context, .journal-page.

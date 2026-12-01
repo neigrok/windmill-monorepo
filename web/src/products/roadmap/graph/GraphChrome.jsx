@@ -6,7 +6,7 @@ import { KIND_CSS } from '../theme.js';
 import { DOCK_WIDTH, TABLET_PANEL_WIDTH } from './viewport.js';
 import { useCoveredLayer } from '../step/composerFocus.js';
 import { DeviceLine } from '../sync/SyncNotices.jsx';
-import { COLUMN_TITLES, FORK_OFFER, OPEN_STEP, RECOLOR, openTreeLabel, treeLine } from '../copy.js';
+import { COLUMN_TITLES, FORK_OFFER, OPEN_STEP, RECOLOR, formatCount, openTreeLabel, treeLine } from '../copy.js';
 import { OpeningGlyph } from '../OpeningMarks.jsx';
 import { useTreeDoor } from '../room/useTreeVisit.js';
 import { t } from '../i18n/index.js';
@@ -219,7 +219,7 @@ export function GraphDock({ open, top, tablet = false, tenant, children }) {
 export function GraphSelectionBar({ stepCount, linkCount, choice, onPreviewKind, onRestoreKind, onRecolor, onMarkDone, onPreviewDelete, onClearDelete, onDelete }) {
   return (
     <div className="st-selection-bar" role="status">
-      <span className="st-selection-count">{t('roadmap.bulk.selected', { count: stepCount + linkCount })}</span>
+      <span className="st-selection-count">{t('roadmap.bulk.selected', { count: stepCount + linkCount, shown: formatCount(stepCount + linkCount) })}</span>
       {stepCount > 0 && (
         <div className="st-step-kinds" role="group" aria-label={RECOLOR.steps}>
           {choice.kinds.map((kind) => (

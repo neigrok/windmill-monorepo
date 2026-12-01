@@ -1,5 +1,6 @@
 import { API_BASE } from '../../../shell/apiBase.js';
 import { t } from '../i18n/settings/index.js';
+import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 
 export async function fetchReminders() {
   try {
@@ -44,17 +45,13 @@ export function reminderPatch(enabled, timezone) {
   return { enabled: true, timezone: zone };
 }
 
+// The slot's wall-clock time in the formatting locale, read in UTC so no zone moves it.
+const CLOCK = new Intl.DateTimeFormat(FORMAT_LOCALE, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
+
 // slotDow is 1=Mon..7=Sun and slotMinute is minutes past local midnight; out of range falls back to the standing slot.
 export function describeSchedule({ slotDow, slotMinute }) {
   const dow = Number(slotDow);
   const day = Number.isInteger(dow) && dow >= 1 && dow <= 7 ? dow : 2;
   const minutes = Number.isInteger(slotMinute) && slotMinute >= 0 && slotMinute < 1440 ? slotMinute : 540;
-  const hour = Math.floor(minutes / 60);
-  const minute = minutes % 60;
-  const meridiem = hour < 12 ? t('roadmap.reminders.am') : t('roadmap.reminders.pm');
-  const twelve = hour % 12 === 0 ? 12 : hour % 12;
-  const clock = minute === 0
-    ? t('roadmap.reminders.clockHour', { hour: twelve, meridiem })
-    : t('roadmap.reminders.clockMinute', { hour: twelve, minute: String(minute).padStart(2, '0'), meridiem });
-  return t('roadmap.reminders.schedule', { day, clock });
+  return t('roadmap.reminders.schedule', { day, clock: CLOCK.format(Date.UTC(2000, 0, 1, Math.floor(minutes / 60), minutes % 60)) });
 }

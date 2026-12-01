@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { beacon, withBrowserErrors } from '../../browserFixture.js';
+import { catalogImports } from '../../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../../', import.meta.url));
 const entry = `
@@ -35,7 +36,7 @@ function start() {
   ready ??= (async () => {
     server = await createServer({
       configFile: false, root, cacheDir: `${root}/node_modules/.vite-mobile-editor-focus-test`,
-      plugins: [{ name: 'mobile-editor-focus-test', enforce: 'pre',
+      plugins: [catalogImports(), { name: 'mobile-editor-focus-test', enforce: 'pre',
         resolveId(id) {
           if (id === '/mobile-editor-entry.js') return '\0mobile-editor-entry';
           if (id.endsWith('/telemetry/beacon.js')) return '\0mobile-editor-beacon';

@@ -2,7 +2,7 @@
 // account matches the cached hint. A lapse retains that account's device work until sign-in;
 // explicit sign-out or a different account makes every product forget its device residue.
 
-import { APP_LOCALE } from '../../platform/i18n/index.js';
+import { FORMAT_LOCALE } from '../../platform/i18n/index.js';
 import { t } from '../i18n/entry/index.js';
 
 // How long the seat waits on one product's `sync.seatWillChange` before it changes without it.
@@ -111,7 +111,7 @@ function complain(product, error) {
 // each `{ label, detail? }`, the `total` they count, the noun `held` for what the account already holds, and the
 // product's `onStep`. Its Discard asks again before it deletes anything (`discard`).
 function accountWords({ items, total, held, onStep }) {
-  const work = new Intl.ListFormat(APP_LOCALE, { type: 'conjunction' }).format(items.map((item) => item.label));
+  const work = new Intl.ListFormat(FORMAT_LOCALE, { type: 'conjunction' }).format(items.map((item) => item.label));
   return {
     title: t('shell.syncDecisions.addTitle'),
     lead: t('shell.syncDecisions.addLead', { work, held }),

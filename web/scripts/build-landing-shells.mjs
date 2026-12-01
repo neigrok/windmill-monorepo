@@ -6,6 +6,7 @@ import { basename, dirname, extname, join } from 'node:path';
 import { LANDING_HEADS, PRODUCT_LANDING_MODULE, SITE_ORIGIN, SITE_SCHEMA } from '../src/shell/marketing/landingHeads.js';
 import { LEGAL_LINKS, LEGAL_SHELF_LABEL, PRODUCT_SHELF_LABEL, SURFACE_LINKS } from '../src/shell/marketing/siteIdentity.js';
 import { PRODUCTS } from '../src/shell/products.js';
+import { APP_LOCALE } from '../src/platform/i18n/index.js';
 import { htmlAttribute, htmlText, productLandingMain, questionsSchema } from './productLandingBody.mjs';
 
 const dist = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -45,7 +46,7 @@ function renderSchema(head, page = null) {
     'name': head.title,
     'description': head.description,
     'isPartOf': { '@id': `${SITE_ORIGIN}/#website` },
-    'inLanguage': 'en',
+    'inLanguage': APP_LOCALE,
   };
   const graph = { '@context': 'https://schema.org', '@graph': [...SITE_SCHEMA, webPage, ...head.schema, ...(page ? [questionsSchema(page, url)] : [])] };
   const json = JSON.stringify(graph, null, 2).replace(/</g, '\\u003c').split('\n').map((line) => `      ${line}`).join('\n');

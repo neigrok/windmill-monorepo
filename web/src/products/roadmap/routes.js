@@ -101,7 +101,11 @@ export const roadmapRoutes = {
   id: 'roadmap',
   // Where the room reads the device's copy (replicaRoom.js), the session keeps the one list of what cannot land beside the
   // step draft, and roadmap words the shell's sign-in and sign-out questions; elsewhere the session is the step draft's alone.
-  session: { Provider: ROOM_READS_REPLICA ? RoadmapSession : StepDraftProvider, Notice: StepDraftNotice, invalidateAccount: invalidateStepDraftSession },
+  // `modules` names what the session loads on every page, so the boot preloads its copy (scripts/appBoot.js).
+  session: {
+    Provider: ROOM_READS_REPLICA ? RoadmapSession : StepDraftProvider, Notice: StepDraftNotice, invalidateAccount: invalidateStepDraftSession,
+    modules: [ROOM_READS_REPLICA ? 'src/products/roadmap/RoadmapSession.jsx' : 'src/products/roadmap/step/StepDraftProvider.jsx', 'src/products/roadmap/step/StepDraftProvider.jsx'],
+  },
   sync: ROOM_READS_REPLICA ? {
     adoptionAnswer: async (engine, due) => (await accountChange()).adoptionAnswer(engine, due),
     signInWords: async (engine, due) => (await accountChange()).signInWords(engine, due),

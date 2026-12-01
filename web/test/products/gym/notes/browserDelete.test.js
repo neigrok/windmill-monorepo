@@ -6,6 +6,7 @@ import { createServer } from 'vite';
 import { hello } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
 import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
 import { registry } from '../../../../src/platform/sync/schema.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const now = Date.parse('2027-01-15T12:00:00Z');
@@ -74,7 +75,7 @@ window.entryReady = true;
 let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-notes-delete-test`,
-    plugins: [{ name: 'notes-delete-test',
+    plugins: [catalogImports(), { name: 'notes-delete-test',
       resolveId(id) { if (id === '/notes-delete-entry.js') return '\0notes-delete-entry'; },
       load(id) { if (id === '\0notes-delete-entry') return entry; },
       configureServer(server) {

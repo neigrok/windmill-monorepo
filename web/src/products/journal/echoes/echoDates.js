@@ -2,27 +2,25 @@
 // bare span, always measured from the trigger page's day, never from today.
 
 import { t } from '../i18n/index.js';
+import { APP_LOCALE, FORMAT_LOCALE, dateParts } from '../../../platform/i18n/index.js';
 
-const WEEKDAYS = [
-  t('journal.date.weekday.sun'), t('journal.date.weekday.mon'), t('journal.date.weekday.tue'),
-  t('journal.date.weekday.wed'), t('journal.date.weekday.thu'), t('journal.date.weekday.fri'),
-  t('journal.date.weekday.sat'),
-];
+// The stamps' names in capitals, as a date spells them in the formatting locale, and a month standing alone.
+const caps = (text) => text.toLocaleUpperCase(APP_LOCALE);
+const STAMP = { weekday: 'short', day: '2-digit', month: 'short' };
+const MONTH = new Intl.DateTimeFormat(FORMAT_LOCALE, { month: 'short' });
 
-export const SHORT_MONTHS = [
-  t('journal.date.month.jan'), t('journal.date.month.feb'), t('journal.date.month.mar'),
-  t('journal.date.month.apr'), t('journal.date.month.may'), t('journal.date.month.jun'),
-  t('journal.date.month.jul'), t('journal.date.month.aug'), t('journal.date.month.sep'),
-  t('journal.date.month.oct'), t('journal.date.month.nov'), t('journal.date.month.dec'),
-];
+export function shortMonth(month) {
+  return caps(MONTH.format(new Date(2000, month - 1, 1)));
+}
+
+function named(year, month, day) {
+  const spelled = dateParts(new Date(year, month - 1, day), STAMP);
+  return { weekday: caps(spelled.weekday), day: spelled.day, month: caps(spelled.month) };
+}
 
 function parts(iso) {
   const [year, month, day] = iso.split('-').map(Number);
   return { year, month, day };
-}
-
-function pad(n) {
-  return String(n).padStart(2, '0');
 }
 
 // FRI 29 AUG — the canvas day row, the margin's stamp naming the page the panel describes, and a search
@@ -31,27 +29,29 @@ function pad(n) {
 // the stamp is a COPY of the row it points at, never `TONIGHT`, which is a destination and not a mirror.
 export function stampWeekday(iso) {
   const { year, month, day } = parts(iso);
-  return t('journal.date.stampWeekday', {
-    weekday: WEEKDAYS[new Date(year, month - 1, day).getDay()], day: pad(day), month: SHORT_MONTHS[month - 1],
-  });
+  const spelled = named(year, month, day);
+  return t('journal.date.stampWeekday', { weekday: spelled.weekday, day: spelled.day, month: spelled.month });
 }
 
 // "14 MAR" / "2026" — the two lines of the ink's margin column.
 export function stampStacked(iso) {
   const { year, month, day } = parts(iso);
-  return { head: t('journal.date.stampDay', { day: pad(day), month: SHORT_MONTHS[month - 1] }), year: String(year) };
+  const spelled = named(year, month, day);
+  return { head: t('journal.date.stampDay', { day: spelled.day, month: spelled.month }), year: String(year) };
 }
 
 // 02 NOV 25 — the run of other dates, where the column is narrow.
 export function stampCompact(iso) {
   const { year, month, day } = parts(iso);
-  return t('journal.date.stampCompact', { day: pad(day), month: SHORT_MONTHS[month - 1], year: String(year).slice(-2) });
+  const spelled = named(year, month, day);
+  return t('journal.date.stampCompact', { day: spelled.day, month: spelled.month, year: String(year).slice(-2) });
 }
 
 // 14 MAR 2026 — a trail chip.
 export function stampPlain(iso) {
   const { year, month, day } = parts(iso);
-  return t('journal.date.stampPlain', { day: pad(day), month: SHORT_MONTHS[month - 1], year });
+  const spelled = named(year, month, day);
+  return t('journal.date.stampPlain', { day: spelled.day, month: spelled.month, year });
 }
 
 // Months between two days, older first, to the nearest month. Rounding is on the calendar, not on an

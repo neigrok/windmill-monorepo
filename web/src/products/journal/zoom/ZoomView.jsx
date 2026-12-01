@@ -9,14 +9,11 @@ import { useToday } from '../usePages.js';
 import { buildYear } from './yearGrid.js';
 import { weekReadout } from './weekReadout.js';
 import { energyBars, moodBand } from '../scaleBands.js';
-import { SHORT_MONTHS } from '../echoes/echoDates.js';
+import { shortMonth } from '../echoes/echoDates.js';
+import { APP_LOCALE, FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { t } from '../i18n/index.js';
 
-const WEEKDAYS = [
-  t('journal.date.weekdayInitial.sun'), t('journal.date.weekdayInitial.mon'), t('journal.date.weekdayInitial.tue'),
-  t('journal.date.weekdayInitial.wed'), t('journal.date.weekdayInitial.thu'), t('journal.date.weekdayInitial.fri'),
-  t('journal.date.weekdayInitial.sat'),
-];
+const WEEKDAY_INITIAL = new Intl.DateTimeFormat(FORMAT_LOCALE, { weekday: 'narrow' });
 
 // Eleven hues in a 15px cell is not a design, it is a hope: the grid reads the five bands.
 function cellColor(day) {
@@ -27,7 +24,7 @@ function cellColor(day) {
 
 function dow(iso) {
   const [y, m, d] = iso.split('-').map(Number);
-  return WEEKDAYS[new Date(y, m - 1, d).getDay()];
+  return WEEKDAY_INITIAL.format(new Date(y, m - 1, d)).toLocaleUpperCase(APP_LOCALE);
 }
 
 export function ZoomView({ onClose, onPick, account = null }) {
@@ -82,8 +79,8 @@ export function ZoomView({ onClose, onPick, account = null }) {
           <div key={month.key} className="journal-zoom-month">
             <span className="journal-zoom-mlabel">
               {month.month === 1
-                ? t('journal.zoom.monthWithYear', { month: SHORT_MONTHS[0], year: String(month.year).slice(2) })
-                : SHORT_MONTHS[month.month - 1]}
+                ? t('journal.zoom.monthWithYear', { month: shortMonth(1), year: String(month.year).slice(2) })
+                : shortMonth(month.month)}
             </span>
             <div className="journal-zoom-days">
               {month.days.map((day) => (

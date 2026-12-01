@@ -29,7 +29,7 @@ export function TendingSection() {
     <Section title={t('roadmap.tending.title')}>
       <div style={{ padding: '2px 0 4px' }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
-          <span style={styles.primaryText}>{t('roadmap.tending.left', { remaining: remaining ?? '', limit: limit ?? '' })}</span>
+          <span style={styles.primaryText}>{t('roadmap.tending.left', { remaining: remaining ?? '', limit })}</span>
           {plan === 'pro' && <span style={styles.tag}>{t('roadmap.tending.proTag')}</span>}
         </div>
         <div style={bar}><span style={{ ...barFill, width: `${pct}%` }} /></div>

@@ -10,18 +10,14 @@ import { OpeningBar, OpeningGlyph } from '../OpeningMarks.jsx';
 import { useTreeDoor } from '../room/useTreeVisit.js';
 import { t } from '../i18n/index.js';
 import { kindChoices } from '../model/Legend.js';
+import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 
 const EMPTY_WORKSPACE = { subtasks: [], note: '', links: [] };
 const noop = () => {};
 
-const MONTHS = [
-  t('roadmap.time.months.jan'), t('roadmap.time.months.feb'), t('roadmap.time.months.mar'), t('roadmap.time.months.apr'),
-  t('roadmap.time.months.may'), t('roadmap.time.months.jun'), t('roadmap.time.months.jul'), t('roadmap.time.months.aug'),
-  t('roadmap.time.months.sep'), t('roadmap.time.months.oct'), t('roadmap.time.months.nov'), t('roadmap.time.months.dec'),
-];
-const MERIDIEMS = { am: t('roadmap.time.am'), pm: t('roadmap.time.pm') };
-// String() keeps a missing instant reading `undefined NaN`.
-const monthOf = (date) => String(MONTHS[date.getMonth()]);
+const MONTH_DAY = new Intl.DateTimeFormat(FORMAT_LOCALE, { month: 'short', day: 'numeric' });
+const MONTH_DAY_YEAR = new Intl.DateTimeFormat(FORMAT_LOCALE, { month: 'short', day: 'numeric', year: 'numeric' });
+const CLOCK = new Intl.DateTimeFormat(FORMAT_LOCALE, { hour: 'numeric', minute: '2-digit' });
 
 // Never seconds, never ticking.
 function relativeTime(at, now) {
@@ -33,21 +29,11 @@ function relativeTime(at, now) {
   if (hours < 24) return t('roadmap.ago.hoursShort', { count: hours });
   const days = Math.floor(hours / 24);
   if (days < 7) return t('roadmap.ago.daysShort', { count: days });
-  const date = new Date(at);
-  if (date.getFullYear() === new Date(now).getFullYear()) return t('roadmap.time.monthDay', { month: monthOf(date), date: date.getDate() });
-  return t('roadmap.time.monthDayYear', { month: monthOf(date), date: date.getDate(), year: date.getFullYear() });
+  return new Date(at).getFullYear() === new Date(now).getFullYear() ? MONTH_DAY.format(at) : MONTH_DAY_YEAR.format(at);
 }
 
 function absoluteTime(at) {
-  const date = new Date(at);
-  const meridiem = date.getHours() < 12 ? MERIDIEMS.am : MERIDIEMS.pm;
-  const hour = date.getHours() % 12 || 12;
-  const minute = String(date.getMinutes()).padStart(2, '0');
-  return t('roadmap.time.at', { month: monthOf(date), date: date.getDate(), year: date.getFullYear(), hour, minute, meridiem });
-}
-
-function shortDate(at) {
-  return t('roadmap.time.monthDay', { month: monthOf(new Date(at)), date: new Date(at).getDate() });
+  return `${MONTH_DAY_YEAR.format(at)} · ${CLOCK.format(at)}`;
 }
 
 // Authored intent that travels with the tree, distinct from the per-user workspace.
@@ -351,7 +337,7 @@ export function ReadOnlyStateChip({ state, hue, completedAt }) {
     return (
       <span style={{ ...base, background: hue.base, border: `1px solid ${hue.ring}`, color: 'var(--text-on-accent)' }}>
         <Icon name="check" size={13} color="#fff" />
-        {completedAt ? t('roadmap.step.doneOn', { date: shortDate(completedAt) }) : COLUMN_TITLES.done}
+        {completedAt ? t('roadmap.step.doneOn', { date: MONTH_DAY.format(completedAt) }) : COLUMN_TITLES.done}
       </span>
     );
   }

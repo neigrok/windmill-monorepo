@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, PersonStanding, Search, X } from 'lucide-react';
 import { t } from '../i18n/index.js';
-import { monthLabel, MONTHS_SHORT } from './history.js';
+import { monthLabel, monthShort } from './history.js';
 
 // The log's filters, each a control that opens its list: a column head (`<button aria-haspopup="dialog">`) at 760 and wider,
 // whose list is a non-modal dialog under it; below 760 a chip, whose list is a bottom sheet (`showModal`). `value` is what
@@ -176,7 +176,7 @@ export function DateList({ months, year, month, failure = false, onRetry, onPick
               <button type="button" disabled={count === 0} tabIndex={value === focused ? 0 : -1} aria-pressed={year === shown && month === value}
                 aria-label={t('gym.logbook.monthWorkouts', { month: monthLabel(shown, value), count })}
                 onClick={() => onPick({ year: shown, month: value })}>
-                <span>{MONTHS_SHORT[value - 1]}</span><small>{count || '–'}</small>
+                <span>{monthShort(value)}</span><small>{count || '–'}</small>
               </button>
             </span>;
           })}

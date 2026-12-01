@@ -4,6 +4,7 @@ import { register } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 register('../../../jsxLoader.mjs', import.meta.url);
 const React = (await import('react')).default;
@@ -122,9 +123,9 @@ test('PhoneSegments — counts abbreviate from 1,000 on the tabs and stay whole 
   const html = markup({ board });
   assert.deepEqual([...html.matchAll(/role="tab" [^>]*aria-label="([^"]+)" aria-selected="(true|false)"[^>]*>.*?label">([^<]+)<.*?count">([^<]+)</g)]
     .map((match) => `${match[3]} ${match[4]} · ${match[1]} · ${match[2]}`), [
-    'Locked 1.8k · Locked, 1,770 steps · false',
+    'Locked 1.8K · Locked, 1,770 steps · false',
     'Up next 30 · Up next, 30 steps · true',
-    'Done 3.2k · Done, 3,200 steps · false',
+    'Done 3.2K · Done, 3,200 steps · false',
   ]);
 });
 
@@ -166,7 +167,7 @@ let ready;
 function start() {
   ready ??= (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-phone-segments-test`,
-    plugins: [{ name: 'phone-segments-test',
+    plugins: [catalogImports(), { name: 'phone-segments-test',
       enforce: 'pre',
       resolveId(id) {
         if (id === '/phone-segments-entry.js') return '\0phone-segments-entry';

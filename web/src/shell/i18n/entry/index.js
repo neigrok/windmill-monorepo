@@ -1,5 +1,7 @@
-import { createTranslator } from '../../../platform/i18n/index.js';
+import { createTranslator, loadTranslation } from '../../../platform/i18n/index.js';
 import en from './en.json' with { type: 'json' };
 
-export const catalogs = { en };
-export const t = createTranslator(catalogs);
+export const translation = (locale) => Promise.all([
+  import(`./${locale}.json`, { with: { type: 'json' } }),
+]);
+export const t = createTranslator(en, await loadTranslation(translation));

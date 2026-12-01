@@ -5,6 +5,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { register } from 'node:module';
 import { beacon, withBrowserErrors, learnToSailNodes, boardEvents as events, focusedBoardStep as focused, boardColumns as columnsOf } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 register('../../../jsxLoader.mjs', import.meta.url);
 const React = (await import('react')).default;
@@ -120,7 +121,7 @@ let ready;
 function start() {
   ready ??= (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-board-controls-test`,
-    plugins: [{ name: 'board-controls-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'board-controls-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/board-controls-entry.js') return '\0board-controls-entry';
         if (id.endsWith('/telemetry/beacon.js')) return '\0board-controls-beacon';

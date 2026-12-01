@@ -153,10 +153,14 @@ function catalogOwnerOf(target) {
 
 const violations = { shellIntoProducts: [], productIntoProduct: [], productIntoAppChrome: [], catalogAcrossOwners: [], catalogByLoading: [], computedImports: [] };
 
-// A dynamic import whose module is not a string literal leads somewhere no rule here can see.
+// A dynamic import whose module is not a string literal leads somewhere no rule here can see. A catalog tier's index
+// alone names its catalogs by locale, as the build reads them (scripts/catalogs.js); the catalog test checks each one.
 const COMPUTED_IMPORT = /\bimport\s*\(\s*(?:[^'"\s]|$)/;
+const CATALOG_IMPORT = /^\s*import\(`(?:\.\.?\/)(?:[a-z]+\/)?\$\{locale\}\.json`, \{ with: \{ type: 'json' \} \}\),$/;
 for (const file of sourceFiles(SRC)) {
+  const tierIndex = /\/i18n\/(?:[a-z]+\/)?index\.js$/.test(file) && !file.startsWith(path.join(SRC, 'platform'));
   fs.readFileSync(file, 'utf8').split('\n').forEach((text, index) => {
+    if (tierIndex && CATALOG_IMPORT.test(text)) return;
     if (COMPUTED_IMPORT.test(text)) violations.computedImports.push(`src/${path.relative(SRC, file)}:${index + 1} imports a module it computes; name it as a string literal`);
   });
 }

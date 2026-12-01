@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -42,7 +43,7 @@ window.entryReady = true;
 let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-step-workspace-test`,
-    plugins: [{ name: 'step-workspace-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'step-workspace-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/workspace-entry.js') return '\0workspace-entry';
         if (id.endsWith('/telemetry/beacon.js')) return '\0workspace-beacon';

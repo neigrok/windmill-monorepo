@@ -5,6 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { beacon, withBrowserErrors } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -20,7 +21,7 @@ try {
 let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-scene-unavailable-test`,
-    plugins: [{ name: 'scene-unavailable-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'scene-unavailable-test', enforce: 'pre',
       resolveId(id, importer) {
         if (id === '/scene-unavailable-entry.js') return '\0scene-unavailable-entry';
         const file = id.startsWith('.') && importer ? resolve(dirname(importer), id) : id;

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { createServer } from 'vite';
 import { roomPage } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -28,7 +29,7 @@ window.paint = (props) => flushSync(() => root.render(React.createElement(Fixtur
 let server, browser, webkitBrowser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-shortcuts-test`,
-    plugins: [{ name: 'shortcuts-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'shortcuts-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/shortcuts-entry.js') return '\0shortcuts-entry';
         if (id.endsWith('/telemetry/beacon.js')) return '\0shortcut-events';

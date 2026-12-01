@@ -11,6 +11,7 @@ import { scene } from '../skillTreeViewHost.js';
 import { SyncSession } from '../../../../src/products/roadmap/sync/SyncSession.js';
 import { IDLE_MS } from '../../../../src/products/roadmap/sync/retirement.js';
 import { SYNC_STATUS } from '../../../../src/products/roadmap/copy.js';
+import { BUILD_TARGET, catalogImports } from '../../../../scripts/catalogs.js';
 
 // The room as Vite builds it, served by a server that is also its backend: REST, the socket on the same origin, and the
 // switch that turns every roadmap door into what the cutover answers, 410 `client-update-required`.
@@ -185,9 +186,9 @@ function api(request, response, path) {
 let browser, host;
 const ready = (async () => {
   const { output } = await build({
-    configFile: false, root, logLevel: 'silent', mode: 'development', plugins: [HOST_PLUGIN],
+    configFile: false, root, logLevel: 'silent', mode: 'development', plugins: [catalogImports(), HOST_PLUGIN],
     define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('') },
-    build: {
+    build: { target: BUILD_TARGET,
       write: false, minify: false, sourcemap: false, cssCodeSplit: false, modulePreload: false,
       rollupOptions: { input: '/retired-room-entry.js', output: { entryFileNames: 'host-entry.js' } },
     },

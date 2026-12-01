@@ -5,11 +5,12 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { beacon, withBrowserErrors } from '../../products/roadmap/browserFixture.js';
+import { catalogImports } from '../../../scripts/catalogs.js';
 
 let server, browser, origin;
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const ready = (async () => {
-  server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-auth-test`, plugins: [{
+  server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-auth-test`, plugins: [catalogImports(), {
     name: 'auth-upgrade-fixture', enforce: 'pre',
     configureServer(server) {
       server.middlewares.use('/auth-test', (_request, response) => {

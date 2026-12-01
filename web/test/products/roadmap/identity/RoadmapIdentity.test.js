@@ -6,6 +6,7 @@ import { createServer } from 'vite';
 import { beacon, withBrowserErrors, learnToSailNodes, boardEvents as events, focusedBoardStep as focused, boardColumns as columnsOf } from '../browserFixture.js';
 
 import { DEMO_BYLINE, LABELS, ROADMAP_VERBS } from '../../../../src/products/roadmap/copy.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -90,7 +91,7 @@ let ready;
 function start() {
   ready ??= (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-roadmap-identity-test`,
-    plugins: [{ name: 'roadmap-identity-test', enforce: 'pre',
+    plugins: [catalogImports(), { name: 'roadmap-identity-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/roadmap-identity-entry.js') return '\0roadmap-identity-entry';
         if (id.endsWith('/telemetry/beacon.js')) return '\0roadmap-identity-beacon';
@@ -391,7 +392,7 @@ for (const role of ['owner', 'reader']) {
     try {
       await withBrowserErrors(page, async () => {
         assert.deepEqual(await names(page), role === 'owner' ? ['Learn to sail', 'Board', 'Graph'] : ['Board', 'Graph']);
-        assert.deepEqual(await page.locator('.st-roadmap-progress').evaluate((figure) => [figure.textContent, figure.getAttribute('aria-label')]), ['3.2k/5k', '3,200 of 5,000 steps done']);
+        assert.deepEqual(await page.locator('.st-roadmap-progress').evaluate((figure) => [figure.textContent, figure.getAttribute('aria-label')]), ['3.2K/5K', '3,200 of 5,000 steps done']);
         if (role === 'owner') {
           await page.getByRole('button', { name: 'Learn to sail' }).click();
           await page.getByRole('dialog', { name: 'Roadmap' }).waitFor();

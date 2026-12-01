@@ -9,6 +9,7 @@ import { schemeParts } from '../log.js';
 import { SeedExercises } from '../domain/seedExercises.js';
 import { t } from '../i18n/landing/index.js';
 import './landingPictures.css';
+import { ladderLabels } from '../logger/ladder.js';
 
 // A scene of the room's night, 328 × 190 as the room draws it, scaled to the stage.
 function NightScene({ stage, children }) {
@@ -24,7 +25,7 @@ export function SetLogger({ stage }) {
     <NightScene stage={stage}>
       <div className="gyLogger">
         <div className="gyLogger-chips">
-          {['−10', '−2.5', '+2.5', '+10'].map((step) => <span key={step} className="gyChip">{step}</span>)}
+          {ladderLabels(100).map((step) => <span key={step} className="gyChip">{step}</span>)}
         </div>
         <p className="gyLogger-set">
           <span className="gyLogger-weight">100<span className="gyCaption">{unitSymbol(KG)}</span></span>

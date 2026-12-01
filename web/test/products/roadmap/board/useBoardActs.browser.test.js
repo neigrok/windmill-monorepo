@@ -6,6 +6,7 @@ import { parse } from 'acorn';
 import { chromium } from 'playwright';
 import { createServer, transformWithEsbuild } from 'vite';
 import { withBrowserErrors } from '../browserFixture.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const CLOCK_START = new Date('2026-11-02T12:00:00Z');
 
@@ -121,7 +122,7 @@ flushSync(() => root.render(React.createElement(Room)));
 let server, browser, origin;
 const ready = (async () => {
   server = await createServer({ configFile: false, root, cacheDir: `${root}/node_modules/.vite-board-acts-test`,
-    plugins: [{ name: 'board-acts-test',
+    plugins: [catalogImports(), { name: 'board-acts-test',
       resolveId(id) { if (id === '/board-acts-entry.js') return '\0board-acts-entry'; },
       load(id) { if (id === '\0board-acts-entry') return entry; },
       configureServer(server) {

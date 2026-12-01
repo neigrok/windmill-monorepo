@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import { beacon } from '../../products/roadmap/browserFixture.js';
 import { PRODUCTS } from '../../../src/shell/products.js';
 import { productLandingMain } from '../../../scripts/productLandingBody.mjs';
+import { BUILD_TARGET, catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const entry = `
@@ -30,7 +31,7 @@ let server, browser, origin;
 let mode = 'open';
 const ready = (async () => {
   const { output } = await build({ configFile: false, root, logLevel: 'silent', mode: 'development',
-    plugins: [{ name: 'product-landing-fixture', enforce: 'pre', resolveId(id) {
+    plugins: [catalogImports(), { name: 'product-landing-fixture', enforce: 'pre', resolveId(id) {
       if (id === '/product-landing.js') return '\0entry';
       if (id.endsWith('/auth/AuthProvider.jsx')) return '\0auth';
       if (id.endsWith('/auth/SignInDoor.jsx')) return '\0door';
@@ -42,7 +43,7 @@ const ready = (async () => {
       if (id === '\0door') return 'export const useSignInDoor = () => () => {}; export const useSignInDoorHost = () => () => {};';
       if (id === '\0events') return beacon;
       if (id === '\0sentry') return 'export function captureError(kind, operation, stack, route) { (window.captured ??= []).push([kind, operation, route]); }';
-    } }], build: { write: false, minify: false, cssCodeSplit: false, modulePreload: false,
+    } }], build: { target: BUILD_TARGET, write: false, minify: false, cssCodeSplit: false, modulePreload: false,
       rollupOptions: { input: '/product-landing.js', output: { entryFileNames: 'entry.js' } } } });
   const files = new Map(output.map((file) => ['/' + file.fileName, file.type === 'chunk' ? file.code : file.source]));
   const pictureOf = (path) => Object.entries(PICTURES).find(([, names]) => path !== '/entry.js' && path.endsWith('.js')

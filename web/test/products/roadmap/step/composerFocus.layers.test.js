@@ -6,6 +6,7 @@ import { createServer } from 'vite';
 import { parse } from 'acorn';
 import { beacon, withBrowserErrors, fixtureNodes } from '../browserFixture.js';
 import { COMPOSER, DELETE_CONFIRM, DISCARD_DRAFT, LABELS, PICKER, STEP_DETAIL } from '../../../../src/products/roadmap/copy.js';
+import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -53,7 +54,7 @@ let server, browser, origin, launching;
 const serving = (async () => {
   server = await createServer({
     configFile: false, root, cacheDir: `${root}/node_modules/.vite-focus-layers-test`,
-    plugins: [{
+    plugins: [catalogImports(), {
       name: 'focus-layers-test', enforce: 'pre',
       resolveId(id) {
         if (id === '/focus-layers-entry.js') return '\0focus-layers-entry';
