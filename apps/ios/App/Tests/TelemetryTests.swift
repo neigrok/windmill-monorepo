@@ -262,6 +262,12 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
       #expect(TelemetryPrivacy.properties(["verb": "share", "step": step, "url": "https://windmill.works/t/t_0000000000000001"]) ==
               ["verb": .label("share"), "step": .label(step)])
     }
+    for step in ["link", "copy"] {
+      for sent in ["now", "later"] {
+        #expect(TelemetryPrivacy.properties(["verb": "share", "step": step, "sent": sent]) == ["verb": .label("share"), "step": .label(step), "sent": .label(sent)])
+      }
+      #expect(TelemetryPrivacy.properties(["verb": "share", "step": step, "sent": "soon"]) == ["verb": .label("share"), "step": .label(step)])
+    }
     for (step, outcome) in [("publish", "ok"), ("private", "ok"), ("publish", "failed")] {
       #expect(TelemetryPrivacy.properties(["verb": "share", "step": step, "outcome": outcome, "title": "Learn to sail"]) ==
               ["verb": .label("share"), "step": .label(step), "outcome": .label(outcome)])

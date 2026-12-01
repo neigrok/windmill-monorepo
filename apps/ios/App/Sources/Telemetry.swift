@@ -167,13 +167,14 @@ nonisolated enum TelemetryPrivacy {
     // A roadmap's link and a shared roadmap's cover: the claimed form the address came in, whether the roadmap it named was
     // the person's own, and Fork's two ways, the web's instant one on a roadmap's own screen and browse on a gallery row;
     // a failed fork's request names its door, cover, attach or browse.
-    // Share, Export and the gallery (§7.3, §7.4): the verb Share's steps are told under, each step of the sheet, a page of
-    // the gallery read with what it came to, and Export's door, the root's title menu or a roadmap gone into's … menu,
-    // with whether the file was saved.
+    // Share, Export and the gallery (§7.3, §7.4): the verb Share's steps are told under, each step of the sheet, whether a
+    // link handed out opens now or once its change reaches Windmill, a page of the gallery read with what it came to, and
+    // Export's door, the root's title menu or a roadmap gone into's … menu, with whether the file was saved.
     "address": ["share", "app"],
     "mine": ["true", "false"],
     "mode": ["instant", "browse", "cover", "attach"],
     "verb": ["share"],
+    "sent": ["now", "later"],
     "legend": ["add", "rename", "describe", "recolor", "remove"],
     "count": ["0", "1", "2-5", "6-20", "21+"],
     "view": ["board", "graph"],

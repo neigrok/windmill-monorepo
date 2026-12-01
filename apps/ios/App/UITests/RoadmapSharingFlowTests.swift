@@ -248,6 +248,24 @@ import XCTest
     XCTAssertTrue(copy.exists)
   }
 
+  // 09.1d and 09.1f, through a model server that takes what the phone sends but holds every pull: the switch turned on and
+  // off again before the phone hears Windmill hold either change never says that only the person can view the roadmap,
+  // since Windmill may hold it public.
+  func testASwitchTurnedOnAndOffBeforeThePhoneHearsWindmillSaysTheLinkMayStillOpen() {
+    let app = launch("roadmap-share-unheard")
+    let toggle = app.switches["roadmap-share-public"], footer = app.staticTexts["roadmap-share-footer"]
+    XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
+    titleMenu("Learn to sail", item: "Share", in: app)
+    XCTAssertTrue(toggle.waitForExistence(timeout: 10) && toggle.isEnabled)
+    XCTAssertEqual(footer.label, "Only you can view this roadmap.")
+
+    toggle.switches.firstMatch.tap()
+    XCTAssertTrue(footer.waitForLabel("This link opens once the change reaches Windmill. Then anyone with it can view and fork this roadmap, and it can appear in the public gallery.", timeout: 10))
+    toggle.switches.firstMatch.tap()
+    XCTAssertTrue(app.buttons["roadmap-share-copy"].waitForNonExistence(timeout: 10))
+    XCTAssertEqual(footer.label, "The link keeps opening until the change reaches Windmill.")
+  }
+
   // 09.2a, on a phone never signed in: the switch waits for an account, the sentence says so, and Sign In opens the shell's
   // sign-in over the sheet.
   func testShareSignedOutWaitsForAnAccountAndOpensSignIn() {

@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import DomainKit
 import RoadmapDomain
+import SyncAPI
 
 // Share (Roadmap on iOS §7.4; Roadmap · iOS 09.1a to 09.2b): one switch on a root, which the title menu's Share raises over
 // the open roadmap. It reads the roadmap's visibility from the phone's copy and writes it by the domain's `SetVisibility`
@@ -18,9 +19,24 @@ final class ShareSheet: Identifiable {
   // The visibility the switch last wrote, which it shows until the phone's copy is read again with it, so it never snaps
   // back.
   private(set) var turned: Bool?
-  // Windmill holds the roadmap public: the visibility of the server's copy as the phone last heard it, its confirmed row,
-  // which a change made on the phone reaches once it is sent and received.
-  private(set) var publicOnWindmill = false
+  // What Windmill holds of the roadmap's visibility, as the phone last heard it; nil until read, or where the read failed,
+  // when the sheet says nothing of it.
+  private(set) var windmill: Heard?
+
+  // The confirmed row of the roadmap's meta, the server's copy as the phone last heard it: whether it holds the roadmap
+  // public, and whether it holds the phone's latest change of its visibility, the confirmed row then holding the stamp of
+  // the visibility the phone's copy holds. A change sent and taken is not heard until the phone next pulls. With no
+  // confirmed row, the visibility the roadmap was made with is no change.
+  struct Heard: Equatable {
+    let isPublic: Bool
+    let current: Bool
+
+    init(drawn: Record?, confirmed: Record?) throws {
+      isPublic = try confirmed.map { try RoadmapMeta(Fields($0)).visibility == "public" } ?? false
+      let stamp = drawn?.stamps["visibility"]
+      current = stamp == confirmed?.stamps["visibility"] || (confirmed == nil && stamp == drawn?.born)
+    }
+  }
 
   init(of tree: DomainKit.ID<RoadmapEntry>, room: RoadmapModel) {
     self.room = room
@@ -54,11 +70,21 @@ final class ShareSheet: Identifiable {
   func follow() {
     if turned == held { turned = nil }
     do {
-      let confirmed = try room.runner.read(tree.tree) { try $0.confirmed(RoadmapMeta.self, RoadmapMeta.singleton) }
-      publicOnWindmill = try confirmed.map { try RoadmapMeta(Fields($0)).visibility == "public" } ?? false
+      windmill = try room.runner.read(tree.tree) { (scope: Reader) throws -> Heard in
+        try Heard(drawn: scope.repository(RoadmapMeta.self).record(RoadmapMeta.singleton, in: .drawn),
+                  confirmed: scope.confirmed(RoadmapMeta.self, RoadmapMeta.singleton))
+      }
     } catch {
+      windmill = nil
       room.report(read: error)
     }
+  }
+
+  // The visibility the sheet shows may not be Windmill's yet: the phone holds a change of it Windmill has not been heard to
+  // hold, or Windmill holds another. Nothing is claimed while the roadmap is not open or what Windmill holds is unknown.
+  var unsent: Bool {
+    guard open != nil, let windmill else { return false }
+    return !windmill.current || windmill.isPublic != isPublic
   }
 
   // A step of the roadmap owns a subtree, which goes public with it (09.1c).
@@ -73,12 +99,12 @@ final class ShareSheet: Identifiable {
     return room.links?.sources.address(of: tree.description)
   }
 
-  // The sentence under the switch that is true now: signed out, why the switch waits (09.2a); while Windmill does not hold
-  // the phone's change yet, when its link opens (09.1d, 09.1e) or that the old link keeps opening (09.1f), offline adding
-  // when; else, offline, why the switch waits (09.2b), or who can see the roadmap (09.1a to 09.1c).
+  // The sentence under the switch that is true now: signed out, why the switch waits (09.2a); while the visibility it shows
+  // may not be Windmill's yet, when its link opens (09.1d, 09.1e) or, private, that the old link may keep opening (09.1f),
+  // offline adding when; else, offline, why the switch waits (09.2b), or who can see the roadmap (09.1a to 09.1c).
   var footer: String {
     if !signedIn { return String(localized: "Sign in to share a roadmap.") }
-    if isPublic && !publicOnWindmill {
+    if unsent && isPublic {
       switch (online, subtrees) {
       case (true, false): return String(localized: "This link opens once the change reaches Windmill. Then anyone with it can view and fork this roadmap, and it can appear in the public gallery.")
       case (true, true): return String(localized: "This link opens once the change reaches Windmill. Then anyone with it can view and fork this roadmap, subtrees included, and it can appear in the public gallery.")
@@ -86,7 +112,7 @@ final class ShareSheet: Identifiable {
       case (false, true): return String(localized: "This link opens once the change reaches Windmill, when you’re online again. Then anyone with it can view and fork this roadmap, subtrees included, and it can appear in the public gallery.")
       }
     }
-    if !isPublic && publicOnWindmill {
+    if unsent {
       if !online { return String(localized: "The link keeps opening until the change reaches Windmill, when you’re online again.") }
       return String(localized: "The link keeps opening until the change reaches Windmill.")
     }
@@ -117,14 +143,22 @@ final class ShareSheet: Identifiable {
 
   // Share Link, pressed: the address handed to the system's share sheet.
   func shared() {
-    room.telemetry.event("roadmap_verb", properties: ["verb": "share", "step": "link"])
+    handedOut(as: "link")
   }
 
   // Copy Link: the share address on the pasteboard.
   func copy() {
     guard let address else { return }
     UIPasteboard.general.url = address
-    room.telemetry.event("roadmap_verb", properties: ["verb": "share", "step": "copy"])
+    handedOut(as: "copy")
+  }
+
+  // The address handed out tells whether its link opens now, Windmill holding the change, or later, once it reaches it;
+  // where what Windmill holds is unknown, neither.
+  func handedOut(as step: String) {
+    var properties = ["verb": "share", "step": step]
+    if windmill != nil { properties["sent"] = unsent ? "later" : "now" }
+    room.telemetry.event("roadmap_verb", properties: properties)
   }
 
   // Sign In, signed out (09.2a): the shell's sign-in, over the sheet, which stands again once it closes.

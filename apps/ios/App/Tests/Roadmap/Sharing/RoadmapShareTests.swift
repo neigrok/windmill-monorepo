@@ -81,11 +81,12 @@ import SyncTesting
     let address = "https://windmill.works/t/\(sail.tree)"
     // Until the change reaches Windmill the link opens for no one, and the sentence says so first (09.1d); the address is
     // handed out all the same.
-    #expect(share.isPublic && !share.publicOnWindmill && share.address?.absoluteString == address)
+    #expect(share.isPublic && share.unsent && share.address?.absoluteString == address)
     #expect(share.footer == "This link opens once the change reaches Windmill. Then anyone with it can view and fork this roadmap, and it can appear in the public gallery.")
     #expect(model.band == nil)
+    share.copy()
     engine.sync()
-    await settle(engine, model) { share.publicOnWindmill }
+    await settle(engine, model) { !share.unsent }
     #expect(share.footer == "Anyone with this link can view and fork this roadmap, and it can appear in the public gallery.")
     #expect(try engine.drawn(sail.tree.tree, RoadmapMeta.type).first.map { (try RoadmapMeta(Fields($0))).reach } == "public")
     share.shared()
@@ -100,13 +101,14 @@ import SyncTesting
     #expect(!share.isPublic && share.address == nil)
     #expect(share.footer == "The link keeps opening until the change reaches Windmill.")
     engine.sync()
-    await settle(engine, model) { !share.publicOnWindmill }
+    await settle(engine, model) { !share.unsent }
     #expect(share.footer == "Only you can view this roadmap.")
     #expect(told(telemetry) == [
       "roadmap_verb step=open verb=share",
       "roadmap_verb outcome=ok step=publish verb=share",
-      "roadmap_verb step=link verb=share",
-      "roadmap_verb step=copy verb=share",
+      "roadmap_verb sent=later step=copy verb=share",
+      "roadmap_verb sent=now step=link verb=share",
+      "roadmap_verb sent=now step=copy verb=share",
       "roadmap_verb outcome=ok step=private verb=share",
     ])
   }
@@ -130,13 +132,13 @@ import SyncTesting
     await settle(engine, model) { model.shown?.rows.values.contains { $0.opening?.owned == true } == true }
     model.openShare()
     let share = try #require(model.share)
-    #expect(share.subtrees && share.isPublic && !share.publicOnWindmill)
+    #expect(share.subtrees && share.isPublic && share.unsent)
     #expect(share.footer == "This link opens once the change reaches Windmill. Then anyone with it can view and fork this roadmap, subtrees included, and it can appear in the public gallery.")
     phone.online = false
     #expect(share.footer == "This link opens once the change reaches Windmill, when you’re online again. Then anyone with it can view and fork this roadmap, subtrees included, and it can appear in the public gallery.")
     phone.online = true
     engine.sync()
-    await settle(engine, model) { share.publicOnWindmill }
+    await settle(engine, model) { !share.unsent }
     #expect(share.footer == "Anyone with this link can view and fork this roadmap, subtrees included, and it can appear in the public gallery.")
   }
 
@@ -164,7 +166,7 @@ import SyncTesting
     #expect(share.isPublic)
     phone.online = true
     engine.sync()
-    await settle(engine, model) { share.publicOnWindmill }
+    await settle(engine, model) { !share.unsent }
     #expect(share.footer == "Anyone with this link can view and fork this roadmap, and it can appear in the public gallery.")
 
     share.turn(public: false)
@@ -173,7 +175,7 @@ import SyncTesting
     #expect(share.footer == "The link keeps opening until the change reaches Windmill, when you’re online again.")
     phone.online = true
     engine.sync()
-    await settle(engine, model) { !share.publicOnWindmill }
+    await settle(engine, model) { !share.unsent }
     #expect(share.footer == "Only you can view this roadmap.")
   }
 
@@ -205,6 +207,22 @@ import SyncTesting
     #expect(share.footer == "Sign in to share a roadmap.")
     share.signIn()
     #expect(told(telemetry) == ["roadmap_verb step=open verb=share", "roadmap_verb step=sign_in verb=share"])
+  }
+
+  // A roadmap made on the phone that Windmill has never heard of is private there too: the visibility it was made with is
+  // no change still to reach Windmill (09.1a).
+  @Test func aRoadmapWindmillHasNeverHeardOfIsOnlyThePersons() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    try RoadmapFixture.plantLearnToSail(runner)
+    let (phone, telemetry) = (Phone(), TelemetryRecorder())
+    let model = room(engine, runner, memory, phone: phone, telemetry: telemetry)
+    model.roomOpened()
+    await settle(engine, model) { model.shown != nil }
+    model.openShare()
+    let share = try #require(model.share)
+    #expect(share.windmill?.isPublic == false && share.windmill?.current == true && !share.unsent)
+    #expect(share.footer == "Only you can view this roadmap.")
   }
 
   // The sheet stands while the phone's copy is read again and goes once another roadmap is open; a roadmap gone into has
