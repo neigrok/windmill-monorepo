@@ -151,7 +151,7 @@ for (const browserName of ['chromium', 'webkit']) {
       const trigger = page.getByRole('button', { name: 'Your roadmaps', exact: true });
       await trigger.click();
       await page.getByText('No roadmaps in this account.', { exact: true }).waitFor();
-      const newTree = page.getByRole('button', { name: 'New tree', exact: true });
+      const newTree = page.getByRole('button', { name: 'New roadmap', exact: true });
       assert.equal(await newTree.evaluate((element) => document.activeElement === element), true, await page.evaluate(() => document.activeElement.outerHTML));
       assert.equal(await page.getByRole('textbox').count(), 0);
       assert.equal(await page.getByRole('button', { name: 'Retry list', exact: true }).count(), 0);

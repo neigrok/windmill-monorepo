@@ -175,7 +175,7 @@ export function RecoveryTreeSwitcher({ place, listHeld = null, onPickTree, onNew
       </div>}
       {(onNew || onBrowse) && <div className="st-recovery-divider" />}
       {onNew && <button type="button" className="st-recovery-action st-recovery-new" onClick={() => act('new', onNew)}>
-        <span className="st-recovery-bud" aria-hidden />{t('roadmap.switcher.newTree')}
+        <span className="st-recovery-bud" aria-hidden />{ROADMAP_SHEET.newRoadmap}
       </button>}
       {onBrowse && <button type="button" className="st-recovery-action" onClick={() => act('browse', onBrowse)}>
         <span className="st-recovery-public" aria-hidden><Compass size={14} /></span><span>{ROADMAP_SHEET.plantedInPublic}</span><ArrowRight size={13} aria-hidden />

@@ -675,7 +675,6 @@
   "roadmap.switcher.deleteTree": "Delete {title}",
   "roadmap.switcher.keep": "Keep",
   "roadmap.switcher.nameLabel": "Tree name",
-  "roadmap.switcher.newTree": "New tree",
   "roadmap.switcher.progress": "{done} of {total}",
   "roadmap.switcher.rename": "Rename {title}",
   "roadmap.switcher.synced": "synced",
