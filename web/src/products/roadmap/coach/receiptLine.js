@@ -50,7 +50,18 @@ export function receiptLine(receipt, fate = null) {
       if (prerequisites.length === 0) return cut({ step }, (shown) => t('roadmap.coach.receipt.created', { step: shown.step }));
       if (prerequisites.length === 1) return cut({ step, prerequisite: prerequisites[0] ?? '' }, (shown) => t('roadmap.coach.receipt.createdAfter', { step: shown.step, prerequisite: shown.prerequisite }));
       return cut({ step, prerequisite: prerequisites[0] ?? '' }, (shown) => t('roadmap.coach.receipt.createdAfterMore', { step: shown.step, prerequisite: shown.prerequisite, more: prerequisites.length - 1 }));
-    case 'drafted': return t('roadmap.coach.receipt.drafted', { fields: fields.map((field) => t(`roadmap.coach.receipt.field.${field}`)).join(', ') });
+    case 'drafted': {
+      /** @type {Record<string, string>} */
+      const rows = {
+        label: t('roadmap.coach.receipt.field.label'),
+        description: t('roadmap.coach.receipt.field.description'),
+        kind: t('roadmap.coach.receipt.field.kind'),
+        requires: t('roadmap.coach.receipt.field.requires'),
+        opens: t('roadmap.coach.receipt.field.opens'),
+        links: t('roadmap.coach.receipt.field.links'),
+      };
+      return t('roadmap.coach.receipt.drafted', { fields: fields.map((field) => rows[field] ?? field).join(', ') });
+    }
     case 'changed':
       if (fields.length === 0 && items.length === 1) return cut({ item: items[0] ?? '' }, (shown) => t('roadmap.coach.receipt.subtaskAdded', { item: shown.item }));
       if (fields.length === 0) return cut({ step }, (shown) => t('roadmap.coach.receipt.subtasksAdded', { step: shown.step, count: items.length }));
