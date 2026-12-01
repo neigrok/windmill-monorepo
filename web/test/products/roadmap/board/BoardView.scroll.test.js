@@ -138,6 +138,33 @@ window.climb = async () => {
   await window.settle();
 };
 
+// Watches every frame until stopped: how far any card in view moved beyond the scroll since the frame before.
+window.watchSlip = () => {
+  const scroller = window.scrollers()[0];
+  let last = inView(scroller);
+  let lastTop = scroller.scrollTop;
+  let worst = 0;
+  let over = 0;
+  let stopped = false;
+  const watch = () => {
+    if (stopped) return;
+    const top = scroller.scrollTop;
+    const now = inView(scroller);
+    let slip = 0;
+    for (const [id, at] of now) if (last.has(id)) slip = Math.max(slip, Math.abs(at - last.get(id) + top - lastTop));
+    worst = Math.max(worst, slip);
+    if (slip > 20) over += 1;
+    last = now;
+    lastTop = top;
+    requestAnimationFrame(watch);
+  };
+  requestAnimationFrame(watch);
+  window.stopSlip = () => {
+    stopped = true;
+    return { worst: Math.round(worst), over20: over };
+  };
+};
+
 // Scrolls from the top to the bottom, step px a frame, and times every frame.
 window.scrollThrough = async (step) => {
   const scroller = window.scrollers()[0];
@@ -495,6 +522,39 @@ for (const engine of ['chromium', 'webkit']) {
           back: { before: fromBottom.end, after: fromBottom.end, end: back.end, rail: 'done' },
           deep: { before: fromBottom.end - 4000, after: fromBottom.end - 4000, end: deep.end, rail: 'locked' },
         });
+      });
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+// WebKit renders a settle before it announces the wheel's scroll; the run still takes it up. What is left is the run easing
+// back into place as the view rises, a few px a notch.
+for (const engine of ['chromium', 'webkit']) {
+  test(`${engine} 1440: a slow wheel up from deep among unmeasured cards moves no card in view beyond the scroll but for the ease-back`, async (t) => {
+    await ready;
+    const { page } = await openCap({ width: 1440, height: 900 }, 'desktop', engine);
+    try {
+      await withBrowserErrors(page, async () => {
+        await page.getByRole('button', { name: 'Show all 4,000' }).click();
+        const box = await page.evaluate(async () => {
+          const scroller = window.scrollers()[0];
+          scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) / 2;
+          await window.settle();
+          const view = scroller.getBoundingClientRect();
+          return [view.left + view.width / 2, view.top + view.height / 2];
+        });
+        await page.mouse.move(box[0], box[1]);
+        await page.evaluate(() => window.watchSlip());
+        for (let notch = 0; notch < 30; notch += 1) {
+          await page.mouse.wheel(0, -350);
+          await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+        }
+        await page.evaluate(() => window.settle());
+        const slip = await page.evaluate(() => window.stopSlip());
+        t.diagnostic(`${engine} 1440 slow wheel up: worst slip ${slip.worst} px, ${slip.over20} frames over 20 px`);
+        assert.deepEqual({ over20: slip.over20, easeBackOnly: slip.worst <= 10 }, { over20: 0, easeBackOnly: true });
       });
     } finally {
       await page.close();
