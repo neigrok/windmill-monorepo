@@ -425,3 +425,12 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
   }
   return { page, errors, requests };
 }
+
+// The Shell's head over the room, in a host opened with `shell`: a verb's own control where the head shows one, and the ⋯
+// that holds the rest (every verb under 760px).
+export const headControl = (page, name) => page.getByRole('banner').getByRole('button', { name, exact: true });
+export const headMore = (page) => page.getByRole('banner').locator('[data-room-actions-more]:visible');
+export async function chooseInHead(page, name, input = 'click') {
+  await headMore(page)[input]();
+  await page.getByRole('menu').getByRole('menuitem', { name, exact: true })[input]();
+}

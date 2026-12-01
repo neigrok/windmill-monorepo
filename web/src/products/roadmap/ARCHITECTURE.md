@@ -13,10 +13,10 @@ point for the component showcase.
 | `SkillTreeView.jsx` | The room's composition: it wires the hooks in `room/` and mounts every surface below |
 | `i18n/`, `copy.js`, `resume.js`, `reportFailure.js` | The catalogs every visible string reads from; the words and count sentences several surfaces read; the newest roadmap as the home card and the landing offer it back, and the person's roadmaps it is read from; the static-name Sentry report |
 | `OpeningMarks.jsx` | The marks of a step that opens a tree, its subtree or the tree its pointer names: one glyph and one bar for the Board, the step, the Graph's chrome and a node's centre |
-| `room/` | What the room holds: the load and its two readings of a roadmap (roadmap's own sync with the switch off, and the device's copy with it on, with a roadmap's birth there) and where the tree sits, the view, progress, the scene, the open step, the tree a step opens and the way back, the row's verbs, the band, who holds the roadmap and the lines that tell its owner a change of theirs landed |
+| `room/` | What the room holds: the load and its two readings of a roadmap (roadmap's own sync with the switch off, and the device's copy with it on, with a roadmap's birth there) and where the tree sits, the view, progress, the scene, the open step, the tree a step opens and the way back, the row's reads and the verbs it publishes in the Shell's head, the band, who holds the roadmap and the lines that tell its owner a change of theirs landed |
 | `model/` | Graph validation, trunk selection, unlock rules, what a step's tree has come to and where a tree sits among the trees, the rule the device judges its own trees by, and what attaching one sets aside, legend, workspace and spatial queries, and the domain's read of what a delete or a Reset would do (`effects.js`). Independent of React and WebGL |
-| `identity/` | The row above both views: title, roadmap sheet and switcher, view switch |
-| `guide/` | The tree's guide: its draft and bound, who sees it and where a save goes, the guides of the holder's trees above it, its entry on the tree (in the identity row from 744px, in the owner’s Roadmap sheet on phones, below the head for phone readers) and the note it opens |
+| `identity/` | The row above both views: title, roadmap sheet and switcher, progress, view switch, Find and Next |
+| `guide/` | The tree's guide: its draft and bound, who sees it and where a save goes, the guides of the holder's trees above it, its entry on the tree (in an owner's title menu from 744px, in the owner’s Roadmap sheet on phones, beside a visitor's title from 744px, below the head for phone readers) and the note it opens |
 | `board/` | Query and columns, regroup, held actions, the shared toast, card gestures and selection |
 | `step/` | The shared step document, workspace, composer and its picker, the tree picker and its choices, and the step's address |
 | `graph/`, `graph/tree/`, `graph/tablet/` | Canvas chrome, docks, writes, selection and what a changed lattice does to the picture; the desktop step panel; the tablet's panel |
@@ -94,12 +94,22 @@ scroll; crossing 744px rebuilds the columns, and a column that folds to a rail s
 stands again.
 
 Share links and the demo mount inside the roadmap room's Shell (`inRoom` on the route's answer), keeping their
-URLs; the Shell is their way home and their Sign in. From 744px every room shares one 52px head: no mark,
-room links from the 16px edge with 16px gaps, and 44px-high targets that reserve each label's bold width. The active
-room is bold primary text without a fill. Below 744px only roadmap registers `sharedShell`: every role gets
-the drawn phone Shell, while Home, journal and gym keep their mark and phone geometry. Seat selection is the
-same at every band: signed-out shared or status rooms show *Sign in*; other rooms keep the avatar with its
-Appearance and Settings popover.
+URLs; the Shell is their way home and their Sign in. Every room shares one 52px head: the brand mark at the left, the
+room tabs as 30px pills at its centre from 744px (they give way toward the mark where the head's end is wider than
+its half), and at its end the room's status, the verbs the room publishes and the account seat. Roadmap registers
+`signInSeat`: signed out, its seat is a ghost-pill *Sign in*, as a room's with a status is; other rooms keep the
+avatar with its Appearance and Settings popover. On a phone the status or the Sign in pill takes the mark's room, and
+tabs that do not fit beside the head's ends scroll, the current room's in view.
+
+**The head's verbs.** `room/useHeadVerbs.js` publishes the room's verbs through the Shell's room-actions lease
+(`shell/roomActions.jsx`) once the room stands on a roadmap it has read, and releases the lease as the room leaves. An
+owner gets Share (an icon), ✦ (an icon, Coach where its switch has it, else Ask AI, its tooltip naming ⌘K) and the
+labelled New step, with Activity (A), Export, Roadmap settings and Keyboard shortcuts behind the head's ⋯, Keyboard
+shortcuts only while a fine pointer may be present. A visitor gets Share and the labelled Fork. Under 760px the head's
+⋯ holds them all. An owner's Share hangs `ShareDialog` from the icon that chose it; from a row of the ⋯, which is gone
+as it runs, it stands as the dialog. A visitor's Share copies the link and says so. Roadmap settings opens the settings
+page on the roadmap's sections (`/app/settings#roadmap`). New step's composer, Ask AI and Coach return focus to the
+head's control that opened them, or the ⋯ that held it; Activity closes back to the ⋯ (`focusRoomAction`).
 
 While the Board is shown, `coverBeneath` in `composerFocus.js` makes everything stacked under its layer inert,
 the Graph's overlays and legend included. The identity sits above that layer and stays operable; step detail,
@@ -405,7 +415,7 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
     stands behind `COACH_ON` (`coach/coachSwitch.js`), where the room draws it ([Roadmap Coach in the room](#roadmap-coach-in-the-room)).
   - Such a room draws no presence and hands its session neither to a reconnect nor to a claim of the device's trees: the
     engine reconnects, and its lineage rule takes what the device holds at sign-in.
-- **Export.** The row's Export writes the room's picture (below), here `ReplicaRoadmap.seed` and the owner's marks.
+- **Export.** The head's Export writes the room's picture (below), here `ReplicaRoadmap.seed` and the owner's marks.
   Settings' export (`readReplicaRoadmaps` in `settings/exportArchive.js`) opens a reading of no roadmap, which subscribes and
   holds what it reads as any reading does and lets go when the export ends, and asks nothing of the server itself:
   `readEveryRoadmap` waits until the device has read the person's list and every roadmap in it, or, where the engine
@@ -623,16 +633,16 @@ with the way out (*Detach one side.*, *Choose another, or detach it.*) for the p
 
 The host mounts one `RoadmapIdentity` above both layers for every role and band, passing `demo` for the
 sample. It persists across switches and precedes the Board in DOM and tab order. While the Board awaits its
-roadmap the row names no title or progress and offers no Share; after a failed load it offers no switch.
-`room/useRowVerbs.js` owns the query handoff, read models and verbs that route to Share, Fork, Ask AI
-and shortcuts.
+roadmap the row names no title or progress; after a failed load it offers no switch. The row holds the title, a
+visitor's guide beside it from 744px, progress, the view switch (each view named beside its glyph from 744px, the glyphs alone
+on a phone), *Find a step* and the Graph's Next; the room's verbs are the head's. `room/useRowVerbs.js` owns the query
+handoff, the read models, the switcher and the sheet.
 
 | Room's width | Row |
 |---|---|
-| 1280px and up | *Find a step* and Ask AI in full |
-| 1024–1279px | Find and Ask AI fold to icons |
-| 744–1023px | Ask AI and Share move into More |
-| Below 744px | Owners open the roadmap sheet from the title |
+| 1280px and up | *Find a step* in full, its tooltip naming / |
+| 744–1279px | Find folds to an icon |
+| Below 744px | Owners open the roadmap sheet from the title ⌄ |
 
 A folded *Find a step* closes once the press that took its focus has landed, so closing never moves a control out from under that press.
 
@@ -645,7 +655,8 @@ remains available to assistive technology while closed. Presses emit `roadmap_gr
 
 **Keys.** From 744px `/` focuses *Find a step* on either view, and G switches Board and Graph for owners and
 readers when the Graph is available. Without WebGL2, G does nothing and its Board / Graph help row is absent.
-A non-empty Graph search hands off to the Board with its query and field focus kept. ⌘K is Ask AI. A opens
+A non-empty Graph search hands off to the Board with its query and field focus kept. ⌘K is Ask AI, or Coach where its
+switch has it. A opens
 Activity from 744px when its destination is available; on phones it does nothing. `boardKey` in `shortcuts/shortcutMap.js` owns the
 Board's keys and their shared typing and covered-layer refusal: a step open over either view, a dialog or the
 composer prevents them acting. C completes a focused Up next card, or says what completes one that opens a tree; Backspace and Delete start a nine-second
@@ -658,13 +669,13 @@ wait wherever focus stands in the cover, and ⌘K with them, while Escape still 
 **Focus.** Each surface restores its own opener: Dialog and the Ask AI and Fork sheets share `useDialogFocus`;
 the composer uses `useComposerFocus`. `design-system/feedback/dialogFocus.js` owns focusable elements and Tab
 wrapping for Dialog and Board layers. Restores leave an intentional focus target outside the surface alone.
-More and the roadmap sheet close and focus their surviving trigger before invoking a verb. Menus share
-keyboard navigation through `BoardControls`. `popoverDismissal.js` owns outside-pointer, outside-focus
-and Escape dismissal for More, What's next and Sort. Focus moving to a containing surface during an
-inside pointer press keeps the popover open, including Safari's unfocused button clicks. Genuine focus
-departure, to another control or off the page, preserves its destination. Escape returns to the trigger,
-and so does an outside press on More or What's next, which also cancels the mousedown WebKit still sends
-after a finger's cancelled pointerdown.
+The roadmap sheet closes and focuses the title before invoking a destination, and the head's ⋯ closes and focuses
+itself before its verb runs, so what the verb opens returns focus there. Menus share keyboard navigation through `BoardControls`.
+`popoverDismissal.js` owns outside-pointer, outside-focus and Escape dismissal for What's next and Sort. Focus moving
+to a containing surface during an inside pointer press keeps the popover open, including Safari's unfocused button
+clicks. Genuine focus departure, to another control or off the page, preserves its destination. Escape returns to the
+trigger, and so does an outside press on What's next, which also cancels the mousedown WebKit still sends after a
+finger's cancelled pointerdown.
 
 **The guide.** A tree carries one guide, plain text its owner writes on what the tree is and how to work it, which agents
 receive through MCP; people see the same text. `GuideDraft` counts it in code points as the server does: the counter speaks
@@ -767,8 +778,9 @@ reduced motion. The note dissolves in and out over 160ms. `useGraphGeometry` cle
 refusal banner, dock, legend and camera controls; the Guide adds no canvas reservation. Opening its modal leaves
 that framing unchanged.
 
-**The roadmap sheet.** `RoadmapSheet` owns title search above eight roadmaps and the keyboard-aware search and
-New roadmap footer; `roadmapSearch.js` owns the threshold, trimmed title match and highlight offsets in the
+**The roadmap sheet.** `RoadmapSheet` holds the roadmap's name and progress, its guide, Your roadmaps, New roadmap and
+Planted in public; the room's verbs are the head's ⋯. It owns title search above eight roadmaps and the keyboard-aware
+search and New roadmap footer; `roadmapSearch.js` owns the threshold, trimmed title match and highlight offsets in the
 original text after Unicode lowercasing. Its current row comes from the host projection, with up next and
 locked counts from the same unfiltered Board model as Next. At 1,000 or more total steps it uses
 `exactProgress` when both state counts are supplied, otherwise the truthful done/total `progressLabel`. Other
@@ -828,7 +840,7 @@ item with its own completion mark, its description a quote and its links' addres
 back to the same steps. Kind changes are inline comments, keeping the nested list uninterrupted in Markdown viewers.
 Indentation preserves primary prerequisites; additional prerequisites become a `needs also` line of the description, and
 a step no first step reaches, as on a loop, is written after the rest. Kind descriptions, link labels and the workspace
-are outside the paste format. The row's Export writes the room's
+are outside the paste format. The head's Export writes the room's
 picture of the open roadmap, a subtree included, with a step whose delete is held left out. Settings exports every roadmap
 of the person's list as a zip (`buildExportArchive`), a subtree being no row of it: from the server and this device's store
 (`readAccountRoadmaps`), or where the room reads the device's copy, from there (`readReplicaRoadmaps`, Reading the device's
@@ -839,19 +851,17 @@ read nothing downloads and the line is the export's error.
 phone views receive the tappable `DeviceLine`. A restored paused account keeps `lapsed` true after reload;
 the line reads `LAPSED_SESSION` and `roadmap_device_line` reports `line: 'lapsed'`.
 
-**Activity.** Desktop and tablet owners open it through the row or A on either view. The feed never opens
+**Activity.** Owners open it from the head's ⋯, and from 744px by A, on either view. The feed never opens
 itself and carries no unread signal. On desktop, opening it from the Board switches to the Graph dock, so
-without WebGL2 neither the row nor A offers it. The tablet panel and phone page remain available. At
+without WebGL2 neither the head nor A offers it. The tablet panel and the phone's sheet remain available. At
 744–1023px a separate panel keeps the current view usable; its rows open step details, and X, Escape or the
-callback closes it and returns focus to More, which reads `activityOpen` to stay pressed. It stands at 172px
+callback closes it and returns focus to the head's ⋯. It stands at 172px
 from the page top, or 12px below the measured row, Board filter strip or Graph refusal banner when those reach
-lower. The room mounts it in whichever layer the view shows, so it paints beneath the row's menus and the Board's
-sort menu. Phone owners open
-Activity as a page inside the roadmap sheet: with at most eight roadmaps the entry and the page share a 611px
-footprint capped by the viewport; Back, an edge swipe or the first Escape
-returns to the roadmap page, and a row closes the
-sheet before opening its step. `activity/ActivityRows.jsx` owns the shared rows, removed-step treatment and
-empty state.
+lower. The room mounts it in whichever layer the view shows, so it paints beneath the row's Next and the Board's
+sort menu. A phone owner's Activity is a sheet of its own (`ActivitySheet`), 611px tall and capped by the viewport,
+opened from the head's ⋯; Escape, the scrim and Close return focus to that ⋯, and a row closes the sheet before
+opening its step. `activity/ActivityRows.jsx` owns the shared rows, the tablet panel, the phone's sheet, the
+removed-step treatment and the empty state.
 
 **Ask AI** uses an overlay from 744px and a modal dock on phones, with examples above its field. The dock
 reuses composer viewport tracking to clear the keyboard. Escape and the scrim dismiss it. Submitting closes
@@ -1184,17 +1194,16 @@ the room's band. `coach/RoomCoach.jsx` draws it.
 | 744–1159px | A bottom sheet inside the room, over a scrim |
 | below 744px | A page inside the room at `#/app/<treeId>/coach` (`coach/coachAddress.js`), `?step=<id>` on it naming the step the conversation is about |
 
-**Doors.** The row's Coach button stands in Ask AI's place, an icon while the row folds and a chip with its ⌘K keycap
-from 1280px. An owner's tablet More and phone roadmap sheet carry it, so beside a panel docked in a window under 1440px
-an owner's Coach is in More. ⌘K opens it, or returns to its field, over a step as over the Board, and waits under a
-dialog. A step's ⋯ menu asks about that step. A reader has the row's button from 744px and, on a phone, the step's menu
-alone. Each tells `roadmap_coach_opened` with its entry, and so does an opening that comes by the page's address:
-`link` for a link to it, `traverse` for the browser's Back or Forward onto it. The row's button says whether Coach is
-open (`aria-expanded`). Opening shows a fresh chat, about the roadmap or the step, unless the conversation the room
-holds still has its turn running on this page or a proposal waiting. Esc, Close and the page's Back close it, and
-focus returns to what opened it, or, where that is gone, to the row's Coach button, its More or its title. The return
-waits for the room to have measured itself again, so an owner who opened Coach from the row in a window of 1160 to
-1439px gets the Coach button back, which the docked room's tablet row had folded into More. Focus goes into History
+**Doors.** An owner's ✦ in the Shell's head stands in Ask AI's place, its tooltip naming ⌘K; under 760px it is a row
+of the head's ⋯. ⌘K opens it, or returns to its field, over a step as over the Board, and waits under a dialog; a press
+of ⌘K before the room has read its roadmap is kept and answered once it has, and the head offers no ✦ until then. A
+step's ⋯ menu asks about that step. A reader's head has no ✦: a reader opens Coach by ⌘K or a step's menu. Each tells
+`roadmap_coach_opened` with its entry (`head`, `more`, `key`, `step`), and so does an opening that comes by the page's
+address: `link` for a link to it, `traverse` for the browser's Back or Forward onto it. Opening shows a fresh chat,
+about the roadmap or the step, unless the conversation the room holds still has its turn running on this page or a
+proposal waiting. Esc, Close and the page's Back close it, and focus returns to what opened it, or, where that is gone,
+to the head's ✦ or the ⋯ that holds it, else the phone's title. The return waits for the room to have measured itself
+again, as a panel that leaves gives the room its width back. Focus goes into History
 and What Coach Read as each takes the conversation's place, and stays in History's list as a row is deleted, so Esc
 closes Coach from there too.
 
@@ -1487,13 +1496,15 @@ device line takes precedence.
 **The Shell's slot.** The room-status service separates its registration lease from the current payload. An
 eligible owner keeps that lease while idle; releasing it removes the Shell slot, and a superseded lease can
 neither publish nor release the next room. The Shell mounts an empty polite live region before its first text
-and keeps the node across idle, Saving, Saved and Offline. From 744px the line is visible; phones show the
-short form where supplied. Registered phone rooms reserve the status slot and keep the mark hidden throughout
-the visit, so status changes do not move navigation. From 744px status hugs its words, 16px left of the seat;
-the room links stay fixed as the status changes, and the seat's target ends 16px from the viewport edge.
+and keeps the node across idle, Saving, Saved and Offline. From 1280px the line is visible; narrower, the short
+form where supplied. Registered phone rooms reserve the status slot and keep the mark hidden throughout the visit,
+so status changes do not move navigation. From 744px status hugs its words, 16px before what follows it; the room
+tabs stay fixed as the status changes wherever the head's end leaves them its centre, and the seat's target ends 16px
+from the viewport edge.
 Phone device-only rooms keep an empty publication for the Sign in seat, with their device text below the identity row. Readers
-and the demo publish nothing: on phones `sharedShell` alone gives them the same links and seat, with no slot, and
-the global offline notice stays theirs. The global offline notice yields only while a room publishes
+and the demo publish nothing: roadmap's `signInSeat` alone gives them the Sign in seat, with no slot, and the global
+offline notice stays theirs. The device lines' short forms are *On this device* and *Signed out*, so the line and the
+room's verbs fit beside the centred tabs. The global offline notice yields only while a room publishes
 `connectivity: 'offline'`, before first paint; a registration or device-only line does not replace it.
 An eligible signed-in room subscribes to the platform sync session and publishes Offline inside the same
 publish that turns it offline, so React renders both together and never commits the global notice; its

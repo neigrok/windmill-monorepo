@@ -62,8 +62,7 @@ matching the container does not establish that its inherited text is current.
   at least 40px tall, a 5px padding and a list that hugs its words. The Roadmap file's Instrument boards (I.05, I.06 in
   section `1755:5287`) swap the two fills and draw 36px rows 2px apart, a 6px padding and a 248px list. They draw the
   group hairline in `--border-subtle`, which equals the list's fill at night, so the build draws it in
-  `--border-default`. Under 760px the head's ⋯ is the 44px glyph button gym's head draws, where I.06 draws a 32px pill
-  with the Ellipsis icon. For the designer: settle the menu once in the Design System library, for every room.
+  `--border-default`. For the designer: settle the menu once in the Design System library, for every room.
 
 ### Sync engine
 
@@ -1155,14 +1154,14 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 - **Roadmap Coach on the web · allowance used, signed in.** Built with gym's web sentence and its *use again on* line and
   no button (Roadmap Coach R-12); signed out it is the iPhone's sentence with Sign in. No web board draws either. To
   draw: both notices in the panel.
-- **Roadmap Coach on the web · the phone's roadmap sheet (08.3).** The board draws four full-width rows. The shipped
-  roadmap sheet keeps its form, the title, the guide row, its verbs as four tiles, Activity and the roadmaps list, with
-  Coach the first tile in the soft brand fill and brand ink. To draw: 08.3 on the shipped sheet.
+- **Roadmap Coach on the web · the phone's roadmap sheet (08.3).** The board draws Coach among four full-width rows of
+  the roadmap sheet. The shipped phone reaches Coach as a row of the head's ⋯, where Roadmap I.06 draws every verb;
+  the sheet keeps the title, the guide row and the roadmaps list. To draw: 08.3 against I.06.
 - **Roadmap Coach on the web · the Shell's head on the phone's page (08.1).** The board draws the head 44 px tall; the
   shipped Shell's head is 52 px, and the Coach page stands under it. To redraw 08.1 on the 52 px head.
-- **Roadmap Coach on the web · a reader on a phone.** A reader's phone sheet has no Coach tile, so a reader on a phone
-  reaches Coach from a step's menu alone. No board draws a reader's Coach below 1440 (10.1 is the panel). To draw or
-  rule: a reader's door to Coach on a phone.
+- **Roadmap Coach on the web · a reader's door.** A reader's head carries Share and Fork (Roadmap I.11) and no ✦, so a
+  reader reaches Coach by ⌘K and a step's menu alone, at every width. 10.1 draws a reader's panel opened from the
+  row's Coach button, which the head no longer has. To draw or rule: a reader's door to Coach.
 - **Roadmap Coach on the web · the phone's page on a share opened by its path.** A share opened as `/t/<id>` has no hash
   for the page's address to stand on, so the Coach page is held in the room's state there and the browser's Back does not
   close it; its own Back does. To rule: whether a share's Coach page needs an address.
@@ -1397,8 +1396,8 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   the step menu. A polite live region announces the count and the bulk bar is a named Selection region with a count heading.
   Proposed, awaiting the owner: *Select steps* in the roadmap sheet and a selection state with none chosen (25.19–25.22).
   The follow-up node is `rb-multi-select-keyboard`.
-- **Board · desktop Activity without WebGL2.** At 1024px and above Activity lives in the Graph dock, so the row's Activity offer and
-  A shortcut are absent when WebGL2 is unavailable. The tablet panel and phone sheet page remain available. No approved frame draws
+- **Board · desktop Activity without WebGL2.** At 1024px and above Activity lives in the Graph dock, so the head's Activity row and
+  the A shortcut are absent when WebGL2 is unavailable. The tablet panel and the phone's Activity sheet remain available. No approved frame draws
   a Graph-less desktop Activity destination; the follow-up is to draw that destination and its entry.
 - **Board · a reader's empty roadmap without WebGL2.** Every visit without WebGL2 opens on the Board. An empty reader roadmap keeps
   its identity and zero-step count without the owner's *Your first step* title, body or New step offer. No approved frame draws this
@@ -1455,8 +1454,8 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 - **Shell · avatar visual.** From 744px the 30px avatar sits inside a 44px target. The signed-in visual uses the filled product
   `Avatar`; 16.01 and 16.02 draw a 28px `--surface-card` chip with an initial.
 - **Shell · signed-out Appearance.** Home, journal and gym keep the ghost avatar's Appearance (Light, Dark, System), Sign in
-  and Settings popover at every width. Shared or status rooms keep their Sign in text seat; a signed-out roadmap visitor
-  reaches Appearance through Home's avatar. 16.01's Home signed-out row (626:38890 and dark 627:39049) and Shared Shell
+  and Settings popover at every width. The roadmap room and a room with a status keep their Sign in seat, a ghost pill; a
+  signed-out roadmap visitor reaches Appearance through Home's avatar. 16.01's Home signed-out row (626:38890 and dark 627:39049) and Shared Shell
   290:7085's Account=Signed out variant still draw *Sign in* for Home, journal and gym from 744px, against the owner's ruling
   to keep the avatar seat. A designer is updating those drawings.
 - **Demo · coach card on a phone.** [P4](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=64-2) draws the
@@ -2478,8 +2477,6 @@ Android. It and the product differ in these places.
   field. The build follows the iPhone (`docs/design/ios/workout-in-flight.md`, 03.23D.4): Enter, a phone keyboard's done
   key included, lands the value and drops the field, and only Log set logs, so a lifter who taps done after typing a load
   does not log the set before lifting it. The component's description is corrected, or the owner rules otherwise.
-- **The web's desktop head.** The Gym file's 08W boards and the Shell file's board 20 draw the desktop head with the
-  brand mark and centred rooms; `chrome.css` hides the mark from 744 px and left-aligns the rooms.
 - **The published Gym library lags its file** (last published 2026-09-25): its Web shell / Desktop lacks the mark and
   bottom panel, and its Gym Tab, Set row, Set line, Editable number and Action band bind the retired Gym · Colour
   collection. It needs the owner's Publish.

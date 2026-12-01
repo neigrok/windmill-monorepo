@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
-import { ACTIVITY, COMPOSER, DELETE_CONFIRM, EMPTY_ROADMAP, GRAPH_UNAVAILABLE, LABELS, ROADMAP_SHEET, ROADMAP_VERBS, STEP_DETAIL, VIEW_SWITCH, deletedToast, progressLabel } from '../../../src/products/roadmap/copy.js';
+import { chooseInHead, headControl, headMore, hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { ACTIVITY, COMPOSER, DELETE_CONFIRM, EMPTY_ROADMAP, GRAPH_UNAVAILABLE, LABELS, ROADMAP_VERBS, STEP_DETAIL, VIEW_SWITCH, deletedToast, progressLabel } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
 
@@ -97,7 +97,7 @@ for (const width of [1440, 1024, 744]) {
 
 for (const width of [1440, 1024, 744, 390]) {
   hostTest(`Chromium: Graph doors close while surviving Activity stays usable at ${width}`, async () => {
-    const { page, errors } = await openHost({ width, noWebgl2: true });
+    const { page, errors } = await openHost({ width, noWebgl2: true, shell: true });
     try {
       await page.locator('.st-board-card[data-step-id="wind"]').click();
       await page.locator('.st-board-step-layer article').waitFor();
@@ -109,13 +109,12 @@ for (const width of [1440, 1024, 744, 390]) {
       await page.keyboard.press('a');
       if (width >= 1024) {
         assert.equal(await page.locator('.st-roadmap-activity-panel, .st-detail-panel--open .st-activity').count(), 0);
-        await page.getByRole('button', { name: ROADMAP_VERBS.more, exact: true }).click();
+        await headMore(page).click();
         assert.equal(await page.getByRole('menuitem', { name: ROADMAP_VERBS.activity, exact: true }).count(), 0);
       } else if (width === 744) {
         await page.locator('.st-roadmap-activity-panel').waitFor();
       } else {
-        await page.locator('.st-roadmap-title-button').click();
-        await page.getByRole('dialog', { name: ROADMAP_SHEET.title, exact: true }).getByRole('button', { name: ROADMAP_VERBS.activity, exact: true }).click();
+        await chooseInHead(page, ROADMAP_VERBS.activity);
         await page.getByRole('dialog', { name: ACTIVITY.heading, exact: true }).waitFor();
       }
       assert.equal(await page.locator('.st-roadmap-identity').getAttribute('data-view'), 'board');
@@ -181,14 +180,14 @@ hostTest('Chromium: phone Graph reason uses the toast slot without replacing a h
 });
 
 hostTest('Chromium: a scene-less owner can complete, Undo, create and edit', async () => {
-  const { page, errors } = await openHost({ noWebgl2: true });
+  const { page, errors } = await openHost({ noWebgl2: true, shell: true });
   try {
     await page.locator('.st-board-card[data-step-id="wind"]').focus();
     await page.keyboard.press('c');
     await page.locator('.st-board-toast-undo').waitFor();
     await page.locator('.st-board-toast-undo').click();
     await page.waitForFunction(() => document.querySelector('.st-roadmap-progress')?.getAttribute('aria-label') === '1 of 3 steps done');
-    await page.getByRole('button', { name: LABELS.newStep, exact: true }).first().click();
+    await headControl(page, LABELS.newStep).click();
     await page.getByRole('textbox', { name: COMPOSER.name, exact: true }).fill('Practice knots');
     await page.getByRole('button', { name: COMPOSER.create, exact: true }).click();
     await page.locator('.st-board-card-title').filter({ hasText: 'Practice knots' }).waitFor();

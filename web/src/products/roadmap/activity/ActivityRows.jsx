@@ -1,5 +1,6 @@
 import React from 'react';
 import { Icon, IconButton } from '../../../design-system';
+import { Sheet } from '../board/BoardControls.jsx';
 import { ACTIVITY, LABELS, ROADMAP_VERBS } from '../copy.js';
 import { ActorAvatar, EventSentence, relativeTime } from './grammar.jsx';
 
@@ -38,5 +39,16 @@ export function ActivityPanel({ top, groups, nodesById, onClose, onOpenStep }) {
       </div>
       <ActivityRows groups={groups} nodesById={nodesById} onOpenStep={onOpenStep} />
     </aside>
+  );
+}
+
+// The phone's Activity, a sheet the head's ⋯ opens; a row closes it before its step opens.
+export function ActivitySheet({ groups, nodesById, onClose, onOpenStep }) {
+  return (
+    <Sheet host={document.body} variant="roadmap" className="st-activity-sheet" title={ACTIVITY.heading} onClose={onClose}>
+      <div className="st-activity-sheet-rows">
+        <ActivityRows groups={groups} nodesById={nodesById} onOpenStep={onOpenStep} />
+      </div>
+    </Sheet>
   );
 }

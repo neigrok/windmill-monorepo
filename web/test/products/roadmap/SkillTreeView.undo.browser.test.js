@@ -1,7 +1,7 @@
 // A toast's Undo reverts its own act on every band; ⌘Z and ⇧⌘Z stay the session's global stack across both views.
 
 import assert from 'node:assert/strict';
-import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { headControl, hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 import { LABELS } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
@@ -156,12 +156,12 @@ hostTest('Chromium: a revert that throws reports its static operation and claims
 });
 
 hostTest('Chromium: Ask AI answers in its pill, opens its reason, and Undo says what it reverted', async () => {
-  const { page, errors } = await openHost({ width: 1440, broad: true });
+  const { page, errors } = await openHost({ width: 1440, broad: true, shell: true });
   try {
     await page.route('**/v1/trees/t_sail/tend', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       status: 'done', summary: 'Added 1 step', edits: 1, created: ['knots'], detail: 'One step fits here.',
     }) }));
-    await page.getByRole('button', { name: 'Ask AI', exact: true }).click();
+    await headControl(page, 'Ask AI').click();
     await page.locator('.st-tend-input, input[placeholder], textarea').last().fill('Add a step');
     await page.keyboard.press('Enter');
     const pill = page.locator('.st-toast');

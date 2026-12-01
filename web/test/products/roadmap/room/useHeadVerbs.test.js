@@ -1,0 +1,220 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { LABELS, LINK_COPIED, ROADMAP_VERBS } from '../../../../src/products/roadmap/copy.js';
+import { closuresIn } from '../sourceClosures.js';
+
+const verbs = await closuresIn('room/useHeadVerbs.js');
+const icons = Object.fromEntries(['Activity', 'Download', 'GitFork', 'Keyboard', 'Plus', 'Settings2', 'Share2', 'Sparkle'].map((name) => [name, name]));
+
+// What the room publishes through the head's lease as it stands, each action as the head reads it.
+function published(room) {
+  const leased = [];
+  const select = new Proxy({}, { get: (_, id) => `select:${id}` });
+  const publish = verbs.effectWith('lease.current.publish(actions', {
+    ...icons, ROADMAP_VERBS, LABELS, t: (key) => key, select,
+    lease: { current: { publish: (actions) => leased.push(...actions) } },
+    standing: true, shareable: true, owner: true, coachOn: false, canTend: true, canAddStep: true, forkable: false,
+    activityEnabled: true, pointerFine: true, ...room,
+  });
+  publish();
+  return leased.map(({ id, label, icon, labelled, overflow, keys, onSelect }) => ({ id, label, icon, labelled, overflow, keys, onSelect }));
+}
+
+const share = { id: 'share', label: ROADMAP_VERBS.shareRoadmap, icon: 'Share2', labelled: undefined, overflow: undefined, keys: undefined, onSelect: 'select:share' };
+const askAI = { id: 'askAI', label: ROADMAP_VERBS.askAI, icon: 'Sparkle', labelled: undefined, overflow: undefined, keys: 'Meta+K', onSelect: 'select:askAI' };
+const coach = { id: 'coach', label: 'roadmap.coach.title', icon: 'Sparkle', labelled: undefined, overflow: undefined, keys: 'Meta+K', onSelect: 'select:coach' };
+const newStep = { id: 'newStep', label: LABELS.newStep, icon: 'Plus', labelled: true, overflow: undefined, keys: undefined, onSelect: 'select:newStep' };
+const fork = { id: 'fork', label: ROADMAP_VERBS.fork, icon: 'GitFork', labelled: true, overflow: undefined, keys: undefined, onSelect: 'select:fork' };
+const activity = { id: 'activity', label: ROADMAP_VERBS.activity, icon: 'Activity', labelled: undefined, overflow: true, keys: 'A', onSelect: 'select:activity' };
+const exporting = { id: 'export', label: ROADMAP_VERBS.export, icon: 'Download', labelled: undefined, overflow: true, keys: undefined, onSelect: 'select:export' };
+const settings = { id: 'settings', label: ROADMAP_VERBS.roadmapSettings, icon: 'Settings2', labelled: undefined, overflow: true, keys: undefined, onSelect: 'select:settings' };
+const shortcuts = { id: 'shortcuts', label: ROADMAP_VERBS.keyboardShortcuts, icon: 'Keyboard', labelled: undefined, overflow: true, keys: '?', onSelect: 'select:shortcuts' };
+
+test('an owner\'s head carries Share, ✦ and New step, with Activity, Export, Roadmap settings and Keyboard shortcuts behind its ⋯', () => {
+  assert.deepEqual(published({}), [share, askAI, newStep, activity, exporting, settings, shortcuts]);
+  assert.deepEqual(published({ coachOn: true, canTend: false }), [share, coach, newStep, activity, exporting, settings, shortcuts],
+    'where Coach is on, ✦ summons it in Ask AI\'s place');
+  assert.deepEqual(published({ canTend: false }), [share, newStep, activity, exporting, settings, shortcuts], 'with neither, no ✦');
+  assert.deepEqual(published({ pointerFine: false }), [share, askAI, newStep, activity, exporting, settings],
+    'Keyboard shortcuts stands only where a keyboard or a mouse may be');
+  assert.deepEqual(published({ canAddStep: false, activityEnabled: false, shareable: false }), [askAI, settings, shortcuts],
+    'a roadmap the Board has not read offers no New step or Export, a subtree no Share, and Activity only where it can open');
+});
+
+test('a visitor\'s head carries Share and the labelled Fork, and nothing stands while the roadmap loads', () => {
+  const visitor = { owner: false, canTend: false, canAddStep: false, activityEnabled: false, forkable: true };
+  assert.deepEqual(published(visitor), [share, fork]);
+  assert.deepEqual(published({ ...visitor, coachOn: true }), [share, fork], 'Coach\'s ✦ is the owner\'s');
+  assert.deepEqual(published({ ...visitor, forkable: false, shareable: false }), []);
+  assert.deepEqual(published({ standing: false }), []);
+  assert.deepEqual(published({ ...visitor, standing: false }), []);
+});
+
+test('each verb tells one roadmap_verb, head from its own control and more from a row, and Coach tells only its opening', () => {
+  for (const [anchor, door] of [['the head control', 'head'], [null, 'more']]) {
+    for (const owner of [true, false]) {
+      const calls = [];
+      const room = {
+        owner, boardActive: owner, breakpoint: owner ? 'desktop' : 'phone',
+        coach: { summon: (entry, options) => calls.push(['coach', entry, { ...options }]) },
+        openShare: (from) => calls.push(['share dialog', from]),
+        copyLink: () => calls.push(['copy link']),
+        openTend: () => calls.push(['ask AI']),
+        newStep: (from) => calls.push(['new step', from]),
+        openFork: () => calls.push(['fork']),
+        openActivity: () => calls.push(['activity']),
+        exportRoadmap: () => calls.push(['export']),
+        openShortcuts: () => calls.push(['shortcuts']),
+      };
+      const select = verbs.callback('select', {
+        latest: { current: room },
+        track: (name, props) => calls.push([name, { ...props }]),
+        requestNavigation: ({ key, run }) => run({ navigate: (href) => calls.push([key, href]) }),
+        ROADMAP_SETTINGS: '/app/settings#roadmap',
+      })();
+      for (const id of ['share', 'coach', 'askAI', 'newStep', 'fork', 'activity', 'export', 'settings', 'shortcuts']) select[id](anchor);
+      const told = (verb) => ['roadmap_verb', { verb, door, view: owner ? 'board' : 'graph', band: owner ? 'desktop' : 'phone' }];
+      assert.deepEqual(calls, [
+        told('share'), owner ? ['share dialog', anchor] : ['copy link'],
+        ['coach', door, anchor ? { opener: anchor } : {}],
+        told('askAI'), ['ask AI'],
+        told('newStep'), ['new step', anchor],
+        told('fork'), ['fork'],
+        told('activity'), ['activity'],
+        told('export'), ['export'],
+        told('settings'), ['head:settings', '/app/settings#roadmap'],
+        told('shortcuts'), ['shortcuts'],
+      ]);
+    }
+  }
+});
+
+test('a visitor\'s Share copies the link, treats a clipboard refusal as an outcome and discards stale successes', async () => {
+  for (const outcome of ['done', 'failed', 'left']) {
+    const calls = [];
+    const shareRequestRef = { current: 0 };
+    const copy = verbs.callback('copyLink', {
+      treeId: 'sail', LINK_COPIED, shareRequestRef, currentTreeIdRef: { current: 'sail' },
+      graphViewRef: { current: true },
+      treeShareUrl: (id) => `https://windmill.test/t/${id}`,
+      navigator: { clipboard: { writeText: async (url) => {
+        calls.push(['copy', url]);
+        if (outcome === 'failed') throw new Error('denied');
+        if (outcome === 'left') shareRequestRef.current += 1;
+      } } },
+      showToast: (message, props) => calls.push(['toast', message, { ...props }]),
+      track: (name, props) => calls.push(['event', name, { ...props }]),
+    });
+    await copy();
+    assert.deepEqual(calls, [
+      ['copy', 'https://windmill.test/t/sail'],
+      outcome === 'failed'
+        ? ['event', 'roadmap_graph_toast', { act: 'link', outcome: 'failed' }]
+        : ['event', 'link_copy', {}],
+      ...(outcome === 'done' ? [
+        ['toast', 'Link copied', { surface: 'graph', act: 'link', holdMs: 6000 }],
+        ['event', 'roadmap_graph_toast', { act: 'link', step: 'shown' }],
+      ] : []),
+    ]);
+  }
+});
+
+test('Export uses displayed nodes through a held deletion and reports unexpected download failure', () => {
+  const original = { id: 'sail', title: 'Learn to sail', kinds: [{ id: 'sky', label: 'Learn' }], nodes: [{ id: 'wind' }, { id: 'dock' }] };
+  const displayed = [{ id: 'dock' }];
+  const completed = new Set(['dock']);
+  for (const failed of [false, true]) {
+    const calls = [];
+    const error = new Error('download failed');
+    const exportRoadmap = verbs.callback('exportRoadmap', {
+      projectionRef: { current: original }, boardTree: { nodes: displayed }, completed,
+      buildRoadmapExport: (tree, progress) => {
+        assert.deepEqual({ ...tree }, { ...original, nodes: displayed });
+        assert.equal(progress.completed, completed);
+        return { name: 'sail.md', text: 'plan' };
+      },
+      downloadExport: (file) => {
+        calls.push(['download', file]);
+        if (failed) throw error;
+      },
+      reportRoadmapFailure: (operation, failure) => calls.push(['failure', operation, failure]),
+      track: (name, props) => calls.push(['event', name, { ...props }]),
+    });
+    exportRoadmap();
+    assert.deepEqual(calls, [
+      ['download', { name: 'sail.md', text: 'plan' }],
+      ...(failed ? [['failure', 'roadmap-export', error]] : []),
+      ['event', 'roadmap_export', { outcome: failed ? 'failed' : 'done', door: 'more' }],
+    ]);
+  }
+});
+
+test('Export without a projection or displayed tree reports a failed outcome without an Issue', () => {
+  for (const [projection, boardTree] of [[null, { nodes: [] }], [{ id: 'sail' }, null]]) {
+    const calls = [];
+    const exportRoadmap = verbs.callback('exportRoadmap', {
+      projectionRef: { current: projection }, boardTree,
+      buildRoadmapExport: () => assert.fail('unavailable exports must not build'),
+      downloadExport: () => assert.fail('unavailable exports must not download'),
+      reportRoadmapFailure: () => assert.fail('unavailable projections are expected'),
+      track: (name, props) => calls.push([name, { ...props }]),
+    });
+    exportRoadmap();
+    assert.deepEqual(calls, [['roadmap_export', { outcome: 'failed', door: 'more' }]]);
+  }
+});
+
+test('Activity hands the desktop Board to the Graph, keeps the tablet\'s and the phone\'s view, and toggles closed', () => {
+  for (const breakpoint of ['desktop', 'tablet', 'phone']) {
+    const calls = [];
+    const scope = {
+      requestNavigation: ({ run }) => run({}),
+      activityEnabled: true, feedVisible: false, breakpoint, boardActive: true,
+      switchView: (view, options) => calls.push(['view', view, options.keepFocus]),
+      setSelectedId: (id) => calls.push(['select', id]), showActivity: () => calls.push('open'),
+      closeActivity: () => calls.push('close'),
+      track: (name, props) => calls.push([name, { ...props }]),
+    };
+    const open = (overrides) => verbs.callback('openActivity', { ...scope, ...overrides });
+    open()('key');
+    assert.deepEqual(calls, [
+      ['roadmap_verb', { verb: 'activity', door: 'key', view: 'board', band: breakpoint }],
+      ...(breakpoint === 'desktop' ? [['view', 'tree', true]] : []), ['select', null], 'open',
+    ]);
+    calls.length = 0;
+    open()();
+    assert.deepEqual(calls, [...(breakpoint === 'desktop' ? [['view', 'tree', true]] : []), ['select', null], 'open'], 'the head\'s row tells its own verb');
+    calls.length = 0;
+    open({ feedVisible: true })();
+    assert.deepEqual(calls, ['close']);
+    calls.length = 0;
+    open({ activityEnabled: false })();
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('Activity closes back to the head\'s control that holds it', () => {
+  const calls = [];
+  const close = verbs.callback('closeActivity', {
+    hideActivity: () => calls.push('hide'),
+    requestAnimationFrame: (frame) => frame(),
+    focusRoomAction: (id) => calls.push(['focus', id]),
+  });
+  close();
+  assert.deepEqual(calls, ['hide', ['focus', 'activity']]);
+});
+
+test('an Activity row opens its step and closes Activity, keeping the way back to the Graph', () => {
+  for (const canvasView of [false, true]) {
+    const calls = [];
+    const graphStepReturnRef = { current: false };
+    const open = verbs.callback('openActivityStep', {
+      requestNavigation: ({ run }) => run({}),
+      hideActivity: () => calls.push(['close']), canvasView, graphStepReturnRef,
+      address: { open: (id, source) => calls.push(['step', id, source]) },
+    });
+    open('course');
+    assert.deepEqual(calls, [['close'], ['step', 'course', 'activity']]);
+    assert.equal(graphStepReturnRef.current, canvasView);
+  }
+});

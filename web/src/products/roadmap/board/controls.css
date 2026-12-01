@@ -72,18 +72,6 @@
   outline: 2px solid var(--color-brand);
   outline-offset: -4px;
 }
-.st-board-keycap {
-  flex-shrink: 0;
-  padding: 2px 6px;
-  border: 1px solid var(--border-default);
-  border-radius: 6px;
-  background: var(--surface-sunken);
-  font-family: var(--font-text);
-  font-weight: 500;
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--text-secondary);
-}
 .st-board-find--phone {
   flex: 1;
   min-width: 0;
@@ -992,28 +980,6 @@
   margin: 0;
   font: 400 14px/20px var(--font-text);
   color: var(--text-secondary);
-}
-
-.st-roadmap-sheet-verbs {
-  display: flex;
-  gap: var(--space-2);
-}
-
-.st-roadmap-sheet-verbs button {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: var(--space-3) var(--space-1);
-  border: 0;
-  border-radius: var(--radius-lg);
-  background: var(--surface-sunken);
-  color: var(--text-primary);
-  font: 700 15px/20px var(--font-text);
-  cursor: pointer;
 }
 
 .st-roadmap-sheet-label {

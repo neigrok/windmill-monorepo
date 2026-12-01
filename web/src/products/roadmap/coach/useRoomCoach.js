@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { useSyncReplica } from '../../../platform/sync/react.js';
 import { readNavigation, requestNavigation, subscribeNavigation } from '../../../shell/navigation.js';
+import { focusRoomAction } from '../../../shell/roomActions.jsx';
 import { track } from '../../../telemetry/beacon.js';
 import { CoachThread, Conversation } from '../domain/conversation.js';
 import { t } from '../i18n/index.js';
@@ -126,9 +127,8 @@ export function useRoomCoach(room) {
     });
   }, [turns]);
 
-  // Where Coach closes, focus returns to what opened it, or to the row's Coach button, its More or its title. The return
-  // waits for the room to have measured itself again: a panel that leaves gives the room its width back, and with it the
-  // band whose row holds the button the panel's docking had folded into More.
+  // Where Coach closes, focus returns to what opened it, or else to the head's ✦ or the ⋯ that holds it, or the phone's
+  // title. The return waits for the room to have measured itself again, as a panel that leaves gives the room its width.
   const wasOpen = useRef(false);
   useEffect(() => {
     if (open === wasOpen.current) return undefined;
@@ -142,9 +142,8 @@ export function useRoomCoach(room) {
     const measured = new ResizeObserver(() => {
       measured.disconnect();
       const from = opener.current;
-      const row = root.querySelector('[data-roadmap-coach], [data-roadmap-more], .st-roadmap-title-button');
-      const target = from?.isConnected && !from.closest('[inert]') ? from : row;
-      target?.focus({ preventScroll: true });
+      if (from?.isConnected && !from.closest('[inert]')) from.focus({ preventScroll: true });
+      else if (!focusRoomAction('coach')) root.querySelector('.st-roadmap-title-button')?.focus({ preventScroll: true });
     });
     measured.observe(root);
     return () => measured.disconnect();
@@ -181,11 +180,11 @@ export function useRoomCoach(room) {
     return conversation?.proposals.some((proposal) => proposal.state === 'pending') ?? false;
   }, [turns]);
 
-  // A door of the room opens Coach: the row, ⌘K, the tablet's More, the phone's sheet (`entry`), or a step's menu with
-  // the step to ask about. Open already, it returns to the field. On a phone the page takes an address of its own. A
+  // A door of the room opens Coach: the head's ✦ or the row of its ⋯, ⌘K (`entry`), or a step's menu with the step to ask
+  // about. Open already, it returns to the field. On a phone the page takes an address of its own. A
   // press in the room's first moment, before it has read its roadmap, is kept and answered once it has.
   const early = useRef(null);
-  const summon = useCallback((entry, { stepId = null, opener: from = document.activeElement, transaction = null } = {}) => {
+  const summon = useCallback((entry, { stepId = null, opener: from = document.activeElement } = {}) => {
     if (!latest.current?.ready || !turns) {
       early.current = { entry, options: { stepId, opener: from } };
       return;
@@ -199,7 +198,6 @@ export function useRoomCoach(room) {
     else if (!open) setChat((shown) => (continues(shown) ? shown : { thread: null, stepId: null }));
     setAsked((count) => count + 1);
     if (frame !== 'page') setHeld(true);
-    else if (transaction?.pushEntry) pushPage(transaction, stepId);
     else requestNavigation({ key: 'coach:open', run: (tx) => pushPage(tx, stepId) });
   }, [turns, open, frame, continues]);
   const answers = room?.ready === true && turns !== null;

@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { headMore, hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 import { ROADMAP_VERBS, SORT_MENU, nextChip, sortButtonLabel } from '../../../src/products/roadmap/copy.js';
 
 const selectors = {
-  more: { trigger: '[data-roadmap-more]', popup: '.st-roadmap-menu', item: '[role="menuitem"]' },
   next: { trigger: '.st-roadmap-popover-anchor .st-roadmap-chip[aria-haspopup="dialog"]', popup: '.st-roadmap-next', item: '.st-roadmap-next-card' },
   sort: { trigger: '.st-board-sort-button', popup: '.st-board-sort-popover', item: '[role="menuitemradio"]' },
 };
@@ -29,59 +28,68 @@ export function menuCases({ browserType, width }) {
     const options = { browserName, width, touch: input === 'tap' };
     const label = `${browserName}: ${input} at ${width}px`;
 
-    hostTest(`${label} activates every More item and returns focus from its destination`, async () => {
-      const { page, errors } = await openHost(options);
+    hostTest(`${label} activates every verb in the head's ⋯ and returns focus to it from each destination`, async () => {
+      const { page, errors } = await openHost({ ...options, shell: true });
       const verbs = [];
+      const backOnMore = () => page.waitForFunction(() => document.activeElement?.matches('[data-room-actions-more]'));
       const pick = async (verb, name) => {
-        await openMenu(page, 'more', input);
-        await page.getByRole('menuitem', { name, exact: true })[input]();
-        await page.locator(selectors.more.popup).waitFor({ state: 'detached' });
+        await headMore(page)[input]();
+        await page.getByRole('menu').getByRole('menuitem', { name, exact: true })[input]();
+        await page.getByRole('menu').waitFor({ state: 'detached' });
         verbs.push(verb);
       };
+      // A touchscreen alone may have no keyboard: Keyboard shortcuts stands only where a fine pointer may be.
+      const fine = input === 'click';
       try {
-        if (width === 744) {
+        await headMore(page)[input]();
+        assert.deepEqual(await page.getByRole('menu').locator('[role="menuitem"], [role="separator"]').evaluateAll((rows) => rows.map((row) => (row.getAttribute('role') === 'separator' ? '—' : row.textContent))),
+          width < 760
+            ? ['New step', ROADMAP_VERBS.askAI, ROADMAP_VERBS.shareRoadmap, '—', ROADMAP_VERBS.activity, ROADMAP_VERBS.export, ROADMAP_VERBS.roadmapSettings, ...(fine ? [ROADMAP_VERBS.keyboardShortcuts] : [])]
+            : [`${ROADMAP_VERBS.activity}A`, ROADMAP_VERBS.export, ROADMAP_VERBS.roadmapSettings, ...(fine ? [`${ROADMAP_VERBS.keyboardShortcuts}?`] : [])]);
+        await page.keyboard.press('Escape');
+        await page.getByRole('menu').waitFor({ state: 'detached' });
+        if (width < 760) {
           await pick('askAI', ROADMAP_VERBS.askAI);
           const ask = page.getByRole('dialog', { name: ROADMAP_VERBS.askAI, exact: true });
           await ask.getByRole('textbox').waitFor();
           await page.keyboard.press('Escape');
           await ask.waitFor({ state: 'detached' });
-          await returned(page, 'more');
+          await backOnMore();
 
           await pick('share', ROADMAP_VERBS.shareRoadmap);
           const share = page.getByRole('dialog').filter({ hasText: ROADMAP_VERBS.shareRoadmap });
           await share.waitFor();
           await page.keyboard.press('Escape');
           await share.waitFor({ state: 'detached' });
-          await returned(page, 'more');
+          await backOnMore();
         }
 
         await pick('activity', ROADMAP_VERBS.activity);
-        await page.locator('[data-roadmap-more][aria-pressed="true"]').waitFor();
         await page.locator(width === 744 ? '.st-roadmap-activity-panel' : '.st-activity').waitFor();
-        await returned(page, 'more');
+        await backOnMore();
         await pick('activity', ROADMAP_VERBS.activity);
-        await page.locator('[data-roadmap-more][aria-pressed="false"]').waitFor();
-        await returned(page, 'more');
+        await page.locator(width === 744 ? '.st-roadmap-activity-panel' : '.st-activity').waitFor({ state: 'detached' });
+        await backOnMore();
 
-        await pick('shortcuts', ROADMAP_VERBS.keyboardShortcuts);
-        const shortcuts = page.getByRole('dialog').filter({ hasText: ROADMAP_VERBS.keyboardShortcuts });
-        await shortcuts.waitFor();
-        await page.keyboard.press('Escape');
-        await shortcuts.waitFor({ state: 'detached' });
-        await returned(page, 'more');
+        if (fine) {
+          await pick('shortcuts', ROADMAP_VERBS.keyboardShortcuts);
+          const shortcuts = page.getByRole('dialog').filter({ hasText: ROADMAP_VERBS.keyboardShortcuts });
+          await shortcuts.waitFor();
+          await page.keyboard.press('Escape');
+          await shortcuts.waitFor({ state: 'detached' });
+          await backOnMore();
+        }
 
-        await openMenu(page, 'more', input);
         const download = page.waitForEvent('download');
-        await page.getByRole('menuitem', { name: ROADMAP_VERBS.export, exact: true })[input]();
+        await pick('export', ROADMAP_VERBS.export);
         assert.equal((await download).suggestedFilename(), 'learn-to-sail-sail.md');
-        verbs.push('export');
-        await returned(page, 'more');
+        await backOnMore();
         assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_export')), [
           { name: 'roadmap_export', props: { outcome: 'done', door: 'more' } },
         ]);
 
-        await pick('settings', ROADMAP_VERBS.settings);
-        await page.waitForFunction(() => location.pathname === '/app/settings');
+        await pick('settings', ROADMAP_VERBS.roadmapSettings);
+        await page.waitForFunction(() => location.pathname === '/app/settings' && location.hash === '#roadmap');
         assert.deepEqual(await page.evaluate(() => window.events.filter(({ name, props }) => name === 'roadmap_verb' && props.door === 'more')),
           verbs.map((verb) => ({ name: 'roadmap_verb', props: { verb, door: 'more', view: 'graph', band: width === 744 ? 'tablet' : 'desktop' } })));
         assert.deepEqual(errors, []);
@@ -124,23 +132,20 @@ export function menuCases({ browserType, width }) {
       } finally { await page.close(); }
     });
 
-    hostTest(`${label} dismisses all popovers outside and keeps inside presses separate from later focus changes`, async () => {
-      for (const kind of ['more', 'next', 'sort']) {
+    hostTest(`${label} dismisses the row's popovers outside and keeps inside presses separate from later focus changes`, async () => {
+      for (const kind of ['next', 'sort']) {
         const { page, errors } = await openHost({ ...options, surface: kind === 'sort' ? 'board' : 'tree' });
         const { popup, trigger } = selectors[kind];
         try {
           await openMenu(page, kind, input);
-          const inside = kind === 'more' ? page.locator(popup) : page.locator(kind === 'next' ? '.st-roadmap-next h2' : '.st-board-sort-group');
-          const position = kind === 'more' ? { position: { x: 130, y: 4 } } : {};
-          // Chromium's touch adjustment snaps a finger anywhere inside More onto an item, so only a pointer presses its padding.
-          const press = kind === 'more' && browserName === 'chromium' ? 'click' : input;
-          await inside[press](position);
+          const inside = page.locator(kind === 'next' ? '.st-roadmap-next h2' : '.st-board-sort-group');
+          await inside[input]();
           assert.equal(await page.locator(trigger).getAttribute('aria-expanded'), 'true');
           await page.keyboard.press('Escape');
           await returned(page, kind);
 
           await openMenu(page, kind, input);
-          await inside[press](position);
+          await inside[input]();
           await page.locator('.st-board-switch-option[aria-pressed="true"]').focus();
           await page.locator(popup).waitFor({ state: 'detached' });
           assert.equal(await page.locator('.st-board-switch-option[aria-pressed="true"]').evaluate((element) => document.activeElement === element), true);
@@ -167,7 +172,7 @@ export function menuCases({ browserType, width }) {
   hostTest(`${browserName}: Tab and Shift+Tab leave each popover at ${width}px without stealing destination focus`, async () => {
     // Safari's Tab reaches only text fields; Option+Tab reaches every control, as Tab does in Chromium.
     const [forward, backward] = browserName === 'webkit' ? ['Alt+Tab', 'Alt+Shift+Tab'] : ['Tab', 'Shift+Tab'];
-    for (const kind of ['more', 'next', 'sort']) {
+    for (const kind of ['next', 'sort']) {
       for (const key of [forward, backward]) {
         const { page, errors } = await openHost({ browserName, width, surface: kind === 'sort' ? 'board' : 'tree' });
         const { popup, item } = selectors[kind];
@@ -176,10 +181,10 @@ export function menuCases({ browserType, width }) {
           const items = page.locator(popup).locator(item);
           await (key === forward ? items.last() : items.first()).focus();
           await page.keyboard.press(key);
-          if (key === backward && kind !== 'more') await page.keyboard.press(key);
+          if (key === backward) await page.keyboard.press(key);
           await page.locator(popup).waitFor({ state: 'detached' });
           assert.equal(await page.evaluate(() => document.activeElement !== document.body && document.activeElement.isConnected), true);
-          assert.equal(await page.evaluate(() => document.activeElement.closest('.st-roadmap-menu, .st-roadmap-next, .st-board-sort-popover') === null), true);
+          assert.equal(await page.evaluate(() => document.activeElement.closest('.st-roadmap-next, .st-board-sort-popover') === null), true);
           assert.deepEqual(errors, []);
         } finally { await page.close(); }
       }
@@ -188,7 +193,7 @@ export function menuCases({ browserType, width }) {
 
   if (browserName === 'webkit') {
     hostTest(`webkit: plain Tab from each popover's last item closes it at ${width}px, wherever focus lands`, async () => {
-      for (const kind of ['more', 'next', 'sort']) {
+      for (const kind of ['next', 'sort']) {
         const { page, errors } = await openHost({ browserName, width, surface: kind === 'sort' ? 'board' : 'tree' });
         const { popup, item } = selectors[kind];
         try {
@@ -196,7 +201,7 @@ export function menuCases({ browserType, width }) {
           await page.locator(popup).locator(item).last().focus();
           await page.keyboard.press('Tab');
           await page.locator(popup).waitFor({ state: 'detached' });
-          assert.equal(await page.evaluate(() => document.activeElement.closest('.st-roadmap-menu, .st-roadmap-next, .st-board-sort-popover') === null), true);
+          assert.equal(await page.evaluate(() => document.activeElement.closest('.st-roadmap-next, .st-board-sort-popover') === null), true);
           assert.deepEqual(errors, []);
         } finally { await page.close(); }
       }

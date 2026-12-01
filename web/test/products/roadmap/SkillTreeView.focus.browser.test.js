@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { chooseInHead, headControl, headMore, hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 
 startRoadmapHost();
 
@@ -23,34 +23,34 @@ hostTest('Chromium: Graph Find hands off without replacing the row or losing inp
   } finally { await page.close(); }
 });
 
-hostTest('Chromium: row Share, Ask AI and More shortcuts return focus; Export downloads and Settings navigates', async () => {
-  const { page, errors } = await openHost();
+hostTest('Chromium: the head\'s Share, Ask AI and ⋯ return focus; Export downloads and Roadmap settings opens the roadmap\'s sections', async () => {
+  const { page, errors } = await openHost({ shell: true });
+  const focused = (name) => page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, name);
   try {
-    const row = page.locator('.st-roadmap-identity');
-    assert.equal(await row.locator('.st-roadmap-switcher [aria-haspopup="menu"]').count(), 1);
-    await row.getByRole('button', { name: 'Share', exact: true }).click();
+    assert.equal(await page.locator('.st-roadmap-identity .st-roadmap-switcher [aria-haspopup="menu"]').count(), 1);
+    await headControl(page, 'Share roadmap').click();
     await page.getByRole('dialog').filter({ hasText: 'Share roadmap' }).waitFor();
     await page.keyboard.press('Escape');
-    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Share');
-    await row.getByRole('button', { name: 'Ask AI', exact: true }).click();
+    await focused('Share roadmap');
+    await headControl(page, 'Ask AI').click();
     const prompt = page.getByRole('textbox', { name: 'Tell the tree what to change' });
     await prompt.waitFor();
     await prompt.press('Escape');
-    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Ask AI');
-    await row.getByRole('button', { name: 'More', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+    await focused('Ask AI');
+    await chooseInHead(page, 'Keyboard shortcuts');
     await page.getByRole('dialog').filter({ hasText: 'Keyboard shortcuts' }).waitFor();
     await page.keyboard.press('Escape');
-    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More');
-    await row.getByRole('button', { name: 'More', exact: true }).click();
+    await focused('More actions');
     const download = page.waitForEvent('download');
-    await page.getByRole('menuitem', { name: 'Export' }).click();
+    await chooseInHead(page, 'Export');
     assert.equal((await download).suggestedFilename(), 'learn-to-sail-sail.md');
-    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More');
+    await focused('More actions');
     assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_export')), [{ name: 'roadmap_export', props: { outcome: 'done', door: 'more' } }]);
-    await row.getByRole('button', { name: 'More', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Settings' }).click();
-    await page.waitForFunction(() => location.pathname === '/app/settings');
+    await chooseInHead(page, 'Roadmap settings');
+    await page.waitForFunction(() => location.pathname === '/app/settings' && location.hash === '#roadmap');
+    assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_verb')), [
+      ['share', 'head'], ['askAI', 'head'], ['shortcuts', 'more'], ['export', 'more'], ['settings', 'more'],
+    ].map(([verb, door]) => ({ name: 'roadmap_verb', props: { verb, door, view: 'graph', band: 'desktop' } })));
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -76,14 +76,12 @@ for (const [label, expected] of [['Spanish basics', '#/app/t_other'], ['New road
 
 for (const key of ['?', 'Meta+k']) {
   hostTest(`Chromium: ${key} opened from a Board card restores that card rather than a stale row trigger`, async () => {
-    const { page, errors } = await openHost({ surface: 'board' });
+    const { page, errors } = await openHost({ surface: 'board', shell: true });
     try {
-      const more = page.locator('.st-roadmap-identity').getByRole('button', { name: 'More', exact: true });
-      await more.click();
-      await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+      await chooseInHead(page, 'Keyboard shortcuts');
       await page.getByRole('dialog').filter({ hasText: 'Keyboard shortcuts' }).waitFor();
       await page.keyboard.press('Escape');
-      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More');
+      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More actions');
       const card = page.locator('.st-board-card[data-step-id="wind"]');
       await card.focus();
       await page.keyboard.press(key);
@@ -110,9 +108,9 @@ hostTest('Chromium: Graph document completion and Undo recover focus to their st
 });
 
 hostTest('Chromium: clipboard refusal emits no successful share beacon or link toast', async () => {
-  const { page, errors } = await openHost({ role: 'reader', clipboardRefused: true });
+  const { page, errors } = await openHost({ role: 'reader', clipboardRefused: true, shell: true });
   try {
-    const share = page.locator('.st-roadmap-identity').getByRole('button', { name: 'Share', exact: true });
+    const share = headControl(page, 'Share roadmap');
     await share.click();
     await page.waitForFunction(() => window.events.some(({ name, props }) => name === 'roadmap_graph_toast' && props.act === 'link' && props.outcome === 'failed'));
     assert.deepEqual(await page.evaluate(() => ({
@@ -208,7 +206,7 @@ hostTest('Chromium: tablet Reset uses the canon focus ring after keyboard comple
 hostTest('Chromium: Ask AI dims and covers navigation outside the real shell room', async () => {
   const { page, errors } = await openHost({ shell: true });
   try {
-    await page.locator('.st-roadmap-identity').getByRole('button', { name: 'Ask AI', exact: true }).click();
+    await headControl(page, 'Ask AI').click();
     await page.getByRole('textbox', { name: 'Tell the tree what to change' }).waitFor();
     assert.deepEqual(await page.locator('.st-tend-overlay').evaluate((overlay) => {
       const rect = overlay.getBoundingClientRect();
@@ -227,14 +225,16 @@ hostTest('Chromium: Ask AI dims and covers navigation outside the real shell roo
 
 for (const width of [390, 744, 1024, 1440]) {
   hostTest(`Chromium: Fork uses approved presentation and returns to its opener at ${width}px`, async () => {
-    const { page, errors } = await openHost({ width, role: 'reader' });
+    const { page, errors } = await openHost({ width, role: 'reader', shell: true });
     try {
       const label = width === 390 ? 'Fork this tree' : 'Fork';
-      const opener = page.getByRole('button', { name: label, exact: true });
-      await opener.click();
+      // The phone's Graph has its Fork pill, a wide head its labelled Fork, and between 744 and 760 the head's ⋯ holds it.
+      const opener = width === 390 ? page.getByRole('button', { name: label, exact: true }) : width < 760 ? headMore(page) : headControl(page, label);
+      if (width === 744) await chooseInHead(page, label);
+      else await opener.click();
       await page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Make it yours' }) }).waitFor();
       await page.keyboard.press('Escape');
-      await page.waitForFunction((label) => document.activeElement?.getAttribute('aria-label') === label || document.activeElement?.textContent?.trim() === label, label);
+      await page.waitForFunction(() => document.activeElement !== document.body);
       assert.equal(await opener.evaluate((element) => document.activeElement === element), true);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
@@ -270,7 +270,7 @@ for (const width of [744, 1440]) {
 
 for (const width of [390, 744, 1440]) for (const dismissal of [null, 'Escape', 'scrim']) {
   hostTest(`Chromium: Ask AI closes on submit and restores its failed sentence ${dismissal ? `after ${dismissal} dismissal` : 'on failure'} at ${width}px`, async () => {
-    const { page, errors } = await openHost({ width });
+    const { page, errors } = await openHost({ width, shell: true });
     try {
       const { runFace } = await import('../../../src/products/roadmap/tending/receipts.js');
       let failed = true;
@@ -286,15 +286,8 @@ for (const width of [390, 744, 1440]) for (const dismissal of [null, 'Escape', '
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'done', edits: 0 }) });
       });
       const openAskAI = async () => {
-        if (width === 390) {
-          await page.locator('.st-roadmap-title-button').click();
-          await page.getByRole('dialog', { name: 'Roadmap', exact: true }).getByRole('button', { name: 'Ask AI', exact: true }).click();
-        } else if (width === 744) {
-          await page.getByRole('button', { name: 'More', exact: true }).click();
-          await page.getByRole('menuitem', { name: 'Ask AI', exact: true }).click();
-        } else {
-          await page.locator('.st-roadmap-identity').getByRole('button', { name: 'Ask AI', exact: true }).click();
-        }
+        if (width < 760) await chooseInHead(page, 'Ask AI');
+        else await headControl(page, 'Ask AI').click();
         await page.locator('.st-tend-overlay').waitFor();
       };
       await openAskAI();

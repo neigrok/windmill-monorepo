@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { hostTest, openHost, origin, startRoadmapHost } from './skillTreeViewHost.js';
+import { headControl, hostTest, openHost, origin, startRoadmapHost } from './skillTreeViewHost.js';
 import { LINK_COPIED, STEP_DETAIL } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
@@ -23,9 +23,9 @@ hostTest('Chromium: Next only selects and reveals; Enter opens its document with
 });
 
 hostTest('Chromium: Graph create reveals the step and Undo removes only that create', async () => {
-  const { page, errors } = await openHost();
+  const { page, errors } = await openHost({ shell: true });
   try {
-    const create = page.locator('.st-roadmap-identity').getByRole('button', { name: 'New step', exact: true });
+    const create = headControl(page, 'New step');
     await create.click();
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Practice knots');
     await page.getByRole('button', { name: 'Create step', exact: true }).click();
@@ -44,7 +44,7 @@ hostTest('Chromium: Graph create reveals the step and Undo removes only that cre
     await page.locator('.st-board-toast-undo').click();
     await page.waitForFunction(() => document.querySelector('.st-roadmap-progress')?.getAttribute('aria-label') === '1 of 3 steps done');
     assert.deepEqual(await page.evaluate(() => window.session.lattice.toTreeData().nodes.map(({ id }) => id).sort()), ['course', 'dock', 'wind']);
-    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'New step');
+    await page.waitForFunction(() => document.activeElement?.textContent === 'New step');
     assert.equal(await create.evaluate((element) => document.activeElement === element), true);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
@@ -59,16 +59,16 @@ hostTest('Chromium: completion in the shared document stays quiet and reader Sha
     assert.deepEqual(await owner.page.evaluate(() => window.ceremonies), []);
     assert.deepEqual(owner.errors, []);
   } finally { await owner.page.close(); }
-  const reader = await openHost({ role: 'reader' });
+  const reader = await openHost({ role: 'reader', shell: true });
   try {
-    await reader.page.getByRole('button', { name: 'Share', exact: true }).click();
+    await headControl(reader.page, 'Share roadmap').click();
     await reader.page.locator('.st-graph-toast').waitFor();
     assert.equal(await reader.page.locator('.st-board-toast-message').textContent(), 'Link copied');
     assert.deepEqual(await reader.page.evaluate(() => window.copied), [`${origin}/t/t_sail`]);
-    await reader.page.getByRole('button', { name: 'Fork', exact: true }).click();
+    await headControl(reader.page, 'Fork').click();
     await reader.page.getByRole('heading', { name: 'Make it yours' }).waitFor();
     await reader.page.keyboard.press('Escape');
-    await reader.page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Fork');
+    await reader.page.waitForFunction(() => document.activeElement?.textContent === 'Fork');
     assert.deepEqual(reader.errors, []);
   } finally { await reader.page.close(); }
 });

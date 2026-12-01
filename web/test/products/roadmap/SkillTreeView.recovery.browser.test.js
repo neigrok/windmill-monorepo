@@ -21,7 +21,7 @@ for (const browserName of ['chromium', 'webkit']) {
       try {
         const eligible = width >= 744 && width < 1024;
         assert.equal(await page.locator('.st-recovery-trigger').count(), eligible ? 1 : 0);
-        assert.equal(await page.locator('.st-roadmap-progress, .st-roadmap-title, [data-roadmap-more]').count(), 0);
+        assert.equal(await page.locator('.st-roadmap-progress, .st-roadmap-title, .wm-head-actions').count(), 0, 'no title, no progress, and no verb in the head');
         if (eligible) {
           await page.getByRole('button', { name: 'Your roadmaps', exact: true }).click();
           await page.getByRole('textbox', { name: 'Search roadmaps' }).waitFor();
