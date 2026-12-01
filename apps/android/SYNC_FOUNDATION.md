@@ -160,8 +160,7 @@ IO work; the wait is bounded and retains the original visibility assertion.
 `check` depends on full client/server conformance, mandatory properties, the replay fuzzes (replay
 invariants and coverage surveys, a test JVM each) and layering; ordinary tests also enforce every client
 file. The kit check includes its strict corpus and layering. Android CI runs the same gates;
-no CMake or Docker target owns these modules. Hosted Linux CI was not run: this task permits local
-commits and forbids pushing.
+no CMake or Docker target owns these modules.
 
 ## Interpretations and discrepancies
 

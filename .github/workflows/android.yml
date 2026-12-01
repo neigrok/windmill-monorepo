@@ -58,12 +58,15 @@ jobs:
             tasks: :sync-testing:check
           - part: gym-debug
             tasks: :gym:testDebugUnitTest
+            robolectric: true
           - part: gym-release
             tasks: :gym:testReleaseUnitTest
+            robolectric: true
           - part: lint
             tasks: lint
           - part: rest
             tasks: build -x :sync-testing:check -x :gym:testDebugUnitTest -x :gym:testReleaseUnitTest -x lint
+            robolectric: true
     steps:
       - uses: actions/checkout@v5
 
@@ -73,8 +76,9 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # Gradle's downloads, transforms and compiled build scripts, one entry per set of build files. Every part
-      # restores it; rest, which resolves nearly every dependency the build has, keeps it after a green build.
+      # Gradle's downloads, transforms and compiled build scripts, one entry per set of build files, or else the newest
+      # one. Every part restores it; rest, which resolves nearly every dependency the build has, keeps it after a green
+      # build without Robolectric's Android jars, which have an entry of their own.
       - name: Restore Gradle's caches
         id: gradle-caches
         uses: actions/cache/restore@v4
@@ -82,14 +86,15 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-            !~/.gradle/caches/modules-2/files-2.1/org.robolectric/android-all-instrumented
           key: android-gradle-${{ hashFiles('apps/android/**/*.gradle*', 'apps/android/**/gradle-wrapper.properties', 'apps/android/gradle/*.versions.toml') }}
+          restore-keys: android-gradle-
 
       # Robolectric's android-all jars come through Gradle (the root robolectricAndroidAll<sdk> configurations),
       # before any test runs, retrying Maven Central's 429s with backoff. They are kept right after they
       # arrive, so a failing build still leaves the next run a warm cache; Gradle reuses a kept jar whose
-      # checksum matches.
+      # checksum matches. Only the parts that run Robolectric suites fetch them.
       - name: Restore Robolectric's Android jars
+        if: matrix.robolectric
         id: android-all
         uses: actions/cache/restore@v4
         with:
@@ -98,6 +103,7 @@ jobs:
           restore-keys: robolectric-android-all-
 
       - name: Fetch Robolectric's Android jars
+        if: matrix.robolectric
         run: >-
           ./gradlew robolectricDependencies
           -Dorg.gradle.internal.network.retry.max.attempts=6
@@ -105,7 +111,7 @@ jobs:
         timeout-minutes: 20
 
       - name: Keep Robolectric's Android jars
-        if: steps.android-all.outputs.cache-hit != 'true'
+        if: matrix.robolectric && steps.android-all.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/.gradle/caches/modules-2/files-2.1/org.robolectric/android-all-instrumented
@@ -115,9 +121,13 @@ jobs:
       # directory, so the whole repo must be checked out.
       - name: Build and test
         run: ./gradlew ${{ matrix.tasks }}
-        timeout-minutes: 30
+        timeout-minutes: 25
         env:
           ANDROID_SENTRY_DSN: https://ci-placeholder@telemetry.invalid/1
+
+      - name: Leave Robolectric's Android jars out of Gradle's caches
+        if: matrix.part == 'rest' && steps.gradle-caches.outputs.cache-hit != 'true'
+        run: rm -rf ~/.gradle/caches/modules-2/files-2.1/org.robolectric/android-all-instrumented
 
       - name: Keep Gradle's caches
         if: matrix.part == 'rest' && steps.gradle-caches.outputs.cache-hit != 'true'
@@ -126,18 +136,18 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-            !~/.gradle/caches/modules-2/files-2.1/org.robolectric/android-all-instrumented
           key: ${{ steps.gradle-caches.outputs.cache-primary-key }}
 
-      # Lint runs no unit tests.
-      - name: Upload unit test diagnostics
-        if: always() && matrix.part != 'lint'
+      # Each part's test results and lint reports; the log names only a check's first failure.
+      - name: Upload test and lint diagnostics
+        if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: android-unit-tests-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: android-diagnostics-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             apps/android/**/build/test-results/**
             apps/android/**/build/reports/tests/**
+            apps/android/**/build/reports/lint-results-*
           retention-days: 14
           if-no-files-found: warn
 
@@ -152,7 +162,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: gradle
+
+      # The entry build-and-test's rest part keeps on main.
+      - name: Restore Gradle's caches
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ hashFiles('apps/android/**/*.gradle*', 'apps/android/**/gradle-wrapper.properties', 'apps/android/gradle/*.versions.toml') }}
+          restore-keys: android-gradle-
 
       - name: Install APK verification tools
         run: |
