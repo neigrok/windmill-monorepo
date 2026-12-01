@@ -28,6 +28,7 @@ import { AbilityCodes, refusal } from './answers.js';
 /** @typedef {import('../records.js').Mark} Mark */
 /** @typedef {import('../account.js').Opening} Opening */
 /** @typedef {import('./answers.js').AbilityResponse} AbilityResponse */
+/** @typedef {import('./answers.js').AbilityRefusal} AbilityRefusal */
 /** @typedef {import('./pages.js').JsonObject} JsonObject */
 /** @typedef {Record<string, { entries: JsonObject[], omitted: number }>} DiagnosticLists get_diagnostics' lists by name, each its first 50 and how many it leaves off */
 /** @typedef {Parameters<typeof readRoadmap>[1] & { id: string }} RoadmapCopy what the device holds of one roadmap, as `readRoadmap` reads it */
@@ -189,7 +190,7 @@ export class StandingRoadmaps {
   // the device holds it whole; else the refusal of the call. A roadmap that is neither is unknown once the device holds
   // the person's whole list, and one the device has not finished bringing, or that stands under one it has not, is
   // unavailable until it has. A roadmap that does not stand, deleted or never finished, is unknown.
-  /** @param {string} treeId @param {string | null} about @returns {{ roadmap: StandingRoadmap } | AbilityResponse} */
+  /** @param {string} treeId @param {string | null} about @returns {{ roadmap: StandingRoadmap } | { refused: AbilityRefusal }} */
   open(treeId, about) {
     const tree = this.account.trees.get(treeId);
     if (tree?.own !== true && treeId !== about) return refusal(this.listRead ? AbilityCodes.unknownRoadmap : AbilityCodes.roadmapUnavailable, treeId);

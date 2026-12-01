@@ -21,5 +21,6 @@
   "step-locked": "this step is locked; complete what it needs first, or suggest that.",
   "hue-taken": "another kind wears this colour; pick another.",
   "roadmap-changed": "the roadmap changed since you read it; read it again from the first page.",
-  "no-change": "the step already holds this; nothing was written."
+  "no-change": "the step already holds this; nothing was written.",
+  "no-draft": "the New step form has closed, so nothing was filled."
 }

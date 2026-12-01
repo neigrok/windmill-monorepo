@@ -20,6 +20,8 @@ EXPECTED_SKIPS = {
         "requires tools/coach-e2e/room_stack.py",
     ("RoadmapCoachIntegrationFlowTests", "testAProposalMintedInABrowserAppliesOnThePhone"):
         "requires tools/coach-e2e/room_stack.py",
+    ("RoadmapCoachIntegrationFlowTests", "testASentenceInTheNewStepFormFillsTheDraftThroughTheStack"):
+        "requires tools/coach-e2e/room_stack.py",
     **{("JournalTalkIntegrationFlowTests", case): "requires tools/talk-e2e/talk_stack.py" for case in (
         "testATakeEndsWithItsWordsOnThePage",
         "testATakeTheAllowanceCutsKeepsItsWords",

@@ -21,6 +21,59 @@ public enum RoadmapRules {
     return ["http:", "https:", "mailto:"].contains { folded.starts(with: $0.utf8) }
   }
 
+  // The address a link holds of one a person types into the step form's link sheet, none where the sheet takes none
+  // (Roadmap Coach §6.2): `draft_step` stores a link Coach sets by the same rule, so Create writes it as the sheet would.
+  // The address without the white space around it, with `https://` before it where it names no scheme (a letter, then
+  // letters, digits, `+`, `-` or `.`, then `://`); its scheme `http` or `https` in any case, kept as typed; then, up to the
+  // first `/`, `?` or `#`, a host of ASCII letters, digits and `-._~!$&'()*+,;=`, or in brackets one of letters, digits,
+  // `:` and `.`, after a user part that ends at the last `@` and before a port of digits. Every other character of the
+  // user part, and of what follows the host but `:@/?` and the first `#`, is written as the percent-escapes of its UTF-8
+  // bytes, a `%` already followed by two hexadecimal digits kept.
+  public static func typedAddress(_ typed: String) -> String? {
+    let trimmed = Array(TextSpec.trimmed(typed).unicodeScalars)
+    guard !trimmed.isEmpty else { return nil }
+    let letter = { (scalar: Unicode.Scalar) in ("a"..."z").contains(scalar) || ("A"..."Z").contains(scalar) }
+    let digit = { (scalar: Unicode.Scalar) in ("0"..."9").contains(scalar) }
+    let schemeEnd = trimmed.firstIndex { !(letter($0) || digit($0) || "+-.".unicodeScalars.contains($0)) }
+    let schemed = letter(trimmed[0]) && schemeEnd.map { Array(trimmed[$0...].prefix(3)) == Array("://".unicodeScalars) } == true
+    let address = schemed ? trimmed : Array("https://".unicodeScalars) + trimmed
+    let scheme = address.prefix { $0 != ":" }
+    guard ["http", "https"].contains(String(String.UnicodeScalarView(scheme)).lowercased()) else { return nil }
+    let afterScheme = address.dropFirst(scheme.count + 3)
+    let authority = afterScheme.prefix { !"/?#".unicodeScalars.contains($0) }
+    let rest = afterScheme.dropFirst(authority.count)
+    let at = authority.lastIndex(of: "@")
+    let user = at.map { authority[..<$0] }
+    let place = at.map { authority[authority.index(after: $0)...] } ?? authority
+    let bracketed = place.first == "[" ? place.firstIndex(of: "]").map { place[...$0] } : nil
+    let host = bracketed ?? place.prefix { $0 != ":" }
+    let port = place.dropFirst(host.count)
+    // What a web address holds as it is anywhere: letters, digits and the unreserved and sub-delimiting marks.
+    let plain = { (scalar: Unicode.Scalar) in letter(scalar) || digit(scalar) || "-._~!$&'()*+,;=".unicodeScalars.contains(scalar) }
+    let bracketTakes = { (scalar: Unicode.Scalar) in letter(scalar) || digit(scalar) || ":.".unicodeScalars.contains(scalar) }
+    guard !host.isEmpty, bracketed.map({ $0.dropFirst().dropLast().allSatisfy(bracketTakes) }) ?? host.allSatisfy(plain),
+          port.isEmpty || (port.first == ":" && port.dropFirst().allSatisfy(digit)) else { return nil }
+    let hexDigits = Array("0123456789ABCDEF".unicodeScalars)
+    let escaped = { (scalars: ArraySlice<Unicode.Scalar>, also: String) -> String in
+      var written = "", fragment = false
+      for (offset, scalar) in scalars.enumerated() {
+        let index = scalars.index(scalars.startIndex, offsetBy: offset)
+        let hex = scalars[index...].dropFirst().prefix(2)
+        let escape = scalar == "%" && hex.count == 2 && hex.allSatisfy { $0.properties.isASCIIHexDigit }
+        if plain(scalar) || escape || (also.unicodeScalars.contains(scalar) && !(scalar == "#" && fragment)) {
+          if scalar == "#" { fragment = true }
+          written.unicodeScalars.append(scalar)
+        } else {
+          for byte in String(scalar).utf8 { written.unicodeScalars.append(contentsOf: ["%", hexDigits[Int(byte >> 4)], hexDigits[Int(byte & 0xF)]]) }
+        }
+      }
+      return written
+    }
+    let userPart = user.map { escaped($0, ":") + "@" } ?? ""
+    return String(String.UnicodeScalarView(scheme)) + "://" + userPart + String(String.UnicodeScalarView(host)) + String(String.UnicodeScalarView(port))
+      + escaped(rest, ":@/?#")
+  }
+
   public static let book = RuleBook(
     registry: SyncSchema.registry,
     entities: [RoadmapEntry.self, RoadmapMeta.self, RoadmapStep.self, RoadmapLink.self, RoadmapKind.self, StepMark.self, StepPointer.self,

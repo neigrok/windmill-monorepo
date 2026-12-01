@@ -2,8 +2,8 @@ import XCTest
 
 // Roadmap Coach in the room (Roadmap · iOS section 11) on the simulator's boards, a turn played by the service a Debug launch
 // plays (`-coach-play`), so no flow calls the AI service: asked from the Board, the Graph, a step's page and a Board row's
-// Ask Coach; a direct write's receipt in the band and its Undo; the thread's History and What Coach Read; and the room as it
-// is with Coach switched off (11.22a).
+// Ask Coach; a direct write's receipt in the band and its Undo; the thread's History and What Coach Read; the New step form,
+// whose draft Coach fills (05.9 to 05.15); and the room as it is with Coach switched off (11.22a).
 @MainActor final class RoadmapCoachFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
@@ -115,6 +115,95 @@ import XCTest
     XCTAssertEqual(element("roadmap-coach-field", in: app).value as? String, "Should I add a night sail?")
   }
 
+  // MARK: - The New step form
+
+  // New Step from the foot, a name typed and the keyboard put away by its return, so the form's composer stands at its foot.
+  func newStep(named name: String? = nil, in app: XCUIApplication) {
+    XCTAssertTrue(app.buttons["roadmap-new-step"].waitForHittable(timeout: 10))
+    app.buttons["roadmap-new-step"].tap()
+    let field = element("roadmap-form-name", in: app)
+    XCTAssertTrue(field.waitForHittable(timeout: 10))
+    guard let name else { return }
+    field.tap()
+    field.typeText(name + "\n")
+    XCTAssertTrue(field.waitForValue(name))
+  }
+
+  // 05.9, 05.9b: Draft this step fills the draft and keeps the typed name; Undo puts back what Coach wrote and the sentence;
+  // nothing is written until Create, so a draft discarded leaves the Board as it was.
+  func testDraftThisStepFillsTheFormAndUndoPutsItBack() {
+    let app = launch()
+    newStep(named: "Reefing basics", in: app)
+    let composer = element("roadmap-coach-field", in: app)
+    XCTAssertTrue(composer.waitForHittable(timeout: 10))
+    composer.tap()
+    let suggestion = app.buttons["Draft this step"]
+    XCTAssertTrue(suggestion.waitForHittable(timeout: 10))
+    suggestion.tap()
+    XCTAssertTrue(app.staticTexts["Draft updated"].waitForExistence(timeout: 30))
+    let description = element("roadmap-form-description", in: app)
+    XCTAssertTrue(description.waitForValue("How to reduce sail area safely in stronger wind."))
+    XCTAssertEqual(element("roadmap-form-name", in: app).value as? String, "Reefing basics")
+    XCTAssertTrue(app.buttons["roadmap-form-commit"].isEnabled)
+    app.buttons["roadmap-undo"].tap()
+    XCTAssertTrue(app.staticTexts["Undone"].waitForExistence(timeout: 10))
+    XCTAssertTrue(composer.waitForValue("Draft this step"))
+    XCTAssertEqual(element("roadmap-form-name", in: app).value as? String, "Reefing basics")
+    app.buttons["roadmap-form-cancel"].tap()
+    XCTAssertTrue(app.buttons["Discard"].waitForHittable(timeout: 10))
+    app.buttons["Discard"].tap()
+    XCTAssertTrue(app.buttons["roadmap-new-step"].waitForHittable(timeout: 10))
+    XCTAssertFalse(app.roadmapStep("Reefing basics").exists, "nothing was written")
+  }
+
+  // 05.11, 05.11c: a question back stands over the form's composer, which asks for a reply; a long answer raises the
+  // conversation over the form, its subtitle the form's, with no History.
+  func testCoachsWordsStandOverTheFormsComposerAndALongAnswerRaisesTheSheet() {
+    let app = launch()
+    newStep(in: app)
+    ask("Something for stronger wind", in: app)
+    let words = element("roadmap-coach-words", in: app)
+    XCTAssertTrue(words.waitForExistence(timeout: 30))
+    XCTAssertTrue(app.staticTexts["Reefing or heaving to? Each is a step of its own."].waitForExistence(timeout: 10))
+    XCTAssertEqual(element("roadmap-coach-field", in: app).placeholderValue, "Reply to Coach")
+    ask("How do I practise reefing?", in: app)
+    XCTAssertTrue(element("roadmap-coach-close", in: app).waitForExistence(timeout: 30))
+    XCTAssertTrue(app.staticTexts["Learn to sail · New Step"].waitForExistence(timeout: 10))
+    XCTAssertFalse(element("roadmap-coach-history", in: app).exists)
+  }
+
+  // 05.12, 05.15: while Coach writes only Create is off; the form closed stops the turn, and History lists the form's
+  // conversation under the form's tag, the stopped turn reading Stopped.
+  func testTheFormsConversationIsTaggedInHistoryAndItsStoppedTurnSaysSo() {
+    let app = launch()
+    newStep(named: "Reefing basics", in: app)
+    ask("Make it open Leave the dock", in: app)
+    XCTAssertTrue(element("roadmap-coach-stop", in: app).waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["roadmap-form-commit"].isEnabled, "Create waits for Coach's turn")
+    XCTAssertTrue(element("roadmap-form-description", in: app).isHittable, "the form stays live")
+    app.buttons["roadmap-form-cancel"].tap()
+    XCTAssertTrue(app.buttons["Discard"].waitForHittable(timeout: 10))
+    app.buttons["Discard"].tap()
+    ask("What’s next?", in: app)
+    XCTAssertTrue(answer(in: app).waitForExistence(timeout: 30))
+    XCTAssertTrue(element("roadmap-coach-history", in: app).waitForHittable(timeout: 30))
+    element("roadmap-coach-history", in: app).tap()
+    let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row",
+                                                                   "Learn to sail · New Step")).firstMatch
+    XCTAssertTrue(row.waitForHittable(timeout: 30))
+    row.tap()
+    XCTAssertTrue(element("roadmap-coach-stopped", in: app).waitForExistence(timeout: 30))
+  }
+
+  // 05.14: with the allowance used the form's sentence never leaves its field, and the notice stands over it.
+  func testASpentAllowanceKeepsTheFormsSentence() {
+    let app = launch(asking: ["-coach-allowance", "spent"])
+    newStep(in: app)
+    ask("Reefing", in: app)
+    XCTAssertTrue(app.staticTexts.matching(identifier: "roadmap-coach-notice").firstMatch.waitForExistence(timeout: 30))
+    XCTAssertEqual(element("roadmap-coach-field", in: app).value as? String, "Reefing")
+  }
+
   // 11.22a: Coach switched off, the room is as it is without it: no composer, New step at the foot, no Ask Coach.
   func testWithCoachSwitchedOffTheRoomHasNoComposer() {
     let app = launch(coach: false)
@@ -123,5 +212,8 @@ import XCTest
     app.roadmapStep("Read the wind").press(forDuration: 1)
     XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10))
     XCTAssertFalse(app.buttons["roadmap-ask-coach"].exists)
+    app.buttons["Edit"].tap()
+    XCTAssertTrue(element("roadmap-form-name", in: app).waitForExistence(timeout: 10))
+    XCTAssertFalse(element("roadmap-coach-field", in: app).exists, "the form has no composer")
   }
 }

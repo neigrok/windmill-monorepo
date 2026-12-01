@@ -5,9 +5,11 @@ import RoadmapDomain
 import SyncAPI
 import SyncCore
 import SyncEngine
+import enum SyncEngine.Reply
 import SyncModelServer
 import SyncSchema
 import SyncTesting
+import Synchronization
 @testable import Windmill
 
 // A step that opens a roadmap (Roadmap on iOS §6; Roadmap · iOS 04.6, 07.1 to 07.11b): what the room shows of it on the
@@ -309,6 +311,87 @@ import SyncTesting
     note.text = "Practise at the market, twice"
     app.beforeAccountChange()
     #expect(try saved() == ["Practise at the market, twice"])
+  }
+
+  // The model server, answering each pull for the scopes `passes` lets through, so a test lands a roadmap's tree scope
+  // before its overlay.
+  nonisolated final class GatedPulls: SyncTransport {
+    enum Passes: Sendable {
+      case all, products, trees
+
+      func lets(_ scope: ScopeRef) -> Bool {
+        switch (self, scope.kind) {
+        case (.all, _), (_, .product), (_, .device), (.trees, .tree): true
+        case (.products, _), (.trees, _): false
+        }
+      }
+    }
+
+    let base: JournalModelTransport
+    let passes = Mutex(Passes.all)
+
+    init(_ base: JournalModelTransport) { self.base = base }
+
+    func hello(token: SessionToken?) async -> Reply<HelloResponse> { await base.hello(token: token) }
+    func push(_ request: PushRequest, token: SessionToken) async -> Reply<PushResponse> { await base.push(request, token: token) }
+    func pull(_ request: PullRequest, token: SessionToken?) async -> Reply<PullResponse> {
+      let passes = passes.withLock { $0 }
+      return await base.pull(PullRequest(scopes: request.scopes.filter { passes.lets($0.scope) }), token: token)
+    }
+    func openLive(token: SessionToken) async -> Reply<any LiveConnection> { await base.openLive(token: token) }
+  }
+
+  // Roadmaps made on this phone read as read before the account pulls them. Their tree scopes then land with the server's
+  // receipt while their overlays have yet to: each still reads as read, and the room two deep keeps every screen. Once
+  // the overlays land, each is read whole.
+  @Test func aRoadmapMadeHereStaysReadTwoDeepWhileItsTreeScopeLandsBeforeItsOverlay() async throws {
+    let server = JournalModelTransport()
+    let gate = GatedPulls(server)
+    let app = try LineageFlowTests().fixture(server, syncTransport: gate)
+    defer { app.gym.stop() }
+    try await app.signIn(server.identity(email: "roadmap-nested@example.com"))
+    gate.passes.withLock { $0 = .products }
+    let model = try #require(app.roadmap)
+    let runner = try #require(app.runtime).roadmapRunner
+    let sail = try RoadmapFixture.plantLearnToSail(runner)
+    let skipper = try RoadmapFixture.plant(RoadmapFixture.others[1], opening: sail.tree, by: runner)
+    let spanish = try spanish(under: sail, by: runner)
+    app.preferences.set(skipper.tree.description, forKey: RoadmapModel.lastOpen)
+    await app.runtime?.engine.start()
+    model.roomOpened()
+    try await settle(model) { room in room.roadmaps.count == 3 && room.roadmaps.allSatisfy { room.account.graph($0.id) != nil } }
+    let (inside, deepest) = try twoDeep(model)
+    let learn = try row("Learn to sail", in: model).id, wind = try row("Read the wind", in: inside).id
+    let order = try row("Order at a café", in: deepest).id
+    let stack = [RoadmapModel.Stacked(depth: 0, visit: .step(learn, by: .card)),
+                 RoadmapModel.Stacked(depth: 0, visit: .roadmap(sail.tree.description, by: .foot)),
+                 RoadmapModel.Stacked(depth: 1, visit: .step(wind, by: .card)),
+                 RoadmapModel.Stacked(depth: 1, visit: .roadmap(spanish.tree.description, by: .foot)),
+                 RoadmapModel.Stacked(depth: 2, visit: .step(order, by: .card)),
+                 RoadmapModel.Stacked(depth: 2, visit: .note(of: order))]
+    let stands = { (room: RoadmapModel) -> Bool in
+      room.stack == stack && room.inside === inside && inside.inside === deepest && deepest.inside == nil
+        && [room, inside, deepest].map { $0.shown?.listed.title } == ["Become a day skipper", "Learn to sail", "Spanish B1"]
+    }
+    #expect(stands(model))
+
+    let pulled = { (room: RoadmapModel, kind: (ScopeRef) -> Bool) -> Bool in
+      let views = room.views.filter { kind($0.key.scope) }.values.map(\.state)
+      return views.count == 3 * (kind(sail.tree.tree) ? RoadmapModel.treeTypes.count : RoadmapModel.overlayTypes.count)
+        && views.allSatisfy { if case .loaded(let held) = $0 { held.firstPullComplete && held.records.allSatisfy { $0.ru != nil } } else { false } }
+    }
+    let trees = { (scope: ScopeRef) -> Bool in if case .tree = scope.kind { true } else { false } }
+    let overlays = { (scope: ScopeRef) -> Bool in if case .overlay = scope.kind { true } else { false } }
+    gate.passes.withLock { $0 = .trees }
+    app.runtime?.engine.foreground()
+    try await settle(model) { pulled($0, trees) }
+    #expect(!pulled(model, overlays))
+    #expect(stands(model))
+
+    gate.passes.withLock { $0 = .all }
+    app.runtime?.engine.foreground()
+    try await settle(model) { pulled($0, overlays) }
+    #expect(stands(model))
   }
 
   @Test func attachingChangingAndDetachingEachTakeUndoAndADoneMarkIsSetAsideNotLost() async throws {

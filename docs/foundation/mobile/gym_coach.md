@@ -150,7 +150,7 @@ Each catalog entry declares:
 | `input` | JSON Schema with `additionalProperties: false` and `required` at every depth. |
 | `result` | JSON Schema of the success result. |
 | `class` | `read`, `add`, `change` or `remove`. |
-| `agent` | `runs`, `proposes` or `withheld` (§3.4). |
+| `agent` | `runs`, `proposes`, `drafts` or `withheld` (§3.4). |
 | `seats` | `any`, or `bound` for an ability that needs an account. |
 | `phrase` | The step-line words every Coach client prints for this ability. |
 | `ui` | The UI gesture that reaches the same ability, or `none`. |
@@ -186,6 +186,7 @@ Each catalog entry declares:
 |---|---|---|
 | `runs` | the gesture lands | the call lands, with a receipt |
 | `proposes` | the gesture lands | the call mints a proposal; the lifter applies it |
+| `drafts` | the gesture lands | the call fills the draft of a form the person has open; their commit of the form writes it. Gym has none; Roadmap Coach's `draft_step` is one ([Roadmap Coach](../roadmap-coach.md) §6.2) |
 | `withheld` | the gesture lands | not offered |
 
 - **INV-6.** An ability has one agent rule, the same for Coach and MCP.

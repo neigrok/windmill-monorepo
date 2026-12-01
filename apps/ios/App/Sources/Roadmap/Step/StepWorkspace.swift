@@ -48,8 +48,9 @@ struct StepWorkspace {
 }
 
 // A link's address as the web's room reads one. A page opens an address the domain's rule shows, http, https or mailto
-// (`RoadmapRules.showsAddress`, the web's `SAFE_URL`). An address a person types takes https where it names no scheme, and
-// is a link once it is then a web address with a host (`workspaceLink`, and its link form's `valid`).
+// (`RoadmapRules.showsAddress`, the web's `SAFE_URL`). An address a person types is held as the domain stores it
+// (`RoadmapRules.typedAddress`): https where it names no scheme, and a link once it is then a web address with a host, as
+// the web's `workspaceLink` and its link form's `valid` take one. Coach's `draft_step` stores a link by the same rule.
 struct LinkAddress: Equatable {
   let url: URL
 
@@ -61,10 +62,7 @@ struct LinkAddress: Equatable {
 
   // An address as a person typed it; none until the phone can open it.
   init?(typed: String) {
-    let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-    let schemed = trimmed.range(of: "^[a-z][a-z0-9+.-]*://", options: [.regularExpression, .caseInsensitive]) != nil
-    guard !trimmed.isEmpty, let url = URL(string: schemed ? trimmed : "https://" + trimmed),
-          ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let host = url.host(), !host.isEmpty, !host.contains("%") else { return nil }
+    guard let address = RoadmapRules.typedAddress(typed), let url = URL(string: address) else { return nil }
     self.url = url
   }
 

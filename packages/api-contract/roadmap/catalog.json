@@ -1363,6 +1363,96 @@
       "strict": false,
       "phrase": "wrote a proposal for your roadmap",
       "ui": "none"
+    },
+    {
+      "name": "draft_step",
+      "description": "Fill the draft of the New step form the person is asking from, which the context gives: a step they are writing and have not created. Name only the fields to set: a field left out keeps what the draft holds, which the person may have typed, and a list sent replaces the draft's whole, empty to clear it. The call is taken whole or refused whole. Nothing is created: the person reviews the form and taps Create. Here `opens` are steps, each of which comes to follow this one. Answers the fields it changed.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "treeId": {
+            "type": "string",
+            "pattern": "^t_[0-9a-f]{16}$"
+          },
+          "label": {
+            "type": "string",
+            "description": "The step's name."
+          },
+          "description": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "One of the six kinds the form's Kind list offers: a named kind by its id, any other by its colour's name."
+          },
+          "requires": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the steps it needs first, in order; it is placed after the first."
+          },
+          "opens": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the steps it unlocks: each comes to need it."
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "url"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Every web link the step is to share, in order, each an http or https address; a label left out is empty."
+          }
+        },
+        "required": [
+          "treeId"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "filled": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "label",
+                "description",
+                "kind",
+                "requires",
+                "opens",
+                "links"
+              ]
+            }
+          }
+        },
+        "required": [
+          "filled"
+        ],
+        "additionalProperties": false
+      },
+      "class": "add",
+      "agent": "drafts",
+      "seats": "any",
+      "strict": false,
+      "phrase": "filled the step's draft",
+      "ui": "New step form"
     }
   ]
 }

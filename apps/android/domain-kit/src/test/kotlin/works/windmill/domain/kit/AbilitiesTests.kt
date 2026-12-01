@@ -32,11 +32,11 @@ class AbilitiesTests {
 
     @Test fun aSeatIsOfferedWhatIsNeitherWithheldNorUndeclaredAndWhatItAdmits() {
         val read = catalog(
-            entry("everyone"), entry("account", seats = "bound"), entry("proposed", agent = "proposes"),
+            entry("everyone"), entry("account", seats = "bound"), entry("proposed", agent = "proposes"), entry("drafted", agent = "drafts"),
             entry("withheld", agent = "withheld"), entry("undeclared", extra = """, "declared": false"""),
         )
-        assertEquals(listOf("everyone", "account", "proposed"), read.offered(Seat.bound).map { it.name })
-        assertEquals(listOf("everyone", "proposed"), read.offered(Seat.anon).map { it.name })
+        assertEquals(listOf("everyone", "account", "proposed", "drafted"), read.offered(Seat.bound).map { it.name })
+        assertEquals(listOf("everyone", "proposed", "drafted"), read.offered(Seat.anon).map { it.name })
         assertTrue(read.ability("account")!!.admits(Seat.bound))
         assertFalse(read.ability("account")!!.admits(Seat.anon))
         assertTrue(read.ability("everyone")!!.admits(Seat.anon))

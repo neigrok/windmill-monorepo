@@ -14,10 +14,10 @@ struct AbilitiesTests {
   @Test func aSeatIsOfferedWhatIsNeitherWithheldNorUndeclaredAndWhatItAdmits() {
     let catalog = Catalog(version: "catalog/9", abilities: [
       Self.ability("everyone"), Self.ability("account", seats: .bound), Self.ability("proposed", agent: .proposes),
-      Self.ability("withheld", agent: .withheld), Self.ability("undeclared", declared: false),
+      Self.ability("drafted", agent: .drafts), Self.ability("withheld", agent: .withheld), Self.ability("undeclared", declared: false),
     ])
-    #expect(catalog.offered(seat: .bound).map(\.name) == ["everyone", "account", "proposed"])
-    #expect(catalog.offered(seat: .anon).map(\.name) == ["everyone", "proposed"])
+    #expect(catalog.offered(seat: .bound).map(\.name) == ["everyone", "account", "proposed", "drafted"])
+    #expect(catalog.offered(seat: .anon).map(\.name) == ["everyone", "proposed", "drafted"])
     #expect(catalog.ability(named: "withheld")?.agent == .withheld)
     #expect(catalog.ability(named: "absent") == nil)
     #expect(catalog.ability(named: "account").map { [$0.admits(.bound), $0.admits(.anon)] } == [true, false])

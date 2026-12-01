@@ -53,8 +53,9 @@ AI service, a provider it plays and one origin in front of both, its databases, 
 [`tools/local-stack`](../local-stack/local_stack.py), which Talk's stack shares. It creates its databases
 (`--database-prefix`), signs a throwaway account in, and has `room_seed.mjs`, a browser on the web's domain and sync
 engine, plant *Learn to sail* and begin two conversations about it, the second answered by a proposal the web's domain
-mints, of a new step and a rewritten description. The provider answers in words, or for a question "add a subtask:
-<words>" calls `update_node` and then says nothing.
+mints, of a new step and a rewritten description. The provider answers in words, for a question "add a subtask:
+<words>" calls `update_node` and then says nothing, and for any question asked from the New step form calls
+`draft_step` and then says nothing.
 
 ```sh
 python3 tools/coach-e2e/room_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/windmill-ai \
