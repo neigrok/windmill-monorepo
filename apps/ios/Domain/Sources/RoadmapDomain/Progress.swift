@@ -82,23 +82,22 @@ public struct StepOverlay: Sendable {
   }
 }
 
-// §5 Complete and Reset write the step's mark in the person's overlay. A step that owns a subtree, or whose pointer opens a
-// standing roadmap, is complete exactly when that roadmap is, and takes no mark. Whether the pointer's roadmap stands is
-// read from the account by the caller; a pointer that dangles leaves the mark its meaning.
+// §5 Complete and Reset write the step's mark in the person's overlay. A step that owns a subtree, or that holds a pointer,
+// takes neither: one whose roadmap stands is complete exactly when that roadmap is, and one whose roadmap is gone or not
+// known keeps the mark it holds as it reads, and takes no new one.
 public struct MarkStep: ActAction {
   public let tree: ID<RoadmapEntry>
   public let step: ID<RoadmapStep>
   public let completes: Bool
   // The person's word that the step was completed before its prerequisites.
   public let outOfOrder: Bool
-  public let opensStanding: Bool
 
-  public static func complete(tree: ID<RoadmapEntry>, step: ID<RoadmapStep>, outOfOrder: Bool = false, opensStanding: Bool = false) -> MarkStep {
-    MarkStep(tree: tree, step: step, completes: true, outOfOrder: outOfOrder, opensStanding: opensStanding)
+  public static func complete(tree: ID<RoadmapEntry>, step: ID<RoadmapStep>, outOfOrder: Bool = false) -> MarkStep {
+    MarkStep(tree: tree, step: step, completes: true, outOfOrder: outOfOrder)
   }
 
   public static func reset(tree: ID<RoadmapEntry>, step: ID<RoadmapStep>) -> MarkStep {
-    MarkStep(tree: tree, step: step, completes: false, outOfOrder: false, opensStanding: false)
+    MarkStep(tree: tree, step: step, completes: false, outOfOrder: false)
   }
 
   public func load(_ read: ActReader) throws -> StepOverlay {
@@ -107,7 +106,7 @@ public struct MarkStep: ActAction {
 
   public func decide(_ loaded: StepOverlay, ids: ActIDSource) throws(Violation) -> ActDecision<Void, RoadmapRefusal> {
     guard loaded.isKnown else { return .refuse(.gone(step.ref, .predicted)) }
-    if completes && (loaded.ownsSubtree || opensStanding) {
+    if loaded.ownsSubtree || loaded.pointer != nil {
       throw Violation(rule: RoadmapChecks.opening, path: "step", reason: .custom("opens"))
     }
     let mark = StepMark(id: loaded.mark.id, status: completes ? "complete" : "none", outOfOrder: outOfOrder)

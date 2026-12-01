@@ -77,7 +77,7 @@ function actOf(input) {
     case 'RecolourKind': return new RecolourKind(given.tree, given.kind, given.hue);
     case 'MoveKind': return new MoveKind(given.tree, given.kind, given.below);
     case 'DeleteKind': return new DeleteKind(given.tree, given.kind);
-    case 'Complete': return Complete(given.tree, given.step, { outOfOrder: given.outOfOrder ?? false, opensStanding: given.opensStanding ?? false });
+    case 'Complete': return Complete(given.tree, given.step, { outOfOrder: given.outOfOrder ?? false });
     case 'Reset': return Reset(given.tree, given.step);
     case 'SetPointer': return SetPointer(given.tree, given.step, given.opens);
     case 'ClearPointer': return ClearPointer(given.tree, given.step);
@@ -355,7 +355,7 @@ export function runRead(input) {
     }
     if (input.operation === 'effects') {
       const graph = account.graph(input.tree);
-      return graph === null ? null : new EffectsRead(graph, input.ids, { links: input.links ?? null, attach: input.attach ?? null }).result();
+      return graph === null ? null : new EffectsRead(graph, input.ids, { links: input.links ?? null, attach: input.attach ?? null, graft: input.graft ?? null, account }).result();
     }
     if (input.operation === 'progress') return account.progress(input.tree);
     if (input.operation === 'openings') return account.openingsOf(input.tree);
@@ -370,7 +370,7 @@ export function runRead(input) {
   if (input.operation === 'graph') return graph.result(input.subjects);
   if (input.operation === 'board') return new BoardRead(graph, input.query).result();
   if (input.operation === 'diagnostics') return diagnose(graph);
-  if (input.operation === 'effects') return new EffectsRead(graph, input.ids, { links: input.links ?? null, attach: input.attach ?? null }).result();
+  if (input.operation === 'effects') return new EffectsRead(graph, input.ids, { links: input.links ?? null, attach: input.attach ?? null, graft: input.graft ?? null }).result();
   if (input.operation === 'landing') return landingFacts(graph, input.edges);
   throw new Error(`Unclaimed roadmap read operation: ${input.operation}`);
 }

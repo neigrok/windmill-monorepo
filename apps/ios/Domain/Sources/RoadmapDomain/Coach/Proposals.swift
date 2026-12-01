@@ -692,7 +692,7 @@ public final class ProposalFold {
     let state = roadmap.state(nodeId)
     let completes = status == "complete"
     return ProposalFolding(writes: [.mark(nodeId, status)], marks: {
-      if roadmap.openings[nodeId] != nil { return CoachRefusal(.opensRoadmap, nodeId) }
+      if EffectsRead(roadmap.graph, ids: [nodeId]).marks == false { return CoachRefusal(.opensRoadmap, nodeId) }
       return completes && state == .locked ? CoachRefusal(.stepLocked, nodeId) : nil
     }, unchanged: (state == .complete) == completes)
   }

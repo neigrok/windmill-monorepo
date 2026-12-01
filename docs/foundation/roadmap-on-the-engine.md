@@ -212,10 +212,12 @@ Every gesture is an action on the domain kit, the same in each language.
   conversation and proposal about it or a subtree under it. The server does the rest (§4). Undo
   cancels it only during its 9-second hold; after the hold ends the deletion is permanent.
 - **Complete and Reset** write the step's `progress` mark. A step that owns a subtree, or whose
-  pointer opens a standing roadmap, is complete exactly when that roadmap is, and the gesture
-  refuses to mark it. Whether the pointer opens a standing roadmap is read first, from the scopes
-  that say, and given to the action as input; a step whose pointer opens nothing standing is
-  marked. That is also a rule of reading: a mark on such a step is kept and not read.
+  pointer opens a standing roadmap, is complete exactly when that roadmap is: a mark on it is kept
+  and not read. A step whose pointer opens nothing standing reads the mark it holds. On a device
+  neither takes a new one: the domain refuses to mark or reset a step that owns a subtree or holds
+  a pointer, whatever the pointer opens, and no room offers it. The server's REST and MCP doors
+  still let the owner mark a step whose pointer opens nothing standing, which only a race with the
+  roadmap's removal leaves standing, and `get_diagnostics` lists it in `danglingPointers`.
 - **Import and paste** commit intents of at most `IMPORT_CHUNK` records and half the engine's push
   limit each, prerequisites before what follows them. One Undo takes back every chunk.
 - **Limits are checked where the gesture is made:** the caps and bounds of §4, a cycle among what

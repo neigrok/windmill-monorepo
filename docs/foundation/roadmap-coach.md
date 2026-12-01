@@ -505,7 +505,7 @@ of the two that fails it. A refusal of a proposal also carries `at` (§7).
 | `takes-every-start` | A proposal's `remove_step` would remove the roadmap's last starting step, a present step that follows nothing. It is the room's rule, which its own delete keeps ("A roadmap keeps one starting step", board 02.12), held for Coach by the domain's `effects` read, the read the room's delete asks. A merge and a split pass: no control of the room makes either, and a split's parts or a merge's survivor stand where the step stood |
 | `unknown-kind` | A kind the roadmap's legend does not show, one it does not have or one wearing a hue an earlier kind owns, or a ref no earlier `add_kind` gave |
 | `address-not-allowed` | A web link's address is not one `roadmap-link-urls.json` shows |
-| `opens-roadmap` | A mark on a step that opens a roadmap: it is complete when that roadmap is, or by its own mark where the roadmap it points to no longer stands, and the room offers no mark on it either way |
+| `opens-roadmap` | A mark on a step that opens or owns a roadmap: it is complete when that roadmap is, or by its own mark where the roadmap it points to or owns no longer stands, and the domain writes no mark on it either way (`EffectsRead.marks`) |
 | `step-locked` | A locked step marked complete: Coach completes what it needs first, or suggests that |
 | `hue-taken` | A kind would take a hue another kind wears, as the room's own recolour refuses |
 | `roadmap-changed` | A cursor from before the read changed (§5.2), or a proposal over a register that has moved since the turn read it (§7) |

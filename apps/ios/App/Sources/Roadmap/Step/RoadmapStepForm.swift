@@ -285,7 +285,7 @@ struct StepChoices: View {
 extension StepDraft {
   // Where the step will land: Up next with nothing it requires left to do, else Locked, naming what is not done.
   var placement: String {
-    let waiting = unmet.map(\.name)
+    let waiting = (lands?.unmet ?? []).compactMap { open?.step($0)?.name }
     switch waiting.count {
     case 0: return String(localized: "Lands in Up next")
     case 1: return String(localized: "Lands in Locked · \(waiting[0]) isn’t done", comment: "A step's form: the one step it requires that is not done")
