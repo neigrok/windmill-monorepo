@@ -399,24 +399,29 @@ The repository registry is schema 16 / minimum 16. Every schema in that interval
 `other`, finite normalized loads without a fixed kg cap, nullable derived metrics and sets with neither a kind nor an
 RPE.
 
-- **Production.** Its hello advertises schema 15 / minimum 15 and answers schemas 11 to 14 `426 upgrade-required`.
-  - [Deploy to VPS 45836480908](https://github.com/neigrok/windmill-monorepo/actions/runs/45836480908) moved it from
-    14 / 11 on 2026-11-26, with the image of `a92962882` (image ID `sha256:c207d343…`).
-  - An anonymous hello, pull and Gym request after it confirmed this.
+- **Production.** Its hello advertises schema 16 / minimum 16 and answers schema 15 `426 upgrade-required`.
+  - [Deploy to VPS 46619235928](https://github.com/neigrok/windmill-monorepo/actions/runs/46619235928) moved it from
+    15 / 15 on 2026-12-01, with the image of `3a95e2458` (image ID `sha256:a66cb986…`).
+  - An anonymous hello at 16 (16 / 16) and at 15 (`426`) after it confirmed this.
 - **Android.** The latest published release is
-  [0.19.0 / code 527](https://github.com/neigrok/windmill-monorepo/releases/tag/android-v0.19.0), tag
-  `android-v0.19.0` at `4b3e33ba`.
-- **iOS.** 0.2.0 (42) is uploaded and VALID, with internal READY_FOR_BETA_TESTING and external
-  READY_FOR_BETA_SUBMISSION. Intended tester access is unverified.
-- **Digests.** [Digest resum 41101251226](https://github.com/neigrok/windmill-monorepo/actions/runs/41101251226)
-  completed across three scopes and corrected two digests. Schema 15 drops and renames no field, so it needs no resum.
+  [0.20.0 / code 592](https://github.com/neigrok/windmill-monorepo/releases/tag/android-v0.20.0), tag
+  `android-v0.20.0` at `9c187c7b`. It speaks schema 16 / minimum 16.
+  - The signed APK updated 0.19.0 in place and kept its local work.
+  - Debug builds of both tags met a local server of schema 16 (step 3 below). 0.19.0's signed-out and queued sets
+    arrived without `rpe` after the update. Before it, 0.19.0 showed Update required and kept its work
+    ([the release record](../../apps/android/README.md#ci-and-releases)).
+- **iOS.** 0.2.0 (44), from `5f35b6d43` through [iOS release 46598773723](https://github.com/neigrok/windmill-monorepo/actions/runs/46598773723),
+  is VALID, internally IN_BETA_TESTING and externally READY_FOR_BETA_SUBMISSION; its receipt reads `betaAccess`
+  VERIFIED (one internal group with access to all builds, two testers). It speaks schema 16 / minimum 16.
+- **Digests.** [Digest resum 46619526018](https://github.com/neigrok/windmill-monorepo/actions/runs/46619526018)
+  ran after the schema 16 deploy: 53 scopes seen, two digests moved.
 
 Web Deploy promotes each web push to `main` once the live hello admits it.
 
 - **The last complete promotion.**
-  [Run 45823176030](https://github.com/neigrok/windmill-monorepo/actions/runs/45823176030), attempt 3, source
-  `a9296288`, schema 15 / minimum 15. It was held at 14 / 11 until the deploy above. The live `index.html` and every
-  `assets/index-*` file match its release manifest's SHA-256.
+  [Run 46600746356](https://github.com/neigrok/windmill-monorepo/actions/runs/46600746356), attempt 2, source
+  `e4e117ff3`, schema 16 / minimum 16. It was held at 15 / 15 until the deploy above. The live gym chunks carry the
+  schema 16 client.
 - **Not monitored:** the host's free disk.
 - **Unverified:** queued client delivery and final native availability.
 
