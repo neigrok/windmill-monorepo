@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, PersonStanding, Search } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, PersonStanding, Search, X } from 'lucide-react';
 import { t } from '../i18n/index.js';
 import { monthLabel, MONTHS_SHORT } from './history.js';
 
@@ -24,7 +24,7 @@ export function FilterControl({ kind, label, value = null, narrow = false, onCle
         {!narrow && <Chevron size={14} aria-hidden="true" />}
       </button>
       {value && narrow && onClear && <button type="button" className="gym-filter-clear" aria-label={t('gym.logbook.clearFilter', { filter: label })}
-        onClick={onClear}>×</button>}
+        onClick={onClear}><X size={12} aria-hidden="true" /></button>}
       {open && <FilterLayer label={label} narrow={narrow} onClose={close} around={opener}>{list(close)}</FilterLayer>}
     </div>
   );
@@ -79,7 +79,7 @@ function useListKeys(count, pick) {
 }
 
 // Movement: a search over the movements in the current scope, most recently trained first, Bodyweight pinned above them
-// when the log carries weigh-ins. Typing narrows the movements and sets the letters it matched in 600.
+// when the log carries weigh-ins. Typing narrows the movements and sets the letters it matched in 500.
 export function MovementList({ options, value, bodyweight = null, onPick }) {
   const [query, setQuery] = useState('');
   const base = useId();

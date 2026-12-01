@@ -50,6 +50,7 @@ ANDROID_SENTRY_DSN=https://local-check@telemetry.invalid/1 ./gradlew build --max
 - Keep the full monorepo: the ladder suite reads `packages/api-contract/gym-ladder.json` directly.
 - Compose UI tests use Robolectric. Gradle fetches its `android-all` jars (the root build's `robolectricAndroidAll`
   list) and the tests read them through `robolectric-deps.properties`; a Robolectric bump updates that list.
+  Each Android unit-test task spreads its classes over one fork per two cores.
 - On Robolectric `waitUntil` only sleeps on the main thread, so its condition goes through `runOnIdle` or the semantics tree,
   which idle the main looper. `WaitsRunTheLooperTests` holds the rule.
 - Release builds use R8 and resource shrinking; debug stays unminified. `:app:verifyReleaseMapping`
@@ -431,7 +432,8 @@ Recipe, once the commit is on `main` (`V` the version, `SHA` the commit):
 6. `gh release create android-vV final/windmill-V.apk final/windmill-V.apk.sha256 final/windmill-V.apk.provenance.json --title "Android V" --notes-file <notes>`, then record the release below.
 
 [Android CI](../../.github/workflows/android.yml) builds/tests relevant main pushes and pull
-requests. An `android-v*` tag or versioned dispatch also produces unpublished signing inputs:
+requests. It deals `./gradlew build` over five parallel runners (`:sync-testing:check`, each gym unit-test
+variant, `lint`, and the rest of `build`) and runs the tools' Python tests on a sixth. An `android-v*` tag or versioned dispatch also produces unpublished signing inputs:
 a non-debuggable, minified APK, SHA-256, R8 mapping and schema 3 source/run provenance. The temporary signature is not the
 release identity. CI has read-only repository permissions and no private signing key.
 `versionCode` is the workflow run number and must exceed every previously published version code.

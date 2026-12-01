@@ -42,11 +42,9 @@
   --alarm-ink: var(--accent-brick-300);          /* the destructive, the invalid, a failed request */
   --alarm-soft: var(--color-danger-bg);
 
-  /* The shared type scale stops at 60px, so gym extends it here. */
+  /* The rack's load is the room's one display numeral; the shared type scale stops at 60px. */
   --weight-size: 104px;
   --weight-leading: 92px;
-  --reps-size: 54px;
-  --readout-size: 15px;
 }
 
 /* ── Daylight ─────────────────────────────────────────────── */
@@ -80,8 +78,6 @@
 
   --weight-size: 104px;
   --weight-leading: 92px;
-  --reps-size: 54px;
-  --readout-size: 15px;
 }
 
 /* ── The bridge — what a design-system component reads, answered in gym's vocabulary ──
@@ -127,4 +123,27 @@
   --gym-measure-log: 1360px;
   --gym-section-gap: 32px;
   --gym-card-radius: 16px;
+}
+
+/* The room's one type ramp (Gym web type ramp, Figma 2310:22535): Inter at 400 and 500 and nothing under 12px, with ink,
+   not weight, telling primary from secondary. A rule takes a role whole, `font: var(--gym-type-label)`; the quiet lines the
+   ramp names keep a role's size at 400 (a sheet's Cancel is the subhead at 400, a figure read back the heading at 400). */
+.gym-skin {
+  --gym-type-title: 500 32px/40px var(--font-text);    /* a room destination's name: the open workout, a record, a routine */
+  --gym-type-heading: 500 20px/28px var(--font-text);  /* a secondary page's title and a page's section heads */
+  --gym-type-subhead: 500 16px/24px var(--font-text);  /* the rail's head, a sheet's or popover's title, a sheet's Save */
+  --gym-type-label: 500 14px/20px var(--font-text);    /* a card's title, chart titles, an action's words */
+  --gym-type-body: 400 14px/20px var(--font-text);     /* movement names, sets, menu rows, rail lines, field text */
+  --gym-type-small: 400 13px/18px var(--font-text);    /* band facts, totals, chips, segments, meta lines */
+  --gym-type-head: 500 12px/16px var(--font-text);     /* column heads, month rows, legends, field labels */
+  --gym-type-caption: 400 12px/16px var(--font-text);  /* basis, windows, axes, footnotes, ordinals */
+  --gym-type-entry: 400 32px/40px var(--font-text);    /* the number being typed in a sheet or popover */
+  --gym-tracking-title: -0.022em;
+  --gym-tracking-heading: -0.014em;
+}
+@media (max-width: 743px) {
+  .gym-skin {
+    --gym-type-title: 500 28px/36px var(--font-text);
+    --gym-type-entry: 400 28px/36px var(--font-text);
+  }
 }

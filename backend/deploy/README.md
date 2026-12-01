@@ -35,9 +35,10 @@ either, on the run of the last merge that touched the web, re-run its failed job
 newer one has deployed: nothing holds a re-run behind a newer release, and its build would land over the newer one.
 
 ```
- push to main ─▶ test (ctest in builder image)
-                   └▶ build-and-push (server, embedder, subscriptions and AI images ─▶ ghcr.io)
-                        └▶ deploy.yml, automatically, on that run's success
+ push to main ─▶ build (the builder image, compiled once)
+                   └▶ test (ctest in that image), postgres and e2e (against it)
+                        └▶ build-and-push (server, embedder, subscriptions and AI images ─▶ ghcr.io)
+                             └▶ deploy.yml, automatically, on that run's success
 
  (or by hand) run deploy.yml ─▶ render ~/windmill/.env ─▶ ship compose + Caddyfile ─▶ prune + pull + up + migrate
 

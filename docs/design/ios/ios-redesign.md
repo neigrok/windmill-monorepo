@@ -198,7 +198,7 @@ and arrow are `gym/accent`, not `shell/brand`.
 - A second accent. Olive, gold and brick are states, not accents.
 - `.red` for a refusal: a refusal is `ink` in the transient band or `alarm` in the field it
   belongs to.
-- `ink-faint` on an essential label — it is below 4.5:1 on both night canvases
-  (`guidelines/system-architecture.md`, the grandfathered tertiaries).
+- `ink-faint` on an essential label — the iOS night values are below 4.5:1 on both night canvases
+  (web's lifted values are in `guidelines/system-architecture.md`; `consistency.md` records the drift).
 - `.black` or `.white` as a CTA foreground: it is `on-accent`. Apple's
   own control (Sign in with Apple) keeps its black and white.
