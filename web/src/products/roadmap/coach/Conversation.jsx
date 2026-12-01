@@ -6,7 +6,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, BookOpen, Check, ImageOff, Plus, RotateCcw, Square, X } from 'lucide-react';
 import { pictureSource } from '../../../platform/agent/pictures.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
-import { APP_LOCALE } from '../../../platform/i18n/index.js';
+import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { track } from '../../../telemetry/beacon.js';
 import { CoachThread } from '../domain/conversation.js';
 import { t } from '../i18n/index.js';
@@ -18,8 +18,8 @@ import { receiptLine } from './receiptLine.js';
 import { PictureRefused, prepareCoachPicture } from './roadmapCoach.js';
 import './proposal/proposal.css';
 
-const DAY = new Intl.DateTimeFormat(APP_LOCALE, { day: 'numeric', month: 'long' });
-const TIME = new Intl.DateTimeFormat(APP_LOCALE, { hour: 'numeric', minute: '2-digit' });
+const DAY = new Intl.DateTimeFormat(FORMAT_LOCALE, { day: 'numeric', month: 'long' });
+const TIME = new Intl.DateTimeFormat(FORMAT_LOCALE, { hour: 'numeric', minute: '2-digit' });
 const CONNECT_HREF = '/app/connect';
 
 // A running turn's step line (Roadmap · iOS 11.2): what Coach is doing, by the ability it runs now, in fixed words, a

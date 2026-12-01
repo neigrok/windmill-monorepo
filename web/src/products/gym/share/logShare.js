@@ -1,4 +1,5 @@
 import { t } from '../i18n/index.js';
+import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 
 export function logShareRequest(draft, id) {
   const common = { id, mode: draft.mode, scope: draft.scope };
@@ -29,8 +30,10 @@ export function logShareDescription(share) {
   return t('gym.share.describeRange', { mode: share.mode, from: shareDateLabel(share.from), until: shareDateLabel(share.until - 1) });
 }
 
+const SHARE_DATE = new Intl.DateTimeFormat(FORMAT_LOCALE, { day: 'numeric', month: 'short', year: 'numeric' });
+
 export function shareDateLabel(at) {
-  return new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  return SHARE_DATE.format(at);
 }
 
 export function publicLogHref(token, filters = {}) {

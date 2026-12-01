@@ -37,10 +37,29 @@ const requested = typeof document === 'undefined' ? [] : globalThis.navigator?.l
 export const APP_LOCALE = resolveLocale(requested);
 export const FORMAT_LOCALE = formattingLocale(requested, APP_LOCALE);
 
-// A number as the person reads and types it: the formatting locale's decimal separator, at most `digits` decimals, never
-// grouped, so a field pre-filled with it reads back as the same number.
+// A date's parts in the formatting locale, each spelled as the date `options` asks for spells it — a month inside a day
+// takes the form it has there (Russian мая, not май) — for a message that sets them in its own order. An instant that is
+// not a date has no parts: each reads empty.
+const partFormats = new Map();
+export function dateParts(at, options, locale = FORMAT_LOCALE) {
+  const key = `${locale} ${JSON.stringify(options)}`;
+  if (!partFormats.has(key)) partFormats.set(key, new Intl.DateTimeFormat(locale, options));
+  const parts = { weekday: '', day: '', month: '', year: '' };
+  if (!Number.isFinite(new Date(at).getTime())) return parts;
+  for (const part of partFormats.get(key).formatToParts(at)) if (part.type in parts) parts[part.type] = part.value;
+  return parts;
+}
+
+// A number as the person reads it: the formatting locale's decimal separator, at most `digits` decimals, never grouped.
 export function decimalText(value, digits = 2, locale = FORMAT_LOCALE) {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: digits, useGrouping: false }).format(value);
+}
+
+// A number as a field holds it for the person to type over: every digit it has, with the formatting locale's decimal
+// separator, so parseDecimal reads back exactly the number it was.
+export function decimalField(value, locale = FORMAT_LOCALE) {
+  const separator = new Intl.NumberFormat(locale).formatToParts(0.5).find((part) => part.type === 'decimal').value;
+  return String(value).replace('.', separator);
 }
 
 // A number a person typed, with `,` or `.` as its decimal separator and U+2212 or `-` as its minus; NaN for anything

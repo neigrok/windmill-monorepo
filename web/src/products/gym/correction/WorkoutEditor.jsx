@@ -9,6 +9,9 @@ import { KG } from '../units.js';
 import { mintId } from '../mint.js';
 import { workoutTotals } from '../logbook/history.js';
 import { correctionDraft, correctionScheme, correctionWrite, keptCorrection } from './correction.js';
+import { APP_LOCALE, FORMAT_LOCALE } from '../../../platform/i18n/index.js';
+
+const TONNAGE = new Intl.NumberFormat(FORMAT_LOCALE);
 
 export function WorkoutEditor({ session, sets, catalog, log, from, onDelete }) {
   const api = useGymApi();
@@ -133,8 +136,8 @@ export function WorkoutEditor({ session, sets, catalog, log, from, onDelete }) {
         <div className="gym-correction-actions"><a className="gym-workout-cancel" href={back}>{pending ? t('gym.correction.backToWorkout') : t('gym.common.cancel')}</a><Button type="submit" disabled={busy}>{pending ? t('gym.correction.waiting') : saving ? t('gym.correction.saving') : t('gym.correction.saveChanges')}</Button></div>
       </form>
       <aside className="gym-workout-totals">
-        <p className="gym-workout-unit">{t('gym.correction.savedOn', { day: dayLabel(original.startedAt).toUpperCase() })}</p>
-        <dl>{[[totals.sets, t('gym.correction.totalSets')], [totals.reps, t('gym.correction.totalReps')], [totals.tonnageKg === null ? '—' : totals.tonnageKg.toLocaleString('en'), t('gym.correction.totalLoad')]].map(([value, label]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        <p className="gym-workout-unit">{t('gym.correction.savedOn', { day: dayLabel(original.startedAt).toLocaleUpperCase(APP_LOCALE) })}</p>
+        <dl>{[[totals.sets, t('gym.correction.totalSets')], [totals.reps, t('gym.correction.totalReps')], [totals.tonnageKg === null ? '—' : TONNAGE.format(totals.tonnageKg), t('gym.correction.totalLoad')]].map(([value, label]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         <p>{t('gym.correction.ownNumbers')}</p>
         <button type="button" className="gym-short-discard" disabled={busy} onClick={onDelete}>{t('gym.correction.deleteWorkout')}</button>
       </aside>

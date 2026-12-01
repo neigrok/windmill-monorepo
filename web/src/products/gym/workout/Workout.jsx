@@ -23,6 +23,7 @@ import { Receipt } from './Receipt.jsx';
 import { clocksAt, spokenClock, typedNumber, workoutView } from './workout.js';
 import '../planning/planning.css';
 import './workout.css';
+import { decimalText } from '../../../platform/i18n/index.js';
 
 // The workout page (#/gym/workout): the account's open workout on this browser's copy, whichever device started it, and
 // the receipt of one it just finished. Every change is the domain's action on the copy, one write each. Coach is open
@@ -548,7 +549,7 @@ function Ledger({ view, log, api, name, swiped }) {
 // came from elsewhere.
 const loggedHere = new Set();
 
-const shownLoad = (weightKg) => String(WeightLadder.round(weightKg));
+const shownLoad = (weightKg) => decimalText(WeightLadder.round(weightKg));
 
 // Fix set on a desk (WD2.3): the row as two fields, load then reps, and ×. Enter or leaving the row saves, Escape puts it
 // back; a refusal keeps what was typed and says why under the row.

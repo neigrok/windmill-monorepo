@@ -52,6 +52,6 @@
   "roadmap.step.complete": "Complete",
   "roadmap.step.completedOutcomeMany": "{count, plural, one {{shown} step} other {{shown} steps}} up next",
   "roadmap.step.finishToUnlock": "Finish {step} to unlock",
-  "roadmap.quests.readout": "{count} steps · {estimate}",
+  "roadmap.quests.readout": "{count, plural, one {# step · {estimate}} other {# steps · {estimate}}}",
   "roadmap.workspace.note": "Note"
 }

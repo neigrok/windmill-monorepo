@@ -10,7 +10,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '../../../design-system';
 import { wrapTab } from '../../../design-system/feedback/dialogFocus.js';
 import { useAppearance } from '../../../shell/useAppearance.js';
-import { APP_LOCALE } from '../../../platform/i18n/index.js';
+import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { track } from '../../../telemetry/beacon.js';
 import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner.js';
 import { FixedZone } from '../../../platform/domain-kit/time.js';
@@ -230,7 +230,7 @@ export function KeptList({ engine, notices, carried = [], onClose }) {
     <section className="st-kept-page" role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <div className="st-kept-page-body">
         <h2 id={titleId} tabIndex={-1}>{t('roadmap.kept.name')}</h2>
-        <p className="st-kept-count">{t('roadmap.kept.count', { count: kept.length, shown: new Intl.NumberFormat(APP_LOCALE).format(kept.length) })}</p>
+        <p className="st-kept-count">{t('roadmap.kept.count', { count: kept.length, shown: new Intl.NumberFormat(FORMAT_LOCALE).format(kept.length) })}</p>
         {rows}
       </div>
       <div className="st-kept-page-actions st-kept-page-actions--close">

@@ -1,7 +1,7 @@
 // Why Talk said no, the way the sheet says it: one sentence, when Talk is back where a date brings it back, and what the
 // person can do with the take it kept. The sentences are Coach's own for the same allowance codes, with Talk's name.
 
-import { APP_LOCALE } from '../../../platform/i18n/index.js';
+import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { TalkError } from './talkApi.js';
 import { t } from '../i18n/index.js';
 
@@ -29,10 +29,10 @@ const LEDGER_CODES = new Set(['subject_exhausted', 'free_month_exhausted', 'free
 // The voice route's own codes.
 const VOICE_CODES = new Set(['voice_busy', 'voice_unavailable', 'voice_ration_spent']);
 
-// The browser's zone and its clock — 9:14 AM or 09:14 — around English words.
+// The browser's zone and its clock — 9:14 AM or 09:14, the device's twelve or twenty-four hours — in the formatting locale.
 function clock() {
   const { hourCycle } = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions();
-  return new Intl.DateTimeFormat(APP_LOCALE, { hour: 'numeric', minute: '2-digit', hourCycle });
+  return new Intl.DateTimeFormat(FORMAT_LOCALE, { hour: 'numeric', minute: '2-digit', hourCycle });
 }
 
 export class Refusal {
@@ -101,7 +101,7 @@ export class Refusal {
 function ofAllowance(allowance, code, reason, renews) {
   const known = LEDGER_CODES.has(code) ? code : 'other';
   const resetsAt = allowance?.resetsAtMs ?? null;
-  const day = resetsAt && new Intl.DateTimeFormat(APP_LOCALE, { month: 'short', day: 'numeric' }).format(resetsAt);
+  const day = resetsAt && new Intl.DateTimeFormat(FORMAT_LOCALE, { month: 'short', day: 'numeric' }).format(resetsAt);
   const dated = { detail: renews && resetsAt ? t('journal.talk.again.on', { day, time: clock().format(resetsAt) }) : null,
     until: resetsAt ?? Infinity, returnsAt: resetsAt };
   if (code === 'subject_exhausted') {

@@ -4,7 +4,7 @@ import { Button } from '../../../design-system/index.js';
 import { readSetFields } from '../correction/correction.js';
 import { t } from '../i18n/index.js';
 import { CLOSED_ITSELF_NOTE, dayLabel, fmt, fmtKg, NO_ROUTINE, recordHref, timeLabel, tonnageLabel } from '../log.js';
-import { gapLabel, msOfDateLocal, weightReading } from '../bodyweight/bodyweight.js';
+import { gapLabel, msOfDateLocal, tableReading } from '../bodyweight/bodyweight.js';
 import { weightUnit } from '../units.js';
 import { monthLabel } from './history.js';
 import './table.css';
@@ -15,16 +15,11 @@ const OUTLINE_MS = 2000;
 const HINT_KEY = 'windmill:gym:logCellHint';
 const HINT_EDITS = 3;
 
-// A weight as the log prints a body's: one decimal at least, the two the wire holds when it holds them.
-const BODY = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
-function bodyReading(weightKg, unit = weightUnit()) {
-  return BODY.format(Number(weightReading(weightKg, unit)));
-}
 
 // A change signed with a real minus, no colour and no arrow.
 function changeReading(changeKg, unit = weightUnit()) {
   if (changeKg === null) return '';
-  return `${changeKg > 0 ? '+' : changeKg < 0 ? '−' : ''}${bodyReading(Math.abs(changeKg), unit)}`;
+  return `${changeKg > 0 ? '+' : changeKg < 0 ? '−' : ''}${tableReading(Math.abs(changeKg), unit)}`;
 }
 
 // One set as its cell prints it: `bw` at no load, a load added to the body with its plus, and the load the way every gym
@@ -128,8 +123,8 @@ function DayBand({ band, outlined, cells }) {
         <span role="rowheader" className="gym-col-date">{dayLabel(band.startedAt)}</span>
         <span role="gridcell" className="gym-col-routine">{band.routineName ?? NO_ROUTINE}</span>
         <span role="gridcell" className="gym-day-facts">
-          {band.weighIn && <span className="gym-fact" aria-label={t('gym.logbook.weighedFact', { weight: bodyReading(band.weighIn.weightKg, unit), unit })}>
-            <PersonStanding size={14} aria-hidden="true" /><span aria-hidden="true">{bodyReading(band.weighIn.weightKg, unit)}</span></span>}
+          {band.weighIn && <span className="gym-fact" aria-label={t('gym.logbook.weighedFact', { weight: tableReading(band.weighIn.weightKg, unit), unit })}>
+            <PersonStanding size={14} aria-hidden="true" /><span aria-hidden="true">{tableReading(band.weighIn.weightKg, unit)}</span></span>}
           <span className="gym-fact"><Clock size={14} aria-hidden="true" />{timeLabel(band.startedAt)}–{timeLabel(band.finishedAt)}</span>
           <span className="gym-fact">{t('gym.log.rowSets', { count: band.workingSets })}</span>
           {tonnage && <span className="gym-fact" aria-label={t('gym.logbook.tonnageFact', { tonnage, unit })}>
@@ -401,7 +396,7 @@ function DayMenu({ band, editor, movement = null, add = null, quiet = false }) {
 // A weigh-in on a day with no workout: an outlined band of its own, the date and the weight opening Fix weigh-in, and ⋯ with
 // Fix weigh-in and Delete weigh-in. The band takes the brand edge while its weigh-in is open.
 function WeighInBand({ band, editor, unit }) {
-  const weight = bodyReading(band.weightKg, unit);
+  const weight = tableReading(band.weightKg, unit);
   return (
     <div role="rowgroup" className={`gym-day is-weigh-in${editor?.weighing(band.day) ? ' is-weighing' : ''}`} data-day={band.day}>
       <div role="row" className="gym-day-band">
@@ -421,7 +416,7 @@ function WeighInBand({ band, editor, unit }) {
 // Bodyweight's row: the date, that day's routine when one was trained, the weight, its change and the days since the one
 // before. The row opens Fix weigh-in; ⋯ holds Fix and Delete.
 function WeighInRow({ band, editor, unit, narrow }) {
-  const weight = bodyReading(band.weightKg, unit);
+  const weight = tableReading(band.weightKg, unit);
   const since = band.sinceDays === null ? '' : t('gym.logbook.sinceDays', { count: band.sinceDays });
   const name = t('gym.logbook.weighInRow', { day: dayOf(band.day), weight, unit, change: changeReading(band.changeKg, unit) || 'none', since: since || 'none' });
   return (

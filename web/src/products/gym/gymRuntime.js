@@ -44,6 +44,7 @@ import { FULL_LINE } from './notes/notes.js';
 import { loadFloorLine, NAME_IT_TO_SAVE_IT } from './routines.js';
 import { fromDisplayUnit, weightUnit } from './units.js';
 import { mintId } from './mint.js';
+import { parseDecimal } from '../../platform/i18n/index.js';
 
 const SCOPE = 'self/gym';
 const OPERATIONS = new Set(['routine-create', 'routine-save', 'exercise-create', 'exercise-rename',
@@ -362,10 +363,10 @@ export function routineFromWorkout({ id, ...workout }) {
 
 // Decimal syntax and units belong to the field; the domain validates the day and kilograms.
 export function weighInKilograms(text, unit = weightUnit()) {
-  const raw = (text ?? '').trim().replace(/,/g, '.');
-  if ((raw.match(/\./g) ?? []).length > 1) return { refusal: REFUSALS.decimals };
-  if (!/^\d*\.?\d*$/.test(raw) || !/\d/.test(raw)) return { refusal: REFUSALS.notNumber };
-  return { weightKg: fromDisplayUnit(Number(raw), unit) };
+  const raw = (text ?? '').trim();
+  if ((raw.match(/[.,]/g) ?? []).length > 1) return { refusal: REFUSALS.decimals };
+  if (!/^\d*[.,]?\d*$/.test(raw) || !/\d/.test(raw)) return { refusal: REFUSALS.notNumber };
+  return { weightKg: fromDisplayUnit(parseDecimal(raw), unit) };
 }
 
 export function weighInInput(text, date, moment = gymMoment(), unit = weightUnit()) {

@@ -149,8 +149,8 @@ function ConsentCard({ user, client, scope, redirectHost, onAllow, onCancel, onN
           </p>
         ) : (
           groups.map((group) => (
-            <section key={group.product} aria-label={t('shell.oauth.group', { product: group.label })}>
-              <h2 style={groupHead}>{t('shell.oauth.group', { product: group.label })}</h2>
+            <section key={group.product} aria-label={t('shell.oauth.group', { product: group.product, label: group.label })}>
+              <h2 style={groupHead}>{t('shell.oauth.group', { product: group.product, label: group.label })}</h2>
               <ul style={permissionList}>
                 {group.lines.map((line) => (
                   <li key={line.level} style={permissionLine}>

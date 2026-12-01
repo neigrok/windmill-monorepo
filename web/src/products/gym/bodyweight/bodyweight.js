@@ -3,7 +3,8 @@ import { LocalDay } from '../../../platform/domain-kit/time.js';
 import { failureReason, isStoreFailure } from '../errors.js';
 import { t } from '../i18n/entry/index.js';
 import { agoLabel, shortDayLabel } from '../log.js';
-import { inDisplayUnit, LB, weightUnit } from '../units.js';
+import { inDisplayUnit, weightUnit } from '../units.js';
+import { FORMAT_LOCALE, decimalText } from '../../../platform/i18n/index.js';
 
 export const BODYWEIGHT_TITLE = t('gym.bodyweight.title');
 export const WEIGH_IN_VERB = t('gym.bodyweight.weighIn');
@@ -43,12 +44,16 @@ export function msOfDateLocal(text) {
   return date.getTime();
 }
 
-// The number in the display unit: kilograms to the two decimals the wire carries, trailing zeros
-// dropped; pounds to a tenth (units.js). Never rounded past what was typed.
+// The number in the display unit, in the formatting locale's decimals: kilograms to the two decimals the wire carries,
+// trailing zeros dropped; pounds to a tenth (units.js). Never rounded past what was typed.
 export function weightReading(weightKg, unit = weightUnit()) {
-  const shown = inDisplayUnit(weightKg, unit);
-  if (unit === LB) return String(shown);
-  return String(Math.round(shown * 100) / 100);
+  return decimalText(inDisplayUnit(weightKg, unit));
+}
+
+// A weigh-in as the log's table prints it: one decimal at least, the two the wire holds when it holds them.
+const TABLE_READING = new Intl.NumberFormat(FORMAT_LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 2, useGrouping: false });
+export function tableReading(weightKg, unit = weightUnit()) {
+  return TABLE_READING.format(inDisplayUnit(weightKg, unit));
 }
 
 // `82.4 kg · 3 days ago`. Null with no weigh-in: the head then draws nothing, not a dash.

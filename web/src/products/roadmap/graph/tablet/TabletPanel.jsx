@@ -5,7 +5,7 @@ import { Icon } from '../../../../design-system';
 import { KIND_CSS } from '../../theme.js';
 import { GraphDock } from '../GraphChrome.jsx';
 import { TabletEditor } from './TabletEditor.jsx';
-import { BULK, RECOLOR } from '../../copy.js';
+import { BULK, RECOLOR, formatCount } from '../../copy.js';
 import { t } from '../../i18n/index.js';
 
 const shellBase = {
@@ -183,9 +183,9 @@ const deleteButton = {
 
 function BulkBar({ count, choice, onRecolor, onDelete, onDone }) {
   return (
-    <div style={{ ...bulkShell, width: '100%' }} role="group" aria-label={t('roadmap.bulk.selected', { count })}>
+    <div style={{ ...bulkShell, width: '100%' }} role="group" aria-label={t('roadmap.bulk.selected', { count, shown: formatCount(count) })}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-        <span style={countLabel}>{t('roadmap.bulk.selected', { count })}</span>
+        <span style={countLabel}>{t('roadmap.bulk.selected', { count, shown: formatCount(count) })}</span>
         <button type="button" style={doneButton} onClick={onDone}>{BULK.done}</button>
       </div>
 

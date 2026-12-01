@@ -1,20 +1,22 @@
 import { t } from '../i18n/index.js';
+import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { weightUnit } from '../units.js';
 import { GymVolume, VolumePart } from '../domain/training.js';
 
 // The `only` filter's one value: the log lists weigh-ins and nothing else.
 export const BODYWEIGHT_ONLY = 'bodyweight';
 
-export const MONTHS_SHORT = [
-  t('gym.log.months.jan'), t('gym.log.months.feb'), t('gym.log.months.mar'), t('gym.log.months.apr'),
-  t('gym.log.months.may'), t('gym.log.months.jun'), t('gym.log.months.jul'), t('gym.log.months.aug'),
-  t('gym.log.months.sep'), t('gym.log.months.oct'), t('gym.log.months.nov'), t('gym.log.months.dec'),
-];
-const MONTH_WORDS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+// A month's names standing alone, as the formatting locale spells a month with no day: `Nov`, `November 2026`.
+const MONTH = new Intl.DateTimeFormat(FORMAT_LOCALE, { month: 'short' });
+const MONTH_YEAR = new Intl.DateTimeFormat(FORMAT_LOCALE, { month: 'long', year: 'numeric' });
 
-// `November 2026`: a month row's words, and a month's name wherever the log says one in full.
+export function monthShort(month) {
+  return MONTH.format(new Date(2000, month - 1, 1));
+}
+
+// A month row's words, and a month's name wherever the log says one in full.
 export function monthLabel(year, month) {
-  return t('gym.logbook.monthYear', { month: MONTH_WORDS[month - 1], year: String(year) });
+  return MONTH_YEAR.format(new Date(year, month - 1, 1));
 }
 
 // `only=bodyweight` lists weigh-ins alone, so it reads no movement or routine.
@@ -66,7 +68,7 @@ export function historyTotals(summary, unit = weightUnit()) {
 export function emptyHistoryLine(filters, exercises = [], routines = []) {
   const movement = exercises.find((entry) => entry.id === filters.exercise)?.name;
   const routine = routines.find((entry) => entry.id === filters.routine)?.name;
-  const date = filters.year ? (filters.month ? new Date(filters.year, filters.month - 1, 1).toLocaleDateString('en', { month: 'long', year: 'numeric' }) : String(filters.year)) : null;
+  const date = filters.year ? (filters.month ? monthLabel(filters.year, filters.month) : String(filters.year)) : null;
   if ((filters.exercise && !movement) || (filters.routine && !routine)) return t('gym.logbook.noMatches');
   return t('gym.logbook.emptyFiltered', {
     byMovement: movement ? 'yes' : 'no', movement: movement ?? '',

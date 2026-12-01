@@ -113,7 +113,7 @@ for (const width of [320, 390]) {
             checked: Boolean(row.querySelector('.st-roadmap-sheet-check svg')),
           }))), [
             { title: 'Learn to sail', count: '3/8', current: 'true', checked: true },
-            { title: 'Coastal navigation handbook', count: '3.2k/5k', current: null, checked: false },
+            { title: 'Coastal navigation handbook', count: '3.2K/5K', current: null, checked: false },
             { title: 'Spanish basics', count: '12/40', current: null, checked: false },
           ]);
           assert.deepEqual(await page.locator('.st-roadmap-sheet-verbs button').allTextContents(), ['Ask AI', 'Share', 'Export', 'Settings']);

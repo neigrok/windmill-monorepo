@@ -98,10 +98,10 @@ test('every field a lifter types into spells the kilogram, not the reading', () 
   assert.deepEqual(wrong, []);
   assert.equal(/\bfmt\(|inDisplayUnit|fromDisplayUnit/.test(read('correction/correction.js')), false);
   assert.equal(/\bfmt\(/.test(read('backfill/Backfill.jsx')), false, 'the past workout draws its numbers through draft.js');
-  // The target sheet's field is text the lifter types over: it is spelled by String and by nothing
-  // else, so no transform can reach it on the way in or out.
+  // The target sheet's field is text the lifter types over: it is spelled by decimalField, every digit with the
+  // formatting locale's separator, and by nothing else, so no transform can reach it on the way in or out.
   assert.equal(/\bfmt\(|inDisplayUnit|fromDisplayUnit/.test(read('routines.js')), false);
-  assert.equal(read('routines.js').includes("weight: set.weightKg == null ? '' : String(set.weightKg),"), true);
+  assert.equal(read('routines.js').includes("weight: set.weightKg == null ? '' : decimalField(set.weightKg),"), true);
   assert.equal(/\bfmt\(/.test(read('Routines.jsx')), false);
 });
 
@@ -146,4 +146,41 @@ test('the transform says out loud that the store holds kilograms and only kilogr
   const source = read('units.js');
   assert.equal(source.includes('The store holds kilograms and only kilograms'), true);
   assert.equal(source.includes('the one field typed in the display unit is a weigh-in'), true);
+});
+
+test('every field a lifter types a number into reads 72,5 and 72.5 as 72.5, and refuses what is not one number', async () => {
+  const { typedNumber } = await import('../../../src/products/gym/workout/workout.js');
+  const { readSetFields } = await import('../../../src/products/gym/correction/correction.js');
+  const { refusalOf } = await import('../../../src/products/gym/routines.js');
+  const { parseEntry } = await import('../../../src/products/gym/logger/entry.js');
+  const { typedValue } = await import('../../../src/products/gym/backfill/draft.js');
+  const { weighInKilograms } = await import('../../../src/products/gym/gymRuntime.js');
+  const fields = {
+    rack: (text) => typedNumber(text),
+    correction: (text) => readSetFields({ weightKg: text, reps: '5', note: '' }).value?.weightKg ?? null,
+    target: (text) => (refusalOf('weight', text) === null ? 'kept' : 'refused'),
+    logger: (text) => parseEntry({ text }, 'weight', 0).value,
+    pastWorkout: (text) => typedValue(text, 'load') ?? null,
+    weighIn: (text) => weighInKilograms(text, KG).weightKg ?? null,
+  };
+  const read = (texts) => Object.fromEntries(Object.entries(fields).map(([field, of]) => [field, texts.map(of)]));
+  assert.deepEqual(read(['72,5', '72.5', ' 72,5 ', '72']), {
+    rack: [72.5, 72.5, 72.5, 72], correction: [72.5, 72.5, 72.5, 72], target: ['kept', 'kept', 'kept', 'kept'],
+    logger: [72.5, 72.5, 72.5, 72], pastWorkout: [72.5, 72.5, 72.5, 72], weighIn: [72.5, 72.5, 72.5, 72],
+  });
+  assert.deepEqual(read(['7,2,5', '72,5.0', 'abc']), {
+    rack: [null, null, null], correction: [null, null, null], target: ['refused', 'refused', 'refused'],
+    logger: [null, null, null], pastWorkout: [null, null, null], weighIn: [null, null, null],
+  });
+});
+
+test('a field opens on its number in the formatting locale\'s decimals, every digit kept, and reads it back exactly', async () => {
+  const { setFields, readSetFields } = await import('../../../src/products/gym/correction/correction.js');
+  const { decimalField, decimalText, parseDecimal } = await import('../../../src/platform/i18n/index.js');
+  assert.deepEqual(setFields({ weightKg: 47.502, reps: 4 }), { weightKg: '47.502', reps: '4', note: '' });
+  assert.equal(readSetFields(setFields({ weightKg: 47.502, reps: 4 })).value.weightKg, 47.502);
+  const german = 'de-AT-u-nu-latn';
+  assert.deepEqual([decimalField(72.5, german), decimalField(47.502, german), decimalField(-20, german), decimalText(72.5, 2, german)],
+    ['72,5', '47,502', '-20', '72,5']);
+  assert.deepEqual([decimalField(72.5, german), decimalField(47.502, german)].map(parseDecimal), [72.5, 47.502]);
 });

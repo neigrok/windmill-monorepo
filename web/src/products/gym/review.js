@@ -34,7 +34,7 @@ export function recordSentence(record, catalog) {
     return t('gym.review.recordHeaviest', { movement, value: fmt(record.value), unit, reps: String(record.reps), previous: fmt(record.previous), day });
   }
   if (record.kind === 'reps-at-weight') {
-    return t('gym.review.recordRepsAtWeight', { movement, reps: String(record.reps), weight: fmt(record.weightKg), unit, previous: String(record.previous), day });
+    return t('gym.review.recordRepsAtWeight', { movement, reps: record.reps, weight: fmt(record.weightKg), unit, previous: String(record.previous), day });
   }
   return null;
 }

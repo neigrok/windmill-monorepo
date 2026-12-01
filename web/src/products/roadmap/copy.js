@@ -1,6 +1,6 @@
 // The room's shared words and the sentences it builds from counts, read from the roadmap catalog. Step titles arrive as plain strings.
 
-import { APP_LOCALE } from '../../platform/i18n/index.js';
+import { FORMAT_LOCALE } from '../../platform/i18n/index.js';
 import { COACHED_CHILDREN } from './demo/demoStage.js';
 import { t } from './i18n/index.js';
 
@@ -149,15 +149,13 @@ export const RECOLOR = {
 };
 
 export const COMPACT_COUNT_THRESHOLD = 1000;
-const MILLION = 1_000_000;
-const COMPACT_DECIMALS = 1;
+const FULL_COUNT = new Intl.NumberFormat(FORMAT_LOCALE);
+const COMPACT_COUNT = new Intl.NumberFormat(FORMAT_LOCALE, { notation: 'compact', maximumFractionDigits: 1 });
 
-// Full numbers with thousands separators; `compact` abbreviates from 1,000 for the phone's segments and progress figure.
+// Full numbers grouped as the formatting locale groups them; `compact` abbreviates from 1,000 for the phone's segments and
+// progress figure, as far as the language abbreviates.
 export function formatCount(count, { compact = false } = {}) {
-  if (!compact || count < COMPACT_COUNT_THRESHOLD) return count.toLocaleString('en-US');
-  const thousands = Number((count / COMPACT_COUNT_THRESHOLD).toFixed(COMPACT_DECIMALS));
-  if (thousands < COMPACT_COUNT_THRESHOLD) return `${thousands}k`;
-  return `${Number((count / MILLION).toFixed(COMPACT_DECIMALS))}m`;
+  return (compact && count >= COMPACT_COUNT_THRESHOLD ? COMPACT_COUNT : FULL_COUNT).format(count);
 }
 
 export function nextChip({ count }) {
@@ -173,11 +171,11 @@ export function unlocksWhen({ step }) {
 }
 
 export function selectingAnnouncement({ count }) {
-  return t('roadmap.bulk.selecting', { count: formatCount(count) });
+  return t('roadmap.bulk.selecting', { count, shown: formatCount(count) });
 }
 
 export function selectedCount({ count }) {
-  return t('roadmap.bulk.selected', { count: formatCount(count) });
+  return t('roadmap.bulk.selected', { count, shown: formatCount(count) });
 }
 
 // A Locked card names what it needs, an Up next card what it opens; Done and a card that opens nothing say neither.
@@ -197,7 +195,7 @@ export function reasonLine({ needs, unlocks }) {
 export function landingLine(line) {
   if (line.rule === 'cameBack') return t('roadmap.landing.cameBack');
   if (line.followed.length === 0 || !line.removed.every(Boolean)) return null;
-  const names = new Intl.ListFormat(APP_LOCALE, { type: 'conjunction' });
+  const names = new Intl.ListFormat(FORMAT_LOCALE, { type: 'conjunction' });
   return t('roadmap.landing.follows', { count: line.removed.length, removed: names.format(line.removed), followed: names.format(line.followed) });
 }
 
@@ -364,11 +362,13 @@ export function placementPreview({ prerequisites, unmet }) {
   if (unmet.length === 0) return { column: 'upNext', body: t('roadmap.composer.placementMet') };
   if (unmet.length === 1) return { column: 'locked', body: t('roadmap.composer.placementUnmetOne', { step: unmet[0] }) };
   if (unmet.length === 2) return { column: 'locked', body: t('roadmap.composer.placementUnmetTwo', { first: unmet[0], second: unmet[1] }) };
-  return { column: 'locked', body: t('roadmap.composer.placementUnmetMany', { first: unmet[0], more: formatCount(unmet.length - 1) }) };
+  return { column: 'locked', body: t('roadmap.composer.placementUnmetMany', { first: unmet[0], count: unmet.length - 1, more: formatCount(unmet.length - 1) }) };
 }
 
+const NAMES = new Intl.ListFormat(FORMAT_LOCALE, { type: 'unit', style: 'short' });
+
 export function prerequisiteNames(labels) {
-  return labels.join(', ');
+  return NAMES.format(labels);
 }
 
 export function pickerFor({ step, total }) {
@@ -558,12 +558,12 @@ export const HISTORY_EMPTY = t('roadmap.step.historyEmpty');
 export const REFUSED_CAPACITY = { title: t('roadmap.refusedCapacity.title'), body: t('roadmap.refusedCapacity.body') };
 
 export function refusedSyncBody({ count }) {
-  if (count > 1) return t('roadmap.refusedSync.bodyMany', { count: formatCount(count) });
+  if (count > 1) return t('roadmap.refusedSync.bodyMany', { count, shown: formatCount(count) });
   return REFUSED_SYNC.body;
 }
 
 export function discardChanges({ count }) {
-  if (count > 1) return t('roadmap.refusedSync.discardMany', { count: formatCount(count) });
+  if (count > 1) return t('roadmap.refusedSync.discardMany', { count, shown: formatCount(count) });
   return REFUSED_SYNC.discard;
 }
 
@@ -572,7 +572,7 @@ export function roadmapsHeading({ count }) {
 }
 
 export function roadmapMatches({ shown, total }) {
-  return t('roadmap.sheet.matches', { shown: formatCount(shown), total: formatCount(total) });
+  return t('roadmap.sheet.matches', { count: total, shown: formatCount(shown), total: formatCount(total) });
 }
 
 export const DEMO_BYLINE = { wide: t('roadmap.demo.bylineWide'), phone: t('roadmap.demo.bylinePhone') };

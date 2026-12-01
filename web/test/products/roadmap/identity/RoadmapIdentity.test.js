@@ -392,7 +392,7 @@ for (const role of ['owner', 'reader']) {
     try {
       await withBrowserErrors(page, async () => {
         assert.deepEqual(await names(page), role === 'owner' ? ['Learn to sail', 'Board', 'Graph'] : ['Board', 'Graph']);
-        assert.deepEqual(await page.locator('.st-roadmap-progress').evaluate((figure) => [figure.textContent, figure.getAttribute('aria-label')]), ['3.2k/5k', '3,200 of 5,000 steps done']);
+        assert.deepEqual(await page.locator('.st-roadmap-progress').evaluate((figure) => [figure.textContent, figure.getAttribute('aria-label')]), ['3.2K/5K', '3,200 of 5,000 steps done']);
         if (role === 'owner') {
           await page.getByRole('button', { name: 'Learn to sail' }).click();
           await page.getByRole('dialog', { name: 'Roadmap' }).waitFor();

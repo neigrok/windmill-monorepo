@@ -4,7 +4,7 @@
 // outcome a decided card says; and the counts the card, the review and the band say. Made from the review's facts and never
 // from the model's text.
 
-import { APP_LOCALE } from '../../../platform/i18n/index.js';
+import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { AbilityCodes } from '../domain/abilities/answers.js';
 import { t } from '../i18n/index.js';
 
@@ -17,7 +17,7 @@ import { t } from '../i18n/index.js';
  */
 
 // Names as a list a person reads: one, two joined by and, more with commas.
-const LIST = new Intl.ListFormat(APP_LOCALE, { type: 'conjunction' });
+const LIST = new Intl.ListFormat(FORMAT_LOCALE, { type: 'conjunction' });
 /** @param {Named[]} steps */
 const labels = (steps) => LIST.format(steps.map((step) => step.label));
 

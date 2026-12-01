@@ -8,6 +8,9 @@ import { useDomainRead } from '../useDomainRead.js';
 import { TrainingHistory } from '../domain/trainingHistory.js';
 import { bestByReps, estimateValue, joinsSessions, movementProgress, POINT_PITCH_PT, progressDateLabel, progressCards, SCRUB_HOLD_MS, sessionGapLabel } from './progress.js';
 import './progress.css';
+import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
+
+const ESTIMATE = new Intl.NumberFormat(FORMAT_LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false });
 
 function axisLabel(value) {
   const rounded = Math.round(value * 10) / 10;
@@ -70,7 +73,7 @@ export function MovementChart({ id, log, equipment, sets = null }) {
       {sets && <BestByReps rows={bestByReps(sets, model.domain.from)} dateLabel={dateLabel} />}
       {!sets && <table className="gym-record-series"><thead><tr><th>{t('gym.progress.date')}</th><th>{t('gym.progress.topSet', { unit: weightUnit() })}</th><th>{t('gym.progress.e1rm')}</th></tr></thead><tbody>{model.sessions.filter((session) => session.estimate).map((session) => {
         const estimate = estimateValue(session.estimate.e1rm);
-        return <tr key={session.sessionId}><td>{dateLabel(session.at)}</td><td><span className="gym-record-set"><span>{fmt(session.estimate.weightKg)}</span><span>×</span><span>{session.estimate.reps}</span></span></td><td className={session.sessionId === model.best?.sessionId ? 'is-record' : undefined}>{estimate === '—' ? estimate : Number(estimate).toFixed(1)}</td></tr>;
+        return <tr key={session.sessionId}><td>{dateLabel(session.at)}</td><td><span className="gym-record-set"><span>{fmt(session.estimate.weightKg)}</span><span>×</span><span>{session.estimate.reps}</span></span></td><td className={session.sessionId === model.best?.sessionId ? 'is-record' : undefined}>{estimate === '—' ? estimate : ESTIMATE.format(Number(estimate))}</td></tr>;
       })}</tbody></table>}
     </> : <section className="gym-record-chart">
       {model.assisted && model.mostRepsLine && <p className="gym-record-latest">{model.mostRepsLine}</p>}

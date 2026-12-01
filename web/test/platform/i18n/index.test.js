@@ -6,7 +6,8 @@ import { build } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  APP_LOCALE, AVAILABLE_LOCALES, FORMAT_LOCALE, createTranslator, formattingLocale, loadTranslation, resolveLocale,
+  APP_LOCALE, AVAILABLE_LOCALES, FORMAT_LOCALE, createTranslator, dateParts, decimalField, decimalText, formattingLocale,
+  loadTranslation, parseDecimal, resolveLocale,
 } from '../../../src/platform/i18n/index.js';
 
 const failureOf = (call) => { try { call(); return null; } catch (error) { return error.message; } };
@@ -159,4 +160,24 @@ test('the production build shows English for a tier whose catalogs cannot load, 
   assert.deepEqual(events.map(({ tags, request, exception }) => ({ tags, request, value: exception.values[0].value, frames: exception.values[0].stacktrace.frames })), [
     { tags: { locale: 'bn', kind: 'i18n' }, request: { url: '/journal' }, value: 'i18n-catalog-load', frames: [] },
   ]);
+});
+
+test('a typed number takes either decimal separator and either minus, and anything but one number is NaN', () => {
+  const typed = ['72,5', '72.5', ' 72,5 ', '\u221220', '-20', '.5', ',5', '5.', '', '-', '7,2,5', '1,000.5', '1e3', '0x10', '+5', 'abc', null];
+  assert.deepEqual(typed.map(parseDecimal), [72.5, 72.5, 72.5, -20, -20, 0.5, 0.5, 5, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN]);
+});
+
+test('a reading spells its decimals as the formatting locale does, ungrouped, and a field keeps every digit', () => {
+  const locales = ['en-u-nu-latn', 'de-u-nu-latn', 'ru-u-nu-latn', 'bn-u-nu-latn', 'fr-u-nu-latn'];
+  assert.deepEqual(locales.map((locale) => [decimalText(1234.567, 2, locale), decimalField(1234.567, locale)]), [
+    ['1234.57', '1234.567'], ['1234,57', '1234,567'], ['1234,57', '1234,567'], ['1234.57', '1234.567'], ['1234,57', '1234,567'],
+  ]);
+});
+
+test('a date\'s parts are spelled as the date spells them, so a month inside a day takes its form there, and a non-date reads empty', () => {
+  const may = new Date(2026, 4, 3, 12);
+  assert.deepEqual(dateParts(may, { weekday: 'short', day: 'numeric', month: 'short' }), { weekday: 'Sun', day: '3', month: 'May', year: '' });
+  assert.deepEqual([dateParts(may, { day: 'numeric', month: 'long' }, 'ru-u-nu-latn').month, new Intl.DateTimeFormat('ru', { month: 'long' }).format(may)], ['мая', 'май']);
+  assert.deepEqual(dateParts(may, { day: '2-digit', month: 'short' }, 'bn-u-nu-latn').day, '03');
+  assert.deepEqual(dateParts(undefined, { weekday: 'short', day: 'numeric', month: 'short' }), { weekday: '', day: '', month: '', year: '' });
 });

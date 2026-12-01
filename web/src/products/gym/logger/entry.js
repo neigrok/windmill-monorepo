@@ -5,6 +5,7 @@
 import { t } from '../i18n/index.js';
 import { fmtKg } from '../log.js';
 import { round } from './ladder.js';
+import { parseDecimal } from '../../../platform/i18n/index.js';
 
 export const LOGGER_REPS_MIN = 1;
 export const LOGGER_REPS_MAX = 99;
@@ -22,14 +23,13 @@ export const REPS_BAND = t('gym.logger.repsBand');
 
 export function parseEntry(pad, mode, current) {
   const raw = pad.text.trim();
-  const normalised = raw.replace(/,/g, '.');
   if (raw === '' || raw === '-') {
     return { valid: false, value: null, message: t('gym.logger.enterNumber', { weight: fmtKg(current) }) };
   }
-  if ((normalised.match(/\./g) || []).length > 1) {
+  if ((raw.match(/[.,]/g) || []).length > 1) {
     return { valid: false, value: null, message: ONE_DECIMAL };
   }
-  const value = Number(normalised);
+  const value = parseDecimal(raw);
   if (!Number.isFinite(value)) {
     return { valid: false, value: null, message: NOT_A_NUMBER };
   }

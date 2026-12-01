@@ -106,12 +106,14 @@ alongside product fields.
 
 ## Localization
 
-Copy is read through a translator from catalogs; English is the only locale.
+Copy is read through a translator from catalogs, in eight languages: English (`en`, the source and the fallback), German
+(`de`), Spanish (`es`), French (`fr`), Brazilian Portuguese (`pt-BR`), Russian (`ru`), Bengali (`bn`) and Indonesian
+(`id`). The browser's languages decide; there is no picker.
 
-- `platform/i18n/message.js` parses and formats the ICU MessageFormat subset. `platform/i18n/index.js`
-  resolves the app locale (`navigator.languages` against `AVAILABLE_LOCALES`, else the first of them; in
-  Node, where there is no document, always the first) and exports `createTranslator`, which needs a
-  catalog for every available locale.
+- `platform/i18n/index.js` holds `AVAILABLE_LOCALES` and `SOURCE_LOCALE`. `APP_LOCALE` is the first of
+  `navigator.languages` the app ships, matched by language alone (de-AT reads German, pt-PT Brazilian Portuguese, `in`
+  Indonesian), else English; in Node, where there is no document, always English. `main.jsx` sets `<html lang>` to it.
+  `message.js` parses and formats the ICU MessageFormat subset.
 - Each owner keeps its copy in its own `i18n/`: `shell/i18n` (`shell.*`), `design-system/i18n` (`ds.*`)
   and `products/<product>/i18n` (`roadmap.*`, `journal.*`, `gym.*`). A catalog is a folder holding
   `index.js`, which exports `t`, and one `<locale>.json` per locale, a flat object of key to message. A file
@@ -130,9 +132,19 @@ Copy is read through a translator from catalogs; English is the only locale.
   and its room, in `entry/`. A file imports `t` from one tier, and its strings live in the `en.json` beside that
   `index.js`; `test/shell-boundaries.test.mjs` names a file that reads the wrong one. The shell keeps
   `entry/`, `app/`, `settings/` and `i18n/`; the design system loads with the entry and keeps one catalog.
+- A tier's `index.js` imports its English catalogs and exports `translation(locale)`, which imports the same tiers' copy
+  in a language as ``import(`./${locale}.json`, { with: { type: 'json' } })``; its `t` is
+  `createTranslator(english, await loadTranslation(translation))`. The top-level await holds every module that imports
+  the tier until the app language's copy is there, so the first render, and every module-level `t()`, is already in that
+  language. `scripts/catalogs.js` builds it: its `catalogImports()` plugin turns each catalog import into a lookup in a
+  glob of that folder's other languages, and stops the build on any other import in a tier's index; `catalogChunk` puts
+  each tier's copy in one language in one chunk (`i18n-entry-de`, `i18n-gym-de`, `i18n-gym-landing-de`); and
+  `BUILD_TARGET` is the browsers that await at the top of a module. Every Vite build of the app's source, the test
+  hosts' included, takes the plugin and that target. English stays in the chunk that imports it, so an English visitor
+  downloads no other language.
 - To add a string, add `"gym.log.emptyTitle": "No workouts yet"` to the `en.json` beside the `index.js`
   your file imports `t` from (`i18n/index.js` unless the brand root, the app's chrome or home, the settings
-  page or a landing loads the file) and call
+  page or a landing loads the file), its translation to each of the seven `<locale>.json` beside it, and call
   `t('gym.log.emptyTitle')`. A key is the owner's namespace plus dotted camelCase segments, at most 80
   characters, written as a string literal at its call site. Map an enum to copy with an object of `t()`
   calls, never a built key, and never pass `t` around or bind another `t`.
@@ -140,41 +152,61 @@ Copy is read through a translator from catalogs; English is the only locale.
   Cancel, Retry, Close, Save, Undo, Untitled roadmap — lives once under `<ns>.common.*`; a word that only
   looks the same (Board's Done column, the shortcut legend's Delete key) keeps its own key. Every owner
   names its landing head's words `<ns>.landingHead.*`.
-- A message is one whole sentence with arguments, never assembled from fragments: `Hello, {name}`,
-  `{count, plural, =0 {No sets} one {# set} other {# sets}}`, `{kind, select, rest {Rest day} other {Day}}`.
-  `''` is an apostrophe and `'{'` a literal brace; a lone `'` and `’` are themselves. The plural category
-  comes from `Intl.PluralRules` of the app locale, never the system's.
+- A message is one whole sentence with arguments, never assembled from fragments or around another message's noun:
+  `Hello, {name}`, `{count, plural, =0 {No sets} one {# set} other {# sets}}`, `{kind, select, rest {Rest day} other
+  {Day}}`, and a sentence that differs by product selects on the product id (`shell.scopes.readLine`). A count beside a
+  word is always a plural, even where English reads the same for one. `''` is an apostrophe and `'{'` a literal brace; a
+  lone `'` and `’` are themselves. The plural category comes from `Intl.PluralRules` of the app locale, never the
+  system's. No code reads meaning out of copy: compare values, not rendered words, and change a translated word's case
+  with `toLocaleUpperCase(APP_LOCALE)`.
 - Formatting stays out of the translator: an argument and `#` render as `String(value)`, so the caller
   formats a number or date and passes the result. To show a formatted count, select on the number and
   show the string: `{count, plural, one {{shown} set} other {{shown} sets}}`.
+- Every number, date, time, list and duration a person reads is spelled in `FORMAT_LOCALE`, beside `APP_LOCALE`: the
+  first of the browser's languages whose language is the app language, keeping its region (en-GB, de-AT), else the app
+  language, always with Latin digits (`-u-nu-latn`, so Bengali reads 1234 and not ১২৩৪). Call `Intl` with it; never
+  `toLocale*String()`, a locale literal or a hand-written month table, AM/PM or `k`. `dateParts(at, options)` gives a
+  date's parts in the form that date gives them (a month inside a day), for a message that sets them in its own
+  order; a month standing alone is `Intl` with no day. `decimalText` spells a reading's decimals.
+- A field a person types a number into opens on `decimalField(value)`, every digit with the formatting locale's
+  separator, and reads what was typed with `parseDecimal`, which takes `,` or `.` as the decimal separator and `-` or
+  `−` as the minus, and answers NaN for anything that is not one number: `72,5` is 72.5 in every language.
 - `t` returns a string, or a fragment when an argument is an element (`{ when: <strong>{day}</strong> }`).
   An argument passed as `null`, `undefined` or a boolean shows nothing, as `{x}` does in JSX.
 - Outside a production build a missing key, an absent argument, a message that does not parse and a
-  plural count that is not a number throw. A production build renders the key (for a count, the `other`
-  branch) and reports `i18n-missing-message` once per key per page load ([observability](OBSERVABILITY.md)).
+  plural count that is not a number throw, in every language, and so does a tier whose catalogs cannot load. A
+  production build reports `i18n-missing-message` once per key per page load ([observability](OBSERVABILITY.md)) and
+  shows what it can: English for a key the app language lacks or a message that does not parse, nothing in an absent
+  argument's place, the `other` branch for a count that is not a number, and nothing at all, never the key, when English
+  cannot show it either. A tier whose catalogs cannot load shows English and reports `i18n-catalog-load` once per
+  language per page load.
 - `test/platform/i18n/catalogs.test.mjs` checks every owner in every locale: each `t()` key is a literal
-  the catalog its file reads holds, its arguments match its message, a translation shows the arguments
-  English shows, every message lives in the latest catalog every file that asks for it reads, each tier's
-  `index.js` exports `catalogs` holding every key of the tiers it reads in every locale and its `t` shows
-  them, no key sits in two catalogs, keys
-  carry the namespace, and a file reads its catalog through one static, relative `import { t }`.
+  the catalog its file reads holds, its arguments match its message, every locale holds exactly English's keys, each
+  translation parses and keeps English's arguments and select options, every plural has each category its language's
+  `Intl.PluralRules` picks (or exact `=N` options covering it) and none it never picks, a category standing for more than
+  one count keeps the number English shows, every message lives in the latest catalog every file that asks for it reads,
+  each tier's `t` shows every English message of the tiers it reads and its `translation(locale)` loads all of them in
+  every other locale, no key sits in two catalogs, keys carry the namespace, and a file reads its catalog through one
+  static, relative `import { t }`. A string that lacks a translation fails it, so a new string ships in all eight
+  languages. The same file proves the rules on fixtures and on a translation it makes of every English message in each
+  language's plural shape.
   `test/platform/i18n/hardcodedCopy.test.mjs` fails anywhere under `src/` but the showcase on JSX text with
   letters, on literal copy props (`COPY_PROPS` in `copyAudit.mjs`, also inside object and array literals
   such as a menu's `items`) and on literal `alert`, `confirm` and `prompt` sentences; its allowlist holds
   brand marks only. It reads JSX and those dialogs, not strings held in plain modules.
 - A sentence one owner renders around another owner's words takes them as an argument: the shell's sync
   question shows a product's `sync.signedOutWork.counted(n)` ("3 pages"), and each owner keeps its nouns.
-- Landing heads, their no-JS bodies and the legal shelf are read from catalogs at build time and escaped
+- Landing heads, their no-JS bodies and the legal shelf are read from catalogs at build time, in English, and escaped
   for the HTML text, attribute or JSON-LD they land in. `index.html` carries the brand root's English head
-  and no-JS body, which the build pins to `shell/marketing/landingHeads.js` byte for byte.
-- Static documents in `public/` (the shelf pages, the 404 and the pause page) are whole per-locale
-  documents and read no catalog; a second locale adds a translated copy of each.
+  and no-JS body, which the build pins to `shell/marketing/landingHeads.js` byte for byte. A visitor in another
+  language preloads the copy the page awaits with its code (`scripts/appBoot.js`), and a landing's English first HTML
+  stays hidden until the page draws in their language (`SiteFrame` lifts the boot's `data-wm-awaits-language`), for 2.5
+  seconds at most; past that the English shows until the page draws. The document's head stays the English one.
+- Static documents in `public/` (the shelf pages, the 404 and the pause page) read no catalog and are English only.
+- Every font stack draws each language: Inter's latin, latin-ext and cyrillic subsets, each fetched only for text in its
+  range, then system faces, Bengali's named (`styles/tokens/fonts.css`).
 - The showcase (`showcase/`, the unlinked `#/showcase` gallery) is a developer surface: its copy stays
   literal and the copy guard skips it.
-- A second locale is one complete `<locale>.json` beside every `en.json`, merged into `catalogs` by every
-  `index.js` that reads that tier, and one entry in `AVAILABLE_LOCALES`. It holds every key: the translator falls back to no
-  other locale. The rest of the work a second locale needs is tracked on the dogfood node
-  `i18n-second-locale-readiness-20261109`.
 
 ## Run and build
 
@@ -270,7 +302,8 @@ JSX imports or browser globals. Each landing has its own head; a product's landi
 by `scripts/productLandingBody.mjs` from the page `shell/marketing/ProductLanding.jsx` draws, with its questions as
 `FAQPage` beside its `SoftwareApplication`, and `test/shell/marketing/ProductLanding.browser.test.js` fails the build when the
 two say different things. A landing stands on the first HTML the document arrived with while its code loads, and keeps it, links
-and all, when that code cannot load (`shell/arrival.jsx`). Shelf pages live in `public/`.
+and all, when that code cannot load (`shell/arrival.jsx`); that HTML is English, and a visitor in another language waits
+for the page unseen, up to 2.5 seconds (Localization). Shelf pages live in `public/`.
 
 The build generates `sitemap.xml` from canonical URLs, excluding `noindex` pages; there is no
 source sitemap to edit. `staticPageAssets.js` checks canonical, Open Graph and Twitter metadata
@@ -305,8 +338,9 @@ look's header, Auto, Light and Dark in the pricing page's footer. Browser chrome
 
 `scripts/appBoot.js` stamps theme and ground colour before the bundle arrives. It reads rooms from
 `shell/products.js` and colours from shared tokens, failing when declarations drift. App rooms hide
-the no-JS fallback; landings and static pages retain theirs. `test/boot.test.mjs` exercises the
-emitted script.
+the no-JS fallback; landings and static pages retain theirs. For a visitor in a language other than English it
+preloads the catalog chunks the page awaits and keeps a landing's English body hidden, at most 2.5 seconds, until the
+page draws in that language (Localization). `test/boot.test.mjs` exercises the emitted script.
 
 ## Production
 
@@ -383,9 +417,10 @@ is the browser's own copy. A page restored from
 the back/forward cache keeps every room as it stood, and its writes wait for the engine's restore, landing only under the
 seat they were made under.
 Gym and journal records change only through the engine; their REST clients carry server features.
-The worker stages the shell and room dependencies listed by `offline-assets.json` in one verified
-cache generation before promoting it; a failed update retains the previous complete shell. The build
-enforces a 4 MiB precache budget. Neural search loads its worker and WASM runtime on first search use; the worker
+The worker stages the shell and room dependencies listed by `offline-assets.json` (`shell`), with the catalog chunks of
+the one language its browser's languages resolve to (`locales`, by the app's rule), in one verified cache generation
+before promoting it; a failed update retains the previous complete shell. The build enforces a 4 MiB precache budget
+on the shell with its largest language. Neural search loads its worker and WASM runtime on first search use; the worker
 keeps the runtime in its asset cache and the weights in `windmill-models-v1` after that use, neither in the shell.
 The app's Inter faces are precached with the shell.
 Outside a staged generation the worker keeps for good only content-hashed files under `/assets/` and fonts: any other

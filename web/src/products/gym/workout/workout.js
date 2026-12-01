@@ -8,6 +8,7 @@ import { PlanChanges } from '../domain/workoutPlan.js';
 import { WorkoutRack } from '../domain/workoutRack.js';
 import { t } from '../i18n/index.js';
 import { clockOf, fmt } from '../log.js';
+import { parseDecimal } from '../../../platform/i18n/index.js';
 
 // The account's open workout as its pages draw it, read from the browser's copy and settled the way its rows will be
 // written: the movements in their order with each one's plan entry and set rail, the one in hand with its ledger and the
@@ -76,11 +77,10 @@ function ledgerRows(rack, movement, held) {
   })];
 }
 
-// A number as typed, a comma or a typographic minus read as a point or a minus; null for anything else, the empty field
-// included.
+// A number as typed, with either decimal separator and either minus; null for anything else, the empty field included.
 export function typedNumber(text) {
-  const value = Number(String(text).trim().replace(',', '.').replace('−', '-'));
-  return String(text).trim() !== '' && Number.isFinite(value) ? value : null;
+  const value = parseDecimal(text);
+  return Number.isFinite(value) ? value : null;
 }
 
 // The clocks at `now`, the server's time: the workout's from its start, the rest's from the latest set, and whether the
