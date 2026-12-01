@@ -1271,7 +1271,7 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   their own values.
 - **Shell · signed-in avatar size.** The Shared Shell's Signed in variants (290:7065, 290:7079) draw a 28px avatar whose initial sits at the top. The shipped seat renders a 30px avatar centred in a 44px target, matching the Signed out variants (642:20246, 642:20267). Redraw the Signed in variants at 30px.
 - **Board · Shell at 200% text.** The Shell defines no reflow: from 744px `web/src/shell/chrome/chrome.css` keeps room links in
-  one row of 44px-high targets with no fill, bold-width reservation and `white-space: nowrap`. Below 744px room links are
+  one row of 44px-high targets with no fill, each holding its width at the current room's 500, and `white-space: nowrap`. Below 744px room links are
   30px high with `white-space: nowrap`; Home, journal and gym use a filled active pill. The 18.05 specimen (380:18803) leaves
   the Shell out. Proposed, awaiting the owner: the links fold into one current-room menu by em width (phone 25.23–25.24).
   The Shell owner draws it in the Shell file and builds it.
@@ -2454,9 +2454,14 @@ Android. It and the product differ in these places.
   - The Design System library carries the parts, the `Gym/Web/*` styles and the gym night tertiary, and waits for the
     owner's Publish. Until then the product files draw Buttons at 700 (the Gym file's Button `2307:21735` says *Weight is
     always 700*), Tabs at 700, the gym night tertiary at `#898E88`, and no lifted tertiary for roadmap or journal.
-  - Still bold in the library, outside the owner's approval, and left as they are in code: the Dialog title, the Tooltip,
-    the `Display/*` and `Shell/*` styles. The Input's field label stays 700 too, and the gym's movement form label
+  - Still bold in the library, outside the owner's approval, and left as they are in code: the Dialog title, the Tooltip
+    and the `Display/*` styles. The Input's field label stays 700 too, and the gym's movement form label
     (`.gym-name-label`) matches it.
+  - The `/app` bar (`web/src/shell/chrome/chrome.css`): the library's `Shell/Switch` (Regular), `Shell/Switch Active`
+    (Medium) and `Shell/Status` (Regular) draw the room links and the room's status as the build sets them. The home's
+    pre-open cells set their name and link at 500, where the library's `Shell/Cell Name` and `Shell/Cell Link` are still
+    Bold. Sign in, the seat's Account label, an Avatar's initial and the account menu's name and Appearance label are 500
+    in the build, the menu's rows 400.
   - WL.15 aligns the shell bar's Weigh in popover with the right edge of the room's actions; the build keeps a popover under
     its opener and 16px inside the page, which puts it 40px further right at 1440.
   - WL.4 draws the rail's window chips and Record ↗ at 500; the build sets the chips at Small 400, as the ramp's chips are,
@@ -2511,7 +2516,14 @@ bought in a store are drawn at 🚧 in the Shell file, section `302:361`.
   section (`380:2535`) copy these boards.
 - **Superseded landing boards.** The Marketing file's superapp landing boards, among them `98:2538`
   (three product bands with per-room platform lines), and its boards for the earlier `/roadmap`, `/journal` and `/gym`
-  landings describe pages the Instrument pages replaced. Archive them (🗄 Archived prefix and tag).
+  landings describe pages the Instrument pages replaced. Archive them (🗄 Archived prefix and tag). Their navigation is
+  drawn in Bold and Extra Bold (the Landings page, `2:3`), heavier than any page the build serves.
+- **Static pages' header and footer type.** The build sets the family look's header and footer
+  (`web/scripts/staticPageChrome.css`) on the light ramp: the room links at 400 and the current one at 500, Sign in, Start
+  your tree and the skip link at 500, the Light · Dark toggle at 400, and the wordmark at the Logo canon's 600. The
+  Marketing file's Static pages page (`2:4`) still draws the wordmark, the room links, Sign in and Start your tree in
+  Bold; redraw them at the build's weights. The Site redesign page (`260:2508`) draws the Instrument look's header as the
+  build does: the wordmark Semi Bold, the navigation Medium.
 - **0g / 0h · Landing colour rules.** Clarify whether several product-skin windows are allowed
   and whether a roadmap kind may use brick when brick is excluded from landing chrome.
 - **0m · First paint.** `appBoot.js` does not reset the browser's body margin before the main
