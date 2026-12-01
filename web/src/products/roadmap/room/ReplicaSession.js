@@ -257,13 +257,9 @@ export class ReplicaSession {
     }
   }
 
-  // Each step's Complete or Reset. A step whose pointer opens a standing roadmap is read so from the account, as the
-  // domain asks of its caller.
+  // Each step's Complete or Reset.
   marksOf(nodeIds, status) {
-    const roadmap = this.roadmap();
-    const opening = new Map(roadmap.account.openingsOf(this.treeId).map((each) => [each.node, each]));
-    const opensStanding = (id) => opening.get(id)?.kind === 'pointer' && roadmap.account.locate(opening.get(id).tree).standing === 'standing';
-    return nodeIds.map((id) => (status === 'complete' ? Complete(this.treeId, id, { opensStanding: opensStanding(id) }) : Reset(this.treeId, id)));
+    return nodeIds.map((id) => (status === 'complete' ? Complete(this.treeId, id) : Reset(this.treeId, id)));
   }
 
   // The owner's marks, out of the Undo stack, decided first; false where the domain refuses one, so the room marks nothing.

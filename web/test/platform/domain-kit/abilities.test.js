@@ -20,6 +20,14 @@ test('shared gym catalog is data consumed without any platform product import', 
   for (const invalid of [[], {}, { ...document, extra: 1 }, { ...document, catalog: 1 }, { ...document, abilities: {} }]) assert.throws(() => new Catalog(invalid));
 });
 
+test('every agent rule is read, and a seat is offered each ability but a withheld one', () => {
+  const entry = (name, agent) => ({ name, description: 'd', input: { type: 'object' }, result: { type: 'object' }, class: 'read', agent, seats: 'any', phrase: name, ui: 'none' });
+  const catalog = new Catalog({ catalog: 'catalog/9', abilities: ['runs', 'proposes', 'drafts', 'withheld'].map((agent) => entry(agent, agent)) });
+  assert.deepEqual(catalog.abilities.map((ability) => ability.agent), ['runs', 'proposes', 'drafts', 'withheld']);
+  assert.deepEqual(catalog.offered('anon').map((ability) => ability.name), ['runs', 'proposes', 'drafts']);
+  assert.throws(() => new Catalog({ catalog: 'catalog/9', abilities: [entry('fills', 'fills')] }), /invalid ability/);
+});
+
 test('each ability is strict as its catalog says, and strict where the catalog is silent', () => {
   const third = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/gym/catalog-3.json', import.meta.url)));
   assert.deepEqual(new Catalog(third).abilities.filter((ability) => ability.strict).map((ability) => ability.name),

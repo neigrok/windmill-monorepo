@@ -3,8 +3,7 @@ import { HeldDelete, StepSelection, completionOutcome, creationOutcome, deletabl
 import { countBucket } from '../../../telemetry/countBucket.js';
 import { sharedKind } from '../model/bulkSelection.js';
 import { SkillTree } from '../model/SkillTree.js';
-import { domainReading } from '../model/domainReads.js';
-import { takesMark } from '../model/Opening.js';
+import { domainReading, takesMark } from '../model/domainReads.js';
 import { LABELS, SAVE_FAILURE, TREE_TOAST, deleteFailedToast, openTreeLabel, treeBand } from '../copy.js';
 import { fieldValue, sameFieldValue } from '../step/InlineStepDraft.js';
 import { BoardQuery } from './Board.js';
@@ -107,7 +106,7 @@ export class BoardActs {
     const tree = this.held ? this.held.projected(c.tree) : c.tree;
     if (domainReading(tree, c.progress).states.get(id) !== 'available') return false;
     const step = tree.nodesById.get(id);
-    if (!takesMark(step)) {
+    if (!takesMark(tree, id)) {
       this.sayTreeCompletes(step);
       return false;
     }

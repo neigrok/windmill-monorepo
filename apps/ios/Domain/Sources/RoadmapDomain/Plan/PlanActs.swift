@@ -17,6 +17,13 @@ extension RoadmapPlan {
     public let done: [String]
     public let kinds: [NewKind]
 
+    public init(imported: ImportedSteps, under: String?, done: [String], kinds: [NewKind] = []) {
+      self.imported = imported
+      self.under = under
+      self.done = done
+      self.kinds = kinds
+    }
+
     public func acts(in tree: ID<RoadmapEntry>) -> [AnyActAction<RoadmapRefusal>] {
       [AnyActAction(ImportSteps(tree: tree, imported: imported, under: under.map { ID(RecordID($0)) }, done: done))]
         + kinds.map { AnyActAction(CreateKind(tree: tree, kind: $0)) }
@@ -126,19 +133,10 @@ extension RoadmapPlan.Planting {
 }
 
 extension RoadmapPlan.Graft {
-  // Each step the import brings, in its order, read over the roadmap as the import would leave it: each step it has no
-  // prerequisite for following `under`.
-  public func landing(in roadmap: RoadmapTree) -> [RoadmapPlan.Landing] {
-    let followed = Set(imported.links.map { PlanText.key($0.to) })
-    let rooted = under.map { under in
-      imported.steps.filter { !followed.contains(PlanText.key($0.key)) }.map { RoadmapTree.Edge(from: under, to: $0.key, present: true) }
-    } ?? []
-    let tree = RoadmapTree(id: roadmap.id, present: roadmap.present, read: roadmap.read, own: roadmap.own, updatedAt: roadmap.updatedAt,
-                           stampedAt: roadmap.stampedAt, parent: roadmap.parent, meta: roadmap.meta,
-                           nodes: roadmap.nodes + imported.steps.map(\.planted),
-                           edges: roadmap.edges + rooted + imported.links.map { RoadmapTree.Edge(from: $0.from, to: $0.to, present: true) },
-                           kinds: roadmap.kinds, marks: roadmap.marks + done.map(RoadmapTree.Mark.init(completing:)), pointers: roadmap.pointers)
-    return RoadmapPlan.Landing.of(imported.steps, in: tree)
+  // Each step the import brings, in its order, read over the roadmap's graph as the import would leave it (§7.2).
+  public func landing(over graph: FollowGraph) -> [RoadmapPlan.Landing] {
+    let pasted = EffectsRead(graph, ids: [], graft: self).pasted ?? []
+    return zip(imported.steps, pasted).map { RoadmapPlan.Landing(label: $0.step.label ?? "", color: $0.step.color ?? "", state: $1.state) }
   }
 }
 

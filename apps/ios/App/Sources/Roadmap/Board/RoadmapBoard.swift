@@ -37,7 +37,9 @@ struct RoadmapBoard: View {
       } description: {
         Text("Give your roadmap a place to start.").foregroundStyle(RoadmapPalette.inkDim)
       } actions: {
-        Button("New Step") { roadmap.newStep(from: .empty) }.buttonStyle(RoomSecondaryStyle()).accessibilityIdentifier("roadmap-first-step")
+        // As the foot's + does, New Step waits while a turn of Coach's runs in the room (11.2).
+        Button("New Step") { roadmap.newStep(from: .empty) }.buttonStyle(RoomSecondaryStyle()).disabled(roadmap.coach?.running != nil)
+          .accessibilityIdentifier("roadmap-first-step")
       }
     } else {
       board(roadmap.reading.shown(in: open)).modifier(FindField(reading: roadmap.reading))
@@ -146,7 +148,7 @@ struct RoadmapBoard: View {
       if found && roadmap.owns {
         Button(String(localized: "New Step “\(words)”", comment: "Find matched no step: a new step named as the words looked for")) {
           roadmap.newStep(from: .find, named: words)
-        }.buttonStyle(RoomSecondaryStyle()).accessibilityIdentifier("roadmap-find-new-step")
+        }.buttonStyle(RoomSecondaryStyle()).disabled(roadmap.coach?.running != nil).accessibilityIdentifier("roadmap-find-new-step")
       }
       if recovery != .search {
         Button("Clear Filters") { roadmap.reading.clearKinds(from: .empty) }.buttonStyle(RoomSecondaryStyle()).accessibilityIdentifier("roadmap-clear-filters")

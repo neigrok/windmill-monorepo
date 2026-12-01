@@ -60,6 +60,7 @@ struct TurnRecordsTests {
       ["id": $0.id.json, "changes": JSON($0.changes), "state": .string($0.state.rawValue), "undone": .bool($0.undone)]
     } ?? .null
     return ["thread": row.thread.id.json, "treeId": row.thread.treeId.map(JSON.string) ?? .null, "stepId": row.thread.stepId.map(JSON.string) ?? .null,
-            "title": .string(row.thread.title), "at": row.at.map { JSON($0.ms) } ?? .null, "proposal": proposal]
+            "title": .string(row.thread.title), "at": row.at.map { JSON($0.ms) } ?? .null, "form": row.form.map { .string($0.rawValue) } ?? .null,
+            "proposal": proposal]
   }
 }

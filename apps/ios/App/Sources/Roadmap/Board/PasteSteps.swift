@@ -29,7 +29,7 @@ final class PastedSteps: Identifiable {
     self.plan = plan
     self.graft = graft
     tree = open.id
-    landing = graft.landing(in: open.tree)
+    landing = graft.landing(over: open.graph)
   }
 
   // Add: the steps as one write. Written, the sheet closes and the band says how many arrived, washed on the Board, with

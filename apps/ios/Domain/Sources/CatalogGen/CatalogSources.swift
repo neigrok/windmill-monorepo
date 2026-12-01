@@ -12,7 +12,7 @@ struct CatalogSource {
   static let all = [CatalogSource(product: "gym", domain: "GymDomain"), CatalogSource(product: "roadmap", domain: "RoadmapDomain")]
   static let fields = ["name", "description", "input", "result", "class", "agent", "seats", "phrase", "ui"]
   static let classes = ["read", "add", "change", "remove"]
-  static let agents = ["runs", "proposes", "withheld"]
+  static let agents = ["runs", "proposes", "drafts", "withheld"]
   static let seats = ["any", "bound"]
 
   let product: String

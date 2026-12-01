@@ -307,6 +307,23 @@ class VectorsTest(Rows):
             self.vector('propose_roadmap_change', 0, lambda case, c: (case['given']['trees'][0].update(own=False), case.update(expect={'refused': {'code': 'not-owner', 'at': 0}})), ': an `at` on `not-owner`, which refuses the whole call'),
         ], 'check_vectors')
 
+    def test_a_draft_other_than_section_6_2_fills_is_refused(self):
+        def filled(case): return case['expect']['result']['filled']
+        self.refused([
+            self.vector('draft_step', 0, lambda case, c: case['given'].pop('draft'), ' · given: no `draft`'),
+            self.vector('draft_step', 0, lambda case, c: case['given']['draft'].update(color='teal'), ' · given.draft: a draft whose texts are not texts or whose colour is no hue'),
+            self.vector('draft_step', 0, lambda case, c: case['given']['draft'].update(requires=['a', 'a']), ' · given.draft: `requires` that are not distinct ids'),
+            self.vector('draft_step', 0, lambda case, c: case['expect'].pop('draft'), ': a draft that expects `result` where it expects `draft result`'),
+            self.vector('draft_step', 0, lambda case, c: case['expect']['draft'].update(step='m'), ': a draft whose step is not the form\'s'),
+            self.vector('draft_step', 1, lambda case, c: case['expect']['draft'].update(label='Heave to'), ': `label` changed, which the call does not name'),
+            self.vector('draft_step', 0, lambda case, c: case['expect']['draft'].update(description='Shorten sail.'), ': `description` that is not the call\'s as the domain stores it'),
+            self.vector('draft_step', 4, lambda case, c: case['expect']['draft']['links'][1].update(label='Example'), ': `links` that is not the call\'s as the domain stores it'),
+            self.vector('draft_step', 2, lambda case, c: filled(case).insert(0, 'label'), ": filled ['label', 'description'], where the call changed ['description']"),
+            self.vector('draft_step', 0, lambda case, c: filled(case).reverse(), ": filled ['opens', 'requires', 'kind', 'description', 'label'], where the call changed ['label', 'description', 'kind', 'requires', 'opens']"),
+            self.vector('draft_step', 31, lambda case, c: case['given'].update(draft=c.files['draft_step'][0]['given']['draft']), ': `no-draft` for a form that is open'),
+            self.vector('draft_step', 9, lambda case, c: case['given'].update(draft=None), ': a closed form whose call is not refused `no-draft`'),
+        ], 'check_vectors')
+
 
 class ContextTest(Rows):
     CASES = check.Contract.read().context

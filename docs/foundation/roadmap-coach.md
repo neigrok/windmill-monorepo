@@ -35,6 +35,8 @@ and receipts among them, and History's read are built on both domains (`turnReco
 behind a build switch off in Release, runs on the Coach engine's Swift libraries with roadmap's profile over the phone's
 copy, with its composer, a photo, conversation, receipts and Undo, History and What Coach Read, and proposals: the card, the
 review drawing the changes on the Graph and listing them, and Apply as one act with Undo (`apps/ios/App/Sources/Roadmap/Coach/`).
+The check of `draft_step` (§6.2) is built on both domains, which claim its vectors; the iPhone's New step form offers it,
+where Coach fills the form's draft and the form's Create writes the step (§8). The web's form has no composer.
 On the web a turn runs behind a switch that is off for people (`web/src/products/roadmap/coach/coachSwitch.js`): the page's
 Coach (`coach/roadmapCoach.js`) runs it on the Coach engine with roadmap's profile and host over the room's standing roadmap,
 each direct write through the room's doors with its receipt and its Undo's fate, each proposal minted, a turn a closed tab
@@ -162,8 +164,8 @@ apps/ios/Domain/Sources/RoadmapDomain/
 
 `packages/api-contract/roadmap/catalog.json` has the shape and the vocabulary of gym's
 `catalog-3.json`: each entry is `{name, description, input, result, class, agent, seats, strict,
-phrase, ui}`, `class` is `read`, `add`, `change` or `remove`, and `agent` is `runs`, `proposes` or
-`withheld`. Catalog `roadmap/1` holds:
+phrase, ui}`, `class` is `read`, `add`, `change` or `remove`, and `agent` is `runs`, `proposes`,
+`drafts` or `withheld`. Catalog `roadmap/1` holds:
 
 | Ability | `class` | `agent` | Runs | What it does |
 |---|---|---|---|---|
@@ -178,6 +180,7 @@ phrase, ui}`, `class` is `read`, `add`, `change` or `remove`, and `agent` is `ru
 | `create_node` | add | runs | on the copy | Adds one step, after the prerequisites named |
 | `connect` | add | runs | on the copy | Adds one link between two steps |
 | `propose_roadmap_change` | change | proposes | on the copy | Mints a proposal of one or more changes to one roadmap (§7) |
+| `draft_step` | add | drafts | on the form's draft | Fills the draft of the New step form a turn was asked from, which the person reviews and creates (§6.2). Offered only in that turn (§8) |
 
 - No ability calls the backend. A signed-in device holds every roadmap its person owns, so
   `list_trees` and what a step's opened roadmap has come to are read from the copy. (R-5)
@@ -188,6 +191,9 @@ phrase, ui}`, `class` is `read`, `add`, `change` or `remove`, and `agent` is `ru
   shape of the catalog and not a check at run time; the catalog's check refuses an ability that
   `runs` and is a `remove`. Removing, merging, splitting, unlinking, a new kind, and anything
   touching two or more steps exist only as changes of a proposal.
+- An ability that `drafts` fills the draft of a form the person has open and writes nothing: the form is its review,
+  and the form's own commit, the person's tap, is the write. A turn that offers one offers no direct write and no
+  proposal, so nothing lands behind the form (§8).
 - Every ability's `seats` is `any`, since everything works signed out (§11). Every `strict` is
   `false`, so a turn declares no tool strict to the provider; every input keeps to what each schema
   check reads and strict mode accepts, so declaring one strict is one word.
@@ -197,7 +203,7 @@ phrase, ui}`, `class` is `read`, `add`, `change` or `remove`, and `agent` is `ru
   refuses it as `over-limit`. A read takes `cursor` for the page after the first (§5.2), and its
   `result` carries `maxBytes`, 16384.
 - Every ability states its answer's schema: a read's in §5.1, a direct write's in §6 (`create_node`
-  answers the id it minted, `{nodeId}`, and the others `{}`), and a proposal's in §7.
+  answers the id it minted, `{nodeId}`, and the others `{}`), a proposal's in §7, and a draft's in §6.2.
 - An ability's `agent` value is fixed in the catalog. Whether the person asked for exactly this
   change in this message, which the design's rule for a direct write requires, is the prompt's to
   judge. (R-8)
@@ -500,11 +506,46 @@ of the two that fails it. A refusal of a proposal also carries `at` (§7).
 | `takes-every-start` | A proposal's `remove_step` would remove the roadmap's last starting step, a present step that follows nothing. It is the room's rule, which its own delete keeps ("A roadmap keeps one starting step", board 02.12), held for Coach by the domain's `effects` read, the read the room's delete asks. A merge and a split pass: no control of the room makes either, and a split's parts or a merge's survivor stand where the step stood |
 | `unknown-kind` | A kind the roadmap's legend does not show, one it does not have or one wearing a hue an earlier kind owns, or a ref no earlier `add_kind` gave |
 | `address-not-allowed` | A web link's address is not one `roadmap-link-urls.json` shows |
-| `opens-roadmap` | A mark on a step that opens a roadmap: it is complete when that roadmap is, or by its own mark where the roadmap it points to no longer stands, and the room offers no mark on it either way |
+| `opens-roadmap` | A mark on a step that opens or owns a roadmap: it is complete when that roadmap is, or by its own mark where the roadmap it points to or owns no longer stands, and the domain writes no mark on it either way (`EffectsRead.marks`) |
 | `step-locked` | A locked step marked complete: Coach completes what it needs first, or suggests that |
 | `hue-taken` | A kind would take a hue another kind wears, as the room's own recolour refuses |
 | `roadmap-changed` | A cursor from before the read changed (§5.2), or a proposal over a register that has moved since the turn read it (§7) |
 | `no-change` | A write that changes nothing, or a door that wrote nothing |
+| `no-draft` | A `draft_step` call whose form has closed (§6.2) |
+
+### §6.2 The New step form's draft
+
+`draft_step` fills the draft of the New step form a turn was asked from (Roadmap · iOS 05.9), as the person's own hand
+fills it: a field the call names replaces the draft's value, a field it leaves out keeps what the draft holds, which the
+person may have typed, and a list replaces the draft's whole, an empty one clearing it. It writes nothing to the
+roadmap: the person reviews the form, and Create writes the step through the room's door as their own. Its check is the
+domain's (`DraftStep` on the iPhone, `draftStep` on the web), a pure function of the standing roadmap, the draft and the
+call, proven by `packages/api-contract/roadmap/abilities/draft_step.json`, and its rules are the form's: the kinds its
+Kind list offers, the steps its lists offer and the loops they refuse, read by the domain's `effects` read as the form
+reads them, the caps, and the addresses its link sheet takes, stored as it stores them. Coach sets only what the person could. The call is checked
+in this order, and the first failure refuses it whole, with one code, as every ability's:
+
+1. the form has closed: `no-draft`;
+2. the roadmap and the person, as §6 rules 1 to 3 check a direct write, the form's roadmap being the conversation's;
+3. the rules of its input, `invalid-input`: no field named, a blank name, or a text the domain cannot store;
+4. a value past its cap, `over-limit`, naming nothing: a name, a description, a web link's address as it is stored or
+   its label, or more web links than `webLinks`;
+5. a web link's address the form's link sheet would not take, `address-not-allowed`. Each address is stored as that sheet
+   stores what a person types (the domain's `typedAddress`), so Create writes a link alike whoever set it: without the
+   white space around it, `https://` before one that names no scheme, its `http` or `https` scheme and its host, of
+   ASCII, as typed, and each character a web address cannot hold written as its percent-escapes. The sheet takes fewer
+   addresses than the room shows;
+6. a kind its Kind list does not offer, `unknown-kind`, naming it. The list offers six: each named kind the legend shows,
+   by its id, then each other hue, by its name;
+7. a step the roadmap does not show, the draft's own among them, `unknown-step`, naming it; a step named twice in a list
+   counts once;
+8. a step of `requires` or `opens` that would close a loop with both lists as the call leaves them, `closes-cycle`,
+   naming the first such step, `requires` before `opens`, as the form's Create names it. A step in both lists closes one;
+9. every field it names already holding that value: `no-change`.
+
+It answers `{filled}`: the fields whose value it changed, in the form's order, `label`, `description`, `kind`,
+`requires`, `opens` and `links`. `opens` here are steps, each of which comes to need the new one, as the form's Opens
+lists them; the roadmap a step opens is the form's Roadmap row, which no call fills.
 
 ## §7 Proposals
 
@@ -713,6 +754,12 @@ the ability refuses another proposal about one of them as `one-proposal`, before
 roadmap. The profile counts toward the write cap every ability that is not a read, the proposal among them. Gym's
 rule on minted ids has no part here (§6).
 
+**A turn from the New step form.** A turn asked from the New step form is about the form's roadmap and is offered its
+reads and `draft_step` alone: not `list_trees`, which only a conversation about every roadmap is offered, and no direct
+write or proposal, so nothing lands behind the form. No other turn is offered `draft_step`. Its first content holds,
+after the context, the draft under a lead of its own, in `draft_step`'s shape, its `kind` the choice of the form's Kind
+list the draft wears (§6.2). One open form is one conversation, and closing the form stops its turn.
+
 **Tabs and the record.**
 
 - The mark is the device row `runningTurn:<turnId>`, which holds the round in flight as the engine's
@@ -767,13 +814,17 @@ what a call answered (INV-5):
 - `calls`: each call the turn made, in order, the context first as the ability `context`: `{ability, treeId, outcome,
   steps?, done?, nodeIds?, fields?}`, `treeId` null for a call about all roadmaps, `outcome` `ok` or the refusal code, and of
   a read how many steps it answered, `done` how many of them were done where the read answered it (the context, and a
-  `get_tree` that asked each step's state), the steps it named by id (at most 50) and the fields it asked for. What Coach
-  Read (board 11.8) and the line under an answer are made from them, and say no done count where a call recorded none.
+  `get_tree` that asked each step's state), the steps it named by id (at most 50) and the fields it asked for. A turn asked
+  from the New step form records the draft it was told right after the context, as the ability `draft`, `{ability, treeId,
+  outcome}` (§8). What Coach Read (board 11.8) and the line under an answer are made from them, and say no done count where
+  a call recorded none.
 - `receipts`: each direct write that landed (D-4), at most `MAX_WRITES`: `{ability, treeId, nodeId, label, change,
   fields?, items?, prerequisites?}`, `label` the step's label after the write, the person's own roadmap data in their own
   records, and `change` one of `completed`, `reset`, `changed` (with the `fields` changed, of `label`, `description` and
   `links`, and the `items` added to its checklist), `created` (with the labels of the steps it follows) and `linked` (with the
-  label of the step now followed). A receipt's line is made from these and the app's words, never from the model's text, as
+  label of the step now followed). A turn asked from the New step form records its fills as one receipt, `drafted`, its
+  `nodeId` the draft's step, its `label` empty, since the draft is no record, and its `fields` the fields its `draft_step`
+  calls changed, in the form's order (§6.2); its line names them by the form's rows. A receipt's line is made from these and the app's words, never from the model's text, as
   `packages/api-contract/roadmap/coach/receipts.json` holds it on every surface: at most eight words, a name cut a word at a
   time where the line would pass them. A `coachWriteFate` names its receipt by index; one `undone` makes the line *Undone*.
 - `refusal`: the code a turn that could not answer ended with, its underscores written as hyphens, as the registry's pattern
@@ -786,7 +837,9 @@ What a turn writes beyond its opening and end, and History's read, are proven by
   `interrupted`. Once a turn has ended, its message's text, calls and receipts are final.
 - History is one list of every conversation, each tagged with its roadmap or with "All roadmaps",
   the current roadmap's first, filtered by roadmap from the title. A conversation's proposal is tagged with the changes a
-  person counts in it and the state the device shows it in (§7).
+  person counts in it and the state the device shows it in (§7). A conversation asked from the New step form is tagged as
+  the form's (board 05.15), which History reads from the `draft` its turns were told; one whose turns recorded no calls,
+  ended by another device, is tagged as a room's.
 - Deleting a roadmap deletes the conversations and proposals about it and about every subtree under
   it, in the same gesture, on the device that deletes it. The server removes them, with their
   messages and write fates, whatever deleted the roadmap: a device, the backend's door or an Undo
@@ -855,12 +908,13 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
 - The device emits, with no text of the person's or the model's:
   - `roadmap_coach_opened`, with the entry it was opened from;
   - `roadmap_coach_ask_refused`, with its reason, when a question could not be asked: offline, or an
-    access state;
-  - `roadmap_coach_turn`, with the turn's end state (§9), whether it was truncated, and its refusal
-    code;
+    access state, and `door`, `room` or `form`;
+  - `roadmap_coach_turn`, with the turn's end state (§9), whether it was truncated, its refusal
+    code, and `door`, `room`, or `form` for a turn asked from the New step form;
   - `roadmap_coach_ability`, with the ability and its outcome or refusal code, told by the turn's
     engine for each call it runs, as it tells gym's Coach's; the tool host tells none;
-  - `roadmap_coach_stopped`; `roadmap_coach_picture_added`, with `source`, where the photo came from: `library`, `camera`
+  - `roadmap_coach_stopped`, with `cause`, `person` for Stop or `form_closed` for the New step form closing under its
+    turn; `roadmap_coach_picture_added`, with `source`, where the photo came from: `library`, `camera`
     or `file`; `roadmap_coach_picture_failed`, with `source` and `reason`, `unloaded` where the library, the file or the
     camera could not hand the photo over and `unsupported` where it is no photo the phone reads; `roadmap_coach_picture_removed`,
     with no property, as the photo is taken out of the draft; and `roadmap_proposal_review_opened`, with no property, since
@@ -876,7 +930,11 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
     longer holds the write;
   - `roadmap_proposal_undone`, with `outcome`, what the Undo of an applied proposal came to in the
     same words, `undone`, `skipped` or `unavailable` (`ProposalUndone`'s answer), told by the surface
-    that offered the Undo.
+    that offered the Undo;
+  - `roadmap_coach_draft`, of the New step form's draft (§6.2), with `step`: `requested`, a sentence sent from the form,
+    with `via`, `typed` or `suggestion`; `filled`, a turn that filled the draft ended, with `fields`, how many it
+    changed; `undone`, the band's Undo put them back; and `retired`, a hand edit of a field Coach wrote took the band
+    away. Create's own event says whether a field it writes still holds what Coach filled.
 - A direct write tells the room's Activity the row the room's own Board tells of the same change,
   the person's own (R-7) and told silently, since the person is in the conversation, not on the
   canvas: a new name, `renamed`, as the Board's step document tells it. The room tells no row of a

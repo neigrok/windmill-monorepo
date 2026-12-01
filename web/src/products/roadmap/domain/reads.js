@@ -211,7 +211,8 @@ export function landingFacts(graph, edges) {
 }
 
 // A draft's two sides of one step: the steps it would require and the steps it would open.
-/** @typedef {{requires: string[], opens: string[]}} StepLinks */
+/** @typedef {{requires: string[], opens: string[], roadmap?: string|null}} StepLinks */
+/** @typedef {{imported: {steps: {key: string, label?: string, color?: string}[], links: [string, string][]}, under: string|null, done?: string[]}} Graft */
 
 // What deleting `ids`, resetting one, attaching a roadmap to one or linking one would do (the corpus README's
 // `effects`); each fact past the starting steps walks the graph when asked. `links` are a draft's sides of the one step,
@@ -229,9 +230,13 @@ export class EffectsRead {
   #links;
   /** @type {{complete: boolean}|null} */
   #attach;
+  /** @type {Graft|null} */
+  #graft;
+  /** @type {import('./account.js').RoadmapAccount|null} */
+  #account;
 
-  /** @param {FollowGraph} graph @param {string[]} ids @param {{links?: StepLinks|null, attach?: {complete: boolean}|null}} [asked] */
-  constructor(graph, ids, { links = null, attach = null } = {}) {
+  /** @param {FollowGraph} graph @param {string[]} ids @param {{links?: StepLinks|null, attach?: {complete: boolean}|null, graft?: Graft|null, account?: import('./account.js').RoadmapAccount|null}} [asked] */
+  constructor(graph, ids, { links = null, attach = null, graft = null, account = null } = {}) {
     const slots = ids.flatMap((id) => {
       const slot = graph.slot.get(id);
       return slot === undefined ? [] : [slot];
@@ -244,6 +249,9 @@ export class EffectsRead {
     this.#drafted = new Set(ids).size === 1 ? ids[0] ?? null : null;
     this.#links = links;
     this.#attach = attach;
+    this.#graft = graft;
+    // The account `graph` was read from, which says what a roadmap a draft opens comes to; with none it is unresolved.
+    this.#account = account;
     this.kept = graph.starting.length === 1 ? graph.starting[0] ?? null : null;
     this.under = graph.starting[0] ?? null;
     this.takesEveryStart = graph.starting.length > 0 && graph.starting.every((id) => chosen.has(graph.slot.get(id) ?? -1));
@@ -287,6 +295,9 @@ export class EffectsRead {
     return this.#graph.unlocksAt(only);
   }
 
+  // Whether Complete and Reset write the one step's mark: not on a step that owns a subtree or holds a pointer.
+  get marks() { return this.#only < 0 ? null : this.#graph.tree.index.takesMark[this.#only] === 1; }
+
   // What attaching a roadmap does to the steps after a marked step: a roadmap that is not complete sets the mark aside,
   // so the steps that stood Up next by the step's completion lock again.
   get attachRelocks() {
@@ -319,8 +330,58 @@ export class EffectsRead {
     return { requires: reached(this.#links?.opens, graph.children), opens: reached(this.#links?.requires, graph.parents) };
   }
 
+  // Where the one step lands once its draft is written: Done where it would stand complete, as the graph counts it where
+  // the draft leaves its roadmap as stored (`roadmap` left out), by its own mark where the draft opens none, and, where it
+  // opens a roadmap, as the account reads the step once it points there, a roadmap no account resolves leaving it not
+  // done; else Locked while a step it would require is not done, else Up next.
+  get lands() {
+    const links = this.#links;
+    const drafted = this.#drafted;
+    if (links === null || drafted === null) return null;
+    const graph = this.#graph;
+    const slot = graph.slot.get(drafted);
+    const unmet = links.requires.filter((required) => {
+      const at = graph.slot.get(required);
+      return at !== undefined && graph.done[at] !== 1;
+    });
+    const { roadmap } = links;
+    const complete = roadmap === undefined ? slot !== undefined && graph.done[slot] === 1
+      : roadmap === null ? slot !== undefined && graph.tree.marks.get(drafted)?.status === 'complete'
+        : this.#pointedDone(drafted, roadmap);
+    if (complete) return { column: 'done', unmet };
+    return { column: unmet.length === 0 ? 'upNext' : 'locked', unmet };
+  }
+
+  // Whether `step` stands complete once it points at `target`, as the account reads it; not where no account resolves it.
+  /** @param {string} step @param {string} target */
+  #pointedDone(step, target) {
+    const pointed = this.#account?.pointing(step, this.#graph.tree.id, target).graph(this.#graph.tree.id) ?? null;
+    const slot = pointed?.slot.get(step);
+    return pointed !== null && slot !== undefined && pointed.done[slot] === 1;
+  }
+
+  // Each step a graft brings, in its order, in the state it lands in: read over the roadmap as the graft would leave it,
+  // each step no other step of the graft leads to following `under`, the roadmap's own steps complete as the graph
+  // counts them, and the graft's steps by the marks it brings, as none of them opens a roadmap.
+  get pasted() {
+    if (this.#graft === null) return null;
+    const { imported, under, done = [] } = this.#graft;
+    const graph = this.#graph;
+    const tree = graph.tree.json;
+    const led = new Set(imported.links.map(([, to]) => to));
+    const rooted = under === null ? [] : imported.steps.filter((step) => !led.has(step.key)).map((step) => ({ from: under, to: step.key, present: true }));
+    const grafted = new RoadmapTree({
+      ...tree,
+      nodes: [...tree.nodes ?? [], ...imported.steps.map(({ key, label = '', color }) => (color === undefined ? { id: key, label } : { id: key, label, color }))],
+      edges: [...tree.edges ?? [], ...rooted, ...imported.links.map(([from, to]) => ({ from, to, present: true }))],
+    });
+    const complete = new Set([...graph.ids.filter((_, slot) => graph.done[slot] === 1), ...done]);
+    const states = new FollowGraph(grafted, complete).states;
+    return imported.steps.map((step) => ({ key: step.key, state: states.get(step.key) ?? 'available' }));
+  }
+
   result() {
     return { kept: this.kept, under: this.under, takesEveryStart: this.takesEveryStart, deletable: this.deletable, follow: this.follow,
-      relocks: this.relocks, setAside: this.setAside, attachRelocks: this.attachRelocks, loops: this.loops };
+      marks: this.marks, relocks: this.relocks, setAside: this.setAside, attachRelocks: this.attachRelocks, loops: this.loops, lands: this.lands, pasted: this.pasted };
   }
 }

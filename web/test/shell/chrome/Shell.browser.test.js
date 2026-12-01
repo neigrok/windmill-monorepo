@@ -13,12 +13,21 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
 import { registerRoomStatus } from '/src/shell/roomStatus.js';
+import { registerRoomActions } from '/src/shell/roomActions.jsx';
 import { PRODUCTS } from '/src/shell/products.js';
+import { Activity, Download, Keyboard, Plus, Share2, Sparkles } from 'lucide-react';
 import '/src/styles/global.css';
 window.publish = (status) => {
   window.statusLease ??= registerRoomStatus();
   window.statusLease.publish(status);
   return () => { window.statusLease.release(); window.statusLease = null; };
+};
+const icons = { Activity, Download, Keyboard, Plus, Share2, Sparkles };
+window.chosen = [];
+window.publishActions = (actions) => {
+  window.actionsLease ??= registerRoomActions();
+  window.actionsLease.publish(actions.map((action) => ({ ...action, icon: icons[action.icon],
+    onSelect: (opener) => window.chosen.push([action.id, opener?.getAttribute('aria-label') ?? opener?.textContent ?? null]) })));
 };
 const outside = () => React.createElement('button', { id: 'outside' }, 'Outside');
 const query = new URLSearchParams(location.search);
@@ -200,6 +209,79 @@ test('the icon tooltip closes after four seconds, a second tap, and an outside t
     await page.getByRole('tooltip').waitFor({ state: 'detached' });
   });
 });
+
+const overflowLease = [
+  { id: 'share', label: 'Share roadmap', icon: 'Share2' },
+  { id: 'ask', label: 'Ask AI', icon: 'Sparkles' },
+  { id: 'new-step', label: 'New step', icon: 'Plus', labelled: true },
+  { id: 'activity', label: 'Activity', icon: 'Activity', overflow: true, keys: 'A' },
+  { id: 'export', label: 'Export', icon: 'Download', overflow: true },
+  { id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'Keyboard', overflow: true, keys: '?' },
+];
+
+for (const width of [1440, 390]) {
+  test(`a room's overflow verbs open from the head's one ⋯ at ${width}`, async (t) => {
+    await visit(t, width, async (page) => {
+      await page.evaluate((lease) => window.publishActions(lease), overflowLease);
+      const head = page.getByRole('banner');
+      const more = head.getByRole('button', { name: 'More actions', exact: true });
+      await more.waitFor();
+      assert.deepEqual(await head.locator('.wm-head-actions').getByRole('button').evaluateAll((buttons) => buttons.map((button) => ({
+        name: button.getAttribute('aria-label') ?? button.textContent, popup: button.getAttribute('aria-haspopup'), expanded: button.getAttribute('aria-expanded'),
+      }))), width >= 760 ? [
+        { name: 'Share roadmap', popup: null, expanded: null },
+        { name: 'Ask AI', popup: null, expanded: null },
+        { name: 'New step', popup: null, expanded: null },
+        { name: 'More actions', popup: 'menu', expanded: 'false' },
+      ] : [{ name: 'More actions', popup: 'menu', expanded: 'false' }]);
+      const seat = await page.locator('.wm-head-seat').boundingBox();
+      const opener = await more.boundingBox();
+      assert.equal(opener.x + opener.width <= seat.x, true, 'the ⋯ stands before the seat');
+
+      await more.click();
+      const menu = page.getByRole('menu');
+      await menu.waitFor();
+      assert.equal(await more.getAttribute('aria-expanded'), 'true');
+      assert.deepEqual(await menu.locator('[role="menuitem"], [role="separator"]').evaluateAll((rows) => rows.map((row) => (
+        row.getAttribute('role') === 'separator' ? '—' : {
+          words: [...row.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join(''),
+          keys: row.getAttribute('aria-keyshortcuts'),
+          mark: row.querySelector('kbd')?.textContent ?? null,
+        }))),
+      width >= 760 ? [
+        { words: 'Activity', keys: 'A', mark: 'A' },
+        { words: 'Export', keys: null, mark: null },
+        { words: 'Keyboard shortcuts', keys: '?', mark: '?' },
+      ] : [
+        { words: 'New step', keys: null, mark: null },
+        { words: 'Ask AI', keys: null, mark: null },
+        { words: 'Share roadmap', keys: null, mark: null },
+        '—',
+        { words: 'Activity', keys: null, mark: null },
+        { words: 'Export', keys: null, mark: null },
+        { words: 'Keyboard shortcuts', keys: null, mark: null },
+      ]);
+      const list = await menu.boundingBox();
+      assert.equal(list.x >= 0 && list.x + list.width <= width && list.y > opener.y, true, 'the list drops from the ⋯, inside the page');
+      if (width >= 760) assert.deepEqual({ gap: list.y - (opener.y + opener.height), right: list.x + list.width - (opener.x + opener.width) }, { gap: 6, right: 0 });
+
+      await menu.getByRole('menuitem', { name: 'Activity', exact: true }).click();
+      await menu.waitFor({ state: 'detached' });
+      const focused = () => page.evaluate(() => ({ name: document.activeElement?.getAttribute('aria-label') ?? null, popup: document.activeElement?.getAttribute('aria-haspopup') ?? null }));
+      assert.deepEqual(await focused(), { name: 'More actions', popup: 'menu' }, 'a row that leaves focus nowhere hands it back to the ⋯');
+      await page.keyboard.press('Enter');
+      await menu.waitFor();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
+      await menu.waitFor({ state: 'detached' });
+      assert.deepEqual(await focused(), { name: 'More actions', popup: 'menu' }, 'and so does a row run from the keyboard');
+      if (width >= 760) await head.getByRole('button', { name: 'Share roadmap', exact: true }).click();
+      const first = width >= 760 ? 'activity' : 'new-step';
+      assert.deepEqual(await page.evaluate(() => window.chosen), width >= 760
+        ? [['activity', null], [first, null], ['share', 'Share roadmap']] : [['activity', null], [first, null]]);
+    }, '?room=gym');
+  });
+}
 
 test('the live region stays mounted across status changes and equal publication makes no mutation', async (t) => {
   await visit(t, 744, async (page) => {

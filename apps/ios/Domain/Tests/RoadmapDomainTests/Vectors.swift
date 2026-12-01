@@ -324,18 +324,39 @@ extension BoardRead {
 }
 
 extension EffectsRead {
-  // A case's selection, the draft's sides it names and the roadmap it attaches, complete or not.
-  static func asked(_ input: JSON) throws -> (ids: [String], links: Links?, attach: Bool?) {
+  // A case's read over `graph`, read from `account` where the case gives one: its selection, the draft's sides it names
+  // (its roadmap as stored where it names none, no roadmap where it names null, else the roadmap of that id), the roadmap
+  // it attaches, complete or not, and the steps it grafts, as `ImportSteps` takes them.
+  static func asked(_ input: JSON, over graph: FollowGraph, in account: RoadmapAccount? = nil) throws -> EffectsRead {
     let strings = { (list: JSON) throws -> [String] in try list.asArray().map { try $0.asString() } }
-    let links = try input["links"].map { Links(requires: try strings($0.member("requires")), opens: try strings($0.member("opens"))) }
-    return (try strings(input.member("ids")), links, try input["attach"].map { try $0.member("complete").asBool() })
+    let links = try input["links"].map { links in
+      let roadmap = try links["roadmap"].map { roadmap -> Links.Roadmap in roadmap.isNull ? .none : .opens(try roadmap.asString()) }
+      return Links(requires: try strings(links.member("requires")), opens: try strings(links.member("opens")), roadmap: roadmap ?? .asStored)
+    }
+    let graft = try input.optional("graft") { graft in
+      let imported = try graft.member("imported")
+      let steps = try imported.member("steps").asArray().map { step in
+        ImportedStep(key: try step.member("key").asString(), RoadmapStep.Changes(label: try step.optionalString("label"), color: try step.optionalString("color")))
+      }
+      let joined = try imported.member("links").asArray().map { (link: JSON) throws -> (from: String, to: String) in
+        let ends = try strings(link)
+        guard ends.count == 2 else { throw ContractError("a link is [from, to], found \(link)") }
+        return (ends[0], ends[1])
+      }
+      return RoadmapPlan.Graft(imported: ImportedSteps(steps: steps, links: joined), under: try graft.optionalString("under"),
+                               done: try graft.optional("done", strings) ?? [])
+    }
+    return EffectsRead(graph, ids: try strings(input.member("ids")), links: links, attach: try input["attach"].map { try $0.member("complete").asBool() },
+                       graft: graft, account: account)
   }
 
   var form: JSON {
     ["kept": .of(kept), "under": .of(under), "takesEveryStart": .bool(takesEveryStart), "deletable": .bool(deletable),
-     "follow": .strings(follow), "relocks": .strings(relocks), "setAside": setAside.map(JSON.strings) ?? .null,
+     "follow": .strings(follow), "marks": marks.map(JSON.bool) ?? .null, "relocks": .strings(relocks), "setAside": setAside.map(JSON.strings) ?? .null,
      "attachRelocks": attachRelocks.map(JSON.strings) ?? .null,
-     "loops": loops.map { ["requires": .strings($0.requires), "opens": .strings($0.opens)] } ?? .null]
+     "loops": loops.map { ["requires": .strings($0.requires), "opens": .strings($0.opens)] } ?? .null,
+     "lands": lands.map { ["column": .string($0.column.rawValue), "unmet": .strings($0.unmet)] } ?? .null,
+     "pasted": pasted.map { .array($0.map { ["key": .string($0.key), "state": .string($0.state.rawValue)] }) } ?? .null]
   }
 }
 

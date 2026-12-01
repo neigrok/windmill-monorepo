@@ -2451,7 +2451,8 @@ pages has all four fields retired and sees no re-onboarding.
 
 - Mood and energy are visible on first open, unasked; the invitation after keeping a page does
   not control the scales' visibility.
-- First input retires `placeholder`; deleting that input does not bring the placeholder back.
+- First input retires `placeholder`, a press of Talk that begins a take among it on the iPhone; deleting that input
+  does not bring the placeholder back.
 - The first durable written-page save retires `privacyLine` and `firstPage` in the same plan as the page
   command. Its state delta, the bound save's content-clock device write and page command commit in one transaction;
   the command and companion delta are one atomic intent, so a refusal cannot admit only the

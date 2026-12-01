@@ -2,13 +2,14 @@
 // The one runner of Roadmap Coach's ability vectors (`packages/api-contract/roadmap/abilities/`): each case's call through
 // its ability over the case's roadmaps, and each context case through the context, its answer compared whole by
 // canonical text. A direct write and a proposal draw their new ids from the case's `ids`, in order; a proposal's record
-// is folded again over the case's roadmaps for what it leaves (`folded`).
+// is folded again over the case's roadmaps for what it leaves (`folded`); a draft's fill runs over the case's draft.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { jcs, jcsBytes } from '../../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { Catalog, JsonSchema } from '../../../../../src/platform/domain-kit/abilities.js';
 import { ContextBounds, readContext } from '../../../../../src/products/roadmap/domain/abilities/context.js';
+import { draftStep } from '../../../../../src/products/roadmap/domain/abilities/draftStep.js';
 import { MAX_BYTES } from '../../../../../src/products/roadmap/domain/abilities/pages.js';
 import { ProposalAbilities, ProposalFold } from '../../../../../src/products/roadmap/domain/abilities/proposals.js';
 import { ReadAbilities } from '../../../../../src/products/roadmap/domain/abilities/reads.js';
@@ -18,7 +19,8 @@ import { Contract } from '../../../../platform/domain-kit/vectors.js';
 
 /** @typedef {import('../../../../../src/products/roadmap/domain/abilities/standing.js').Standing} Standing */
 /** @typedef {import('../../../../../src/products/roadmap/domain/abilities/standing.js').RecordStamps} RecordStamps */
-/** @typedef {{ case: string, about: string | null, given: Standing & { ids?: string[], seen?: RecordStamps[], proposed?: string[] }, call: { name: string, input: any }, expect: any }} AbilityCase */
+/** @typedef {import('../../../../../src/products/roadmap/domain/abilities/draftStep.js').StepDraft} StepDraft */
+/** @typedef {{ case: string, about: string | null, given: Standing & { ids?: string[], seen?: RecordStamps[], proposed?: string[], draft?: StepDraft | null }, call: { name: string, input: any }, expect: any }} AbilityCase */
 /** @typedef {{ case: string, about: string | null, step: string | null, given: Standing, expect: any }} ContextCase */
 
 const catalog = new Catalog(Contract.json('roadmap/catalog.json'));
@@ -28,7 +30,8 @@ const files = Contract.files('roadmap/abilities').filter((path) => path.endsWith
 const claimed = Object.keys(abilities).map((name) => `roadmap/abilities/${name}.json`);
 const contextFile = 'roadmap/abilities/context.json';
 const seenFile = 'roadmap/abilities/seen.json';
-const unclaimed = files.filter((path) => !claimed.includes(path) && path !== contextFile && path !== seenFile);
+const draftFile = 'roadmap/abilities/draft_step.json';
+const unclaimed = files.filter((path) => !claimed.includes(path) && ![contextFile, seenFile, draftFile].includes(path));
 
 /** @param {string} path @returns {AbilityCase[]} */
 function cases(path) {
@@ -47,14 +50,15 @@ function spelled(given) {
   return { ...given, trees: given.trees.map((tree) => ({ ...tree, nodes: read(tree.nodes), edges: read(tree.edges), marks: read(tree.marks) })) };
 }
 
-test('every ability of the catalog runs or proposes on the copy, every read answers within its cap, and every file is claimed, the context\'s among them', () => {
+test('every ability of the catalog runs or proposes on the copy or fills a form\'s draft, every read answers within its cap, and every file is claimed, the context\'s among them', () => {
   const runs = catalog.abilities.filter((ability) => ability.agent === 'runs');
-  assert.deepEqual(catalog.abilities.filter((ability) => ability.agent !== 'withheld').map((ability) => ability.name).sort(), Object.keys(abilities).sort());
+  assert.deepEqual(catalog.abilities.filter((ability) => !['withheld', 'drafts'].includes(ability.agent)).map((ability) => ability.name).sort(), Object.keys(abilities).sort());
+  assert.deepEqual(catalog.abilities.filter((ability) => ability.agent === 'drafts').map((ability) => ability.name), ['draft_step']);
   assert.deepEqual(Object.keys(ProposalAbilities), catalog.abilities.filter((ability) => ability.agent === 'proposes').map((ability) => ability.name));
   assert.deepEqual(Object.keys(ReadAbilities).sort(), runs.filter((ability) => ability.kind === 'read').map((ability) => ability.name).sort());
   const reads = catalog.abilities.filter((ability) => ability.kind === 'read');
   assert.deepEqual(reads.map((ability) => /** @type {{ maxBytes?: number }} */ (ability.result).maxBytes), reads.map(() => MAX_BYTES));
-  assert.deepEqual(files.filter((path) => claimed.includes(path) || path === contextFile || path === seenFile), [...claimed, contextFile, seenFile].sort());
+  assert.deepEqual(files.filter((path) => claimed.includes(path) || [contextFile, seenFile, draftFile].includes(path)), [...claimed, contextFile, seenFile, draftFile].sort());
   assert.deepEqual(unclaimed, [], 'every file is claimed');
 });
 
@@ -76,6 +80,16 @@ for (const path of claimed) {
       assert.ok(jcsBytes(answer.result).length <= (schema.maxBytes ?? MAX_BYTES));
     });
   }
+}
+
+// §6.2: each case's call over its draft, null for a form that has closed, the form's roadmap the conversation's.
+for (const each of cases(draftFile)) {
+  test(`${draftFile} · ${each.case}`, () => {
+    const answer = draftStep(each.given, each.given.draft ?? null, each.call.input, each.about ?? '');
+    assert.equal(jcs(answer), jcs(each.expect));
+    if (!('result' in answer)) return;
+    assert.equal(new JsonSchema(/** @type {any} */ (catalog.ability('draft_step')?.result)).fault(answer.result), null, 'the answer stands inside the ability\'s result schema');
+  });
 }
 
 // A minted proposal's record folded again over the roadmaps it was minted over, as the review and Apply fold it: what its
@@ -106,7 +120,7 @@ for (const each of contextCases) {
 
 test('the corpus\'s cases, counted by ability, and the size of each context', (t) => {
   const counted = claimed.map((path) => `${path.slice('roadmap/abilities/'.length, -'.json'.length)} ${cases(path).length}`);
-  t.diagnostic(`roadmap abilities: ${claimed.length} files claimed (${counted.join(', ')}) and the context's ${contextCases.length} cases, ${unclaimed.length} unclaimed`);
+  t.diagnostic(`roadmap abilities: ${claimed.length} files claimed (${counted.join(', ')}), the draft's ${cases(draftFile).length} cases and the context's ${contextCases.length}, ${unclaimed.length} unclaimed`);
   for (const each of contextCases) {
     if (!('result' in each.expect)) continue;
     const context = each.expect.result;

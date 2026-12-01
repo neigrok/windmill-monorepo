@@ -7,6 +7,7 @@ import DomainKit
 import DomainKitTesting
 import GymDomain
 import JournalDomain
+import RoadmapDomain
 import SyncModelServer
 import SyncSchema
 import Synchronization
@@ -261,6 +262,12 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
       #expect(TelemetryPrivacy.properties(["verb": "share", "step": step, "url": "https://windmill.works/t/t_0000000000000001"]) ==
               ["verb": .label("share"), "step": .label(step)])
     }
+    for step in ["link", "copy"] {
+      for sent in ["now", "later"] {
+        #expect(TelemetryPrivacy.properties(["verb": "share", "step": step, "sent": sent]) == ["verb": .label("share"), "step": .label(step), "sent": .label(sent)])
+      }
+      #expect(TelemetryPrivacy.properties(["verb": "share", "step": step, "sent": "soon"]) == ["verb": .label("share"), "step": .label(step)])
+    }
     for (step, outcome) in [("publish", "ok"), ("private", "ok"), ("publish", "failed")] {
       #expect(TelemetryPrivacy.properties(["verb": "share", "step": step, "outcome": outcome, "title": "Learn to sail"]) ==
               ["verb": .label("share"), "step": .label(step), "outcome": .label(outcome)])
@@ -400,9 +407,19 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
               ["step": .label(step), "door": .label(door), "view": .label("board")])
     }
     for column in ["locked", "upNext"] {
-      #expect(TelemetryPrivacy.properties(["step": "saved", "column": column, "label": "Reefing basics", "requires": "2"]) ==
-              ["step": .label("saved"), "column": .label(column)])
+      #expect(TelemetryPrivacy.properties(["step": "saved", "column": column, "coached": "true", "label": "Reefing basics", "requires": "2"]) ==
+              ["step": .label("saved"), "column": .label(column), "coached": .label("true")])
     }
+    // Every refusal code of a Roadmap Coach call is a label an ability's outcome and a turn's code carry.
+    for code in CoachRefusal.Code.allCases {
+      #expect(TelemetryPrivacy.labels["outcome"]?.contains(code.rawValue) == true && TelemetryPrivacy.labels["code"]?.contains(code.rawValue) == true, "\(code.rawValue)")
+    }
+    // Coach's fill of the New step form: its steps, how it was asked and how many fields it changed, never the sentence or a value.
+    #expect(TelemetryPrivacy.events.contains("roadmap_coach_draft"))
+    #expect(TelemetryPrivacy.properties(["step": "requested", "via": "suggestion", "question": "Reefing"]) == ["step": .label("requested"), "via": .label("suggestion")])
+    #expect(TelemetryPrivacy.properties(["step": "filled", "fields": "4", "label": "Reefing basics"]) == ["step": .label("filled"), "fields": .label("4")])
+    #expect(TelemetryPrivacy.properties(["state": "completed", "door": "form", "entry": "form", "name": "draft_step"]) ==
+            ["state": .label("completed"), "door": .label("form"), "entry": .label("form"), "name": .label("draft_step")])
     #expect(TelemetryPrivacy.properties(["step": "saved", "name": "true", "description": "false", "kind": "true", "prerequisites": "false", "opens": "true",
                                          "label": "Reefing basics", "color": "olive"]) ==
             ["step": .label("saved"), "name": .label("true"), "description": .label("false"), "kind": .label("true"), "prerequisites": .label("false"),

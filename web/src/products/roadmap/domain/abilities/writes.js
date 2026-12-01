@@ -9,6 +9,7 @@
 // A new step's id is drawn last, once the call is taken (6).
 
 import { sameJson } from '../../../../platform/domain-kit/entities.js';
+import { EffectsRead } from '../reads.js';
 import { RoadmapSpecs, SAFE_URL } from '../roadmapRules.js';
 import { firstLoop } from '../steps.js';
 import { AbilityCodes, refusal, textRefusal } from './answers.js';
@@ -20,6 +21,7 @@ import { StandingRoadmaps } from './standing.js';
 /** @typedef {import('./standing.js').StandingRoadmap} StandingRoadmap */
 /** @typedef {import('./answers.js').AbilityResponse} AbilityResponse */
 /** @typedef {import('./answers.js').RoomAct} RoomAct */
+/** @typedef {import('./answers.js').AbilityRefusal} AbilityRefusal */
 /** @typedef {() => string} IdSource the tool host's random source, drawn once for each new step */
 /** @typedef {{ treeId: string, nodeId: string, status: 'complete' | 'none' }} ProgressRequest */
 /**
@@ -38,8 +40,8 @@ function written(acts, result = {}) {
 // conversation; else the refusal of the call. A step the call names under a delete the person can still undo is not
 // ready, the first in the order named; a roadmap the person only reads takes no write; and a direct write names the
 // roadmap the conversation is about.
-/** @param {Standing} standing @param {string} treeId @param {string | null} about @param {readonly string[]} named @returns {{ roadmap: StandingRoadmap } | AbilityResponse} */
-function writable(standing, treeId, about, named) {
+/** @param {Standing} standing @param {string} treeId @param {string | null} about @param {readonly string[]} named @returns {{ roadmap: StandingRoadmap } | { refused: AbilityRefusal }} */
+export function writable(standing, treeId, about, named) {
   const opened = StandingRoadmaps.of(standing).open(treeId, about);
   if (!('roadmap' in opened)) return opened;
   const { roadmap } = opened;
@@ -50,15 +52,16 @@ function writable(standing, treeId, about, named) {
   return opened;
 }
 
-// `set_progress`: the room's Complete or Reset. A step that opens a roadmap is complete when that roadmap is, and takes no
-// mark either way; a locked step is not marked complete, as the room offers no Complete on it.
+// `set_progress`: the room's Complete or Reset. A step that opens or owns a roadmap takes no mark either way, whether that
+// roadmap stands or is gone, as the domain's Complete and Reset write none (`EffectsRead.marks`); a locked step is not
+// marked complete, as the room offers no Complete on it.
 /** @param {Standing} standing @param {ProgressRequest} input @param {string | null} about @returns {AbilityResponse} */
 function setProgress(standing, { treeId, nodeId, status }, about) {
   const opened = writable(standing, treeId, about, [nodeId]);
   if (!('roadmap' in opened)) return opened;
   const { roadmap } = opened;
   if (roadmap.shown(nodeId) === undefined) return refusal(AbilityCodes.unknownStep, nodeId);
-  if (roadmap.openings.has(nodeId)) return refusal(AbilityCodes.opensRoadmap, nodeId);
+  if (new EffectsRead(roadmap.graph, [nodeId]).marks === false) return refusal(AbilityCodes.opensRoadmap, nodeId);
   const state = roadmap.graph.states.get(nodeId);
   if (status === 'complete' && state === 'locked') return refusal(AbilityCodes.stepLocked, nodeId);
   if ((state === 'complete') === (status === 'complete')) return refusal(AbilityCodes.noChange, nodeId);

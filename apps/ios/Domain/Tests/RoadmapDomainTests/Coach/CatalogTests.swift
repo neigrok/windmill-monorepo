@@ -10,7 +10,7 @@ import Testing
 struct CatalogTests {
   @Test func everyAbilityIsDeclaredOfferedToEverySeatAndDeclaredToNoProviderAsStrict() {
     #expect(Catalog.roadmap.version == "roadmap/1")
-    #expect(Catalog.roadmap.abilities.map(\.name) == RoadmapAbilities.names + ["propose_roadmap_change"])
+    #expect(Catalog.roadmap.abilities.map(\.name) == RoadmapAbilities.names + ["propose_roadmap_change", "draft_step"])
     #expect(Catalog.roadmap.offered(seat: .anon).map(\.name) == Catalog.roadmap.abilities.map(\.name))
     #expect(Catalog.roadmap.abilities.allSatisfy { !$0.strict })
   }

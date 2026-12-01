@@ -342,15 +342,30 @@ public struct ActivityRead: Sendable {
 // `effects`); each fact past the starting steps walks the graph when asked. `links` are a draft's sides of the one step,
 // by default what it follows and what follows it as stored; `attach` is a roadmap attached to it, complete or not.
 public struct EffectsRead: Sendable {
-  // A draft's two sides of one step: the steps it would require and the steps it would open.
+  // A draft's sides of one step: the steps it would require, the steps it would open, and the roadmap it would open.
   public struct Links: Sendable {
+    // The roadmap a draft opens: the one the step opens as stored, none, or the roadmap of that id.
+    public enum Roadmap: Sendable, Equatable {
+      case asStored
+      case none
+      case opens(String)
+    }
+
     public let requires: [String]
     public let opens: [String]
+    public let roadmap: Roadmap
 
-    public init(requires: [String], opens: [String]) {
+    public init(requires: [String], opens: [String], roadmap: Roadmap = .asStored) {
       self.requires = requires
       self.opens = opens
+      self.roadmap = roadmap
     }
+  }
+
+  // Where a drafted step lands once written: its Board group, and the steps it would require that are not done.
+  public struct Lands: Sendable, Equatable {
+    public let column: BoardRead.Column.Name
+    public let unmet: [String]
   }
 
   // The present steps a new link of the one step would close a loop with: the steps it may not come to follow, and
@@ -358,6 +373,12 @@ public struct EffectsRead: Sendable {
   public struct Loops: Sendable {
     public let requires: [String]
     public let opens: [String]
+  }
+
+  // A step a paste brings, in the state it lands in.
+  public struct Pasted: Sendable, Equatable {
+    public let key: String
+    public let state: StepState
   }
 
   public let kept: String?
@@ -372,8 +393,12 @@ public struct EffectsRead: Sendable {
   let drafted: String?
   let links: Links?
   let attach: Bool?
+  let graft: RoadmapPlan.Graft?
+  // The account `graph` was read from, which says what a roadmap a draft opens comes to; with none it is unresolved.
+  let account: RoadmapAccount?
 
-  public init(_ graph: FollowGraph, ids: [String], links: Links? = nil, attach complete: Bool? = nil) {
+  public init(_ graph: FollowGraph, ids: [String], links: Links? = nil, attach complete: Bool? = nil, graft: RoadmapPlan.Graft? = nil,
+              account: RoadmapAccount? = nil) {
     let index = graph.tree.index
     let slots = ids.compactMap(index.slot(of:))
     let chosen = Set(slots)
@@ -384,6 +409,8 @@ public struct EffectsRead: Sendable {
     drafted = Set(ids.map { Array($0.utf8) }).count == 1 ? ids.first : nil
     self.links = links
     attach = complete
+    self.graft = graft
+    self.account = account
     kept = graph.starting.count == 1 ? graph.starting[0] : nil
     under = graph.starting.first
     takesEveryStart = !graph.starting.isEmpty && graph.starting.allSatisfy { index.slot(of: $0).map(chosen.contains) == true }
@@ -423,6 +450,9 @@ public struct EffectsRead: Sendable {
     return graph.opens[only].map { graph.tree.index.ids[$0] }
   }
 
+  // Whether Complete and Reset write the one step's mark: not on a step that owns a subtree or holds a pointer.
+  public var marks: Bool? { only.map { graph.tree.index.takesMark[$0] } }
+
   // What attaching a roadmap does to the steps after a marked step: a roadmap that is not complete sets the mark aside,
   // so the steps that stood Up next by the step's completion lock again.
   public var attachRelocks: [String]? {
@@ -447,6 +477,47 @@ public struct EffectsRead: Sendable {
       return passed.filter { $0 < index.ids.count }.sorted().map { index.ids[$0] }
     }
     return Loops(requires: reached(links?.opens, index.children), opens: reached(links?.requires, index.parents))
+  }
+
+  // Where the one step lands once its draft is written: Done where it would stand complete, as the graph counts it where
+  // the draft leaves its roadmap as stored, by its own mark where the draft opens none, and, where it opens a roadmap, as
+  // the account reads the step once it points there, a roadmap no account resolves leaving it not done; else Locked while
+  // a step it would require is not done, else Up next.
+  public var lands: Lands? {
+    guard let links, let drafted else { return nil }
+    let index = graph.tree.index
+    let unmet = links.requires.filter { required in index.slot(of: required).map { !graph.done[$0] } ?? false }
+    let complete = switch links.roadmap {
+    case .asStored: index.slot(of: drafted).map { graph.done[$0] } ?? false
+    case .none: graph.tree.mark(on: drafted)?.isComplete == true && index.slot(of: drafted) != nil
+    case .opens(let target):
+      account?.pointing(drafted, in: graph.tree.id, at: target).graph(graph.tree.id).flatMap { pointed in
+        pointed.tree.index.slot(of: drafted).map { pointed.done[$0] }
+      } ?? false
+    }
+    if complete { return Lands(column: .done, unmet: unmet) }
+    return Lands(column: unmet.isEmpty ? .upNext : .locked, unmet: unmet)
+  }
+
+  // Each step a graft brings, in its order, in the state it lands in: read over the roadmap as the graft would leave it,
+  // each step no other step of the graft leads to following `under`, the roadmap's own steps complete as the graph
+  // counts them, and the graft's steps by the marks it brings, as none of them opens a roadmap.
+  public var pasted: [Pasted]? {
+    guard let graft else { return nil }
+    let tree = graph.tree
+    let led = Set(graft.imported.links.map { Array($0.to.utf8) })
+    let rooted = graft.under.map { under in
+      graft.imported.steps.filter { !led.contains(Array($0.key.utf8)) }.map { RoadmapTree.Edge(from: under, to: $0.key, present: true) }
+    } ?? []
+    let grafted = RoadmapTree(id: tree.id, present: tree.present, read: tree.read, own: tree.own, updatedAt: tree.updatedAt,
+                              stampedAt: tree.stampedAt, parent: tree.parent, meta: tree.meta,
+                              nodes: tree.nodes + graft.imported.steps.map(\.planted),
+                              edges: tree.edges + rooted + graft.imported.links.map { RoadmapTree.Edge(from: $0.from, to: $0.to, present: true) },
+                              kinds: tree.kinds, marks: tree.marks, pointers: tree.pointers)
+    let complete = Set(tree.index.ids.indices.filter { graph.done[$0] }.map { Array(tree.index.ids[$0].utf8) } + graft.done.map { Array($0.utf8) })
+    let done = grafted.index.ids.map { complete.contains(Array($0.utf8)) }
+    let states = FollowGraph(grafted, done: done, dateAt: done.map { _ in nil }).states
+    return graft.imported.steps.map { Pasted(key: $0.key, state: states[$0.key] ?? .available) }
   }
 }
 

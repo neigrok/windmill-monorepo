@@ -121,7 +121,7 @@ import SyncTesting
     draft.kind = "olive"
     draft.toggle(try row("Read the wind", in: model), in: .requires)
     draft.toggle(try row("Leave the dock", in: model), in: .opens)
-    #expect(draft.commits && draft.isChanged && draft.group == .locked && draft.placement == "Lands in Locked · Read the wind isn’t done")
+    #expect(draft.commits && draft.isChanged && draft.lands?.column == .locked && draft.placement == "Lands in Locked · Read the wind isn’t done")
     #expect(draft.names(.requires) == ["Read the wind"] && draft.names(.opens) == ["Leave the dock"])
 
     draft.save()
@@ -153,9 +153,49 @@ import SyncTesting
       "Leave the dock locked [Build] Cast off safely and steer clear of the dock.", "requires: Read the wind, Rig the boat", "opens: Sail a triangle",
     ])
     #expect(told(telemetry) == [
-      "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_board_create column=locked step=saved",
+      "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_board_create coached=false column=locked step=saved",
       "roadmap_board_undo act=create outcome=ok",
     ])
+  }
+
+  // 05.8: the roadmap a draft opens decides where the step lands, as the domain reads it. A new step attached to a
+  // complete roadmap lands in Done, where the form says nothing, and one attached to a roadmap not done lands where what
+  // it requires puts it; a step Done by its own mark leaves Done once it opens a roadmap not done.
+  @Test func theRoadmapADraftOpensDecidesWhereTheStepLands() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let sail = try learnToSail(on: engine, runner)
+    guard case .committed(let harbour, _) = try runner.runAct(CreateRoadmap(title: "Harbour days", steps: ImportedSteps(steps: [ImportedStep(key: "berth", RoadmapStep.Changes(label: "Find a berth"))]))),
+          case .committed(let knots, _) = try runner.runAct(CreateRoadmap(title: "Knots", steps: ImportedSteps(steps: [ImportedStep(key: "hitch", RoadmapStep.Changes(label: "Tie a hitch"))]))) else {
+      Issue.record("the roadmaps were not planted")
+      return
+    }
+    try RoadmapFixture.complete("berth", of: harbour, by: runner)
+    engine.sync()
+    memory.set(sail.tree.description, forKey: RoadmapModel.lastOpen)
+    let model = room(engine, runner, memory, telemetry: TelemetryRecorder())
+    model.roomOpened()
+    await shows(model, board: ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
+                               "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
+
+    model.newStep(from: .foot)
+    let made = try #require(model.draft)
+    made.name = "Moor up"
+    made.roadmap = harbour.tree.description
+    #expect(made.lands?.column == .done && !made.moves)
+    made.roadmap = knots.tree.description
+    #expect(made.lands?.column == .upNext && made.moves && made.placement == "Lands in Up next")
+    model.draft = nil
+
+    guard case .open(let open) = model.phase else { return }
+    let rig = try row("Rig the boat", in: model)
+    model.edit(try #require(open.page(of: rig.id)))
+    let edited = try #require(model.draft)
+    #expect(edited.lands?.column == .done && !edited.moves)
+    edited.roadmap = knots.tree.description
+    #expect(edited.lands?.column == .upNext && edited.moves && edited.placement == "Lands in Up next")
+    edited.roadmap = harbour.tree.description
+    #expect(edited.lands?.column == .done && !edited.moves)
   }
 
   // Roadmap · iOS 02.15, signed out: a roadmap with no step offers no step to require or to open, and its first step
@@ -182,7 +222,7 @@ import SyncTesting
     await shows(model, board: ["0 of 1", "upNext: Sail after dark"], on: engine)
     #expect(try page("Sail after dark", in: model) == ["Sail after dark upNext [sky] ", "requires: ", "opens: "])
     #expect(told(telemetry) == [
-      "roadmap_room_opened ", "roadmap_board_create door=empty step=open view=board", "roadmap_board_create column=upNext step=saved",
+      "roadmap_room_opened ", "roadmap_board_create door=empty step=open view=board", "roadmap_board_create coached=false column=upNext step=saved",
     ])
   }
 
@@ -369,12 +409,12 @@ import SyncTesting
     #expect(draft.name.count == 200 && draft.description.count == 16_000)
 
     draft.toggle(try row("Rig the boat", in: model), in: .requires)
-    #expect(draft.group == .upNext && draft.placement == "Lands in Up next")
+    #expect(draft.lands?.column == .upNext && draft.placement == "Lands in Up next")
     for (step, placement) in [("Read the wind", "Lands in Locked · Read the wind isn’t done"),
                               ("Tie a bowline", "Lands in Locked · Read the wind and Tie a bowline aren’t done"),
                               ("Leave the dock", "Lands in Locked · Read the wind and 2 more aren’t done")] {
       draft.toggle(try row(step, in: model), in: .requires)
-      #expect(draft.group == .locked && draft.placement == placement)
+      #expect(draft.lands?.column == .locked && draft.placement == placement)
     }
     await shows(model, board: atRest, on: engine)
     #expect(told(telemetry) == [
@@ -498,7 +538,7 @@ import SyncTesting
                                "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
     #expect(told(telemetry) == [
       "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_write_refused refusal=invalid write=CreateNode",
-      "client_error failure_kind=storage operation=roadmap_write", "roadmap_board_create column=upNext step=saved",
+      "client_error failure_kind=storage operation=roadmap_write", "roadmap_board_create coached=false column=upNext step=saved",
     ])
   }
 
@@ -595,7 +635,7 @@ import SyncTesting
     draft.name = "Reefing basics"
     #expect(draft.links.isEmpty && draft.takesLink && draft.commits)
     draft.add(link: try #require(LinkAddress(typed: "rya.org.uk/reefing")), titled: " Reefing guide ")
-    #expect(draft.links == [StepDraft.SharedLink(url: "https://rya.org.uk/reefing", label: "Reefing guide")] && draft.isChanged)
+    #expect(draft.links == [RoadmapDomain.Step.Link(url: "https://rya.org.uk/reefing", label: "Reefing guide")] && draft.isChanged)
     draft.save()
     #expect(model.draft == nil && model.band?.undo?.act == .step("create"))
     await shows(model, linksOf: "Reefing basics", ["Reefing guide | https://rya.org.uk/reefing"], on: engine)
@@ -609,7 +649,7 @@ import SyncTesting
     #expect(draft.commits && draft.links.count == 2)
     draft.removeLink(at: 0)
     draft.removeLink(at: 7)
-    #expect(draft.links == [StepDraft.SharedLink(url: "https://rya.org.uk/telltales", label: "")])
+    #expect(draft.links == [RoadmapDomain.Step.Link(url: "https://rya.org.uk/telltales", label: "")])
     draft.save()
     #expect(model.draft == nil && model.band?.says == .saved(step: "Read the wind") && model.band?.undo?.act == .step("edit"))
     await shows(model, linksOf: "Read the wind", [" | https://rya.org.uk/telltales"], on: engine)
@@ -629,7 +669,7 @@ import SyncTesting
     draft.discard()
 
     #expect(told(telemetry) == [
-      "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_board_create column=upNext step=saved",
+      "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_board_create coached=false column=upNext step=saved",
       "roadmap_step_edit door=page step=open",
       "roadmap_board_edit description=false kind=false links=true name=false opens=false prerequisites=false roadmap=false step=saved",
       "roadmap_board_undo act=edit outcome=ok", "roadmap_step_edit door=page step=open", "roadmap_step_edit door=page step=discard",
