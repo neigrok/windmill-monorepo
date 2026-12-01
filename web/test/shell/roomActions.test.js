@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadScreen, renderHook } from '../products/gym/harness.mjs';
+import { Ellipsis } from 'lucide-react';
+import { browserWith, elementsOf, findByClass, loadScreen, renderHook, textOf } from '../products/gym/harness.mjs';
 
-const { getRoomActions, registerRoomActions, subscribeRoomActions, useRoomActions } = await loadScreen('shell/roomActions.jsx');
+const { RoomActions, getRoomActions, registerRoomActions, subscribeRoomActions, useRoomActions } = await loadScreen('shell/roomActions.jsx');
 
 test('a room\'s actions stand from its publication until it releases them', (t) => {
   const Share = () => null;
@@ -11,25 +12,37 @@ test('a room\'s actions stand from its publication until it releases them', (t) 
   assert.deepEqual(view.tree, []);
   const room = registerRoomActions();
   room.publish([{ id: 'share', label: 'Share log', icon: Share, onSelect: share }]);
-  assert.deepEqual(view.tree, [{ id: 'share', label: 'Share log', icon: Share, labelled: false, onSelect: share }]);
+  assert.deepEqual(view.tree, [{ id: 'share', label: 'Share log', icon: Share, labelled: false, overflow: false, onSelect: share }]);
   assert.equal(Object.isFrozen(getRoomActions()), true);
   assert.equal(Object.isFrozen(getRoomActions()[0]), true);
   room.release();
   assert.deepEqual(view.tree, []);
 });
 
-test('the same actions published again notify nobody, and a changed handler or label does', () => {
+test('the same actions published again notify nobody, and a changed handler, label, overflow or key does', () => {
   const Share = () => null;
   const share = () => {};
   const seen = [];
-  const unsubscribe = subscribeRoomActions(() => seen.push(getRoomActions().map((action) => action.label)));
+  const unsubscribe = subscribeRoomActions(() => seen.push(getRoomActions().map(({ label, overflow, keys }) => ({ label, overflow, keys }))));
   const room = registerRoomActions();
   room.publish([{ id: 'share', label: 'Share log', icon: Share, onSelect: share }]);
   room.publish([{ id: 'share', label: 'Share log', icon: Share, onSelect: share }]);
   room.publish([{ id: 'share', label: 'Share log', icon: Share, onSelect: () => {} }]);
   room.publish([{ id: 'share', label: 'Share the log', icon: Share, onSelect: share }]);
+  room.publish([{ id: 'share', label: 'Share the log', icon: Share, overflow: true, onSelect: share }]);
+  room.publish([{ id: 'share', label: 'Share the log', icon: Share, overflow: true, onSelect: share }]);
+  room.publish([{ id: 'share', label: 'Share the log', icon: Share, overflow: true, keys: 'S', onSelect: share }]);
+  room.publish([{ id: 'share', label: 'Share the log', icon: Share, overflow: true, keys: 'S', onSelect: share }]);
   room.release();
-  assert.deepEqual(seen, [[], ['Share log'], ['Share log'], ['Share the log'], []]);
+  assert.deepEqual(seen, [
+    [],
+    [{ label: 'Share log', overflow: false, keys: undefined }],
+    [{ label: 'Share log', overflow: false, keys: undefined }],
+    [{ label: 'Share the log', overflow: false, keys: undefined }],
+    [{ label: 'Share the log', overflow: true, keys: undefined }],
+    [{ label: 'Share the log', overflow: true, keys: 'S' }],
+    [],
+  ]);
   unsubscribe();
 });
 
@@ -44,4 +57,118 @@ test('a room that left cannot publish over or release the next room\'s actions',
   assert.deepEqual(getRoomActions().map(({ id, labelled }) => ({ id, labelled })), [{ id: 'two', labelled: true }]);
   second.release();
   assert.deepEqual(getRoomActions(), []);
+});
+
+// What a head draws of each element its RoomActions hands it: an icon, the labelled button, or a ⋯ and its rows.
+function drawnOf(element) {
+  if (element.type.name === 'Tooltip') {
+    const button = element.props.children;
+    return { icon: button.props.children.type.name, name: button.props['aria-label'], tooltip: element.props.label, className: button.props.className };
+  }
+  if (element.type.name === 'Button') return { labelled: element.props.children, icon: element.props.icon.type.name, variant: element.props.variant, size: element.props.size };
+  return {
+    menu: element.props.label,
+    opener: element.props.opener ? 'head' : 'menu',
+    rows: element.props.items.map(({ label, icon, keys, startsGroup }) => ({ label, icon: icon.type.name, keys, startsGroup })),
+  };
+}
+
+function headOf(t, actions) {
+  const view = renderHook(t, () => RoomActions({ actions }));
+  const [wide, narrow] = view.tree.props.children;
+  return { wide: wide.props.children.flat().filter(Boolean), narrow: narrow.props.children };
+}
+
+function lease(chosen) {
+  const Share = function Share() { return null; };
+  const Sparkle = function Sparkle() { return null; };
+  const Plus = function Plus() { return null; };
+  const Activity = function Activity() { return null; };
+  const Download = function Download() { return null; };
+  const Keyboard = function Keyboard() { return null; };
+  const choose = (id) => (opener) => chosen.push([id, opener]);
+  return [
+    { id: 'share', label: 'Share roadmap', icon: Share, labelled: false, overflow: false, onSelect: choose('share') },
+    { id: 'activity', label: 'Activity', icon: Activity, labelled: false, overflow: true, keys: 'A', onSelect: choose('activity') },
+    { id: 'ask', label: 'Ask AI', icon: Sparkle, labelled: false, overflow: false, onSelect: choose('ask') },
+    { id: 'export', label: 'Export', icon: Download, labelled: false, overflow: true, onSelect: choose('export') },
+    { id: 'new-step', label: 'New step', icon: Plus, labelled: true, overflow: false, onSelect: choose('new-step') },
+    { id: 'shortcuts', label: 'Keyboard shortcuts', icon: Keyboard, labelled: false, overflow: true, keys: '?', onSelect: choose('shortcuts') },
+  ];
+}
+
+test('wide, the icons and the labelled button stand in published order and one ⋯ after them holds the overflow with its keys', (t) => {
+  browserWith();
+  const chosen = [];
+  const { wide } = headOf(t, lease(chosen));
+  assert.deepEqual(wide.map(drawnOf), [
+    { icon: 'Share', name: 'Share roadmap', tooltip: 'Share roadmap', className: 'wm-head-action' },
+    { icon: 'Sparkle', name: 'Ask AI', tooltip: 'Ask AI', className: 'wm-head-action' },
+    { labelled: 'New step', icon: 'Plus', variant: 'secondary', size: 'sm' },
+    { menu: 'More actions', opener: 'head', rows: [
+      { label: 'Activity', icon: 'Activity', keys: 'A', startsGroup: undefined },
+      { label: 'Export', icon: 'Download', keys: undefined, startsGroup: undefined },
+      { label: 'Keyboard shortcuts', icon: 'Keyboard', keys: '?', startsGroup: undefined },
+    ] },
+  ]);
+
+  const more = wide[3];
+  const onClick = () => {};
+  const opener = (open) => {
+    const tooltip = more.props.opener({ 'aria-label': 'More actions', 'aria-haspopup': 'menu', 'aria-expanded': open, onClick, open });
+    const button = tooltip.props.children;
+    return { tooltip: tooltip.props.label, side: tooltip.props.side, hidden: tooltip.props.disabled, type: button.type, props: { ...button.props, children: button.props.children.type } };
+  };
+  const drawnOpener = (open) => ({ tooltip: 'More actions', side: 'bottom', hidden: open, type: 'button', props: {
+    type: 'button', className: 'wm-head-action', 'aria-label': 'More actions', 'aria-haspopup': 'menu', 'aria-expanded': open, onClick, children: Ellipsis,
+  } });
+  assert.deepEqual(opener(false), drawnOpener(false));
+  assert.deepEqual(opener(true), drawnOpener(true), 'the tooltip steps aside while the list is open');
+
+  wide[0].props.children.props.onClick({ currentTarget: 'the share icon' });
+  wide[2].props.onClick({ currentTarget: 'the new step button' });
+  for (const item of more.props.items) item.run();
+  assert.deepEqual(chosen, [['share', 'the share icon'], ['new-step', 'the new step button'], ['activity', null], ['export', null], ['shortcuts', null]]);
+});
+
+test('wide, a lease with no overflow draws no ⋯: its icons and labelled button alone, as before', (t) => {
+  browserWith();
+  const chosen = [];
+  const { wide, narrow } = headOf(t, lease(chosen).filter((action) => !action.overflow));
+  assert.deepEqual(wide.map(drawnOf), [
+    { icon: 'Share', name: 'Share roadmap', tooltip: 'Share roadmap', className: 'wm-head-action' },
+    { icon: 'Sparkle', name: 'Ask AI', tooltip: 'Ask AI', className: 'wm-head-action' },
+    { labelled: 'New step', icon: 'Plus', variant: 'secondary', size: 'sm' },
+  ]);
+  assert.deepEqual(drawnOf(narrow), { menu: 'More actions', opener: 'menu', rows: [
+    { label: 'New step', icon: 'Plus', keys: undefined, startsGroup: undefined },
+    { label: 'Ask AI', icon: 'Sparkle', keys: undefined, startsGroup: undefined },
+    { label: 'Share roadmap', icon: 'Share', keys: undefined, startsGroup: undefined },
+  ] });
+});
+
+test('narrow, one ⋯ holds the head\'s verbs nearest the seat first, a hairline, then the overflow in order with no key marks', async (t) => {
+  browserWith();
+  const chosen = [];
+  const { narrow } = headOf(t, lease(chosen));
+  assert.deepEqual(drawnOf(narrow), { menu: 'More actions', opener: 'menu', rows: [
+    { label: 'New step', icon: 'Plus', keys: undefined, startsGroup: undefined },
+    { label: 'Ask AI', icon: 'Sparkle', keys: undefined, startsGroup: undefined },
+    { label: 'Share roadmap', icon: 'Share', keys: undefined, startsGroup: undefined },
+    { label: 'Activity', icon: 'Activity', keys: undefined, startsGroup: true },
+    { label: 'Export', icon: 'Download', keys: undefined, startsGroup: false },
+    { label: 'Keyboard shortcuts', icon: 'Keyboard', keys: undefined, startsGroup: false },
+  ] });
+
+  const { Menu } = await loadScreen('design-system/core/Menu.jsx');
+  const menu = renderHook(t, () => Menu(narrow.props));
+  findByClass(menu.tree, 'wm-menu-open')[0].props.onClick();
+  const list = findByClass(menu.tree, 'wm-menu-list')[0];
+  assert.deepEqual(elementsOf(list).filter((element) => ['menuitem', 'separator'].includes(element.props.role))
+    .map((element) => (element.props.role === 'separator' ? '—' : textOf(element))),
+  ['New step', 'Ask AI', 'Share roadmap', '—', 'Activity', 'Export', 'Keyboard shortcuts']);
+  assert.equal(findByClass(list, 'wm-menu-key').length, 0);
+
+  for (const item of narrow.props.items) item.run();
+  assert.deepEqual(chosen, [['new-step', null], ['ask', null], ['share', null], ['activity', null], ['export', null], ['shortcuts', null]]);
 });
