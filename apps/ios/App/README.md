@@ -608,10 +608,12 @@ changed. A step that owns a subtree keeps it: the form names it and changes noth
 drops none, and offers no more at the domain's 32. Written, the form closes and the band holds *Undo* for six
 seconds, which takes the whole gesture back; a new step's group opens on the Board, which scrolls to the step and washes
 it while the band stands. Refused or failed, the form stays open. What a name, a description and a link may be, and every
-refusal of the save, are the domain's. Seven facts the draft settles itself, as the web's editor does: a new draft starts
+refusal of the save, are the domain's. Six facts the draft settles itself, as the web's editor does: a new draft starts
 on Sky (`DEFAULT_DRAFT_COLOR`); a step needs a name, written without the blanks around it (`StepDraft.validate`,
 `CreateStepRequest`, `SaveFieldRequest`); a field stops at the domain's limit, 200 characters of a name and 16,000 of a
-description; the group the step would land in and the steps not done that keep it Locked (`StepDraft.placement`); the six
+description; the group the step would land in and the steps not done that keep it Locked (`StepDraft.lands`, the
+domain's `EffectsRead.lands` over the draft's sides and the roadmap it opens, which the web's `StepDraft.placement` reads
+too; the form says nothing where it lands in Done); the six
 kinds, the roadmap's named ones first (`kindChoices`); a list's order, done, up next, then locked, each in the roadmap's
 order, and its search by name (`PrerequisiteChoices`); and the steps that would close a loop (`blocked(_:)`, the
 domain's `EffectsRead.loops` over the links the draft holds, which the web's `blockedPrerequisites` reads too), so a step

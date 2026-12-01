@@ -34,16 +34,14 @@ export class StepDraft {
     return new StepDraft({ ...this, prerequisites });
   }
 
-  // Where the draft lands, read from the room's reading of the roadmap: Done where the step it edits stands complete,
-  // else Locked while a step it requires is not.
+  // Where the draft lands, as the domain reads it (`EffectsRead.lands`): its group once written, and the steps it
+  // requires that are not done, which the line names.
   placement(tree, completed) {
     const draft = this.reconcile(tree);
-    const reading = domainReading(tree, { completed });
-    const prerequisites = draft.prerequisites.map((id) => tree.nodesById.get(id));
-    const unmet = prerequisites.filter((step) => reading.states.get(step.id) !== 'complete');
-    const unmetLabels = unmet.map((step) => step.label?.trim() ? step.label : STEP_DETAIL.unnamed);
-    const preview = placementPreview({ prerequisites, unmet: unmetLabels });
-    const column = reading.completed.has(draft.id) ? 'done' : unmet.length ? 'locked' : 'upNext';
+    const opens = tree.nodesById.has(draft.id) ? tree.childrenOf(draft.id).map((step) => step.id) : [];
+    const { column, unmet } = readEffects(tree, [draft.id], { completed }, { links: { requires: draft.prerequisites, opens } }).lands;
+    const labels = unmet.map((id) => tree.nodesById.get(id)).map((step) => step.label?.trim() ? step.label : STEP_DETAIL.unnamed);
+    const preview = placementPreview({ prerequisites: draft.prerequisites, unmet: labels });
     return { column, body: column === 'done' ? null : preview.body };
   }
 

@@ -15,7 +15,7 @@
       },
       "ids": ["choose"]
     },
-    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": true, "deletable": false, "follow": ["parts"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["choose", "parts", "rig"], "opens": ["choose"]}, "pasted": null}
+    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": true, "deletable": false, "follow": ["parts"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["choose", "parts", "rig"], "opens": ["choose"]}, "lands": null, "pasted": null}
   },
   {
     "name": "Any other step of a roadmap with one starting step may be deleted",
@@ -33,7 +33,7 @@
       },
       "ids": ["parts"]
     },
-    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": true, "follow": ["rig"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["parts", "rig"], "opens": ["choose", "parts"]}, "pasted": null}
+    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": true, "follow": ["rig"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["parts", "rig"], "opens": ["choose", "parts"]}, "lands": null, "pasted": null}
   },
   {
     "name": "A roadmap with two starting steps keeps neither, and a selection that takes both is refused",
@@ -51,7 +51,7 @@
       },
       "ids": ["plan", "shoes"]
     },
-    "expect": {"kept": null, "under": "shoes", "takesEveryStart": true, "deletable": false, "follow": ["run"], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "pasted": null}
+    "expect": {"kept": null, "under": "shoes", "takesEveryStart": true, "deletable": false, "follow": ["run"], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "lands": null, "pasted": null}
   },
   {
     "name": "One of two starting steps may be deleted",
@@ -69,7 +69,7 @@
       },
       "ids": ["shoes"]
     },
-    "expect": {"kept": null, "under": "shoes", "takesEveryStart": false, "deletable": true, "follow": ["run"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["shoes", "run"], "opens": ["shoes"]}, "pasted": null}
+    "expect": {"kept": null, "under": "shoes", "takesEveryStart": false, "deletable": true, "follow": ["run"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["shoes", "run"], "opens": ["shoes"]}, "lands": null, "pasted": null}
   },
   {
     "name": "A selection that names a step the roadmap does not hold, deleted or never held, is not deletable",
@@ -87,7 +87,7 @@
       },
       "ids": ["parts", "gone", "never"]
     },
-    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "pasted": null}
+    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "lands": null, "pasted": null}
   },
   {
     "name": "An empty selection is not deletable and costs nothing",
@@ -104,7 +104,7 @@
       },
       "ids": []
     },
-    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "pasted": null}
+    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "lands": null, "pasted": null}
   },
   {
     "name": "A follower that is itself selected is not counted",
@@ -129,7 +129,7 @@
       },
       "ids": ["rig", "parts"]
     },
-    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": true, "follow": ["read", "tie", "leave"], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "pasted": null}
+    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": true, "follow": ["read", "tie", "leave"], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "lands": null, "pasted": null}
   },
   {
     "name": "A Reset of a marked step returns its Up next followers to Locked, and its Done follower stays Done",
@@ -159,7 +159,7 @@
       },
       "ids": ["parts"]
     },
-    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": true, "follow": ["rig", "read", "tie"], "marks": true, "relocks": ["read", "tie"], "setAside": null, "attachRelocks": null, "loops": {"requires": ["parts", "rig", "read", "tie", "leave"], "opens": ["choose", "parts"]}, "pasted": null}
+    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": true, "follow": ["rig", "read", "tie"], "marks": true, "relocks": ["read", "tie"], "setAside": null, "attachRelocks": null, "loops": {"requires": ["parts", "rig", "read", "tie", "leave"], "opens": ["choose", "parts"]}, "lands": null, "pasted": null}
   },
   {
     "name": "A Reset of an unmarked step returns nothing to Locked",
@@ -181,7 +181,7 @@
       },
       "ids": ["parts"]
     },
-    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": true, "follow": ["rig"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["parts", "rig"], "opens": ["choose", "parts"]}, "pasted": null}
+    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": true, "follow": ["rig"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["parts", "rig"], "opens": ["choose", "parts"]}, "lands": null, "pasted": null}
   },
   {
     "name": "A Reset counts only a mark the tree counts: a step that opens a roadmap has its mark set aside and relocks nothing",
@@ -204,7 +204,7 @@
       },
       "ids": ["sail"]
     },
-    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya"], "marks": false, "relocks": [], "setAside": ["maya"], "attachRelocks": null, "loops": {"requires": ["sail", "maya"], "opens": ["plan", "sail"]}, "pasted": null}
+    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya"], "marks": false, "relocks": [], "setAside": ["maya"], "attachRelocks": null, "loops": {"requires": ["sail", "maya"], "opens": ["plan", "sail"]}, "lands": null, "pasted": null}
   },
   {
     "name": "A follower reached only through an absent step follows the step behind it, and a Reset of that step relocks it",
@@ -230,7 +230,7 @@
       },
       "ids": ["shoes"]
     },
-    "expect": {"kept": null, "under": "shoes", "takesEveryStart": false, "deletable": true, "follow": ["run"], "marks": true, "relocks": ["run"], "setAside": null, "attachRelocks": null, "loops": {"requires": ["shoes", "run"], "opens": ["shoes"]}, "pasted": null}
+    "expect": {"kept": null, "under": "shoes", "takesEveryStart": false, "deletable": true, "follow": ["run"], "marks": true, "relocks": ["run"], "setAside": null, "attachRelocks": null, "loops": {"requires": ["shoes", "run"], "opens": ["shoes"]}, "lands": null, "pasted": null}
   },
   {
     "name": "A step that follows only an absent step with nothing behind it is a starting step",
@@ -248,7 +248,7 @@
       },
       "ids": ["run"]
     },
-    "expect": {"kept": "run", "under": "run", "takesEveryStart": true, "deletable": false, "follow": ["race"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["run", "race"], "opens": ["run"]}, "pasted": null}
+    "expect": {"kept": "run", "under": "run", "takesEveryStart": true, "deletable": false, "follow": ["race"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["run", "race"], "opens": ["run"]}, "lands": null, "pasted": null}
   },
   {
     "name": "A roadmap whose every step is in a loop has no starting step: none is kept, and even all its steps may be deleted",
@@ -265,7 +265,7 @@
       },
       "ids": ["read", "trim"]
     },
-    "expect": {"kept": null, "under": null, "takesEveryStart": false, "deletable": true, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "pasted": null}
+    "expect": {"kept": null, "under": null, "takesEveryStart": false, "deletable": true, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "lands": null, "pasted": null}
   },
   {
     "name": "A step that follows itself through an absent step is neither its own follower nor its own delete's cost",
@@ -283,7 +283,7 @@
       },
       "ids": ["read"]
     },
-    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": true, "follow": [], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["read"], "opens": ["read"]}, "pasted": null}
+    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": true, "follow": [], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["read"], "opens": ["read"]}, "lands": null, "pasted": null}
   },
   {
     "name": "A marked step named twice is one step, whose Reset relocks its Up next follower",
@@ -305,7 +305,7 @@
       },
       "ids": ["parts", "parts"]
     },
-    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": true, "follow": ["rig"], "marks": true, "relocks": ["rig"], "setAside": null, "attachRelocks": null, "loops": {"requires": ["parts", "rig"], "opens": ["choose", "parts"]}, "pasted": null}
+    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": true, "follow": ["rig"], "marks": true, "relocks": ["rig"], "setAside": null, "attachRelocks": null, "loops": {"requires": ["parts", "rig"], "opens": ["choose", "parts"]}, "lands": null, "pasted": null}
   },
   {
     "name": "Over the account, a step complete by the roadmap it opens keeps its mark set aside, and a Reset of it relocks nothing",
@@ -337,7 +337,7 @@
       "tree": "T",
       "ids": ["sail"]
     },
-    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya"], "marks": false, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["sail", "maya"], "opens": ["plan", "sail"]}, "pasted": null}
+    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya"], "marks": false, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["sail", "maya"], "opens": ["plan", "sail"]}, "lands": null, "pasted": null}
   },
   {
     "name": "A paste lands under the roadmap's first starting step: the first, in authored order, of the steps that follow nothing",
@@ -355,7 +355,7 @@
       },
       "ids": []
     },
-    "expect": {"kept": null, "under": "choose", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "pasted": null}
+    "expect": {"kept": null, "under": "choose", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "lands": null, "pasted": null}
   },
   {
     "name": "Attaching a roadmap that is not complete to a marked step returns its Up next followers to Locked, as a Reset would",
@@ -377,7 +377,7 @@
       "ids": ["sail"],
       "attach": {"complete": false}
     },
-    "expect": {"kept": null, "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya", "race"], "marks": true, "relocks": ["maya"], "setAside": null, "attachRelocks": ["maya"], "loops": {"requires": ["sail", "maya", "race"], "opens": ["plan", "sail"]}, "pasted": null}
+    "expect": {"kept": null, "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya", "race"], "marks": true, "relocks": ["maya"], "setAside": null, "attachRelocks": ["maya"], "loops": {"requires": ["sail", "maya", "race"], "opens": ["plan", "sail"]}, "lands": null, "pasted": null}
   },
   {
     "name": "Attaching a complete roadmap to a marked step keeps it done and returns nothing to Locked",
@@ -399,7 +399,7 @@
       "ids": ["sail"],
       "attach": {"complete": true}
     },
-    "expect": {"kept": null, "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya", "race"], "marks": true, "relocks": ["maya"], "setAside": null, "attachRelocks": [], "loops": {"requires": ["sail", "maya", "race"], "opens": ["plan", "sail"]}, "pasted": null}
+    "expect": {"kept": null, "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya", "race"], "marks": true, "relocks": ["maya"], "setAside": null, "attachRelocks": [], "loops": {"requires": ["sail", "maya", "race"], "opens": ["plan", "sail"]}, "lands": null, "pasted": null}
   },
   {
     "name": "An attach to a step that holds no mark says nothing of one",
@@ -421,7 +421,7 @@
       "ids": ["sail"],
       "attach": {"complete": false}
     },
-    "expect": {"kept": null, "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya", "race"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["sail", "maya", "race"], "opens": ["plan", "sail"]}, "pasted": null}
+    "expect": {"kept": null, "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya", "race"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["sail", "maya", "race"], "opens": ["plan", "sail"]}, "lands": null, "pasted": null}
   },
   {
     "name": "A marked step whose roadmap is not complete has its mark set aside, so the steps it alone would open stand Locked; moving it to another roadmap that is not complete locks nothing more",
@@ -454,7 +454,7 @@
       "ids": ["sail"],
       "attach": {"complete": false}
     },
-    "expect": {"kept": null, "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya", "race"], "marks": false, "relocks": [], "setAside": ["maya"], "attachRelocks": [], "loops": {"requires": ["sail", "maya", "race"], "opens": ["plan", "sail"]}, "pasted": null}
+    "expect": {"kept": null, "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya", "race"], "marks": false, "relocks": [], "setAside": ["maya"], "attachRelocks": [], "loops": {"requires": ["sail", "maya", "race"], "opens": ["plan", "sail"]}, "lands": null, "pasted": null}
   },
   {
     "name": "A marked step its complete roadmap completes counts no mark set aside, and moving it to a roadmap that is not complete returns its Up next followers to Locked",
@@ -488,7 +488,7 @@
       "ids": ["sail"],
       "attach": {"complete": false}
     },
-    "expect": {"kept": null, "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya", "race"], "marks": false, "relocks": [], "setAside": null, "attachRelocks": ["maya"], "loops": {"requires": ["sail", "maya", "race"], "opens": ["plan", "sail"]}, "pasted": null}
+    "expect": {"kept": null, "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya", "race"], "marks": false, "relocks": [], "setAside": null, "attachRelocks": ["maya"], "loops": {"requires": ["sail", "maya", "race"], "opens": ["plan", "sail"]}, "lands": null, "pasted": null}
   },
   {
     "name": "A marked step whose pointer dangles keeps its mark counted, and takes no new one: nothing is set aside, and no Reset relocks",
@@ -520,7 +520,7 @@
       "tree": "T",
       "ids": ["sail"]
     },
-    "expect": {"kept": null, "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya", "race"], "marks": false, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["sail", "maya", "race"], "opens": ["plan", "sail"]}, "pasted": null}
+    "expect": {"kept": null, "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya", "race"], "marks": false, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["sail", "maya", "race"], "opens": ["plan", "sail"]}, "lands": null, "pasted": null}
   },
   {
     "name": "A step may not come to follow itself or a step after it, nor to lead to a step before it, read through absent steps",
@@ -540,7 +540,7 @@
       },
       "ids": ["parts"]
     },
-    "expect": {"kept": null, "under": "choose", "takesEveryStart": false, "deletable": true, "follow": ["rig"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["parts", "rig"], "opens": ["choose", "parts"]}, "pasted": null}
+    "expect": {"kept": null, "under": "choose", "takesEveryStart": false, "deletable": true, "follow": ["rig"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["parts", "rig"], "opens": ["choose", "parts"]}, "lands": null, "pasted": null}
   },
   {
     "name": "A draft's sides decide its loops: a step it would open bars what follows that step, and a link it drops bars nothing",
@@ -561,7 +561,7 @@
       "ids": ["parts"],
       "links": {"requires": ["choose"], "opens": ["wind"]}
     },
-    "expect": {"kept": null, "under": "choose", "takesEveryStart": false, "deletable": true, "follow": ["rig"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["parts", "wind", "race"], "opens": ["choose", "parts"]}, "pasted": null}
+    "expect": {"kept": null, "under": "choose", "takesEveryStart": false, "deletable": true, "follow": ["rig"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["parts", "wind", "race"], "opens": ["choose", "parts"]}, "lands": {"column": "locked", "unmet": ["choose"]}, "pasted": null}
   },
   {
     "name": "A draft's walk never passes back through its own step",
@@ -581,7 +581,7 @@
       "ids": ["parts"],
       "links": {"requires": ["choose"], "opens": ["knots"]}
     },
-    "expect": {"kept": null, "under": "choose", "takesEveryStart": false, "deletable": true, "follow": ["rig"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["parts", "knots"], "opens": ["choose", "parts"]}, "pasted": null}
+    "expect": {"kept": null, "under": "choose", "takesEveryStart": false, "deletable": true, "follow": ["rig"], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["parts", "knots"], "opens": ["choose", "parts"]}, "lands": {"column": "locked", "unmet": ["choose"]}, "pasted": null}
   },
   {
     "name": "A step the roadmap does not hold yet is read by its draft's sides: it may not require what follows a step it would open, nor open what comes before a step it would require",
@@ -601,7 +601,7 @@
       "ids": ["knots"],
       "links": {"requires": ["parts"], "opens": ["rig"]}
     },
-    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["rig", "race"], "opens": ["choose", "parts"]}, "pasted": null}
+    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["rig", "race"], "opens": ["choose", "parts"]}, "lands": {"column": "locked", "unmet": ["parts"]}, "pasted": null}
   },
   {
     "name": "A drafted step the roadmap holds as deleted, still named by live links, is never walked through: what follows it past a step it would open is not barred",
@@ -621,7 +621,7 @@
       "ids": ["parts"],
       "links": {"requires": ["choose"], "opens": ["knots"]}
     },
-    "expect": {"kept": null, "under": "choose", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["knots"], "opens": ["choose"]}, "pasted": null}
+    "expect": {"kept": null, "under": "choose", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["knots"], "opens": ["choose"]}, "lands": {"column": "locked", "unmet": ["choose"]}, "pasted": null}
   },
   {
     "name": "A paste lands under the first step that follows nothing, a loop's steps following one another however the loop is drawn",
@@ -639,7 +639,7 @@
       },
       "ids": []
     },
-    "expect": {"kept": "wind", "under": "wind", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "pasted": null}
+    "expect": {"kept": "wind", "under": "wind", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "lands": null, "pasted": null}
   },
   {
     "name": "A step that owns a subtree takes no mark of its own, and the mark it holds is set aside, opening nothing",
@@ -657,7 +657,7 @@
       },
       "ids": ["knots"]
     },
-    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": true, "follow": [], "marks": false, "relocks": [], "setAside": [], "attachRelocks": null, "loops": {"requires": ["knots"], "opens": ["choose", "knots"]}, "pasted": null}
+    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": true, "follow": [], "marks": false, "relocks": [], "setAside": [], "attachRelocks": null, "loops": {"requires": ["knots"], "opens": ["choose", "knots"]}, "lands": null, "pasted": null}
   },
   {
     "name": "A step whose pointer names a roadmap the device holds no copy of takes no mark, and keeps the one it holds set aside",
@@ -680,7 +680,7 @@
       "tree": "T",
       "ids": ["sail"]
     },
-    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya"], "marks": false, "relocks": [], "setAside": ["maya"], "attachRelocks": null, "loops": {"requires": ["sail", "maya"], "opens": ["plan", "sail"]}, "pasted": null}
+    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": true, "follow": ["maya"], "marks": false, "relocks": [], "setAside": ["maya"], "attachRelocks": null, "loops": {"requires": ["sail", "maya"], "opens": ["plan", "sail"]}, "lands": null, "pasted": null}
   },
   {
     "name": "A paste under a starting step its complete roadmap completes lands Up next, as the Board reads it once added",
@@ -712,7 +712,7 @@
       "ids": [],
       "graft": {"imported": {"steps": [{"key": "rig", "label": "Rig the boat"}, {"key": "cast", "label": "Cast off"}], "links": [["rig", "cast"]]}, "under": "plan"}
     },
-    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "pasted": [{"key": "rig", "state": "available"}, {"key": "cast", "state": "locked"}]}
+    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "lands": null, "pasted": [{"key": "rig", "state": "available"}, {"key": "cast", "state": "locked"}]}
   },
   {
     "name": "A paste under a marked starting step whose roadmap is gone lands Up next, the mark counted",
@@ -743,7 +743,7 @@
       "ids": [],
       "graft": {"imported": {"steps": [{"key": "rig", "label": "Rig the boat"}, {"key": "cast", "label": "Cast off"}], "links": [["rig", "cast"]]}, "under": "plan"}
     },
-    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "pasted": [{"key": "rig", "state": "available"}, {"key": "cast", "state": "locked"}]}
+    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "lands": null, "pasted": [{"key": "rig", "state": "available"}, {"key": "cast", "state": "locked"}]}
   },
   {
     "name": "A paste under a marked step whose roadmap is not complete lands Locked, the mark set aside",
@@ -775,7 +775,7 @@
       "ids": [],
       "graft": {"imported": {"steps": [{"key": "rig", "label": "Rig the boat"}, {"key": "cast", "label": "Cast off"}], "links": [["rig", "cast"]]}, "under": "plan"}
     },
-    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "pasted": [{"key": "rig", "state": "locked"}, {"key": "cast", "state": "locked"}]}
+    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "lands": null, "pasted": [{"key": "rig", "state": "locked"}, {"key": "cast", "state": "locked"}]}
   },
   {
     "name": "A pasted step the plan brings done lands Done, and the pasted step after it Up next, under a step done by its mark",
@@ -794,7 +794,7 @@
       "ids": [],
       "graft": {"imported": {"steps": [{"key": "forecast", "label": "Check the forecast"}, {"key": "passage", "label": "Plan the passage"}, {"key": "pack", "label": "Pack the boat"}], "links": [["forecast", "passage"], ["passage", "pack"]]}, "under": "choose", "done": ["forecast"]}
     },
-    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "pasted": [{"key": "forecast", "state": "complete"}, {"key": "passage", "state": "available"}, {"key": "pack", "state": "locked"}]}
+    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "lands": null, "pasted": [{"key": "forecast", "state": "complete"}, {"key": "passage", "state": "available"}, {"key": "pack", "state": "locked"}]}
   },
   {
     "name": "A paste into a roadmap with no starting step lands at its root, Up next",
@@ -812,6 +812,193 @@
       "ids": [],
       "graft": {"imported": {"steps": [{"key": "wind", "label": "Read the wind"}, {"key": "race", "label": "Enter a race"}], "links": [["wind", "race"]]}, "under": null}
     },
-    "expect": {"kept": null, "under": null, "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "pasted": [{"key": "wind", "state": "available"}, {"key": "race", "state": "locked"}]}
+    "expect": {"kept": null, "under": null, "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": null, "lands": null, "pasted": [{"key": "wind", "state": "available"}, {"key": "race", "state": "locked"}]}
+  },
+  {
+    "name": "A new step that requires nothing lands Up next",
+    "input": {
+      "operation": "effects",
+      "tree": {
+        "id": "T",
+        "meta": {"title": "Learn to sail"},
+        "nodes": [
+          {"id": "choose", "label": "Choose a course", "ord": "a0"},
+          {"id": "parts", "label": "Name the parts", "ord": "a1"},
+          {"id": "wind", "label": "Read the wind", "ord": "a2"}
+        ],
+        "edges": [{"from": "choose", "to": "parts", "present": true}, {"from": "choose", "to": "wind", "present": true}],
+        "marks": [{"node": "choose", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 1000}, {"node": "parts", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 2000}]
+      },
+      "ids": ["new"],
+      "links": {"requires": [], "opens": []}
+    },
+    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": [], "opens": []}, "lands": {"column": "upNext", "unmet": []}, "pasted": null}
+  },
+  {
+    "name": "A new step lands Locked while a step it requires is not done, which it names, and not the done one",
+    "input": {
+      "operation": "effects",
+      "tree": {
+        "id": "T",
+        "meta": {"title": "Learn to sail"},
+        "nodes": [
+          {"id": "choose", "label": "Choose a course", "ord": "a0"},
+          {"id": "parts", "label": "Name the parts", "ord": "a1"},
+          {"id": "wind", "label": "Read the wind", "ord": "a2"}
+        ],
+        "edges": [{"from": "choose", "to": "parts", "present": true}, {"from": "choose", "to": "wind", "present": true}],
+        "marks": [{"node": "choose", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 1000}, {"node": "parts", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 2000}]
+      },
+      "ids": ["new"],
+      "links": {"requires": ["wind", "parts"], "opens": []}
+    },
+    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": [], "opens": ["choose", "parts", "wind"]}, "lands": {"column": "locked", "unmet": ["wind"]}, "pasted": null}
+  },
+  {
+    "name": "A step done by its mark stays Done when its draft requires a step that is not done",
+    "input": {
+      "operation": "effects",
+      "tree": {
+        "id": "T",
+        "meta": {"title": "Learn to sail"},
+        "nodes": [
+          {"id": "choose", "label": "Choose a course", "ord": "a0"},
+          {"id": "parts", "label": "Name the parts", "ord": "a1"},
+          {"id": "wind", "label": "Read the wind", "ord": "a2"}
+        ],
+        "edges": [{"from": "choose", "to": "parts", "present": true}, {"from": "choose", "to": "wind", "present": true}],
+        "marks": [{"node": "choose", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 1000}, {"node": "parts", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 2000}]
+      },
+      "ids": ["parts"],
+      "links": {"requires": ["choose", "wind"], "opens": []}
+    },
+    "expect": {"kept": "choose", "under": "choose", "takesEveryStart": false, "deletable": true, "follow": [], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["parts"], "opens": ["choose", "parts", "wind"]}, "lands": {"column": "done", "unmet": ["wind"]}, "pasted": null}
+  },
+  {
+    "name": "A new step its draft attaches to a complete roadmap lands Done",
+    "input": {
+      "operation": "effects",
+      "trees": [
+        {
+          "id": "T",
+          "meta": {"title": "My year"},
+          "nodes": [
+            {"id": "plan", "label": "Plan the year", "ord": "a0"},
+            {"id": "sail", "label": "Learn to sail", "ord": "a1"}
+          ],
+          "edges": [{"from": "plan", "to": "sail", "present": true}],
+          "marks": [{"node": "plan", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 1000}],
+          "pointers": []
+        },
+        {
+          "id": "S",
+          "meta": {"title": "Sailing"},
+          "nodes": [
+            {"id": "dinghy", "label": "Sail a dinghy", "ord": "a0"},
+            {"id": "tack", "label": "Tack", "ord": "a1"}
+          ],
+          "marks": [{"node": "dinghy", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 3000}, {"node": "tack", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 3000}]
+        }
+      ],
+      "tree": "T",
+      "ids": ["new"],
+      "links": {"requires": ["plan"], "opens": [], "roadmap": {"complete": true}}
+    },
+    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": [], "opens": ["plan"]}, "lands": {"column": "done", "unmet": []}, "pasted": null}
+  },
+  {
+    "name": "A step done by its mark lands Up next when its draft attaches a roadmap that is not complete, the mark set aside",
+    "input": {
+      "operation": "effects",
+      "trees": [
+        {
+          "id": "T",
+          "meta": {"title": "My year"},
+          "nodes": [
+            {"id": "plan", "label": "Plan the year", "ord": "a0"},
+            {"id": "sail", "label": "Learn to sail", "ord": "a1"}
+          ],
+          "edges": [{"from": "plan", "to": "sail", "present": true}],
+          "marks": [{"node": "plan", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 1000}, {"node": "sail", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 2000}],
+          "pointers": []
+        },
+        {
+          "id": "S",
+          "meta": {"title": "Sailing"},
+          "nodes": [
+            {"id": "dinghy", "label": "Sail a dinghy", "ord": "a0"},
+            {"id": "tack", "label": "Tack", "ord": "a1"}
+          ],
+          "marks": [{"node": "dinghy", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 3000}]
+        }
+      ],
+      "tree": "T",
+      "ids": ["sail"],
+      "links": {"requires": ["plan"], "opens": [], "roadmap": {"complete": false}}
+    },
+    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": true, "follow": [], "marks": true, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["sail"], "opens": ["plan", "sail"]}, "lands": {"column": "upNext", "unmet": []}, "pasted": null}
+  },
+  {
+    "name": "A step done by its roadmap lands Up next when its draft detaches it and it holds no mark",
+    "input": {
+      "operation": "effects",
+      "trees": [
+        {
+          "id": "T",
+          "meta": {"title": "My year"},
+          "nodes": [
+            {"id": "plan", "label": "Plan the year", "ord": "a0"},
+            {"id": "sail", "label": "Learn to sail", "ord": "a1"}
+          ],
+          "edges": [{"from": "plan", "to": "sail", "present": true}],
+          "marks": [{"node": "plan", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 1000}],
+          "pointers": [{"node": "sail", "present": true, "opens": "S", "setAt": "1500:0:dev"}]
+        },
+        {
+          "id": "S",
+          "meta": {"title": "Sailing"},
+          "nodes": [
+            {"id": "dinghy", "label": "Sail a dinghy", "ord": "a0"},
+            {"id": "tack", "label": "Tack", "ord": "a1"}
+          ],
+          "marks": [{"node": "dinghy", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 3000}, {"node": "tack", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 3000}]
+        }
+      ],
+      "tree": "T",
+      "ids": ["sail"],
+      "links": {"requires": ["plan"], "opens": [], "roadmap": null}
+    },
+    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": true, "follow": [], "marks": false, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["sail"], "opens": ["plan", "sail"]}, "lands": {"column": "upNext", "unmet": []}, "pasted": null}
+  },
+  {
+    "name": "A marked step whose roadmap is gone stays Done with its roadmap as stored, the mark counted",
+    "input": {
+      "operation": "effects",
+      "trees": [
+        {
+          "id": "T",
+          "meta": {"title": "My year"},
+          "nodes": [
+            {"id": "plan", "label": "Plan the year", "ord": "a0"},
+            {"id": "sail", "label": "Learn to sail", "ord": "a1"}
+          ],
+          "edges": [{"from": "plan", "to": "sail", "present": true}],
+          "marks": [{"node": "plan", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 1000}, {"node": "sail", "status": "complete", "outOfOrder": false, "recordedAt": null, "deviceAt": 2000}],
+          "pointers": [{"node": "sail", "present": true, "opens": "S", "setAt": "1500:0:dev"}]
+        },
+        {
+          "id": "S",
+          "present": false,
+          "meta": {"title": "Sailing"},
+          "nodes": [
+
+          ]
+        }
+      ],
+      "tree": "T",
+      "ids": ["sail"],
+      "links": {"requires": ["plan"], "opens": []}
+    },
+    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": true, "follow": [], "marks": false, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["sail"], "opens": ["plan", "sail"]}, "lands": {"column": "done", "unmet": []}, "pasted": null}
   }
 ]

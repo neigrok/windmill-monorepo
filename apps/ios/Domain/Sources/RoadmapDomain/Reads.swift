@@ -342,15 +342,30 @@ public struct ActivityRead: Sendable {
 // `effects`); each fact past the starting steps walks the graph when asked. `links` are a draft's sides of the one step,
 // by default what it follows and what follows it as stored; `attach` is a roadmap attached to it, complete or not.
 public struct EffectsRead: Sendable {
-  // A draft's two sides of one step: the steps it would require and the steps it would open.
+  // A draft's sides of one step: the steps it would require, the steps it would open, and the roadmap it would open.
   public struct Links: Sendable {
+    // The roadmap a draft opens: the one the step opens as stored, none, or one that is complete or not.
+    public enum Roadmap: Sendable, Equatable {
+      case asStored
+      case none
+      case opens(complete: Bool)
+    }
+
     public let requires: [String]
     public let opens: [String]
+    public let roadmap: Roadmap
 
-    public init(requires: [String], opens: [String]) {
+    public init(requires: [String], opens: [String], roadmap: Roadmap = .asStored) {
       self.requires = requires
       self.opens = opens
+      self.roadmap = roadmap
     }
+  }
+
+  // Where a drafted step lands once written: its Board group, and the steps it would require that are not done.
+  public struct Lands: Sendable, Equatable {
+    public let column: BoardRead.Column.Name
+    public let unmet: [String]
   }
 
   // The present steps a new link of the one step would close a loop with: the steps it may not come to follow, and
@@ -458,6 +473,22 @@ public struct EffectsRead: Sendable {
       return passed.filter { $0 < index.ids.count }.sorted().map { index.ids[$0] }
     }
     return Loops(requires: reached(links?.opens, index.children), opens: reached(links?.requires, index.parents))
+  }
+
+  // Where the one step lands once its draft is written: Done where it would stand complete, by the roadmap the draft
+  // opens, by its own mark where the draft opens none, or as the graph counts it where the draft leaves its roadmap as
+  // stored; else Locked while a step it would require is not done, else Up next.
+  public var lands: Lands? {
+    guard let links, let drafted else { return nil }
+    let index = graph.tree.index
+    let unmet = links.requires.filter { required in index.slot(of: required).map { !graph.done[$0] } ?? false }
+    let complete = switch links.roadmap {
+    case .asStored: index.slot(of: drafted).map { graph.done[$0] } ?? false
+    case .none: graph.tree.mark(on: drafted)?.isComplete == true && index.slot(of: drafted) != nil
+    case .opens(let complete): complete
+    }
+    if complete { return Lands(column: .done, unmet: unmet) }
+    return Lands(column: unmet.isEmpty ? .upNext : .locked, unmet: unmet)
   }
 
   // Each step a graft brings, in its order, in the state it lands in: read over the roadmap as the graft would leave it,

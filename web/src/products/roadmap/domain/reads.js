@@ -211,7 +211,7 @@ export function landingFacts(graph, edges) {
 }
 
 // A draft's two sides of one step: the steps it would require and the steps it would open.
-/** @typedef {{requires: string[], opens: string[]}} StepLinks */
+/** @typedef {{requires: string[], opens: string[], roadmap?: {complete: boolean}|null}} StepLinks */
 /** @typedef {{imported: {steps: {key: string, label?: string, color?: string}[], links: [string, string][]}, under: string|null, done?: string[]}} Graft */
 
 // What deleting `ids`, resetting one, attaching a roadmap to one or linking one would do (the corpus README's
@@ -326,6 +326,27 @@ export class EffectsRead {
     return { requires: reached(this.#links?.opens, graph.children), opens: reached(this.#links?.requires, graph.parents) };
   }
 
+  // Where the one step lands once its draft is written: Done where it would stand complete, by the roadmap the draft
+  // opens, by its own mark where the draft opens none, or as the graph counts it where the draft leaves its roadmap as
+  // stored (`roadmap` left out); else Locked while a step it would require is not done, else Up next.
+  get lands() {
+    const links = this.#links;
+    const drafted = this.#drafted;
+    if (links === null || drafted === null) return null;
+    const graph = this.#graph;
+    const slot = graph.slot.get(drafted);
+    const unmet = links.requires.filter((required) => {
+      const at = graph.slot.get(required);
+      return at !== undefined && graph.done[at] !== 1;
+    });
+    const { roadmap } = links;
+    const complete = roadmap === undefined ? slot !== undefined && graph.done[slot] === 1
+      : roadmap === null ? slot !== undefined && graph.tree.marks.get(drafted)?.status === 'complete'
+        : roadmap.complete;
+    if (complete) return { column: 'done', unmet };
+    return { column: unmet.length === 0 ? 'upNext' : 'locked', unmet };
+  }
+
   // Each step a graft brings, in its order, in the state it lands in: read over the roadmap as the graft would leave it,
   // each step no other step of the graft leads to following `under`, the roadmap's own steps complete as the graph
   // counts them, and the graft's steps by the marks it brings, as none of them opens a roadmap.
@@ -348,6 +369,6 @@ export class EffectsRead {
 
   result() {
     return { kept: this.kept, under: this.under, takesEveryStart: this.takesEveryStart, deletable: this.deletable, follow: this.follow,
-      marks: this.marks, relocks: this.relocks, setAside: this.setAside, attachRelocks: this.attachRelocks, loops: this.loops, pasted: this.pasted };
+      marks: this.marks, relocks: this.relocks, setAside: this.setAside, attachRelocks: this.attachRelocks, loops: this.loops, lands: this.lands, pasted: this.pasted };
   }
 }

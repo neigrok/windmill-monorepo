@@ -200,23 +200,22 @@ final class StepDraft: Identifiable {
   // The six kinds, as the open roadmap's legend lists them for every step.
   var kinds: [RoadmapLegend.Choice] { open?.legend.choices ?? [] }
 
-  // The steps the draft requires that are not done, in the order chosen.
-  var unmet: [RoadmapModel.Row] {
-    guard let open else { return [] }
-    return fields.step.requires.compactMap { (required: String) -> RoadmapModel.Row? in open.step(required) }
-      .filter { $0.card.column != .done }
+  // Where the step lands once written, as the domain reads it over the draft's sides (`EffectsRead.lands`), as the web's
+  // editor does (`StepDraft.placement`): its group, and the steps it requires that are not done, in the order chosen. The
+  // roadmap it opens is the draft's where the draft changes it, complete or not as the person's account reads it.
+  var lands: EffectsRead.Lands? {
+    let roadmap: EffectsRead.Links.Roadmap = fields.roadmap == base.roadmap ? .asStored
+      : fields.roadmap.map { .opens(complete: room.account.isComplete($0)) } ?? .none
+    let links = EffectsRead.Links(requires: fields.step.requires, opens: fields.step.opens, roadmap: roadmap)
+    return open?.effects(of: [step.description], links: links).lands
   }
 
-  // The group the step would stand in once written, as the web's editor reads it (`StepDraft.placement`): a done step
-  // stays Done, and any other is Locked while a step it requires is not done.
-  var group: BoardRead.Column.Name {
-    if !isNew, open?.step(step.description)?.card.column == .done { return .done }
-    return unmet.isEmpty ? .upNext : .locked
+  // Whether the form says where the step will land: of a new step, and of a step only where the change would move it to
+  // another group (05.8); never where it lands in Done, as the web's editor says nothing there.
+  var moves: Bool {
+    guard let lands, lands.column != .done else { return false }
+    return isNew || open?.step(step.description)?.card.column != lands.column
   }
-
-  // Whether the form says where the step will land: always of a new step, and of a step only where the change would
-  // move it to another group (05.8).
-  var moves: Bool { isNew || open?.step(step.description)?.card.column != group }
 
   // The steps a list holds checked, in the order chosen.
   func chosen(_ side: Side) -> [StepID] { fields.step.chosen(side).map { StepID(RecordID($0)) } }
@@ -333,7 +332,7 @@ final class StepDraft: Identifiable {
   // refusal is the door's to tell. A commit that failed leaves the form as it was.
   func save() {
     guard commits, let open else { return }
-    let lands = group
+    let lands = self.lands?.column ?? .upNext
     switch room.write(acts, as: write) {
     case .committed(_, let receipt):
       room.draft = nil
