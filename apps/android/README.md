@@ -50,6 +50,7 @@ ANDROID_SENTRY_DSN=https://local-check@telemetry.invalid/1 ./gradlew build --max
 - Keep the full monorepo: the ladder suite reads `packages/api-contract/gym-ladder.json` directly.
 - Compose UI tests use Robolectric. Gradle fetches its `android-all` jars (the root build's `robolectricAndroidAll`
   list) and the tests read them through `robolectric-deps.properties`; a Robolectric bump updates that list.
+  Each Android unit-test task spreads its classes over one fork per two cores.
 - On Robolectric `waitUntil` only sleeps on the main thread, so its condition goes through `runOnIdle` or the semantics tree,
   which idle the main looper. `WaitsRunTheLooperTests` holds the rule.
 - Release builds use R8 and resource shrinking; debug stays unminified. `:app:verifyReleaseMapping`
