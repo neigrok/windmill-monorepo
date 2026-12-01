@@ -163,8 +163,9 @@ extension WorkoutState {
       return true
     }
     guard activityOffer() == offer else { return refuseActivityOffer(surface, outcome: "refused") }
+    let movement = selected
     guard logSet(offered: offer) else { return refuseActivityOffer(surface, outcome: gym.refusal == nil ? "failed" : "refused") }
-    gym.telemetry.event("gym_activity_set_logged", properties: ["surface": surface.rawValue])
+    gym.telemetry.event("gym_activity_set_logged", properties: ["surface": surface.rawValue, "moved_on": String(selected != movement)])
     return true
   }
   func refuseActivityOffer(_ surface: WorkoutSurface, outcome: String) -> Bool {

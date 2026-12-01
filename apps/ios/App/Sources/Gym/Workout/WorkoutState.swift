@@ -77,6 +77,8 @@ nonisolated struct MovementLedger: Equatable {
   // This workout's count: the sets against the plan's, or alone where the movement has no targets.
   var tally: String { targets.isEmpty ? GymCount.of(performed, .set) : String(localized: "\(performed) of \(targets.count) sets", locale: .copy) }
   var complete: Bool { !targets.isEmpty && performed >= targets.count }
+  // A movement waits on a set while its plan asks more than it has, or, asking none, while nothing is logged on it.
+  var waits: Bool { targets.isEmpty ? performed == 0 : performed < targets.count }
 }
 
 nonisolated struct WorkoutWalk: Equatable, Sendable {
@@ -98,6 +100,21 @@ nonisolated struct WorkoutWalk: Equatable, Sendable {
   mutating func merge(session: Session, sets: [TrainingSet]) {
     for id in (session.plan?.entries.map(\.exerciseId) ?? []) + sets.map(\.exerciseId) where !order.contains(id) { order.append(id) }
     if selected == nil || !order.contains(selected!) { selected = sets.last?.exerciseId ?? order.first }
+  }
+  // The walk a set leaves when it completes the selected movement's plan: on to the next movement in order that still
+  // waits on a set, from the top again past the end. None when the set leaves the movement short of its plan or past it,
+  // or no movement waits.
+  func movingOn(after set: TrainingSet, in session: Session, sets: [TrainingSet]) -> WorkoutWalk? {
+    let ledger = { (id: ID<Exercise>) in
+      MovementLedger(sets: sets.filter { $0.exerciseId == id }, plan: session.plan?.entries.first { $0.exerciseId == id },
+                     lastTime: LastTime(exerciseId: id, isComplete: false))
+    }
+    let finished = ledger(set.exerciseId)
+    guard selected == set.exerciseId, !finished.targets.isEmpty, finished.performed == finished.targets.count,
+          let place = order.firstIndex(of: set.exerciseId),
+          let next = (order[(place + 1)...] + order[..<place]).first(where: { ledger($0).waits }) else { return nil }
+    var walk = self; walk.selected = next
+    return walk
   }
 }
 
@@ -167,6 +184,8 @@ struct LogWorkoutSet: Action {
   let session: Session
   let previousSets: [TrainingSet]
   var offer: WorkoutActivityOffer? = nil
+  // The walk the set leaves, saved with it, when the set moves the rack on to another movement.
+  var walk: WorkoutWalk? = nil
   var scope: ScopeRef { Gym.scope }
   // Logged order is completion order: a clock that has not moved past the latest set still puts the new set after it.
   nonisolated static func completedAt(_ now: Instant, after sets: [TrainingSet]) -> Instant {
@@ -199,7 +218,12 @@ struct LogWorkoutSet: Action {
           Self.matchesOfferedSets(current, previousSets) else {
       return .refuse(.stale(session.id.ref, .predicted))
     }
-    return try AppendSet(value).decide(loaded, ids: ids)
+    switch try AppendSet(value).decide(loaded, ids: ids) {
+    case .write(var plan, let result):
+      if let walk { plan.device(WorkoutWalk.key(session.id), walk.json) }
+      return .write(plan, result)
+    case let decision: return decision
+    }
   }
 }
 
@@ -555,6 +579,8 @@ struct FinishWorkout: Action {
     reconcile(); activityChanged()
     return true
   }
+  // A set offered outside the app that completes its movement's plan moves the rack on to the next movement waiting on a
+  // set, in the same save, so the Live Activity and the control offer that movement next; in the app the lifter pages on.
   @discardableResult func logSet(offered: WorkoutActivityOffer? = nil) -> Bool {
     guard flushRack() else { return false }
     guard canLog, let selected, let session else { message = String(localized: "Check the weight and reps before logging."); return false }
@@ -567,12 +593,17 @@ struct FinishWorkout: Action {
     let value = TrainingSet(id: offer.map { ID<TrainingSet>(RecordID($0.setID)) } ?? gym.runner.mint(TrainingSet.self), sessionId: session.id, exerciseId: selected,
                             weightKg: weightKg, reps: reps, completedAt: LogWorkoutSet.completedAt(now, after: sets),
                             setNumber: SetRules.nextNumber(gym.sets, sessionId: session.id, exerciseId: selected))
-    guard let result = gym.run(LogWorkoutSet(value: value, session: session, previousSets: sets, offer: offer)), result.refusal == nil else {
+    let next = offered == nil ? nil : walk.movingOn(after: value, in: session, sets: sets + [value])
+    guard let result = gym.run(LogWorkoutSet(value: value, session: session, previousSets: sets, offer: offer, walk: next)), result.refusal == nil else {
       if case .stale = gym.refusal { message = String(localized: "The workout changed. Check the current set.") }
       else { message = gym.error }; return false
     }
     gym.telemetry.event("gym_set_logged", properties: ["screen": "workout", "outcome": "ok"])
-    drafts[selected] = nil; message = nil; prefill(); activityChanged()
+    drafts[selected] = nil; message = nil
+    if let next { walk = next }
+    prefill()
+    if let moved = next?.selected, let draft = drafts[moved] { restoreDraft(draft) }
+    activityChanged()
     return true
   }
 

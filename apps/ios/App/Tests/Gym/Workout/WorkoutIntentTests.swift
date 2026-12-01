@@ -44,7 +44,7 @@ import SyncStore
       shown: shown, spoken: spoken))
     #expect(workout.sets.map { "\($0.id.description) \($0.exerciseId.description) \($0.weightKg) × \($0.reps)" }
       == ["\(offer.setID) workout-squat \(weightKg) × \(reps)"])
-    #expect(outsideEvents(recorder) == ["gym_activity_set_logged surface=shortcut"])
+    #expect(outsideEvents(recorder) == ["gym_activity_set_logged moved_on=false surface=shortcut"])
     #expect(app.selectedRoom == room)
   }
 
@@ -62,7 +62,7 @@ import SyncStore
     #expect(tapped == offer)
     for _ in 0..<2 { _ = await handling(app) { await WorkoutActivityIntentHandler.logSet(offer: tapped, surface: .activity) } }
     #expect(workout.sets.map { $0.id.description } == [offer.setID])
-    #expect(outsideEvents(recorder) == ["gym_activity_set_logged surface=activity"])
+    #expect(outsideEvents(recorder) == ["gym_activity_set_logged moved_on=false surface=activity"])
   }
 
   // A movement this phone cannot name is left out of the answer, never given a stand-in.
@@ -195,8 +195,27 @@ import SyncStore
     await workout.finish()
     app.refresh(); await controller.reconcile()
     #expect(app.gym.openSession == nil && board.read() == .startWorkout)
-    #expect(outsideEvents(recorder) == ["gym_activity_set_logged surface=control"])
+    #expect(outsideEvents(recorder) == ["gym_activity_set_logged moved_on=false surface=control"])
     #expect(recorder.entries.withLock { $0.filter { $0.name == "client_error" }.isEmpty })
+  }
+
+  // The control's Log set that completes its movement's plan moves the rack on, as the Live Activity's does, so the
+  // control offers the next movement's first set.
+  @Test func theControlsLogSetMovesOnPastACompletedPlan() async throws {
+    let recorder = TelemetryRecorder(), app = try app(recorder), board = board()
+    let controller = WorkoutActivityController(gym: app.gym, board: board)
+    defer { try? FileManager.default.removeItem(at: board.url) }
+    let workout = try fixtures.begin(app.gym, routine: try fixtures.routine(app.gym, planning: [1, 1, 0]))
+    let session = try #require(workout.session)
+    await controller.reconcile()
+    let offer = try #require(workout.activityOffer())
+    #expect(await handling(app) { await WorkoutActivityIntentHandler.logSet(offer: offer, surface: .control) } == .logged(
+      shown: "Logged 60 kg × 5 · Workout squat.", spoken: "Logged 60 kilograms, 5 reps, Workout squat."))
+    await controller.reconcile()
+    let next = try #require(workout.activityOffer())
+    #expect(workout.selected == fixtures.second && next.movementID == fixtures.second.description)
+    #expect(board.read() == .logSet(WorkoutControlOffer(offer: next, value: "60 × 5"), staleAt: try controller.clocks(session).staleAt))
+    #expect(outsideEvents(recorder) == ["gym_activity_set_logged moved_on=true surface=control"])
   }
 
   @Test func theControlsOpenAndStartTakeStartWorkoutsDoor() async throws {
