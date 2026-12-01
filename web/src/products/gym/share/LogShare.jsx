@@ -93,13 +93,13 @@ export function LogShareScreen() {
         <input className="gym-share-url" readOnly aria-label={t('gym.share.shareLinkLabel')} value={detail.url} onFocus={(event) => event.target.select()} />
         <a className="gym-share-view" href={detail.url} target="_blank" rel="noreferrer">{t('gym.share.viewLog')}</a>
         <p className="gym-share-meta">{t('gym.share.anyoneCanRead')}</p>
-        <button type="button" className="gym-share-revoke" disabled={busy} onClick={revoke}>{busy ? t('gym.share.revoking') : t('gym.share.revokeLink')}</button>
+        <button type="button" className="gym-log-share-revoke" disabled={busy} onClick={revoke}>{busy ? t('gym.share.revoking') : t('gym.share.revokeLink')}</button>
       </>}
     </div>
-    {detail.revoked ? <Button onClick={() => { setDetail(null); setCopied(false); identity.current = null; }}>{t('gym.share.newLink')}</Button> : <Button onClick={async () => {
+    <span className="gym-share-commit">{detail.revoked ? <Button onClick={() => { setDetail(null); setCopied(false); identity.current = null; }}>{t('gym.share.newLink')}</Button> : <Button onClick={async () => {
       try { await navigator.clipboard.writeText(detail.url); setCopied(true); }
       catch { setNote(t('gym.share.copyByHand')); }
-    }}>{copied ? t('gym.share.copied') : t('gym.share.copy')}</Button>}
+    }}>{copied ? t('gym.share.copied') : t('gym.share.copy')}</Button>}</span>
     {note && <p role="status">{note}</p>}
   </section>;
   if (preview) return <dialog className="gym-share-preview" aria-label={t('gym.share.previewLabel')} tabIndex={-1} ref={previewBox} onCancel={(event) => { event.preventDefault(); setPreview(null); }}>
@@ -145,7 +145,7 @@ export function LogShareScreen() {
         <p className="is-shared"><Check size={16} aria-hidden="true" /><span><strong>{t('gym.share.disclosureTitle')}</strong><span>{t('gym.share.disclosureShared')}</span></span></p>
         <p className="is-private"><Lock size={16} aria-hidden="true" /><span>{t('gym.share.disclosurePrivate')}</span></p>
       </div>
-      <div className="gym-share-terms"><p>{t('gym.share.anyoneCanRead')}</p><p>{t('gym.share.expiryTerms')}</p></div>
+      <div className="gym-log-share-terms"><p>{t('gym.share.anyoneCanRead')}</p><p>{t('gym.share.expiryTerms')}</p></div>
       {note && <p role="alert">{note}</p>}
       <span className="gym-share-commit"><Button onClick={openPreview}>{t('gym.share.preview')}</Button></span>
     </div>

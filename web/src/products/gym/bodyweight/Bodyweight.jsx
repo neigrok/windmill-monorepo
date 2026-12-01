@@ -1,7 +1,9 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Calendar, ChevronDown } from 'lucide-react';
 import { Button, DotChart, Sheet, Tabs } from '../../../design-system/index.js';
 import { Reader, Views } from '../../../platform/domain-kit/reading.js';
+import { useAppearance } from '../../../shell/useAppearance.js';
 
 import { DateButton } from '../DateButton.jsx';
 import { t } from '../i18n/index.js';
@@ -43,9 +45,10 @@ export function useBodyweight(log) {
 
 // Weigh in and Fix weigh-in (WL.15, WL.16): the weight in the account's unit, typed into a field as wide as its value, and the
 // day it was on — today, or an earlier day the picker chooses; a weigh-in being fixed keeps its own. From 760 it is a
-// non-modal popover under its `opener`; under 760 (`narrow`) a short sheet with Cancel and Save in its head. Enter saves,
-// Escape and Cancel close, and either hands focus back to the opener. `onSave` and `onDelete` answer null when the write
-// landed and the refusal to draw when it did not.
+// non-modal popover under its `opener`, drawn on the page itself so no room's frame offsets or clips it; under 760
+// (`narrow`) a short sheet with Cancel and Save in its head. Enter saves, Escape and Cancel close and hand focus back to the
+// opener. A day the domain refuses is said in its words: the forms leave validation to it. `onSave` and `onDelete` answer
+// null when the write landed and the refusal to draw when it did not.
 export function WeighIn({ entry = null, fixedDate = null, opener = null, narrow = false, onSave, onDelete = null, onClose, now = Date.now(), unit = weightUnit() }) {
   const [field, setField] = useState(() => ({ text: entry ? fieldValueOf(entry.weightKg, unit) : '', unit }));
   const parsed = weighInKilograms(field.text, field.unit);
@@ -55,37 +58,46 @@ export function WeighIn({ entry = null, fixedDate = null, opener = null, narrow 
   const [refusal, setRefusal] = useState('');
   const [busy, setBusy] = useState(false);
   const popover = useRef(null);
+  const { resolved: theme } = useAppearance();
   const title = fixedDate ? t('gym.logbook.fixWeighIn') : WEIGH_IN_VERB;
   const close = ({ refocus = true } = {}) => {
     onClose();
     if (refocus && opener?.isConnected) opener.focus();
   };
 
-  // The popover stands in the top layer, so no room's frame clips or offsets it: under its opener, inside the page's edges,
-  // following it as the page scrolls. A press anywhere else lets it go.
+  // The popover stands under its opener, inside the page's edges, and follows it as the page scrolls — but never past the
+  // edges of the view its opener scrolls in, so what is being typed stays in sight while the opener scrolls away. An opener
+  // the page redraws leaves it where it stood (a navigation closes it in the log). A press anywhere else lets it go, and so
+  // does Escape, wherever focus has gone.
   useLayoutEffect(() => {
     const dialog = popover.current;
     if (narrow || !dialog) return undefined;
     if (typeof dialog.showPopover === 'function') dialog.showPopover();
     else if (typeof dialog.show === 'function') dialog.show();
     const place = () => {
-      const at = opener?.isConnected ? opener.getBoundingClientRect() : null;
       // With no opener to hang from, the popover stands where a dialog would, in the middle of the page.
-      if (!at) { dialog.style.inset = '0'; dialog.style.margin = 'auto'; return; }
-      dialog.style.top = `${at.bottom + 8}px`;
+      if (!opener) { dialog.style.inset = '0'; dialog.style.margin = 'auto'; return; }
+      if (!opener.isConnected) return;
+      const at = opener.getBoundingClientRect();
+      const view = opener.closest('.gym-scroll')?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+      const top = Math.min(Math.max(at.bottom + 8, view.top + 8), view.bottom - dialog.offsetHeight - 8);
+      dialog.style.top = `${Math.max(top, view.top + 8)}px`;
       dialog.style.left = `${Math.max(16, Math.min(at.left, window.innerWidth - dialog.offsetWidth - 16))}px`;
     };
     const away = (event) => {
       if (!dialog.contains(event.target) && !opener?.contains(event.target)) close({ refocus: false });
     };
+    const escape = (event) => { if (event.key === 'Escape') { event.preventDefault(); close(); } };
     place();
     window.addEventListener('resize', place);
     document.addEventListener('scroll', place, true);
     document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', escape);
     return () => {
       window.removeEventListener('resize', place);
       document.removeEventListener('scroll', place, true);
       document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', escape);
       if (dialog.matches?.(':popover-open')) dialog.hidePopover();
       else if (dialog.open) dialog.close();
     };
@@ -144,7 +156,7 @@ export function WeighIn({ entry = null, fixedDate = null, opener = null, narrow 
   if (narrow) {
     return (
       <Sheet label={title} onClose={close} className="gym-weigh is-sheet">
-        <form onSubmit={save}>
+        <form noValidate onSubmit={save}>
           <header className="gym-sheet-bar">
             <button type="button" onClick={() => close()}>{t('gym.common.cancel')}</button>
             <span><strong>{title}</strong></span>
@@ -156,10 +168,10 @@ export function WeighIn({ entry = null, fixedDate = null, opener = null, narrow 
       </Sheet>
     );
   }
-  return (
-    <dialog ref={popover} popover="manual" className="gym-weigh is-popover" aria-label={title}
-      onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } }}>
-      <form onSubmit={save}>
+  // On the page itself, outside every room's frame, it carries the room's skin and theme with it.
+  const drawn = (
+    <dialog ref={popover} popover="manual" className="gym-weigh is-popover gym-skin" data-brand="gym" data-theme={theme} aria-label={title}>
+      <form noValidate onSubmit={save}>
         <p className="gym-weigh-title">{title}</p>
         {body}
         <footer className="gym-weigh-foot">
@@ -170,6 +182,7 @@ export function WeighIn({ entry = null, fixedDate = null, opener = null, narrow 
       </form>
     </dialog>
   );
+  return typeof document !== 'undefined' && document.body ? createPortal(drawn, document.body) : drawn;
 }
 
 // The weight history's chart beside the log under its Bodyweight filter: a dot per weigh-in in a stated window, joined only

@@ -8,7 +8,8 @@ import { browserWith, stamp, steps } from './workoutFixture.mjs';
 // weigh-ins, one of them on a rest day. `WM_LOG_SHOTS` names a folder for its screenshots at 1440 and 390.
 const DAY = 86400000;
 
-function week(now = Date.now()) {
+// `older` adds that many workouts before the week, a log long enough to scroll its days out of view.
+function week(now = Date.now(), { older = 0 } = {}) {
   const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
   const at = (daysAgo, hour, minute = 0) => midnight.getTime() - daysAgo * DAY + (hour * 60 + minute) * 60000;
   const dayText = (daysAgo) => { const day = new Date(at(daysAgo, 12)); return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`; };
@@ -38,6 +39,7 @@ function week(now = Date.now()) {
     ['romanian-deadlift', [[90, 8], [90, 8], [90, 8]]],
   ]);
   workout('ses_older', 9, 18, 'Upper A', [['bench-press', [[72.5, 8], [72.5, 8], [72.5, 7]]], ['barbell-row', [[65, 8], [65, 8]]]]);
+  for (let index = 0; index < older; index += 1) workout(`ses_before_${index}`, 11 + index, 18, 'Upper A', [['bench-press', [[70, 8], [70, 8]]], ['barbell-row', [[60, 8]]]]);
   rows.push(row('weighin', dayText(2), { kg: 81.6, recordedAt: at(2, 7) }), row('weighin', dayText(3), { kg: 81.4, recordedAt: at(3, 7) }),
     row('weighin', dayText(9), { kg: 81.9, recordedAt: at(9, 7) }));
   return rows;
@@ -185,6 +187,8 @@ test('Chromium 390: filters are chips, the shell bar keeps one ⋯, a tapped set
     await page.locator('[data-session="ses_upper"]').waitFor();
     await shot(page, 'log-390');
     assert.deepEqual(await page.locator('.gym-log-chips .gym-filter-open').allTextContents(), ['Date', 'Routine', 'Movement']);
+    assert.deepEqual(await page.locator('.gym-log-columns [role="row"]').evaluate((row) => [row.getBoundingClientRect().height, getComputedStyle(row).fontSize, getComputedStyle(row).fontWeight]),
+      [23, '12px', '400'], 'the set ordinals: a 22px row of Caption over its hairline');
     await page.getByRole('button', { name: 'More actions', exact: true }).click();
     assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Add past workout', 'Weigh in', 'Share log']);
     await page.keyboard.press('Escape');
@@ -432,8 +436,16 @@ test('Chromium 390: a movement line’s ⋯ adds a set in the sheet, prefilled f
   });
 });
 
-// Today, as the browser's own date field writes it.
-const todayText = () => { const day = new Date(); return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`; };
+// Today, as the browser's own date field writes it, and a day some days from it.
+const dayText = (days = 0) => { const day = new Date(Date.now() + days * DAY); return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`; };
+const todayText = () => dayText(0);
+// A delete's hold is told after the row has gone; a test that counts the events waits for it.
+const heldTold = (page) => page.waitForFunction(() => (window.events ?? []).some((event) => event.name === 'gym_action' && event.props.operation === 'delete' && event.props.outcome === 'held'));
+// The day field behind Weigh in's words, set as the browser's picker sets it.
+const pickDay = (page, value) => page.locator('.gym-weigh .gym-date-button-field').evaluate((input, day) => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, day);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}, value);
 
 test('Chromium 1440: Weigh in is a popover under the shell bar’s Weigh in, typed and saved into the table, then fixed from its band and deleted with Undo', async (t) => {
   const { tab } = await browserWith(t, { width: 1440, height: 900, rows: week(), colorScheme: 'dark' });
@@ -449,6 +461,20 @@ test('Chromium 1440: Weigh in is a popover under the shell bar’s Weigh in, typ
     assert.ok(Math.round(box.width) === 320 && box.y >= at.y + at.height && box.y <= at.y + at.height + 12 && box.x + box.width <= 1440 - 16, JSON.stringify({ box, at }));
     assert.equal(await popover.evaluate((dialog) => dialog.matches(':popover-open') && !dialog.matches(':modal')), true, 'a popover the page stays live under');
     assert.equal(await popover.locator('.gym-weigh-day button').getAttribute('aria-label'), 'Date: Today');
+    assert.equal(await popover.evaluate((dialog) => dialog.parentElement === document.body && dialog.closest('.wm-room') === null), true,
+      'drawn on the page itself, outside the room’s contained frame');
+    await opener.click();
+    await popover.waitFor({ state: 'detached' });
+    await opener.click();
+    await popover.waitFor();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Escape');
+    await popover.waitFor({ state: 'detached' });
+    await opener.click();
+    await popover.waitFor();
+    await page.waitForFunction(() => document.activeElement?.classList.contains('gym-weigh-input'));
     await page.keyboard.type('80.9');
     assert.deepEqual(await popover.locator('.gym-weigh-input').evaluate((input) => [getComputedStyle(input).fontSize, getComputedStyle(input).fontWeight, getComputedStyle(input).borderBottomColor !== getComputedStyle(input).color]),
       ['32px', '400', true], 'Entry at 400, underlined');
@@ -475,9 +501,75 @@ test('Chromium 1440: Weigh in is a popover under the shell bar’s Weigh in, typ
     await fix.getByRole('button', { name: 'Delete weigh-in', exact: true }).click();
     await page.getByRole('button', { name: 'Undo', exact: true }).waitFor();
     await band.waitFor({ state: 'detached' });
+    await heldTold(page);
+    // The opener pressed again while its weigh-in is open closes it, and is told opened once each time it opens one.
     assert.deepEqual(await steps(page, 'gym_action'), [
-      { screen: 'log', action: 'open', item: 'weigh_in' }, { operation: 'bodyweight-save', outcome: 'saved-local' },
+      { screen: 'log', action: 'open', item: 'weigh_in' }, { screen: 'log', action: 'open', item: 'weigh_in' }, { screen: 'log', action: 'open', item: 'weigh_in' },
+      { operation: 'bodyweight-save', outcome: 'saved-local' },
       { screen: 'log', action: 'fix', item: 'weigh_in' }, { screen: 'log', action: 'fix', item: 'weigh_in' }, { operation: 'delete', outcome: 'held' }]);
+  });
+});
+
+test('Chromium 1440: a weigh-in stays in view as the log scrolls, says why it refuses a day after today, keeps a cleared day, stands under its opener without the Popover API, and shows its field where no picker opens', async (t) => {
+  const { tab } = await browserWith(t, { width: 1440, height: 900, rows: week(Date.now(), { older: 20 }), colorScheme: 'dark' });
+  const page = await tab('#/gym');
+  await withBrowserErrors(page, async () => {
+    await page.locator('[data-session="ses_upper"]').waitFor();
+    // Opened from a band, then the log scrolls the band away: the popover stays in the view, open, and typing lands in it.
+    const door = page.locator('.gym-day.is-weigh-in .gym-fact.is-door').first();
+    await door.click();
+    const fix = page.getByRole('dialog', { name: 'Fix weigh-in' });
+    await fix.waitFor();
+    await page.evaluate(() => document.querySelector('.gym-scroll').scrollBy(0, 2000));
+    await page.waitForFunction(() => document.querySelector('.gym-scroll').scrollTop > 1000);
+    assert.ok((await door.boundingBox()).y < 0, 'its band has scrolled out of view');
+    const [box, view] = [await fix.boundingBox(), await page.locator('.gym-scroll').boundingBox()];
+    assert.ok(box.y >= view.y && box.y + box.height <= view.y + view.height, `the popover stays in the scrolling view (${JSON.stringify({ box, view })})`);
+    await shot(page, 'weigh-in-scrolled-1440');
+    await fix.locator('.gym-weigh-input').fill('81.5');
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('gym-weigh-input')), true);
+    await page.keyboard.press('Escape');
+    await fix.waitFor({ state: 'detached' });
+    await page.evaluate(() => document.querySelector('.gym-scroll').scrollTo(0, 0));
+
+    // A day after today is refused in the domain's words, and told, never stopped in silence by the field's bound.
+    const opener = page.locator('.wm-head-actions-wide').getByRole('button', { name: 'Weigh in', exact: true });
+    await opener.click();
+    const popover = page.getByRole('dialog', { name: 'Weigh in' });
+    await popover.waitFor();
+    await popover.locator('.gym-weigh-input').fill('80');
+    await pickDay(page, dayText(1));
+    await popover.getByRole('button', { name: 'Save', exact: true }).click();
+    await popover.locator('.gym-weigh-refusal').filter({ hasText: 'A weigh-in is not a forecast — today or earlier.' }).waitFor();
+    // A field cleared to nothing keeps the day it held.
+    await pickDay(page, dayText(-3));
+    await pickDay(page, '');
+    assert.equal(await popover.locator('.gym-weigh-day button').getAttribute('aria-label'), `Date: ${await page.evaluate((ms) => {
+      const day = new Date(ms); return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][day.getDay()]} ${day.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][day.getMonth()]}`;
+    }, Date.now() - 3 * DAY)}`);
+    // Where no picker opens on request, the field takes the words' place, named and focused.
+    await page.evaluate(() => { HTMLInputElement.prototype.showPicker = undefined; });
+    await popover.locator('.gym-weigh-day button').click();
+    const field = popover.getByLabel(/^Date: /);
+    await field.waitFor();
+    assert.deepEqual(await field.evaluate((input) => [input.tagName, input.type, document.activeElement === input, input.getAttribute('aria-hidden'), getComputedStyle(input).opacity]),
+      ['INPUT', 'date', true, null, '1']);
+    await page.keyboard.press('Escape');
+    await popover.waitFor({ state: 'detached' });
+
+    // A browser without the Popover API draws it under its opener all the same, on the page itself and unclipped.
+    await page.evaluate(() => { delete HTMLElement.prototype.showPopover; delete HTMLElement.prototype.hidePopover; });
+    await opener.click();
+    await popover.waitFor();
+    const [shown, at] = [await popover.boundingBox(), await opener.boundingBox()];
+    assert.ok(Math.abs(shown.y - (at.y + at.height + 8)) <= 1, `under its opener (${JSON.stringify({ shown, at })})`);
+    assert.equal(await popover.evaluate((dialog) => {
+      const edge = dialog.getBoundingClientRect();
+      return dialog.open && dialog.contains(document.elementFromPoint(edge.left + 8, edge.top + 4));
+    }), true, 'its top edge is its own, nothing clips it');
+    assert.deepEqual(await steps(page, 'gym_action'), [
+      { screen: 'log', action: 'fix', item: 'weigh_in' }, { screen: 'log', action: 'open', item: 'weigh_in' },
+      { operation: 'bodyweight-save', outcome: 'refused', code: 'domain' }, { screen: 'log', action: 'open', item: 'weigh_in' }]);
   });
 });
 
@@ -510,6 +602,7 @@ test('Chromium 390: Weigh in is a short sheet with Cancel | Weigh in | Save in i
     await fix.getByRole('button', { name: 'Delete weigh-in', exact: true }).click();
     await page.getByRole('button', { name: 'Undo', exact: true }).waitFor();
     await band.waitFor({ state: 'detached' });
+    await heldTold(page);
     assert.deepEqual(await steps(page, 'gym_action'), [
       { screen: 'log', action: 'open', item: 'weigh_in' }, { operation: 'bodyweight-save', outcome: 'saved-local' },
       { screen: 'log', action: 'fix', item: 'weigh_in' }, { operation: 'delete', outcome: 'held' }]);

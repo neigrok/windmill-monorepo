@@ -2331,6 +2331,12 @@ button.gym-set:hover {
 .gym-date-button > button { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .gym-date-button > button:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 .gym-date-button-field { position: absolute; left: 0; bottom: 0; width: 100%; height: 1px; margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+/* Where the browser has no picker to open on request, the field stands in the words' place, underlined like a field. */
+.gym-date-button.is-native .gym-date-button-field {
+  position: static; width: auto; height: auto; padding: 0 0 4px; border-bottom: 1px solid var(--gym-line-strong); opacity: 1; pointer-events: auto;
+  background: transparent; color: inherit; font: inherit; color-scheme: dark;
+}
+.gym-skin[data-theme='light'] .gym-date-button.is-native .gym-date-button-field, [data-theme='light'] .gym-skin .gym-date-button.is-native .gym-date-button-field { color-scheme: light; }
 
 /* Weigh in and Fix weigh-in (WL.15, WL.16): a popover under its opener from 760, a short sheet under it. */
 .gym-weigh form { display: flex; flex-direction: column; gap: 16px; }

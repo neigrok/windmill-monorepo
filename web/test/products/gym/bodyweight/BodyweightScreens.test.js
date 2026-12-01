@@ -73,6 +73,26 @@ test('the shell bar’s Weigh in opens one sheet beside Add past workout, and th
   assert.deepEqual(getRoomActions(), [], 'the log’s verbs leave the shell bar with it');
 });
 
+test('a navigation inside the log closes an open weigh-in, and the control that opened it closes it too', async (t) => {
+  browserWith();
+  await gymAccount(t);
+  const { LogList } = await loadScreen('products/gym/Log.jsx');
+  const { getRoomActions } = await loadScreen('shell/roomActions.jsx');
+  let hash = '#/gym/log';
+  const screen = renderHook(t, () => drawnLog(LogList, { log: quietLog(), hash }), { live: true });
+  await settle();
+  const opener = { isConnected: true, focus() {} };
+  getRoomActions().find((action) => action.id === 'weigh-in').onSelect(opener);
+  assert.notEqual(sheetOf(screen.tree), undefined);
+  getRoomActions().find((action) => action.id === 'weigh-in').onSelect(opener);
+  assert.equal(sheetOf(screen.tree), undefined, 'pressed again, its opener closes it');
+  getRoomActions().find((action) => action.id === 'weigh-in').onSelect(opener);
+  hash = '#/gym/log?only=bodyweight';
+  screen.redraw();
+  await settle();
+  assert.equal(sheetOf(screen.tree), undefined, 'the log moved; the weigh-in went with its opener');
+});
+
 test('a refused save shows the log’s own sentence in the sheet and leaves it open', async (t) => {
   browserWith();
   const gym = await gymAccount(t);
@@ -198,6 +218,10 @@ test('Fix weigh-in: the day its own, the number prefilled, and a delete that is 
     [['button', 'Cancel'], ['submit', 'Save']], 'Cancel | Fix weigh-in | Save in the sheet’s head');
   const form = elementsOf(screen.tree).find((each) => each.type === 'form');
   assert.equal(form.props.children.filter(Boolean).at(-1).props.className, 'gym-weigh-delete', 'Delete weigh-in last');
+  narrow = false;
+  screen.redraw();
+  const wide = elementsOf(screen.tree).find((each) => each.type === 'form');
+  assert.deepEqual([form.props.noValidate, wide.props.noValidate], [true, true], 'the domain refuses a day in its words, never the browser in silence');
 });
 
 test('the chart: a dot per weigh-in in the stated window, its caption and gap, and a dot opening its weigh-in', async (t) => {

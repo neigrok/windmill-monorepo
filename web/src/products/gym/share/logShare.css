@@ -33,8 +33,9 @@
 .gym-share-disclosure .is-shared svg { flex: none; color: var(--color-brand); }
 .gym-share-disclosure .is-private { align-items: center; padding-top: 12px; border-top: 1px solid var(--gym-line); }
 .gym-share-disclosure .is-private svg { flex: none; }
-.gym-share-terms { display: flex; flex-direction: column; gap: 2px; }
-.gym-share-terms p { margin: 0; color: var(--gym-ink-dim); font: var(--gym-type-small); }
+/* The page's classes are its own: ShareWorkout's panel styles .gym-share-terms and .gym-share-revoke in gym.css. */
+.gym-log-share-terms { display: flex; flex-direction: column; gap: 2px; margin: 0; }
+.gym-log-share-terms p { margin: 0; color: var(--gym-ink-dim); font: var(--gym-type-small); }
 .gym-share-commit { align-self: flex-start; }
 
 .gym-share-active { margin-top: 8px; }
@@ -52,7 +53,7 @@
 .gym-share-view { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: 44px; padding: 0 20px; border: 1px solid var(--gym-line-strong);
   border-radius: var(--radius-lg); color: var(--gym-ink); font: var(--gym-type-subhead); text-decoration: none; }
 .gym-share-view:hover { background: var(--gym-raised); }
-.gym-share-revoke { min-height: 44px; margin: 0; padding: 0; border: 0; background: none; color: var(--alarm-ink); font: var(--gym-type-body); cursor: pointer; }
+.gym-log-share-revoke { align-self: flex-start; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; color: var(--alarm-ink); font: var(--gym-type-body); cursor: pointer; }
 
 /* The preview, the reader's page with the one Create link, and the page a reader opens. */
 .gym-share-preview { position: fixed; inset: 0; z-index: 100; width: 100vw; height: 100dvh; max-width: none; max-height: none; box-sizing: border-box; margin: 0; padding: 0; border: 0; color: var(--gym-ink); overflow: auto; background: var(--gym-canvas); outline: 0; }
@@ -70,7 +71,8 @@
 
 @media (max-width: 799px) {
   .gym-public-log { padding-top: 24px; }
-  .gym-log-share:not(.is-link) { gap: 16px; padding-bottom: 72px; }
+  .gym-log-share { padding-bottom: 72px; }
+  .gym-log-share:not(.is-link) { gap: 16px; }
   .gym-share-scope { gap: 16px; }
   .gym-share-segments { align-self: stretch; display: flex; }
   .gym-share-segments button { flex: 1 1 0; min-width: 0; }

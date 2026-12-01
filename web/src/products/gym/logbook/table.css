@@ -352,6 +352,8 @@
 .gym-filter.is-chip .gym-filter-open { height: 100%; padding: 0 12px; border-radius: inherit; background: transparent; color: inherit; font: inherit; }
 .gym-filter.is-chip.is-active .gym-filter-open { padding-right: 2px; }
 .gym-log-table.is-narrow [role='row'] { grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0 12px; }
+/* The set ordinals over a phone's slots (WL.1 · 390): 22px of Caption in the faint ink over its hairline. */
+.gym-log-table.is-narrow .gym-log-columns [role='row'] { height: 23px; color: var(--gym-ink-faint); font: var(--gym-type-caption); }
 .gym-log-table.is-narrow .gym-col-set { text-align: center; padding-right: 0; }
 .gym-log-table.is-narrow .gym-log-month > span { padding-left: 0; }
 .gym-log-table.is-narrow .gym-day-band {

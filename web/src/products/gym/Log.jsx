@@ -106,9 +106,19 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId, pagePosit
     window.location.hash = historyHref(filters, { year: null, month: null, exercise: '', routine: '', only: '', selected: null });
   };
 
-  // A weigh-in hangs from the control that opened it: the shell bar's Weigh in, a band's weight, a row, a dot.
-  const weighIn = useCallback((opener = null) => { logStep('gym_action', { screen: 'log', action: 'open', item: 'weigh_in' }); setWeighing({ day: null, opener }); }, []);
-  const fixWeighIn = useCallback((day, opener = null) => { logStep('gym_action', { screen: 'log', action: 'fix', item: 'weigh_in' }); setWeighing({ day, opener }); }, []);
+  // A weigh-in hangs from the control that opened it: the shell bar's Weigh in, a band's weight, a row, a dot. Pressed again
+  // while its weigh-in is open, that control closes it, and nothing is told opened twice.
+  const weighingNow = useRef(null);
+  weighingNow.current = weighing;
+  const toggleWeighing = useCallback((day, opener, action) => {
+    if (opener && weighingNow.current?.opener === opener && weighingNow.current.day === day) { setWeighing(null); return; }
+    logStep('gym_action', { screen: 'log', action, item: 'weigh_in' });
+    setWeighing({ day, opener });
+  }, []);
+  const weighIn = useCallback((opener = null) => toggleWeighing(null, opener, 'open'), [toggleWeighing]);
+  const fixWeighIn = useCallback((day, opener = null) => toggleWeighing(day, opener, 'fix'), [toggleWeighing]);
+  // A navigation inside the log — a filter, a day's address — takes the weigh-in's opener with it, and closes it unsaved.
+  useEffect(() => { setWeighing(null); }, [hash]);
   const lease = useRef(null);
   useEffect(() => {
     lease.current = registerRoomActions();

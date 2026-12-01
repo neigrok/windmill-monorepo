@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { spellWeightsIn, weightUnit } from '../../../../src/products/gym/units.js';
 import { gymApi } from '../../../../src/products/gym/gymApi.js';
 import { browserWith, confirmed, elementsOf, findByClass, gymAccount, loadScreen, renderHook, settle, textOf } from '../harness.mjs';
@@ -141,4 +142,13 @@ test('a shared log outlines the workout its address names, and a new address mov
   assert.equal(tableOf(screen.tree).highlight, 'june');
   hash = '#/gym/shared-log/token?year=2024&session=january'; screen.redraw();
   assert.equal(tableOf(screen.tree).highlight, 'january');
+});
+
+test('Share log’s classes are its own: gym.css styles none of them for ShareWorkout’s panel', () => {
+  const read = (file) => fs.readFileSync(new URL(`../../../../src/products/gym/${file}`, import.meta.url), 'utf8');
+  const classes = [...new Set([...read('share/LogShare.jsx').matchAll(/className="([^"]+)"/g)].flatMap(([, names]) => names.split(' ')))]
+    .filter((name) => /^gym-(log-)?share/.test(name));
+  const sheet = read('gym.css');
+  assert.ok(classes.length > 10);
+  assert.deepEqual(classes.filter((name) => new RegExp(`\\.${name}(?![\\w-])`).test(sheet)), []);
 });

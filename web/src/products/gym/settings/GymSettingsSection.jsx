@@ -163,7 +163,7 @@ const look = {
     minWidth: 54, padding: '5px 12px',
     border: '1px solid var(--border-default)', borderRadius: 'var(--radius-full)',
     background: 'transparent', color: 'var(--text-secondary)',
-    fontFamily: 'var(--font-text)', fontSize: 'var(--text-xs)', fontWeight: 700, cursor: 'pointer',
+    fontFamily: 'var(--font-text)', fontSize: 13, lineHeight: '18px', fontWeight: 400, cursor: 'pointer',
   },
   choiceOn: { borderColor: 'var(--color-brand)', color: 'var(--color-brand)', background: 'var(--color-brand-soft)' },
   chevron: { fontSize: 18, color: 'var(--text-tertiary)' },
