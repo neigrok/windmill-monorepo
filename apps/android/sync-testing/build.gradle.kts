@@ -21,7 +21,18 @@ tasks.test {
     inputs.dir(rootProject.file("../../packages/api-contract/sync"))
     systemProperty("windmill.contract", rootProject.file("../../packages/api-contract").absolutePath)
     systemProperty("windmill.android", rootProject.projectDir.absolutePath)
-    exclude("**/LayeringTests.class")
+    exclude("**/LayeringTests.class", "**/*ReplayFuzzTests.class")
+    testLogging { events("failed", "standardOut"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+}
+
+// The replay fuzzes run for minutes each, so each gets a test JVM of its own beside the rest of the suite.
+val replayFuzz by tasks.registering(Test::class) {
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    include("**/*ReplayFuzzTests.class")
+    maxParallelForks = 2
+    systemProperty("windmill.contract", rootProject.file("../../packages/api-contract").absolutePath)
+    inputs.dir(rootProject.file("../../packages/api-contract/sync"))
     testLogging { events("failed", "standardOut"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 
@@ -70,4 +81,4 @@ val mandatoryProperties by tasks.registering(Test::class) {
     inputs.dir(rootProject.file("../../packages/api-contract/sync"))
     testLogging { events("failed", "standardOut") }
 }
-tasks.named("check") { dependsOn(conformance, serverCorpus, mandatoryProperties) }
+tasks.named("check") { dependsOn(conformance, serverCorpus, mandatoryProperties, replayFuzz) }

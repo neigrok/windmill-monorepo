@@ -80,6 +80,8 @@ subprojects {
             val properties = robolectricDependencies.flatMap { it.destinationFile }
             inputs.file(properties).withPathSensitivity(PathSensitivity.NONE)
             systemProperty("robolectric-deps.properties", properties.get().asFile.absolutePath)
+            // A Robolectric suite runs one class at a time, so its classes are spread over one fork per two cores.
+            maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
         }
     }
 }

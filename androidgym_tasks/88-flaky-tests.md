@@ -5,7 +5,7 @@
 **Context:** a gate that fails at random teaches people to rerun red CI. Android CI on main failed on a docs-only commit (run 41267362434). A sync-engine test hung for 43 minutes before passing in 28 s. Several named tests fail now and then with no code change.
 
 **Current implementation**
-- No Gradle `Test` task sets a timeout. `app/build.gradle.kts:126` and `sync-engine/build.gradle.kts:41` set only properties and logging, so the workflow's 60/55-minute limits (`.github/workflows/android.yml:41,58`) are the only bound.
+- No Gradle `Test` task sets a timeout. `app/build.gradle.kts:207` and `sync-engine/build.gradle.kts:42` set only properties and logging, so the workflow's 45/25-minute limits (the `build-and-test` job and its Gradle step in `.github/workflows/android.yml`) are the only bound.
 - Known flakes, none with a fix commit:
   - `CoachSetupTests.aPhoneDraftMovesIntoTheAccountWhenTheFirstPullCompletesWithoutRecreation`: `CoachSetupTests.kt:178`, run 41267362434.
   - `:sync-engine:testDebugUnitTest` hung under Robolectric. Only `AndroidSqliteTests` and `StorageLayoutTests` run under Robolectric in that module.
