@@ -225,25 +225,25 @@ test('Chromium: signed out, the gym room is the room on the browser’s copy, wi
   await page.evaluate(() => window.gym().saveSignedOutWorkouts());
   assert.deepEqual(Object.keys(await page.evaluate(() => window.saved())).sort(), ['pullday01', 'pushday01']);
   await page.evaluate(() => { window.location.hash = '#/gym/log'; });
-  await page.locator('.gym-history-index .gym-row-title', { hasText: 'Pull day' }).waitFor();
+  await page.locator('.gym-day-band .gym-col-routine', { hasText: 'Pull day' }).waitFor();
   assert.deepEqual({
-    share: await page.locator('.gym-history-share').count(),
-    past: await page.locator('.gym-door-past').count(),
-    weigh: await page.locator('.gym-history-actions .gym-history-weigh').isVisible(),
+    share: await page.locator('.wm-head-actions-wide [aria-label="Share log"]').count(),
+    past: await page.locator('.wm-head-actions-wide').getByText('Add past workout').count(),
+    weigh: await page.locator('.wm-head-actions-wide [aria-label="Weigh in"]').isVisible(),
     copies: await page.locator('.gym-browser-copies').count(),
     said: await page.getByText(/this (browser|device)/i).count(),
   }, { share: 0, past: 0, weigh: true, copies: 0, said: 0 }, 'The log reads the browser’s training, says nothing of where it is kept, and leaves out the account’s doors');
 
   // The past-workout form and a finished workout's corrections are server commands a signed-out replica never sends (R-5):
-  // their addresses draw The log, and the workout as it was logged, with no form and no set to fix.
+  // their addresses draw The log at the workout's day, as it was logged, with no form and no set to fix.
   await page.evaluate(() => { window.location.hash = '#/gym/backfill'; });
-  await page.locator('.gym-history-index .gym-row-title', { hasText: 'Pull day' }).waitFor();
+  await page.locator('.gym-day-band .gym-col-routine', { hasText: 'Pull day' }).waitFor();
   assert.equal(await page.locator('.gym-routine-pick').count(), 0, 'Add past workout’s address draws The log');
   for (const hash of ['#/gym/session/pullday01/edit', '#/gym/session/pullday01/set/pullday01s0/edit']) {
     await page.evaluate((at) => { window.location.hash = at; }, hash);
-    await page.locator('h1.gym-title', { hasText: 'Pull day' }).waitFor();
-    assert.deepEqual({ editor: await page.locator('.gym-workout-editor').count(), fix: await page.locator('.gym-fix-page').count(),
-      fixable: await page.locator('button.gym-set').count(), sets: await page.locator('.gym-set').count() },
+    await page.locator('[data-session="pullday01"] .gym-col-routine', { hasText: 'Pull day' }).waitFor();
+    assert.deepEqual({ editor: await page.locator('.gym-workout-editor').count(), fix: await page.getByRole('dialog', { name: 'Fix set' }).count(),
+      fixable: await page.locator('[data-session="pullday01"] [data-set]').count(), sets: await page.locator('[data-session="pullday01"] .gym-cell:not(.is-ghost)').count() },
     { editor: 0, fix: 0, fixable: 0, sets: 1 }, `${hash} draws the workout as it was logged`);
   }
 
@@ -311,7 +311,7 @@ test('Chromium: a sign-in into an account with training asks once in gym’s cou
   await shoot(page, 'wd9.3-1440');
   await card.getByRole('button', { name: 'Keep as finished', exact: true }).click();
   await page.locator('.gym-browser-copies').first().waitFor({ state: 'detached' });
-  await page.locator('.gym-history-index .gym-row-title', { hasText: 'Push day' }).waitFor();
+  await page.locator('.gym-day-band .gym-col-routine', { hasText: 'Push day' }).waitFor();
   assert.deepEqual({
     decision: await events(page, 'gym_signin_decision'),
     recovery: await events(page, 'gym_recovery'),
@@ -343,9 +343,9 @@ test('Chromium: Discard asks again in the browser’s words, and its Discard lea
   await confirm.waitFor({ state: 'detached' });
   await page.waitForFunction(() => window.replica().state === 'bound');
   await page.evaluate(() => { window.location.hash = '#/gym/log'; });
-  await page.locator('.gym-history-index .gym-row-title').first().waitFor();
+  await page.locator('.gym-day-band .gym-col-routine').first().waitFor();
   assert.deepEqual({
-    log: await page.locator('.gym-history-index .gym-row-title').allTextContents(),
+    log: await page.locator('.gym-day-band .gym-col-routine').allTextContents(),
     copies: await page.locator('.gym-browser-copies').count(),
     decision: await events(page, 'gym_signin_decision'),
     issues: await page.evaluate(() => window.issues ?? []),
@@ -358,7 +358,7 @@ test('Chromium: Discard asks again in the browser’s words, and its Discard lea
 test('Chromium: a start that lost the race to the phone’s keeps its sets: the toast once, its sets In this browser, kept as finished (WD4.3)', async (t) => {
   const phone = await account(t);
   const { context, page } = await visit(t, phone, { signedIn: true, hash: '#/gym/log' });
-  await page.locator('.gym-history-index .gym-row-title', { hasText: 'Free session' }).waitFor();
+  await page.locator('.gym-day-band .gym-col-routine', { hasText: 'Free session' }).waitFor();
   await context.setOffline(true);
   await page.evaluate(async (now) => window.logWorkout({ id: 'lostrace01', startedAt: now - 3 * 60_000, sets: [
     { exerciseId: 'back-squat', weightKg: 100, reps: 5, completedAt: now - 2 * 60_000 }, { exerciseId: 'back-squat', weightKg: 105, reps: 5, completedAt: now - 60_000 }] }), Date.now());
@@ -394,7 +394,7 @@ test('Chromium: a start that lost the race to the phone’s keeps its sets: the 
     ['Free session', `${capital(dayBefore(3 * minute))}, HH:MM · 2 sets`]);
   await card.getByRole('button', { name: 'Keep as finished', exact: true }).click();
   await page.locator('.gym-browser-copies').first().waitFor({ state: 'detached' });
-  await page.locator('.gym-history-index .gym-row-title').nth(1).waitFor();
+  await page.locator('.gym-day-band .gym-col-routine').nth(1).waitFor();
   assert.deepEqual({ recovery: await events(page, 'gym_recovery'), issues: await page.evaluate(() => window.issues ?? []) },
     { recovery: [{ outcome: 'saved', reason: 'session-open' }, { outcome: 'kept', reason: 'session-open' }], issues: [] }, 'saved, and so said, once');
 });
@@ -454,7 +454,7 @@ test('Chromium: a workout discarded signed out never comes back: the sign-in cou
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
   await page.waitForFunction(() => window.replica().state === 'bound');
   await page.waitForFunction(() => window.notices().length === 1 && window.notices()[0].dismissed === true);
-  await page.locator('.gym-history-index .gym-row-title', { hasText: 'Free session' }).first().waitFor();
+  await page.locator('.gym-day-band .gym-col-routine', { hasText: 'Free session' }).first().waitFor();
   assert.deepEqual({
     toast: await page.locator('.gym-toast-slot').innerText(),
     saved: await page.evaluate(() => window.saved()),

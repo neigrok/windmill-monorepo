@@ -225,8 +225,8 @@ test('a deleted workout still opens its refused correction draft from the recove
   view.unmount();
   await gym.land({ ...stored, life: ['dead', '2:0:srv'], seq: 100 });
   await answerWorkout(gym, { code: 'record-dead' });
-  const { SessionDetail } = await loadScreen('products/gym/Log.jsx');
-  const route = renderHook(t, () => SessionDetail({ id: session.id, edit: true, log }));
+  const { LogList } = await loadScreen('products/gym/Log.jsx');
+  const route = renderHook(t, () => { const screen = LogList({ log, sessionId: session.id, edit: true }); return screen.type(screen.props); });
   await settle();
   assert.equal(route.tree.type?.name, 'WorkoutEditor');
   view = renderHook(t, () => route.tree.type(route.tree.props));

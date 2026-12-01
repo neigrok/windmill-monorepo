@@ -5,18 +5,18 @@ import {
   agoLabel, alsoReadsLabel, arrivedLabel, BACKFILL_HREF, backfillFromOf, backfillHref, backfillTargetOf, COACH_HREF, clockOf, CLOSED_ITSELF_NOTE,
   closedOnItsOwn,
   dayLabel,
-  durLabel, e1rmLabel, entryLabel, finishHref, finishIdOf, fixSetHref, fixSetIdOf, fmt, fmtKg,
+  durLabel, e1rmLabel, entryLabel, finishHref, finishIdOf, fixSetIdOf, fmt, fmtKg,
   groupByExercise,
   FREE_SESSION, FROM_PICK, FROM_ROUTINE_MENU, isFinished, isFirstSession, isNameOverCap, isNeverTrained, lastTrainedDayLabel,
-  logWhenLabel, NEVER_TRAINED_ALONE,
+  NEVER_TRAINED_ALONE,
   FROM_ROUTINES, fromSession, MOVEMENTS_HREF, recordFromOf,
   movementIdOf, movementOf, NAME_COUNT_FROM, NAME_MAX, nameCountLabel, NOTES_HREF,
   nameOfMovement, NEW_ROUTINE_ID, NO_ROUTINE, OPEN_TARGET,
   planFrozenLabel,
-  BODYWEIGHT_HREF, planOf, proposalHref, proposalIdOf,
+  planOf, proposalHref, proposalIdOf,
   recordHref, routineHref, routineIdOf, routineNameOf, routineSizeLabel, ROUTINES_HREF, screenOf, showsNameCount,
   loadBasisLabel, sameSet, schemeAgrees, sessionHref, sessionIdOf, sessionMetaLabel, setCountLabel, setLoadLabel,
-  setReading, sharedHref, sharedTokenOf, shortDayLabel, timeLabel, tonnageLabel, tonnageTotalLabel,
+  setReading, sharedHref, sharedTokenOf, shortDayLabel, timeLabel, tonnageLabel,
   threadHref, threadIdOf, THREADS_HREF,
   topSetLabel, topSetOf, weekdayName, whenLabel,
 } from '../../../src/products/gym/log.js';
@@ -151,8 +151,7 @@ test('sessionMetaLabel — a session read whole, its day first under the routine
 
 test('screenOf — one grammar decides which of the fifteen rooms a hash names, and #/gym is the log', () => {
   assert.equal(ROUTINES_HREF, '#/gym/routines');
-  assert.equal(BODYWEIGHT_HREF, '#/gym/bodyweight');
-  assert.equal(screenOf(BODYWEIGHT_HREF), 'bodyweight');
+  assert.equal(screenOf('#/gym/bodyweight'), 'bodyweight');
   assert.equal(screenOf('#/gym/bodyweight/'), 'bodyweight');
   assert.equal(screenOf('#/gym/bodyweight?window=all'), 'bodyweight');
   assert.equal(screenOf('#/gym'), 'log');
@@ -596,20 +595,6 @@ test('planOf — the frozen snapshot, parsed once for every surface that reads i
   assert.equal(planOf(null), null);
 });
 
-test('logWhenLabel — today is a time, everything older is a day, and an open session says so', () => {
-  const now = new Date(2026, 7, 10, 20, 15).getTime();
-  const today = new Date(2026, 7, 10, 18, 44).getTime();
-  const friday = new Date(2026, 7, 7, 9, 5).getTime();
-  assert.equal(logWhenLabel({ startedAt: today, finishedAt: today + 3_600_000 }, now), 'today · 18:44');
-  assert.equal(logWhenLabel({ startedAt: friday, finishedAt: friday + 3_600_000 }, now), 'Fri 7 Aug');
-  assert.equal(logWhenLabel({ startedAt: today, finishedAt: null }, now), 'today · 18:44 · in progress');
-  assert.equal(logWhenLabel({ startedAt: friday, finishedAt: null }, now), 'Fri 7 Aug · in progress');
-  assert.equal(
-    logWhenLabel({ startedAt: today, finishedAt: today + 60_000 }, new Date(2026, 7, 11, 0, 30).getTime()),
-    'Mon 10 Aug',
-  );
-});
-
 test('e1rmLabel — the estimate the wire hands a row', () => {
   assert.equal(e1rmLabel(122.5), 'e1RM 122.5');
   assert.equal(e1rmLabel(84), 'e1RM 84');
@@ -664,9 +649,8 @@ test('loadBasisLabel — a load says whether it is each of a pair of dumbbells, 
   assert.equal(setLoadLabel({ weightKg: 0, reps: 9 }, 'kg', loadBasisLabel({ equipment: 'bodyweight' }, 0, 'kg')), 'bodyweight × 9');
 });
 
-test('focused set correction preserves the filtered history origin in its dedicated route', () => {
-  const href = fixSetHref('ses_1', 'set_2', '#/gym/log?year=2024&exercise=bench&selected=ses_1');
-  assert.equal(href, '#/gym/session/ses_1/set/set_2/edit?from=%23%2Fgym%2Flog%3Fyear%3D2024%26exercise%3Dbench%26selected%3Dses_1');
+test('an old address of a set still reads its workout and its set, with the log it came from', () => {
+  const href = '#/gym/session/ses_1/set/set_2/edit?from=%23%2Fgym%2Flog%3Fyear%3D2024%26exercise%3Dbench%26selected%3Dses_1';
   assert.equal(fixSetIdOf(href), 'set_2');
   assert.equal(sessionIdOf(href), 'ses_1');
   assert.equal(screenOf(href), 'session');
@@ -675,16 +659,9 @@ test('focused set correction preserves the filtered history origin in its dedica
 });
 
 
-test('tonnage totals keep true zero and use unavailable when pound conversion overflows', () => {
-  assert.equal(tonnageTotalLabel(0, KG), '0');
-  assert.equal(tonnageTotalLabel(0, LB), '0');
-  assert.equal(tonnageTotalLabel(1000, KG), '1,000');
-  assert.equal(tonnageTotalLabel(1000, LB), '2,204.6');
+test('a pound conversion that overflows reads as unavailable', () => {
   assert.equal(fmt(1e308, LB), '—');
   assert.equal(fmt(-1e308, LB), '—');
   assert.equal(fmt(1e308, KG), '1e+308');
   assert.equal(tonnageLabel(1e308, LB), null);
-  assert.equal(tonnageTotalLabel(1e308, LB), '—');
-  for (const missing of [null, undefined, NaN, Infinity, -Infinity]) assert.equal(tonnageTotalLabel(missing, KG), '—');
-  assert.notEqual(tonnageTotalLabel(1e308, KG), '—');
 });

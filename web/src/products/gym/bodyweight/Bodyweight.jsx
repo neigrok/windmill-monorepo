@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
 import { Button, DotChart, Tabs } from '../../../design-system/index.js';
 import { Reader, Views } from '../../../platform/domain-kit/reading.js';
-import { Back } from '../Back.jsx';
 
 import { t } from '../i18n/index.js';
-import { BODYWEIGHT_HREF, dayLabel } from '../log.js';
+import { dayLabel } from '../log.js';
 import { unitSymbol, weightUnit } from '../units.js';
 import { useDomainRead } from '../useDomainRead.js';
 import { Bodyweight } from '../domain/bodyweight.js';
@@ -12,8 +11,8 @@ import { bodyweightDocument, gymMoment, gymStep, preferencesDocument, weighInInp
 import {
   axisDate, axisValue, BODYWEIGHT_TITLE, chartCaption, chartDomainOf, chartPointsOf, DATE_LABEL,
   DEFAULT_WINDOW, deleteRefusal, DELETE_VERB, FAILED,
-  fieldValueOf, gapLabel, msOfDateLocal, NO_WEIGH_INS,
-  NO_WEIGH_INS_IN_WINDOW, NO_WEIGH_INS_LINE, OPENING, readingLine, SAVE_VERB, saveRefusal,
+  fieldValueOf, gapLabel, msOfDateLocal,
+  NO_WEIGH_INS_IN_WINDOW, OPENING, readingLine, SAVE_VERB, saveRefusal,
   WEIGH_IN_VERB, WINDOWS,
 } from './bodyweight.js';
 
@@ -40,13 +39,6 @@ export function useBodyweight(log) {
     retry: view.retry, save, remove };
 }
 
-// The latest recorded weight and its age, shown in the log options.
-export function BodyweightReading({ latest, now = Date.now(), unit = weightUnit() }) {
-  const line = readingLine(latest, now, unit);
-  if (!line) return null;
-  return <a className="gym-bodyweight-reading" href={BODYWEIGHT_HREF}>{line}</a>;
-}
-
 // One sheet for entering, correcting and deleting: a plain decimal field in the account's unit, a
 // date that defaults to today, reaches no later than today and is fixed when the sheet opens on a dot. `onSave` and `onDelete`
 // answer null when the write landed and the refusal to draw when it did not.
@@ -63,7 +55,7 @@ export function WeighInSheet({ entry = null, fixedDate = null, onSave, onDelete 
     // A setting change only respells the input; saving keeps the amount the person typed.
     const write = weighInInput(field.text, date, undefined, field.unit);
     if (write.refusal) {
-      gymStep('bodyweight-save', 'refused');
+      gymStep('bodyweight-save', 'refused', 'domain');
       setRefusal(write.refusal);
       return;
     }
@@ -132,80 +124,40 @@ export function WeighInSheet({ entry = null, fixedDate = null, onSave, onDelete 
   );
 }
 
-// The chart: a dot per weigh-in in a stated window, and the repair path behind each dot. No second
-// door onto a new weigh-in here; that is the Weigh in action on the log, one back away.
-export function BodyweightScreen({ log }) {
-  const weights = useBodyweight(log);
+// The weight history's chart beside the log under its Bodyweight filter: a dot per weigh-in in a stated window, joined only
+// within a week, the window's caption and the gap under it, and the latest reading. `compact` draws it as the one card a
+// narrow page shows above the table. A dot opens its weigh-in through `onPick`.
+export function BodyweightChart({ weights, compact = false, onPick = null }) {
   const [windowId, setWindowId] = useState(DEFAULT_WINDOW);
-  const [fixing, setFixing] = useState(null);
   const chart = weights.weights?.chart(windowId === 'all' ? 'all' : 'recent');
   const shown = (chart?.dots ?? []).map((entry) => ({ dateLocal: entry.day.text, weightKg: entry.kg }));
-  const entry = fixing ? weights.rows.find((each) => each.dateLocal === fixing) ?? null : null;
-
+  const reading = readingLine(weights.latest, Date.now(), weights.unit);
+  const gaps = (chart?.gaps ?? []).map((gap) => gapLabel({ at: msOfDateLocal(gap.after.text) }, { at: msOfDateLocal(gap.before.text) }));
+  const tabs = <Tabs tabs={WINDOWS.map((window) => ({ value: window.id, label: window.label }))} value={windowId} onChange={setWindowId} />;
   return (
-    <section className="gym-bodyweight">
-      <Back href="#/gym/log">{t('gym.bodyweight.back')}</Back>
-      <header className="gym-bodyweight-head">
-        <h1 className="gym-title">{BODYWEIGHT_TITLE}</h1>
-        <Tabs
-          tabs={WINDOWS.map((window) => ({ value: window.id, label: window.label }))}
-          value={windowId}
-          onChange={setWindowId}
-        />
-      </header>
-
+    <section className={`gym-weight-chart${compact ? ' is-compact' : ''}`} aria-label={BODYWEIGHT_TITLE}>
+      {compact ? <div className="gym-weight-chart-head">{reading && <p>{reading}</p>}{tabs}</div>
+        : <><h2 className="gym-section-title">{BODYWEIGHT_TITLE}</h2>{tabs}</>}
       {weights.phase === 'loading' && <p className="gym-quiet">{OPENING}</p>}
-      {weights.phase === 'failed' && (
-        <p className="gym-read-failed">
-          {FAILED}
-          <Button variant="secondary" size="sm" onClick={weights.retry}>{t('gym.common.retry')}</Button>
-        </p>
-      )}
-
-      {weights.phase === 'ready' && weights.weights?.stance === 'empty' && (
-        <>
-          <p className="gym-quiet">{NO_WEIGH_INS}</p>
-          <p className="gym-quiet">{NO_WEIGH_INS_LINE}</p>
-        </>
-      )}
-      {weights.phase === 'ready' && weights.rows.length > 0 && shown.length === 0 && (
-        <p className="gym-quiet">{NO_WEIGH_INS_IN_WINDOW}</p>
-      )}
-
-      {shown.length > 0 && (
-        <div className="gym-bodyweight-chart">
-          <DotChart
-            points={chartPointsOf(shown, weights.unit)}
-            domain={chartDomainOf(weights.weights, windowId)}
-            joins={(from, to) => !chart.gaps.some((gap) => gap.after.text === from.dateLocal && gap.before.text === to.dateLocal)}
-            gapLabel={gapLabel}
-            formatValue={(value) => axisValue(value, weights.unit)}
-            formatDate={axisDate}
-            caption={chartCaption(windowId, shown.length)}
-            ariaLabel={BODYWEIGHT_TITLE}
-            onPick={(point) => setFixing(point.dateLocal)}
-          />
-        </div>
-      )}
-
-      {entry && (
-        <WeighInSheet
-          key={entry.dateLocal}
-          entry={entry}
-          unit={weights.unit}
-          fixedDate={entry.dateLocal}
-          onSave={async (write) => {
-            const refused = await weights.save(write);
-            if (!refused) setFixing(null);
-            return refused;
-          }}
-          onDelete={(dateLocal) => {
-            weights.remove(dateLocal);
-            setFixing(null);
-          }}
-          onClose={() => setFixing(null)}
+      {weights.phase === 'failed' && <p className="gym-read-failed">{FAILED} <Button variant="secondary" size="sm" onClick={weights.retry}>{t('gym.common.retry')}</Button></p>}
+      {weights.phase === 'ready' && weights.rows.length > 0 && shown.length === 0 && <p className="gym-quiet">{NO_WEIGH_INS_IN_WINDOW}</p>}
+      {shown.length > 0 && <div className="gym-weight-chart-card">
+        <DotChart
+          points={chartPointsOf(shown, weights.unit)}
+          domain={chartDomainOf(weights.weights, windowId)}
+          joins={(from, to) => !chart.gaps.some((gap) => gap.after.text === from.dateLocal && gap.before.text === to.dateLocal)}
+          gapLabel={gapLabel}
+          formatValue={(value) => axisValue(value, weights.unit)}
+          formatDate={axisDate}
+          height={compact ? 110 : 160}
+          compact={compact}
+          ariaLabel={BODYWEIGHT_TITLE}
+          onPick={onPick ? (point) => onPick(point.dateLocal) : null}
         />
-      )}
+        <p className="gym-weight-chart-caption">{[chartCaption(windowId, shown.length), ...(compact ? gaps : [])].join(' · ')}</p>
+        {!compact && gaps.map((gap) => <p className="gym-weight-chart-caption" key={gap}>{gap}</p>)}
+      </div>}
+      {!compact && reading && <p className="gym-weight-chart-reading">{reading}</p>}
     </section>
   );
 }
