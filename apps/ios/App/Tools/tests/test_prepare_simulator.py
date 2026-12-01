@@ -121,7 +121,19 @@ class PrepareSimulatorTests(unittest.TestCase):
         failure = printed.call_args_list[0]
         self.assertIn("Attempt 1 at 'Windmill CI smoke' failed", failure.args[0])
         self.assertIn("Invalid runtime: iOS-27-0", failure.args[0])
-        self.assertEqual([call[2] for call in calls if call[:2] == self.simctl][:3], ["create", "create", "boot"])
+        self.assertEqual([call[2:4] for call in calls if call[:2] == self.simctl][:3],
+                         [["create", "Windmill CI smoke"], ["create", "Windmill CI smoke 2"], ["boot", "SIM"]])
+
+    def test_a_delete_that_times_out_keeps_the_boot_s_error_and_the_retry_takes_a_fresh_name(self):
+        aborted = subprocess.CalledProcessError(-6, ["xcrun", "simctl", "bootstatus"], stderr="bootstatus died")
+        calls, run = self.answering(self.kept, failures=[("bootstatus", aborted), ("delete", subprocess.TimeoutExpired)])
+        with run, patch("builtins.print") as printed:
+            self.assertEqual("SIM", prepare_simulator.create("Windmill CI unit", self.devices))
+        messages = [call.args[0] for call in printed.call_args_list]
+        self.assertIn("bootstatus died", messages[0])
+        self.assertIn("Could not delete SIM", messages[1])
+        creates = [call[3] for call in calls if call[:3] == self.simctl + ["create"]]
+        self.assertEqual(["Windmill CI unit", "Windmill CI unit 2"], creates)
 
     def test_the_workflow_step_holds_every_attempt_at_its_longest(self):
         workflow = (Path(__file__).parents[5] / ".github/workflows/ios-app-tests.yml").read_text()

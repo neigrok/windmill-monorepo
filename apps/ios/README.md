@@ -211,11 +211,13 @@ runtime carries only the iPhone Duo; the image's iOS 27.2 runtime carries one to
 seeds English/US preferences, Live Activity consent and completed Apple Intelligence notification state before boot,
 waits for boot completion, then sets and checks accessibility automation, UTC, a fixed status bar and the software
 keyboard, with autocorrection and predictions off. A device that fails to be made, aborts its boot or outlasts seven
-minutes of it is deleted and a fresh one made once more, and both attempts fit the step's 25 minutes. The lane turns off Spotlight indexing on the runner and logs the runner's load every 15
+minutes of it is deleted and a fresh one made once more, under a new name when the failed one cannot be deleted; a create
+or delete may take five minutes on a fresh runner and any other simctl call two, and both attempts fit the step's 48
+minutes. The lane turns off Spotlight indexing on the runner and logs the runner's load every 15
 seconds. The unit tests run first, with the app as their host on the fresh device; the UI tests then start from a new
 install and run serially on that UUID, and a result check requires every selected UI test, each smoke method included,
 to run exactly once and pass, or skip for its one reason in `App/Tools/check_ui_results.py`'s `EXPECTED_SKIPS`, a
-fixture the lane does not run. A lane's budget is 50 minutes on a pull request and 110 on main; inside it the unit tests
+fixture the lane does not run. A lane's budget is 60 minutes on a pull request and 110 on main; inside it the unit tests
 stop at 30 and the UI tests at 20 on a pull request and 75 on main, so a stalled run still reports. A failed lane names
 each failed unit and UI test as an error on the run page, prints each failed UI test's app hierarchy at its failure, and
 retains its result bundles and logs, the unit tests' among them, for three days as the run's artifact

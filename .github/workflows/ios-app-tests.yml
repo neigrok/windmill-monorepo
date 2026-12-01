@@ -147,7 +147,7 @@ jobs:
     needs: [plan, build]
     if: ${{ !failure() && !cancelled() }}
     runs-on: xcode-27
-    timeout-minutes: ${{ inputs.run == 'pull-request' && 50 || 110 }}
+    timeout-minutes: ${{ inputs.run == 'pull-request' && 60 || 110 }}
     strategy:
       fail-fast: false
       matrix:
@@ -243,7 +243,7 @@ jobs:
 
       - name: Create and prepare the simulator
         id: simulator
-        timeout-minutes: 25
+        timeout-minutes: 48
         run: |
           device=$(python3 Tools/prepare_simulator.py "Windmill CI ${{ matrix.lane }}")
           echo "UI_SIMULATOR=$device" >> "$GITHUB_ENV"

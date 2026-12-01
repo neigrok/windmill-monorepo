@@ -14,13 +14,15 @@ STATUS_BAR = ("--time", "9:41", "--dataNetwork", "wifi", "--wifiMode", "active",
 # and the image's iOS 27.2 runtime needs Xcode 27.2.
 DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
-# A first boot takes 2 to 6 minutes on a runner. A device that fails or outlasts a limit is deleted and a fresh one made once
-# more. An attempt lasts at most a create, a boot, the writes, the reads and a delete at a minute each, and the boot's wait;
-# the workflow's step limit holds every attempt.
-SIMCTL_SECONDS = 60
+# A first boot takes 2 to 6 minutes on a runner, and a fresh runner's first create or delete starts CoreSimulator and the
+# runtime, which can take minutes. A device that fails or outlasts a limit is deleted and a fresh one made once more, under
+# a new name when the failed one could not be deleted. An attempt lasts at most its create and delete, its boot, writes and
+# reads, and the boot's wait; the workflow's step limit holds every attempt.
+DEVICE_SECONDS = 5 * 60
+SIMCTL_SECONDS = 2 * 60
 BOOT_SECONDS = 7 * 60
 ATTEMPTS = 2
-ATTEMPT_SECONDS = 5 * SIMCTL_SECONDS + BOOT_SECONDS
+ATTEMPT_SECONDS = 2 * DEVICE_SECONDS + 3 * SIMCTL_SECONDS + BOOT_SECONDS
 
 
 def first_boot_preferences(now):
@@ -87,23 +89,32 @@ def prepare(device, devices):
     print(f"Prepared {device}: {kept}", file=sys.stderr)
 
 
-def made(name, devices):
-    device = simctl("create", name, DEVICE_TYPE, RUNTIME)
+def deleted(device):
     try:
-        prepare(device, devices)
-        return device
-    except BaseException:
-        subprocess.run(["xcrun", "simctl", "delete", device], capture_output=True, timeout=SIMCTL_SECONDS)
-        raise
+        subprocess.run(["xcrun", "simctl", "delete", device], check=True, capture_output=True, timeout=DEVICE_SECONDS)
+        return True
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        print(f"Could not delete {device}: {error}", file=sys.stderr)
+        return False
 
 
 def create(name, devices):
+    named = name
     for attempt in range(1, ATTEMPTS + 1):
+        device = None
         try:
-            return made(name, devices)
+            device = simctl("create", named, DEVICE_TYPE, RUNTIME, timeout=DEVICE_SECONDS)
+            prepare(device, devices)
+            return device
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             detail = error.stderr.decode(errors="replace") if isinstance(error.stderr, bytes) else error.stderr or ""
-            print(f"Attempt {attempt} at {name!r} failed: {error}\n{detail.strip()[-2000:]}", file=sys.stderr)
+            print(f"Attempt {attempt} at {named!r} failed: {error}\n{detail.strip()[-2000:]}", file=sys.stderr)
+        except BaseException:
+            if device:
+                deleted(device)
+            raise
+        if device is None or not deleted(device):
+            named = f"{name} {attempt + 1}"
     raise SystemExit(f"No simulator named {name!r} booted in {ATTEMPTS} attempts.")
 
 
