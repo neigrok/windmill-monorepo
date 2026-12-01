@@ -78,21 +78,30 @@ def lanes(run):
     raise SystemExit(f"Unknown run {run!r}: pull-request, main or nightly.")
 
 
+def differences(expected, actual):
+    missing, extra = sorted(set(expected) - set(actual)), sorted(set(actual) - set(expected))
+    twice = sorted(name for name, count in Counter(actual).items() if count > 1)
+    return f"missing {missing}, not expected {extra}, named twice {twice}"
+
+
 def check(tests):
     sources = {path: path.read_text() for path in tests.rglob("*.swift")}
     declared = Counter(name for text in sources.values() for name in re.findall(r"\bclass\s+(\w+)\s*:\s*XCTestCase", text))
     for name, (file, variable) in OPT_IN.items():
         guard = f'try XCTSkipUnless(ProcessInfo.processInfo.environment["{variable}"] == "1"'
         assert declared.pop(name, 0) == 1 and guard in (tests / file).read_text(), f"{name} must stay opt-in behind {variable}"
-    full = Counter(name for classes in FULL.values() for name in classes)
-    assert declared and full == declared, f"The full run differs from the UI classes: classes={declared}, full={full}"
+    full = [name for classes in FULL.values() for name in classes]
+    assert declared and Counter(full) == declared, \
+        f"FULL in apps/ios/App/Tools/ci_lanes.py must name each standard UI class once: {differences(declared, full)}"
     assert UNIT_LANE in FULL and PROBE_LANE in FULL, f"The unit tests' lane {UNIT_LANE} or SyncProbe's {PROBE_LANE} is not a lane of the full run"
     assert set(NIGHTLY) == {name for name, (_, variable) in OPT_IN.items() if variable == "WM_NIGHTLY_UI"}, f"Nightly runs {NIGHTLY}"
     for name, methods in SMOKE.items():
-        assert name in declared, f"The smoke class {name} is not a standard UI class"
+        assert name in declared, f"SMOKE in apps/ios/App/Tools/ci_lanes.py names {name}, which is not a standard UI class"
         text = next((text for text in sources.values() if re.search(rf"\bclass\s+{name}\s*:\s*XCTestCase", text)), "")
-        missing = [method for method in methods if not re.search(rf"\bfunc\s+{method}\s*\(", text)]
-        assert not missing and len(set(methods)) == len(methods), f"Smoke methods missing from {name} or named twice: {missing or methods}"
+        undeclared = [method for method in methods if not re.search(rf"\bfunc\s+{method}\s*\(", text)]
+        twice = sorted(method for method, count in Counter(methods).items() if count > 1)
+        assert not undeclared and not twice, \
+            f"SMOKE in apps/ios/App/Tools/ci_lanes.py names {name} methods it does not declare {undeclared}, or names {twice} twice"
 
 
 def main():

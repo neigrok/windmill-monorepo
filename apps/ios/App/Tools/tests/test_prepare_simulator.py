@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from pathlib import Path
 import plistlib
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -111,6 +112,22 @@ class PrepareSimulatorTests(unittest.TestCase):
         self.assertEqual(str(failure.exception), "No simulator named 'Windmill CI smoke' booted in 2 attempts.")
         self.assertEqual([call[2] for call in calls if call[:2] == self.simctl],
                          ["create", "boot", "bootstatus", "delete", "create", "boot", "bootstatus", "delete"])
+
+    def test_a_create_that_fails_prints_its_error_and_makes_a_fresh_one(self):
+        refused = subprocess.CalledProcessError(1, ["xcrun", "simctl", "create"], stderr="Invalid runtime: iOS-27-0")
+        calls, run = self.answering(self.kept, failures=[("create", refused)])
+        with run, patch("builtins.print") as printed:
+            self.assertEqual("SIM", prepare_simulator.create("Windmill CI smoke", self.devices))
+        failure = printed.call_args_list[0]
+        self.assertIn("Attempt 1 at 'Windmill CI smoke' failed", failure.args[0])
+        self.assertIn("Invalid runtime: iOS-27-0", failure.args[0])
+        self.assertEqual([call[2] for call in calls if call[:2] == self.simctl][:3], ["create", "create", "boot"])
+
+    def test_the_workflow_step_holds_every_attempt_at_its_longest(self):
+        workflow = (Path(__file__).parents[5] / ".github/workflows/ios-app-tests.yml").read_text()
+        step = workflow.split("- name: Create and prepare the simulator", 1)[1].split("- name:", 1)[0]
+        limit = int(re.search(r"timeout-minutes: (\d+)", step)[1])
+        self.assertGreaterEqual(limit * 60, prepare_simulator.ATTEMPTS * prepare_simulator.ATTEMPT_SECONDS)
 
     def test_a_device_that_kept_another_setting_fails_the_preparation(self):
         _, run = self.answering(self.kept | {("com.apple.Accessibility", "ApplicationAccessibilityEnabled"): "0"})

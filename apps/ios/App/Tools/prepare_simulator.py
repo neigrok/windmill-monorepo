@@ -14,9 +14,13 @@ STATUS_BAR = ("--time", "9:41", "--dataNetwork", "wifi", "--wifiMode", "active",
 # and the image's iOS 27.2 runtime needs Xcode 27.2.
 DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
-# A first boot takes 2 to 7 minutes on a runner. One that fails or outlasts the limit is deleted and a fresh device booted once more.
-BOOT_SECONDS = 9 * 60
+# A first boot takes 2 to 6 minutes on a runner. A device that fails or outlasts a limit is deleted and a fresh one made once
+# more. An attempt lasts at most a create, a boot, the writes, the reads and a delete at a minute each, and the boot's wait;
+# the workflow's step limit holds every attempt.
+SIMCTL_SECONDS = 60
+BOOT_SECONDS = 7 * 60
 ATTEMPTS = 2
+ATTEMPT_SECONDS = 5 * SIMCTL_SECONDS + BOOT_SECONDS
 
 
 def first_boot_preferences(now):
@@ -46,7 +50,7 @@ def seed(preferences, policies):
         path.write_bytes(plistlib.dumps(current | settings))
 
 
-def simctl(*arguments, timeout=120):
+def simctl(*arguments, timeout=SIMCTL_SECONDS):
     return subprocess.run(["xcrun", "simctl", *arguments], check=True, capture_output=True, text=True,
                           timeout=timeout).stdout.strip()
 
@@ -83,23 +87,23 @@ def prepare(device, devices):
     print(f"Prepared {device}: {kept}", file=sys.stderr)
 
 
-def delete(device):
-    subprocess.run(["xcrun", "simctl", "delete", device], capture_output=True, timeout=120)
+def made(name, devices):
+    device = simctl("create", name, DEVICE_TYPE, RUNTIME)
+    try:
+        prepare(device, devices)
+        return device
+    except BaseException:
+        subprocess.run(["xcrun", "simctl", "delete", device], capture_output=True, timeout=SIMCTL_SECONDS)
+        raise
 
 
 def create(name, devices):
     for attempt in range(1, ATTEMPTS + 1):
-        device = simctl("create", name, DEVICE_TYPE, RUNTIME)
         try:
-            prepare(device, devices)
-            return device
+            return made(name, devices)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             detail = error.stderr.decode(errors="replace") if isinstance(error.stderr, bytes) else error.stderr or ""
-            print(f"Attempt {attempt} to boot {device} failed: {error} {detail.strip()[-2000:]}", file=sys.stderr)
-            delete(device)
-        except BaseException:
-            delete(device)
-            raise
+            print(f"Attempt {attempt} at {name!r} failed: {error}\n{detail.strip()[-2000:]}", file=sys.stderr)
     raise SystemExit(f"No simulator named {name!r} booted in {ATTEMPTS} attempts.")
 
 

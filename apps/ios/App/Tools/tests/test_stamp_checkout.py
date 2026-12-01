@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 
@@ -44,6 +45,17 @@ class StampCheckoutTests(unittest.TestCase):
         self.assertEqual(before["Sources/B.swift"], self.mtime("Sources/B.swift"))
         self.assertNotEqual(before["Sources/A.swift"], self.mtime("Sources/A.swift"))
         self.assertEqual(link, (self.root / "Link.swift").lstat().st_mtime_ns)
+
+    def test_headers_and_module_maps_keep_a_time_no_older_than_the_stamp(self):
+        for name in ("Shim.h", "Shim.hpp", "module.modulemap", "Table.inc"):
+            (self.root / "Sources" / name).write_text("int shim(void);\n")
+        self.commit()
+        started = time.time_ns()
+        stamp_checkout.stamp(self.root)
+        for name in ("Shim.h", "Shim.hpp", "module.modulemap", "Table.inc"):
+            self.assertGreaterEqual(self.mtime(f"Sources/{name}"), started)
+        blob = self.git("rev-parse", "HEAD:Sources/B.swift").strip()
+        self.assertEqual(stamp_checkout.moment(blob), self.mtime("Sources/B.swift"))
 
     def test_a_checkout_with_changes_is_refused(self):
         (self.root / "Sources/A.swift").write_text("let a = 3\n")

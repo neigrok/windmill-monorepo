@@ -55,6 +55,11 @@ def expected_tests(selection, sources):
     return expected
 
 
+def differences(expected, observed):
+    missing, extra = sorted((expected - observed).elements()), sorted((observed - expected).elements())
+    return f"missing {missing}, not selected or repeated {extra}"
+
+
 def check_results(log, expected, *, load_fixture_requested=False):
     prefix = r"Test Case '-\[WindmillUITests\.(\w+) (test\w+)\]' "
     started = Counter(re.findall(prefix + r"started\.", log))
@@ -62,9 +67,9 @@ def check_results(log, expected, *, load_fixture_requested=False):
     skipped = Counter(re.findall(prefix + r"skipped ", log))
     failed = Counter(re.findall(prefix + r"failed ", log))
     reasons = Counter(re.findall(r"-\[WindmillUITests\.(\w+) (test\w+)\] : Test skipped - ([^\r\n]+)", log))
-    assert started == expected, f"UI executions differ: expected={expected}, started={started}"
+    assert started == expected, f"UI tests started differ from the selection: {differences(expected, started)}"
     assert not failed, f"UI failures: {failed}"
-    assert passed + skipped == expected, f"UI completions differ: expected={expected}, passed={passed}, skipped={skipped}"
+    assert passed + skipped == expected, f"UI tests passed or skipped differ from the selection: {differences(expected, passed + skipped)}"
     assert all(test in EXPECTED_SKIPS for test in skipped), f"Unexpected skipped UI tests: {skipped}"
     assert not load_fixture_requested or not skipped, "The requested finite-load fixture must pass, never skip."
     allowed_reasons = Counter({(*test, EXPECTED_SKIPS[test]): count for test, count in skipped.items()})
