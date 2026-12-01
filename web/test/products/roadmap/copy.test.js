@@ -29,6 +29,7 @@ import {
   unlocksWhen,
   completedStepsToast,
   exactProgress,
+  graftedToast,
   LINK_COPIED,
   EMPTY_ROADMAP,
   LOAD_ERROR,
@@ -626,3 +627,9 @@ test('a subtree a step owns is gone into by Open subtree and says how far it is,
     ['Open tree', 'Open the subtree of Learn to sail', 'Open the tree of Learn to sail']);
 });
 
+
+test('copy — a paste under a step names it, under a step with no name says the tree in its own sentence, and at the root says neither', () => {
+  assert.deepEqual([
+    graftedToast({ count: 3, target: { label: 'Read the wind' } }), graftedToast({ count: 1, target: { label: '' } }), graftedToast({ count: 2 }),
+  ], ['Added 3 steps under “Read the wind”', 'Added 1 step under “the tree”', `Added 2 steps`]);
+});

@@ -1099,7 +1099,12 @@ export function signInWork(engine, due, { told = track } = {}) {
       settings: reader.repository(Preferences).find(new Id('prefs', Preferences), 'drawn') !== null,
     };
   });
-  const since = (days) => t('gym.signedOutWork.since', { day: dayOf(days[0]) });
+  const since = (days) => {
+    const ago = daysAgo(days[0]);
+    if (ago <= 0) return t('gym.signedOutWork.sinceToday');
+    if (ago === 1) return t('gym.signedOutWork.sinceYesterday');
+    return t('gym.signedOutWork.since', { day: shortDayLabel(days[0]) });
+  };
   const named = [
     workouts.length > 0 && { label: t('gym.signedOutWork.workouts', { count: workouts.length }),
       detail: workouts.length === 1 ? t('gym.signedOutWork.oneWorkout', { name: workouts[0].title, day: dayOf(workouts[0].at) }) : since(workouts.map((each) => each.at)) },

@@ -29,8 +29,8 @@ const ROOMS = PRODUCTS
     assets: [`/assets/${product.id}.js`, `/assets/${product.id}.css`],
   }));
 const CATALOGS = {
-  de: { '': ['/assets/i18n-entry-de.js'], '/app/journal': ['/assets/i18n-app-de.js', '/assets/i18n-journal-de.js'], '/gym': ['/assets/i18n-gym-landing-de.js'] },
-  'pt-BR': { '': ['/assets/i18n-entry-pt-BR.js'] },
+  de: { '': ['entry-de'], '/app/journal': ['app-de', 'journal-de'], '/gym': ['gym-landing-de'] },
+  'pt-BR': { '': ['entry-pt-BR'] },
 };
 const SCRIPT = bootScript(ROOMS, readLandings(PRODUCTS), grounds, ['/assets/Shell.js'], KEY, CATALOGS);
 const STATIC = staticBootScript(readGrounds(read('colors.css'), read('palettes.css'), ['clay']), KEY);
@@ -318,8 +318,8 @@ test('the boot hides the no-JS body in an app room and nowhere else', () => {
 // landing waiting for another.
 test('the boot speaks the language the app resolves from the same browser languages', () => {
   const requests = [['de-AT', 'en'], ['pt-PT'], ['in-ID'], ['en-GB', 'de'], ['ja'], [], ['zh', 'RU_ru'], [null, 'bn-BD']];
-  const script = bootScript(ROOMS, readLandings(PRODUCTS), grounds, [], KEY, Object.fromEntries(AVAILABLE_LOCALES.map((locale) => [locale, { '': [`/assets/${locale}.js`] }])));
-  const spoken = (languages) => boot('/app', { languages, script }).links.map((link) => link.href.slice('/assets/'.length, -'.js'.length))[0] ?? 'en';
+  const script = bootScript(ROOMS, readLandings(PRODUCTS), grounds, [], KEY, Object.fromEntries(AVAILABLE_LOCALES.map((locale) => [locale, { '': [locale] }])));
+  const spoken = (languages) => boot('/app', { languages, script }).links.map((link) => link.href.slice('/assets/i18n-'.length, -'.js'.length))[0] ?? 'en';
   assert.deepEqual(requests.map(spoken), requests.map((languages) => resolveLocale(languages)));
   assert.deepEqual(requests.map(spoken), ['de', 'pt-BR', 'id', 'en', 'en', 'en', 'ru', 'bn']);
 });

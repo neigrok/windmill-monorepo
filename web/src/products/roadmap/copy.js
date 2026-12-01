@@ -221,7 +221,9 @@ export function progressLabel({ done, total }) {
 }
 
 export function exactProgress({ done, upNext, locked }) {
-  return t('roadmap.progress.exact', { done: formatCount(done), upNext: formatCount(upNext), locked: formatCount(locked) });
+  return t('roadmap.progress.exact', {
+    done, doneShown: formatCount(done), upNext, upNextShown: formatCount(upNext), locked, lockedShown: formatCount(locked),
+  });
 }
 
 export function showColumn({ column }) {
@@ -327,8 +329,10 @@ export function deletedSelectionToast({ steps, links }) {
   return t('roadmap.toast.deletedLinks', { count: links, shown: formatCount(links) });
 }
 
-export function graftedToast({ count, under = null }) {
-  if (under) return t('roadmap.toast.graftedUnder', { count, shown: formatCount(count), under });
+// Under a step by its name, under one that has none (or is gone) in words of its own, and with no step at the root.
+export function graftedToast({ count, target = null }) {
+  if (target?.label) return t('roadmap.toast.graftedUnder', { count, shown: formatCount(count), under: target.label });
+  if (target) return t('roadmap.toast.graftedUnderTree', { count, shown: formatCount(count) });
   return t('roadmap.toast.grafted', { count, shown: formatCount(count) });
 }
 

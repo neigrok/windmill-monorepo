@@ -24,6 +24,7 @@ import { clocksAt, spokenClock, typedNumber, workoutView } from './workout.js';
 import '../planning/planning.css';
 import './workout.css';
 import { decimalText } from '../../../platform/i18n/index.js';
+import { ladderLabels } from '../logger/ladder.js';
 
 // The workout page (#/gym/workout): the account's open workout on this browser's copy, whichever device started it, and
 // the receipt of one it just finished. Every change is the domain's action on the copy, one write each. Coach is open
@@ -734,7 +735,7 @@ function Rack({ view, log, api, exercise, waiting }) {
         <span className="gym-live-basis" aria-hidden="true">{basis}</span>
       </label>
       <span className="gym-live-ladder">
-        {WeightLadder.labels(rack.weightKg).map((label, at) => (
+        {ladderLabels(rack.weightKg).map((label, at) => (
           <button key={at} type="button" aria-label={t('gym.workout.stepLoad', { step: label, basis })} onMouseDown={(event) => event.preventDefault()}
             onClick={() => stepLoad(at < 2 ? -1 : 1, at === 0 || at === 3)}>
             {label}

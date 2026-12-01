@@ -72,8 +72,9 @@ function assetsFor(bundle, modules, alreadyNamed = []) {
   return assets.filter((asset) => !alreadyNamed.includes(asset));
 }
 
-// The catalogs a page awaits before its first message in `locale`: the catalog chunks the chunks it loads import, by
-// page path (the entry's under '').
+// The catalogs a page awaits before its first message in `locale`, by page path (the entry's under '', and a path's
+// beyond the entry's), each named as its chunk is past `/assets/i18n-` and before `.js`.
+const CATALOG_URL = /^\/assets\/i18n-([A-Za-z0-9_-]+)\.js$/;
 function catalogsFor(bundle, modulesByPath, locale) {
   if (!bundle) return {};
   const owner = (module) => Object.values(bundle).find(
@@ -87,16 +88,19 @@ function catalogsFor(bundle, modulesByPath, locale) {
       seen.add(chunk.fileName);
       for (const name of chunk.dynamicImports ?? []) {
         const imported = bundle[name];
-        if (imported?.modules && Object.keys(imported.modules).every((id) => catalogLocale(id) === locale)) found.add(`/${name}`);
+        if (!imported?.modules || !Object.keys(imported.modules).every((id) => catalogLocale(id) === locale)) continue;
+        const named = CATALOG_URL.exec(`/${name}`);
+        if (!named) throw new Error(`appBoot: the catalog chunk ${name} is not named /assets/i18n-<name>.js, so the boot could not preload it`);
+        found.add(named[1]);
       }
       for (const name of chunk.imports ?? []) walk(bundle[name]);
     };
     chunks.forEach(walk);
     return [...found].sort();
   };
-  const entry = Object.values(bundle).filter((chunk) => chunk.isEntry);
-  return Object.fromEntries(Object.entries({ '': entry, ...Object.fromEntries(Object.entries(modulesByPath)
-    .map(([path, modules]) => [path, modules.map(owner)])) }).map(([path, chunks]) => [path, catalogs(chunks)]).filter(([, urls]) => urls.length));
+  const entry = catalogs(Object.values(bundle).filter((chunk) => chunk.isEntry));
+  const pages = Object.entries(modulesByPath).map(([path, modules]) => [path, catalogs(modules.map(owner)).filter((name) => !entry.includes(name))]);
+  return Object.fromEntries([['', entry], ...pages].filter(([, names]) => names.length));
 }
 
 // `theme` null means the room follows the device.
@@ -142,7 +146,8 @@ const resolveLanguage = `var A=${JSON.stringify(AVAILABLE_LOCALES)},q=(typeof na
 function lg(s){s=String(s).toLowerCase().replace(/_/g,'-').split('-')[0];return s==='in'?'id':s}
 find:for(var y=0;y<q.length;y++){for(var z=0;z<A.length;z++){if(lg(A[z])===lg(q[y])){x=A[z];break find}}}`;
 
-// `catalogs` holds, by locale other than the source, the catalog chunks each page path awaits (the entry's under '').
+// `catalogs` holds, by locale other than the source, the catalog chunks each page path awaits (the entry's under ''), by
+// the name between /assets/i18n- and .js.
 // A visitor in another language preloads them with the page's code, and a landing's first HTML, written in the source
 // language, stays hidden until the page draws in the visitor's language (BOOT_STYLE bounds the wait).
 export function bootScript(rooms, landings, grounds, neutral, storageKey, catalogs = {}) {
@@ -156,7 +161,7 @@ else{for(var j=0;j<L.length;j++){if(p===L[j][0]||p===L[j][0]+'/'){k='landing';b=
 if(!k)return;
 ${resolveTheme(storageKey)}
 ${resolveLanguage}
-if(x!=='${SOURCE_LOCALE}'){var c=C[x]||{};a=a.concat(c['']||[],c[w]||[]);if(k==='landing')d.setAttribute('data-wm-awaits-language',x)}
+if(x!=='${SOURCE_LOCALE}'){var c=C[x]||{},e=(c['']||[]).concat(c[w]||[]);for(var f=0;f<e.length;f++)a=a.concat('/assets/i18n-'+e[f]+'.js');if(k==='landing')d.setAttribute('data-wm-awaits-language',x)}
 for(var n=0;n<a.length;n++){var l=document.createElement('link'),u=a[n];
 if(u.slice(-4)==='.css'){l.rel='preload';l.as='style'}else{l.rel='modulepreload'}
 l.crossOrigin='';l.href=u;document.head.appendChild(l)}

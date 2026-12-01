@@ -166,6 +166,8 @@
   "gym.signedOutWork.changes": "{count, plural, one {# change} other {# changes}}",
   "gym.signedOutWork.oneWorkout": "{name} · {day}",
   "gym.signedOutWork.since": "since {day}",
+  "gym.signedOutWork.sinceToday": "since today",
+  "gym.signedOutWork.sinceYesterday": "since yesterday",
   "gym.signedOutWork.held": "training",
   "gym.workout.untitled": "Workout",
   "gym.landingHead.title": "Workout Log for Lifters on a Program | Windmill Gym",
