@@ -2,6 +2,7 @@
   "shell.chrome.home": "Home",
   "shell.chrome.homeMark": "Windmill — home",
   "shell.chrome.rooms": "Rooms",
+  "shell.chrome.roomActions": "More actions",
   "shell.home.notOpen": "not open yet",
   "shell.home.preOpenBody": "{tagline} — no room in here yet, and its landing says where it stands.",
   "shell.home.readAbout": "Read about it →",

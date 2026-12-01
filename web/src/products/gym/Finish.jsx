@@ -47,7 +47,7 @@ export function FinishScreen({ id, log, signedIn = false }) {
   if (view.phase === 'failed') {
     return (
       <>
-        <Back href={sessionHref(id)}>{t('gym.finish.sessionDetail')}</Back>
+        <Back href={sessionHref(id)}>{t('gym.finish.backToLog')}</Back>
         <p className="gym-read-failed">
           {t('gym.finish.readFailed')}
           <Button variant="secondary" size="sm" onClick={view.retry}>{t('gym.common.retry')}</Button>
@@ -70,7 +70,7 @@ export function FinishScreen({ id, log, signedIn = false }) {
 
   return (
     <section className="gym-finish-screen">
-      <Back href={sessionHref(id)}>{t('gym.finish.sessionDetail')}</Back>
+      <Back href={sessionHref(id)}>{t('gym.finish.backToLog')}</Back>
       <h1 className="gym-title">{head.title}</h1>
       <p className="gym-finish-subtitle">{head.subtitle}</p>
       <p className="gym-finish-when">{head.when}</p>

@@ -2365,8 +2365,9 @@ Android. It and the product differ in these places.
   *The log*, and Android uses it for both its tab and root title. Code still differs: Android
   *Exercise {i} / {n}* (`presentation/LiveSession.kt:134`), *Rename movement*,
   *No sessions yet*, *First session*, *This session*, *Discard session*, *Check my
-  last session.* (`LoggerScreen.kt`, `LogScreen.kt`, `AssemblySheet.kt`, `FinishScreen.kt`); the web's *No sessions yet.*, *no
-  session · …* and Coach's *… sessions* receipt (`Log.jsx`, `progress.js`, `coach.js`, `DateJump.jsx`).
+  last session.* (`LoggerScreen.kt`, `LogScreen.kt`, `AssemblySheet.kt`, `FinishScreen.kt`); the web's filtered log's
+  *No {movement} sessions*, and the progress rail's and the record's *# sessions* and *no session · …*
+  (`logbook/history.js`, `progress.js`, `record.js`).
 
 ### Figma reconciliation
 
@@ -2415,6 +2416,14 @@ Android. It and the product differ in these places.
   marker; a clipped drawing is not a usable scroll state.
 - **The gym web room opens on The log.** `#/gym` draws The log and the routines list lives at `#/gym/routines`; every
   web shell reads The log · Routines · Coach. WD8.4, the signed-out first visit, still draws that visit landing on Routines.
+- **WL · The log as a paper table.** The build differs from the Gym file's WL section (`2255:17816`) in four places:
+  - WL.9 draws a band for a workout still open; the build draws none, and the room's WorkoutBar carries it.
+  - WL.2's note puts the Bodyweight filter at `?exercise=bodyweight`; the build reads `?only=bodyweight`.
+  - The Routine head's list (`2268:20841`) offers a Free session entry; the build offers none, because the history query
+    cannot ask for workouts without a routine.
+  - Under 1360 a Movement filter shows that movement's compact card in place of its chart, a state no frame draws.
+
+  The old Record / Log boards and Start here's *02 · The log* paragraph describe the list-and-reader log the table replaced.
 - **F59 · Web navigation.** The owner deferred navigation changes. Reconcile narrow Coach
   shortcuts, contextual rail, public-reader chrome, back glyphs, sheet scrims and the empty-filter
   Log footer. Preserve Rename, More movement facts and contextual Log/Workout actions where a

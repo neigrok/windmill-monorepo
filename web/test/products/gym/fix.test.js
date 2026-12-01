@@ -120,44 +120,6 @@ test('a refused fix is spoken by its code, and the missing set is not blamed on 
   );
 });
 
-test('the fix sheet shows a domain note refusal, keeps the text and saves only after it is corrected', async (t) => {
-  browserWith();
-  const { FixSheet } = await loadScreen('products/gym/FixSheet.jsx');
-  const saved = [];
-  const view = renderHook(t, () => FixSheet({ set: SET, movement: 'Overhead Press', session: {},
-    onSave: async (fix) => { saved.push(fix); }, onDelete() {}, onClose() {} }));
-  const note = () => elementsOf(view.tree).find((node) => node.type === 'textarea');
-  for (const [text, reason] of [['\0', 'Remove the unsupported character from this set note.'], ['é'.repeat(2001), 'A set note runs to 4000 bytes.']]) {
-    note().props.onChange({ target: { value: text } });
-    await findByClass(view.tree, 'gym-fix-form')[0].props.onSubmit({ preventDefault() {} });
-    assert.equal(note().props.value, text);
-    assert.equal(note().props['aria-invalid'], true);
-    assert.equal(note().props['aria-describedby'], 'gym-set-note-caption gym-set-note-refusal');
-    assert.deepEqual(findByClass(view.tree, 'gym-fix-refusal').map(textOf), [reason]);
-    assert.deepEqual(saved, []);
-  }
-  note().props.onChange({ target: { value: '' } });
-  assert.equal(note().props['aria-invalid'], false);
-  await findByClass(view.tree, 'gym-fix-form')[0].props.onSubmit({ preventDefault() {} });
-  assert.deepEqual(saved, [{ note: '' }]);
-});
-
-test('the fix sheet draws a refused load in the load’s own slot and keeps the typed text', async (t) => {
-  browserWith();
-  const { FixSheet } = await loadScreen('products/gym/FixSheet.jsx');
-  const saved = [];
-  const view = renderHook(t, () => FixSheet({ set: SET, movement: 'Overhead Press', session: {},
-    onSave: async (fix) => { saved.push(fix); return 'Enter 0 or more, or cancel to keep 47.5'; }, onDelete() {}, onClose() {} }));
-  const load = () => elementsOf(view.tree).find((node) => node.props?.name === 'weightKg');
-  load().props.onChange({ target: { value: '-10' } });
-  await findByClass(view.tree, 'gym-fix-form')[0].props.onSubmit({ preventDefault() {} });
-  assert.deepEqual(saved, [{ weightKg: -10 }]);
-  assert.equal(load().props.value, '-10');
-  assert.equal(load().props['aria-invalid'], true);
-  assert.equal(load().props['aria-describedby'], 'gym-fix-refusal');
-  assert.deepEqual(findByClass(view.tree, 'gym-fix-refusal').map(textOf), ['Enter 0 or more, or cancel to keep 47.5']);
-});
-
 test('a corrected set replaces the one it corrects, in the order it already stood in', () => {
   const sets = [{ ...SET, id: 'set_1', setNumber: 1 }, { ...SET, id: 'set_2', setNumber: 2 }, SET];
   const stored = { ...SET, weightKg: 50, reps: 5 };

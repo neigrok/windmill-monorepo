@@ -43,11 +43,3 @@ export function publicLogHref(token, filters = {}) {
   if (filters.selected) query.set('session', filters.selected);
   return `#/gym/shared-log/${encodeURIComponent(token)}${query.size ? `?${query}` : ''}`;
 }
-
-export function sharedSetScheme(sets) {
-  if (sets.length < 2) return null;
-  const first = sets[0];
-  if (!sets.every((set) => set.weightKg === first.weightKg && set.reps === first.reps)) return null;
-  if (first.weightKg === 0) return t('gym.logbook.schemeBodyweight', { sets: sets.length, reps: first.reps });
-  return t('gym.logbook.scheme', { sets: sets.length, reps: first.reps, load: new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(first.weightKg) });
-}

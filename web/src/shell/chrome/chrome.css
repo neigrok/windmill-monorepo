@@ -200,6 +200,14 @@ a.wm-switch-btn:hover {
     grid-template-columns: minmax(0, 1fr) auto auto;
   }
 
+  .wm-head.wm-head--actions {
+    grid-template-columns: 32px minmax(0, 1fr) auto 32px;
+  }
+
+  .wm-head.wm-head--status.wm-head--actions {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+  }
+
   .wm-head--shared .wm-switch-btn[aria-current='page'] {
     background: transparent;
   }

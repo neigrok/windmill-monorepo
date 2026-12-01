@@ -32,11 +32,3 @@ test('recipient reads omit credentials and request complete progress', async (t)
   ]);
 });
 
-test('public equal set facts collapse as kg independently of owner pounds and without private set kinds', async (t) => {
-  const originalUnit = weightUnit();
-  spellWeightsIn('lb');
-  t.after(() => spellWeightsIn(originalUnit));
-  const { sharedSetScheme } = await import('../../../../src/products/gym/share/logShare.js');
-  assert.equal(sharedSetScheme([{ weightKg: 60, reps: 8 }, { weightKg: 60, reps: 8 }]), '2 × 8 · 60');
-  assert.equal(sharedSetScheme([{ weightKg: 60, reps: 8 }, { weightKg: 62.5, reps: 8 }]), null);
-});

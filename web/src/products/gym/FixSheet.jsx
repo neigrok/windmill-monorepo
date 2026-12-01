@@ -1,65 +1,74 @@
-import React, { useRef, useState } from 'react';
-import { Button } from '../../design-system/index.js';
+import React, { useState } from 'react';
+import { Minus, Plus } from 'lucide-react';
+import { Sheet } from '../../design-system/index.js';
 import { t } from './i18n/index.js';
-import { fixOf, fixSubtitle, SET_NOTE_CAPTION, SET_NOTE_LABEL, setNoteRefusal, showsSetNoteCount, setNoteCountLabel, isSetNoteOverCap } from './fix.js';
-import { alsoReadsLabel, dayLabel, loadBasisLabel, setLoadLabel } from './log.js';
+import { isSetNoteOverCap, setNoteCountLabel, setNoteRefusal, showsSetNoteCount } from './fix.js';
+import { alsoReadsLabel, fmtKg, loadBasisLabel } from './log.js';
 import { KG } from './units.js';
-import { correctionScheme, readSetFields, setFields } from './correction/correction.js';
+import { readSetFields } from './correction/correction.js';
 
-export function FixSheet({ set, sets = [set], movement, exercise, session, onSave, onDelete, onClose }) {
-  const [draft, setDraft] = useState(() => setFields(set));
-  const [failure, setFailure] = useState(null);
+// Fix set on a phone, from a set of the log (WL.5 · 390): Cancel and Save in its head, the load focused over the reps'
+// stepper, the set's note, and Delete set last. The load is typed in kilograms, as every gym field is, and says what it also
+// reads in pounds. It sends only the load, reps and note that changed.
+// `set` is the table's cell; `onSave(changes)` answers null when the fix landed and the refusal to draw when it did not.
+export function FixSheet({ set, ordinal, movement, day, exercise = null, note = '', onSave, onDelete, onClose }) {
+  const shownLoad = fmtKg(set.weightKg);
+  const [load, setLoad] = useState(shownLoad);
+  const [reps, setReps] = useState(String(set.reps));
+  const [text, setText] = useState(note);
+  const [refusal, setRefusal] = useState(null);
   const [busy, setBusy] = useState(false);
-  const form = useRef(null);
-  const parsed = readSetFields(draft);
-  const noteRefusal = parsed.field === 'note' ? parsed.reason : setNoteRefusal(draft.note);
-  const group = sets.filter((row) => row.exerciseId === set.exerciseId);
   const basis = loadBasisLabel(exercise, 0, KG);
+  const noteRefusal = setNoteRefusal(text);
+  const step = (by) => {
+    const count = Number(reps);
+    setRefusal(null);
+    setReps(String(Number.isInteger(count) ? Math.max(1, count + by) : set.reps));
+  };
   const save = async (event) => {
     event.preventDefault();
     if (busy) return;
-    if (parsed.reason) {
-      setFailure(parsed);
-      form.current?.querySelector(`[name="${parsed.field}"]`)?.focus();
-      return;
-    }
+    const parsed = readSetFields({ weightKg: load, reps, note: text });
+    if (parsed.reason) { setRefusal(parsed.reason); return; }
+    const weightKg = load === shownLoad ? set.weightKg : parsed.value.weightKg;
+    const changes = { ...(weightKg !== set.weightKg ? { weightKg } : {}), ...(parsed.value.reps !== set.reps ? { reps: parsed.value.reps } : {}),
+      ...(text !== note ? { note: text } : {}) };
     setBusy(true);
-    const reason = await onSave(fixOf(set, parsed.value));
-    if (reason) {
-      setFailure({ reason, field: 'weightKg' });
-      form.current?.querySelector('[name="weightKg"]')?.focus();
-    }
+    const refused = await onSave(changes);
     setBusy(false);
+    if (refused) setRefusal(refused);
   };
-  const update = (field, value) => { setFailure(null); setDraft({ ...draft, [field]: value }); };
-  return <section className="gym-fix-page" aria-label={t('gym.fix.title')}>
-    <header className="gym-fix-head">
-      <div><h1 className="gym-title">{t('gym.fix.title')}</h1><p className="gym-fix-sub">{fixSubtitle(movement, set)}{session.startedAt != null ? ` · ${dayLabel(session.startedAt)}` : ''}</p></div>
-      <button type="button" className="gym-fix-cancel" onClick={onClose} disabled={busy}>{t('gym.common.cancel')}</button>
-    </header>
-    <form ref={form} className="gym-fix-form" onSubmit={save}>
-      <fieldset disabled={busy}>
-        <p className="gym-fix-units">{t('gym.fix.unitsLine', { basis })}</p>
-        <div className="gym-fix-movement"><h2>{movement}</h2><p>{correctionScheme(group.map((row) => ({ fields: setFields(row) })))}</p></div>
-        {group.map((row) => row.id !== set.id ? <div key={row.id} className="gym-fix-sibling"><span className="gym-set-rail" aria-hidden="true"><i /></span><span>{setLoadLabel(row, 'kg')}</span></div> : <React.Fragment key={row.id}>
-          <div className="gym-fix-row">
-            <span className="gym-set-rail" aria-hidden="true"><i /></span>
-            <input className="gym-num" style={{ '--gym-number-chars': Math.max(2, draft.weightKg.length) }} name="weightKg" inputMode="decimal" aria-label={t('gym.fix.loadIn', { basis })} aria-invalid={failure?.field === 'weightKg'} aria-describedby={failure?.field === 'weightKg' ? 'gym-fix-refusal' : undefined} value={draft.weightKg} onChange={(event) => update('weightKg', event.target.value)} />
-            <span className="gym-number-times" aria-hidden="true">×</span>
-            <input className="gym-num" style={{ '--gym-number-chars': Math.max(2, draft.reps.length) }} name="reps" inputMode="numeric" aria-label={t('gym.fix.reps')} aria-invalid={failure?.field === 'reps'} aria-describedby={failure?.field === 'reps' ? 'gym-fix-refusal' : undefined} value={draft.reps} onChange={(event) => update('reps', event.target.value)} />
-            <button type="button" className="gym-fix-remove" aria-label={t('gym.fix.deleteSet')} onClick={onDelete}>×</button>
-          </div>
-          {failure && failure.field !== 'note' && <p id="gym-fix-refusal" className="gym-fix-refusal" role="alert">{failure.reason}</p>}
-          <div className="gym-fix-extra">
-            {alsoReadsLabel(parsed.value?.weightKg) && <p className="gym-quiet">{alsoReadsLabel(parsed.value.weightKg)}</p>}
-            <label className="gym-fix-note" htmlFor="gym-set-note"><span>{SET_NOTE_LABEL}{showsSetNoteCount(draft.note) && <span className={isSetNoteOverCap(draft.note) ? 'gym-name-count is-over' : 'gym-name-count'}>{setNoteCountLabel(draft.note)}</span>}</span><textarea rows="1" name="note" id="gym-set-note" aria-label={SET_NOTE_LABEL} aria-describedby={noteRefusal ? 'gym-set-note-caption gym-set-note-refusal' : 'gym-set-note-caption'} aria-invalid={Boolean(noteRefusal)} placeholder={t('gym.fix.notePlaceholder')} value={draft.note} onChange={(event) => update('note', event.target.value)} /></label>
-            <p id="gym-set-note-caption" className="gym-fix-note-caption">{SET_NOTE_CAPTION}</p>
-            {noteRefusal && <p id="gym-set-note-refusal" className="gym-fix-refusal" role="alert">{noteRefusal}</p>}
-          </div>
-        </React.Fragment>)}
-      </fieldset>
-      <p className="gym-fix-proof">{t('gym.fix.proof')}</p>
-      <footer className="gym-fix-actions"><button type="button" className="gym-fix-delete" onClick={onDelete} disabled={busy}>{t('gym.fix.deleteSet')}</button><Button type="submit" disabled={busy} ariaBusy={busy}>{busy ? t('gym.fix.saving') : t('gym.fix.saveChanges')}</Button></footer>
-    </form>
-  </section>;
+  return (
+    <Sheet label={t('gym.fix.title')} onClose={onClose} className="gym-fix-sheet">
+      <form onSubmit={save}>
+        <header className="gym-fix-sheet-head">
+          <button type="button" onClick={onClose} disabled={busy}>{t('gym.common.cancel')}</button>
+          <span><strong>{t('gym.fix.title')}</strong><small>{t('gym.logbook.fixSubtitle', { ordinal, movement, day })}</small></span>
+          <button type="submit" className="is-save" disabled={busy || Boolean(noteRefusal)}>{t('gym.common.save')}</button>
+        </header>
+        <label className="gym-fix-sheet-load">
+          <input name="weightKg" inputMode="decimal" autoFocus value={load} aria-label={t('gym.fix.loadIn', { basis })} aria-invalid={refusal !== null}
+            aria-describedby={refusal ? 'gym-fix-sheet-refusal' : undefined}
+            onFocus={(event) => event.currentTarget.select()} onChange={(event) => { setRefusal(null); setLoad(event.target.value); }} />
+          <span aria-hidden="true">{basis}</span>
+        </label>
+        {alsoReadsLabel(set.weightKg) && <p className="gym-fix-sheet-also">{alsoReadsLabel(set.weightKg)}</p>}
+        <span className="gym-fix-sheet-reps">
+          <button type="button" aria-label={t('gym.logbook.fewerReps')} onClick={() => step(-1)}><Minus size={18} aria-hidden="true" /></button>
+          <label>
+            <input name="reps" inputMode="numeric" value={reps} aria-label={t('gym.logbook.repsField')} onChange={(event) => { setRefusal(null); setReps(event.target.value); }} />
+            <span aria-hidden="true">{t('gym.logbook.repsUnit', { count: Number(reps) || 0 })}</span>
+          </label>
+          <button type="button" aria-label={t('gym.logbook.moreReps')} onClick={() => step(1)}><Plus size={18} aria-hidden="true" /></button>
+        </span>
+        <label className="gym-fix-sheet-note">
+          <span>{t('gym.logbook.note')}</span>
+          <input name="note" value={text} placeholder={t('gym.logbook.addNote')} aria-invalid={Boolean(noteRefusal)} onChange={(event) => { setRefusal(null); setText(event.target.value); }} />
+          {showsSetNoteCount(text) && <small className={isSetNoteOverCap(text) ? 'gym-name-count is-over' : 'gym-name-count'}>{setNoteCountLabel(text)}</small>}
+        </label>
+        {(refusal || noteRefusal) && <p id="gym-fix-sheet-refusal" className="gym-fix-sheet-refusal" role="alert">{refusal ?? noteRefusal}</p>}
+        <button type="button" className="gym-fix-sheet-delete" onClick={onDelete} disabled={busy}>{t('gym.logbook.deleteSet')}</button>
+      </form>
+    </Sheet>
+  );
 }
