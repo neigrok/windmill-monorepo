@@ -59,7 +59,13 @@ struct LoadField: View {
     case logged, planned
     var clearable: Bool { self == .planned }
     var well: Bool { self == .logged }
-    var placeholder: String { self == .planned ? String(localized: "Last time") : String(localized: "Load", comment: "The weight a set lifts") }
+    var placeholder: String {
+      self == .planned
+        ? String(localized: "rack.placeholder.last-time", defaultValue: "Last time",
+                 comment: "A planned load field's placeholder, the load left to last time's; it sets the field's width, so keep it no wider than the English")
+        : String(localized: "rack.placeholder.load", defaultValue: "Load",
+                 comment: "The rack's load field placeholder; it sets the field's width, so keep it no wider than the English (German: Last)")
+    }
   }
 
   @Binding var load: Double?

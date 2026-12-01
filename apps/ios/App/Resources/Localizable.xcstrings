@@ -7033,6 +7033,30 @@
         }
       }
     },
+    "rack.placeholder.last-time" : {
+      "comment" : "A planned load field's placeholder, the load left to last time's; it sets the field's width, so keep it no wider than the English",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Last time"
+          }
+        }
+      }
+    },
+    "rack.placeholder.load" : {
+      "comment" : "The rack's load field placeholder; it sets the field's width, so keep it no wider than the English (German: Last)",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Load"
+          }
+        }
+      }
+    },
     "read" : {
       "comment" : "A connected tool may read the log"
     },
