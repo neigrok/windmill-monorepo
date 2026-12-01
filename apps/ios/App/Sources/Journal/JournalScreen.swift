@@ -354,7 +354,7 @@ struct JournalScreen: View {
       .font(ShellType.meta).lineSpacing(3).foregroundStyle(JournalPalette.inkFaint).inkAnchor("privacy", enabled: inkMounted, frames: $inkFrames)
   }
 
-  // The page's day in capitals, its weekday, day and month as the app's locale orders them: *MON 1 DEC*, *MO., 1. DEZ.*
+  // The page's day in capitals, its weekday, day and month as the app's locale orders them: *WED, SEP 23*, *MI. 23. SEPT.*
   func date(_ day: LocalDay) -> String {
     let noon = Calendar(identifier: .gregorian).date(from: DateComponents(timeZone: .gmt, year: day.year, month: day.month, day: day.day, hour: 12))!
     return noon.formatted(Date.FormatStyle(locale: .app, timeZone: .gmt).weekday(.abbreviated).day().month(.abbreviated)).uppercased(with: .app)
