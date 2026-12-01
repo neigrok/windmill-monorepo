@@ -1271,7 +1271,7 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   their own values.
 - **Shell · signed-in avatar size.** The Shared Shell's Signed in variants (290:7065, 290:7079) draw a 28px avatar whose initial sits at the top. The shipped seat renders a 30px avatar centred in a 44px target, matching the Signed out variants (642:20246, 642:20267). Redraw the Signed in variants at 30px.
 - **Board · Shell at 200% text.** The Shell defines no reflow: from 744px `web/src/shell/chrome/chrome.css` keeps room links in
-  one row of 44px-high targets with no fill, bold-width reservation and `white-space: nowrap`. Below 744px room links are
+  one row of 44px-high targets with no fill, each holding its width at the current room's 500, and `white-space: nowrap`. Below 744px room links are
   30px high with `white-space: nowrap`; Home, journal and gym use a filled active pill. The 18.05 specimen (380:18803) leaves
   the Shell out. Proposed, awaiting the owner: the links fold into one current-room menu by em width (phone 25.23–25.24).
   The Shell owner draws it in the Shell file and builds it.
@@ -2454,9 +2454,12 @@ Android. It and the product differ in these places.
   - The Design System library carries the parts, the `Gym/Web/*` styles and the gym night tertiary, and waits for the
     owner's Publish. Until then the product files draw Buttons at 700 (the Gym file's Button `2307:21735` says *Weight is
     always 700*), Tabs at 700, the gym night tertiary at `#898E88`, and no lifted tertiary for roadmap or journal.
-  - Still bold in the library, outside the owner's approval, and left as they are in code: the Dialog title, the Tooltip,
-    the `Display/*` and `Shell/*` styles. The Input's field label stays 700 too, and the gym's movement form label
+  - Still bold in the library, outside the owner's approval, and left as they are in code: the Dialog title, the Tooltip
+    and the `Display/*` styles. The Input's field label stays 700 too, and the gym's movement form label
     (`.gym-name-label`) matches it.
+  - The `/app` bar is lighter in code than in the library's `Shell/*` styles: the current room at 500 and told by its ink,
+    the other rooms and the room's status at 400, Sign in and the seat's Account label at 500
+    (`web/src/shell/chrome/chrome.css`), and the room switch a standalone room draws (`ProductSwitcher.jsx`) at 400 and 500.
   - WL.15 aligns the shell bar's Weigh in popover with the right edge of the room's actions; the build keeps a popover under
     its opener and 16px inside the page, which puts it 40px further right at 1440.
   - WL.4 draws the rail's window chips and Record ↗ at 500; the build sets the chips at Small 400, as the ramp's chips are,
