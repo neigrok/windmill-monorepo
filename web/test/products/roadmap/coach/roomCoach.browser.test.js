@@ -262,29 +262,43 @@ test('"mark Tie a bowline done" marks it: the conversation shows the receipt, th
   });
 });
 
-test('a reader\'s Coach reads "Read-only", asks about this roadmap, is offered the reads alone, and a change it is asked for leaves no receipt and no band', async (t) => {
+test('a reader\'s head carries Coach\'s ✦ before Share and Fork, named and keyed as the owner\'s; its Coach reads "Read-only", asks about this roadmap, is offered the reads alone, a change it is asked for leaves no receipt and no band, and Esc gives focus back to the ✦; with the switch off the head has no ✦', async (t) => {
   const owners = await room.ownersRoom(t);
   await owners.close();
   const context = await room.browser.newContext(DESK);
   t.after(() => context.close());
+  const doors = (page) => page.locator('.wm-head').evaluate((head) => [...head.querySelectorAll('[data-room-action]')].map((control) => control.dataset.roomAction));
   const page = await room.open(context, { account: 'u_reader', address: `#/t/${TREE}` });
-  // A reader's head carries Share and Fork and no ✦: ⌘K and a step's menu are a reader's doors to Coach.
   await page.locator('.st-roadmap-progress').waitFor();
-  await page.locator('.wm-head [data-room-action="share"]').waitFor();
-  const door = await page.locator('[data-room-action="coach"]').count();
-  await page.keyboard.press('Meta+k');
+  const summon = page.locator('.wm-head [data-room-action="coach"]');
+  await summon.waitFor();
+  await summon.hover();
+  const tooltip = summon.locator('..').locator(':scope > span');
+  await tooltip.waitFor();
+  const head = { doors: await doors(page), tooltip: await tooltip.textContent(),
+    name: await summon.getAttribute('aria-label'), keys: await summon.getAttribute('aria-keyshortcuts') };
+  await summon.click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
   await panel.waitFor();
-  const fresh = { door, scope: await panel.locator('.st-coach-scope').innerText(), placeholder: await panel.locator('.st-coach-input').getAttribute('placeholder'), greeting: await log(page) };
+  const fresh = { scope: await panel.locator('.st-coach-scope').innerText(), placeholder: await panel.locator('.st-coach-input').getAttribute('placeholder'), greeting: await log(page) };
   await play(page, { calls: [{ name: 'set_progress', input: { treeId: TREE, nodeId: 'bowline', status: 'complete' } }] }, { text: 'I can’t change Learn to sail: it isn’t yours.' });
   await ask(page, 'Mark Tie a bowline done');
   await answered(page, 'I can’t change Learn to sail');
   await settled(page);
-  assert.deepEqual({ fresh, log: await log(page), offered: await page.evaluate(() => window.aiAsked[0].tools), receipts: await panel.locator('.st-coach-receipt').count(),
-    bands: await page.locator('.st-board-toast').count(), marks: room.serverRows('overlay').filter((row) => row.id === 'bowline').length, failures: page.failures }, {
-    fresh: { door: 0, scope: 'Learn to sail · Read-only', placeholder: 'Ask about this roadmap', greeting: ['Hi, I’m Coach. I know Learn to sail — every step.'] },
-    log: ['Mark Tie a bowline done', 'I can’t change Learn to sail: it isn’t yours. | Read Learn to sail · 8 steps'],
-    offered: ['get_tree', 'get_nodes', 'find_nodes', 'get_progress', 'get_diagnostics'], receipts: 0, bands: 0, marks: 0, failures: [],
+  const asked = { log: await log(page), offered: await page.evaluate(() => window.aiAsked[0].tools), receipts: await panel.locator('.st-coach-receipt').count(),
+    bands: await page.locator('.st-board-toast').count(), marks: room.serverRows('overlay').filter((row) => row.id === 'bowline').length };
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement.matches('.wm-head [data-room-action="coach"]'));
+  const off = await room.open(context, { account: 'u_reader', address: `#/t/${TREE}`, coach: false });
+  await off.locator('.wm-head [data-room-action="share"]').waitFor();
+  assert.deepEqual({ head, fresh, asked, opened: await told(page, 'roadmap_coach_opened'), off: await doors(off), failures: [page.failures, off.failures] }, {
+    head: { doors: ['coach', 'share', 'fork'], tooltip: 'Coach⌘K', name: 'Coach', keys: 'Meta+K' },
+    fresh: { scope: 'Learn to sail · Read-only', placeholder: 'Ask about this roadmap', greeting: ['Hi, I’m Coach. I know Learn to sail — every step.'] },
+    asked: { log: ['Mark Tie a bowline done', 'I can’t change Learn to sail: it isn’t yours. | Read Learn to sail · 8 steps'],
+      offered: ['get_tree', 'get_nodes', 'find_nodes', 'get_progress', 'get_diagnostics'], receipts: 0, bands: 0, marks: 0 },
+    opened: ['roadmap_coach_opened {"entry":"head","frame":"docked"}'],
+    off: ['share', 'fork'], failures: [[], []],
   });
 });
 

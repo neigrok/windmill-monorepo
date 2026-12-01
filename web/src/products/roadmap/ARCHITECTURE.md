@@ -105,8 +105,8 @@ tabs that do not fit beside the head's ends scroll, the current room's in view.
 (`shell/roomActions.jsx`) once the room stands on a roadmap it has read, and releases the lease as the room leaves. An
 owner gets Share (an icon), ✦ (an icon, Coach where its switch has it, else Ask AI, its tooltip naming ⌘K) and the
 labelled New step, with Activity (A), Export, Roadmap settings and Keyboard shortcuts behind the head's ⋯, Keyboard
-shortcuts only while a fine pointer may be present. A visitor gets Share and the labelled Fork. Under 760px the head's
-⋯ holds them all. An owner's Share hangs `ShareDialog` from the icon that chose it; from a row of the ⋯, which is gone
+shortcuts only while a fine pointer may be present. A visitor gets Share and the labelled Fork, after Coach's ✦ where
+its switch has Coach. Under 760px the head's ⋯ holds them all. An owner's Share hangs `ShareDialog` from the icon that chose it; from a row of the ⋯, which is gone
 as it runs, it stands as the dialog. A visitor's Share copies the link and says so. Roadmap settings opens the settings
 page on the roadmap's sections (`/app/settings#roadmap`). New step's composer, Ask AI and Coach return focus to the
 head's control that opened them, or the ⋯ that held it; Activity closes back to the ⋯ (`focusRoomAction`).
@@ -1200,10 +1200,11 @@ the room's band. `coach/RoomCoach.jsx` draws it.
 | 744–1159px | A bottom sheet inside the room, over a scrim |
 | below 744px | A page inside the room at `#/app/<treeId>/coach` (`coach/coachAddress.js`), `?step=<id>` on it naming the step the conversation is about |
 
-**Doors.** An owner's ✦ in the Shell's head stands in Ask AI's place, its tooltip naming ⌘K; under 760px it is a row
+**Doors.** An owner's ✦ in the Shell's head stands in Ask AI's place after Share, and a reader's before Share and Fork,
+its tooltip naming ⌘K; under 760px it is a row
 of the head's ⋯. ⌘K opens it, or returns to its field, over a step as over the Board, and waits under a dialog; a press
 of ⌘K before the room has read its roadmap is kept and answered once it has, and the head offers no ✦ until then. A
-step's ⋯ menu asks about that step. A reader's head has no ✦: a reader opens Coach by ⌘K or a step's menu. Each tells
+step's ⋯ menu asks about that step. Each tells
 `roadmap_coach_opened` with its entry (`head`, `more`, `key`, `step`), and so does an opening that comes by the page's
 address: `link` for a link to it, `traverse` for the browser's Back or Forward onto it. Opening shows a fresh chat,
 about the roadmap or the step, unless the conversation the room holds still has its turn running on this page or a

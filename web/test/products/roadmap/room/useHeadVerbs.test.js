@@ -41,10 +41,11 @@ test('an owner\'s head carries Share, ✦ and New step, with Activity, Export, R
     'a roadmap the Board has not read offers no New step or Export, a subtree no Share, and Activity only where it can open');
 });
 
-test('a visitor\'s head carries Share and the labelled Fork, and nothing stands while the roadmap loads', () => {
+test('a visitor\'s head carries Share and the labelled Fork, Coach\'s ✦ before them where Coach is on, and nothing stands while the roadmap loads', () => {
   const visitor = { owner: false, canTend: false, canAddStep: false, activityEnabled: false, forkable: true };
   assert.deepEqual(published(visitor), [share, fork]);
-  assert.deepEqual(published({ ...visitor, coachOn: true }), [share, fork], 'Coach\'s ✦ is the owner\'s');
+  assert.deepEqual(published({ ...visitor, coachOn: true }), [coach, share, fork], 'a reader reaches Coach from the head as an owner does');
+  assert.deepEqual(published({ ...visitor, coachOn: true, canTend: true }), [coach, share, fork], 'Ask AI is never a reader\'s');
   assert.deepEqual(published({ ...visitor, forkable: false, shareable: false }), []);
   assert.deepEqual(published({ standing: false }), []);
   assert.deepEqual(published({ ...visitor, standing: false }), []);

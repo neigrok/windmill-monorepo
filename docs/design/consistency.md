@@ -1163,9 +1163,9 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   the sheet keeps the title, the guide row and the roadmaps list. To draw: 08.3 against I.06.
 - **Roadmap Coach on the web · the Shell's head on the phone's page (08.1).** The board draws the head 44 px tall; the
   shipped Shell's head is 52 px, and the Coach page stands under it. To redraw 08.1 on the 52 px head.
-- **Roadmap Coach on the web · a reader's door.** A reader's head carries Share and Fork (Roadmap I.11) and no ✦, so a
-  reader reaches Coach by ⌘K and a step's menu alone, at every width. 10.1 draws a reader's panel opened from the
-  row's Coach button, which the head no longer has. To draw or rule: a reader's door to Coach.
+- **Roadmap Coach on the web · a reader's door.** Where Coach's switch is on, a reader's head carries ✦ before Share and
+  Fork, named, keyed and opening as the owner's; I.11 draws a reader's head with Share and Fork alone, and 10.1 opens a
+  reader's panel from the row's Coach button, which the row no longer has. To draw: the reader's ✦ in I.11.
 - **Roadmap Coach on the web · the phone's page on a share opened by its path.** A share opened as `/t/<id>` has no hash
   for the page's address to stand on, so the Coach page is held in the room's state there and the browser's Back does not
   close it; its own Back does. To rule: whether a share's Coach page needs an address.

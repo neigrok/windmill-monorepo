@@ -154,18 +154,24 @@ export function useHeadVerbs({
     return () => lease.current.release();
   }, []);
   const coachOn = coach !== null;
+  // ✦ is Coach wherever its switch has it, an owner's after Share and a reader's before it; else an owner's Ask AI.
   useEffect(() => {
-    const actions = standing ? [
-      shareable && { id: 'share', label: ROADMAP_VERBS.shareRoadmap, icon: Share2 },
-      owner && coachOn && { id: 'coach', label: t('roadmap.coach.title'), icon: Sparkle, keys: 'Meta+K' },
-      owner && !coachOn && canTend && { id: 'askAI', label: ROADMAP_VERBS.askAI, icon: Sparkle, keys: 'Meta+K' },
-      owner && canAddStep && { id: 'newStep', label: LABELS.newStep, icon: Plus, labelled: true },
-      forkable && { id: 'fork', label: ROADMAP_VERBS.fork, icon: GitFork, labelled: true },
+    const shareVerb = shareable && { id: 'share', label: ROADMAP_VERBS.shareRoadmap, icon: Share2 };
+    const coachVerb = coachOn && { id: 'coach', label: t('roadmap.coach.title'), icon: Sparkle, keys: 'Meta+K' };
+    const verbs = owner ? [
+      shareVerb,
+      coachVerb || (canTend && { id: 'askAI', label: ROADMAP_VERBS.askAI, icon: Sparkle, keys: 'Meta+K' }),
+      canAddStep && { id: 'newStep', label: LABELS.newStep, icon: Plus, labelled: true },
       activityEnabled && { id: 'activity', label: ROADMAP_VERBS.activity, icon: Activity, overflow: true, keys: 'A' },
-      owner && canAddStep && { id: 'export', label: ROADMAP_VERBS.export, icon: Download, overflow: true },
-      owner && { id: 'settings', label: ROADMAP_VERBS.roadmapSettings, icon: Settings2, overflow: true },
-      owner && pointerFine && { id: 'shortcuts', label: ROADMAP_VERBS.keyboardShortcuts, icon: Keyboard, overflow: true, keys: '?' },
-    ].filter(Boolean) : [];
+      canAddStep && { id: 'export', label: ROADMAP_VERBS.export, icon: Download, overflow: true },
+      { id: 'settings', label: ROADMAP_VERBS.roadmapSettings, icon: Settings2, overflow: true },
+      pointerFine && { id: 'shortcuts', label: ROADMAP_VERBS.keyboardShortcuts, icon: Keyboard, overflow: true, keys: '?' },
+    ] : [
+      coachVerb,
+      shareVerb,
+      forkable && { id: 'fork', label: ROADMAP_VERBS.fork, icon: GitFork, labelled: true },
+    ];
+    const actions = standing ? verbs.filter(Boolean) : [];
     lease.current.publish(actions.map((action) => ({ ...action, onSelect: select[action.id] })));
   }, [standing, shareable, owner, coachOn, canTend, canAddStep, forkable, activityEnabled, pointerFine]);
 
