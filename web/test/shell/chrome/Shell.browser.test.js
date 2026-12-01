@@ -214,6 +214,22 @@ for (const width of [390, 360, 320]) {
   }
 }
 
+for (const width of [760, 1024]) {
+  for (const query of ['?room=roadmap', '?room=roadmap&ghost']) {
+    test(`at ${width} a room's every verb, its ⋯ and the seat stand apart beside the tabs, inside the page ${query}`, async (t) => {
+      await visit(t, width, async (page) => {
+        await page.evaluate((lease) => window.publishActions(lease), ownerLease);
+        await page.getByRole('button', { name: 'More actions', exact: true }).waitFor();
+        const head = await headParts(page);
+        assert.deepEqual({ ...head, seatRight: head.seatRight - (width - head.padding) }, {
+          mark: true, parts: 4, apart: true, inside: true, overflow: false, seatRight: 0, padding: 16,
+        });
+        assert.equal(await page.locator('.wm-head-labelled').evaluate((box) => box.getBoundingClientRect().height), 35, 'New step keeps its words on one line');
+      }, query);
+    });
+  }
+}
+
 test('a phone\'s tabs scroll where they do not fit beside the mark and the ⋯, the current room\'s in view', async (t) => {
   await visit(t, 320, async (page) => {
     await page.evaluate((lease) => window.publishActions(lease), ownerLease);

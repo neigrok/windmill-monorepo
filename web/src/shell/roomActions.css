@@ -40,9 +40,11 @@
   box-shadow: var(--focus-ring);
 }
 
-/* The one labelled verb, carried by a box that names its action for focusRoomAction. */
+/* The one labelled verb, carried by a box that names its action for focusRoomAction; its words never wrap, so the head
+   gives it the width it draws at. */
 .wm-head-labelled {
   display: inline-flex;
+  white-space: nowrap;
 }
 
 /* The head's ⋯, wide or narrow, drops its rows 6px under it, flush with its right edge. */
