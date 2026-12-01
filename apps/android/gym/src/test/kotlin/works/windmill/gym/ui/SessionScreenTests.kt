@@ -122,7 +122,7 @@ class SessionScreenTests {
         assertEquals(listOf("Bench press", "Barbell row"), movements.map { it.movement })
         assertEquals(listOf("s1", "s3"), movements[0].rows.map { it.id })
         assertEquals(listOf("s2", "s4"), movements[1].rows.map { it.id })
-        assertEquals(listOf("80 × 5", "82.5 × 5"), movements[0].rows.map { it.effort })
+        assertEquals(listOf("80 × 5", "82.5 × 5"), movements[0].rows.map { it.effort.spelled() })
     }
 
     @Test
@@ -133,8 +133,8 @@ class SessionScreenTests {
             set("s3", "bench-press", 80.0, 3, at = 3_000),
         ), catalog, plan(PlanEntry(exerciseId = "bench-press", sets = List(3) { SetTarget(5, 80.0) })))
 
-        assertEquals(listOf("40 × 8", "80 × 5", "80 × 3"), movements[0].rows.map { it.effort })
-        assertEquals(listOf("40 under plan", "on plan", "two short"), notes(movements[0]))
+        assertEquals(listOf("40 × 8", "80 × 5", "80 × 3"), movements[0].rows.map { it.effort.spelled() })
+        assertEquals(listOf("40 under plan", "on plan", "2 short"), notes(movements[0]))
     }
 
     @Test
@@ -152,7 +152,7 @@ class SessionScreenTests {
             "the word carries the direction, so the number beside it is a magnitude — " +
                 "\"−2.5 under plan\" says the opposite of what happened; and the fifth set, past a " +
                 "four-set plan, fills no slot and is read against nothing",
-            listOf("on plan", "+2.5 over plan", "2.5 under plan", "two short", null),
+            listOf("on plan", "+2.5 over plan", "2.5 under plan", "2 short", null),
             notes(movements[0]),
         )
         assertEquals("only the shortfall is drawn one step brighter",
@@ -174,7 +174,7 @@ class SessionScreenTests {
             SetTarget(5, 60.0), SetTarget(5, 80.0), SetTarget(3, 90.0), SetTarget(1, 100.0), SetTarget(5, 80.0)))))
 
         assertEquals("Plan 5 × 1–5 · 60–100 kg total", line(movements[0]))
-        assertEquals(listOf("on plan", "on plan", "on plan", "+2.5 over plan", "one short"), notes(movements[0]))
+        assertEquals(listOf("on plan", "on plan", "on plan", "+2.5 over plan", "1 short"), notes(movements[0]))
     }
 
     // A sixth set under a five-set plan fills no slot: it is read against nothing, neither
@@ -302,7 +302,7 @@ class SessionScreenTests {
 
         assertEquals(listOf(
             "Set 1, 75 kg total, 8 reps, on plan",
-            "Set 2, 75 kg total, 6 reps, two short, left shoulder",
+            "Set 2, 75 kg total, 6 reps, 2 short, left shoulder",
         ), movements.single().rows.map { it.said.spelled() })
     }
 
@@ -314,6 +314,6 @@ class SessionScreenTests {
 
         assertEquals(logged, movements[0].rows.single().set)
         assertEquals("s1", movements[0].rows.single().id)
-        assertEquals("82.5 × 5", movements[0].rows.single().effort)
+        assertEquals("82.5 × 5", movements[0].rows.single().effort.spelled())
     }
 }

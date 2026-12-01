@@ -128,10 +128,10 @@ class ConnectedLogTests {
         val tools = (state as ConnectedLogState.Connected).tools
         assertEquals(
             listOf(
-                "read · write · delete · since 12 Aug",
-                "whole account · since 20 Aug",
-                "read · since 1 Dec 2025",
-                "API key · whole account · since 4 Jul",
+                "read · write · delete · since Aug 12",
+                "whole account · since Aug 20",
+                "read · since Dec 1, 2025",
+                "API key · whole account · since Jul 4",
             ),
             tools.map { it.described(now).spelled() },
         )

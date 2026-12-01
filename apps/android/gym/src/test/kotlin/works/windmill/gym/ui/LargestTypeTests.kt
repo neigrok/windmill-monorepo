@@ -220,7 +220,7 @@ class LargestTypeTests {
             assertTrue("the diff is $left at fontScale 2.0", left >= floor)
 
             val apply = compose.onNodeWithText("Apply all 8").fetchSemanticsNode()
-            val atomic = compose.onNodeWithText("All eight or none. Nothing is applied until you tap.")
+            val atomic = compose.onNodeWithText("All 8 or none. Nothing is applied until you tap.")
                 .fetchSemanticsNode()
             val turnDown = compose.onNodeWithText(string(R.string.gym_proposal_turn_down_verb)).fetchSemanticsNode()
             assertTrue("the whole band stands under the diff and none of it is cut off",

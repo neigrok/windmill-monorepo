@@ -346,7 +346,7 @@ class LiveLinesTests {
                      listOf(5), rows.map { it.sets.size })
 
         assertEquals("the today list numbers every performed set",
-                     listOf("1", "2", "3", "4", "5"),
+                     listOf(1, 2, 3, 4, 5),
                      LiveLines.rows(sets, stalled = emptySet()).map { it.index })
     }
 
@@ -385,7 +385,7 @@ class LiveLinesTests {
         val units = listOf("kg total", "kg each", "kg", "kg added", "kg")
         val logged = LiveLines.assemblyRows(catalog.map { it.id }, performed, plan, catalog, "pair")
         assertEquals(units.map { "1 of 3 sets · −12.5 $it × 8" }, logged.map { it.facts.spelled() })
-        assertEquals(units, logged.map { it.sets.single().unit })
+        assertEquals(units, logged.map { it.sets.single().unit.spelled() })
         val planned = LiveLines.assemblyRows(catalog.map { it.id }, emptyList(), plan, catalog, "bar")
         assertEquals(listOf("Up next · 3 × 10 · 24 kg total", "3 × 10 · 24 kg each", "3 × 10 · 24 kg",
             "3 × 10 · 24 kg added", "3 × 10 · 24 kg"), planned.map { it.facts.spelled() })

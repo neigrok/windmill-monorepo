@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-// The room speaks English on a phone set to any language: its counts keep English plural forms and ASCII digits.
+// The room speaks English on a phone set to a language it does not ship: its counts keep English plural forms and ASCII digits.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SystemLanguageTests {
@@ -41,7 +41,7 @@ class SystemLanguageTests {
 
     @Test @Config(qualifiers = "ar-w412dp-h915dp-xhdpi") fun anArabicPhoneReadsEnglish() = readsEnglish()
 
-    @Test @Config(qualifiers = "ru-w412dp-h915dp-xhdpi") fun aRussianPhoneReadsEnglish() = readsEnglish()
+    @Test @Config(qualifiers = "uk-w412dp-h915dp-xhdpi") fun aUkrainianPhoneReadsEnglish() = readsEnglish()
 
     @Test @Config(qualifiers = "de-w412dp-h915dp-xhdpi") fun aGermanPhoneReadsEnglish() = readsEnglish()
 }

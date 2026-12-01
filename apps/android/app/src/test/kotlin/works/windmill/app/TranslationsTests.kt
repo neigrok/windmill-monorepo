@@ -43,9 +43,10 @@ class TranslationsTests {
             private fun Element.children(tag: String): List<Element> =
                 (0 until childNodes.length).map(childNodes::item).filterIsInstance<Element>().filter { it.tagName == tag }
 
-            private fun parsed(xml: String): List<Element> =
-                DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.byteInputStream()).documentElement.children("string") +
-                    DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.byteInputStream()).documentElement.children("plurals")
+            private fun parsed(xml: String): List<Element> {
+                val resources = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.byteInputStream()).documentElement
+                return resources.children("string") + resources.children("plurals")
+            }
         }
     }
 

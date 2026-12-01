@@ -115,6 +115,22 @@ class FixSheetNumberEntryTests {
         }
     }
 
+    // A German reader sees a decimal comma, types either separator, and the fraction is never dropped.
+    @Test @Config(qualifiers = "de-rDE-w412dp-h915dp-xhdpi")
+    fun aGermanLoadShowsItsCommaAndReadsBothSeparators() {
+        val saved = mutableListOf<SetFix>()
+        sheet(saved)
+        compose.onNodeWithContentDescription("Load, kg").assertTextEquals("82,5")
+        compose.onNodeWithContentDescription("Load, kg").performClick().performTextReplacement("72,25")
+        compose.onNodeWithContentDescription("Load, kg").assertTextEquals("72,25")
+        compose.onNodeWithContentDescription("Load, kg").performImeAction()
+        compose.onNodeWithContentDescription("Load, kg").assertTextEquals("72,25")
+        compose.onNodeWithContentDescription("Load, kg").performTextReplacement("70.5")
+        compose.onNodeWithContentDescription("Load, kg").assertTextEquals("70,5")
+        compose.onNodeWithText("Save fix").performClick()
+        compose.runOnIdle { assertEquals(listOf(SetFix(weightKg = 70.5)), saved) }
+    }
+
     @Test fun saveValidatesAndUsesTheStillFocusedBufferWithoutASeparateDone() {
         val saved = mutableListOf<SetFix>()
         val sensations = mutableListOf<HapticFeedbackType>()

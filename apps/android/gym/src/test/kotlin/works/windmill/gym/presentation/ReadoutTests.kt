@@ -22,7 +22,7 @@ class ReadoutTests {
     fun aClockTimeFollowsThePhonesTwentyFourHourSetting() {
         fun at(hour: Int, minute: Int) = LocalDate.of(2026, 11, 8).atTime(hour, minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         assertEquals(listOf("00:05", "09:30", "12:00", "18:45"), listOf(at(0, 5), at(9, 30), at(12, 0), at(18, 45)).map { Readout.time(it).spelled() })
-        assertEquals(listOf("12:05 AM", "9:30 AM", "12:00 PM", "6:45 PM"),
+        assertEquals(listOf("12:05\u202FAM", "9:30\u202FAM", "12:00\u202FPM", "6:45\u202FPM"),
             listOf(at(0, 5), at(9, 30), at(12, 0), at(18, 45)).map { Readout.time(it, hours24 = false).spelled() })
     }
 
@@ -190,7 +190,7 @@ class ReadoutTests {
     @Test
     fun testTheFirstSessionIsADateWithItsYear() {
         val at = LocalDate.parse("2026-05-06").atStartOfDay(ZoneId.systemDefault())
-        assertEquals("6 May 2026", Readout.date(at.toInstant().toEpochMilli()).spelled())
+        assertEquals("May 6, 2026", Readout.date(at.toInstant().toEpochMilli()).spelled())
     }
 
     @Test
@@ -202,12 +202,12 @@ class ReadoutTests {
         val lastYear = LocalDate.parse("2025-07-13").atStartOfDay(zone).plusHours(18).toInstant().toEpochMilli()
 
         assertEquals("today", Readout.brief(earlier, now).spelled())
-        assertEquals("3 Aug", Readout.brief(august, now).spelled())
-        assertEquals("13 Jul 2025", Readout.brief(lastYear, now).spelled())
+        assertEquals("Aug 3", Readout.brief(august, now).spelled())
+        assertEquals("Jul 13, 2025", Readout.brief(lastYear, now).spelled())
 
-        assertEquals("an axis end is a date and never a word", "11 Aug", Readout.shortDate(earlier, now).spelled())
-        assertEquals("3 Aug", Readout.shortDate(august, now).spelled())
-        assertEquals("13 Jul 2025", Readout.shortDate(lastYear, now).spelled())
+        assertEquals("an axis end is a date and never a word", "Aug 11", Readout.shortDate(earlier, now).spelled())
+        assertEquals("Aug 3", Readout.shortDate(august, now).spelled())
+        assertEquals("Jul 13, 2025", Readout.shortDate(lastYear, now).spelled())
     }
 
     @Test

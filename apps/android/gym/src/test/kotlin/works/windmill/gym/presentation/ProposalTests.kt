@@ -307,7 +307,7 @@ class ProposalTests {
     fun testTheButtonAndTheAtomicLineAgreeAtEveryCount() {
         val four = proposal(changeCount = 4)
         assertEquals("Apply all 4", four.applying.spelled())
-        assertEquals("All four or none. Nothing is applied until you tap.", four.atomic.spelled())
+        assertEquals("All 4 or none. Nothing is applied until you tap.", four.atomic.spelled())
 
         val one = proposal(changeCount = 1)
         assertEquals("Apply", one.applying.spelled())
@@ -356,7 +356,7 @@ class ProposalTests {
     @Test
     fun testASettledProposalSaysWhatHappenedAndAPendingOneSaysNothing() {
         val settled = threeDaysAgoMs
-        val on = "29 Jul at ${Readout.time(settled).spelled()}"
+        val on = "Jul 29 at ${Readout.time(settled).spelled()}"
         assertEquals(
             "Applied to Push A $on.",
             proposal(state = ProposalState.Applied, settledAtMs = settled).settled(nowMs).spelled())
@@ -455,7 +455,7 @@ class ProposalTests {
         assertEquals("This workout", proposal.addressed.spelled())
         assertEquals("2 changes to this workout.", proposal.summarized(proposal.routineNamed).spelled())
         assertEquals("Apply all 2", proposal.applying.spelled())
-        assertEquals("All two or none. Nothing is applied until you tap.", proposal.atomic.spelled())
+        assertEquals("All 2 or none. Nothing is applied until you tap.", proposal.atomic.spelled())
         assertEquals("removed from this workout · never logged", swap[3].removed(proposal.landsIn).spelled())
         assertEquals(ProposalReceipt(applied = true, Words.Plain("Applied · this workout · 2 changes")),
             workoutProposal(swap, ProposalState.Applied).settledReceipt.spelled())

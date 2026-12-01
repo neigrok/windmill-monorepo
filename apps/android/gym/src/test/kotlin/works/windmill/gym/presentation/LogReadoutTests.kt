@@ -54,8 +54,8 @@ class LogReadoutTests {
         val now = Instant.parse("2026-10-22T20:00:00Z").toEpochMilli()
         val current = LogEntry.Weight(WeighIn("2026-10-22", 82.0), null)
         val old = LogEntry.Weight(WeighIn("2025-10-22", 83.0), null)
-        assertEquals(listOf(LogReadout.Day(LocalDate.parse("2026-10-22"), Words.Plain("Today · 22 Oct"), listOf(current)),
-            LogReadout.Day(LocalDate.parse("2025-10-22"), Words.Plain("Wednesday · 22 Oct 2025"), listOf(old))),
+        assertEquals(listOf(LogReadout.Day(LocalDate.parse("2026-10-22"), Words.Plain("Today · Oct 22"), listOf(current)),
+            LogReadout.Day(LocalDate.parse("2025-10-22"), Words.Plain("Wednesday · Oct 22, 2025"), listOf(old))),
             LogReadout.days(listOf(current, old), now, zone).map { it.copy(heading = it.heading.plain()) })
     }
 

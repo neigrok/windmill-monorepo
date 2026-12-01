@@ -13,9 +13,11 @@ import works.windmill.platform.R as PlatformR
 import works.windmill.platform.i18n.Words
 
 object Readout {
-    // On the ladder's own grid, trailing zeros dropped, with a real U+2212 minus, in the app's language.
+    // On the ladder's own grid, trailing zeros dropped, with a real U+2212 minus, in the app's language. A load that is not
+    // finite, or past 1e21, keeps the shared readout's own form: a dash, or the scientific digits.
     fun weight(kg: Double): Words {
-        if (!kg.isFinite()) return Words.Plain("—")
+        val shared = works.windmill.gym.domain.sync.Readout.weight(kg)
+        if (!kg.isFinite() || 'e' in shared) return Words.Plain(shared)
         return Words.Number(Ladder.round(kg), fraction = 2)
     }
 

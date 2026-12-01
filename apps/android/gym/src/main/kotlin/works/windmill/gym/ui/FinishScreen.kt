@@ -86,9 +86,12 @@ import works.windmill.platform.i18n.text
 object Finish {
     fun day(atMs: Long): Words = Words.Date(Instant.ofEpochMilli(atMs).atZone(ZoneId.systemDefault()).toLocalDate(), "EEEMMMd")
 
-    // The tonnage in kilograms, grouped as the app's language groups thousands; null where there is none to state.
+    // The tonnage in kilograms, grouped as the app's language groups thousands, or past 1e21 in the shared readout's
+    // scientific digits; null where there is none to state.
     fun volume(value: Double?): Words? {
         if (value == null || !value.isFinite()) return null
+        val compact = Readout.weight(value)
+        if (compact is Words.Plain) return compact
         return Words.Number(value, fraction = 2)
     }
 

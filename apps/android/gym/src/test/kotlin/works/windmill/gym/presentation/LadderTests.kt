@@ -8,8 +8,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import works.windmill.gym.spelled
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class LadderTests {
     @Serializable
     data class Golden(
@@ -103,7 +108,7 @@ class LadderTests {
     fun testEveryWeightCase() {
         for (expected in golden.weightCases) {
             val weight = expected.weight
-            assertEquals("labels at $weight kg", expected.labels, Ladder.labels(weight))
+            assertEquals("labels at $weight kg", expected.labels, Ladder.labels(weight).map { it.spelled() })
             assertEquals("down at $weight kg", expected.down, Ladder.bump(weight, direction = -1, big = false), tolerance)
             assertEquals("down big at $weight kg", expected.downBig, Ladder.bump(weight, direction = -1, big = true), tolerance)
             assertEquals("up at $weight kg", expected.up, Ladder.bump(weight, direction = 1, big = false), tolerance)
@@ -145,7 +150,7 @@ class LadderTests {
         assertEquals(listOf("−2.5", "−1", "+2.5", "+5"), Ladder.labels(20.0).map { it.spelled() })
         assertEquals(listOf("−5", "−2.5", "+2.5", "+10"), Ladder.labels(50.0).map { it.spelled() })
         assertEquals("the mirror: the assisted side lightens upward",
-                     listOf("−5", "−2.5", "+1", "+2.5"), Ladder.labels(-20.0))
+                     listOf("−5", "−2.5", "+1", "+2.5"), Ladder.labels(-20.0).map { it.spelled() })
     }
 
     @Test

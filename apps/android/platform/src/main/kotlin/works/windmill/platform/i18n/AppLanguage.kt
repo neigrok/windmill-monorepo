@@ -60,7 +60,7 @@ class Formats(val locale: Locale) {
     constructor(context: Context) : this(AppLanguage.formatting(context.resources.configuration.locales))
 
     // The decimal separator a person of this locale writes.
-    val point: Char = DecimalFormatSymbols.getInstance(locale).decimalSeparator
+    val point: Char get() = DecimalFormatSymbols.getInstance(locale).decimalSeparator
 
     // A number field holds a point and shows the person's own separator; what they type reads back as a point, and a
     // typed point or comma reads as a decimal either way.

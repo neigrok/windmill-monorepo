@@ -62,6 +62,14 @@ class AppLanguageTests {
         ), written)
     }
 
+    // A field holds a point; a German reader sees a comma, and either separator they type reads back as a point.
+    @Test fun aNumberFieldShowsThePersonsSeparatorOverAPoint() {
+        val german = formats("de-DE-u-nu-latn")
+        val english = formats("en-US-u-nu-latn")
+        assertEquals(listOf("72,5", "72.5", "72.5", "−5"), listOf(german.shown("72.5"), german.typed("72,5"), german.typed("72.5"), german.shown("−5")))
+        assertEquals(listOf("72.5", "72,5"), listOf(english.shown("72.5"), english.typed("72,5")))
+    }
+
     @Test fun aDayIsWrittenInTheLocalesOrderAndWords() {
         val day = LocalDate.of(2026, 11, 3)
         val written = listOf("en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "pt-BR", "ru-RU", "bn-BD", "id-ID").map { tag ->

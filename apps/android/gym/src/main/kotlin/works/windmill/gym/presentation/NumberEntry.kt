@@ -19,7 +19,7 @@ object NumberEntry {
     }
 
     // What a field holds for a value: a point, trailing zeros dropped and a real minus. The field shows the person's own
-    // decimal separator over it (`NumberFieldText`), and reads either separator back.
+    // decimal separator over it (`Formats.shown`), and `read` takes either separator back.
     fun text(value: Double): String = works.windmill.gym.domain.sync.Readout.weight(value)
 
     fun underFloor(floor: Double, keeping: Double): Words =
