@@ -8,15 +8,17 @@ The owner approved `first-content.json` and `refusals.json` on 2026-11-28; a Deb
 | File | What it holds |
 |---|---|
 | `prompt.md` | The system prompt of a turn, byte for byte. |
-| `first-content.json` | The words of the turn's first content: `contextLeads`, the sentence that leads the context, `roadmap` for a conversation about one roadmap and `allRoadmaps` for one about all of them; `earlierConversation`, the line that marks the earlier conversation and the name each speaker goes by in it; `pictureOnlyQuestion`, the question that stands for a picture sent with none. |
+| `first-content.json` | The words of the turn's first content: `contextLeads`, the sentence that leads the context, `roadmap` for a conversation about one roadmap and `allRoadmaps` for one about all of them; `earlierConversation.marker`, the line that leads the earlier conversation; `pictureOnlyQuestion`, the question that stands for a picture sent with none. |
 | `refusals.json` | The sentence the model reads beside each refusal code: the gate's, `product-refused`, and every code of §6.1. |
 
 ## How the first content is put together
 
 One user message, in this order:
 
-1. When the conversation has history, one text block: `earlierConversation.marker`, then for each message, oldest first,
-   `"\n\n"`, the speaker's name (`person` or `coach`), `": "` and its text; at most the last 24 turns and 24,000 bytes.
+1. When the conversation has history, one text block: `earlierConversation.marker`, `"\n"`, and its messages in canonical
+   form, an array oldest first of `{"speaker": "person" | "coach", "text": <the message's text>}`, so no text a message
+   holds reads as a line of its own; at most the last 24 turns, fewer from the oldest while the whole block passes 24,000
+   bytes.
 2. The context (§5), one text block: its lead, `"\n"`, and the context in canonical form.
 3. The pictures.
 4. The question as one text block, or `pictureOnlyQuestion` when the question is blank.

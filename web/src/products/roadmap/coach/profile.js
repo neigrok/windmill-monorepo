@@ -58,15 +58,16 @@ export class RoadmapProfile {
     };
   }
 
-  // The earlier conversation as one block, oldest first, each message under its speaker's name: the messages the domain
-  // gives (`Conversation.earlier`, the last 24 turns), fewer from the oldest where the block passes its bytes; nothing
-  // where there is none.
+  // The earlier conversation as one block: its marker, then the messages the domain gives (`Conversation.earlier`, the
+  // last 24 turns) in canonical form, oldest first, each under its speaker, so no text it holds reads as a line of its
+  // own; fewer from the oldest where the block passes its bytes; nothing where there is none.
   /** @param {readonly import('../domain/conversation.js').CoachMessageValue[]} messages */
   history(messages) {
-    const earlier = this.words.firstContent.earlierConversation;
-    const lines = messages.map((message) => `\n\n${earlier[message.role]}: ${message.text}`);
-    while (lines.length > 0 && lengthIn('bytes', earlier.marker + lines.join('')) > CoachTurnBounds.historyBytes) lines.shift();
-    return lines.length === 0 ? '' : earlier.marker + lines.join('');
+    const marker = this.words.firstContent.earlierConversation.marker;
+    const kept = messages.map((message) => ({ speaker: message.role, text: message.text }));
+    const block = () => `${marker}\n${jcs(kept)}`;
+    while (kept.length > 0 && lengthIn('bytes', block()) > CoachTurnBounds.historyBytes) kept.shift();
+    return kept.length === 0 ? '' : block();
   }
 
   // The context as the model reads it: its lead, then the context in canonical form.

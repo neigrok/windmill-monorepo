@@ -402,16 +402,18 @@ test('the earlier conversation a turn carries: its last 24 turns, oldest first, 
   await coach.send({ question: 'The question now', thread });
   await settle(coach);
   const history = (request) => request.request.messages[0].parts[0].text;
-  const people = (text) => [...text.matchAll(/\n\nPerson: (Q\d+)\./g)].map((match) => match[1]);
-  assert.deepEqual({ people: people(history(ai.requests[0])), own: history(ai.requests[0]).includes('The question now'), last: history(ai.requests[0]).endsWith('\n\nCoach: A29.') },
-    { people: Array.from({ length: 24 }, (_, n) => `Q${n + 6}`), own: false, last: true });
+  const messagesIn = (text) => JSON.parse(text.slice(text.indexOf('\n') + 1));
+  const people = (text) => messagesIn(text).filter((message) => message.speaker === 'person').map((message) => message.text.replace(/\.$/, ''));
+  const last = (text, count) => messagesIn(text).slice(-count);
+  assert.deepEqual({ people: people(history(ai.requests[0])), own: history(ai.requests[0]).includes('The question now'), last: last(history(ai.requests[0]), 1) },
+    { people: Array.from({ length: 24 }, (_, n) => `Q${n + 6}`), own: false, last: [{ speaker: 'coach', text: 'A29.' }] });
   // A turn taken back leaves the conversation: the next turn's history holds neither of its messages.
   committed(await a.runner.runAct(new WithdrawTurn(turns[29])));
   await a.advance(1000);
   await coach.send({ question: 'Again', thread });
   await settle(coach);
   assert.deepEqual({ withdrawn: history(ai.requests[1]).includes('Q29.') || history(ai.requests[1]).includes('A29.'), turns: people(history(ai.requests[1])).length,
-    carries: history(ai.requests[1]).endsWith('\n\nPerson: The question now\n\nCoach: Now.') }, { withdrawn: false, turns: 23, carries: true });
+    carries: last(history(ai.requests[1]), 2) }, { withdrawn: false, turns: 24, carries: [{ speaker: 'person', text: 'The question now' }, { speaker: 'coach', text: 'Now.' }] });
   // Long answers: whole messages leave from the oldest until the block fits its bytes.
   let big = null;
   for (let n = 0; n < 8; n += 1) {
@@ -424,8 +426,8 @@ test('the earlier conversation a turn carries: its last 24 turns, oldest first, 
   await coach.send({ question: 'And the long one', thread: big });
   await settle(coach);
   const block = history(ai.requests[2]);
-  assert.deepEqual({ within: lengthIn('bytes', block) <= 24_000, bytes: lengthIn('bytes', block), kept: [...block.matchAll(/\n\nPerson: (Long\d)\./g)].map((match) => match[1]),
-    whole: block.endsWith(`7${'é'.repeat(2500)}`) }, { within: true, bytes: lengthIn('bytes', block), kept: ['Long4', 'Long5', 'Long6', 'Long7'], whole: true });
+  assert.deepEqual({ within: lengthIn('bytes', block) <= 24_000, kept: people(block), whole: last(block, 1) },
+    { within: true, kept: ['Long4', 'Long5', 'Long6', 'Long7'], whole: [{ speaker: 'coach', text: `7${'é'.repeat(2500)}` }] });
 });
 
 test('a picture\'s row is kept with the open and sent as the turn\'s picture alone; a turn taken back, a conversation deleted and a conversation deleted elsewhere each forget it', async (t) => {

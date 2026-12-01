@@ -75,9 +75,11 @@ import WindmillPlatform
     let parts = (try? messages.first?.member("parts").asArray()) ?? []
     let texts = parts.compactMap { try? $0.member("text").asString() }
     let question = texts.last ?? ""
+    // The context is the one block whose canonical form is an object; the earlier conversation's is an array.
     let context = texts.compactMap { text -> JSON? in
-      guard let newline = text.firstIndex(of: "\n") else { return nil }
-      return try? JSON(parsing: Array(text[text.index(after: newline)...].utf8))
+      guard let newline = text.firstIndex(of: "\n"), let read = try? JSON(parsing: Array(text[text.index(after: newline)...].utf8)),
+            case .object = read else { return nil }
+      return read
     }.first
     let treeId = (try? context?.member("tree").member("id").asString()) ?? ""
     let steps = (try? context?.member("steps").asArray()) ?? []

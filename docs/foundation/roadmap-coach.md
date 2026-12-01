@@ -696,8 +696,8 @@ A turn runs as the [Coach engine](coach-engine.md) says: its loop, Stop and what
 its gate (§6), its access states (§7) and its AI client (§4). This section says what roadmap gives
 it.
 
-**The first content.** The earlier conversation, at most 24 turns and 24,000 bytes; the context
-(§5); one picture when the person added one; and the question.
+**The first content.** The earlier conversation in canonical form, each message under its speaker, at
+most 24 turns and 24,000 bytes; the context (§5); one picture when the person added one; and the question.
 
 **The gate.** Beyond the engine's rules, roadmap's tool host refuses:
 
