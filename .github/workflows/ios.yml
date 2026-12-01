@@ -271,8 +271,8 @@ jobs:
         working-directory: apps/ios/SyncTestingSurface
         run: swift test --explicit-target-dependency-import-check error
 
-      # The App's test lanes build Debug; this is the one Release compile before a TestFlight archive. A build on a runner takes
-      # 7 to 12 minutes; one that stalls fails at the limit rather than at the job's.
+      # The App's test lanes build Debug; this is the one Release compile before a TestFlight archive. A cold build on a runner
+      # takes 7 to 12 minutes; one that stalls fails at the limit rather than at the job's.
       - name: Check the App tools and build Release
         working-directory: apps/ios/App
         timeout-minutes: 25

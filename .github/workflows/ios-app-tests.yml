@@ -1,8 +1,8 @@
 name: iOS App tests
 
-# The App's unit and UI tests, one lane per simulator; App/Tools/ci_lanes.py says what each run's lanes test. A pull request's
-# lanes each build the tests from the cached package checkouts; on main and nightly one job builds them and every lane runs
-# those products. iOS CI calls it for pull requests and main; iOS nightly calls it with the nightly classes, which skip unless
+# The App's unit and UI tests and SyncProbe's own, one lane per simulator; App/Tools/ci_lanes.py says what each run's lanes
+# test. A pull request's lanes each build the App's tests over main's build of the day; on main and nightly one job builds
+# them and every lane runs those products. iOS CI calls it for pull requests and main; iOS nightly calls it with the nightly classes, which skip unless
 # the runner sees WM_NIGHTLY_UI=1.
 
 on:
@@ -89,7 +89,7 @@ jobs:
           key: ${{ steps.day.outputs.key }}
           restore-keys: ios-app-build-
 
-      # A build on a runner takes 7 to 12 minutes; one that stalls fails at the limit rather than at the job's.
+      # A cold build on a runner takes 7 to 12 minutes; one that stalls fails at the limit rather than at the job's.
       - name: Build the App's tests
         timeout-minutes: 25
         run: |
