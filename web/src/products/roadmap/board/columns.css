@@ -1,37 +1,31 @@
-/* The Board from 744px: one scroller holding the columns side by side, each heading sticking to its top, and the tablet's
-   rail. Measures from ✅ 01.01 and 05.01–05.04. */
+/* The Board from 744px: the columns side by side in one scroller under sticky headings, and the tablet's rail. Measures from ✅ 01.01 and 05.01–05.04. */
 
 .st-board--columns {
   overflow: hidden;
   gap: var(--space-3); /* the drawn gap under the chrome row above the columns */
 }
 
-/* ---- The one scroller: a row as tall as its tallest column, every frame stretched to it, the rail's track drawn 136px
-   wide at 744 and 168px at 900. ---- */
+/* ---- The one scroller. Its row may wrap so it can outgrow the scroller and stretch every frame to the tallest column; a column's basis of 0 never wraps. ---- */
 .st-board-columns {
   overflow-anchor: none; /* ColumnCards holds each column's view still as cards above it settle */
-  --st-board-rail-width: clamp(136px, calc((100% - 2 * var(--space-4)) * 0.205), 168px);
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-padding: calc(44px + var(--space-2)) 0 var(--space-2); /* a revealed card clears the sticky heading */
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
   gap: var(--space-4);
   padding-bottom: var(--space-6);
-}
-.st-board-columns:has(> .st-board-columns-rail--locked) {
-  grid-template-columns: var(--st-board-rail-width) repeat(2, minmax(0, 1fr));
-}
-.st-board-columns:has(> .st-board-columns-rail--done) {
-  grid-template-columns: repeat(2, minmax(0, 1fr)) var(--st-board-rail-width);
 }
 
 /* ---- A full column: Up next carries the tinted ground. ---- */
 .st-board-columns-column {
   --st-board-column-ground: var(--surface-canvas);
+  flex: 1 1 0;
   min-width: 0;
+  overflow: clip; /* its frame's corners round off the heading, and clipping, unlike scrolling, keeps the heading sticky */
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -109,10 +103,10 @@
   color: var(--text-on-accent);
 }
 
-/* ---- Tablet rail: its frame runs the Board's length, and its face (heading, deck and Show) stays in view as the
-   columns beside it scroll. ---- */
+/* ---- Tablet rail: drawn 136px wide at 744 and 168px at 900, its frame the Board's length, its face (heading, deck, Show) always in view. ---- */
 .st-board-columns-rail {
   --st-board-column-ground: var(--surface-sunken);
+  flex: 0 0 clamp(136px, calc((100% - 2 * var(--space-4)) * 0.205), 168px);
   min-width: 0;
   display: flex;
   flex-direction: column;

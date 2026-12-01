@@ -8,8 +8,7 @@
   flex-direction: column;
 }
 
-/* ---- Panes: one per column stacked in one cell; the shown one is the Board's one scroll, the hidden ones keep their place
-   without scrolling. Edge to edge, with room on every side for a card's focus ring. ---- */
+/* ---- Panes: one per column stacked in one cell, the shown one the Board's one scroll and the hidden ones keeping their place; edge to edge, with room on every side for a card's focus ring. ---- */
 .st-board-phone-panes {
   flex: 1;
   min-height: 0;
