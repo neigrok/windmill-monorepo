@@ -1,0 +1,111 @@
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import re
+import sys
+
+# What each iOS CI run tests, one lane per simulator. A pull request runs the App's unit tests in one lane and the smoke methods
+# in another; main and iOS nightly run every standard UI class exactly once across two lanes balanced on measured class times,
+# the unit tests in the one with less UI, and iOS nightly adds the nightly classes in a third.
+
+SMOKE = {
+    "OnboardingFlowTests": ["testFirstLaunchFourScreensThenWhereToStart"],
+    "ShellFlowTests": [
+        "testRoomsSwitchAndTheLastRoomPersistsAcrossRelaunch",
+        "testCompletingAndResettingAStepOnItsPageKeepThePageAndUndoTakesEachBack",
+        "testAPhoneHoldingLearnToSailShowsItsBoardAndAgainWithNoNetwork",
+    ],
+    "GymWorkoutFlowTests": ["testPagerAndAssembly", "testSavingTwiceSavesOnce"],
+    "GymCoachFlowTests": ["testFreshCanvasKeepsThePendingAnswerAndDraftInHistory"],
+    "JournalFlowTests": [
+        "testWritingPersistsAndErasingItRemovesTheDayAfterRelaunch",
+        "testAnonymousKeepEmailBackupAndSignOutReturn",
+    ],
+    "JournalTalkFlowTests": ["testAPressWritesTheWordsOnTodaysPageAndStopKeepsThemForTypingAfter"],
+    "RoadmapFlowTests": ["testTheSwitchShowsTheGraphATapSelectsAStepAndItsBarOpensItsPage"],
+    "RoadmapCoachFlowTests": ["testAQuestionFromTheBoardStreamsItsAnswerIntoTheSheet"],
+}
+
+# Minutes on the xcode-27 image: gym-journal holds 38 of UI and the unit tests' 16, roadmap-shell 53 of UI.
+FULL = {
+    "gym-journal": [
+        "GymWorkoutFlowTests", "GymIntegrationFlowTests", "GymCoachFlowTests", "GymAnonymousCoachFlowTests",
+        "GymRecoveryFlowTests", "WorkoutActivityFlowTests", "WorkoutOutsideFlowTests", "JournalFlowTests",
+        "JournalIntegrationFlowTests", "JournalTalkFlowTests", "JournalTalkIntegrationFlowTests",
+    ],
+    "roadmap-shell": [
+        "ShellFlowTests", "OfflineFlowTests", "OnboardingFlowTests", "JournalEchoFlowTests", "RoadmapFlowTests",
+        "RoadmapNestedFlowTests", "RoadmapSharingFlowTests", "RoadmapProposalFlowTests", "RoadmapCoachFlowTests",
+        "RoadmapLandingFlowTests", "RoadmapIntegrationFlowTests", "RoadmapCoachIntegrationFlowTests",
+    ],
+}
+UNIT_LANE = "gym-journal"
+
+# The opt-in classes skip unless the runner sees their variable: the design captures and the Graph's and the Board's benchmarks,
+# which Tools/graph_bench.sh and Tools/board_bench.sh run, and the nightly classes, which iOS nightly runs.
+OPT_IN = {
+    "DesignCapture": ("DesignCapture/DesignCapture.swift", "WM_DESIGN_CAPTURE"),
+    "NightlyFlowTests": ("NightlyFlowTests.swift", "WM_NIGHTLY_UI"),
+    "GymNightlyFlowTests": ("GymNightlyFlowTests.swift", "WM_NIGHTLY_UI"),
+    "RoadmapGraphBenchmarks": ("RoadmapGraphBenchmarks.swift", "WM_GRAPH_BENCH"),
+    "RoadmapBoardBenchmarks": ("RoadmapBoardBenchmarks.swift", "WM_BOARD_BENCH"),
+}
+NIGHTLY = ["NightlyFlowTests", "GymNightlyFlowTests"]
+
+
+def only_testing(classes=(), methods=None):
+    selected = [f"-only-testing:WindmillUITests/{name}" for name in classes]
+    selected += [f"-only-testing:WindmillUITests/{name}/{method}" for name, names in (methods or {}).items() for method in names]
+    return " ".join(selected)
+
+
+def lane(name, ui="", unit=False, nightly=False):
+    return {"lane": name, "ui": ui, "unit": unit, "nightly": nightly}
+
+
+def lanes(run):
+    if run == "pull-request":
+        return [lane("unit", unit=True), lane("smoke", ui=only_testing(methods=SMOKE))]
+    full = [lane(name, ui=only_testing(classes), unit=name == UNIT_LANE) for name, classes in FULL.items()]
+    if run == "main":
+        return full
+    if run == "nightly":
+        return full + [lane("nightly", ui=only_testing(NIGHTLY), nightly=True)]
+    raise SystemExit(f"Unknown run {run!r}: pull-request, main or nightly.")
+
+
+def check(tests):
+    sources = {path: path.read_text() for path in tests.rglob("*.swift")}
+    declared = Counter(name for text in sources.values() for name in re.findall(r"\bclass\s+(\w+)\s*:\s*XCTestCase", text))
+    for name, (file, variable) in OPT_IN.items():
+        guard = f'try XCTSkipUnless(ProcessInfo.processInfo.environment["{variable}"] == "1"'
+        assert declared.pop(name, 0) == 1 and guard in (tests / file).read_text(), f"{name} must stay opt-in behind {variable}"
+    full = Counter(name for classes in FULL.values() for name in classes)
+    assert declared and full == declared, f"The full run differs from the UI classes: classes={declared}, full={full}"
+    assert UNIT_LANE in FULL, f"The unit tests' lane {UNIT_LANE} is not a lane of the full run"
+    assert set(NIGHTLY) == {name for name, (_, variable) in OPT_IN.items() if variable == "WM_NIGHTLY_UI"}, f"Nightly runs {NIGHTLY}"
+    for name, methods in SMOKE.items():
+        assert name in declared, f"The smoke class {name} is not a standard UI class"
+        text = next((text for text in sources.values() if re.search(rf"\bclass\s+{name}\s*:\s*XCTestCase", text)), "")
+        missing = [method for method in methods if not re.search(rf"\bfunc\s+{method}\s*\(", text)]
+        assert not missing and len(set(methods)) == len(methods), f"Smoke methods missing from {name} or named twice: {missing or methods}"
+
+
+def main():
+    parser = argparse.ArgumentParser(description="The lanes of the App's iOS CI test runs, and the check that they cover every UI class.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("check", help="Every standard UI class runs once on main, the opt-in ones keep their guards, every smoke method exists.")
+    listing = commands.add_parser("lanes", help="The run's lanes as JSON, for a workflow matrix.")
+    listing.add_argument("run", choices=["pull-request", "main", "nightly"])
+    arguments = parser.parse_args()
+    if arguments.command == "check":
+        check(Path(__file__).resolve().parents[1] / "UITests")
+        print(f"UI lanes: {sum(map(len, FULL.values()))} classes run once on main, {sum(map(len, SMOKE.values()))} smoke methods exist.")
+    else:
+        json.dump(lanes(arguments.run), sys.stdout)
+        print()
+
+
+if __name__ == "__main__":
+    main()

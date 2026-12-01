@@ -1,0 +1,81 @@
+from collections import Counter
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+sys.path.insert(0, str(Path(__file__).parents[1]))
+import ci_lanes
+
+
+class CILaneChecks(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.tests = Path(self.directory.name)
+        for name, (file, variable) in ci_lanes.OPT_IN.items():
+            self.write(file, f'final class {name}: XCTestCase {{ func testOptIn() throws {{\n'
+                             f'  try XCTSkipUnless(ProcessInfo.processInfo.environment["{variable}"] == "1", "Opt in.") }} }}')
+        self.full = {"gym": ["GymTests", "JournalTests"], "roadmap": ["RoadmapTests"]}
+        self.smoke = {"GymTests": ["testLogsASet"], "RoadmapTests": ["testOpensTheBoard"]}
+        self.write("GymTests.swift", "final class GymTests: XCTestCase { func testLogsASet() {} func testSavesOnce() {} }")
+        self.write("JournalTests.swift", "final class JournalTests: XCTestCase { func testWrites() {} }")
+        self.write("RoadmapTests.swift", "final class RoadmapTests: XCTestCase { func testOpensTheBoard() {} }")
+
+    def write(self, file, text):
+        path = self.tests / file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def check(self, full=None, smoke=None, unit_lane="gym"):
+        with patch.object(ci_lanes, "FULL", full or self.full), patch.object(ci_lanes, "SMOKE", smoke or self.smoke), \
+             patch.object(ci_lanes, "UNIT_LANE", unit_lane):
+            ci_lanes.check(self.tests)
+
+    def test_the_selection_in_this_file_covers_the_apps_ui_classes(self):
+        ci_lanes.check(Path(__file__).parents[2] / "UITests")
+
+    def test_every_class_runs_once_on_main_and_every_smoke_method_exists(self):
+        self.check()
+        invalid = [
+            {"full": {"gym": ["GymTests"], "roadmap": ["RoadmapTests"]}},
+            {"full": {"gym": ["GymTests", "JournalTests"], "roadmap": ["RoadmapTests", "GymTests"]}},
+            {"full": {**self.full, "nightly": ["NightlyFlowTests"]}},
+            {"unit_lane": "smoke"},
+            {"smoke": {"GymTests": ["testLogsASetRenamed"]}},
+            {"smoke": {"GymTests": ["testLogsASet", "testLogsASet"]}},
+            {"smoke": {"JournalTests": ["testLogsASet"]}},
+            {"smoke": {"NightlyFlowTests": ["testOptIn"]}},
+        ]
+        for change in invalid:
+            with self.subTest(change=change), self.assertRaises(AssertionError):
+                self.check(**change)
+
+    def test_an_opt_in_class_without_its_guard_fails(self):
+        self.write("NightlyFlowTests.swift", "final class NightlyFlowTests: XCTestCase { func testOptIn() {} }")
+        with self.assertRaises(AssertionError):
+            self.check()
+
+    def test_each_run_selects_its_lanes(self):
+        smoke = ci_lanes.lanes("pull-request")
+        self.assertEqual(["unit", "smoke"], [lane["lane"] for lane in smoke])
+        self.assertEqual({"lane": "unit", "ui": "", "unit": True, "nightly": False}, smoke[0])
+        self.assertIn("-only-testing:WindmillUITests/ShellFlowTests/testRoomsSwitchAndTheLastRoomPersistsAcrossRelaunch", smoke[1]["ui"])
+        self.assertEqual(sum(map(len, ci_lanes.SMOKE.values())), smoke[1]["ui"].count("-only-testing:"))
+        main = ci_lanes.lanes("main")
+        self.assertEqual(list(ci_lanes.FULL), [lane["lane"] for lane in main])
+        self.assertEqual([ci_lanes.UNIT_LANE], [lane["lane"] for lane in main if lane["unit"]])
+        selected = Counter(test.rsplit("/", 1)[1] for lane in main for test in lane["ui"].split())
+        self.assertEqual(Counter(name for classes in ci_lanes.FULL.values() for name in classes), selected)
+        nightly = ci_lanes.lanes("nightly")
+        self.assertEqual(main, nightly[:-1])
+        self.assertEqual({"lane": "nightly", "ui": "-only-testing:WindmillUITests/NightlyFlowTests "
+                          "-only-testing:WindmillUITests/GymNightlyFlowTests", "unit": False, "nightly": True}, nightly[-1])
+        with self.assertRaises(SystemExit):
+            ci_lanes.lanes("push")
+
+
+if __name__ == "__main__":
+    unittest.main()

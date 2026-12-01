@@ -31,20 +31,26 @@ EXPECTED_SKIPS = {
 
 
 def expected_tests(selection, sources):
-    selected = re.findall(r"-only-testing:WindmillUITests/(\w+)", selection)
-    assert selected and len(set(selected)) == len(selected), "Select each UI class exactly once."
+    selected = re.findall(r"-only-testing:WindmillUITests/(\w+)(?:/(\w+))?(?=\s|$)", selection)
+    classes = Counter(name for name, _ in selected)
+    whole = {name for name, method in selected if not method}
+    assert selected and len(set(selected)) == len(selected) and all(classes[name] == 1 for name in whole), \
+        "Select each UI class or method exactly once, and a class either whole or by its methods."
     found = set()
     expected = Counter()
     for source in sources.rglob("*.swift"):
         text = source.read_text()
-        classes = re.findall(r"\bclass\s+(\w+)\s*:\s*XCTestCase", text)
-        if not classes or classes[0] not in selected:
+        declared = re.findall(r"\bclass\s+(\w+)\s*:\s*XCTestCase", text)
+        if not declared or declared[0] not in classes:
             continue
-        assert len(classes) == 1, f"Expected one UI test class in {source}"
-        assert classes[0] not in found, f"Duplicate UI class: {classes[0]}"
-        found.add(classes[0])
-        expected.update((classes[0], method) for method in re.findall(r"\bfunc\s+(test\w+)\s*\(", text))
-    assert found == set(selected), f"Missing UI classes: {set(selected) - found}"
+        assert len(declared) == 1, f"Expected one UI test class in {source}"
+        assert declared[0] not in found, f"Duplicate UI class: {declared[0]}"
+        found.add(declared[0])
+        methods = re.findall(r"\bfunc\s+(test\w+)\s*\(", text)
+        named = [method for name, method in selected if name == declared[0] and method]
+        assert set(named) <= set(methods), f"Selected methods missing from {declared[0]}: {set(named) - set(methods)}"
+        expected.update((declared[0], method) for method in (named or methods))
+    assert found == set(classes), f"Missing UI classes: {set(classes) - found}"
     assert expected and all(count == 1 for count in expected.values()), f"Duplicate or missing UI methods: {expected}"
     return expected
 

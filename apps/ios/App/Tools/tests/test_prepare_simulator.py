@@ -21,11 +21,16 @@ class PrepareSimulatorTests(unittest.TestCase):
     def plist(self, domain):
         return plistlib.loads((self.devices / "SIM/data/Library/Preferences" / f"{domain}.plist").read_bytes())
 
-    def answering(self, answers):
+    def answering(self, answers, failures=()):
         calls = []
+        failing = list(failures)
         def run(command, **options):
             calls.append(command)
-            return subprocess.CompletedProcess(command, 0, stdout=answers.get(tuple(command[-2:]), "") + "\n", stderr="")
+            if failing and command[2:3] == [failing[0][0]]:
+                error = failing.pop(0)[1]
+                raise error(command, options["timeout"]) if error is subprocess.TimeoutExpired else error
+            stdout = answers.get(tuple(command[-2:]), "SIM" if command[2:3] == ["create"] else "")
+            return subprocess.CompletedProcess(command, 0, stdout=stdout + "\n", stderr="")
         return calls, patch.object(prepare_simulator.subprocess, "run", side_effect=run)
 
     def test_first_boot_preferences_merge_over_what_the_device_holds(self):
@@ -48,40 +53,67 @@ class PrepareSimulatorTests(unittest.TestCase):
             "DateOfLastNotificationAutoEnablement": 813153600.0,
         })
 
+    kept = {("SIM", "TZ"): "UTC", ("NSGlobalDomain", "AppleLocale"): "en_US",
+            ("com.apple.Accessibility", "ApplicationAccessibilityEnabled"): "1", ("com.apple.Accessibility", "AutomationEnabled"): "1"}
+    simctl = ["xcrun", "simctl"]
+    boot = [
+        ["defaults", "write", "com.apple.iphonesimulator", "ConnectHardwareKeyboard", "-bool", "false"],
+        simctl + ["boot", "SIM"],
+        simctl + ["bootstatus", "SIM", "-b"],
+    ]
+    writes = [
+        simctl + ["spawn", "SIM", "launchctl", "setenv", "TZ", "UTC"],
+        simctl + ["spawn", "SIM", "defaults", "write", "NSGlobalDomain", "AppleLanguages", "-array", "en"],
+        simctl + ["spawn", "SIM", "defaults", "write", "NSGlobalDomain", "AppleLocale", "-string", "en_US"],
+        simctl + ["spawn", "SIM", "defaults", "write", "com.apple.Accessibility", "ApplicationAccessibilityEnabled", "-bool", "true"],
+        simctl + ["spawn", "SIM", "defaults", "write", "com.apple.Accessibility", "AutomationEnabled", "-bool", "true"],
+        simctl + ["ui", "SIM", "appearance", "light"],
+        simctl + ["ui", "SIM", "content_size", "large"],
+        simctl + ["status_bar", "SIM", "override", "--time", "9:41", "--dataNetwork", "wifi", "--wifiMode", "active",
+                  "--wifiBars", "3", "--cellularMode", "active", "--cellularBars", "4", "--batteryState", "charged",
+                  "--batteryLevel", "100"],
+    ]
+    reads = [
+        simctl + ["getenv", "SIM", "TZ"],
+        simctl + ["spawn", "SIM", "defaults", "read", "NSGlobalDomain", "AppleLocale"],
+        simctl + ["spawn", "SIM", "defaults", "read", "com.apple.Accessibility", "ApplicationAccessibilityEnabled"],
+        simctl + ["spawn", "SIM", "defaults", "read", "com.apple.Accessibility", "AutomationEnabled"],
+    ]
+
+    def assertPrepared(self, calls):
+        self.assertEqual(calls[:3], self.boot)
+        self.assertCountEqual(calls[3:11], self.writes)
+        self.assertCountEqual(calls[11:], self.reads)
+
     def test_boots_then_writes_and_reads_back_what_the_tests_rely_on(self):
-        calls, run = self.answering({("SIM", "TZ"): "UTC", ("NSGlobalDomain", "AppleLocale"): "en_US",
-                                     ("com.apple.Accessibility", "ApplicationAccessibilityEnabled"): "1",
-                                     ("com.apple.Accessibility", "AutomationEnabled"): "1"})
+        calls, run = self.answering(self.kept)
         with run, patch("builtins.print") as printed:
             prepare_simulator.prepare("SIM", self.devices)
-        simctl = ["xcrun", "simctl"]
-        self.assertEqual(calls, [
-            ["defaults", "write", "com.apple.iphonesimulator", "ConnectHardwareKeyboard", "-bool", "false"],
-            simctl + ["boot", "SIM"],
-            simctl + ["bootstatus", "SIM", "-b"],
-            simctl + ["spawn", "SIM", "launchctl", "setenv", "TZ", "UTC"],
-            simctl + ["spawn", "SIM", "defaults", "write", "NSGlobalDomain", "AppleLanguages", "-array", "en"],
-            simctl + ["spawn", "SIM", "defaults", "write", "NSGlobalDomain", "AppleLocale", "-string", "en_US"],
-            simctl + ["spawn", "SIM", "defaults", "write", "com.apple.Accessibility", "ApplicationAccessibilityEnabled", "-bool", "true"],
-            simctl + ["spawn", "SIM", "defaults", "write", "com.apple.Accessibility", "AutomationEnabled", "-bool", "true"],
-            simctl + ["ui", "SIM", "appearance", "light"],
-            simctl + ["ui", "SIM", "content_size", "large"],
-            simctl + ["status_bar", "SIM", "override", "--time", "9:41", "--dataNetwork", "wifi", "--wifiMode", "active",
-                      "--wifiBars", "3", "--cellularMode", "active", "--cellularBars", "4", "--batteryState", "charged",
-                      "--batteryLevel", "100"],
-            simctl + ["getenv", "SIM", "TZ"],
-            simctl + ["spawn", "SIM", "defaults", "read", "NSGlobalDomain", "AppleLocale"],
-            simctl + ["spawn", "SIM", "defaults", "read", "com.apple.Accessibility", "ApplicationAccessibilityEnabled"],
-            simctl + ["spawn", "SIM", "defaults", "read", "com.apple.Accessibility", "AutomationEnabled"],
-        ])
+        self.assertPrepared(calls)
         printed.assert_called_once_with("Prepared SIM: {'TZ': 'UTC', 'AppleLocale': 'en_US', "
-                                        "'ApplicationAccessibilityEnabled': '1', 'AutomationEnabled': '1'}")
+                                        "'ApplicationAccessibilityEnabled': '1', 'AutomationEnabled': '1'}", file=sys.stderr)
         self.assertEqual(self.plist("com.apple.Accessibility"), {"ApplicationAccessibilityEnabled": True, "AutomationEnabled": True})
 
+    def test_a_boot_that_aborts_is_deleted_and_a_fresh_device_booted_once_more(self):
+        aborted = subprocess.CalledProcessError(-6, ["xcrun", "simctl", "bootstatus"], stderr="bootstatus died")
+        calls, run = self.answering(self.kept, failures=[("bootstatus", aborted)])
+        with run, patch("builtins.print"):
+            self.assertEqual("SIM", prepare_simulator.create("Windmill CI smoke", self.devices))
+        create = self.simctl + ["create", "Windmill CI smoke", prepare_simulator.DEVICE_TYPE, prepare_simulator.RUNTIME]
+        self.assertEqual(calls[:5], [create, *self.boot, self.simctl + ["delete", "SIM"]])
+        self.assertEqual(calls[5], create)
+        self.assertPrepared(calls[6:])
+
+    def test_a_boot_that_outlasts_its_limit_twice_fails_and_leaves_no_device(self):
+        calls, run = self.answering(self.kept, failures=[("bootstatus", subprocess.TimeoutExpired)] * 2)
+        with run, patch("builtins.print"), self.assertRaises(SystemExit) as failure:
+            prepare_simulator.create("Windmill CI smoke", self.devices)
+        self.assertEqual(str(failure.exception), "No simulator named 'Windmill CI smoke' booted in 2 attempts.")
+        self.assertEqual([call[2] for call in calls if call[:2] == self.simctl],
+                         ["create", "boot", "bootstatus", "delete", "create", "boot", "bootstatus", "delete"])
+
     def test_a_device_that_kept_another_setting_fails_the_preparation(self):
-        _, run = self.answering({("SIM", "TZ"): "UTC", ("NSGlobalDomain", "AppleLocale"): "en_US",
-                                 ("com.apple.Accessibility", "ApplicationAccessibilityEnabled"): "0",
-                                 ("com.apple.Accessibility", "AutomationEnabled"): "1"})
+        _, run = self.answering(self.kept | {("com.apple.Accessibility", "ApplicationAccessibilityEnabled"): "0"})
         with run, self.assertRaises(SystemExit) as failure:
             prepare_simulator.prepare("SIM", self.devices)
         self.assertEqual(str(failure.exception),
