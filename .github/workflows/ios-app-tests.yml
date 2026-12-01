@@ -72,6 +72,23 @@ jobs:
           key: ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}
           restore-keys: ios-source-packages-
 
+      # Main's first build of the day keeps its derived data. Every file's time comes from its content, so a build over it
+      # compiles only what changed since; a miss builds everything.
+      - name: Stamp the checkout by content
+        run: python3 Tools/stamp_checkout.py "$GITHUB_WORKSPACE"
+
+      - name: Name today's build
+        id: day
+        run: echo "key=ios-app-build-$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the App's last build
+        id: build-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ios-app-build
+          key: ${{ steps.day.outputs.key }}
+          restore-keys: ios-app-build-
+
       # A build on a runner takes 7 to 12 minutes; one that stalls fails at the limit rather than at the job's.
       - name: Build the App's tests
         timeout-minutes: 25
@@ -79,6 +96,13 @@ jobs:
           python3 Tools/generate_project.py
           xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/ios-app-build" -clonedSourcePackagesDirPath "$RUNNER_TEMP/source-packages/App" ARCHS=arm64
+
+      - name: Keep the App's build
+        if: github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ios-app-build
+          key: ${{ steps.day.outputs.key }}
 
       # An artifact keeps no file modes, so the products travel as a tar.
       - name: Package the App's tests
@@ -134,6 +158,18 @@ jobs:
           path: ${{ runner.temp }}/source-packages
           key: ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}
           restore-keys: ios-source-packages-
+
+      - name: Stamp the checkout by content
+        if: inputs.run == 'pull-request'
+        run: python3 Tools/stamp_checkout.py "$GITHUB_WORKSPACE"
+
+      - name: Restore the App's last build
+        if: inputs.run == 'pull-request'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ios-app-build
+          key: ios-app-build-
+          restore-keys: ios-app-build-
 
       # The build finishes and releases its memory before the simulator boots, so neither slows the other.
       - name: Build the App's tests

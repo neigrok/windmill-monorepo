@@ -173,7 +173,11 @@ locally, over a derived data folder or a package's `.build`. The App's unit test
 probe build, the layering test and the Release build share one package checkout per app, under `WM_SOURCE_PACKAGES`.
 The job keeps those checkouts and Sentry's frameworks in the Actions cache for every iOS job that builds the App, keyed
 on the App's and SyncProbe's `project.yml` and the packages' `Package.resolved`; a job that misses resolves them from
-the network. A build that stalls fails after 25 minutes rather than at its job's limit.
+the network. Main's first run of the day also keeps its builds: the packages' `.build` folders, SyncProbe's derived data
+and the Release build, and the App's test build. Every job that builds starts from the newest of them after
+`App/Tools/stamp_checkout.py` sets each tracked file's modification time from its git blob, so it compiles only the
+files whose content differs from that build's; a miss builds everything. A build that stalls fails after 25 minutes
+rather than at its job's limit.
 
 Beside it, [the App's tests](../../.github/workflows/ios-app-tests.yml) run in lanes, one simulator each;
 `App/Tools/ci_lanes.py` says what each lane runs:

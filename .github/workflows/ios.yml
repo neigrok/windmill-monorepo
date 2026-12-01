@@ -115,6 +115,31 @@ jobs:
           key: ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}
           restore-keys: ios-source-packages-
 
+      # Main's first run of the day keeps the packages' builds, SyncProbe's and the Release build. Every file's time comes
+      # from its content, so a build over them compiles only what changed since; a miss builds everything.
+      - name: Stamp the checkout by content
+        working-directory: apps/ios/App
+        run: python3 Tools/stamp_checkout.py "$GITHUB_WORKSPACE"
+
+      - name: Name today's builds
+        id: day
+        run: echo "key=ios-packages-build-$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the last builds
+        id: build-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            apps/ios/Sync/.build
+            apps/ios/Domain/.build
+            apps/ios/Agent/.build
+            apps/ios/WindmillKit/.build
+            apps/ios/SyncTestingSurface/.build
+            ~/Library/Developer/Xcode/DerivedData
+            ${{ runner.temp }}/app-release
+          key: ${{ steps.day.outputs.key }}
+          restore-keys: ios-packages-build-
+
       # Sources/SyncSchema is generated from the product registries and checked in; a stale file fails here.
       - name: Check the generated registry
         run: swift run --explicit-target-dependency-import-check error SyncSchemaGen --check
@@ -276,6 +301,20 @@ jobs:
       - name: Check the String Catalogs
         working-directory: apps/ios/App
         run: python3 Tools/string_catalogs.py --check --derived-data "$RUNNER_TEMP/app-release"
+
+      - name: Keep the builds
+        if: github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            apps/ios/Sync/.build
+            apps/ios/Domain/.build
+            apps/ios/Agent/.build
+            apps/ios/WindmillKit/.build
+            apps/ios/SyncTestingSurface/.build
+            ~/Library/Developer/Xcode/DerivedData
+            ${{ runner.temp }}/app-release
+          key: ${{ steps.day.outputs.key }}
 
       - name: Keep the package checkouts
         if: steps.packages.outputs.cache-hit != 'true'
