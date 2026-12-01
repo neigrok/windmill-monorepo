@@ -77,28 +77,28 @@ object AutoClose {
 enum class Blocker { Offline, LogFailed, SignInLapsed }
 
 // A set still to lift: the load the plan expects, `—` while there is none to name, and the plan's reps.
-private fun SetTarget.shown(expectedKg: Double?, unit: String): Words = Words.Message(R.string.gym_live_target,
-    listOf(expectedKg?.let { "${Readout.weight(it)} $unit" } ?: "—", Readout.repsTarget(reps)))
+private fun SetTarget.shown(expectedKg: Double?, unit: Words): Words = Words.Message(R.string.gym_live_target,
+    listOf(expectedKg?.let { Readout.load(it, unit) } ?: "—", Readout.repsTarget(reps)))
 
 // The same set as TalkBack says it, the placeholders spelled out.
-private fun SetTarget.said(expectedKg: Double?, unit: String): Words = Words.Message(R.string.gym_live_target_spoken, listOf(
-    expectedKg?.let { Words.Plain("${Readout.weight(it)} $unit") } ?: Words.Message(R.string.gym_live_no_load_yet),
+private fun SetTarget.said(expectedKg: Double?, unit: Words): Words = Words.Message(R.string.gym_live_target_spoken, listOf(
+    expectedKg?.let { Readout.load(it, unit) } ?: Words.Message(R.string.gym_live_no_load_yet),
     reps?.let(Readout::reps) ?: Words.Message(R.string.gym_live_max_reps)))
 
 object LiveLines {
     // One set that landed, numbered in performed order.
     data class Row(
         val id: String,
-        val index: String,
-        val weight: String,
+        val index: Int,
+        val weightKg: Double,
         val reps: Int,
         val isOnThisDevice: Boolean,
-        val unit: String = "kg",
+        val unit: Words = Readout.loadUnit(null),
     ) {
-        val line: String get() = "$weight $unit × $reps"
+        val line: Words get() = Words.Message(R.string.gym_readout_set, listOf(Readout.load(weightKg, unit), reps))
         val said: Words
             get() = Words.Message(if (isOnThisDevice) R.string.gym_live_logged_here_spoken else R.string.gym_live_logged_spoken,
-                listOf(index, "$weight $unit", Readout.reps(reps)))
+                listOf(index, Readout.load(weightKg, unit), Readout.reps(reps)))
     }
 
     data class MovementRow(
@@ -115,8 +115,8 @@ object LiveLines {
 
     // "set 3 of 5". An open plan line answers like no line at all — "set 3", never "set 3 of 0".
     fun counted(setsToday: Int, planEntry: PlanEntry?): Words {
-        val sets = planEntry?.sets?.size?.takeIf { it > 0 } ?: return Words.Message(R.string.gym_live_set_n, listOf((setsToday + 1).toString()))
-        return Words.Message(R.string.gym_live_set_n_of, listOf((setsToday + 1).toString(), sets.toString()))
+        val sets = planEntry?.sets?.size?.takeIf { it > 0 } ?: return Words.Message(R.string.gym_live_set_n, listOf(setsToday + 1))
+        return Words.Message(R.string.gym_live_set_n_of, listOf(setsToday + 1, sets))
     }
 
     // One row of the logger's ledger. State is never printed as a word: a row's look carries it on
@@ -124,30 +124,30 @@ object LiveLines {
     sealed interface Slot {
         val said: Words
         val shown: Words?
-        val number: String
+        val number: Words
         val key: String
 
         data class Landed(val row: Row) : Slot {
             override val said: Words get() = row.said
-            override val shown: Words get() = Words.Plain(row.line)
-            override val number: String get() = row.index
+            override val shown: Words get() = row.line
+            override val number: Words get() = Words.Number(row.index)
             override val key: String get() = row.id
         }
 
         // The set about to be lifted. The rack is its editor; past the plan the row names nothing.
-        data class Current(val index: Int, val target: SetTarget?, val expectedKg: Double?, val unit: String = "kg") : Slot {
+        data class Current(val index: Int, val target: SetTarget?, val expectedKg: Double?, val unit: Words = Readout.loadUnit(null)) : Slot {
             override val shown: Words? get() = target?.shown(expectedKg, unit)
             override val said: Words
-                get() = target?.let { Words.Message(R.string.gym_live_current_spoken, listOf(index.toString(), it.said(expectedKg, unit))) }
-                    ?: Words.Message(R.string.gym_live_current_open_spoken, listOf(index.toString()))
-            override val number: String get() = index.toString()
+                get() = target?.let { Words.Message(R.string.gym_live_current_spoken, listOf(index, it.said(expectedKg, unit))) }
+                    ?: Words.Message(R.string.gym_live_current_open_spoken, listOf(index))
+            override val number: Words get() = Words.Number(index)
             override val key: String get() = "current"
         }
 
-        data class Planned(val index: Int, val target: SetTarget, val expectedKg: Double?, val unit: String = "kg") : Slot {
+        data class Planned(val index: Int, val target: SetTarget, val expectedKg: Double?, val unit: Words = Readout.loadUnit(null)) : Slot {
             override val shown: Words get() = target.shown(expectedKg, unit)
-            override val said: Words get() = Words.Message(R.string.gym_live_planned_spoken, listOf(index.toString(), target.said(expectedKg, unit)))
-            override val number: String get() = index.toString()
+            override val said: Words get() = Words.Message(R.string.gym_live_planned_spoken, listOf(index, target.said(expectedKg, unit)))
+            override val number: Words get() = Words.Number(index)
             override val key: String get() = "planned $index"
         }
     }
@@ -155,7 +155,7 @@ object LiveLines {
     // Performed sets of the workout `sessionId`, the set in hand, and the remaining planned slots, each naming the load
     // the plan expects by the shared `Prefill.expectedLoads`; no set logged today changes them.
     fun slots(sets: List<TrainingSet>, sessionId: String, planEntry: PlanEntry?, lastTime: LastTime, stalled: Set<String>,
-              unit: String = "kg"): List<Slot> {
+              unit: Words = Readout.loadUnit(null)): List<Slot> {
         val landed = rows(sets, stalled, unit).map { Slot.Landed(it) }
         val lifted = setCount(sets)
         val plan = planEntry?.sets.orEmpty()
@@ -168,7 +168,7 @@ object LiveLines {
     }
 
     data class Place(val at: Int, val of: Int) {
-        val said: Words get() = Words.Message(R.string.gym_live_exercise_of, listOf(at.toString(), of.toString()))
+        val said: Words get() = Words.Message(R.string.gym_live_exercise_of, listOf(at, of))
         val markers: List<Marker>
             get() {
                 if (of < 2) return emptyList()
@@ -188,11 +188,11 @@ object LiveLines {
         return Place(at + 1, order.size)
     }
 
-    fun rows(sets: List<TrainingSet>, stalled: Set<String>, unit: String = "kg"): List<Row> =
+    fun rows(sets: List<TrainingSet>, stalled: Set<String>, unit: Words = Readout.loadUnit(null)): List<Row> =
         sets.mapIndexed { index, set ->
             Row(id = set.id,
-                index = (index + 1).toString(),
-                weight = Readout.weight(set.weightKg),
+                index = index + 1,
+                weightKg = set.weightKg,
                 reps = set.reps,
                 isOnThisDevice = set.id in stalled,
                 unit = unit)
@@ -223,7 +223,7 @@ object LiveLines {
                     justAdded -> Words.Message(R.string.gym_live_just_added)
                     performed.isEmpty() -> null
                     planned == null -> Readout.sets(done)
-                    else -> Words.Message(R.string.gym_live_done_of_planned, listOf(done.toString(), planned.toString()))
+                    else -> Words.Message(R.string.gym_live_done_of_planned, listOf(done, planned))
                 },
                 prompt = if (performed.isEmpty()) Words.Message(R.string.gym_live_no_sets_yet) else null,
                 sets = rows(performed, stalled, unit),
@@ -232,9 +232,10 @@ object LiveLines {
                 canDrop = LiveOrder.droppable(exerciseId, sets, plan),
                 facts = when {
                     performed.isNotEmpty() -> {
-                        val values = performed.map { "${Readout.weight(it.weightKg)} $unit × ${it.reps}" }.distinct()
-                        val effort = values.singleOrNull()?.let(Words::Plain) ?: Readout.scheme(performed.map { SetTarget(it.reps, it.weightKg) }, exercise)
-                        val progress = if (planned != null) Words.Message(R.string.gym_live_done_of_planned, listOf(done.toString(), planned.toString()))
+                        val values = performed.map { Ladder.round(it.weightKg) to it.reps }.distinct()
+                        val effort = values.singleOrNull()?.let { (kg, reps) -> Words.Message(R.string.gym_readout_set, listOf(Readout.load(kg, unit), reps)) }
+                            ?: Readout.scheme(performed.map { SetTarget(it.reps, it.weightKg) }, exercise)
+                        val progress = if (planned != null) Words.Message(R.string.gym_live_done_of_planned, listOf(done, planned))
                             else Readout.sets(performed.size)
                         Words.Message(PlatformR.string.platform_words_joined, listOf(progress, effort))
                     }
@@ -257,7 +258,7 @@ object LiveLines {
             Blocker.SignInLapsed -> R.plurals.gym_live_held_sign_in
             null -> R.plurals.gym_live_held_waiting
         }
-        return Words.Counted(said, count, listOf(count.toString()))
+        return Words.Counted(said, count, listOf(count))
     }
 }
 

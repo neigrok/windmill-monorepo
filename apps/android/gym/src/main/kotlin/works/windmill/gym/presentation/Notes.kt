@@ -41,7 +41,7 @@ object Notes {
     fun bytesCounter(body: String): Words? {
         val used = bytes(body.trim())
         if (used < counterFrom) return null
-        return Words.Message(R.string.gym_notes_bytes_counter, listOf(used.toString(), bodyMaxBytes.toString()))
+        return Words.Message(R.string.gym_notes_bytes_counter, listOf(used, bodyMaxBytes))
     }
 
     // Past the bound the counter goes alarm; Save stays tappable and the log's sentence refuses in place.
@@ -53,7 +53,7 @@ object Notes {
     fun titleCharacters(title: String): Words? {
         val used = titleLength(title)
         if (used < titleCounterFrom) return null
-        return Words.Message(R.string.gym_notes_title_counter, listOf(used.toString(), titleMax.toString()))
+        return Words.Message(R.string.gym_notes_title_counter, listOf(used, titleMax))
     }
 
     fun titleOver(title: String): Boolean = titleLength(title) > titleMax

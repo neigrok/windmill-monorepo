@@ -39,6 +39,8 @@ import works.windmill.gym.presentation.Readout
 import works.windmill.gym.presentation.RoutineMovement
 import works.windmill.gym.presentation.TargetEntry
 import works.windmill.gym.domain.sync.SetTarget as DomainSetTarget
+import works.windmill.platform.i18n.Words
+import works.windmill.platform.i18n.formats
 import works.windmill.platform.i18n.text
 import works.windmill.platform.i18n.pluralString
 
@@ -110,7 +112,7 @@ private fun RoutineTargets(
     val refused = reading as? TargetEntry.Reading.Refused
     val perSet = scheme.varyBySet && scheme.sets.isNotBlank() && refused?.field != TargetEntry.Field.Sets
     val headFault = refused?.takeIf { !perSet && (TargetEntry.inTheHead(it, shown) || it.field == TargetEntry.Field.Sets) }
-    val unit = works.windmill.gym.domain.sync.Readout.loadUnit(movement.current.equipment, movement.current.loadCount)
+    val unit = Readout.loadUnit(movement.current.equipment, movement.current.loadCount).text()
     var fill by remember { mutableStateOf(false) }
     var ceiling by remember { mutableStateOf(false) }
     var removals by remember { mutableIntStateOf(0) }
@@ -131,7 +133,7 @@ private fun RoutineTargets(
         })
         TargetEntry.Reading.Open -> Readout.open.text()
         is TargetEntry.Reading.Scheme -> if (scheme.varyBySet && !DomainSetTarget.straight(reading.sets.map { it.domain }))
-            pluralString(R.plurals.gym_movement_sets_vary, reading.sets.size, reading.sets.size.toString())
+            pluralString(R.plurals.gym_movement_sets_vary, reading.sets.size, reading.sets.size)
             else Readout.scheme(reading.sets, movement.current).text()
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -202,12 +204,12 @@ private fun RoutineTargets(
                 }) {
                     Row(Modifier.fillMaxWidth().background(colors.surfaceContainer), horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text("${index + 1}", style = GymType.numeral, color = colors.onSurfaceVariant, modifier = Modifier.width(32.dp))
-                        RoutineTargetField(row.reps, stringResource(R.string.gym_program_reps_placeholder), stringResource(R.string.gym_movement_set_reps, (index + 1).toString()), false,
+                        Text(Words.Number(index + 1).text(), style = GymType.numeral, color = colors.onSurfaceVariant, modifier = Modifier.width(32.dp))
+                        RoutineTargetField(row.reps, stringResource(R.string.gym_program_reps_placeholder), stringResource(R.string.gym_movement_set_reps, Words.Number(index + 1).text()), false,
                             fault?.takeIf { it.field == TargetEntry.Field.Reps }?.why?.text(), enabled, Modifier.weight(1f)) {
                             update(scheme.copy(rows = scheme.rows.mapIndexed { at, value -> if (at == index) value.copy(reps = it) else value }))
                         }
-                        RoutineTargetField(row.weight, "—", stringResource(R.string.gym_movement_set_load, (index + 1).toString()), true,
+                        RoutineTargetField(row.weight, "—", stringResource(R.string.gym_movement_set_load, Words.Number(index + 1).text()), true,
                             fault?.takeIf { it.field == TargetEntry.Field.Weight }?.why?.text(), enabled, Modifier.weight(1f)) {
                             update(scheme.copy(rows = scheme.rows.mapIndexed { at, value -> if (at == index) value.copy(weight = it) else value }))
                         }
@@ -254,10 +256,12 @@ private fun RoutineTargetField(
     val colors = MaterialTheme.colorScheme
     val intoView = remember { BringIntoViewRequester() }
     var focused by remember { mutableStateOf(false) }
-    var editor by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val formats = formats()
+    val shown = formats.shown(value)
+    var editor by remember { mutableStateOf(TextFieldValue(shown, TextRange(shown.length))) }
     SideEffect {
-        if (editor.text != value) editor = editor.copy(text = value,
-            selection = TextRange(editor.selection.start.coerceAtMost(value.length), editor.selection.end.coerceAtMost(value.length)))
+        if (editor.text != shown) editor = editor.copy(text = shown,
+            selection = TextRange(editor.selection.start.coerceAtMost(shown.length), editor.selection.end.coerceAtMost(shown.length)))
     }
     LaunchedEffect(focused, refusal) {
         if (focused) { withFrameNanos { }; intoView.bringIntoView() }
@@ -267,7 +271,7 @@ private fun RoutineTargetField(
             val previous = editor
             val accepted = numberStepperEdit(previous, next)
             editor = accepted
-            if (accepted.text != previous.text) onTyped(accepted.text)
+            if (accepted.text != previous.text) onTyped(formats.typed(accepted.text))
         }, enabled = enabled, singleLine = true,
             placeholder = { Text(placeholder) }, isError = refusal != null,
             textStyle = GymType.stockFieldInput,

@@ -148,16 +148,16 @@ object Performed {
 
     // `position` counts the movement's sets 1..N in logged order, so the rows that remain after a delete count again.
     // The workout page draws it and never the log's own `setNumber`, which keeps a delete's gap and can read 2, 3, 1.
-    data class Row(val set: TrainingSet, val position: Int, val note: Note?, val unit: String) {
+    data class Row(val set: TrainingSet, val position: Int, val note: Note?, val unit: Words) {
         val id: String get() = set.id
-        val effort: String get() = Readout.effort(set.weightKg, set.reps)
+        val effort: Words get() = Readout.effort(set.weightKg, set.reps)
 
         // A copy kept on this phone is inspected by the numbers it saved, the ones a `source-numbering` refusal names.
         val savedNumber: Int get() = set.setNumber ?: position
 
         // The quiet digit is drawn bare; TalkBack hears it named, with the load's unit and the reps spelled out.
         val said: Words
-            get() = listOfNotNull(Words.Message(R.string.gym_session_set_position, listOf(position.toString())), Words.Plain("${Readout.weight(set.weightKg)} $unit"),
+            get() = listOfNotNull(Words.Message(R.string.gym_session_set_position, listOf(position)), Readout.load(set.weightKg, unit),
                 Readout.reps(set.reps), note?.said, SetNote.printed(set.note)?.let(Words::Plain))
                 .reduce { said, next -> Words.Message(R.string.gym_session_spoken_next, listOf(said, next)) }
     }
@@ -464,10 +464,10 @@ private fun SessionHead(summary: SessionSummary) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(headLine(summary).text(), style = WindmillType.detail, color = colors.onSurfaceVariant)
         Text(stringResource(R.string.gym_session_volume), style = WindmillType.caption, color = colors.onSurfaceVariant)
-        Text(summary.tonnageKg?.let { stringResource(R.string.gym_readout_kilograms, Readout.weight(it)) } ?: "—",
+        Text(summary.tonnageKg?.let { stringResource(R.string.gym_readout_kilograms, Readout.weight(it).text()) } ?: "—",
             style = GymType.sessionVolume, color = colors.onSurface)
         Text(Words.Message(PlatformR.string.platform_words_joined, listOf(Readout.sets(summary.workingSetCount ?: summary.setCount),
-            Words.Counted(R.plurals.gym_session_movements, summary.exercises.size, listOf(summary.exercises.size.toString())))).text(), style = WindmillType.detail, color = colors.onSurfaceVariant)
+            Words.Counted(R.plurals.gym_session_movements, summary.exercises.size, listOf(summary.exercises.size)))).text(), style = WindmillType.detail, color = colors.onSurfaceVariant)
         if (summary.plan != null) Text(stringResource(R.string.gym_session_plan_saved), style = WindmillType.caption, color = gymColors.inkFaint)
         if (summary.closedItself) Text(stringResource(R.string.gym_session_closed_itself), style = WindmillType.detailCompact, color = colors.onSurfaceVariant)
     }
@@ -551,9 +551,9 @@ private fun SetRow(set: Performed.Row, shape: Shape, onFix: (String) -> Unit, on
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f)) {
-                Text(set.position.toString(), style = GymType.setPosition, color = gymColors.inkFaint,
+                Text(Words.Number(set.position).text(), style = GymType.setPosition, color = gymColors.inkFaint,
                     maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 24.dp).alignByBaseline())
-                BasicText(set.effort, maxLines = 1,
+                BasicText(set.effort.text(), maxLines = 1,
                     autoSize = GymType.setLoadFit,
                     style = GymType.setLoad.copy(color = colors.onSurface),
                     modifier = Modifier.weight(1f).alignByBaseline())

@@ -85,6 +85,7 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
 import works.windmill.platform.i18n.Words
+import works.windmill.platform.i18n.formats
 import works.windmill.platform.i18n.text
 
 // What the bodyweight page draws: the drawn series, the series a held delete still stands on, and whether it is read.
@@ -129,7 +130,8 @@ fun WeighInSheet(
     val colors = MaterialTheme.colorScheme
     val telemetry = LocalTelemetry.current
     val today = Bodyweight.today(nowMs)
-    var typed by rememberSaveable(draftKey) { mutableStateOf(initial?.let { Bodyweight.kilograms(it.weightKg) } ?: "") }
+    val formats = formats()
+    var typed by rememberSaveable(draftKey) { mutableStateOf(initial?.let { Bodyweight.field(it.weightKg) } ?: "") }
     var dateLocal by rememberSaveable(draftKey) { mutableStateOf((fixedDate ?: initial?.date ?: today).toString()) }
     var edited by rememberSaveable(draftKey) { mutableStateOf(false) }
     var pickingDate by rememberSaveable(draftKey) { mutableStateOf(false) }
@@ -138,7 +140,7 @@ fun WeighInSheet(
     val parsed = Bodyweight.parse(typed)
     val weightFailure = (parsed as? ParsedWeight.Refused)?.why?.takeIf { edited }?.text()
     val dateFailure = Bodyweight.dateRefusal(date, today)?.text()
-    val dateDescribed = stringResource(R.string.gym_bodyweight_date_described, Bodyweight.fullDay(date))
+    val dateDescribed = stringResource(R.string.gym_bodyweight_date_described, Bodyweight.fullDay(date).text())
     val weightField = stringResource(R.string.gym_bodyweight_weight_field)
     val otherFailure = if (weightFailure == null) dateFailure ?: refusal?.text() else null
     val busy = saving || submitted
@@ -211,7 +213,7 @@ fun WeighInSheet(
             .padding(horizontal = 16.dp).padding(top = gap, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(gap)) {
             if (correction) Text(stringResource(R.string.gym_bodyweight_weight), style = WindmillType.detailLabel, color = colors.onSurfaceVariant)
-            OutlinedTextField(value = typed, onValueChange = { typed = it; edited = true },
+            OutlinedTextField(value = formats.shown(typed), onValueChange = { typed = formats.typed(it); edited = true },
                 singleLine = true, enabled = !busy, isError = weightFailure != null,
                 textStyle = GymType.weighInInput,
                 label = if (correction) null else { { Text(stringResource(R.string.gym_bodyweight_weight)) } },
@@ -231,7 +233,7 @@ fun WeighInSheet(
                         dateFailure?.let { error(it) }
                     }.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(Bodyweight.fullDay(date), modifier = Modifier.weight(1f), style = WindmillType.paragraph, color = colors.onSurfaceVariant)
+                    Text(Bodyweight.fullDay(date).text(), modifier = Modifier.weight(1f), style = WindmillType.paragraph, color = colors.onSurfaceVariant)
                 }
             } else {
                 val press = remember { MutableInteractionSource() }
@@ -239,7 +241,7 @@ fun WeighInSheet(
                 LaunchedEffect(press) {
                     press.interactions.collect { if (it is PressInteraction.Release) openCalendar() }
                 }
-                OutlinedTextField(value = Bodyweight.fullDay(date), onValueChange = {}, readOnly = true, enabled = !busy,
+                OutlinedTextField(value = Bodyweight.fullDay(date).text(), onValueChange = {}, readOnly = true, enabled = !busy,
                     singleLine = true, isError = dateFailure != null, textStyle = GymType.weighInInput,
                     label = { Text(stringResource(R.string.gym_bodyweight_date)) },
                     trailingIcon = {
@@ -368,7 +370,7 @@ fun BodyweightScreen(state: BodyweightState, events: BodyweightEvents, backTo: S
                                     false
                                 }) {
                                     ListItem(
-                                        headlineContent = { Text(stringResource(R.string.gym_readout_kilograms, Bodyweight.kilograms(entry.weightKg)), style = WindmillType.labelParagraph, color = colors.onSurface) },
+                                        headlineContent = { Text(stringResource(R.string.gym_readout_kilograms, Bodyweight.kilograms(entry.weightKg).text()), style = WindmillType.labelParagraph, color = colors.onSurface) },
                                         supportingContent = { Text(Readout.date(entry.date).text(), style = WindmillType.supportingParagraph, color = colors.onSurfaceVariant) },
                                         modifier = Modifier.fillMaxWidth()
                                             .clickable(role = Role.Button, onClickLabel = stringResource(R.string.gym_bodyweight_correct_weigh_in)) { repairing = entry },

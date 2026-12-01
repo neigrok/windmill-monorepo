@@ -1,11 +1,11 @@
 package works.windmill.platform.i18n
 
 import android.os.Bundle
-import android.os.LocaleList
 import android.os.Parcel
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -26,26 +26,36 @@ class WordsTests {
 
     private fun deleted(count: Int): String =
         if (count == 1) "1 change on this phone hasn’t been confirmed by your account. It is deleted too."
-        else "$count changes on this phone haven’t been confirmed by your account. They are deleted too."
+        else "${"%,d".format(Locale.US, count)} changes on this phone haven’t been confirmed by your account. They are deleted too."
 
-    private fun counted(count: Int) = Words.Counted(R.plurals.platform_delete_unconfirmed_changes, count, listOf(count.toString()))
+    private fun counted(count: Int) = Words.Counted(R.plurals.platform_delete_unconfirmed_changes, count, listOf(count))
 
-    @Test fun aPluralReadsInEnglishUnderEverySystemLanguage() {
-        for (system in listOf("en-rUS", "ar", "ar-rEG", "ru", "de", "pl", "fr", "b+sr+Latn")) {
+    // A system language the app does not ship falls back to English, and so do its plural categories.
+    @Test fun aPluralReadsInEnglishUnderEveryLanguageTheAppDoesNotShip() {
+        for (system in listOf("en-rUS", "ar", "ar-rEG", "uk", "pl", "ja", "b+sr+Latn")) {
             RuntimeEnvironment.setQualifiers(system)
             val context = RuntimeEnvironment.getApplication()
-            assertEquals(system, counts.map(::deleted), counts.map { context.pluralString(R.plurals.platform_delete_unconfirmed_changes, it, it.toString()) })
+            assertEquals(system, counts.map(::deleted), counts.map { context.pluralString(R.plurals.platform_delete_unconfirmed_changes, it, it) })
             assertEquals(system, counts.map(::deleted), counts.map { counted(it).spelled() })
         }
     }
 
-    @Test fun theSystemsOwnRulesWouldSayOneChangeForTwentyOneInRussian() {
-        RuntimeEnvironment.setQualifiers("ru")
+    @Test fun theSystemsOwnRulesWouldSayOneChangeForTwentyOneInUkrainian() {
+        RuntimeEnvironment.setQualifiers("uk")
         val resources = RuntimeEnvironment.getApplication().resources
         assertEquals(
             "21 change on this phone hasn’t been confirmed by your account. It is deleted too.",
             resources.getQuantityString(R.plurals.platform_delete_unconfirmed_changes, 21, "21"),
         )
+    }
+
+    // A shipped language picks its own categories; this module's English stands in for the Russian words a translation holds.
+    @Test fun aShippedLanguagePicksItsOwnPluralCategories() {
+        RuntimeEnvironment.setQualifiers("ru")
+        val context = RuntimeEnvironment.getApplication()
+        val one = listOf(1, 21, 101, 1_000_001)
+        assertEquals(counts.map { if (it in one) deleted(1).replaceFirst("1", it.toString()) else deleted(it).replace(",", "") },
+            counts.map { context.pluralString(R.plurals.platform_delete_unconfirmed_changes, it, it.toString()) })
     }
 
     @Test fun aComposedPluralReadsInEnglishUnderArabic() {
@@ -56,11 +66,6 @@ class WordsTests {
         compose.onNodeWithText(
             "21 changes haven’t been confirmed by your account yet. Keep them on this phone until you sign in again, or discard them from this phone.",
         ).assertExists()
-    }
-
-    @Test fun theAppSpeaksEnglishWhateverTheSystemLists() {
-        val lists = listOf("ru,en-GB", "ar-EG", "de-DE,fr-FR", "en-US")
-        assertEquals(List(lists.size) { "en" }, lists.map { AppLanguage.of(LocaleList.forLanguageTags(it)).toLanguageTag() })
     }
 
     @Test fun wordsInsideAMessageAreSpelledFirstAndPlainTextStandsAsWritten() {

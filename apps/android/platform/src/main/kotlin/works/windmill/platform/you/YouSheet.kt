@@ -160,7 +160,7 @@ fun YouSheet(
                             verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             Text(stringResource(R.string.platform_sign_out_question), style = MaterialTheme.typography.headlineSmall, color = scheme.onSurface)
                             val copy = if (question.unsent == 0) stringResource(R.string.platform_sign_out_nothing_unconfirmed)
-                                else pluralString(R.plurals.platform_sign_out_unconfirmed_changes, question.unsent, question.unsent.toString())
+                                else pluralString(R.plurals.platform_sign_out_unconfirmed_changes, question.unsent, question.unsent)
                             Text(copy, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                         }
                         FlowRow(Modifier.fillMaxWidth().padding(start = 8.dp, end = 24.dp, top = 20.dp, bottom = 20.dp),

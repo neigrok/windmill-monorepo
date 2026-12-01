@@ -1,5 +1,7 @@
 package works.windmill.gym
 
+import works.windmill.platform.i18n.text
+import works.windmill.platform.i18n.Words
 import works.windmill.gym.ui.GymType
 import androidx.compose.material3.MaterialTheme
 import androidx.annotation.DrawableRes
@@ -154,7 +156,7 @@ internal fun TabRail(current: Tab, recoveryCount: Int, onPick: (Tab) -> Unit) {
                         selected = entry == current,
                         onClick = { onPick(entry) },
                         icon = { BadgedBox(badge = {
-                            if (entry == Tab.Log && recoveryCount > 0) Badge { Text(recoveryCount.toString()) }
+                            if (entry == Tab.Log && recoveryCount > 0) Badge { Text(Words.Number(recoveryCount).text()) }
                         }) { Icon(painterResource(railIcon(entry)), contentDescription = null, modifier = Modifier.size(24.dp)) } },
                         label = {
                             Text(titles[index], style = GymType.navigationLabel, textAlign = TextAlign.Center,

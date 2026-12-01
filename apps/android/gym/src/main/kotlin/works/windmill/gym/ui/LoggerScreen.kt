@@ -891,7 +891,7 @@ private fun Ledger(
             val said = slot.said.text()
             ListItem(
                 leadingContent = {
-                    Text(slot.number, style = if (active) GymType.nativeRowTitle else GymType.numeralLarge,
+                    Text(slot.number.text(), style = if (active) GymType.nativeRowTitle else GymType.numeralLarge,
                         color = if (active) colors.primary else colors.onSurface, modifier = Modifier.widthIn(min = numberWidth))
                 },
                 headlineContent = {

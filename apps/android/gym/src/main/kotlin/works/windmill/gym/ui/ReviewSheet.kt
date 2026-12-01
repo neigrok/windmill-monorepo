@@ -471,7 +471,7 @@ private fun SchemeMove(move: FieldMove, standing: List<SetTarget>, proposed: Lis
         if (unfolded) {
             repeat(maxOf(standing.size, proposed.size)) { at ->
                 MoveLine(
-                    label = Words.Message(R.string.gym_review_set_numbered, listOf((at + 1).toString())),
+                    label = Words.Message(R.string.gym_review_set_numbered, listOf(at + 1)),
                     before = standing.getOrNull(at)?.let(Readout::setScheme) ?: Words.Plain("—"),
                     after = proposed.getOrNull(at)?.let(Readout::setScheme) ?: Words.Plain("—"),
                     type = type,

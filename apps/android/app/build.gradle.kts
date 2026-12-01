@@ -28,6 +28,11 @@ val windmillSourceRevision = providers.gradleProperty("windmill.sourceRevision")
     .orElse(providers.environmentVariable("GITHUB_SHA")).orElse("local")
 val windmillDebugTelemetry = providers.gradleProperty("windmill.debugTelemetry").orElse("false")
 
+// The languages the app ships, as res/xml/locales_config.xml lists them, written as resource qualifiers: Android's resource
+// folders name Indonesian by its legacy code `in`.
+val shippedLanguages = Regex("""android:name="([^"]+)"""").findAll(file("src/main/res/xml/locales_config.xml").readText())
+    .map { it.groupValues[1] }.map { if (it == "id") "in" else it }.toList()
+
 fun quoted(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 abstract class ValidateReleaseTelemetry : DefaultTask() {
@@ -132,7 +137,16 @@ android {
         }
     }
 
+    // Library strings in any other language are dropped, so no screen speaks a language the app does not.
+    androidResources {
+        localeFilters += shippedLanguages
+    }
+
     buildTypes {
+        // Developer options' English (XA) reads every string longer and accented, to check layouts under longer languages.
+        debug {
+            isPseudoLocalesEnabled = true
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -160,6 +174,8 @@ android {
     lint {
         checkDependencies = true
         error += "UnusedResources"
+        // A string some shipped language lacks, or one only a translation holds, fails the build.
+        error += listOf("MissingTranslation", "ExtraTranslation", "MissingQuantity", "ImpliedQuantity")
         // It reads this module's manifest alone; `:gym`'s removes the initializer, and WindmillApplicationTests pins the merged manifest.
         disable += "RemoveWorkManagerInitializer"
     }

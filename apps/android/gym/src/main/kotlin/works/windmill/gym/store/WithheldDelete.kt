@@ -17,7 +17,7 @@ sealed interface Deletion {
     data class Set(val sessionId: String, val set: TrainingSet) : Deletion {
         override val subjectId: String get() = set.id
         override val words: Words
-            get() = Words.Message(R.string.gym_store_set_deleted, listOf(Readout.weight(set.weightKg), set.reps.toString()))
+            get() = Words.Message(R.string.gym_store_set_deleted, listOf(Readout.weight(set.weightKg), set.reps))
     }
 
     data class Routine(val routineId: String, val name: String) : Deletion {
@@ -75,6 +75,6 @@ object Withheld {
     fun words(held: List<WithheldDelete>): Words? = when (held.size) {
         0 -> null
         1 -> held.single().deletion.words
-        else -> Words.Counted(R.plurals.gym_store_deleted, held.size, listOf(held.size.toString()))
+        else -> Words.Counted(R.plurals.gym_store_deleted, held.size, listOf(held.size))
     }
 }

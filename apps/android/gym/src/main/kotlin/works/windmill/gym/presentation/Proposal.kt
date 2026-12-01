@@ -120,7 +120,7 @@ data class ProposalChange(
     fun removed(from: Words): Words {
         val kept = loggedSets ?: return Words.Message(R.string.gym_proposal_removed_from, listOf(from))
         if (kept == 0) return Words.Message(R.string.gym_proposal_removed_never_logged, listOf(from))
-        return Words.Counted(R.plurals.gym_proposal_removed_kept, kept, listOf(from, kept.toString()))
+        return Words.Counted(R.plurals.gym_proposal_removed_kept, kept, listOf(from, kept))
     }
 }
 
@@ -215,7 +215,7 @@ data class Proposal(
     val counting: Words
         get() {
             if (intent == ProposalIntent.Remove) return Words.Message(R.string.gym_proposal_a_removal)
-            return Words.Counted(R.plurals.gym_proposal_changes, changeCount, listOf(changeCount.toString()))
+            return Words.Counted(R.plurals.gym_proposal_changes, changeCount, listOf(changeCount))
         }
 
     // The count, which is what the sheet draws; apply is atomic against the document.
@@ -223,7 +223,7 @@ data class Proposal(
         get() = when {
             intent == ProposalIntent.Remove -> Words.Message(R.string.gym_proposal_remove_routine, listOf(routineNamed))
             changeCount == 1 -> Words.Message(R.string.gym_proposal_apply)
-            else -> Words.Message(R.string.gym_proposal_apply_all, listOf(changeCount.toString()))
+            else -> Words.Message(R.string.gym_proposal_apply_all, listOf(changeCount))
         }
 
     val atomic: Words
@@ -271,7 +271,7 @@ data class Proposal(
                 val movedSets = if (before.sets.size != after.sets.size) emptyList()
                     else before.sets.indices.filterNot { Scheme.same(listOf(before.sets[it]), listOf(after.sets[it])) }
                 moved += movedSets.singleOrNull()?.let { at ->
-                    FieldMove(Words.Message(R.string.gym_proposal_set_n, listOf((at + 1).toString())),
+                    FieldMove(Words.Message(R.string.gym_proposal_set_n, listOf(at + 1)),
                         Readout.setScheme(before.sets[at]), Readout.setScheme(after.sets[at]))
                 } ?: FieldMove(Words.Message(R.string.gym_proposal_sets), Readout.scheme(before.sets), Readout.scheme(after.sets), scheme = true)
             }
@@ -301,7 +301,7 @@ data class ProposalDecision(val proposal: Proposal, val routine: Routine? = null
 sealed interface DocumentRow {
     data class Changed(val change: ProposalChange) : DocumentRow
     data class Unchanged(val kept: List<ProposalChange>) : DocumentRow {
-        val said: Words get() = Words.Counted(R.plurals.gym_proposal_unchanged, kept.size, listOf(kept.size.toString()))
+        val said: Words get() = Words.Counted(R.plurals.gym_proposal_unchanged, kept.size, listOf(kept.size))
     }
 }
 

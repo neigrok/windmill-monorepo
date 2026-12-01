@@ -20,6 +20,7 @@
     <string name="platform_move_down">Move down</string>
 
     <string name="platform_words_joined" translatable="false">%1$s · %2$s</string>
+    <string name="platform_words_range" translatable="false">%1$s–%2$s</string>
     <string name="platform_email">Email</string>
     <!-- The system's label for text a copy puts on the clipboard. -->
     <string name="platform_clip_label">plain text</string>

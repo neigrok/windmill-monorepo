@@ -57,7 +57,7 @@ data class WorkoutNotification(
     constructor(key: WorkoutKey, session: Session, movement: Words, sets: List<TrainingSet>,
         state: WorkoutState, ready: Boolean) : this(
         key, session.plan?.routine?.let(Words::Plain) ?: Readout.freeWorkout, movement,
-        state.rack?.let { Words.Message(R.string.gym_notification_rack, listOf(Readout.weight(it.weightKg), it.reps.toString())) }
+        state.rack?.let { Words.Message(R.string.gym_notification_rack, listOf(Readout.weight(it.weightKg), it.reps)) }
             ?: Words.Message(R.string.gym_notification_rack_open),
         LiveLines.counted(LiveLines.setCount(sets.filter { it.exerciseId == state.rack?.exerciseId }),
             state.rack?.exerciseId?.let { session.plan?.entry(it) }),

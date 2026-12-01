@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import works.windmill.gym.R
+import works.windmill.platform.i18n.formats
 import works.windmill.platform.design.WindmillMotion
 import androidx.compose.foundation.shape.ZeroCornerSize
 
@@ -148,7 +149,9 @@ fun NumberStepper(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     var hadFocus by remember { mutableStateOf(false) }
-    var editor by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val formats = formats()
+    val shown = formats.shown(value)
+    var editor by remember { mutableStateOf(TextFieldValue(shown, TextRange(shown.length))) }
     var flash by remember { mutableStateOf(false) }
     val motion = remember { Animatable(1f) }
     var restingLayout by remember { mutableStateOf<NumberFieldLayout?>(null) }
@@ -156,8 +159,8 @@ fun NumberStepper(
     val decreaseAction = stringResource(R.string.gym_logger_decrease)
     val increaseAction = stringResource(R.string.gym_logger_increase)
     SideEffect {
-        if (editor.text != value) editor = editor.copy(text = value,
-            selection = TextRange(editor.selection.start.coerceAtMost(value.length), editor.selection.end.coerceAtMost(value.length)))
+        if (editor.text != shown) editor = editor.copy(text = shown,
+            selection = TextRange(editor.selection.start.coerceAtMost(shown.length), editor.selection.end.coerceAtMost(shown.length)))
     }
     LaunchedEffect(focused) {
         if (focused) editor = editor.copy(selection = TextRange(editor.text.length))
@@ -194,7 +197,7 @@ fun NumberStepper(
             })
         }
     }
-    val measuredValue = value.ifEmpty { placeholder }
+    val measuredValue = shown.ifEmpty { placeholder }
     val display = size == NumberStepperSize.Display
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
@@ -267,7 +270,7 @@ fun NumberStepper(
                         val previous = editor
                         val accepted = numberStepperEdit(previous, next)
                         editor = accepted
-                        if (accepted.text != previous.text) onValueChange(accepted.text)
+                        if (accepted.text != previous.text) onValueChange(formats.typed(accepted.text))
                     }, Modifier.semantics {
                         // The label once and the unit only when it adds to it: "Sets", "Load, kg total". TalkBack
                         // reads the typed value from the field itself, so the drawn label and unit stay silent.

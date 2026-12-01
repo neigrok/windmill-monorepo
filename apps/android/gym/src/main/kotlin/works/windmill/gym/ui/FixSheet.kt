@@ -157,8 +157,8 @@ fun FixSheet(
             title = stringResource(R.string.gym_fix_title),
             onClose = onClose,
             closeEnabled = !busy,
-            subtitle = stringResource(PlatformR.string.platform_words_joined, movement, position.toString()),
-            subtitleSpoken = stringResource(R.string.gym_fix_subtitle_spoken, movement, position.toString()),
+            subtitle = stringResource(PlatformR.string.platform_words_joined, movement, Words.Number(position).text()),
+            subtitleSpoken = stringResource(R.string.gym_fix_subtitle_spoken, movement, Words.Number(position).text()),
             subtitleIcon = exercise?.let { { EquipmentIcon(it.equipment, Modifier.size(16.dp), tint = colors.onSurfaceVariant) } },
         )
         Column(

@@ -9,7 +9,7 @@ object NumberEntry {
 
     private val onePoint: Words = Words.Message(R.string.gym_entry_one_point)
     private val notANumber: Words = Words.Message(R.string.gym_entry_not_a_number)
-    private val outsideReps: Words = Words.Message(R.string.gym_entry_outside_reps, listOf(LoggedSetLimits.maxReps.toString()))
+    private val outsideReps: Words = Words.Message(R.string.gym_entry_outside_reps, listOf(LoggedSetLimits.maxReps))
     private val weightHint: Words = Words.Message(R.string.gym_readout_kg)
     private val repsHint: Words = Words.Message(R.string.gym_entry_reps_hint)
 
@@ -17,6 +17,10 @@ object NumberEntry {
     data class Reading(val value: Double?, val said: Words, val belowFloor: Boolean = false) {
         val isValid: Boolean get() = value != null
     }
+
+    // What a field holds for a value: a point, trailing zeros dropped and a real minus. The field shows the person's own
+    // decimal separator over it (`NumberFieldText`), and reads either separator back.
+    fun text(value: Double): String = works.windmill.gym.domain.sync.Readout.weight(value)
 
     fun underFloor(floor: Double, keeping: Double): Words =
         Words.Message(R.string.gym_entry_below_floor, listOf(Readout.weight(floor), Readout.weight(keeping)))
