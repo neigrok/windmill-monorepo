@@ -1906,7 +1906,6 @@ create table if not exists gym_sets (
     check (weight_kg not in ('NaN'::numeric, 'Infinity'::numeric, '-Infinity'::numeric)
            and weight_kg = trunc(weight_kg, 2)),
   reps         int  not null check (reps between 1 and 500),
-  rpe          numeric(3,1) check (rpe between 1 and 10),
   note         text not null default '',
   completed_at timestamptz not null
 );
@@ -1926,7 +1925,6 @@ create table if not exists gym_set_revisions (
   set_number   int  not null,
   weight_kg    numeric not null,
   reps         int  not null,
-  rpe          numeric(3,1),
   note         text not null default '',
   completed_at timestamptz not null,
   deleted      boolean not null default false,   -- true = the set left the log; false = it was rewritten
@@ -1937,6 +1935,7 @@ create table if not exists gym_set_revisions (
 create index if not exists gym_set_revisions_set on gym_set_revisions (set_id, replaced_at);
 create index if not exists gym_set_revisions_user on gym_set_revisions (user_id);
 alter table gym_set_revisions drop column if exists kind;
+alter table gym_set_revisions drop column if exists rpe;
 
 do $$
 declare
@@ -2244,10 +2243,10 @@ alter table gym_sets
   add column if not exists exercise_id_stamp text,
   add column if not exists weight_kg_stamp text,
   add column if not exists reps_stamp text,
-  add column if not exists rpe_stamp text,
   add column if not exists note_stamp text,
   add column if not exists completed_at_stamp text;
 alter table gym_sets drop column if exists kind, drop column if exists kind_stamp;
+alter table gym_sets drop column if exists rpe, drop column if exists rpe_stamp;
 create index if not exists gym_sets_sync_feed on gym_sets (user_id, seq);
 
 alter table gym_notes
@@ -2425,6 +2424,22 @@ alter table gym_write_receipts
   add column if not exists sync_kind text,
   add column if not exists sync_args jsonb;
 alter table gym_correction_receipts add column if not exists sync_args jsonb;
+-- A receipt's stored request names only the set fields the registry declares, so a retry, which can name no other,
+-- matches the request it repeats (GymRules, GymTrainingDoor).
+do $$
+declare
+  receipts text;
+begin
+  foreach receipts in array array['gym_write_receipts', 'gym_correction_receipts'] loop
+    execute format($update$
+      update %I set sync_args = jsonb_set(sync_args, '{sets}', (
+          select jsonb_agg(case when jsonb_typeof(item) = 'object' then item - 'rpe' else item end order by position)
+          from jsonb_array_elements(sync_args->'sets') with ordinality as listed(item, position)))
+        where jsonb_typeof(sync_args->'sets') = 'array'
+          and exists (select 1 from jsonb_array_elements(sync_args->'sets') as listed(item)
+                      where jsonb_typeof(item) = 'object' and item ? 'rpe')$update$, receipts);
+  end loop;
+end $$;
 
 -- The catalog seed. step_kg by equipment, in kg: barbell 2.5, dumbbell 2.0, machine 5.0, cable 2.5,
 -- bodyweight 2.5, kettlebell 4.0. ON CONFLICT DO NOTHING so a redeploy never clobbers a rename.

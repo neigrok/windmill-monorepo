@@ -145,10 +145,8 @@ TEST(gym_live_and_reopened_answer_evidence_is_exact_even_after_the_log_changes) 
                         1'700'000'900'000, std::nullopt, PlanSnapshot{"Push A", {}}};
   a.h.repo.db.sessions.push_back(session);
   a.h.repo.db.sets = {
-      Set{SetId{"set_evidence1"}, session.id, ExerciseId{"bench-press"}, 1, 20, 5,
-          std::nullopt, "", 1'700'000'100'000},
-      Set{SetId{"set_evidence2"}, session.id, ExerciseId{"bench-press"}, 2, 80, 5,
-          std::nullopt, "", 1'700'000'200'000}};
+      Set{SetId{"set_evidence1"}, session.id, ExerciseId{"bench-press"}, 1, 20, 5, "", 1'700'000'100'000},
+      Set{SetId{"set_evidence2"}, session.id, ExerciseId{"bench-press"}, 2, 80, 5, "", 1'700'000'200'000}};
   a.agent.plan = {{"list_sessions", parse("{}")},
       {"get_session", parse(R"({"sessionId":"ses_evidence1"})")},
       {"last_time", parse(R"({"exerciseId":"bench-press"})")},

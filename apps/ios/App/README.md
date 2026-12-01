@@ -43,7 +43,7 @@ On the `workout-inflight` boards, `-log-set-on-signal` logs a Pull-up set each t
 `-scenario <name> -report <absolute JSON path>` exercises anonymous writing, Keep, email sign-in,
 backup, session revocation, same-account reauthentication, sign-out Keep, and a second sign-in. A local
 server run supplies `-code-file <absolute path>` with development codes in its isolated database.
-Gym end-to-end tests use `-scenario gym-e2e` (signed in) or `gym-e2e-anonymous`; for Gym, `-code-file` names a JSON native session (`account`, `token`, `email`). The verify skill's iOS gym fixtures mint it with the accounts `GymIntegrationFlowTests` reads; against a backend, `TEST_RUNNER_WM_GYM_E2E_SENTRY` names the Sentry DSN those runs report to. These simulator-only fixtures use the real engine and native UI. `JournalIntegrationFlowTests` writes, waits offline and backs up against the same isolated backend when `WM_JOURNAL_E2E_SERVER` and `WM_JOURNAL_E2E_SESSION` name it and a signed-in session; without them it skips.
+Gym end-to-end tests use `-scenario gym-e2e` (signed in) or `gym-e2e-anonymous`; for Gym, `-code-file` names a JSON native session (`account`, `token`, `email`). The verify skill's iOS gym fixtures mint it with the accounts `GymIntegrationFlowTests` reads; against a backend, `TEST_RUNNER_WM_GYM_E2E_SENTRY` names the Sentry DSN those runs report to. These simulator-only fixtures use the real engine and native UI. `JournalIntegrationFlowTests` writes, waits offline and backs up against the same isolated backend when `WM_JOURNAL_E2E_SERVER` and `WM_JOURNAL_E2E_SESSION` name it and a signed-in session; without them it skips. `JournalTalkIntegrationFlowTests` runs five takes through the real pass door and AI service against `tools/talk-e2e/talk_stack.py` (a take that ends, one the allowance cuts, one whose cut connection goes on in a new session, one whose connection dies silently and one recovered after the app is ended), reading `WM_TALK_E2E_SERVER`, `WM_TALK_E2E_SESSION`, `WM_TALK_E2E_CONTROL` and `WM_TALK_E2E_SENTRY`, which its launches pass as `-sentry-dsn`; without them it skips. Its launches add `-talk-microphone played`, which in Debug simulator builds gives the driver `TalkDriver.make` composes the fixture's played microphone (`PlayedMicrophone`), saying a second of speech and pausing two, in place of the system's.
 Without `WM_GYM_E2E_SERVER`, conflicting-workout adoption uses `-scenario gym-e2e-conflict`.
 A separate client seeds the model server through real Gym actions; atomic snapshots
 preserve server rows and email sessions across explicit app relaunches. A simulator-only accessibility
@@ -1058,7 +1058,7 @@ Journal echoes live in `Sources/Journal/Echoes`. `JournalEchoView.swift` owns th
 Journal · iOS 02.3P–02.5P draw it: a lamp count, the stock bordered mini capsule at the end of a day's date line
 with a 44 pt target, opens one stock sheet (`JournalEchoSheet`) at `.medium`, `.large` at accessibility sizes, with
 `.height(140)`, `.medium` and `.large` detents and the page above readable and scrollable. It lists every passage
-beside its mono date stamp, by year at `.large`, with borderless *Useful* and *Not useful* in its foot. Useful marks
+beside its date stamp, by year at `.large`, with borderless *Useful* and *Not useful* in its foot. Useful marks
 every passage the sheet holds; Not useful retires the page's echo. Close, a swipe down, the count again or the
 keyboard closes it, and today's count does not draw while writing. A passage flies the canvas to its source with
 highlighting and lowers the sheet to `.height(140)`: the source's stamp and a regular-glass *Back to tonight*, whose
@@ -1230,15 +1230,9 @@ app leaving during a take, a take the app was ended during recovered once it is 
 A UI test asserts final states or states that stand until it acts, and a window a fixture holds open for the test is at
 least ten seconds, since one read of the screen can take four on the runner.
 
-Fonts are bundled from official OFL sources, with licences alongside each family:
-
-- [Inter](https://github.com/google/fonts/tree/main/ofl/inter), regular and semibold.
-- [Nunito](https://github.com/google/fonts/tree/main/ofl/nunito), extra bold.
-- [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono/tree/master/fonts/ttf), regular.
-- [Baloo 2](https://github.com/google/fonts/tree/main/ofl/baloo2), bold introduction wordmark.
-- [Caveat](https://github.com/google/fonts/tree/main/ofl/caveat), regular ink notes.
-
-Inter and Nunito are static instances of the official variable fonts. The room colour roles (one
+Text is set in the system face, SF: every number gym shows takes its monospaced digits, and only code and keys take
+SF Mono. The one bundled face is [Caveat](https://github.com/google/fonts/tree/main/ofl/caveat), regular, for the
+journal's ink notes, from its official OFL source with its licence beside it. The room colour roles (one
 asset catalogue, one palette enum per room), the named type roles, the spacing scale and the room-neutral controls
 (the reach band and its primary, the transient, the bar's tint, the soft edge, the door chevron) live in
 `Sources/Theme/`, which the Live Activity extension compiles too; the colour values follow
@@ -1472,25 +1466,25 @@ phone's copy: after a change of marks alone, read over the tree scope the room h
 a frame at 60 a second, and after a change of a step, whose view hands back every other record as it held it, so the
 scope decodes only the one, against the web's 50 ms. It times the Board read again under each query a person asks of it
 (*Newest First*, one kind shown, Find's first key, a word, a branch), against a frame at 60 a second, since Find reads it
-at every key. It times *Recolor* and *Delete N Steps* too, each one act of a hundred parts and of a thousand on a phone
-never signed in, against the two seconds past which the App Hang report names the app frozen, since the room writes on
-the main actor. On an iPhone 17 simulator (iOS 27.0) on an M3 Pro whose load average stood between 100 and 220, one run:
-Recolor takes 766 ms for a hundred steps and 8.0 s for a thousand, and Delete 1.0 s and 10.0 s, so the thousand are
-over. A part costs about 5 ms, which on the stepped engine's store in Debug no longer grows with the
-roadmap (39 to 56 ms a part of an act of a hundred, at 250 steps and at 5,000); a Debug profile puts more than half of
-it in the views each of its reads and commits builds, which walk the outbox entry that planted its step, 500 records, to
-fold the one it names (the dogfood tree's `m1-read-a-planted-step-without-parsing-its-whole-entry`).
+at every key. It times a tap's read of a step the handbook planted, one transaction of its own on twenty steps a fifth
+of the roadmap apart, against a frame at 60 a second: the phone is never signed in, so the entry of 500 records that
+planted the step is still unsent, and the read decodes it once and folds the one step it names. It times *Recolor* and
+*Delete N Steps* too, each one act of a hundred parts and of a thousand on a phone never signed in, against the two
+seconds past which the App Hang report names the app frozen, since the room writes on the main actor. On an iPhone 17
+simulator (iOS 27.0) on an M3 Pro whose load average stood near 26, three runs: the read of a planted step takes 3.8 to
+3.9 ms at the median of twenty, a quarter of its frame; Recolor takes 127 to 136 ms for a hundred steps and 543 to 575 ms
+for a thousand, and Delete 170 to 182 ms and 649 to 685 ms, a third of the two seconds at most.
 `UITests/RoadmapBoardBenchmarks.swift` launches `-board roadmap-handbook`, switches to the Graph and back to the Board
 three times, and flings the list eight times down through Up next and Locked and eight times back. The app measures
 itself there (`BoardFrames`, written to the launch's `-board-measures` file): the time from the switch's tap to the
 Board's first frame, and for each scroll, from the finger's first move to the list at rest, the gaps between the frames
 a display link on the main actor sees and how long the main actor worked in each, judged as a Graph gesture's are. In
-the same run: the room's read of the open roadmap takes 51 ms at the median of five, 5% of the first frame's second; the
-domain's reading after a change of marks takes 6.9 ms, two fifths of a frame, and after a change of a step 36 ms, 71% of
-its 50 ms; the Board read again under a query takes 2.4 ms (a branch) to 5.4 ms (*Newest First*), a seventh to a third
-of a frame; the switch to the Board's first frame takes 94 to 95 ms, a tenth of its second; and sixteen flings through
-the list are given 2,433 frames, four of them later than a frame and a half, with the main actor's work in a frame at
-1.7 ms at the median, 9.0 ms at the nineteenth of twenty and 29 ms at most. The same cautions hold as
+the first of those runs: the room's read of the open roadmap takes 43 ms at the median of five, 4% of the first frame's
+second; the domain's reading after a change of marks takes 5.9 ms, a third of a frame, and after a change of a step 31
+ms, 61% of its 50 ms; the Board read again under a query takes 2.0 ms (a branch) to 4.8 ms (one kind shown), an eighth
+to under a third of a frame; the switch to the Board's first frame takes 77 to 94 ms, a tenth of its second; and sixteen
+flings through the list are given 2,426 frames, two of them later than a frame and a half, with the main actor's work in
+a frame at 2.0 ms at the median, 10.3 ms at the nineteenth of twenty and 24 ms at most. The same cautions hold as
 for the Graph's: the Mac is faster than any iPhone the app supports, so the share is the margin a phone has to spend,
 and no phone has run the Board's benchmark. Both classes run only under `WM_BOARD_BENCH=1`, which the script sets, so
 the unit scheme and the UI shards skip them.

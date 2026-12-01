@@ -50,7 +50,7 @@ nonisolated enum SessionShareState: Equatable, Sendable {
   func body(expiry: String = "") -> String {
     switch self {
     case .closed, .working:
-      String(localized: "Anyone with the link can read this workout.\nIncludes set notes and effort.\nLinks last 30 days. End sharing anytime.")
+      String(localized: "Anyone with the link can read this workout.\nIncludes set notes.\nLinks last 30 days. End sharing anytime.")
     case .live:
       String(localized: "Anyone who has this link can read this one workout. It stops working on \(expiry), and revoking it kills it immediately.")
     case .revoked:
@@ -220,7 +220,7 @@ struct SessionShareSheet: View {
           Text(sharing.state.body(expiry: expiry)).font(.body).foregroundStyle(GymPalette.inkDim)
           if case .live(let share, _, _) = sharing.state {
             Text(share.link(base: base))
-              .font(.footnote.monospacedDigit()).foregroundStyle(GymPalette.accent)
+              .font(.footnote).foregroundStyle(GymPalette.accent)
               .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
               .padding(RoomSpace.inset).background(GymPalette.card, in: .card)
               .accessibilityIdentifier("gym-share-link")

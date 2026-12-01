@@ -141,7 +141,7 @@ struct RepsWheel: View {
     Picker("Reps", selection: $reps) {
       ForEach(counts, id: \.self) { count in
         HStack(spacing: RoomSpace.related) {
-          Text("\(count)").monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+          Text("\(count)").frame(maxWidth: .infinity, alignment: .trailing)
           Text("reps").hidden().frame(maxWidth: .infinity, alignment: .leading)
         }.accessibilityElement(children: .ignore).accessibilityLabel(GymCount.of(count, .rep))
       }
@@ -171,7 +171,7 @@ struct LoadRow: View {
       HStack(spacing: RoomSpace.related) {
         let field = LoadField(load: $load, kind: kind, basis: basis, focus: focus, identifier: identifier)
         if kind.well { field.modifier(FieldWell(focused: focus.wrappedValue)) }
-        else { field.multilineTextAlignment(.trailing).monospacedDigit() }
+        else { field.multilineTextAlignment(.trailing) }
         Text(basis.unit).foregroundStyle(GymPalette.inkDim).fixedSize()
       }
     }.foregroundStyle(GymPalette.ink)
@@ -209,7 +209,6 @@ struct RestPicker: View {
   var exerciseId: ID<Exercise>
   var weightKg: Double
   var reps: Int
-  var rpe: Double?
   var note: String
   var completedAt: Instant
   var failure: String?
@@ -217,8 +216,7 @@ struct RestPicker: View {
 
   init(_ set: TrainingSet, account: String?) {
     original = set; self.account = account
-    exerciseId = set.exerciseId; weightKg = set.weightKg; reps = set.reps; rpe = set.rpe; note = set.note
-    completedAt = set.completedAt
+    exerciseId = set.exerciseId; weightKg = set.weightKg; reps = set.reps; note = set.note; completedAt = set.completedAt
   }
 
   var noteBytes: Int { SetRules.note.measure(note) }
@@ -235,7 +233,7 @@ struct RestPicker: View {
   }
   var value: TrainingSet {
     TrainingSet(id: original.id, sessionId: original.sessionId, exerciseId: exerciseId, weightKg: weightKg, reps: reps,
-                rpe: rpe, note: note, completedAt: completedAt, setNumber: original.setNumber)
+                note: note, completedAt: completedAt, setNumber: original.setNumber)
   }
 
   // A fix re-reads first, so it never lands on another account's log or over a log the phone failed to read.
@@ -271,7 +269,7 @@ struct RestPicker: View {
   }
 }
 
-// Fix set (03.25): the set's place as the title over its movement, its load and reps, Effort and Note, and
+// Fix set (03.25): the set's place as the title over its movement, its load and reps, its note, and
 // Delete set as the last row; `identifier` prefixes each control's accessibility identifier. A logged set's fix lands on
 // the log; a saved workout's set returns to the caller's draft, and may take another movement and time, since a copy can
 // carry either wrong.
@@ -324,17 +322,11 @@ struct SetEditor: View {
             }.id(draft.exerciseId)
           }
           Section {
-            Picker("Effort", selection: $draft.rpe) {
-              Text("Not rated").tag(Optional<Double>.none)
-              ForEach(Array(stride(from: 6.0, through: 10.0, by: 0.5)), id: \.self) { value in
-                Text("RPE \(Readout.weight(value))").tag(Optional(value))
-              }
-            }.pickerStyle(.menu).accessibilityIdentifier("\(identifier)-effort")
             TextField("Note", text: $draft.note, axis: .vertical).lineLimit(1...6).accessibilityLabel("Set note")
               .accessibilityIdentifier("\(identifier)-note")
             if !draft.note.isEmpty { Button("Clear note") { draft.note = "" } }
             if let counter = draft.noteCounter {
-              Text(counter).font(.caption.monospacedDigit())
+              Text(counter).font(.caption)
                 .foregroundStyle(draft.noteBytes > SetRules.note.max ? GymPalette.alarm : GymPalette.inkDim)
             }
           }

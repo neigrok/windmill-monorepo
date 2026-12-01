@@ -88,7 +88,8 @@ test('a workout starts from Routines and runs on its own page, the bar standing 
 test('every exercise name a lifter can see is a link to that movement’s record — except on a screen holding an unsaved draft, where the movements door on Routines reaches it instead', () => {
   // A name inside a workout opens the record FROM that workout, so the record's back link returns
   // to it; a proposal sits on Routines and opens it from there.
-  assert.equal(read('Log.jsx').includes('href={recordHref(exerciseId, fromSession(id,'), true);
+  // On the log a name opens the record from the log, its address carrying the filters; a shared log's names open nothing.
+  assert.equal(read('logbook/LogTable.jsx').includes("{editor ? <a href={recordHref(row.exerciseId, { screen: 'log', href: editor.from })}>{name}</a> : <span>{name}</span>}"), true);
   assert.equal(read('Finish.jsx').includes('<a className="gym-against-movement gym-movement-door" href={recordHref(row.exerciseId, fromSession(id))}>'), true);
   assert.equal(read('Proposals.jsx').includes('<a className="gym-diff-name gym-movement-door" href={recordHref(row.exerciseId)}>'), true);
   assert.equal(read('gym.css').includes('.gym-movement-door {'), true);
@@ -246,13 +247,11 @@ test('changes stay in Coach, and proposal cards link back only outside their con
   assert.equal(proposals.includes('href={threadHref(conversationOf(proposal.source))}'), true);
 });
 
-test('workout rows read actual facts and collapse only an honest common scheme', () => {
-  const source = read('Log.jsx');
-  assert.equal(source.includes('const scheme = collapsedScheme(group);'), true);
-  assert.equal(source.includes('setLoadLabel(set, weightUnit(), loadBasisLabel(movements.get(exerciseId), set.weightKg))'), true);
-  assert.equal(source.includes('workoutTotals(sets, view.data.catalog)'), true);
-  assert.equal(source.includes('setNoteOf('), false);
-  assert.equal(source.includes('planFrozenLabel(session)'), true);
+test('the log’s cells read the sets as logged, one cell a set, and never fold them into a scheme', () => {
+  const table = read('logbook/LogTable.jsx');
+  assert.equal(table.includes('const reading = `${cellLoad(cell.weightKg, basis, unit)} × ${cell.reps}`;'), true);
+  assert.equal(/collapsedScheme|schemeParts|gym-scheme/.test(table), false);
+  assert.equal(read('Log.jsx').includes('planFrozenLabel(new TrainingHistory(read).session(id)?.session ?? null)'), true);
 });
 
 test('the shared workout is answered above the replica’s door, and wears none of the app’s chrome', () => {
@@ -274,7 +273,7 @@ test('the shared workout is answered above the replica’s door, and wears none 
 test('the account seat and the switcher are drawn in one place, and only outside the shell', () => {
   const app = read('GymApp.jsx');
 
-  assert.equal(app.includes('function Chrome({ inShell, user, status, onSignIn, onSignOut }) {\n  if (inShell) return null;'), true);
+  assert.equal(app.includes('function Chrome({ inShell, user, status, onSignIn, onSignOut }) {\n  const actions = useRoomActions();\n  if (inShell) return null;'), true);
   assert.equal((app.match(/<AccountSeat/g) ?? []).length, 1);
   assert.equal((app.match(/<ProductSwitcher/g) ?? []).length, 1);
   assert.ok(app.indexOf('if (inShell) return null;') < app.indexOf('<AccountSeat'));
@@ -287,23 +286,17 @@ test('the account seat and the switcher are drawn in one place, and only outside
   assert.equal(read('gym.css').includes('.gym-own-header {'), true);
 });
 
-test('every history filter names its kind, and the filter spells its own label and clear button', () => {
+test('every log filter names its kind, and each control spells its own label and clear', () => {
   const mounts = gymFiles().filter((file) => /\.jsx$/.test(file))
-    .flatMap((file) => [...fs.readFileSync(file, 'utf8').matchAll(/<HistoryFilter\s+([\w-]+=(?:"[^"]*"|\{[^}]*\}))/g)].map((match) => `${path.basename(file)} ${match[1]}`));
-  assert.deepEqual(mounts.sort(), [
-    'Log.jsx kind="exercise"', 'Log.jsx kind="routine"', 'LogShare.jsx kind="exercise"', 'LogShare.jsx kind="routine"',
-  ]);
+    .flatMap((file) => [...fs.readFileSync(file, 'utf8').matchAll(/<FilterControl kind="(\w+)"/g)].map((match) => `${path.basename(file)} ${match[1]}`));
+  assert.deepEqual(mounts.sort(), ['Log.jsx date', 'Log.jsx movement', 'Log.jsx routine', 'LogShare.jsx date', 'LogShare.jsx movement', 'LogShare.jsx routine']);
 });
 
-test('every set in a session read whole is a door onto the fix, and says so', () => {
-  const source = read('Log.jsx');
-  assert.equal(source.includes('window.location.hash = fixSetHref(id, set.id, from)'), true);
-  assert.equal(source.includes("<span className=\"gym-set-fix\">{t('gym.log.fixSet')}</span>"), true);
-  assert.equal(catalog['gym.log.fixSet'], 'Fix set');
-  assert.equal(source.includes('className="gym-set-fix" aria-hidden'), false);
-  const css = read('gym.css');
-  assert.equal(css.includes('button.gym-set:hover .gym-set-fix,'), true);
-  assert.equal(/@media \(hover: none\) \{\s*\.gym-set-fix \{\s*opacity: 1;/.test(css), true);
+test('every set the owner reads is a door onto its fix: in place on a wide page, the Fix set sheet on a phone', () => {
+  const table = read('logbook/LogTable.jsx');
+  assert.equal(table.includes("onClick={() => (narrow ? editor.openSheet(band, row, cell, index) : setEditing({ sessionId: band.sessionId, exerciseId: row.exerciseId, setId: cell.setId }))}>"), true);
+  assert.equal(table.includes('<button type="button" data-set={cell.setId} data-index={index} aria-label={label} onKeyDown={move}'), true);
+  assert.equal(catalog['gym.logbook.cellLabel'], 'Set {ordinal} of {movement}: {reading}{noted, select, yes {, with a note} other {}}');
 });
 
 test('the transient is the room’s, and the window’s own carries the Undo, no dismiss, and does not close on it', () => {
@@ -325,16 +318,16 @@ test('the transient is the room’s, and the window’s own carries the Undo, no
   assert.equal(room.includes('dismiss: spoken.undoable ? null : dismissToast,'), true);
 });
 
-test('the history reader changes session identity without replacing the history index', () => {
+test('a workout’s address is the log at its day, one screen with the log', () => {
   assert.equal(read('GymApp.jsx').includes("(screen === 'log' || screen === 'session') && <LogList"), true);
-  assert.equal(read('Log.jsx').includes('<SessionDetail key={selected} id={selected} log={log} signedIn={signedIn} anonymous={anonymous} embedded from={from} />'), true);
+  assert.equal(read('Log.jsx').includes('highlight={sessionId}'), true);
 });
 
 test('web correction uses plain numeric fields and validates their raw values', () => {
   const fix = read('FixSheet.jsx');
   assert.equal(fix.includes('inputMode="decimal"'), true);
   assert.equal(fix.includes('inputMode="numeric"'), true);
-  assert.equal(fix.includes('readSetFields(draft)'), true);
+  assert.equal(fix.includes("readSetFields({ weightKg: load, reps, note: text })"), true);
   assert.equal(/Keypad|LADDER_KEYS|ladderLabels/.test(fix), false);
 });
 
@@ -347,14 +340,14 @@ test('no surface of the fix promises a set back', () => {
   }
 });
 
-test('a deleted set is withheld for the window, never sent and re-posted, and the SCREEN owns no clock', () => {
+test('a removed set is withheld for the window, never sent and re-posted, and the SCREEN owns no clock', () => {
   const source = read('Log.jsx');
   assert.equal(source.includes('appendSet'), false);
   // The window is the room's: a screen that armed its own clock would settle a delete the moment the
   // lifter walked to another screen, which is the defect the window exists to prevent.
   assert.equal(source.includes('setTimeout'), false, 'the screen arms no clock of its own');
   assert.equal(source.includes('UNDO_MS'), false);
-  assert.equal(source.includes("holdDelete({\n      kind: 'set',\n      id: set.id,"), true);
+  assert.equal(source.includes("log.holdDelete({ kind: 'set', id: cell.setId,"), true);
   const room = read('useTrainingLog.js');
   assert.equal(room.includes('clocks.current.set(key, setTimeout(() => close(key), UNDO_MS));'), true);
   assert.equal(room.includes("import { UNDO_MS } from './fix.js';"), true);
@@ -380,14 +373,7 @@ test('leaving the room retires its UI clocks without sending a REST delete', () 
   }
 });
 
-test('every re-read of the session lets go of the corrections this screen was holding', () => {
-  const source = read('Log.jsx');
-  assert.equal(source.includes('const reread = () => {\n    setMoves(new Map());\n    view.retry();\n  };'), true);
-  assert.equal(source.includes("if (['unknown-record', 'record-dead'].includes(error.code)) { closeFix(); reread();"), true);
-  assert.equal(source.includes("<Button variant=\"secondary\" size=\"sm\" onClick={reread}>{t('gym.common.retry')}</Button>"), true);
-  assert.equal(catalog['gym.common.retry'], 'Retry');
-  assert.equal((source.match(/view\.retry/g) ?? []).length, 1);
-});
+
 
 test('a said sentence stands exactly as long as a withheld delete is held', () => {
   const undo = /export const UNDO_MS = (\d+);/.exec(read('fix.js'));
@@ -412,7 +398,7 @@ test('nothing on the fix path refuses a set because its workout is over', () => 
     assert.equal(source.includes('sessionFinished'), false, file);
     assert.equal(source.includes('isFinished'), false, file);
   }
-  assert.equal(read('Log.jsx').includes('if (focusedSet) return <FixSheet'), true);
+  assert.equal(read('Log.jsx').includes('{sheet && <FixSheet'), true);
 });
 
 test('the CSV export is out of the product: no door, no string, no href, and no read that gated one', () => {
@@ -607,8 +593,9 @@ test('the finish screen has one way out, at the head of the ready state and of t
   // way back is the room's own, through the component, above the title. Its POSITION is the pin —
   // the failed read carried these same bytes before this screen had a head back at all, so the
   // substring alone proves nothing about the state that lost its foot.
-  const back = "<Back href={sessionHref(id)}>{t('gym.finish.sessionDetail')}</Back>";
-  assert.equal(catalog['gym.finish.sessionDetail'], 'Session detail');
+  // The way back opens the log at the workout's day, so it says the log.
+  const back = "<Back href={sessionHref(id)}>{t('gym.finish.backToLog')}</Back>";
+  assert.equal(catalog['gym.finish.backToLog'], 'The log');
   assert.equal((source.match(new RegExp(back.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) ?? []).length, 2);
   const ready = source.slice(source.indexOf('<section className="gym-finish-screen">'));
   assert.equal(ready.startsWith(`<section className="gym-finish-screen">\n      ${back}\n      <h1`), true, 'the ready state');
@@ -916,22 +903,20 @@ test('a routine’s name moves with its own document, and claims nothing about w
   assert.equal(speech('Routines.jsx').includes('unchanged'), false);
 });
 
-test('bodyweight: the log actions open one sheet, the reading stays in options, and the chart is the design system’s', () => {
+test('bodyweight: Weigh in stands in the shell bar, one sheet takes it, and the weight history is the log under its Bodyweight filter', () => {
   const log = read('Log.jsx');
-  assert.equal(log.includes('<BodyweightReading latest={weights.latest} unit={weights.unit} />'), true);
-  assert.ok(log.indexOf('gym-log-options') < log.indexOf('<BodyweightReading'), 'the reading is in log options');
-  assert.equal((log.match(/className="gym-history-weigh"/g) ?? []).length, 2);
+  assert.equal(log.includes("{ id: 'weigh-in', label: t('gym.bodyweight.weighIn'), icon: PersonStanding, onSelect: weighIn },"), true);
   assert.equal((log.match(/<WeighInSheet/g) ?? []).length, 1);
+  assert.equal(log.includes('BodyweightReading'), false, 'the latest weigh-in is a row of the table');
   const screen = read('bodyweight/Bodyweight.jsx');
   assert.equal(screen.includes("import { Button, DotChart, Tabs } from '../../../design-system/index.js';"), true);
   assert.equal(fs.existsSync(path.join(GYM, '../../design-system/charts/DotChart.jsx')), true, 'a new primitive, authored in the design system');
   assert.equal(/Keypad|LADDER|ladder|gym-rungs|record-bar/.test(screen), false, 'no ladder, no keypad, no bar chart');
-  assert.equal(screen.includes('gym-history-weigh'), false, 'no second door on the chart screen');
   assert.equal(screen.includes('inputMode="decimal"'), true);
   assert.equal(screen.includes('type="date"'), true);
-  assert.equal(read('GymApp.jsx').includes("{screen === 'bodyweight' && <BodyweightScreen log={log} />}"), true);
+  assert.equal(read('GymApp.jsx').includes(`{screen === 'bodyweight' && <LogList log={log} signedIn={signedIn} anonymous={anonymous} pagePositions={pagePositions.current} hash="#/gym/log?only=bodyweight" />}`), true);
   assert.equal(screen.includes('new Bodyweight(read)'), true);
-  assert.equal(screen.includes("weights.weights?.stance === 'empty'"), true);
+  assert.equal(log.includes("weights.weights?.stance === 'empty'"), true);
   assert.equal(screen.includes("weights.weights?.chart(windowId === 'all' ? 'all' : 'recent')"), true);
   assert.equal(screen.includes("kind: 'bodyweight', id: dateLocal"), true);
   assert.equal(log.includes('useBodyweight(log)'), true);
@@ -947,16 +932,19 @@ test('bodyweight: the log actions open one sheet, the reading stays in options, 
       assert.equal(said.includes(banned), false, `${file} — ${banned}`);
     }
   }
+  // The weight history in the table says no more than the chart: no average, trend, goal or projection.
+  for (const file of ['logbook/table.js', 'logbook/LogTable.jsx']) {
+    const said = speech(file).toLowerCase();
+    for (const banned of ['goal', 'projection', 'trend', 'average', 'streak']) assert.equal(said.includes(banned), false, `${file} — ${banned}`);
+  }
 });
 
-test('the finished session’s detail has the discard door, through the same window as every other delete', () => {
+test('a finished workout’s day menu has the discard door, through the same window as every other delete', () => {
   const log = read('Log.jsx');
-  assert.equal(log.includes('{isFinished(session) && <div className="gym-detail-discard">'), true);
-  assert.equal(log.includes("<button type=\"button\" className=\"gym-short-discard\" onClick={discard}>{t('gym.log.discardSession')}</button>"), true);
-  assert.equal(catalog['gym.log.discardSession'], 'Discard session');
-  assert.equal(log.includes("holdDelete({\n      kind: 'session',\n      id,"), true);
+  assert.equal(log.includes("{ id: 'discard', label: t('gym.logbook.discardWorkout'), danger: true,"), true);
+  assert.equal(catalog['gym.logbook.discardWorkout'], 'Discard workout');
+  assert.equal(log.includes("run: () => log.holdDelete({ kind: 'session', id: band.sessionId,"), true);
   assert.equal(read('withheld.js').includes('session: countLine(1)'), true, 'the room counts every discard alike');
-  assert.equal(log.includes("window.location.hash = '#/gym/log';"), true);
   assert.equal(/gym-confirm|confirming/.test(log), false, 'no confirmation in front of an undoable act');
   assert.equal(read('Finish.jsx').includes('function ShortSession'), true, 'the review keeps its own');
 });

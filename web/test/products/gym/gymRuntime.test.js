@@ -181,8 +181,8 @@ test('unreadable frozen plans allow unrelated set fixes and held workout deletio
 test('authoritative gym fields and independent routine creation snapshots survive persisted engine restart', async (t) => {
   const opened = await open(t);
   const { api, engine, reopen } = opened;
-  assert.equal(registry.version, 15);
-  assert.equal(registry.minVersion, 15);
+  assert.equal(registry.version, 16);
+  assert.equal(registry.minVersion, 16);
   const receipt = { id: routine.id, name: 'Original lower', position: 0, revision: 1, entries: [{ position: 1, exerciseId: 'bench-press' }] };
   const rows = [
     { t: 'routine', id: routine.id, born: '1000:0:srv', life: ['alive', '1000:0:srv'], fields: { name: routine.name, position: routine.position, entries: routine.entries, revision: 7, createdEntries: 3 } },
@@ -338,11 +338,11 @@ test('imports and corrections use atomic commands; offline reload retains the pe
   assert.equal((await resumed.session(imported.id)).sets[0].reps, 6);
 });
 
-test('training writes keep kilograms and preserve omitted versus explicitly cleared optional fields', async (t) => {
+test('training writes keep kilograms, keep an omitted note and clear a note named empty', async (t) => {
   const { api, engine, events, failures } = await open(t);
   spellWeightsIn('lb');
   t.after(() => spellWeightsIn('kg'));
-  const set = { ...trainingInput.sets[0], rpe: 8.5, note: 'Original' };
+  const set = { ...trainingInput.sets[0], note: 'Original' };
   await api.importSession({ ...trainingInput, sets: [set] });
   const correction = { requestId: 'request00001', startedAt: 100, finishedAt: 900, routineName: null,
     sets: [{ ...trainingInput.sets[0], setNumber: 1, weightKg: 62.345 }] };
@@ -351,7 +351,7 @@ test('training writes keep kilograms and preserve omitted versus explicitly clea
     sets: [{ ...correction.sets[0], weightKg: 62.35 }] });
   assert.equal(correction.sets[0].weightKg, 62.345, 'the caller keeps the typed input');
   assert.deepEqual((await api.session(trainingInput.id)).sets, [{ ...set, weightKg: 62.35 }]);
-  await api.fixSet(trainingInput.id, set.id, { weightKg: 65, rpe: null, note: '' });
+  await api.fixSet(trainingInput.id, set.id, { weightKg: 65, note: '' });
   await api.fixSet(trainingInput.id, set.id, { weightKg: 65 });
   assert.deepEqual((await api.session(trainingInput.id)).sets, [{ ...trainingInput.sets[0], weightKg: 65, note: '' }]);
   assert.deepEqual(events, [
@@ -369,6 +369,26 @@ test('a fix under the movement’s load floor is a refusal event that names the 
     { name: 'GymRefusal', code: 'load-floor', sentence: 'Enter 0 or more, or cancel to keep 60' });
   assert.equal(engine.device.activeReplica.entries().length, owed, 'nothing is written');
   assert.deepEqual(events, [{ operation: 'session-import', outcome: 'saved-local' }, { operation: 'set-correct', outcome: 'refused' }]);
+  assert.deepEqual(failures, []);
+});
+
+test('a set added to a finished workout comes after its movement’s last set and keeps every other set; a workout gone or still running refuses it in its own words, never reported', async (t) => {
+  const { api, engine, events, failures } = await open(t);
+  await api.importSession({ ...trainingInput, sets: [...trainingInput.sets,
+    { id: 'set00000002', exerciseId: 'barbell-row', weightKg: 50, reps: 8, completedAt: 900 }] });
+  await engine.write(null, (device) => device.activeReplica.putConfirmed('self/gym',
+    { ...confirmed('session', 'session00002', { startedAt: 1000 }), seq: 1 }), ['self/gym']);
+  const before = (await api.session(trainingInput.id)).sets;
+  const added = await api.addSet(trainingInput.id, 'bench-press', { weightKg: 62.5, reps: 4 });
+  assert.deepEqual(await api.session(trainingInput.id), { session: { id: trainingInput.id, startedAt: 100, finishedAt: 900, routineName: '' }, sets: [
+    before[0], { id: added, exerciseId: 'bench-press', weightKg: 62.5, reps: 4, note: '', completedAt: 851 }, before[1]] });
+  assert.deepEqual(before, [{ ...trainingInput.sets[0], note: '' }, { id: 'set00000002', exerciseId: 'barbell-row', weightKg: 50, reps: 8, note: '', completedAt: 900 }]);
+  await assert.rejects(api.addSet('session99999', 'bench-press', { weightKg: 60, reps: 5 }),
+    { name: 'GymRefusal', code: 'unknown-record', sentence: 'That workout isn’t in the log any more, so the set wasn’t added.' });
+  await assert.rejects(api.addSet('session00002', 'bench-press', { weightKg: 60, reps: 5 }),
+    { name: 'GymRefusal', code: 'session-open', sentence: 'That workout is still running. Finish it before editing it.' });
+  assert.deepEqual(events, [{ operation: 'session-import', outcome: 'saved-local' }, { operation: 'session-correct', outcome: 'saved-local' },
+    { operation: 'session-correct', outcome: 'refused' }, { operation: 'session-correct', outcome: 'refused' }]);
   assert.deepEqual(failures, []);
 });
 
@@ -420,13 +440,13 @@ test('additive corrections retain unnamed sets through offline restart', async (
   const opened = await open(t);
   const { api, engine, reopen } = opened;
   const existing = { id: 'set00000001', exerciseId: 'bench-press', weightKg: 60, reps: 5, completedAt: 600 };
-  const unnamed = { id: 'set00000002', exerciseId: 'bench-press', weightKg: 80, reps: 3, completedAt: 700, note: 'Kept', rpe: 9 };
+  const unnamed = { id: 'set00000002', exerciseId: 'bench-press', weightKg: 80, reps: 3, completedAt: 700, note: 'Kept' };
   await api.importSession({ id: 'session00001', startedAt: 100, finishedAt: 900, sets: [existing, unnamed] });
   await confirm(engine, [existing, unnamed].map(({ id, ...set }, index) => confirmed('set', id, {
     ...set, sessionId: 'session00001', setNumber: index + 1,
   })));
   const before = engine.observe('self/gym').getSnapshot().drawn.find((row) => row.id === unnamed.id);
-  const added = { id: 'set00000003', exerciseId: 'bench-press', setNumber: 3, weightKg: 40, reps: 8, completedAt: 800, note: 'Recovered', rpe: 6 };
+  const added = { id: 'set00000003', exerciseId: 'bench-press', setNumber: 3, weightKg: 40, reps: 8, completedAt: 800, note: 'Recovered' };
   await api.correctSession('session00001', { requestId: 'request00001', startedAt: 100, finishedAt: 900,
     routineName: 'Kept', sets: [{ ...existing, setNumber: 1, reps: 6 }, added], preserveOtherSets: true });
   const resumed = await reopen();
@@ -675,6 +695,7 @@ for (const [operation, write] of [
   ['session-correct', (api) => api.correctSession(trainingInput.id, { requestId: 'request00001', startedAt: 100, finishedAt: 900,
     routineName: null, sets: [{ ...trainingInput.sets[0], setNumber: 1 }] })],
   ['set-correct', (api) => api.fixSet(trainingInput.id, trainingInput.sets[0].id, { reps: 6 })],
+  ['session-correct', (api) => api.addSet(trainingInput.id, 'bench-press', { weightKg: 60, reps: 5 })],
   ['delete', (api) => api.holdDeath('set', trainingInput.sets[0].id)],
 ]) {
   test(`${operation}: a failed store keeps all data and is reported only at the storage boundary`, async (t) => {
@@ -899,7 +920,7 @@ test('In this browser draws each copy with its reason and its one answer, and a 
   const crossingSet = new TrainingSetValue(new Id('crossC01s0', TrainingSet), crossing.id, bench, 50, 5, new Instant(DEFAULT_NOW - 280 * minute));
   const [first] = landedSets;
   assert.equal((await phone.runner.run(ImportSession({ id: landed.id, startedAt: landed.startedAt, finishedAt: landed.finishedAt,
-    sets: [new ImportedSet({ id: first.id, exerciseId: bench, weightKg: 60, reps: 5, completedAt: first.completedAt, note: '', rpeNamed: true })] }))).kind, 'committed');
+    sets: [new ImportedSet({ id: first.id, exerciseId: bench, weightKg: 60, reps: 5, completedAt: first.completedAt, note: '' })] }))).kind, 'committed');
   await phone.sync();
   assert.equal((await browser.runner.run({ scope: Session.scope, refusals: GymRefusals, load: (read) => SignedOutWorkout.read(read),
     decide: (saved) => {

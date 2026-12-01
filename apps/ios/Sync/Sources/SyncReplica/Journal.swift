@@ -839,13 +839,10 @@ extension LoadedReplica {
   // over a large unsent outbox reads none of it.
   func acknowledgedWrites() -> [RecordAddress: [AcknowledgedWrite]] {
     var writes: [RecordAddress: [AcknowledgedWrite]] = [:]
-    for entry in loadedEntries {
-      guard let write = AcknowledgedWrite(entry) else { continue }
-      var written: Set<RecordAddress> = []
-      for effect in entry.effects() {
-        for delta in effect.deltas where written.insert(RecordAddress(scope: effect.scope, key: delta.key)).inserted {
-          writes[RecordAddress(scope: effect.scope, key: delta.key), default: []].append(write)
-        }
+    for indexed in loadedEntries {
+      guard let write = AcknowledgedWrite(indexed.entry) else { continue }
+      for (scope, records) in indexed.every {
+        for key in records.keys { writes[RecordAddress(scope: scope, key: key), default: []].append(write) }
       }
     }
     return writes
@@ -1289,17 +1286,17 @@ extension CommitPlanner {
     }
     guard !sources.isEmpty else { return }
     replica.updateJournal { $0.acts.append(ReversibleAct(actId: actId, sourceEntries: sources)) }
-    for target in sources.flatMap(\.preimages).map(\.target) {
-      for entry in replica.entries(touching: target.key, in: target.scope)
-      where entry.isQueued && entry.intent.command == nil && !entry.gestureId.isSameID(as: actId)
-        && entry.scope == target.scope && entry.intent.deltas.contains(where: { $0.key == target.key }) {
-        var captured = entry.intent
-        captured.command = Command(name: try captureCommand(of: target.scope), args: [:])
-        guard PushRequest(widestFor: captured, of: replica.meta.replica, account: replica.meta.account).body.count <= limits.pushMaxBytes else { continue }
-        replica.update(entry: entry.localId) { stored in
-          stored.intent = captured
-          stored.predictions = [Projection(scope: stored.scope)]
-        }
+    let targets = sources.flatMap(\.preimages).map(\.target.address)
+    let named = Dictionary(grouping: targets, by: \.scope).mapValues { Set($0.map(\.key)) }
+    for entry in replica.entries(touching: targets)
+    where entry.isQueued && entry.intent.command == nil && !entry.gestureId.isSameID(as: actId)
+      && entry.intent.deltas.contains(where: { named[entry.scope]?.contains($0.key) == true }) {
+      var captured = entry.intent
+      captured.command = Command(name: try captureCommand(of: entry.scope), args: [:])
+      guard PushRequest(widestFor: captured, of: replica.meta.replica, account: replica.meta.account).body.count <= limits.pushMaxBytes else { continue }
+      replica.update(entry: entry.localId) { stored in
+        stored.intent = captured
+        stored.predictions = [Projection(scope: stored.scope)]
       }
     }
   }

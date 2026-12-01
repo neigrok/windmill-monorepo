@@ -14,11 +14,11 @@ export const SCRUB_HOLD_MS = 1500;
 export const POINT_PITCH_PT = 24;
 
 // Public log shares carry JSON facts; the signed-in room carries the same typed domain read.
-function progressSnapshot(snapshot, now) {
+export function progressSnapshot(snapshot, now) {
   if (snapshot instanceof StatsProgress) return snapshot;
   const sessions = (snapshot?.sessions ?? []).flatMap((session) => {
     const movements = session.movements.filter((movement) => movement.workingSetCount > 0).map((movement) => {
-      const fact = (value) => ({ id: new Id(value.setId, TrainingSet), weightKg: value.weightKg, reps: value.reps, rpe: value.rpe ?? null });
+      const fact = (value) => ({ id: new Id(value.setId, TrainingSet), weightKg: value.weightKg, reps: value.reps });
       const bodyweight = movement.bodyweightReps ?? [movement.mostReps, movement.heaviest].find((value) => value?.weightKg === 0);
       return new MovementSessionFact(new Id(movement.exerciseId, Exercise), movement.workingSetCount,
         new PerformedFact(fact(movement.heaviest)), new PerformedFact(fact(movement.mostReps ?? movement.heaviest)),
@@ -30,7 +30,7 @@ function progressSnapshot(snapshot, now) {
   return StatsProgress.fromSessions(sessions, new Instant(snapshot?.asOf ?? now), snapshot?.isComplete ?? true);
 }
 
-function movementRead(snapshot, exerciseId, equipment, now) {
+export function movementRead(snapshot, exerciseId, equipment, now) {
   const read = progressSnapshot(snapshot, now).movement(new Id(exerciseId, Exercise));
   const estimatesAllowed = ['barbell', 'dumbbell', 'machine', 'cable', 'kettlebell', 'other'].includes(equipment);
   return new MovementProgress(read.exerciseId, read.sessions.filter((point) => point.startedAt.ms <= now).map((point) =>
@@ -125,4 +125,16 @@ export function recordProgress(snapshot, exerciseId, equipment) {
     heaviest: read.heaviest ? { ...read.heaviest.fact.heaviest.json, at: read.heaviest.startedAt.ms } : undefined,
     records: read.records.map(estimate).reverse(),
   };
+}
+
+// Best by reps: the heaviest load done for each rep count among the sets given, from `since` on, fewest reps first; a load
+// matched again keeps its latest day. `sets` are `{ weightKg, reps, at }`, `at` the workout's start; no load is no record.
+export function bestByReps(sets, since = 0) {
+  const best = new Map();
+  for (const set of sets) {
+    if (set.at < since || set.weightKg <= 0) continue;
+    const held = best.get(set.reps);
+    if (!held || set.weightKg > held.weightKg || (set.weightKg === held.weightKg && set.at > held.at)) best.set(set.reps, set);
+  }
+  return [...best.values()].sort((a, b) => a.reps - b.reps).map(({ reps, weightKg, at }) => ({ reps, weightKg, at }));
 }

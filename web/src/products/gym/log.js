@@ -29,10 +29,6 @@ export function fixSetIdOf(hash) {
   return /^#\/gym\/session\/[A-Za-z0-9_-]+\/set\/([A-Za-z0-9_-]+)\/edit(?:\?|$)/.exec(hash || '')?.[1] ?? null;
 }
 
-export function fixSetHref(sessionId, setId, from = '#/gym/log') {
-  return `${sessionHref(sessionId)}/set/${setId}/edit?from=${encodeURIComponent(from)}`;
-}
-
 export function sessionHref(id) {
   return `#/gym/session/${id}`;
 }
@@ -111,9 +107,6 @@ export function threadHref(id) {
 }
 
 export const NOTES_HREF = '#/gym/notes';
-
-// The chart screen; the log's head reads the number and the reach band writes it.
-export const BODYWEIGHT_HREF = '#/gym/bodyweight';
 
 // The id is minted by whoever wrote the proposal, so the parse takes the whole charset the wire
 // allows (`^[A-Za-z0-9_-]{8,64}$`) rather than gym's own narrower mint.
@@ -237,15 +230,6 @@ export function sessionMetaLabel(session, setCount) {
   return t('gym.log.sessionMetaFinished', { day, started, finished: timeLabel(session.finishedAt), length, sets: setCountLabel(setCount) });
 }
 
-// Today by its clock, anything older by its day; the calendar-day rule is agoLabel's.
-export function logWhenLabel(session, now = Date.now()) {
-  const when = daysAgo(session.startedAt, now) <= 0
-    ? t('gym.log.todayAt', { time: timeLabel(session.startedAt) })
-    : dayLabel(session.startedAt);
-  if (!isFinished(session)) return t('gym.log.whenInProgress', { when });
-  return when;
-}
-
 // Calendar days, not elapsed hours: both instants fall back to their own local midnight first.
 export function daysAgo(ms, now = Date.now()) {
   const midnight = (at) => {
@@ -317,10 +301,6 @@ export function tonnageLabel(kg, unit = weightUnit()) {
   if (!Number.isFinite(kg) || kg <= 0) return null;
   const displayed = inDisplayUnit(kg, unit);
   return Number.isFinite(displayed) ? TONNAGE.format(displayed) : null;
-}
-
-export function tonnageTotalLabel(kg, unit = weightUnit()) {
-  return kg === 0 ? '0' : tonnageLabel(kg, unit) ?? '—';
 }
 
 // `lastTrainedAt` is the store's aggregate over the log; its absence IS this state.

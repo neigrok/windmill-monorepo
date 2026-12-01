@@ -28,10 +28,10 @@ struct GymRow: View {
         if let leading { mark(leading) }
         VStack(alignment: .leading, spacing: RoomSpace.small) {
           HStack(alignment: .firstTextBaseline, spacing: RoomSpace.related) {
-            Text(title).font(meta == nil ? .body : .body.weight(.semibold)).monospacedDigit().foregroundStyle(titleColor).lineLimit(lineLimit)
+            Text(title).font(meta == nil ? .body : .body.weight(.semibold)).foregroundStyle(titleColor).lineLimit(lineLimit)
             if let titleDot { mark(titleDot) }
           }
-          if let meta { Text(meta).font(.subheadline).monospacedDigit().foregroundStyle(GymPalette.inkDim).lineLimit(lineLimit) }
+          if let meta { Text(meta).font(.subheadline).foregroundStyle(GymPalette.inkDim).lineLimit(lineLimit) }
           if stacked, case .fact(let text, let unsent, _) = trailing { fact(text, unsent: unsent) }
         }.frame(maxWidth: .infinity, alignment: .leading)
       }
@@ -64,7 +64,7 @@ struct GymRow: View {
     HStack(spacing: RoomSpace.related) {
       if unsent { Image(systemName: "iphone").accessibilityLabel("On this phone") }
       Text(text)
-    }.font(.footnote).monospacedDigit().foregroundStyle(GymPalette.inkDim)
+    }.font(.footnote).foregroundStyle(GymPalette.inkDim)
   }
 }
 
@@ -187,9 +187,9 @@ struct OrderedMovementRow<Label: View>: View {
   }
 }
 
-// One set read back: its place, its numbers and, when present, a trailing caption and a second line of the time, the
-// effort and the note. Inline it reads *1 · 80 × 5*; in columns, as workout detail draws it, the place stands in its own
-// column and the numbers take the monospaced face.
+// One set read back: its place, its numbers and, when present, a trailing caption and a second line of the time and the
+// note. Inline it reads *1 · 80 × 5*; in columns, as workout detail draws it, the place stands in its own column and the
+// numbers take the monospaced face.
 struct SetRow: View {
   enum Reading { case inline, columns }
   let marker: String
@@ -201,8 +201,8 @@ struct SetRow: View {
   @ScaledMetric(relativeTo: .body) private var markerColumn = 28.0
 
   var effort: String { Readout.effort(weightKg: set.weightKg, reps: set.reps) }
-  var second: [String] { [time, set.rpe.map { String(localized: "RPE \(Readout.weight($0))") }, set.note.isEmpty ? nil : set.note].compactMap { $0 } }
-  // VoiceOver reads the row in one line whatever its reading: *1 · 90 × 5, +30 over plan, RPE 8 · Smooth last set.*
+  var second: [String] { [time, set.note.isEmpty ? nil : set.note].compactMap { $0 } }
+  // VoiceOver reads the row in one line whatever its reading: *1 · 90 × 5, +30 over plan, Smooth last set.*
   var spoken: String {
     (["\(marker) · \(effort)", caption].compactMap { $0 } + (second.isEmpty ? [] : [second.joined(separator: " · ")])).joined(separator: ", ")
   }
@@ -213,18 +213,18 @@ struct SetRow: View {
     let effort = effort, second = second
     HStack(alignment: .firstTextBaseline, spacing: 0) {
       if reading == .columns {
-        Text(marker).font(.footnote.monospaced()).foregroundStyle(GymPalette.inkDim).frame(width: markerColumn, alignment: .leading)
+        Text(marker).font(.footnote).foregroundStyle(GymPalette.inkDim).frame(width: markerColumn, alignment: .leading)
       }
       VStack(alignment: .leading, spacing: RoomSpace.small) {
         layout {
           Text(reading == .columns ? effort : "\(marker) · \(effort)")
-            .font(reading == .columns ? .body.monospaced() : .body).monospacedDigit()
+            .font(.body)
             .foregroundStyle(GymPalette.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
-          if let caption { Text(caption).font(.footnote).monospacedDigit().foregroundStyle(GymPalette.inkDim) }
+          if let caption { Text(caption).font(.footnote).foregroundStyle(GymPalette.inkDim) }
         }
         if !second.isEmpty {
-          Text(second.joined(separator: " · ")).font(reading == .columns ? .footnote : .subheadline).monospacedDigit()
+          Text(second.joined(separator: " · ")).font(reading == .columns ? .footnote : .subheadline)
             .foregroundStyle(GymPalette.inkDim)
         }
       }
@@ -270,7 +270,7 @@ struct FactTiles: View {
           Rectangle().fill(GymPalette.line).frame(width: 1, height: 44).accessibilityHidden(true)
         }
         VStack(alignment: .leading, spacing: RoomSpace.small) {
-          Text(fact.value).font(.title3.weight(.semibold)).monospacedDigit()
+          Text(fact.value).font(.title3.weight(.semibold))
             .foregroundStyle(fact.record ? GymPalette.record : GymPalette.ink).lineLimit(1).minimumScaleFactor(0.5)
           Text(fact.label).font(.caption).foregroundStyle(GymPalette.inkDim)
         }.frame(maxWidth: .infinity, alignment: .leading)

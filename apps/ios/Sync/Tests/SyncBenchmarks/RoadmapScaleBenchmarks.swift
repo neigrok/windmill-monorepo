@@ -18,7 +18,7 @@ extension Benchmarks {
       let file = URL(fileURLWithPath: directory).appendingPathComponent("pending-entries.json")
       let entries = try JSON(parsing: [UInt8](Data(contentsOf: file))).asArray().map(OutboxEntry.init(json:))
       var device = LoadedDevice(meta: DeviceMeta(), active: "rp_scale", replicas: [
-        LoadedReplica(meta: ReplicaMeta(replica: "rp_scale", state: .anon), outbox: entries, wholeScopes: true),
+        LoadedReplica(meta: ReplicaMeta(replica: "rp_scale", state: .anon), outbox: entries.map(IndexedEntry.init), wholeScopes: true),
       ])
       let lifecycle = try ReplicaLifecycle(registry: Corpus.probeRegistry())
       let identities = try QueuedIdentities(["ids": []])

@@ -234,3 +234,32 @@ test('each room link reserves its own label without changing the visible text or
     })),
   ]);
 });
+
+test('a room\'s published actions sit before the seat: icons named by their words, the labelled one a button, all of them in one ⋯ narrow', async (t) => {
+  browser();
+  const { registerRoomActions } = await loadScreen('shell/roomActions.jsx');
+  const Share = () => null;
+  const Plus = () => null;
+  const share = () => {};
+  const add = () => {};
+  const room = registerRoomActions();
+  room.publish([{ id: 'share', label: 'Share log', icon: Share, onSelect: share },
+    { id: 'add', label: 'Add past workout', icon: Plus, labelled: true, onSelect: add }]);
+  t.after(room.release);
+  const { Shell } = await loadScreen('shell/chrome/Shell.jsx');
+  const view = renderHook(t, () => Shell({ location }), { context });
+  const header = elementsOf(view.tree).find((element) => element.type === 'header');
+  assert.equal(header.props.className, 'wm-head wm-head--actions');
+  assert.deepEqual(header.props.children.filter(Boolean).map((element) => element.type?.name ?? element.props.className), [
+    'wm-head-mark', 'wm-switch', 'RoomActions', 'wm-head-seat',
+  ]);
+  const slot = elementsOf(view.tree).find((element) => element.type?.name === 'RoomActions');
+  const rendered = renderHook(t, () => slot.type(slot.props));
+  const icon = elementsOf(rendered.tree).find((element) => element.props?.className === 'wm-head-action');
+  assert.deepEqual({ name: icon.props['aria-label'], onClick: icon.props.onClick }, { name: 'Share log', onClick: share });
+  const labelled = elementsOf(rendered.tree).find((element) => element.type?.name === 'Button');
+  assert.deepEqual({ text: labelled.props.children, onClick: labelled.props.onClick, variant: labelled.props.variant }, { text: 'Add past workout', onClick: add, variant: 'secondary' });
+  const menu = elementsOf(rendered.tree).find((element) => element.type?.name === 'Menu');
+  assert.deepEqual({ label: menu.props.label, items: menu.props.items.map(({ label, run }) => ({ label, run })) },
+    { label: 'More actions', items: [{ label: 'Add past workout', run: add }, { label: 'Share log', run: share }] });
+});

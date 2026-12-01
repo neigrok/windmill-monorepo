@@ -56,8 +56,6 @@
   "gym.log.weekdayAt": "{weekday} {time}",
   "gym.log.sessionMetaOpen": "{day}   ·   {started}   ·   in progress   ·   {sets}",
   "gym.log.sessionMetaFinished": "{day}   ·   {started}–{finished}   ·   {length}   ·   {sets}",
-  "gym.log.todayAt": "today · {time}",
-  "gym.log.whenInProgress": "{when} · in progress",
   "gym.log.ago": "{days, plural, =0 {today} =1 {yesterday} other {# days ago}}",
   "gym.log.durationMinutes": "{minutes}m",
   "gym.log.durationHours": "{hours}h {minutes}m",
@@ -78,7 +76,6 @@
   "gym.log.bodyweightSet": "bodyweight × {reps}",
   "gym.log.setLoadWithBasis": "{load} {basis} × {reps}",
   "gym.log.noRoutine": "Free session",
-  "gym.fix.notRated": "Not rated",
   "gym.fix.setNote": "Set note",
   "gym.fix.setNoteCaption": "A record for you — not an instruction to Coach.",
   "gym.fix.noteBytes": "{bytes} of {max} bytes",
@@ -202,5 +199,6 @@
   "gym.landingHead.description": "A workout log for lifters on a program. Each set opens with your target or last session’s numbers, and a Coach answers from your log.",
   "gym.landingHead.operatingSystem": "Web browser",
   "gym.routines.movementsHeading": "Movements",
-  "gym.routines.addMovement": "Add movement"
+  "gym.routines.addMovement": "Add movement",
+  "gym.runtime.setNoWorkout": "That workout isn’t in the log any more, so the set wasn’t added."
 }

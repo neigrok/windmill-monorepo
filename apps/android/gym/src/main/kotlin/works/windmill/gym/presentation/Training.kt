@@ -2,7 +2,6 @@ package works.windmill.gym.presentation
 
 import works.windmill.gym.R
 import works.windmill.platform.i18n.Words
-import works.windmill.platform.i18n.joined
 import java.security.SecureRandom
 import kotlin.math.floor
 import kotlinx.serialization.SerialName
@@ -141,13 +140,12 @@ data class TrainingSet(
     val setNumber: Int? = null,
     val weightKg: Double,
     val reps: Int,
-    val rpe: Double? = null,
     val note: String = "",
     @SerialName("completedAt") val completedAtMs: Long,
 ) {
     // The set as the shared domain holds it, in the workout it was logged in.
     fun domain(sessionId: String): DomainTrainingSet = DomainTrainingSet(Id(id, DomainTrainingSet), Id(sessionId, DomainSession),
-        Id(exerciseId, DomainExercise), weightKg, reps, rpe, note, DomainInstant(completedAtMs), setNumber)
+        Id(exerciseId, DomainExercise), weightKg, reps, note, DomainInstant(completedAtMs), setNumber)
 }
 
 @Serializable
@@ -298,80 +296,50 @@ data class SetWrite(
 }
 
 // `exerciseId`, `completedAt` and `setNumber` belong to the log, and none of them is a correction.
-// A fix names ONLY what it changes: an absent field leaves what is stored, `note: ""` clears a note
-// and `rpe: null` clears an rpe. Clearing an rpe is a value and not an omission, which is why
-// `rpeNamed` rides beside `rpe`.
+// A fix names ONLY what it changes: an absent field leaves what is stored and `note: ""` clears a note.
 data class SetFix(
     val weightKg: Double? = null,
     val reps: Int? = null,
     val note: String? = null,
-    val rpeNamed: Boolean = false,
-    val rpe: Double? = null,
 ) {
-    // What a sheet asks for, read against what the log holds: only the fields that moved travel.
-    constructor(stored: TrainingSet, weightKg: Double, reps: Int, rpe: Double?, note: String) :
+    // What a sheet asks for, read against what the log holds: only the fields that moved travel, so an untouched
+    // sheet is equal to an empty diff.
+    constructor(stored: TrainingSet, weightKg: Double, reps: Int, note: String) :
         this(
             weightKg = weightKg.takeIf { Ladder.round(it) != Ladder.round(stored.weightKg) },
             reps = reps.takeIf { it != stored.reps },
             note = note.takeIf { it != stored.note },
-            rpeNamed = rpe != stored.rpe,
-            // Held only where it is named, so an untouched sheet is equal to an empty diff.
-            rpe = rpe.takeIf { it != stored.rpe },
         )
-
-    // An owed correction restates the whole saved row, rpe included, so the account's copy of the
-    // set ends up saying exactly what this phone says.
-    constructor(set: TrainingSet) :
-        this(set.weightKg, set.reps, set.note, rpeNamed = true, rpe = set.rpe)
 
     fun corrected(set: TrainingSet): TrainingSet = set.copy(
         weightKg = weightKg ?: set.weightKg,
         reps = reps ?: set.reps,
         note = note ?: set.note,
-        rpe = if (rpeNamed) rpe else set.rpe,
     )
-
-    // Read on the ladder's grid, never off raw doubles.
-    fun moves(set: TrainingSet): Boolean {
-        val after = corrected(set)
-        if (Ladder.round(after.weightKg) != Ladder.round(set.weightKg)) return true
-        return after.reps != set.reps ||
-            after.note != set.note || after.rpe != set.rpe
-    }
 }
 
-// The two things a lifter can say about a set that are not the set. RPE is the log's 1–10 and the
-// sheet offers the half-point band a lifter actually uses; the note is theirs and nothing reads it
-// back to Coach.
-object SetEffort {
-    val rpeBand: List<Double> = generateSequence(6.0) { it + 0.5 }.takeWhile { it <= 10.0 }.toList()
-    const val noteMaxBytes = 4000
+// What a lifter says about a set that is not the set: theirs, and nothing reads it back to Coach.
+object SetNote {
+    const val maxBytes = 4000
     // Chrome only in the last fifth, exactly as the note editor draws its own: one room may not
     // draw two rules for one shape.
-    const val noteCounterFrom = 3200
+    const val counterFrom = 3200
     // ONE count behind both readouts, so the counter and the refusal can never flip on different
     // bytes. Untrimmed, because what is counted is what would ride the wire.
-    fun noteBytes(note: String): Int = note.toByteArray(Charsets.UTF_8).size
+    fun bytes(note: String): Int = note.toByteArray(Charsets.UTF_8).size
 
     // Null below the threshold: nothing is drawn.
-    fun noteBytesCounter(note: String): Words? {
-        val used = noteBytes(note)
-        if (used < noteCounterFrom) return null
-        return Words.Message(R.string.gym_effort_note_counter, listOf(used.toString(), noteMaxBytes.toString()))
+    fun counter(note: String): Words? {
+        val used = bytes(note)
+        if (used < counterFrom) return null
+        return Words.Message(R.string.gym_fix_note_counter, listOf(used.toString(), maxBytes.toString()))
     }
 
     // Past the bound the counter goes alarm, wherever a byte counter is drawn in this room.
-    fun noteOverlong(note: String): Boolean = noteBytes(note) > noteMaxBytes
+    fun overlong(note: String): Boolean = bytes(note) > maxBytes
 
-    // `8` and `8.5`, never `8.0`.
-    fun rpeNumeral(rpe: Double): String =
-        if (rpe == floor(rpe)) rpe.toInt().toString() else rpe.toString()
-
-    fun rpe(rpe: Double): Words = Words.Message(R.string.gym_effort_rpe, listOf(rpeNumeral(rpe)))
-
-    // Printed on the session row where the log carries either: `RPE 8 · felt heavy`.
-    fun effortWords(rpe: Double?, note: String): Words? =
-        listOfNotNull(rpe?.let(::rpe), note.trim().takeIf { it.isNotEmpty() }?.let(Words::Plain)).joined()
+    // What the session row prints and reads out: a note of nothing but spaces is no note.
+    fun printed(note: String): String? = note.trim().takeIf { it.isNotEmpty() }
 }
 
 data class SessionStart(

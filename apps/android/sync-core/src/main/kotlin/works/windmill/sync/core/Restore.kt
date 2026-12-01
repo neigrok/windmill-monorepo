@@ -29,6 +29,9 @@ data class RecordSlot(val record: RecordAddress, val slot: Slot) {
     val scope: ScopeRef get() = record.scope
     val key: RecordKey get() = record.key
     val json: Json get() = record.json.with("slot" to slot.json)
+    // A field or a text the registry declares on its type; born and life always are (§7.3 Materialize).
+    fun declaredIn(registry: Registry): Boolean =
+        slot.kind != Slot.Kind.field && slot.kind != Slot.Kind.text || registry.type(key.type)?.fields?.containsKey(slot.name) == true
 
     companion object {
         fun read(json: Json): RecordSlot {
@@ -179,6 +182,9 @@ data class CreationValues(val fields: Map<String, Json> = emptyMap(), val texts:
     val json: Json get() = Json.objectOf().with("f" to fields.takeIf { it.isNotEmpty() }?.let { Json.Obj(it.toList()) },
         "x" to texts.takeIf { it.isNotEmpty() }?.let { Json.Obj(it.map { (name, text) -> name to Json.of(text) }) })
     val isEmpty: Boolean get() = fields.isEmpty() && texts.isEmpty()
+    // The fields and texts `type` declares; a type the registry does not declare keeps all (§7.3 Materialize).
+    fun declaredIn(type: TypeDef?): CreationValues =
+        if (type == null) this else CreationValues(fields.filterKeys { it in type.fields }, texts.filterKeys { it in type.fields })
 
     // `delta` with these values written under the server stamp, each text onto an empty head.
     fun writtenInto(delta: Json): Json {

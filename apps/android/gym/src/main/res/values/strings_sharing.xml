@@ -4,7 +4,7 @@
     <string name="gym_sharing_unavailable">Sharing isn\'t available here. Copy the link instead.</string>
     <string name="gym_sharing_copied_announcement">Link copied</string>
     <string name="gym_sharing_offer_title">Share this workout</string>
-    <string name="gym_sharing_offer">Anyone with the link can read this workout.\nIncludes set notes and effort.\nLinks last 30 days. End sharing anytime.</string>
+    <string name="gym_sharing_offer">Anyone with the link can read this workout.\nIncludes set notes.\nLinks last 30 days. End sharing anytime.</string>
     <string name="gym_sharing_get_link">Get a link</string>
     <string name="gym_sharing_working">…</string>
     <string name="gym_sharing_live_title">The link is live</string>

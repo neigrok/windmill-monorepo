@@ -1,6 +1,7 @@
 #include "products/gym/sync/GymDoor.h"
 
 #include "platform/adapters/postgres/PgSyncStore.h"
+#include "platform/domain/sync/Jcs.h"
 #include "platform/domain/sync/Registry.h"
 #include "products/gym/adapters/json/GymJson.h"
 #include "products/gym/sync/GymDoorHash.h"
@@ -20,7 +21,6 @@ Json::Value setFields(const Set& set) {
   fields.removeMember("id");
   fields.removeMember("setNumber");
   fields["sessionId"] = set.session.str();
-  fields["rpe"] = set.rpe ? Json::Value(*set.rpe) : Json::Value();
   return fields;
 }
 
@@ -29,8 +29,7 @@ std::vector<Set> batchSets(const SessionId& session, const std::vector<SetWrite>
   for (std::size_t i = 0; i < incoming.size(); ++i) {
     const auto& row = incoming[i];
     try {
-      sets.emplace_back(row.id, session, row.exercise, 0, row.weightKg, row.reps,
-                        row.rpe, row.note, row.completedAtMs);
+      sets.emplace_back(row.id, session, row.exercise, 0, row.weightKg, row.reps, row.note, row.completedAtMs);
     } catch (const InvalidTraining& error) {
       throw InvalidTraining("sets[" + std::to_string(i) + "] (" + row.id.str() + "): " + error.what());
     }
@@ -133,8 +132,8 @@ AppendOutcome GymDoor::append(const UserId& user, const SessionId& session, cons
   const auto result = execute(user, [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
     const auto stored = log_.session(user, session);
     if (!stored) { answer.error = AppendError::notFound; return std::nullopt; }
-    Set canonical{incoming.id, session, incoming.exercise, 0, incoming.weightKg, incoming.reps,
-                  incoming.rpe, incoming.note, incoming.completedAtMs};
+    Set canonical{incoming.id, session, incoming.exercise, 0, incoming.weightKg, incoming.reps, incoming.note,
+                  incoming.completedAtMs};
     const auto replayed = log_.setOf(user, incoming.id);
     if (replayed) {
       if (replayed->session == session) answer.set = replayed;
@@ -171,8 +170,6 @@ AppendOutcome GymDoor::append(const UserId& user, const SessionId& session, cons
       refusedCode = "load-floor";
       return std::nullopt;
     }
-    if (canonical.rpe)
-      canonical.rpe = sql.exec("select $1::numeric(3,1)::float8", pqxx::params{*canonical.rpe})[0][0].as<double>();
     auto value = intent();
     value["d"].append(delta("set", incoming.id.str(), setFields(canonical), true));
     return value;
@@ -202,7 +199,7 @@ BatchLogOutcome GymDoor::appendSets(const UserId& user, const SessionId& session
       const auto& set = batch.sets[index];
       const auto receipt = setReceipt(sql, set.id);
       if (receipt.empty()) continue;
-      if (receipt[0][0].as<std::string>() != user.str() || receipt[0][1].as<std::string>() != gymSetRequestHash(toJson(set), session.str())) {
+      if (receipt[0][0].as<std::string>() != user.str() || !gymSetReceiptHolds(receipt[0][1].as<std::string>(), toJson(set), session.str())) {
         answer.error = BatchLogError::payloadConflict;
         answer.errorIndex = index;
         return std::nullopt;
@@ -265,10 +262,16 @@ BatchLogOutcome GymDoor::importSession(const UserId& user, const SessionImport& 
   std::string refusedCode;
   const auto result = execute(user, [&](sync::SyncTxn& txn) -> std::optional<Json::Value> {
     auto& sql = sync::sqlOf(txn);
-    const auto receipt = sql.exec("select user_id::text,request_hash from gym_write_receipts where kind='session' and id=$1",
-                                  pqxx::params{incoming.id.str()});
+    const auto receipt = sql.exec("select user_id::text,request_hash,sync_args::text from gym_write_receipts "
+                                  "where kind='session' and id=$1", pqxx::params{incoming.id.str()});
     if (!receipt.empty()) {
-      if (receipt[0][0].as<std::string>() != user.str() || receipt[0][1].as<std::string>() != gymImportRequestHash(args)) {
+      // A receipt holding its request is hashed from it again: db/schema.sql strips the set field the registry dropped
+      // from every stored request, which the hash it was minted with may still hold. A receipt minted with its hash
+      // alone is compared as minted.
+      const std::string held = receipt[0][2].is_null()
+          ? receipt[0][1].as<std::string>()
+          : gymImportRequestHash(sync::parseJson(receipt[0][2].as<std::string>()));
+      if (receipt[0][0].as<std::string>() != user.str() || held != gymImportRequestHash(args)) {
         answer.error = BatchLogError::payloadConflict;
         return std::nullopt;
       }
@@ -286,7 +289,7 @@ BatchLogOutcome GymDoor::importSession(const UserId& user, const SessionImport& 
       const auto held = setReceipt(sql, set.id);
       if (held.empty()) continue;
       answer.errorIndex = index;
-      answer.error = held[0][0].as<std::string>() == user.str() && held[0][1].as<std::string>() == gymSetRequestHash(toJson(set), incoming.id.str())
+      answer.error = held[0][0].as<std::string>() == user.str() && gymSetReceiptHolds(held[0][1].as<std::string>(), toJson(set), incoming.id.str())
         ? BatchLogError::idTaken : BatchLogError::payloadConflict;
       return std::nullopt;
     }

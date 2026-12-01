@@ -166,7 +166,7 @@ internal fun Engine.commitGesture(replica: ReplicaState, scope: ScopeRef, gestur
     val stamp = clock.tick(now, actor)
     val gestures = replica.entries().groupBy { it.gestureId }
     val named = gesture.retire.map { it.key }.toSet()
-    val retiring = gestures.values.filter { entries -> entries.all { entry -> (actOffset == null || entry.gestureId != gesture.gestureId) && entry.state == "held" && entry.scope == scope && registry.ownCommand(entry) == null &&
+    val retiring = gestures.values.filter { entries -> entries.all { entry -> (actOffset == null || entry.gestureId != gesture.gestureId) && entry.state == "held" && entry.scope == scope && registry.ownCommand(entry.intent) == null &&
         entry.intent.deltas.isNotEmpty() && entry.intent.deltas.all { it.removes && it.key in named } } }.flatten()
     if (gesture.supersede.isNotEmpty() && (replica.state != "anon" || gesture.supersede.distinct().size != gesture.supersede.size)) malformed("supersede-anon")
     if (actOffset != null && gesture.gestureId in gesture.supersede) malformed("act-supersedes-itself")

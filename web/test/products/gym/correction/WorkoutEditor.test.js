@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as gymRuntime from '../../../../src/products/gym/gymRuntime.js';
 import { applyPushResult, nextPush } from '../../../../../packages/api-contract/sync/reference/client/sender.js';
 import { syncSession } from '../../../../src/platform/sync/session.js';
+import { correctionDraft } from '../../../../src/products/gym/correction/correction.js';
 import { browserWith, confirmed, elementsOf, findByClass, gymAccount, loadScreen, renderHook, roomLog, settle, textOf } from '../harness.mjs';
 
 async function answerWorkout(gym, refusal = null) {
@@ -67,7 +68,7 @@ test('a late correction refusal restores literal input after remount and waits f
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 24, 18).getTime() });
   browserWith();
   const session = { id: 'ses_correction', startedAt: new Date(2026, 8, 21, 18, 0, 23).getTime(), finishedAt: new Date(2026, 8, 21, 19, 0, 23).getTime() };
-  const set = { id: 'set_correction', exerciseId: 'bench-press', setNumber: 1, weightKg: 60, reps: 8, rpe: 8.5, note: 'Exact note', completedAt: session.startedAt + 60000 };
+  const set = { id: 'set_correction', exerciseId: 'bench-press', setNumber: 1, weightKg: 60, reps: 8, note: 'Exact note', completedAt: session.startedAt + 60000 };
   const { id: setId, ...setFields } = set;
   const gym = await gymAccount(t, [confirmed('session', session.id, { startedAt: session.startedAt, finishedAt: session.finishedAt }), confirmed('set', setId, { ...setFields, sessionId: session.id })]);
   const { WorkoutEditor } = await loadScreen('products/gym/correction/WorkoutEditor.jsx');
@@ -166,7 +167,7 @@ test('a failed correction retains the native date and set draft, then permits re
   assert.match(args.requestId, /^fix_[0-9a-f]{16}$/);
   assert.deepEqual(args, {
     sessionId: 'ses_correction', requestId: args.requestId, startedAt: moved, finishedAt: moved + 3600000, routineName: 'Push A',
-    sets: [{ id: 'set_correction', exerciseId: 'bench-press', setNumber: 1, weightKg: 62.5, reps: 8, rpe: null, note: '', completedAt: moved + 60000 }],
+    sets: [{ id: 'set_correction', exerciseId: 'bench-press', setNumber: 1, weightKg: 62.5, reps: 8, note: '', completedAt: moved + 60000 }],
   });
   assert.equal(window.location.hash, '#/gym/log/ses_correction/edit');
   await answerWorkout(gym);
@@ -225,8 +226,8 @@ test('a deleted workout still opens its refused correction draft from the recove
   view.unmount();
   await gym.land({ ...stored, life: ['dead', '2:0:srv'], seq: 100 });
   await answerWorkout(gym, { code: 'record-dead' });
-  const { SessionDetail } = await loadScreen('products/gym/Log.jsx');
-  const route = renderHook(t, () => SessionDetail({ id: session.id, edit: true, log }));
+  const { LogList } = await loadScreen('products/gym/Log.jsx');
+  const route = renderHook(t, () => { const screen = LogList({ log, sessionId: session.id, edit: true }); return screen.type(screen.props); });
   await settle();
   assert.equal(route.tree.type?.name, 'WorkoutEditor');
   view = renderHook(t, () => route.tree.type(route.tree.props));
@@ -237,4 +238,34 @@ test('a deleted workout still opens its refused correction draft from the recove
   assert.equal(field('routineName').props.value, 'I can still copy these edits');
   assert.equal(window.location.hash, '#/gym/session/ses_correction/edit');
   assert.deepEqual(gym.owed(), []);
+});
+
+test('a correction draft an older bundle kept is saved again without its rpe', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 24, 18).getTime() });
+  browserWith();
+  const session = { id: 'ses_correction', startedAt: new Date(2026, 8, 21, 18).getTime(), finishedAt: new Date(2026, 8, 21, 19).getTime() };
+  const set = { id: 'set_correction', exerciseId: 'bench-press', setNumber: 1, weightKg: 60, reps: 8, note: '', completedAt: session.startedAt + 60000 };
+  const { id: setId, ...stored } = set;
+  const gym = await gymAccount(t, [confirmed('session', session.id, { startedAt: session.startedAt, finishedAt: session.finishedAt }), confirmed('set', setId, { ...stored, sessionId: session.id })]);
+  const olderSets = [{ ...set, rpe: 7 }];
+  const olderDraft = correctionDraft(session, olderSets);
+  olderDraft.sets = olderDraft.sets.map((each) => ({ ...each, fields: { ...each.fields, rpe: '7' } }));
+  const args = { sessionId: session.id, requestId: 'fix_older', startedAt: session.startedAt, finishedAt: session.finishedAt, routineName: null,
+    sets: [{ id: setId, exerciseId: 'bench-press', setNumber: 1, weightKg: 60, reps: 8, rpe: 7, note: '', completedAt: set.completedAt }] };
+  await gym.engine.write(null, (device) => {
+    device.activeReplica.deviceRows('gym')['rack:workoutDrafts'] = { 'correction:ses_correction': { status: 'refused', code: 'invalid', detail: null,
+      sessionId: session.id, command: { name: 'gym.correctSession', args },
+      draft: { session, sets: olderSets, draft: olderDraft, selected: 'bench-press', request: { signature: 'older', id: 'fix_older' } } } };
+  }, ['self/gym']);
+  await settle();
+  const { WorkoutEditor } = await loadScreen('products/gym/correction/WorkoutEditor.jsx');
+  window.location.hash = '#/gym/session/ses_correction/edit';
+  const view = renderHook(t, () => WorkoutEditor({ session, sets: [set], catalog: [{ id: 'bench-press', name: 'Bench Press' }], log: roomLog(), from: '#/gym/log' }));
+  const field = (name) => elementsOf(view.tree).find((node) => node.type === 'input' && node.props.name === name);
+  field('weightKg').props.onChange({ target: { value: '62.5' } });
+  await findByClass(view.tree, 'gym-correction-form')[0].props.onSubmit({ preventDefault() {} });
+  await settle();
+  const kept = gym.engine.device.activeReplica.deviceRows('gym')['rack:workoutDrafts']['correction:ses_correction'];
+  assert.deepEqual(kept.draft.sets, [set]);
+  assert.deepEqual(kept.draft.draft.sets, [{ ...set, fields: { weightKg: '62.5', reps: '8', note: '' } }]);
 });

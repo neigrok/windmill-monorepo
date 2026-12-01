@@ -1802,7 +1802,7 @@
     "Anyone who has this link can read this one workout. It stops working on %@, and revoking it kills it immediately." : {
 
     },
-    "Anyone with the link can read this workout.\nIncludes set notes and effort.\nLinks last 30 days. End sharing anytime." : {
+    "Anyone with the link can read this workout.\nIncludes set notes.\nLinks last 30 days. End sharing anytime." : {
 
     },
     "Anyone with this link can view and fork this roadmap, and it can appear in the public gallery." : {
@@ -2638,9 +2638,6 @@
 
     },
     "Editing access ended." : {
-
-    },
-    "Effort" : {
 
     },
     "Either one opens this account." : {
@@ -3674,9 +3671,6 @@
     "Not on your log yet — retry to add it." : {
 
     },
-    "Not rated" : {
-
-    },
     "Not selected" : {
       "comment" : "The state of an echo's Useful answer"
     },
@@ -3948,9 +3942,6 @@
 
     },
     "Purchase received" : {
-
-    },
-    "RPE %@" : {
 
     },
     "Read %lld workouts" : {

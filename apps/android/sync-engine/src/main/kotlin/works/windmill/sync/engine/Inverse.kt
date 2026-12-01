@@ -157,7 +157,7 @@ internal fun Engine.requestInverse(replica: ReplicaState, sourceActId: String, r
         act != null -> plannedSlots(registry.sourcesOf(act.sourceEntries, replacement))
         replacement != null -> plannedSlots(registry.sourcesOf(cancellation!!.sourceEntries.map { SourceEntry(it.localId, it.originScope, emptyList(), emptyList()) }, replacement))
         else -> redoSlots(cancellation!!)
-    }
+    }.map { it.copy(recipe = it.recipe.declaredIn(registry)) }.filter { (it.recipe as? SlotRecipe.Restore)?.operations?.isNotEmpty() != false }
     val inverseActId = freshGestureId()
     val requestId = freshGestureId()
     val hlc = Hlc(replica.meta.member("hlc"))
@@ -190,7 +190,7 @@ internal fun Engine.requestInverse(replica: ReplicaState, sourceActId: String, r
 // An act every entry of which is still held never reached the server: Undo cancels it in place, its dependents folded silently, and
 // reports whether anything drawn changed. The act leaves the journal, and its cancellation receipt keeps what a Redo needs.
 private fun Engine.cancelHeld(replica: ReplicaState, act: ReversibleAct, entries: List<Entry>): InverseResult {
-    val ordinary = { entry: Entry -> registry.ownCommand(entry) == null }
+    val ordinary = { entry: Entry -> registry.ownCommand(entry.intent) == null }
     val scopes = entries.flatMap { entry -> entry.effects.map { it.scope } }.distinct()
     val before = scopes.associateWith { drawn(replica, it) }
     val written = entries.filter(ordinary).flatMap { entry -> entry.intent.deltas.map { Triple(entry, entry.scope, it) } }
@@ -451,6 +451,7 @@ internal fun Engine.materialize(replica: ReplicaState, request: InverseRequest) 
     for (slot in request.slots) {
         val entry = replica.entry(slot.localId)
         if (entry == null) { slot.settle(null, "refused"); continue }
+        slot.recipe = slot.recipe.declaredIn(registry)
         val recipe = slot.recipe
         val recorded = slot.skipped.orEmpty()
         slot.skipped = recorded

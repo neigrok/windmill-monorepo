@@ -31,7 +31,6 @@ struct HistorySet {
   int setNumber;
   double weightKg;
   int reps;
-  std::optional<double> rpe;
   std::uint64_t completedAtMs;
   Equipment equipment = Equipment::barbell;
   int loadCount = 0;

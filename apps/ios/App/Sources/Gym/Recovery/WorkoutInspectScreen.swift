@@ -79,7 +79,7 @@ struct WorkoutInspectScreen: View {
         LabeledContent("Finished", value: workout.session.finishedAt.map { end in
           LocalDay(end, in: dates.moment.zone) == LocalDay(start, in: dates.moment.zone) ? dates.time(end) : dates.dayAndTime(end)
         } ?? String(localized: "Not finished"))
-      }.monospacedDigit()
+      }
     }
     ForEach(SetRow.movements(sets), id: \.self) { exercise in
       Section(recovery?.movementNames[exercise] ?? gym.catalogue.find(exercise)?.name ?? String(localized: "Missing movement")) {

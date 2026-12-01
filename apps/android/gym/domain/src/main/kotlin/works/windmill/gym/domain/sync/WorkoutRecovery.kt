@@ -95,9 +95,9 @@ class WorkoutRecovery(val workout: SignedOutWorkout, val reason: Reason, val ref
 data class WorkoutFix(val original: SignedOutWorkout, val landed: Boolean, val startedAt: Instant, val finishedAt: Instant?,
     val keepsRoutine: Boolean, val sets: List<SetFix>, val edited: Set<Id<TrainingSet>>) {
     data class SetFix(val id: Id<TrainingSet>, val exerciseId: Id<Exercise>, val weightKg: Double, val reps: Int,
-        val rpe: Double?, val note: String, val completedAt: Instant) {
-        constructor(set: TrainingSet) : this(set.id, set.exerciseId, set.weightKg, set.reps, set.rpe, set.note, set.completedAt)
-        fun set(session: Id<Session>) = TrainingSet(id, session, exerciseId, weightKg, reps, rpe, note, completedAt)
+        val note: String, val completedAt: Instant) {
+        constructor(set: TrainingSet) : this(set.id, set.exerciseId, set.weightKg, set.reps, set.note, set.completedAt)
+        fun set(session: Id<Session>) = TrainingSet(id, session, exerciseId, weightKg, reps, note, completedAt)
     }
 
     constructor(workout: SignedOutWorkout) : this(workout, workout.sets, false)
@@ -217,7 +217,7 @@ class RecoverStrandedSets(val id: Id<Session>, val placement: Placement, val rev
             val next = numbers[set.exerciseId] ?: SetRules.nextNumber(state.sets, id, set.exerciseId)?.toLong()
             if (next == null || next > Int.MAX_VALUE) throw Violation("set.setNumber", Path("setNumber"), Violation.Reason.Above(Int.MAX_VALUE.toDouble()))
             numbers[set.exerciseId] = next + 1
-            CorrectedSet(set.id, set.exerciseId, next, set.weightKg, set.reps, set.completedAt, set.rpe, set.note, rpeNamed = true)
+            CorrectedSet(set.id, set.exerciseId, next, set.weightKg, set.reps, set.completedAt, set.note)
         }
         val correction = CorrectSession(id, ids.opaqueID(), session.startedAt, finish, session.displayName, corrected, preserveOtherSets = true)
         return correction.recorded.decision(state, ids)
@@ -254,12 +254,12 @@ class StrandedSet(val set: TrainingSet) {
             ?: ((sameMovement.maxOfOrNull { it.setNumber ?: 0 } ?: 0).toLong() + 1).takeIf { it <= Int.MAX_VALUE }
             ?: return null
         return CorrectSession(into.id, requestId, into.startedAt, finish, into.displayName, listOf(CorrectedSet(set.id, set.exerciseId,
-            number, set.weightKg, set.reps, set.completedAt, set.rpe, set.note, rpeNamed = true)), preserveOtherSets = true)
+            number, set.weightKg, set.reps, set.completedAt, set.note)), preserveOtherSets = true)
     }
 
     fun start(session: Id<Session>): ServerCommand = StartSessionCommand(session, null, set.completedAt)
     fun append(session: Id<Session>, id: Id<TrainingSet>): AppendSet =
-        AppendSet(TrainingSet(id, session, set.exerciseId, set.weightKg, set.reps, set.rpe, set.note, set.completedAt))
+        AppendSet(TrainingSet(id, session, set.exerciseId, set.weightKg, set.reps, set.note, set.completedAt))
     fun finish(session: Id<Session>): ServerCommand =
         GymCommand(Gym.Commands.finish, mapOf("sessionId" to session.json, "finishedAt" to Json.of(set.completedAt.ms)))
 }

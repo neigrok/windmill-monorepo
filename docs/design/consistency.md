@@ -361,8 +361,8 @@ and Android disagree.
   - The rack names its equipment as a symbol in the movement header (03.1, 03.10–03.12); the
     build's *Two dumbbells · 32 kg total* line is gone from the rack, while totals keep its model.
   - The rack's load is typed in place on the system `.decimalPad` and its reps turn on one wheel in a
-    compact sheet, and Fix set draws the same load field over the same wheel above Effort, Note and
-    Delete set, as the 10z boards draw them (03.23 `1708:14353`, 03.24 `1708:14490`, Fix set 03.25
+    compact sheet, and Fix set draws the same load field over the same wheel above Note and Delete
+    set, as the 10z boards draw them (03.23 `1708:14353`, 03.24 `1708:14490`, Fix set 03.25
     `1709:14337`); the ladder keys stay for one-tap nudges. The weigh-in (06.1 `1191:5884`) uses the
     system `.decimalPad` in a focused field.
 
@@ -1522,6 +1522,9 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 
 ## Gym
 
+- **The paper table's note on RPE.** The Gym file's WL note (`2280:44122`) says a fix sends load, reps and note
+  only, "so a stored RPE stays as it is". A set holds no RPE (owner, 2026-12-01), so the clause is false; the WL
+  board's owner drops it.
 - **Brand foundations on the open workout.** [Brand foundations](brand-foundations.md) says under Gym that the phone
   owns the open workout and the web never finishes a live session. The web now starts, logs and finishes a workout,
   signed in or signed out ([the web as a device](../foundation/web-device-parity.md) §4, `finishWorkout` in
@@ -1583,8 +1586,8 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
     profile, sessions and connected tools.*, which there reads as if the rest of Settings worked without signing in.
 ### Sets · product direction
 
-Sets have no type on any surface. Targets are references: actual weight/reps remain independent for every set, including extra or
-skipped sets and substituted movements.
+Sets have no type and no RPE on any surface (owner, 2026-12-01). Targets are references: actual weight/reps remain
+independent for every set, including extra or skipped sets and substituted movements.
 
 ### Open concepts
 
@@ -2348,8 +2351,8 @@ Android. It and the product differ in these places.
   and give a recovery; do not overwrite a useful server explanation.
 - **2v · Missing estimate.** Give an absent Top e1RM an understandable spoken state while
   preserving the finish readout's structure; a bare dash is insufficient for that decision.
-- **2q / 2x · Unowned strings.** Keep catalog-load refusal, set-note bounds, unrated labels and
-  delete outcomes in their feature contracts when changing their wording.
+- **2q / 2x · Unowned strings.** Keep catalog-load refusal, set-note bounds and delete outcomes in
+  their feature contracts when changing their wording.
 - **3j / 3l / 3u · Proposal cards.** A removal says removal, not a positive change count. Align
   native cards and conversation projections, avoid repeating the routine name, and decide whether
   every routines-home preview needs a separate counted phrase.
@@ -2366,8 +2369,9 @@ Android. It and the product differ in these places.
   *The log*, and Android uses it for both its tab and root title. Code still differs: Android
   *Exercise {i} / {n}* (`presentation/LiveSession.kt:134`), *Rename movement*,
   *No sessions yet*, *First session*, *This session*, *Discard session*, *Check my
-  last session.* (`LoggerScreen.kt`, `LogScreen.kt`, `AssemblySheet.kt`, `FinishScreen.kt`); the web's *No sessions yet.*, *no
-  session · …* and Coach's *… sessions* receipt (`Log.jsx`, `progress.js`, `coach.js`, `DateJump.jsx`).
+  last session.* (`LoggerScreen.kt`, `LogScreen.kt`, `AssemblySheet.kt`, `FinishScreen.kt`); the web's filtered log's
+  *No {movement} sessions*, and the progress rail's and the record's *# sessions* and *no session · …*
+  (`logbook/history.js`, `progress.js`, `record.js`).
 
 ### Figma reconciliation
 
@@ -2416,6 +2420,14 @@ Android. It and the product differ in these places.
   marker; a clipped drawing is not a usable scroll state.
 - **The gym web room opens on The log.** `#/gym` draws The log and the routines list lives at `#/gym/routines`; every
   web shell reads The log · Routines · Coach. WD8.4, the signed-out first visit, still draws that visit landing on Routines.
+- **WL · The log as a paper table.** The build differs from the Gym file's WL section (`2255:17816`) in four places:
+  - WL.9 draws a band for a workout still open; the build draws none, and the room's WorkoutBar carries it.
+  - WL.2's note puts the Bodyweight filter at `?exercise=bodyweight`; the build reads `?only=bodyweight`.
+  - The Routine head's list (`2268:20841`) offers a Free session entry; the build offers none, because the history query
+    cannot ask for workouts without a routine.
+  - Under 1360 a Movement filter shows that movement's compact card in place of its chart, a state no frame draws.
+
+  The old Record / Log boards and Start here's *02 · The log* paragraph describe the list-and-reader log the table replaced.
 - **F59 · Web navigation.** The owner deferred navigation changes. Reconcile narrow Coach
   shortcuts, contextual rail, public-reader chrome, back glyphs, sheet scrims and the empty-filter
   Log footer. Preserve Rename, More movement facts and contextual Log/Workout actions where a
@@ -2466,9 +2478,6 @@ bought in a store are drawn at 🚧 in the Shell file, section `302:361`.
   and whether a roadmap kind may use brick when brick is excluded from landing chrome.
 - **0m · First paint.** `appBoot.js` does not reset the browser's body margin before the main
   stylesheet arrives. Check and remove the resulting landing layout shift.
-- **F23 / F24 · Email templates.** `magic-link-fork.html` lacks the light-only CSS rule used by
-  the other templates. The dormant `magic-link-signup` asset pair uses double-brace URL
-  interpolation; remove or reconcile it before use. The signup asset is not selected by the sender.
 - **F25 · Changelog.** The public changelog contains only July entries. Keep its material-change
   record consistent with the commitment in Terms.
 - **F27 · Nudge template.** `ResendNudgeSender.cpp` references `journal-nudge`, but no template

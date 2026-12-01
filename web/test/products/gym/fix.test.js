@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 import {
   deletedLine, deleteFailure, fixFailure, fixLoadFloorLine, fixOf, fixSubtitle, isSetNoteOverCap,
-  NO_RPE_LABEL, RPE_MAX, RPE_MIN, RPE_RUNGS,
   SET_NOTE_BYTES, SET_NOTE_CAPTION, setNoteCountLabel, SET_NOTE_LABEL, setNoteRefusal, setsAfter,
   showsSetNoteCount, UNDO_MS,
 } from '../../../src/products/gym/fix.js';
@@ -15,52 +14,40 @@ import { browserWith, elementsOf, findByClass, loadScreen, renderHook, textOf } 
 const actualDraft = (set) => readSetFields(setFields(set)).value;
 
 const SET = {
-  id: 'set_3', exerciseId: 'overhead-press', setNumber: 3, weightKg: 47.5, reps: 4, rpe: 8.5, note: 'felt heavy', completedAt: 1_900_000_300_000,
+  id: 'set_3', exerciseId: 'overhead-press', setNumber: 3, weightKg: 47.5, reps: 4, note: 'felt heavy', completedAt: 1_900_000_300_000,
 };
 
 test('the draft opens on the set as it stands, every field the sheet can touch and no other', () => {
   assert.deepEqual(actualDraft(SET), {
-    weightKg: 47.5, reps: 4, rpe: 8.5, note: 'felt heavy',
+    weightKg: 47.5, reps: 4, note: 'felt heavy',
   });
   assert.deepEqual(fixOf(SET, actualDraft(SET)), {});
-  // An unrated set opens on null and an unwritten note on the empty string — what each field draws
-  // as absent, and what tells `fixOf` neither was touched.
-  const plain = { ...SET, rpe: undefined, note: undefined };
-  assert.deepEqual(actualDraft(plain), { weightKg: 47.5, reps: 4, rpe: null, note: '' });
+  // An unwritten note opens on the empty string — what the field draws as absent, and what tells
+  // `fixOf` it was not touched.
+  const plain = { ...SET, note: undefined };
+  assert.deepEqual(actualDraft(plain), { weightKg: 47.5, reps: 4, note: '' });
   assert.deepEqual(fixOf(plain, actualDraft(plain)), {});
 });
 
 test('a fix carries the fields that moved and nothing else', () => {
-  const held = { rpe: 8.5, note: 'felt heavy' };
+  const held = { note: 'felt heavy' };
   assert.deepEqual(fixOf(SET, { weightKg: 50, reps: 4, ...held }), { weightKg: 50 });
   assert.deepEqual(fixOf(SET, { weightKg: 47.5, reps: 5, ...held }), { reps: 5 });
   assert.deepEqual(fixOf(SET, { weightKg: 42.5, reps: 6, ...held }), { weightKg: 42.5, reps: 6 });
 });
 
-test('clearing an rpe or a note is NAMED, and a field nobody touched is not named at all', () => {
+test('clearing a note is NAMED, and a field nobody touched is not named at all', () => {
   const draft = actualDraft(SET);
-  // Named null clears an rpe; named empty clears a note. The store reads exactly that.
-  assert.deepEqual(fixOf(SET, { ...draft, rpe: null }), { rpe: null });
+  // Named empty clears a note. The store reads exactly that.
   assert.deepEqual(fixOf(SET, { ...draft, note: '' }), { note: '' });
-  assert.deepEqual(fixOf(SET, { ...draft, rpe: null, note: '' }), { rpe: null, note: '' });
-  assert.deepEqual(fixOf(SET, { ...draft, rpe: 9 }), { rpe: 9 });
   assert.deepEqual(fixOf(SET, { ...draft, note: 'easy' }), { note: 'easy' });
-  // A set that never had either: the two absences are the draft's own, so nothing is named — an
-  // empty note sent as `""` would clear a note on another device that wrote one since.
-  const plain = { ...SET, rpe: undefined, note: undefined };
+  // A set that never had a note: the absence is the draft's own, so nothing is named — an empty
+  // note sent as `""` would clear a note on another device that wrote one since.
+  const plain = { ...SET, note: undefined };
   assert.deepEqual(fixOf(plain, actualDraft(plain)), {});
   assert.deepEqual(fixOf(plain, { ...actualDraft(plain), reps: 6 }), { reps: 6 });
-  // The wire carries the key: an absent field and a null one are different documents.
-  assert.equal(JSON.stringify(fixOf(SET, { ...draft, rpe: null })), '{"rpe":null}');
+  // The wire carries the key: an absent note and an empty one are different documents.
   assert.equal(JSON.stringify(fixOf(SET, { ...draft, note: '' })), '{"note":""}');
-});
-
-test('the rpe band is six to ten by halves, counted off the band and led by no rating at all', () => {
-  assert.equal(RPE_MIN, 6);
-  assert.equal(RPE_MAX, 10);
-  assert.deepEqual(RPE_RUNGS, [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10]);
-  // The seat wears words and not a dash: a dash has nothing for a screen reader to read out.
-  assert.equal(NO_RPE_LABEL, 'Not rated');
 });
 
 test('set-note descriptions and byte limits distinguish records from Coach instructions', () => {
@@ -100,13 +87,6 @@ test('untouched actual loads retain precision and a deliberately edited load is 
   assert.deepEqual(fixOf(set, { ...actualDraft(set), weightKg: 47.5 }), { weightKg: 47.5 });
 });
 
-test('an rpe the sheet has no seat for is left exactly where it stood', () => {
-  const odd = { ...SET, rpe: 5 };
-  assert.equal(actualDraft(odd).rpe, 5);
-  assert.equal(RPE_RUNGS.includes(5), false);
-  assert.deepEqual(fixOf(odd, actualDraft(odd)), {});
-});
-
 test('the sheet names the set it is over, and a set the store never numbered is named by its movement', () => {
   assert.equal(fixSubtitle('Overhead Press', SET), 'Overhead Press · set 3');
   assert.equal(fixSubtitle('Overhead Press', { ...SET, setNumber: undefined }), 'Overhead Press');
@@ -138,44 +118,6 @@ test('a refused fix is spoken by its code, and the missing set is not blamed on 
     deleteFailure(new CommitError('the device store did not commit', 'store', { cause: new DOMException('storage refused', 'QuotaExceededError') })),
     'That set is still in the log — this device couldn’t store it.',
   );
-});
-
-test('the fix sheet shows a domain note refusal, keeps the text and saves only after it is corrected', async (t) => {
-  browserWith();
-  const { FixSheet } = await loadScreen('products/gym/FixSheet.jsx');
-  const saved = [];
-  const view = renderHook(t, () => FixSheet({ set: SET, movement: 'Overhead Press', session: {},
-    onSave: async (fix) => { saved.push(fix); }, onDelete() {}, onClose() {} }));
-  const note = () => elementsOf(view.tree).find((node) => node.type === 'textarea');
-  for (const [text, reason] of [['\0', 'Remove the unsupported character from this set note.'], ['é'.repeat(2001), 'A set note runs to 4000 bytes.']]) {
-    note().props.onChange({ target: { value: text } });
-    await findByClass(view.tree, 'gym-fix-form')[0].props.onSubmit({ preventDefault() {} });
-    assert.equal(note().props.value, text);
-    assert.equal(note().props['aria-invalid'], true);
-    assert.equal(note().props['aria-describedby'], 'gym-set-note-caption gym-set-note-refusal');
-    assert.deepEqual(findByClass(view.tree, 'gym-fix-refusal').map(textOf), [reason]);
-    assert.deepEqual(saved, []);
-  }
-  note().props.onChange({ target: { value: '' } });
-  assert.equal(note().props['aria-invalid'], false);
-  await findByClass(view.tree, 'gym-fix-form')[0].props.onSubmit({ preventDefault() {} });
-  assert.deepEqual(saved, [{ note: '' }]);
-});
-
-test('the fix sheet draws a refused load in the load’s own slot and keeps the typed text', async (t) => {
-  browserWith();
-  const { FixSheet } = await loadScreen('products/gym/FixSheet.jsx');
-  const saved = [];
-  const view = renderHook(t, () => FixSheet({ set: SET, movement: 'Overhead Press', session: {},
-    onSave: async (fix) => { saved.push(fix); return 'Enter 0 or more, or cancel to keep 47.5'; }, onDelete() {}, onClose() {} }));
-  const load = () => elementsOf(view.tree).find((node) => node.props?.name === 'weightKg');
-  load().props.onChange({ target: { value: '-10' } });
-  await findByClass(view.tree, 'gym-fix-form')[0].props.onSubmit({ preventDefault() {} });
-  assert.deepEqual(saved, [{ weightKg: -10 }]);
-  assert.equal(load().props.value, '-10');
-  assert.equal(load().props['aria-invalid'], true);
-  assert.equal(load().props['aria-describedby'], 'gym-fix-refusal');
-  assert.deepEqual(findByClass(view.tree, 'gym-fix-refusal').map(textOf), ['Enter 0 or more, or cancel to keep 47.5']);
 });
 
 test('a corrected set replaces the one it corrects, in the order it already stood in', () => {

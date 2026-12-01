@@ -24,7 +24,7 @@ const input = { id: 'session00001', startedAt: NOW - 60_000, finishedAt: NOW - 1
   sets: [{ id: 'set00000001', exerciseId: 'bench-press', weightKg: 60, reps: 5, completedAt: NOW - 5_000 }] };
 const rawDraft = { date: '2027-01-15', startTime: '07:59', duration: '  59 ', unit: 'kg', routineName: 'Private session',
   groups: [{ id: 'group1', exerciseId: 'bench-press', sets: [{ id: 'set00000001', weight: '060,000', reps: '05',
-    rpe: '7,5', note: ' Private e\u0301 words\n' }] }] };
+    note: ' Private e\u0301 words\n' }] }] };
 const correction = { requestId: 'request00001', startedAt: input.startedAt, finishedAt: input.finishedAt, routineName: 'Corrected',
   sets: [{ ...input.sets[0], setNumber: 1, reps: 6 }] };
 
@@ -395,22 +395,22 @@ test('correction preflight checks future times, interval geometry and overlaps w
 
 test('receipt identity follows normalized import and correction commands without rewriting their raw inputs', async (t) => {
   const h = await open(t);
-  const weighted = { ...input, sets: [{ ...input.sets[0], weightKg: 60.125, rpe: 7.25 }] };
+  const weighted = { ...input, sets: [{ ...input.sets[0], weightKg: 60.125 }] };
   await h.api.importSession(weighted, { draftKey, draft: rawDraft });
   const pendingImport = savedReceipt(h.api);
   assert.deepEqual(pendingImport.command.args, weighted);
   assert.deepEqual(commands(h.engine), [{ name: 'gym.importSession', args: { ...weighted,
-    sets: [{ ...weighted.sets[0], weightKg: 60.13, rpe: 7.3 }] } }]);
+    sets: [{ ...weighted.sets[0], weightKg: 60.13 }] } }]);
   await h.api.importSession(weighted, { draftKey, draft: rawDraft });
   assert.equal(commands(h.engine).length, 1);
   await h.sync();
   assert.deepEqual(savedReceipt(h.api), { ...pendingImport, status: 'accepted' });
-  const corrected = { ...correction, sets: [{ ...correction.sets[0], weightKg: 62.345, rpe: 8.25 }] };
+  const corrected = { ...correction, sets: [{ ...correction.sets[0], weightKg: 62.345 }] };
   await h.api.correctSession(input.id, corrected, { draftKey, draft: rawDraft });
   const pendingCorrection = savedReceipt(h.api);
   assert.deepEqual(pendingCorrection.command.args, { sessionId: input.id, ...corrected });
   assert.deepEqual(commands(h.engine), [{ name: 'gym.correctSession', args: { sessionId: input.id, ...corrected,
-    sets: [{ ...corrected.sets[0], weightKg: 62.35, rpe: 8.3 }] } }]);
+    sets: [{ ...corrected.sets[0], weightKg: 62.35 }] } }]);
   await h.sync();
   assert.deepEqual(savedReceipt(h.api), { ...pendingCorrection, status: 'accepted' });
 });

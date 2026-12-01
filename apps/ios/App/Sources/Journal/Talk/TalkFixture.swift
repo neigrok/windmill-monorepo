@@ -66,6 +66,18 @@ enum TalkFixture {
     return nil
     #endif
   }
+
+  // Talk's microphone where a launch says `-talk-microphone played`: the played one speaking phrases, so a take runs
+  // through a real server's door with no voice (journal-talk.md §9, through the real door).
+  static func microphone() -> (any Microphone)? {
+    #if DEBUG && targetEnvironment(simulator)
+    let arguments = RelaunchArguments.current
+    guard let index = arguments.firstIndex(of: "-talk-microphone"), arguments.dropFirst(index + 1).first == "played" else { return nil }
+    return PlayedMicrophone(.granted, voice: .phrases)
+    #else
+    return nil
+    #endif
+  }
 }
 
 #if DEBUG && targetEnvironment(simulator)
@@ -87,7 +99,7 @@ enum TalkFixture {
     var windmillOne = true
     var allowance = PlayedTake.allowance()
     var passRefusal: String?
-    var microphone = BoardMicrophone.Permission.granted
+    var microphone = PlayedMicrophone.Permission.granted
     var page = PlayedTake.today
     // Seconds before the store's midnight the board's moment stands, as the driver's day reads it; nil for the day's noon.
     var beforeMidnight: Int?
@@ -145,13 +157,13 @@ enum TalkFixture {
   let script: Script
   let driver: TalkDriver
   let service: PlayedTalkService
-  let microphone: BoardMicrophone
+  let microphone: PlayedMicrophone
   let clock: SkippingClock
   // The room's own hand on the store, which writes as another device's change lands (03.34P).
   let elsewhere: (String) throws -> Void
 
   init(_ script: Script, model: AppModel, runtime: AppRuntime) throws {
-    let service = PlayedTalkService(allowance: script.allowance), microphone = BoardMicrophone(script.microphone), clock = SkippingClock()
+    let service = PlayedTalkService(allowance: script.allowance), microphone = PlayedMicrophone(script.microphone), clock = SkippingClock()
     (self.script, self.service, self.microphone, self.clock) = (script, service, microphone, clock)
     let day = model.journal.today
     elsewhere = { body in _ = try runtime.runner.run(SaveWords(day: day, body: body, retiring: [])) }
@@ -332,19 +344,29 @@ enum TalkFixture {
   func read() async throws -> Subscription { Subscription(windmillOne: windmillOne) }
 }
 
-// A microphone that hears a voice rising and falling, a tenth of a second at a time, with the permission the board names
-// or, asked, the system's own; and that the script can take away as the system does.
-@MainActor final class BoardMicrophone: Microphone {
+// A microphone that hears a voice a tenth of a second at a time, with the permission it is given or, asked, the system's
+// own; and that a script can take away as the system does. The boards' voice rises and falls and is never a pause; the
+// real door's says a second of speech and pauses two, over and over: the pause rule commits each phrase after seven quiet
+// frames, and two quiet seconds hold a whole quiet block whatever the phase a session begins at, so its floor stays zero.
+@MainActor final class PlayedMicrophone: Microphone {
   enum Permission {
     case granted, refused, asked
   }
 
+  enum Voice {
+    case risingAndFalling, phrases
+  }
+
   let permitting: Permission
+  let voice: Voice
   let system = SystemMicrophone()
   var hearing: Task<Void, Never>?
   var lost: (@MainActor (CaptureStop) -> Void)?
 
-  init(_ permitting: Permission) { self.permitting = permitting }
+  init(_ permitting: Permission, voice: Voice = .risingAndFalling) {
+    self.permitting = permitting
+    self.voice = voice
+  }
 
   var permission: MicrophonePermission {
     switch permitting {
@@ -364,12 +386,16 @@ enum TalkFixture {
     guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24_000, channels: 1, interleaved: false) else {
       throw .failed(.format)
     }
+    let voice = voice
     hearing = Task {
       var frame = 0
       while !Task.isCancelled {
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 2_400), let samples = buffer.floatChannelData?[0] else { return }
         buffer.frameLength = 2_400
-        let loudness = 0.01 + 0.09 * (1 + sin(Double(frame) / 2)) / 2
+        let loudness = switch voice {
+        case .risingAndFalling: 0.01 + 0.09 * (1 + sin(Double(frame) / 2)) / 2
+        case .phrases: frame % 30 < 10 ? 0.1 : 0
+        }
         for index in 0..<2_400 { samples[index] = Float(loudness * sin(2 * .pi * 220 * Double(index) / 24_000)) }
         hear(buffer)
         frame += 1

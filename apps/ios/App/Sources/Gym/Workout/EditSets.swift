@@ -183,9 +183,9 @@ struct EditSetsSheet: View {
     VStack(spacing: 0) {
       Button { landingLoad { draft.toggle(row) } } label: {
         HStack(spacing: RoomSpace.related) {
-          Text("\(place + 1)").font(.footnote.monospacedDigit()).foregroundStyle(current ? GymPalette.accent : GymPalette.inkFaint)
+          Text("\(place + 1)").font(.footnote).foregroundStyle(current ? GymPalette.accent : GymPalette.inkFaint)
             .frame(minWidth: 20, alignment: .leading)
-          Text(Readout.setTarget(row.target)).foregroundStyle(GymPalette.ink).monospacedDigit()
+          Text(Readout.setTarget(row.target)).foregroundStyle(GymPalette.ink)
           Spacer(minLength: RoomSpace.related)
           if current { Image(systemName: "circle.fill").font(.system(size: RoomSpace.related)).foregroundStyle(GymPalette.accent) }
           else if !opened { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(GymPalette.inkFaint) }

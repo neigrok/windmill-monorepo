@@ -211,7 +211,6 @@
 .gym-live-bar-name { min-width: 0; font: 600 15px/22px var(--font-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 800px) {
   .gym-live-bar { width: calc(100% - 32px); margin-bottom: 8px; }
-  .gym-room:has(.gym-log-screen:not(.has-session) .gym-log-footer) .gym-live-bar { margin-bottom: calc(var(--gym-log-footer-height) + 8px); }
 }
 .gym-live-bar-clock { flex: none; font: 400 16px/20px var(--font-text); color: var(--gym-ink-dim); }
 

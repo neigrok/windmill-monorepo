@@ -202,7 +202,6 @@ Delta newSet(const std::string& session, const Json::Value& set, bool correction
   delta.lattice.life = Life(LifeState::alive, Stamp{});
   Json::Value f = object({{"sessionId", session}, {"exerciseId", set["exerciseId"]}, {"weightKg", set["weightKg"]},
                          {"reps", set["reps"]}, {"note", set.get("note", "")}, {"completedAt", set["completedAt"]}});
-  if (set.isMember("rpe")) f["rpe"] = set["rpe"];
   for (const std::string& name : f.getMemberNames()) delta.lattice.f.emplace(name, Reg(f[name], Stamp{}));
   if (correction) delta.v["setNumber"] = set["setNumber"];
   return delta;
@@ -807,7 +806,7 @@ GymOutcome runGym(const std::string& name, const Json::Value& args, const Json::
       }
       if (value(prior, "exerciseId") != set["exerciseId"]) throw Refusal(code::invalid);
       Json::Value f = object({{"weightKg", set["weightKg"]}, {"reps", set["reps"]}, {"completedAt", set["completedAt"]}});
-      for (const char* field : {"rpe", "note"}) if (set.isMember(field)) f[field] = set[field];
+      if (set.isMember("note")) f["note"] = set["note"];
       Delta delta = fields(*prior, f);
       delta.v["setNumber"] = set["setNumber"];
       append(outcome, std::move(delta));

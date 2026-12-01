@@ -18,7 +18,7 @@ std::string historySource(pqxx::transaction_base& txn, const UserId& user) {
       "'routineId',coalesce(s.history_routine_id,''),'routineName',coalesce(s.display_name,s.plan->>'routine',''),"
       "'sets',coalesce((SELECT jsonb_agg(jsonb_build_object('id',st.id,'exerciseId',st.exercise_id,"
       "'exercise',coalesce(n.name,e.name),'equipment',coalesce(n.equipment,e.equipment),'loadCount',coalesce(n.load_count,e.load_count,0),'movementAvailable',e.id IS NOT NULL,'setNumber',st.set_number,'weightKg',st.weight_kg,"
-      "'reps',st.reps,'rpe',st.rpe,'completedAt',(extract(epoch from st.completed_at)*1000)::bigint) ORDER BY st.completed_at,st.set_number,st.id COLLATE \"C\") "
+      "'reps',st.reps,'completedAt',(extract(epoch from st.completed_at)*1000)::bigint) ORDER BY st.completed_at,st.set_number,st.id COLLATE \"C\") "
       "FROM gym_sets st LEFT JOIN gym_exercises e ON e.id=st.exercise_id "
       "LEFT JOIN gym_exercise_names n ON n.exercise_id=e.id AND n.user_id=s.user_id "
       "WHERE st.session_id=s.id AND st.user_id=s.user_id),'[]'::jsonb)) AS workout "
@@ -101,11 +101,9 @@ HistoryPage readHistory(pqxx::transaction_base& txn, const std::string& source,
     std::vector<ProgressSet> facts;
     for (const Json::Value& row : parse(rows[0]["progress"].as<std::string>())) {
       const auto& fact = row["fact"];
-      std::optional<double> rpe;
-      if (fact["rpe"].isNumeric()) rpe = fact["rpe"].asDouble();
       facts.push_back(ProgressSet{SessionId{row["sessionId"].asString()}, row["startedAt"].asUInt64(),
           ExerciseId{fact["exerciseId"].asString()}, PerformedFact{SetId{fact["id"].asString()},
-          fact["weightKg"].asDouble(), fact["reps"].asInt(), rpe}});
+          fact["weightKg"].asDouble(), fact["reps"].asInt()}});
     }
     page.progress = statsProgress(facts, query.asOfMs);
   }

@@ -118,9 +118,11 @@ for (const vector of vectors) test(`Chromium: ${vector.name} keeps Gym usable ac
       await page.locator('.gym-routine-name').waitFor();
       assert.deepEqual(await page.locator('.gym-routine-name').allTextContents(), ['Private routine']);
       await page.getByRole('button', { name: 'Log tab', exact: true }).click();
-      await page.locator('.gym-reader-totals').waitFor();
-      assert.deepEqual(await page.locator('.gym-reader-totals dd').allTextContents(), ['1', '8', '480']);
-      assert.equal(await page.locator('.gym-detail-plan').count(), 0, 'the malformed plan is not drawn as a valid plan');
+      await page.locator('[data-session="session_private"] .gym-day-band').waitFor();
+      assert.deepEqual((await page.locator('[data-session="session_private"] .gym-fact').allTextContents()).slice(1), ['1 set', '480']);
+      await page.locator('[data-session="session_private"] .gym-day-band .gym-menu-open').click();
+      await page.getByRole('menuitem', { name: 'Session review' }).waitFor();
+      assert.equal(await page.locator('.gym-menu-footer').count(), 0, 'the malformed plan is not drawn as a valid plan');
       assert.deepEqual(await page.evaluate(() => ({
         plan: engine.observe('self/gym').getSnapshot().stored.find((row) => row.id === 'session_private').f.plan[0],
         pending: engine.device.activeReplica.entries().length,

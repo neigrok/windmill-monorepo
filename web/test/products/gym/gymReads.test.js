@@ -28,10 +28,19 @@ test('global catalog mirrors every schema seed, overrides seed names, and omits 
 });
 
 test('session details keep frozen plan, corrected display name, serial numbers and genuine absences', () => {
-  const rows = [sessionRow('session_a', at, { plan: { routine: 'Push A', entries: [{ exerciseId: 'bench-press', sets: [{}, { reps: 8 }, { weightKg: 0 }], restSeconds: 90 }] }, displayName: '', routineId: null }), setRow('working_1', 'session_a', { rpe: null }), setRow('warmup_1', 'session_a', { completedAt: at - 10, rpe: 6 }, { v: { setNumber: 2 } })];
+  const rows = [sessionRow('session_a', at, { plan: { routine: 'Push A', entries: [{ exerciseId: 'bench-press', sets: [{}, { reps: 8 }, { weightKg: 0 }], restSeconds: 90 }] }, displayName: '', routineId: null }), setRow('working_1', 'session_a'), setRow('warmup_1', 'session_a', { completedAt: at - 10 }, { v: { setNumber: 2 } })];
   rows[2].v = { setNumber: 2 };
-  assert.deepEqual(readView(rows).session('session_a'), { session: { id: 'session_a', startedAt: at, finishedAt: at + 3600000, routineName: '', plan: { routine: 'Push A', entries: [{ exerciseId: 'bench-press', sets: [{}, { reps: 8 }, { weightKg: 0 }], restSeconds: 90 }] } }, sets: [ { id: 'warmup_1', exerciseId: 'bench-press', setNumber: 2, weightKg: 60, reps: 8, rpe: 6, note: '', completedAt: at - 10 }, { id: 'working_1', exerciseId: 'bench-press', setNumber: 1, weightKg: 60, reps: 8, note: '', completedAt: at + 1000 } ] });
+  assert.deepEqual(readView(rows).session('session_a'), { session: { id: 'session_a', startedAt: at, finishedAt: at + 3600000, routineName: '', plan: { routine: 'Push A', entries: [{ exerciseId: 'bench-press', sets: [{}, { reps: 8 }, { weightKg: 0 }], restSeconds: 90 }] } }, sets: [ { id: 'warmup_1', exerciseId: 'bench-press', setNumber: 2, weightKg: 60, reps: 8, note: '', completedAt: at - 10 }, { id: 'working_1', exerciseId: 'bench-press', setNumber: 1, weightKg: 60, reps: 8, note: '', completedAt: at + 1000 } ] });
   assert.equal(readView(rows).session('missing'), null);
+});
+
+// A confirmed row keeps the fields its registry no longer declares (engine §7.6), as a set confirmed under schema 15 keeps `rpe`.
+test('a set row confirmed with a field sets no longer have reads, estimates and progresses without it', () => {
+  const rows = [sessionRow('session_a', at), setRow('working_1', 'session_a', { weightKg: 100, reps: 5, rpe: 6 })];
+  const api = readView(rows, { now: at + 9000 });
+  assert.deepEqual(api.session('session_a').sets, [{ id: 'working_1', exerciseId: 'bench-press', setNumber: 1, weightKg: 100, reps: 5, note: '', completedAt: at + 1000 }]);
+  assert.deepEqual(api.progress().sessions[0].movements, [{ exerciseId: 'bench-press', workingSetCount: 1,
+    heaviest: { setId: 'working_1', weightKg: 100, reps: 5 }, estimate: { setId: 'working_1', weightKg: 100, reps: 5, e1rm: 100 * (1 + 5 / 30) } }]);
 });
 
 test('malformed frozen plans report a static failure while unrelated reads stay available', async (t) => {
@@ -89,8 +98,8 @@ test('last-time and lastSets read every set of the latest finished session and s
 });
 
 test('progress qualifies estimates, preserves signed facts and uses stable tie rules', () => {
-  const rows = [sessionRow('session_a', at), row('session', 'session_o', { startedAt: at + 86400000 }), setRow('set_zzzz', 'session_a', { weightKg: 60, reps: 1 }), setRow('set_aaaa', 'session_a', { weightKg: 60, reps: 1, rpe: 7 }), setRow('set_zero', 'session_a', { weightKg: 0, reps: 8 }), setRow('set_lowr', 'session_a', { weightKg: 100, reps: 5, rpe: 6.9 }), setRow('set_many', 'session_a', { weightKg: 90, reps: 11 }), setRow('set_open', 'session_o', { weightKg: 1000 })];
-  assert.deepEqual(readView(rows, { now: at + 9000 }).progress(), { asOf: at + 9000, sessions: [{ sessionId: 'session_a', startedAt: at, movements: [{ exerciseId: 'bench-press', workingSetCount: 5, heaviest: { setId: 'set_lowr', weightKg: 100, reps: 5, rpe: 6.9 }, estimate: { setId: 'set_aaaa', weightKg: 60, reps: 1, rpe: 7, e1rm: 60 } }] }] });
+  const rows = [sessionRow('session_a', at), row('session', 'session_o', { startedAt: at + 86400000 }), setRow('set_zzzz', 'session_a', { weightKg: 60, reps: 1 }), setRow('set_aaaa', 'session_a', { weightKg: 60, reps: 1 }), setRow('set_zero', 'session_a', { weightKg: 0, reps: 8 }), setRow('set_load', 'session_a', { weightKg: 100, reps: 12 }), setRow('set_many', 'session_a', { weightKg: 90, reps: 11 }), setRow('set_open', 'session_o', { weightKg: 1000 })];
+  assert.deepEqual(readView(rows, { now: at + 9000 }).progress(), { asOf: at + 9000, sessions: [{ sessionId: 'session_a', startedAt: at, movements: [{ exerciseId: 'bench-press', workingSetCount: 5, heaviest: { setId: 'set_load', weightKg: 100, reps: 12 }, estimate: { setId: 'set_aaaa', weightKg: 60, reps: 1, e1rm: 60 } }] }] });
 });
 
 test('history applies half-open dates and identity filters before aggregate facets and pagination', () => {
