@@ -176,15 +176,17 @@ step and how many steps are up next.
 
 ## Large roadmaps
 
-This must be true for 5,000 steps:
+This must be true for a roadmap at its cap of 10,000 steps:
 
-- Each column scrolls on its own; its heading stays pinned and shows a divider once scrolled.
+- The Board scrolls as one: from 744px one scroller holds the three columns, no column scrolls on its own, each
+  heading stays pinned to the top and shows a divider once the Board scrolls, and the frames run to the tallest
+  column's length (owner, 2026-12-01). On a phone the shown column is the one scroll.
 - Render the visible window plus 10 cards of overscan per column. Card height is measured, not
-  assumed (72–122px).
+  assumed (72–122px). A card settling above the view moves no card in view, in any column.
 - Counts come from the model, never from rendered rows. Search and kind filters run on the model
   before the window.
-- Each column keeps its scroll offset across Board ⇄ Graph, the shared document and regroup ceremonies.
-- Budget: 5,000 steps open the Board in under 1s on a mid laptop; scrolling holds 60fps.
+- The Board keeps its scroll offset across Board ⇄ Graph, the shared document and regroup ceremonies.
+- Budget: 10,000 steps open the Board in under 1s on a mid laptop; scrolling holds 60fps.
 
 ## Strings
 
