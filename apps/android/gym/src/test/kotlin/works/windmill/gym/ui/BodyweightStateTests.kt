@@ -100,8 +100,8 @@ class BodyweightStateTests {
         restored.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("82,4.5").assertIsDisplayed()
         compose.onNodeWithText(Bodyweight.extraPoint.spelled()).assertIsDisplayed()
-        compose.onNodeWithText(Bodyweight.fullDay(day)).assertIsDisplayed()
-        compose.onNodeWithText(Bodyweight.fullDay(day)).performClick()
+        compose.onNodeWithText(Bodyweight.fullDay(day).spelled()).assertIsDisplayed()
+        compose.onNodeWithText(Bodyweight.fullDay(day).spelled()).performClick()
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("82,4.5").assertIsDisplayed()
         compose.runOnIdle { assertEquals(emptyList<Pair<String, Double>>(), saved) }
@@ -136,7 +136,7 @@ class BodyweightStateTests {
             restored.emulateSavedInstanceStateRestore()
             compose.onNodeWithText("82,4.5").assertIsDisplayed()
             compose.onNodeWithText(Bodyweight.extraPoint.spelled()).assertIsDisplayed()
-            compose.onNodeWithText(Bodyweight.fullDay(day)).assertIsDisplayed()
+            compose.onNodeWithText(Bodyweight.fullDay(day).spelled()).assertIsDisplayed()
             compose.onNodeWithContentDescription(string(R.string.gym_bodyweight_weight_field)).performTextReplacement("82,45")
             compose.onNodeWithText(string(R.string.gym_bodyweight_save)).performClick()
             compose.onNodeWithText("82.45 kg").performScrollTo().assertIsDisplayed()
@@ -172,7 +172,7 @@ class BodyweightStateTests {
             compose.onNodeWithContentDescription(string(R.string.gym_bodyweight_weight_field)).performTextReplacement("82,45")
             restored.emulateSavedInstanceStateRestore()
             compose.onNodeWithText("82,45").assertIsDisplayed()
-            compose.onNodeWithContentDescription("Date, ${Bodyweight.fullDay(day)}").assertHasNoClickAction()
+            compose.onNodeWithContentDescription("Date, ${Bodyweight.fullDay(day).spelled()}").assertHasNoClickAction()
             assertEquals(listOf(WeighIn(day.toString(), 82.4, null)), room.training.weighins())
         } } finally { scope.cancel() }
     }

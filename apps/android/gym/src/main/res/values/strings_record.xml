@@ -24,7 +24,7 @@
     <string name="gym_record_progress_point">%1$s kg est · %2$s · %3$s</string>
     <string name="gym_record_point_standing_best">%1$s, standing best</string>
     <string name="gym_record_no_workout_range">No workout · %1$s – %2$s</string>
-    <string name="gym_record_read_no_answer">the log didn’t answer — Your record could not be read.</string>
+    <string name="gym_record_read_no_answer">the log didn’t answer — your record could not be read.</string>
     <string name="gym_record_edit_no_answer">the log didn’t answer — that movement was not changed.</string>
     <string name="gym_record_last_twelve_weeks">Last 12 weeks</string>
 </resources>

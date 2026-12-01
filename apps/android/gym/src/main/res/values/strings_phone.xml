@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="gym_phone_title">On this phone</string>
-    <string name="gym_phone_workouts_count">%1$s workouts</string>
+    <plurals name="gym_phone_workouts_count">
+        <item quantity="one">%1$s workout</item>
+        <item quantity="other">%1$s workouts</item>
+    </plurals>
     <string name="gym_phone_saved_training">Saved training</string>
     <string name="gym_phone_adding_progress">Adding…</string>
-    <string name="gym_phone_need_you_count">%1$s need you</string>
+    <!-- How many of the workouts on this phone wait for a decision. -->
+    <plurals name="gym_phone_need_you_count">
+        <item quantity="one">%1$s needs you</item>
+        <item quantity="other">%1$s need you</item>
+    </plurals>
     <string name="gym_phone_needs_you_status">Needs you</string>
     <string name="gym_phone_needs_you_heading">Needs you</string>
     <string name="gym_phone_adding_heading">Adding</string>

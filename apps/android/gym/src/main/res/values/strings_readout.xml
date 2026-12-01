@@ -1,16 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="gym_readout_zero">zero</string>
-    <string name="gym_readout_one">one</string>
-    <string name="gym_readout_two">two</string>
-    <string name="gym_readout_three">three</string>
-    <string name="gym_readout_four">four</string>
-    <string name="gym_readout_five">five</string>
-    <string name="gym_readout_six">six</string>
-    <string name="gym_readout_seven">seven</string>
-    <string name="gym_readout_eight">eight</string>
-    <string name="gym_readout_nine">nine</string>
-    <string name="gym_readout_ten">ten</string>
     <plurals name="gym_readout_reps">
         <item quantity="one">%1$s rep</item>
         <item quantity="other">%1$s reps</item>

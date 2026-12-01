@@ -18,7 +18,7 @@ class NumberEntryTests {
             "-499.99" to -499.99,
             "−12.5" to -12.5,
             "−102,5" to -102.5,
-            Readout.weight(-499.99) to -499.99,
+            NumberEntry.text(-499.99) to -499.99,
             " -102,5 " to -102.5,
             "+12.5" to 12.5,
             "0" to 0.0,
@@ -75,7 +75,7 @@ class NumberEntryTests {
     @Test fun finiteLoadsHaveNoPolicyCapAndCanonicalReadoutsRoundTrip() {
         for (value in listOf(-5000.0, 5000.0, 35333333333333.34, Double.MAX_VALUE, -Double.MAX_VALUE)) {
             assertEquals(NumberEntry.Reading(value, Words.Plain("kg")),
-                NumberEntry.read(Readout.weight(value), NumberEntry.Field.Load, keeping = 0.0).spelled())
+                NumberEntry.read(NumberEntry.text(value), NumberEntry.Field.Load, keeping = 0.0).spelled())
         }
     }
 

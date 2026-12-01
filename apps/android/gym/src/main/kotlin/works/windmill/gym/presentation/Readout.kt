@@ -13,10 +13,6 @@ import works.windmill.platform.R as PlatformR
 import works.windmill.platform.i18n.Words
 
 object Readout {
-    private val spelledNumbers = listOf(R.string.gym_readout_zero, R.string.gym_readout_one, R.string.gym_readout_two,
-        R.string.gym_readout_three, R.string.gym_readout_four, R.string.gym_readout_five, R.string.gym_readout_six,
-        R.string.gym_readout_seven, R.string.gym_readout_eight, R.string.gym_readout_nine, R.string.gym_readout_ten)
-
     // On the ladder's own grid, trailing zeros dropped, with a real U+2212 minus, in the app's language.
     fun weight(kg: Double): Words {
         if (!kg.isFinite()) return Words.Plain("—")
@@ -101,9 +97,6 @@ object Readout {
     fun estimatedWeight(e1rm: Double): Words = weight(GymEstimate.stated(e1rm))
 
     fun e1rm(e1rm: Double): Words = Words.Message(R.string.gym_readout_e1rm, listOf(estimatedWeight(e1rm)))
-
-    // Up to ten in words, past it in digits.
-    fun spelledOut(count: Int): Words = spelledNumbers.getOrNull(count)?.let { Words.Message(it) } ?: Words.Number(count)
 
     fun date(ms: Long): Words = date(at(ms).toLocalDate())
 

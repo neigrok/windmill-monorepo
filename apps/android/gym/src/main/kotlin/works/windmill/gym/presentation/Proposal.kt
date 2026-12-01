@@ -230,7 +230,7 @@ data class Proposal(
         get() {
             if (intent == ProposalIntent.Remove) return Words.Message(R.string.gym_proposal_atomic_remove)
             if (changeCount <= 1) return Words.Message(R.string.gym_proposal_atomic_one)
-            return Words.Message(R.string.gym_proposal_atomic_all, listOf(Readout.spelledOut(changeCount)))
+            return Words.Counted(R.plurals.gym_proposal_atomic_all, changeCount, listOf(changeCount))
         }
 
     fun settled(nowMs: Long): Words? {

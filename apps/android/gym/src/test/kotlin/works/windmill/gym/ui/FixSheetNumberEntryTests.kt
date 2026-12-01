@@ -20,6 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
+import works.windmill.gym.spelled
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -84,7 +85,7 @@ class FixSheetNumberEntryTests {
             FixSheet(set, "Bench Press", 1, null, onSave = { saved += it; FixOutcome.Corrected(it.corrected(set)) }, onDelete = {},
                 exercise = Exercise("bench-press", "Bench Press", "press", "barbell", 2.5), onClose = {})
         } }
-        val (bigDown, down, up) = works.windmill.gym.presentation.Ladder.labels(-10.0)
+        val (bigDown, down, up) = works.windmill.gym.presentation.Ladder.labels(-10.0).map { it.spelled() }
         listOf(bigDown, down).forEach { compose.onNodeWithText(it).assertIsNotEnabled() }
         compose.onNodeWithContentDescription("Decrease Load").assertIsNotEnabled()
         compose.onNodeWithText(up).performClick()

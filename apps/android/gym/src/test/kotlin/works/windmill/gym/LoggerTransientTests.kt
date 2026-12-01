@@ -103,7 +103,7 @@ class LoggerTransientTests {
             val rack = listOf(
                 "Load, kg total", "Decrease Reps", "Reps", "Increase Reps",
             ).map { it to bounds(hasContentDescription(it)) } +
-                Ladder.labels(20.0).map { it to bounds(hasText(it) and hasClickAction()) } +
+                Ladder.labels(20.0).map { it.spelled() }.map { it to bounds(hasText(it) and hasClickAction()) } +
                 ("Log set" to compose.onNodeWithText("Log set").getBoundsInRoot())
             rack.forEach { (name, control) ->
                 assertFalse("the transient $transient covers $name at $control", transient.overlaps(control))

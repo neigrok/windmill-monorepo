@@ -229,7 +229,7 @@ object Performed {
             if (delta < 0) return Note(Words.Message(R.string.gym_session_under_plan, listOf(Readout.weight(-delta))))
         }
         val reps = planned.reps
-        if (reps != null && set.reps < reps) return Note(Words.Message(R.string.gym_session_short, listOf(Readout.spelledOut(reps - set.reps))), short = true)
+        if (reps != null && set.reps < reps) return Note((reps - set.reps).let { Words.Counted(R.plurals.gym_session_short, it, listOf(it)) }, short = true)
         return Note(Words.Message(R.string.gym_session_on_plan))
     }
 

@@ -8,6 +8,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import works.windmill.gym.spelled
 import works.windmill.gym.string
+import works.windmill.gym.R
+import works.windmill.platform.i18n.Words
 import works.windmill.domain.kit.Id
 import works.windmill.domain.kit.Instant as DomainInstant
 import works.windmill.gym.domain.sync.Exercise as DomainExercise
@@ -172,9 +174,10 @@ class LiveLinesTests {
 
     @Test
     fun ledgerRowsNameTheEquipmentUnitAndTheEmptyBarForAnOpenTargetOnAFirstTime() {
-        for (unit in listOf("kg each", "kg added", "kg total", "kg")) {
+        for ((said, unit) in listOf(R.string.gym_readout_kg_each to "kg each", R.string.gym_readout_kg_added to "kg added",
+                R.string.gym_readout_kg_total to "kg total", R.string.gym_readout_kg to "kg")) {
             val rows = LiveLines.slots(listOf(aSet("lift", -12.5, 8, 1)), "workout",
-                PlanEntry("lift", listOf(SetTarget(8, -12.5), SetTarget(10, 24.0), SetTarget())), firstTimeOf("lift"), emptySet(), unit)
+                PlanEntry("lift", listOf(SetTarget(8, -12.5), SetTarget(10, 24.0), SetTarget())), firstTimeOf("lift"), emptySet(), Words.Message(said))
             assertEquals(listOf("−12.5 $unit × 8", "24 $unit × 10", "20 $unit × max"), rows.map { it.shown.spelled() })
             assertEquals(listOf("Set 1, logged, −12.5 $unit, 8 reps", "Set 2, current, 24 $unit, 10 reps",
                 "Set 3, planned, 20 $unit, max reps"), rows.map { it.said.spelled() })
@@ -211,8 +214,8 @@ class LiveLinesTests {
 
         assertEquals(
             listOf(
-                LiveLines.Slot.Landed(LiveLines.Row("s1", "1", "60", 5, isOnThisDevice = false)),
-                LiveLines.Slot.Landed(LiveLines.Row("s2", "2", "80", 5, isOnThisDevice = true)),
+                LiveLines.Slot.Landed(LiveLines.Row("s1", 1, 60.0, 5, isOnThisDevice = false)),
+                LiveLines.Slot.Landed(LiveLines.Row("s2", 2, 80.0, 5, isOnThisDevice = true)),
                 LiveLines.Slot.Current(index = 3, target = SetTarget(3, 90.0), expectedKg = 90.0),
                 LiveLines.Slot.Planned(index = 4, target = SetTarget(1, 100.0), expectedKg = 100.0),
                 LiveLines.Slot.Planned(index = 5, target = SetTarget(5, 80.0), expectedKg = 80.0),
@@ -236,28 +239,28 @@ class LiveLinesTests {
         val first = aSet("bench-press", 22.5, 5, at = 1_000, id = "s1")
         val lastTime = lastTimeOf("bench-press", listOf(aSet("bench-press", 60.0, 8, at = 500)))
 
-        val afterOne = LiveLines.slots(listOf(first), "workout", bench, lastTime, stalled = emptySet(), unit = "kg total")
+        val afterOne = LiveLines.slots(listOf(first), "workout", bench, lastTime, stalled = emptySet(), unit = Words.Message(R.string.gym_readout_kg_total))
         assertEquals("a logged set leaves the rows after it as the plan states them",
             listOf("22.5 kg total × 5", "60 kg total × max", "60 kg total × max"), afterOne.map { it.shown.spelled() })
 
-        val opening = LiveLines.slots(emptyList(), "workout", bench, lastTime, stalled = emptySet(), unit = "kg total")
+        val opening = LiveLines.slots(emptyList(), "workout", bench, lastTime, stalled = emptySet(), unit = Words.Message(R.string.gym_readout_kg_total))
         assertEquals("before any set, last time's load", listOf("60 kg total × max", "60 kg total × max", "60 kg total × max"),
             opening.map { it.shown.spelled() })
 
-        val firstTime = LiveLines.slots(emptyList(), "workout", bench, firstTimeOf("bench-press"), stalled = emptySet(), unit = "kg total")
+        val firstTime = LiveLines.slots(emptyList(), "workout", bench, firstTimeOf("bench-press"), stalled = emptySet(), unit = Words.Message(R.string.gym_readout_kg_total))
         assertEquals("the empty bar", listOf("20 kg total × max", "20 kg total × max", "20 kg total × max"), firstTime.map { it.shown.spelled() })
 
-        val unread = LiveLines.slots(emptyList(), "workout", bench, unreadOf("bench-press"), stalled = emptySet(), unit = "kg total")
+        val unread = LiveLines.slots(emptyList(), "workout", bench, unreadOf("bench-press"), stalled = emptySet(), unit = Words.Message(R.string.gym_readout_kg_total))
         assertEquals("nothing to offer before last time is read", listOf("— × max", "— × max", "— × max"), unread.map { it.shown.spelled() })
         assertEquals(listOf("Set 1, current, no load yet, max reps", "Set 2, planned, no load yet, max reps",
             "Set 3, planned, no load yet, max reps"), unread.map { it.said.spelled() })
 
-        val unreadAfterOne = LiveLines.slots(listOf(first), "workout", bench, unreadOf("bench-press"), stalled = emptySet(), unit = "kg total")
+        val unreadAfterOne = LiveLines.slots(listOf(first), "workout", bench, unreadOf("bench-press"), stalled = emptySet(), unit = Words.Message(R.string.gym_readout_kg_total))
         assertEquals("today's last set is not the plan's", listOf("22.5 kg total × 5", "— × max", "— × max"),
             unreadAfterOne.map { it.shown.spelled() })
 
         val ladder = PlanEntry(exerciseId = "bench-press", sets = listOf(SetTarget(8, 60.0), SetTarget(), SetTarget(3, 110.0)))
-        val unreadLadder = LiveLines.slots(emptyList(), "workout", ladder, unreadOf("bench-press"), stalled = emptySet(), unit = "kg total")
+        val unreadLadder = LiveLines.slots(emptyList(), "workout", ladder, unreadOf("bench-press"), stalled = emptySet(), unit = Words.Message(R.string.gym_readout_kg_total))
         assertEquals("the plan's own loads need no history", listOf("60 kg total × 8", "— × max", "110 kg total × 3"),
             unreadLadder.map { it.shown.spelled() })
 
@@ -275,10 +278,10 @@ class LiveLinesTests {
 
         assertEquals(
             listOf(
-                LiveLines.Slot.Landed(LiveLines.Row("w1", "1", "0", 5, isOnThisDevice = false)),
-                LiveLines.Slot.Landed(LiveLines.Row("s1", "2", "0", 9, isOnThisDevice = false)),
-                LiveLines.Slot.Landed(LiveLines.Row("s2", "3", "0", 8, isOnThisDevice = false)),
-                LiveLines.Slot.Landed(LiveLines.Row("s3", "4", "0", 6, isOnThisDevice = false)),
+                LiveLines.Slot.Landed(LiveLines.Row("w1", 1, 0.0, 5, isOnThisDevice = false)),
+                LiveLines.Slot.Landed(LiveLines.Row("s1", 2, 0.0, 9, isOnThisDevice = false)),
+                LiveLines.Slot.Landed(LiveLines.Row("s2", 3, 0.0, 8, isOnThisDevice = false)),
+                LiveLines.Slot.Landed(LiveLines.Row("s3", 4, 0.0, 6, isOnThisDevice = false)),
                 LiveLines.Slot.Current(index = 5, target = null, expectedKg = null),
             ),
             LiveLines.slots(sets, "workout", entry, firstTimeOf("chin-up"), stalled = emptySet()))
@@ -286,7 +289,7 @@ class LiveLinesTests {
         val opening = LiveLines.slots(sets.take(1), "workout", entry, firstTimeOf("chin-up"), stalled = emptySet())
         assertEquals(
             listOf(
-                LiveLines.Slot.Landed(LiveLines.Row("w1", "1", "0", 5, isOnThisDevice = false)),
+                LiveLines.Slot.Landed(LiveLines.Row("w1", 1, 0.0, 5, isOnThisDevice = false)),
                 LiveLines.Slot.Current(index = 2, target = SetTarget(), expectedKg = 20.0),
             ),
             opening)
@@ -430,7 +433,7 @@ class LiveLinesTests {
     @Test
     fun testTheOfflineStripCountsSetsAndSaysNothingWhenThereAreNone() {
         assertNull(LiveLines.onThisDevice(0, Blocker.Offline))
-        assertEquals("1 set is saved on this device only. They’ll sync when you’re online.",
+        assertEquals("1 set is saved on this device only. It’ll sync when you’re online.",
                      LiveLines.onThisDevice(1, Blocker.Offline).spelled())
         assertEquals("3 sets are saved on this device only. They’ll sync when you’re online.",
                      LiveLines.onThisDevice(3, Blocker.Offline).spelled())
@@ -440,9 +443,9 @@ class LiveLinesTests {
     fun testTheStripNamesWhatBlockedTheSetsRatherThanAssertingNoSignal() {
         assertEquals("2 sets are saved on this device only. The log didn’t answer. They’ll sync when it’s available.",
                      LiveLines.onThisDevice(2, Blocker.LogFailed).spelled())
-        assertEquals("1 set is saved on this device only. Sign in again to sync these sets.",
+        assertEquals("1 set is saved on this device only. Sign in again to sync this set.",
                      LiveLines.onThisDevice(1, Blocker.SignInLapsed).spelled())
-        assertEquals("1 set is saved on this device only. They’re waiting to sync.",
+        assertEquals("1 set is saved on this device only. It’s waiting to sync.",
                      LiveLines.onThisDevice(1, null).spelled())
     }
 }

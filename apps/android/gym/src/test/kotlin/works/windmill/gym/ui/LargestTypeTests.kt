@@ -270,7 +270,7 @@ class LargestTypeTests {
             val log = compose.onNodeWithText("Log set").assertIsDisplayed().getBoundsInRoot()
             assertTrue("Log set ends at ${log.bottom} in a window ${window.bottom} tall",
                 log.height > 0.dp && log.bottom <= window.bottom)
-            Ladder.labels(60.0).forEach { label ->
+            Ladder.labels(60.0).map { it.spelled() }.forEach { label ->
                 // A label inside a bounded pill measures the pill's width whatever its glyphs need, so
                 // the claim is read off the text engine's own paragraph: one line, whose unbroken
                 // width fits inside the pill it sits in.

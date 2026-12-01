@@ -98,7 +98,7 @@ class SharedReadParityTests {
         val bench = Exercise("bench-press", "Bench Press", "press", "barbell", 2.5)
         val page = Record.page(MovementRead(MovementRecord.of(bench, training.details(), 1_800_000_000_000), movement, 1_800_000_000_000), 1_800_000_000_000)
         assertEquals(Record.Page("Bench Press", Words.Plain("Barbell"), emptyList(), emptyList(),
-            listOf(Record.Day(Words.Plain("10 Jan"), "110 × 5 · 110 × 5 · 110 × 5 · 110 × 5"), Record.Day(Words.Plain("4 Jan"), "100 × 5 · 100 × 5 · 100 × 5 · 100 × 5")),
+            listOf(Record.Day(Words.Plain("10 Jan"), Words.Plain("110 × 5 · 110 × 5 · 110 × 5 · 110 × 5")), Record.Day(Words.Plain("4 Jan"), Words.Plain("100 × 5 · 100 × 5 · 100 × 5 · 100 × 5"))),
             null, null, false),
             page.copy(equipment = Words.Plain(page.equipment.spelled()), days = page.days.map { it.copy(on = Words.Plain(it.on.spelled())) }))
     }

@@ -105,7 +105,7 @@ object Finish {
         return when (record.kind) {
             "e1rm" -> Words.Message(R.string.gym_finish_record_e1rm, listOf(movement, Readout.estimatedWeight(record.value), priorValue, past))
             "heaviest" -> Words.Message(R.string.gym_finish_record_heaviest, listOf(movement, Readout.weight(record.value), record.reps, priorValue, past))
-            "reps-at-weight" -> Words.Message(R.string.gym_finish_record_reps_at_weight, listOf(movement, record.reps, Readout.weight(record.weightKg), priorValue, past))
+            "reps-at-weight" -> Words.Counted(R.plurals.gym_finish_record_reps_at_weight, record.reps, listOf(movement, record.reps, Readout.weight(record.weightKg), priorValue, past))
             else -> null
         }
     }

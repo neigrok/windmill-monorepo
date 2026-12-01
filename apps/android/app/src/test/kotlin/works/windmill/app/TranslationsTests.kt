@@ -1,0 +1,192 @@
+package works.windmill.app
+
+import android.icu.text.PluralRules
+import java.io.File
+import java.util.Locale
+import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.w3c.dom.Element
+import works.windmill.platform.i18n.AppLanguage
+
+// Every shipped language says each module's whole English: the same names, the same placeholders, and every plural
+// form its language uses. A new string ships in all eight languages or the build fails.
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = android.app.Application::class)
+class TranslationsTests {
+    private val android = File(checkNotNull(System.getProperty("windmill.android")))
+    private val modules = listOf("app", "platform", "gym")
+    private val translated = AppLanguage.shipped.drop(1)
+
+    // One module's strings in one language, by name; `fixed` names what the English marks translatable="false".
+    private class Catalog(val strings: Map<String, String>, val plurals: Map<String, Map<String, String>>, val fixed: Set<String> = emptySet()) {
+        val names: Set<String> get() = strings.keys + plurals.keys
+
+        companion object {
+            // The resources a folder's files hold, each file's text in hand.
+            fun read(xml: List<String>): Catalog {
+                val resources = xml.flatMap(::parsed)
+                return Catalog(
+                    resources.filter { it.tagName == "string" && !it.fixed }.associate { it.getAttribute("name") to it.textContent },
+                    resources.filter { it.tagName == "plurals" }.associate { plurals ->
+                        plurals.getAttribute("name") to plurals.children("item").associate { it.getAttribute("quantity") to it.textContent }
+                    },
+                    resources.filter { it.fixed }.map { it.getAttribute("name") }.toSet(),
+                )
+            }
+
+            private val Element.fixed: Boolean get() = getAttribute("translatable") == "false"
+
+            private fun Element.children(tag: String): List<Element> =
+                (0 until childNodes.length).map(childNodes::item).filterIsInstance<Element>().filter { it.tagName == tag }
+
+            private fun parsed(xml: String): List<Element> =
+                DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.byteInputStream()).documentElement.children("string") +
+                    DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.byteInputStream()).documentElement.children("plurals")
+        }
+    }
+
+    private val specifier = Regex("""%(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?[a-zA-Z]""")
+
+    private fun specifiers(text: String): Set<String> = specifier.findAll(text.replace("%%", "")).map { it.value }.toSet()
+
+    // An ASCII quote Android does not read as itself: one not escaped with a backslash.
+    private fun bareQuote(text: String): Boolean = Regex("""(?<!\\)['"]""").containsMatchIn(text)
+
+    // What a translation gets wrong against its English, one line per fault, by resource name.
+    private fun faults(english: Catalog, translation: Catalog, language: Locale): List<String> {
+        val rules = PluralRules.forLocale(language)
+        val categories = rules.keywords.toSortedSet()
+        // A form that can only ever mean exactly one may say so in words, as English "a set" does.
+        val oneIsOne = rules.getAllKeywordValues("one")?.toSet() == setOf(1.0)
+        val missing = (english.names - translation.names).map { "$it: missing" }
+        val extra = (translation.names - english.names).map { "$it: ${if (it in english.fixed) "not for translation" else "not in English"}" }
+        val strings = translation.strings.filterKeys { it in english.strings }.flatMap { (name, text) ->
+            listOfNotNull(
+                "$name: placeholders ${specifiers(text)} for ${specifiers(english.strings.getValue(name))}"
+                    .takeIf { specifiers(text) != specifiers(english.strings.getValue(name)) },
+                "$name: an ASCII quote".takeIf { bareQuote(text) },
+            )
+        }
+        val plurals = translation.plurals.filterKeys { it in english.plurals }.flatMap { (name, items) ->
+            val said = specifiers(english.plurals.getValue(name).getValue("other"))
+            val forms = listOfNotNull("$name: forms ${items.keys.toSortedSet()} for ${language.language}'s $categories".takeIf { items.keys.toSortedSet() != categories })
+            forms + items.flatMap { (quantity, text) ->
+                val dropsTheNumber = quantity == "one" && oneIsOne && specifiers(text).all { it in said }
+                listOfNotNull(
+                    "$name/$quantity: placeholders ${specifiers(text)} for $said".takeIf { specifiers(text) != said && !dropsTheNumber },
+                    "$name/$quantity: an ASCII quote".takeIf { bareQuote(text) },
+                )
+            }
+        }
+        return missing + extra + strings + plurals
+    }
+
+    // Resource folders name Indonesian by Android's legacy code.
+    private fun folder(language: Locale): String = "values-" + if (language.language == "id" || language.language == "in") "in" else language.language
+
+    private fun catalog(folder: File): Catalog? =
+        folder.listFiles { file -> file.extension == "xml" }?.takeIf { it.isNotEmpty() }?.sorted()?.map { it.readText() }?.let(Catalog::read)
+
+    private fun englishOf(module: String): Catalog? =
+        catalog(File(android, "$module/src/main/res/values"))?.takeIf { it.names.isNotEmpty() }
+
+    @Test fun everyShippedLanguageSaysEachModulesWholeEnglish() {
+        val found = modules.flatMap { module ->
+            val english = englishOf(module) ?: return@flatMap emptyList()
+            translated.flatMap { language ->
+                val at = "$module/${folder(language)}"
+                catalog(File(android, "$module/src/main/res/${folder(language)}"))?.let { faults(english, it, language).map { "$at $it" } }
+                    ?: listOf("$at: no translation")
+            }
+        }
+        assertEquals(emptyList<String>(), found)
+    }
+
+    // The locale config, AppLanguage and the translation folders name the same languages; the build reads its filters off
+    // the locale config.
+    @Test fun theShippedLanguagesAreTheLocaleConfigsAndNoFolderSpeaksAnother() {
+        val configured = Regex("""android:name="([^"]+)"""").findAll(File(android, "app/src/main/res/xml/locales_config.xml").readText())
+            .map { it.groupValues[1] }.toList()
+        assertEquals(configured, AppLanguage.shipped.map { it.toLanguageTag() })
+        val speaking = modules.flatMap { module ->
+            File(android, "$module/src/main/res").listFiles { file -> file.name.startsWith("values-") }.orEmpty()
+                .filter { catalog(it)?.names?.isNotEmpty() == true }.map { it.name }
+        }.toSet()
+        assertEquals(emptySet<String>(), speaking - translated.map(::folder).toSet())
+    }
+
+    @Test fun theCheckFindsWhatATranslationGetsWrong() {
+        val english = Catalog.read(listOf("""
+            <resources>
+                <string name="gym_x">%1${'$'}s of %2${'$'}s</string>
+                <string name="gym_y">Done</string>
+                <string name="gym_fixed" translatable="false">%1${'$'}s · %2${'$'}s</string>
+                <plurals name="gym_sets">
+                    <item quantity="one">A set</item>
+                    <item quantity="other">%1${'$'}s sets</item>
+                </plurals>
+            </resources>
+        """.trimIndent()))
+        val russian = Locale.forLanguageTag("ru")
+        val right = Catalog.read(listOf("""
+            <resources>
+                <string name="gym_x">%2${'$'}s: %1${'$'}s</string>
+                <string name="gym_y">Готово</string>
+                <plurals name="gym_sets">
+                    <item quantity="one">%1${'$'}s подход</item>
+                    <item quantity="few">%1${'$'}s подхода</item>
+                    <item quantity="many">%1${'$'}s подходов</item>
+                    <item quantity="other">%1${'$'}s подхода</item>
+                </plurals>
+            </resources>
+        """.trimIndent()))
+        val wrong = Catalog.read(listOf("""
+            <resources>
+                <string name="gym_x">%1${'$'}d из %2${'$'}s</string>
+                <string name="gym_fixed">%1${'$'}s · %2${'$'}s</string>
+                <string name="gym_z">Лишняя</string>
+                <plurals name="gym_sets">
+                    <item quantity="one">Один подход</item>
+                    <item quantity="few">%1${'$'}s подхода</item>
+                    <item quantity="other">%1${'$'}s подхода's</item>
+                </plurals>
+            </resources>
+        """.trimIndent()))
+        val german = Catalog.read(listOf("""
+            <resources>
+                <string name="gym_x">%1${'$'}s von %2${'$'}s</string>
+                <string name="gym_y">Fertig</string>
+                <plurals name="gym_sets">
+                    <item quantity="one">Ein Satz</item>
+                    <item quantity="other">%1${'$'}s Sätze</item>
+                </plurals>
+            </resources>
+        """.trimIndent()))
+        val indonesian = Catalog.read(listOf("""
+            <resources>
+                <string name="gym_x">%1${'$'}s dari %2${'$'}s</string>
+                <string name="gym_y">Selesai</string>
+                <plurals name="gym_sets">
+                    <item quantity="one">%1${'$'}s set</item>
+                    <item quantity="other">%1${'$'}s set</item>
+                </plurals>
+            </resources>
+        """.trimIndent()))
+        assertEquals(emptyList<String>(), faults(english, right, russian))
+        assertEquals(emptyList<String>(), faults(english, german, Locale.GERMAN))
+        assertEquals(listOf(
+            "gym_y: missing",
+            "gym_fixed: not for translation",
+            "gym_z: not in English",
+            "gym_x: placeholders [%1\$d, %2\$s] for [%1\$s, %2\$s]",
+            "gym_sets: forms [few, one, other] for ru's [few, many, one, other]",
+            "gym_sets/one: placeholders [] for [%1\$s]",
+            "gym_sets/other: an ASCII quote",
+        ), faults(english, wrong, russian))
+        assertEquals(listOf("gym_sets: forms [one, other] for id's [other]"), faults(english, indonesian, Locale.forLanguageTag("id")))
+    }
+}

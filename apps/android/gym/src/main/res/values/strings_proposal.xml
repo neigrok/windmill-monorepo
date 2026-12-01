@@ -26,7 +26,11 @@
     <string name="gym_proposal_apply_all">Apply all %1$s</string>
     <string name="gym_proposal_atomic_remove">The routine goes and your logged sets stay. Nothing is removed until you tap.</string>
     <string name="gym_proposal_atomic_one">Nothing is applied until you tap.</string>
-    <string name="gym_proposal_atomic_all">All %1$s or none. Nothing is applied until you tap.</string>
+    <!-- The count is the proposal's changes, two or more: all of them apply together or none does. -->
+    <plurals name="gym_proposal_atomic_all">
+        <item quantity="one">All %1$s or none. Nothing is applied until you tap.</item>
+        <item quantity="other">All %1$s or none. Nothing is applied until you tap.</item>
+    </plurals>
     <string name="gym_proposal_settled_applied">Applied to %1$s %2$s at %3$s.</string>
     <string name="gym_proposal_settled_turned_down">Turned down %1$s at %2$s. Nothing changed.</string>
     <string name="gym_proposal_settled_superseded">%1$s changed after this was written, so it was set aside %2$s at %3$s. None of it was applied.</string>

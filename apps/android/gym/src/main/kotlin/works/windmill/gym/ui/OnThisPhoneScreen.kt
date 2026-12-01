@@ -54,6 +54,7 @@ import works.windmill.platform.telemetry.LocalTelemetry
 import android.text.format.DateFormat
 import androidx.compose.ui.platform.LocalContext
 import works.windmill.platform.i18n.Words
+import works.windmill.platform.i18n.pluralString
 import works.windmill.platform.i18n.text
 import works.windmill.platform.i18n.joined
 
@@ -181,11 +182,11 @@ fun OnThisPhoneSection(read: RecoveryRead?, onList: () -> Unit, onInspect: (Stri
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val counted = rows.all { it.workout != null }
-                Text(if (counted) stringResource(R.string.gym_phone_workouts_count, Words.Number(rows.size).text())
+                Text(if (counted) pluralString(R.plurals.gym_phone_workouts_count, rows.size, rows.size)
                     else stringResource(R.string.gym_phone_saved_training), style = GymType.listHeading, color = colors.onSurface)
                 val needs = PhoneRecovery.needsYou(rows)
                 Text(if (needs == 0) stringResource(R.string.gym_phone_adding_progress)
-                    else if (counted) stringResource(R.string.gym_phone_need_you_count, Words.Number(needs).text())
+                    else if (counted) pluralString(R.plurals.gym_phone_need_you_count, needs, needs)
                     else stringResource(R.string.gym_phone_needs_you_status), style = WindmillType.detail, color = colors.onSurfaceVariant)
             }
         }

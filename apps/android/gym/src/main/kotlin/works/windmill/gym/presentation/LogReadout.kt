@@ -50,7 +50,7 @@ object LogReadout {
             Moment(Words.Message(R.string.gym_log_moment_best, listOf(Readout.movement(best.exerciseId, catalog))),
                 Words.Message(R.string.gym_log_moment_best_detail, listOf(Readout.estimatedWeight(best.estimate), Readout.estimatedWeight(best.gain), since)))
         }
-        is LogEntry.Moment.Month -> Moment(Words.Message(R.string.gym_log_full_month, listOf(moment.weeks)),
+        is LogEntry.Moment.Month -> Moment(Words.Counted(R.plurals.gym_log_full_month, moment.weeks, listOf(moment.weeks)),
             Words.Message(R.string.gym_log_full_month_detail, listOf(Words.Date(moment.month.atDay(1), "MMMM"))))
     }
 

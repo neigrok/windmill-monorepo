@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import works.windmill.gym.spelled
 
 class LadderTests {
     @Serializable
@@ -134,15 +135,15 @@ class LadderTests {
             val labels = Ladder.labels(expected.weight)
             val standing = Ladder.steps(expected.weight, lightening = false)
             assertEquals("up keys at ${expected.weight} kg",
-                         listOf("+${Ladder.text(standing.small)}", "+${Ladder.text(standing.large)}"),
-                         labels.subList(2, 4))
+                         listOf("+${bare(standing.small)}", "+${bare(standing.large)}"),
+                         labels.subList(2, 4).map { it.spelled() })
         }
     }
 
     @Test
     fun testAtABandEdgeTheKeysComeOutOfTwoBands() {
-        assertEquals(listOf("−2.5", "−1", "+2.5", "+5"), Ladder.labels(20.0))
-        assertEquals(listOf("−5", "−2.5", "+2.5", "+10"), Ladder.labels(50.0))
+        assertEquals(listOf("−2.5", "−1", "+2.5", "+5"), Ladder.labels(20.0).map { it.spelled() })
+        assertEquals(listOf("−5", "−2.5", "+2.5", "+10"), Ladder.labels(50.0).map { it.spelled() })
         assertEquals("the mirror: the assisted side lightens upward",
                      listOf("−5", "−2.5", "+1", "+2.5"), Ladder.labels(-20.0))
     }
@@ -176,3 +177,6 @@ class LadderTests {
         assertEquals(21.25, Ladder.round(21.25), tolerance)
     }
 }
+
+// A step as its key prints it: "5" and "2.5", never "5.0".
+private fun bare(step: Double): String = if (step == kotlin.math.floor(step)) step.toInt().toString() else step.toString()

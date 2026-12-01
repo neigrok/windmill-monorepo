@@ -223,7 +223,7 @@ object LiveLines {
                     justAdded -> Words.Message(R.string.gym_live_just_added)
                     performed.isEmpty() -> null
                     planned == null -> Readout.sets(done)
-                    else -> Words.Message(R.string.gym_live_done_of_planned, listOf(done, planned))
+                    else -> Words.Counted(R.plurals.gym_live_done_of_planned, planned, listOf(done, planned))
                 },
                 prompt = if (performed.isEmpty()) Words.Message(R.string.gym_live_no_sets_yet) else null,
                 sets = rows(performed, stalled, unit),
@@ -235,7 +235,7 @@ object LiveLines {
                         val values = performed.map { Ladder.round(it.weightKg) to it.reps }.distinct()
                         val effort = values.singleOrNull()?.let { (kg, reps) -> Words.Message(R.string.gym_readout_set, listOf(Readout.load(kg, unit), reps)) }
                             ?: Readout.scheme(performed.map { SetTarget(it.reps, it.weightKg) }, exercise)
-                        val progress = if (planned != null) Words.Message(R.string.gym_live_done_of_planned, listOf(done, planned))
+                        val progress = if (planned != null) Words.Counted(R.plurals.gym_live_done_of_planned, planned, listOf(done, planned))
                             else Readout.sets(performed.size)
                         Words.Message(PlatformR.string.platform_words_joined, listOf(progress, effort))
                     }

@@ -13,25 +13,29 @@
     <string name="gym_live_planned_spoken">Set %1$s, planned, %2$s</string>
     <string name="gym_live_exercise_of">Exercise %1$s of %2$s</string>
     <string name="gym_live_just_added">just added</string>
-    <string name="gym_live_done_of_planned">%1$s of %2$s sets</string>
+    <!-- Sets done of the sets the plan holds; the count is the planned one. -->
+    <plurals name="gym_live_done_of_planned">
+        <item quantity="one">%1$s of %2$s set</item>
+        <item quantity="other">%1$s of %2$s sets</item>
+    </plurals>
     <string name="gym_live_no_sets_yet">no sets yet — logging one starts it</string>
     <string name="gym_live_up_next">Up next</string>
     <string name="gym_live_up_next_scheme">Up next · %1$s</string>
     <string name="gym_live_no_sets">No sets yet</string>
     <plurals name="gym_live_held_offline">
-        <item quantity="one">%1$s set is saved on this device only. They’ll sync when you’re online.</item>
+        <item quantity="one">%1$s set is saved on this device only. It’ll sync when you’re online.</item>
         <item quantity="other">%1$s sets are saved on this device only. They’ll sync when you’re online.</item>
     </plurals>
     <plurals name="gym_live_held_no_answer">
-        <item quantity="one">%1$s set is saved on this device only. The log didn’t answer. They’ll sync when it’s available.</item>
+        <item quantity="one">%1$s set is saved on this device only. The log didn’t answer. It’ll sync when it’s available.</item>
         <item quantity="other">%1$s sets are saved on this device only. The log didn’t answer. They’ll sync when it’s available.</item>
     </plurals>
     <plurals name="gym_live_held_sign_in">
-        <item quantity="one">%1$s set is saved on this device only. Sign in again to sync these sets.</item>
+        <item quantity="one">%1$s set is saved on this device only. Sign in again to sync this set.</item>
         <item quantity="other">%1$s sets are saved on this device only. Sign in again to sync these sets.</item>
     </plurals>
     <plurals name="gym_live_held_waiting">
-        <item quantity="one">%1$s set is saved on this device only. They’re waiting to sync.</item>
+        <item quantity="one">%1$s set is saved on this device only. It’s waiting to sync.</item>
         <item quantity="other">%1$s sets are saved on this device only. They’re waiting to sync.</item>
     </plurals>
     <string name="gym_live_since_start">Since start</string>

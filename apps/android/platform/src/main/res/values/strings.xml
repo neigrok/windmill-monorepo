@@ -52,7 +52,7 @@
     <string name="platform_sign_out_question">Sign out?</string>
     <string name="platform_sign_out_nothing_unconfirmed">Your log stays in your account and leaves this phone.</string>
     <plurals name="platform_sign_out_unconfirmed_changes">
-        <item quantity="one">%1$s change hasn’t been confirmed by your account yet. Keep them on this phone until you sign in again, or discard them from this phone.</item>
+        <item quantity="one">%1$s change hasn’t been confirmed by your account yet. Keep it on this phone until you sign in again, or discard it from this phone.</item>
         <item quantity="other">%1$s changes haven’t been confirmed by your account yet. Keep them on this phone until you sign in again, or discard them from this phone.</item>
     </plurals>
     <string name="platform_sign_out_failed">Sign-out could not be saved. Your work is still on this phone. Try again.</string>
