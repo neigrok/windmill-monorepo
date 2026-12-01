@@ -184,8 +184,8 @@ public struct StoreTransaction {
   }
 
   func outbox(of handle: ReplicaHandle) throws -> [IndexedEntry] {
-    try String.fetchAll(db.cachedStatement(sql: "SELECT local_id FROM outbox WHERE replica = ? ORDER BY commit_order"), arguments: [handle.value])
-      .map(entry)
+    try entries(String.fetchAll(db.cachedStatement(sql: "SELECT local_id FROM outbox WHERE replica = ? ORDER BY commit_order"),
+                                arguments: [handle.value]))
   }
 
   // The entries `selection` names, each found through an index by its local id alone, and the highest commit order among
@@ -245,7 +245,7 @@ public struct StoreTransaction {
       db.cachedStatement(sql: "SELECT local_id, commit_order FROM outbox WHERE replica = ? ORDER BY commit_order DESC LIMIT ?"),
       arguments: [handle.value, read.count + 1])
     let unread = highest.first { read[Array(($0["local_id"] as String).utf8)] == nil }
-    return (try read.values.map(entry), unread?["commit_order"] ?? 0)
+    return (try entries(Array(read.values)), unread?["commit_order"] ?? 0)
   }
 
   // Every entry with effects in `scope`, by its local id: a legacy entry of it, and an opted entry projecting into it.
@@ -267,14 +267,19 @@ public struct StoreTransaction {
     return targets
   }
 
-  // An entry as its row stores it, decoded and indexed once a transaction: its row is read only when the transaction holds
-  // no copy of it.
-  func entry(_ localId: String) throws -> IndexedEntry {
-    try decoded.entry(localId) {
-      guard let record = try GRDB.Row.fetchOne(db.cachedStatement(sql: "SELECT * FROM outbox WHERE local_id = ?"), arguments: [localId]) else {
-        throw StoreError.corrupt("outbox entry \(localId)")
+  // The entries of `localIds`, in their order, as their rows store them, each decoded and indexed once a transaction: the
+  // rows of those the transaction holds no copy of are read together, a few hundred a statement.
+  func entries(_ localIds: [String]) throws -> [IndexedEntry] {
+    let unheld = localIds.filter { decoded.held($0) == nil }.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+    for chunk in stride(from: 0, to: unheld.count, by: 500).map({ unheld[$0..<min($0 + 500, unheld.count)] }) {
+      let marks = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+      for record in try GRDB.Row.fetchAll(db, sql: "SELECT * FROM outbox WHERE local_id IN (\(marks))", arguments: StatementArguments(Array(chunk))) {
+        decoded.hold(IndexedEntry(try decode(record)))
       }
-      return IndexedEntry(try decode(record))
+    }
+    return try localIds.map { localId in
+      guard let entry = decoded.held(localId) else { throw StoreError.corrupt("outbox entry \(localId)") }
+      return entry
     }
   }
 
@@ -514,21 +519,21 @@ public struct StoreTransaction {
 // that rolls back (`StoreTransaction.inSavepoint`) drops every copy of an entry written since it began, so what the map
 // answers for a row a load found is that row as stored, never an older copy. It lives and dies with its transaction.
 final class DecodedEntries {
-  private var held: [[UInt8]: IndexedEntry] = [:]
+  private var copies: [[UInt8]: IndexedEntry] = [:]
   // Every entry the transaction wrote, in the order it wrote them, which a savepoint marks as it begins.
   private var written: [[UInt8]] = []
 
-  func entry(_ localId: String, decoding decode: () throws -> IndexedEntry) throws -> IndexedEntry {
-    let id = Array(localId.utf8)
-    if let entry = held[id] { return entry }
-    let entry = try decode()
-    held[id] = entry
-    return entry
+  func held(_ localId: String) -> IndexedEntry? {
+    copies[Array(localId.utf8)]
+  }
+
+  func hold(_ entry: IndexedEntry) {
+    copies[Array(entry.entry.localId.utf8)] = entry
   }
 
   func wrote(_ localId: String) {
     let id = Array(localId.utf8)
-    held[id] = nil
+    copies[id] = nil
     written.append(id)
   }
 
@@ -537,7 +542,7 @@ final class DecodedEntries {
 
   // A savepoint that began at `mark` rolled back: every entry written since may stand as it did before, so none is held.
   func rolledBack(to mark: Int) {
-    for id in written[mark...] { held[id] = nil }
+    for id in written[mark...] { copies[id] = nil }
     written.removeSubrange(mark...)
   }
 }

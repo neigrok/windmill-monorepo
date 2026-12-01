@@ -157,7 +157,7 @@ struct TransactionsTests {
     let heldGestures = "SELECT gesture.local_id FROM outbox AS held JOIN outbox AS gesture USING (gesture_id)\n"
       + "WHERE held.replica = 1 AND held.state = 'held' AND gesture.replica = 1"
     let above = { (count: Int) in "SELECT local_id, commit_order FROM outbox WHERE replica = 1 ORDER BY commit_order DESC LIMIT \(count)" }
-    let entry = { (localId: String) in "SELECT * FROM outbox WHERE local_id = '\(localId)'" }
+    let entry = { (localId: String) in "SELECT * FROM outbox WHERE local_id IN ('\(localId)')" }
     let mint: [String] = [
       device, replica, replica, cursors, confirmed, anyRow, spent, above(1), known, deviceRows, active,
       replica, cursors, confirmed, row("lap", "0123456789ABCDEF"), anyRow, spent, touching("lap", "0123456789ABCDEF"), above(1), known,
@@ -284,12 +284,14 @@ struct TransactionsTests {
       ORDER BY outbox.commit_order, outbox_projection.scope <> outbox.scope, outbox_projection.scope
       """
     let above: (Int) -> String = { count in "SELECT local_id, commit_order FROM outbox WHERE replica = 1 ORDER BY commit_order DESC LIMIT \(count)" }
-    let entry: (String) -> String = { localId in "SELECT * FROM outbox WHERE local_id = '\(localId)'" }
-    let settling: [String] = [touching("card", "card0009"), touching("board", nil), targets, above(3), entry("a/0"), entry("b/0")] + covered(6)
-    let pastAGap: [String] = [touching("card", "card0010"), touching("board", nil), targets, above(2), entry("b/0")] + covered(9)
-    let notFound: [String] = [touching("board", "b_00000001"), touching("board", nil), targets, above(2), entry("b/0")]
+    let entries: ([String]) -> String = { localIds in
+      "SELECT * FROM outbox WHERE local_id IN (" + localIds.map { "'\($0)'" }.joined(separator: ", ") + ")"
+    }
+    let settling: [String] = [touching("card", "card0009"), touching("board", nil), targets, above(3), entries(["a/0", "b/0"])] + covered(6)
+    let pastAGap: [String] = [touching("card", "card0010"), touching("board", nil), targets, above(2), entries(["b/0"])] + covered(9)
+    let notFound: [String] = [touching("board", "b_00000001"), touching("board", nil), targets, above(2), entries(["b/0"])]
       + scope("tree/b_00000001") + scope("self/overlay/b_00000001")
-    let gone: [String] = [touching("board", nil), targets, above(3), entry("b/0"), entry("t/0")] + scope("tree/b_00000002")
+    let gone: [String] = [touching("board", nil), targets, above(3), entries(["b/0", "t/0"])] + scope("tree/b_00000002")
       + scope("self/overlay/b_00000002")
     let expected: [[String]] = [settling, pastAGap, notFound, gone].map { (reads: [String]) -> [String] in reads.sorted() }
     #expect(runs[0].reads == expected)
@@ -551,7 +553,7 @@ struct TransactionsTests {
       return read
     }
     #expect(loaded == Array(repeating: ["plant/0"], count: 6))
-    #expect(taken().filter { $0 == "SELECT * FROM outbox WHERE local_id = 'plant/0'" }.count == 2)
+    #expect(taken().filter { $0 == "SELECT * FROM outbox WHERE local_id IN ('plant/0')" }.count == 2)
   }
 
   // A retire folds every dependent of the removal it ends, as over the whole replica: here a command whose prediction

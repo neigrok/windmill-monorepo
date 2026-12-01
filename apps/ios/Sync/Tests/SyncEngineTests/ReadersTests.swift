@@ -420,7 +420,7 @@ struct ReadersTests {
       "SELECT id FROM row_set WHERE replica = 1 AND scope = 'self/probe' AND role = 'confirmed'",
       "SELECT type, id, born, seq FROM spent WHERE replica = 1 AND scope = 'self/probe'", touching,
       "SELECT local_id, commit_order FROM outbox WHERE replica = 1 ORDER BY commit_order DESC LIMIT 2",
-      "SELECT * FROM outbox WHERE local_id = '\(runs[0].standing)'", "SELECT scope, kind FROM known_scope WHERE replica = 1", "SELECT product, key, value FROM device_row WHERE replica = 1",
+      "SELECT * FROM outbox WHERE local_id IN ('\(runs[0].standing)')", "SELECT scope, kind FROM known_scope WHERE replica = 1", "SELECT product, key, value FROM device_row WHERE replica = 1",
       "SELECT active_replica FROM device WHERE id = 1",
     ]
     #expect(runs[0].statements[0] == byId)
