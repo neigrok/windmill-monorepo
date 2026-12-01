@@ -312,7 +312,7 @@ step page and the step form, and a sheet for its answers.
 - **The model server** runs the engine corpus's roadmap cases.
 - **The picture** runs the fixtures of §5.
 - **CI.** The iPhone's workflow runs when roadmap's contract, the address cases or the layout
-  fixtures change. The room's UI tests join the three shards there are; a fourth would queue.
+  fixtures change. The room's UI tests join the lanes `apps/ios/App/Tools/ci_lanes.py` names: every class on main, the smoke methods on a pull request.
 - **The room** has unit tests on its models, among them the gallery's pages, and the opt-in captures every room has, compared with the boards.
 - **End to end**, on the simulator against a local stack: a roadmap made signed out and joined at
   sign-in; one edited in a browser and on the phone at once; one edited offline against a delete

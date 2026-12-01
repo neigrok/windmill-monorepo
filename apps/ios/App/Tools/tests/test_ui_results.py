@@ -75,3 +75,19 @@ class UIResultChecks(unittest.TestCase):
             (root / "Duplicate.swift").write_text("final class SampleTests: XCTestCase { func testOne() {} }")
             with self.assertRaises(AssertionError):
                 results.expected_tests(selection, root)
+
+    def test_a_selected_method_runs_alone_and_a_renamed_one_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "UI.swift").write_text("final class SampleTests: XCTestCase { func testOne() {} func testTwo() {} }")
+            (root / "Other.swift").write_text("final class OtherTests: XCTestCase { func testThree() {} }")
+            selection = "-only-testing:WindmillUITests/SampleTests/testTwo -only-testing:WindmillUITests/OtherTests"
+            self.assertEqual(Counter({("SampleTests", "testTwo"): 1, ("OtherTests", "testThree"): 1}), results.expected_tests(selection, root))
+            for invalid in ("-only-testing:WindmillUITests/SampleTests/testRenamed",
+                            "-only-testing:WindmillUITests/SampleTests/testTwo -only-testing:WindmillUITests/SampleTests/testTwo",
+                            "-only-testing:WindmillUITests/SampleTests/testTwo -only-testing:WindmillUITests/SampleTests"):
+                with self.subTest(selection=invalid), self.assertRaises(AssertionError):
+                    results.expected_tests(invalid, root)
+            log = self.started(("SampleTests", "testTwo")) + self.entry(("SampleTests", "testTwo"), "passed")
+            with self.assertRaises(AssertionError):
+                results.check_results(log, results.expected_tests(selection, root))

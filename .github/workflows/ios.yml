@@ -2,7 +2,8 @@ name: iOS CI
 
 # Tests the Swift packages under apps/ios — the sync engine (Sync), the domain kit (Domain), Coach (Agent and WindmillKit) and the engine's
 # public-surface test (SyncTestingSurface) — and builds the dev-only SyncProbe app and the product app in Release for
-# the simulator. App unit tests and three class-based UI shards (ios-ui-tests.yml) run in parallel; ships nothing. The corpus runners read
+# the simulator. Beside it the App's tests and SyncProbe's run in lanes (ios-app-tests.yml): a pull request runs the unit
+# tests and the UI smoke methods, main runs the unit tests and every UI class; ships nothing. The corpus runners read
 # packages/api-contract/{sync,domain-kit,catalog,gym,journal,agent,ai}, roadmap's domain, layout and plan and its Coach's catalog, abilities and limits, roadmap-addresses.json and roadmap-link-urls.json by walking up from #filePath, and the
 # SyncSchema target is generated from the registries there, so the whole repository is checked out and a
 # change to any of those contracts runs this workflow too.
@@ -30,7 +31,7 @@ on:
       - 'packages/api-contract/roadmap-link-urls.json'
       - 'packages/api-contract/gym-ladder.json'
       - '.github/workflows/ios.yml'
-      - '.github/workflows/ios-ui-tests.yml'
+      - '.github/workflows/ios-app-tests.yml'
       - '.github/workflows/ios-nightly.yml'
       - '!apps/ios/**/*.md'
   pull_request:
@@ -54,14 +55,16 @@ on:
       - 'packages/api-contract/roadmap-link-urls.json'
       - 'packages/api-contract/gym-ladder.json'
       - '.github/workflows/ios.yml'
-      - '.github/workflows/ios-ui-tests.yml'
+      - '.github/workflows/ios-app-tests.yml'
       - '.github/workflows/ios-nightly.yml'
       - '!apps/ios/**/*.md'
   workflow_dispatch:
 
+# A newer push to a pull request cancels its running checks. On main a running full suite finishes, and the newest push
+# waits in its place.
 concurrency:
   group: ios-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # The layering test's swift-syntax 604 reads Swift 6.4 and older, and the compile attacks assert what this compiler refuses.
@@ -76,6 +79,9 @@ jobs:
   packages-and-builds:
     runs-on: xcode-27
     timeout-minutes: 65
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v5
 
@@ -103,35 +109,42 @@ jobs:
           brew install xcodegen
           xcodegen --version
 
-      # Every UI class runs in exactly one shard, except the opt-in ones, which must keep their guard: the design
-      # captures, the Graph's and the Board's benchmarks, which Tools/graph_bench.sh and Tools/board_bench.sh run, and the
-      # nightly classes, which iOS nightly runs instead.
-      - name: Check UI shard coverage
-        run: |
-          python3 - <<'PY'
-          from collections import Counter
-          from pathlib import Path
-          import re
+      # The apps' package checkouts and Sentry's frameworks, kept by this job for every iOS job; a miss resolves them from the network.
+      - name: Restore the package checkouts
+        id: packages
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/source-packages
+          key: ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}
+          restore-keys: ios-source-packages-
 
-          tests = Path("../App/UITests")
-          workflows = Path("../../../.github/workflows")
-          classes = Counter(name for source in tests.rglob("*.swift")
-                            for name in re.findall(r"\bclass\s+(\w+)\s*:\s*XCTestCase", source.read_text()))
-          opt_in = {
-              "DesignCapture": ("DesignCapture/DesignCapture.swift", "WM_DESIGN_CAPTURE"),
-              "NightlyFlowTests": ("NightlyFlowTests.swift", "WM_NIGHTLY_UI"),
-              "GymNightlyFlowTests": ("GymNightlyFlowTests.swift", "WM_NIGHTLY_UI"),
-              "RoadmapGraphBenchmarks": ("RoadmapGraphBenchmarks.swift", "WM_GRAPH_BENCH"),
-              "RoadmapBoardBenchmarks": ("RoadmapBoardBenchmarks.swift", "WM_BOARD_BENCH"),
-          }
-          for name, (file, variable) in opt_in.items():
-              guard = f'try XCTSkipUnless(ProcessInfo.processInfo.environment["{variable}"] == "1"'
-              assert classes.pop(name, 0) == 1 and guard in (tests / file).read_text(), f"{name} must stay opt-in behind {variable}"
-          selection = lambda workflow: Counter(re.findall(r"-only-testing:WindmillUITests/(\w+)", (workflows / workflow).read_text()))
-          selected, nightly = selection("ios.yml"), selection("ios-nightly.yml")
-          assert classes and selected == classes, f"UI shard coverage differs: classes={classes}, selected={selected}"
-          assert nightly == Counter(["NightlyFlowTests", "GymNightlyFlowTests"]), f"iOS nightly selects {nightly}"
-          PY
+      # Main's first run of the day keeps the Sync, Agent, WindmillKit and engine-surface package builds and the Release
+      # build: the most minutes saved for each gigabyte of the repository's shared cache. Every file's time comes from its
+      # content, so a build over them compiles only what changed since; a miss builds everything. A build cache is the
+      # day's and the Xcode build's, so a new Xcode starts from none of the old one's products.
+      - name: Stamp the checkout by content
+        working-directory: apps/ios/App
+        run: python3 Tools/stamp_checkout.py "$GITHUB_WORKSPACE"
+
+      - name: Name the builds' cache
+        id: build-key
+        run: |
+          xcode=$(xcodebuild -version | awk '/Build version/ {print $3}')
+          echo "family=ios-packages-build-$xcode-" >> "$GITHUB_OUTPUT"
+          echo "today=ios-packages-build-$xcode-$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the last builds
+        id: build-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            apps/ios/Sync/.build
+            apps/ios/Agent/.build
+            apps/ios/WindmillKit/.build
+            apps/ios/SyncTestingSurface/.build
+            ${{ runner.temp }}/app-release
+          key: ${{ steps.build-key.outputs.today }}
+          restore-keys: ${{ steps.build-key.outputs.family }}
 
       # Sources/SyncSchema is generated from the product registries and checked in; a stale file fails here.
       - name: Check the generated registry
@@ -162,17 +175,11 @@ jobs:
       # every Sync library for the simulator; the unit tests compile SyncTesting.
       - name: Build the SyncProbe app for the iOS simulator
         working-directory: apps/ios/SyncProbe
+        timeout-minutes: 15
         run: |
           xcodegen generate
           xcodebuild build -project SyncProbe.xcodeproj -scheme SyncProbe -destination 'generic/platform=iOS Simulator' \
             -clonedSourcePackagesDirPath "$WM_SOURCE_PACKAGES/SyncProbe" ARCHS=arm64
-
-      # The probe's own tests, a bundle with no host app: the pause recorder's energy at the values the rule pins.
-      - name: Run the SyncProbe app's own tests
-        working-directory: apps/ios/SyncProbe
-        run: |
-          xcodebuild test -project SyncProbe.xcodeproj -scheme SyncProbe -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.0' \
-            -clonedSourcePackagesDirPath "$WM_SOURCE_PACKAGES/SyncProbe"
 
       # Sources/GymDomain/Coach/Catalog.generated.swift and Sources/RoadmapDomain/Coach/Catalog.generated.swift are generated
       # from the gym and roadmap ability catalogs and checked in; a stale file fails here.
@@ -270,15 +277,18 @@ jobs:
         working-directory: apps/ios/SyncTestingSurface
         run: swift test --explicit-target-dependency-import-check error
 
-      # The unit and UI jobs build Debug; this is the one Release compile before a TestFlight archive.
+      # The App's test lanes build Debug; this is the one Release compile before a TestFlight archive. A cold build on a runner
+      # takes 7 to 12 minutes; one that stalls fails at the limit rather than at the job's.
       - name: Check the App tools and build Release
         working-directory: apps/ios/App
+        timeout-minutes: 25
         env:
           IOS_SENTRY_DSN: https://nonproduction@example.invalid/1
         run: |
           python3 -m unittest discover -s Tools/tests -v
           python3 Tools/generate_project.py
-          xcodebuild build -project Windmill.xcodeproj -scheme Windmill -configuration Release \
+          python3 Tools/report_build.py --label "Release build" --cache "${{ steps.build-cache.outputs.cache-matched-key }}" -- \
+            xcodebuild build -project Windmill.xcodeproj -scheme Windmill -configuration Release \
             -destination 'generic/platform=iOS Simulator' -clonedSourcePackagesDirPath "$WM_SOURCE_PACKAGES/App" ARCHS=arm64 \
             -derivedDataPath "$RUNNER_TEMP/app-release"
 
@@ -292,75 +302,62 @@ jobs:
         working-directory: apps/ios/App
         run: python3 Tools/string_catalogs.py --check --derived-data "$RUNNER_TEMP/app-release"
 
-  # A runner's build of the app takes 7 to 28 minutes, and the unit tests about 15.
-  app-unit-tests:
-    runs-on: xcode-27
-    timeout-minutes: 55
-    defaults:
-      run:
+      - name: Keep the builds
+        if: github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            apps/ios/Sync/.build
+            apps/ios/Agent/.build
+            apps/ios/WindmillKit/.build
+            apps/ios/SyncTestingSurface/.build
+            ${{ runner.temp }}/app-release
+          key: ${{ steps.build-key.outputs.today }}
+
+      - name: Keep the package checkouts
+        if: github.ref == 'refs/heads/main' && steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/source-packages
+          key: ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}
+
+      # The repository's Actions cache is shared and full, so main keeps one entry of each family: the one it just saved.
+      - name: Drop the older builds and checkouts
+        if: github.ref == 'refs/heads/main'
         working-directory: apps/ios/App
-    env:
-      IOS_SENTRY_DSN: https://nonproduction@example.invalid/1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILDS_HIT: ${{ steps.build-cache.outputs.cache-hit }}
+          PACKAGES_HIT: ${{ steps.packages.outputs.cache-hit }}
+        run: |
+          if [ "$BUILDS_HIT" != true ]; then python3 Tools/ci_github.py prune-caches ios-packages-build- "${{ steps.build-key.outputs.today }}"; fi
+          if [ "$PACKAGES_HIT" != true ]; then python3 Tools/ci_github.py prune-caches ios-source-packages- "ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}"; fi
+
+  app:
+    name: App tests
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/ios-app-tests.yml
+    with:
+      run: ${{ github.event_name == 'pull_request' && 'pull-request' || 'main' }}
+
+  # Main has no gate before a merge, so a red run on main or a branch says so on the pull requests its commit belongs to.
+  report:
+    needs: [packages-and-builds, app]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          sparse-checkout: apps/ios/App/Tools
 
-      - name: Select Xcode 27.1
-        run: |
-          sudo xcode-select -s /Applications/Xcode_27.1.app
-          xcodebuild -version
-
-      - name: Install XcodeGen
+      - name: Say the run is red on its pull requests
         env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: brew install xcodegen
-
-      # The unit-test scheme leaves out the UI-test bundle and its runner. iOS 27.0 is the newest runtime Xcode 27.1 runs that
-      # carries an iPhone 17: its own iOS 27.1 runtime carries only the iPhone Duo, and the image's iOS 27.2 runtime needs
-      # Xcode 27.2.
-      - name: Build and run App unit tests
-        run: |
-          python3 Tools/generate_project.py
-          xcodebuild test -project Windmill.xcodeproj -scheme WindmillUnitTests \
-            -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.0'
-
-  # Three shards balanced on measured test times. Five macOS jobs is the most that run at once, so a fourth shard would
-  # queue rather than shorten the run.
-  app-ui-tests:
-    name: App UI tests (${{ matrix.shard }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - shard: integration-roadmap
-            tests: >-
-              -only-testing:WindmillUITests/GymIntegrationFlowTests
-              -only-testing:WindmillUITests/RoadmapFlowTests
-              -only-testing:WindmillUITests/RoadmapLandingFlowTests
-              -only-testing:WindmillUITests/RoadmapIntegrationFlowTests
-              -only-testing:WindmillUITests/RoadmapCoachIntegrationFlowTests
-              -only-testing:WindmillUITests/RoadmapCoachFlowTests
-          - shard: gym-journal
-            tests: >-
-              -only-testing:WindmillUITests/GymCoachFlowTests
-              -only-testing:WindmillUITests/GymAnonymousCoachFlowTests
-              -only-testing:WindmillUITests/GymWorkoutFlowTests
-              -only-testing:WindmillUITests/GymRecoveryFlowTests
-              -only-testing:WindmillUITests/JournalFlowTests
-              -only-testing:WindmillUITests/JournalIntegrationFlowTests
-              -only-testing:WindmillUITests/JournalTalkIntegrationFlowTests
-              -only-testing:WindmillUITests/JournalEchoFlowTests
-              -only-testing:WindmillUITests/JournalTalkFlowTests
-              -only-testing:WindmillUITests/RoadmapNestedFlowTests
-          - shard: shell-offline-system
-            tests: >-
-              -only-testing:WindmillUITests/OfflineFlowTests
-              -only-testing:WindmillUITests/OnboardingFlowTests
-              -only-testing:WindmillUITests/ShellFlowTests
-              -only-testing:WindmillUITests/RoadmapSharingFlowTests
-              -only-testing:WindmillUITests/RoadmapProposalFlowTests
-              -only-testing:WindmillUITests/WorkoutActivityFlowTests
-              -only-testing:WindmillUITests/WorkoutOutsideFlowTests
-    uses: ./.github/workflows/ios-ui-tests.yml
-    with:
-      shard: ${{ matrix.shard }}
-      tests: ${{ matrix.tests }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 apps/ios/App/Tools/ci_github.py report
