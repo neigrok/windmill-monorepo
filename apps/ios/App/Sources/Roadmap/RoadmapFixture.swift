@@ -14,15 +14,17 @@ import SyncStore
 // roadmap-two-phones (*Learn to sail*, where the account's other phone adds a subtask to the first step whose page is
 // opened), roadmap-first-read (*Learn to sail*, each pull of the signed-in phone answered three seconds late, so the
 // room's first read runs long) and roadmap-long-name (*Learn to sail*'s steps under a name too long for a 320 pt bar,
-// 12.5). Of the Guide: roadmap-guide (*Learn to sail* with its guide, 08.1), roadmap-guide-long (a
-// guide 15 characters short of the limit, 08.3 and 08.4) and roadmap-guide-above (roadmap-several, with *Learn to sail*'s
-// guide and *Become a day skipper*'s, 08.5). Of the account's questions: roadmap-sign-in (*Learn to sail* on an account the
-// phone is not signed in to, 10.7) and roadmap-unconfirmed (*Learn to sail*, five of whose steps the phone completes
-// after the server stops answering, 10.8). On a phone never signed in: roadmap-many, the nine roadmaps All Roadmaps draws, in no
-// order a server gave them; roadmap-handbook, the 5,000 steps the Graph's and the Board's budget is measured at;
-// roadmap-full, a roadmap at the steps the registry lets it hold; roadmap-undo-finds-nothing, *Learn to sail*, where
-// the engine keeps no Undo of a band's act by the time it is tapped (`undoFindsNothing(in:)`); and roadmap-empty, which
-// holds none.
+// 12.5). Of Share (`holdShare`): roadmap-share-pending (*Learn to sail*, whose server answers none of what the phone sends
+// once the room holds it, 09.1d), roadmap-share-pending-offline (the same, which loses its connection once Share has made it
+// public, 09.1e) and roadmap-share-pending-public (the same made public on Windmill, 09.1f). Of the Guide: roadmap-guide
+// (*Learn to sail* with its guide, 08.1), roadmap-guide-long (a guide 15 characters short of the limit, 08.3 and 08.4)
+// and roadmap-guide-above (roadmap-several, with *Learn to sail*'s guide and *Become a day skipper*'s, 08.5). Of the
+// account's questions: roadmap-sign-in (*Learn to sail* on an account the phone is not signed in to, 10.7) and
+// roadmap-unconfirmed (*Learn to sail*, five of whose steps the phone completes after the server stops answering, 10.8).
+// On a phone never signed in: roadmap-many, the nine roadmaps All Roadmaps draws, in no order a server gave them;
+// roadmap-handbook, the 5,000 steps the Graph's and the Board's budget is measured at; roadmap-full, a roadmap at the
+// steps the registry lets it hold; roadmap-undo-finds-nothing, *Learn to sail*, where the engine keeps no Undo of a band's
+// act by the time it is tapped (`undoFindsNothing(in:)`); and roadmap-empty, which holds none.
 // roadmap-unreadable cannot make its views, and roadmap-unwritable, *Learn to sail* on a phone never signed in, cannot write
 // once it is planted (`faults(_:)`). A shared roadmap's covers (`prepareCover`): roadmap-cover, signed in to an
 // account of the phone's own, and roadmap-cover-signed-out, each opening the link to another account's public *Learn to
@@ -251,6 +253,8 @@ enum RoadmapFixture {
                      "roadmap-coach-history": ["choose", "parts", "rig"], "roadmap-coach-proposal": ["choose", "parts", "rig"],
                      "roadmap-coach-proposal-changed": ["choose", "parts", "rig"], "roadmap-coach-proposal-deleted": ["choose", "parts", "rig"],
                      "roadmap-coach-proposal-offline": ["choose", "parts", "rig"], "roadmap-long-name": ["choose", "parts", "rig"],
+                     "roadmap-share-pending": ["choose", "parts", "rig"], "roadmap-share-pending-offline": ["choose", "parts", "rig"],
+                     "roadmap-share-pending-public": ["choose", "parts", "rig"],
                      "roadmap-all-done": ["choose", "parts", "rig", "read", "tie", "leave", "tri", "solo"]][board]
     // The guide each board's *Learn to sail* holds.
     let guide = ["roadmap-guide": Guides.sail, "roadmap-guide-above": Guides.sail, "roadmap-guide-long": Guides.long][board]
@@ -357,6 +361,12 @@ enum RoadmapFixture {
           try propose(about: sail, by: remote.roadmapRunner)
           try await sent()
         }
+        if board == "roadmap-share-pending-public" {
+          guard case .committed = try remote.roadmapRunner.runAct(SetVisibility(tree: sail.tree, visibility: "public")) else {
+            throw AppFailure(message: "Learn to sail was not made public.")
+          }
+          try await sent()
+        }
       } else {
         guard case .committed = try remote.roadmapRunner.runAct(CreateRoadmap(title: "Night sailing")) else {
           throw AppFailure(message: "Night sailing was not planted.")
@@ -380,6 +390,9 @@ enum RoadmapFixture {
             do { try complete(step, of: sail, by: runner) } catch { NSLog("Roadmap fixture: %@", String(describing: error)) }
           }
         }
+      }
+      if board.hasPrefix("roadmap-share-pending"), let sail = planted, let runtime = model.runtime {
+        Task { @MainActor in await holdShare(of: sail, on: board, runtime: runtime, server: server) }
       }
       // Once the launched phone holds *Learn to sail* and its proposal, the other phone rewrites *Rig the boat*'s description
       // (11.14), the launched phone deletes the step and the server answers none of what it sends (11.11c): the copy keeps
@@ -628,6 +641,29 @@ enum RoadmapFixture {
       NSLog("Roadmap gallery fixture failed: %@", String(describing: error))
       model.error = "The roadmap fixture could not be prepared."
     }
+  }
+
+  // Share's change not yet sent (09.1d to 09.1g): once the launched phone holds *Learn to sail*, the server answers none of
+  // what it sends, so the switch's change stays on the phone. roadmap-share-pending-offline then loses its connection once the
+  // switch has made the roadmap public, and gets it back, with the server answering again, once the sheet's link is copied.
+  static func holdShare(of sail: CreateRoadmap.Result, on board: String, runtime: AppRuntime, server: JournalModelTransport) async {
+    let runner = runtime.roadmapRunner
+    let steps = { (try? runner.read(sail.tree.tree) { try $0.repository(RoadmapStep.self).all(in: .drawn).count }) ?? 0 }
+    for _ in 0..<600 where steps() < 8 { try? await Task.sleep(for: .milliseconds(100)) }
+    server.state.withLock { $0.pushesUnansweredAfter = 0 }
+    guard board == "roadmap-share-pending-offline", let connection = runtime.connectivity as? BoardConnectivity else { return }
+    let unsent = {
+      (try? runner.read(sail.tree.tree) { (scope: Reader) throws -> Bool in
+        let confirmed = try scope.confirmed(RoadmapMeta.self, RoadmapMeta.singleton).map { try RoadmapMeta(Fields($0)).visibility }
+        return try scope.repository(RoadmapMeta.self).find(RoadmapMeta.singleton, in: .drawn)?.visibility == "public" && confirmed != "public"
+      }) ?? false
+    }
+    for _ in 0..<1_200 where !unsent() { try? await Task.sleep(for: .milliseconds(100)) }
+    UIPasteboard.general.items = []
+    connection.set(online: false)
+    for _ in 0..<1_200 where !UIPasteboard.general.hasURLs { try? await Task.sleep(for: .milliseconds(100)) }
+    server.state.withLock { $0.pushesUnansweredAfter = nil }
+    connection.set(online: true)
   }
 
   // Section 10's boards: another phone of the person's account plants their roadmaps, a second apart as the server
