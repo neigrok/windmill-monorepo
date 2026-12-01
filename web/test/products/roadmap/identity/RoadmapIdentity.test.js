@@ -372,6 +372,30 @@ for (const role of ['owner', 'reader']) {
   });
 }
 
+test('Chromium: from 744px an owner\'s title and a reader\'s say the roadmap\'s name alike, 20px semibold from the row\'s 24px edge, the owner\'s in a pill 8px out', async () => {
+  for (const width of [744, 1440]) {
+    for (const role of ['owner', 'reader']) {
+      const page = await openRow(width, { band: width < 1024 ? 'tablet' : 'desktop', role, switcher: role === 'owner' });
+      try {
+        await withBrowserErrors(page, async () => {
+          assert.deepEqual(await page.locator('.st-roadmap-identity').evaluate((row) => {
+            const edge = row.getBoundingClientRect().left;
+            const pill = row.querySelector('.st-roadmap-switcher button');
+            const words = pill ? pill.querySelector('span') : row.querySelector('h1');
+            const style = getComputedStyle(words);
+            return {
+              words: words.getBoundingClientRect().left - edge,
+              pill: pill && pill.getBoundingClientRect().left - edge,
+              font: `${style.fontWeight} ${style.fontSize}/${style.lineHeight}`,
+              tracking: style.letterSpacing,
+            };
+          }), { words: 24, pill: role === 'owner' ? 16 : null, font: '600 20px/28px', tracking: '-0.28px' }, `${role} at ${width}`);
+        });
+      } finally { await page.close(); }
+    }
+  }
+});
+
 test('Chromium: the existing TreeSwitcher truncates a long title while expanded Find and Next fit', async () => {
   const title = 'Coastal navigation handbook for every anchorage and harbor on the entire coastline';
   const page = await openRow(744, { band: 'tablet', view: 'tree', title, switcher: true, progress: { done: 3200, total: 5000 }, manyNext: true });

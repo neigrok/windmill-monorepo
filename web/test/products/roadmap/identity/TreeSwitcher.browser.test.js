@@ -221,17 +221,35 @@ for (const via of ['blank', 'escape']) {
     await withSwitcher([], async (page) => {
       const trigger = page.locator('#fixture [aria-haspopup="menu"]');
       await openMenu(page);
+      const open = await trigger.evaluate((button) => ({
+        fill: getComputedStyle(button).backgroundColor,
+        gap: document.querySelector('[role="menu"]').getBoundingClientRect().top - button.getBoundingClientRect().bottom,
+        left: document.querySelector('[role="menu"]').getBoundingClientRect().left - button.getBoundingClientRect().left,
+      }));
       await page.getByRole('menuitem').first().focus();
       if (via === 'blank') await page.locator('#blank').click();
       if (via === 'escape') await page.keyboard.press('Escape');
       await page.getByRole('menu').waitFor({ state: 'detached' });
-      assert.deepEqual(await trigger.evaluate((button) => ({
-        focused: document.activeElement === button,
-        expanded: button.getAttribute('aria-expanded'),
-        height: button.getBoundingClientRect().height,
-        fontSize: getComputedStyle(button).fontSize,
-        caret: { width: button.querySelector('svg').getBoundingClientRect().width, opacity: getComputedStyle(button.querySelector('svg')).opacity },
-      })), { focused: true, expanded: 'false', height: 44, fontSize: '24px', caret: { width: 20, opacity: '1' } });
+      // The title as I.01 and I.12 draw it: 20px semibold in a 32px pill with a 16px chevron, filled while its menu stands
+      // 6px beneath it, flush with its left edge.
+      assert.deepEqual(await trigger.evaluate((button, open) => {
+        const style = getComputedStyle(button);
+        const probe = document.createElement('i');
+        probe.style.color = 'var(--surface-hover)';
+        document.body.append(probe);
+        const hover = getComputedStyle(probe).color;
+        probe.remove();
+        return {
+          focused: document.activeElement === button,
+          expanded: button.getAttribute('aria-expanded'),
+          height: button.getBoundingClientRect().height,
+          font: `${style.fontWeight} ${style.fontSize}/${style.lineHeight}`,
+          radius: style.borderTopLeftRadius,
+          resting: style.backgroundColor,
+          open: { fill: open.fill === hover, gap: open.gap, left: open.left },
+          caret: button.querySelector('svg').getBoundingClientRect().width,
+        };
+      }, open), { focused: true, expanded: 'false', height: 32, font: '600 20px/28px', radius: '999px', resting: 'rgba(0, 0, 0, 0)', open: { fill: true, gap: 6, left: 0 }, caret: 16 });
     });
   });
 }

@@ -3,7 +3,7 @@ import { readNavigation, requestNavigation } from '../../../shell/navigation.js'
 // edit routes by that tag, never by presence in the server list.
 
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Check, Globe, Plus } from 'lucide-react';
+import { Check, ChevronDown, Globe, Plus } from 'lucide-react';
 import { Icon } from '../../../design-system';
 import { reportUnexpectedFailure } from '../reportFailure.js';
 import { track } from '../../../telemetry/beacon.js';
@@ -278,19 +278,17 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
           setOpen((v) => !v);
         }}
         style={{
-          display: 'inline-flex', alignItems: 'center', gap: 5,
-          marginLeft: 0, padding: '0 4px 0 0',
+          display: 'inline-flex', alignItems: 'center', gap: 4, boxSizing: 'border-box',
+          height: 32, padding: '2px 8px',
           border: 'none', borderRadius: 'var(--radius-pill)', cursor: 'pointer',
-          background: open ? 'var(--color-brand-soft)' : 'transparent',
-          boxShadow: open ? '0 0 0 1.5px var(--accent-terracotta-200)' : 'none',
-          fontFamily: 'var(--font-text)', fontWeight: 700, fontSize: 24,
+          background: open ? 'var(--surface-hover)' : 'transparent',
+          fontFamily: 'var(--font-text)', fontWeight: 600, fontSize: 20, lineHeight: '28px', letterSpacing: '-0.28px',
           color: 'var(--text-primary)', maxWidth: '100%',
           transition: 'background var(--duration-fast) var(--ease-standard)',
-          height: 44, lineHeight: '32px',
         }}
       >
         <span title={name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
-        <Caret />
+        <ChevronDown size={16} aria-hidden style={{ flexShrink: 0, color: 'var(--text-secondary)' }} />
       </button>
 
       {open && (
@@ -462,14 +460,6 @@ function RowMeta({ tree }) {
   );
 }
 
-function Caret() {
-  return (
-    <svg width={20} height={20} viewBox="0 0 20 20" fill="none" style={{ opacity: 1, flexShrink: 0, color: 'var(--text-secondary)', transition: 'opacity var(--duration-fast) var(--ease-standard)' }}>
-      <path d="M5 7.5L10 12.5L15 7.5" stroke="currentColor" strokeWidth="1.66667" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 // In a row aligned to its top the ring sits on the first line of the text beside it.
 function Ring({ done = 0, total, kind, onFirstLine = false }) {
   const hue = hueOf(kind).base;
@@ -488,7 +478,7 @@ function Ring({ done = 0, total, kind, onFirstLine = false }) {
 
 // The menu and its rows as I.12 draws them: a 320px surface of 36px rows 2px apart; a confirming row's words wrap inside it.
 const menu = {
-  position: 'absolute', top: 'calc(100% + 8px)', left: 0, display: 'flex', flexDirection: 'column', gap: 2,
+  position: 'absolute', top: 'calc(100% + 6px)', left: 0, display: 'flex', flexDirection: 'column', gap: 2,
   width: 320, maxWidth: 'calc(100vw - 32px)', boxSizing: 'border-box', padding: 6,
   background: 'var(--surface-card)', border: '1px solid var(--border-default)',
   borderRadius: 'var(--radius-surface)', boxShadow: 'var(--shadow-lg)', zIndex: 40,

@@ -636,7 +636,9 @@ sample. It persists across switches and precedes the Board in DOM and tab order.
 roadmap the row names no title or progress; after a failed load it offers no switch. The row holds the title, a
 visitor's guide beside it from 744px, progress, the view switch (each view named beside its glyph from 744px, the glyphs alone
 on a phone), *Find a step* and the Graph's Next; the room's verbs are the head's. `room/useRowVerbs.js` owns the query
-handoff, the read models, the switcher and the sheet.
+handoff, the read models, the switcher and the sheet. From 744px the title is the roadmap's name at 20px semibold from the
+row's edge; an owner's is the title menu's trigger, a 32px pill with a chevron that stands 8px out into the row's margin
+and fills while its menu, 6px beneath it, stands open.
 
 | Room's width | Row |
 |---|---|
