@@ -902,7 +902,12 @@ snapshot aborts the account change. `WorkoutActivityController` keeps the Live A
 pre-minted offer and its dismissal in the device row `rack:liveactivity`; the widget's
 `WorkoutLogSetIntent` runs in the app and logs through the same runner as the rack only while the
 offer still matches this phone's open workout, its owner and a resolved identity, and otherwise
-opens the workout. The App Shortcuts *Log set* and *Start workout* (`WorkoutActivityShared/WorkoutIntents.swift`) run
+opens the workout. A set logged outside the app (the Live Activity's or the control's *Log set*, or the shortcut's) that
+completes its movement's plan moves the rack on in the same save (`LogWorkoutSet`'s walk, `WorkoutWalk.movingOn`): to
+the next movement in order still waiting on a set, with plan sets left or open with nothing logged (in a workout that
+follows a plan, only one the plan still names), from the top again past the end, so the card offers that movement's
+next set without opening the app; a set short of the plan, past it, or logged in the app leaves the rack where it
+stands. The App Shortcuts *Log set* and *Start workout* (`WorkoutActivityShared/WorkoutIntents.swift`) run
 in the app too: *Log set* without an offer logs the rack's and answers with it, and *Start workout* opens Routines at its
 root, or the logger while a workout is open. The workout control (Control Center, the Lock Screen, the Action button)
 draws only what `WorkoutActivityController` last wrote to the App Group `group.works.windmill.app`: *Log set* with
@@ -1446,7 +1451,7 @@ the closest zoom too, where the canvas draws a step or two; their cause is not f
 printed and not judged. The budgets are held on the Mac that runs the simulator, which is faster than any iPhone
 the app supports: a run under budget does not say a phone holds it, and the share says how wide the margin is. A
 display link sees the main actor's frames, not what the screen composited after them. Both classes
-run only under `WM_GRAPH_BENCH=1`, which the script sets, so the unit scheme and the UI shards skip them.
+run only under `WM_GRAPH_BENCH=1`, which the script sets, so the unit tests and CI's UI lanes skip them.
 
 ## The Board's benchmark
 
@@ -1487,7 +1492,7 @@ flings through the list are given 2,426 frames, two of them later than a frame a
 a frame at 2.0 ms at the median, 10.3 ms at the nineteenth of twenty and 24 ms at most. The same cautions hold as
 for the Graph's: the Mac is faster than any iPhone the app supports, so the share is the margin a phone has to spend,
 and no phone has run the Board's benchmark. Both classes run only under `WM_BOARD_BENCH=1`, which the script sets, so
-the unit scheme and the UI shards skip them.
+the unit tests and CI's UI lanes skip them.
 
 ## Design captures
 
@@ -1497,7 +1502,7 @@ the opt-in skip. XCTest skips every capture unless the test runner sees `WM_DESI
 `TEST_RUNNER_`-prefixed variables to the runner without the prefix. Each area keeps its captures in its own file and
 class, a subclass of `DesignCapture`: `ShellCaptures`, `JournalCaptures`, `JournalTalkCaptures`, `ChromeCaptures`, `CoachCaptures`,
 `NotesCaptures`, `RoutinesCaptures`, `WorkoutCaptures`, `LogCaptures`, `RecoveryCaptures`, `RoadmapCaptures`, `RoadmapNestedCaptures`,
-`RoadmapSharingCaptures` and `RoadmapCoachCaptures`. The CI shards leave
+`RoadmapSharingCaptures` and `RoadmapCoachCaptures`. CI's UI lanes leave
 the suite out and check that its guard remains.
 
 A capture's name is its screen, then the phone's width on a phone narrower than 380 pt (`-375`, `-320`), the

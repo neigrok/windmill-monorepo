@@ -23,8 +23,10 @@ matching the container does not establish that its inherited text is current.
   - *Approved boards.* The Design System Type study (409:22) still calls the phones out of scope, and the Marketing
     Site redesign READ ME (274:2543) still names Baloo 2. Marketing's Product stories (234:1292, 171:39) show
     screenshots captured in the retired faces. Each needs the owner's call.
-- **F8 · Unused numeral tokens.** `gymTokens.css` declares `--weight-size`, `--weight-leading`
-  and `--reps-size`; no web rule consumes them. Remove them or give them a real consumer.
+- **Faint ink on native.** Web lifted every night tertiary and the family cream's to clear 4.5:1 (`#8B8984` family night,
+  `#77684E` family cream, `#898A8C` journal night, `#8A8F89` gym night). iOS still draws `roadmap/ink-faint` `#7E7C77` /
+  `#92805F`, `journal/ink-faint` `#737476` by night and `shell/ink-faint` `#7E7C77` / `#92805F` (`ios/ios-redesign.md`,
+  `ios/roadmap.md`, `Theme.xcassets`); gym's is D4 below.
 - **4j · Text scaling.** Check iOS layout reflow against the shared Dynamic Type ramp and
   web text resizing across the gym's pixel-sized type.
 - **Published clay tokens.** Reconcile Design System `surface/card` dark mode with web's
@@ -40,6 +42,21 @@ matching the container does not establish that its inherited text is current.
   `backend/deploy/Caddyfile` answers every page and API path with a 503 and one plain-text sentence,
   "Windmill is down for a planned update and will be back shortly." No board draws it. Draw the page a
   person lands on during a pause, in the brand's voice and both themes, and say what an open tab shows.
+- **Corners off the radius scale.** The scale (`brand-foundations.md`, Corner radii) is drawn by web outside two rooms
+  and by the Design System library, whose iOS and Android components bind the `Scale` collection's `radius/pill`
+  (443:8), `radius/frame` (443:9), `radius/surface` (443:10) and `radius/mark` (443:11), with iOS cards on
+  `ios/radius/card` 22, continuous; Material 3's stock FAB and number field keep their stock shapes. Where it does not
+  hold yet:
+  - *Roadmap and gym on web.* `web/src/products/roadmap/` and `web/src/products/gym/` draw the legacy steps
+    (`--radius-sm` … `--radius-full`, `--look-radius-frame` and `--look-radius-inner`, gym's `--gym-card-radius`) and
+    raw values until each room's own pass moves them onto the roles. `web/test/styles/radius.test.js` holds each
+    folder's count of corners off the scale to a ceiling that may only fall (roadmap 298, gym 158); lower it as a pass
+    lands, and retire the legacy block of `web/src/styles/tokens/radius.css` with the last. Roadmap Coach's panel,
+    sheet, page and proposal review (`roadmap/coach/coach.css`, `coach/proposal/proposal.css`) already draw the roles;
+    their boards on the Roadmap Coach page draw the corners from before the scale. For the designer: redraw them on the
+    roles.
+  - *iOS and Android.* Both apps draw their own corners until their radius pass (dogfood node
+    `radius-scale-native`).
 
 ### Sync engine
 
@@ -217,6 +234,13 @@ for the canonical Coach-led flow, indexed in [the flow index](../index.md). Colo
 
 The Gym file's iOS page is the target (10o). These are the places it, the iOS build, older drawings
 and Android disagree.
+
+- **Log set outside the app moves on** (owner ask, 2026-12-01). On iOS a set the Live Activity, the control or the
+  *Log set* shortcut logs that completes its movement's plan moves the rack on to the next movement waiting on a set,
+  so the card offers that movement next (`apps/ios/App/README.md`, PARITY rows 115 and 123). Android's ongoing
+  notification logs a set and leaves the movement selected, as its checklist's exclusion of automatic movement
+  advancement says, and Gym · iOS 04 draws no card after the move. Owner to rule whether Android's notification moves
+  on too; designer to draw 04's moved-on card. Tracking: `ios-activity-moves-on`.
 
 - **iOS gym and shell day contrast.** `ios/ios-redesign.md` §2 and the iOS build use the light values the owner
   adopted for text: `gym/accent` `#106B5F` (5.19:1 on `gym/canvas` · 5.92:1 card · 4.60:1 raised ·
@@ -1083,6 +1107,78 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
     dialog* below). 10.4 draws it 460 px wide, with compact answers and the paragraph in the secondary ink. The web keeps
     540 px, large answers and the lead in the primary ink. 10.4 also draws Discard's label in the danger colour, where
     flow 50 and the web give Add and Discard equal weight.
+- **Roadmap Coach on the web · a card's rows (07.1, 08.1, 10.2, 10.3).** The boards draw a row as the step's name over
+  label and value lines (*Needs · Sail a triangle*, an old value struck beside the new), two rows, then *1 more change*.
+  The card is built in the words every surface shares (`packages/api-contract/roadmap/coach/changes.json`): a row is
+  its symbol and its line (*Add Sail with an instructor*), the facts under it (*Kind · Build*, *Requires · Sail a
+  triangle*, *Removes · Link from Sail a triangle*) and its footer, the first three rows, then *and 1 more*, which
+  unfolds the rest in place. To draw: the card in those words, three rows, with the unfolded state.
+- **Roadmap Coach on the web · the review bar's exit (07.2).** The board draws the bar as its count, Reject and Apply.
+  The 07 NOTE names an exit and a proposal out of date leaves the bar no other button, so it is built with a leading ×
+  named *Exit preview*; Esc and the card's pressed Reviewing end Preview too. To draw: the bar with its exit, and the bar
+  of a proposal out of date, its sentence and the exit alone.
+- **Roadmap Coach on the web · Preview on the Board (07 NOTE).** No board draws it; it is built from the NOTE's sentence.
+  A step the proposal adds is a dashed card in its column, one it removes is struck at 60 per cent where it stood, and one
+  it changes, or whose links change, wears a dot; each says its mark under its title, *New step*, *Remove step* or
+  *Changed*. The column counts and the row's progress read the roadmap as the proposal would leave it. In a window of
+  1160 to 1439 the docked panel leaves the room its tablet layout, two columns and a rail: a change in the railed column
+  shows only once its Show stands the column up, and the rail wears no mark of it. To draw: the Board under Preview, at
+  1440 and at 1280, and whether a rail says it holds a change.
+- **Roadmap Coach on the web · the review sheet's Changes (08.2).** 08.2 draws the Graph tab alone. Changes is built on
+  the iPhone's 11.11 in the web's parts: a section a row, the step or kind with its symbol and what happens to it at the
+  line's end, its facts, a rewritten description with the old words struck over the new, and its footer. To draw: 08.2's
+  Changes tab.
+- **Roadmap Coach on the web · the review sheet's Graph (08.2).** The board draws the whole roadmap fitted into the
+  sheet, 34 px discs and 12 px names. A roadmap as the room lays it out is wider than a phone, and fitted its names fall
+  under 7 px, so the Graph is built at one fixed scale, 40 px discs and 11 px names, in a box that scrolls both ways and
+  opens on the steps the proposal touches. It does not pinch. To draw or rule: the Graph scrolling, or another way to
+  keep a wide roadmap's names readable in the sheet.
+- **Roadmap Coach on the web · the widths between the phone and 1440.** Section 07 draws the docked panel at 1440 and
+  section 08 the phone's page; no board draws the widths between. From 1160 the panel docks beside a room that wears
+  the layout of the width it keeps, its tablet layout below 1440. From 744 to 1159 Coach is section 07's panel in a
+  bottom sheet over the room, at most 640 wide and 720 tall, 24 px top corners over a scrim. To draw: Coach at 744, at
+  1024 and docked at 1280.
+- **Roadmap Coach on the web · the review bar in a room narrower than 1024 (07.2).** 07.2 draws the bar at the foot of a
+  1024 room, beside the Graph's camera controls. In the narrower room a docked panel leaves in a 1160 to 1439 window the
+  two would overlap, so the bar sits one row higher, above the controls, over the Board as over the Graph. To draw: 07.2
+  at 1280.
+- **Roadmap Coach on the web · History.** No web board draws History; it is built from the iPhone's 11.7 and 11.7b in the
+  panel and on the page. Each row has a trash button, shown on hover or focus where the device hovers and always on
+  touch, where the iPhone swipes; the roadmap filter is a native select under the History title, where the iPhone's
+  title is a menu. To draw: History in the panel and on the phone's page.
+- **Roadmap Coach on the web · no New chat.** The web has no control that starts a new conversation. Opening Coach from
+  closed starts a fresh chat unless the conversation it held has a turn running here or a proposal pending, and History
+  reaches every other. To draw or rule: whether the panel needs a New chat control.
+- **Roadmap Coach on the web · allowance used, signed in.** Built with gym's web sentence and its *use again on* line and
+  no button (Roadmap Coach R-12); signed out it is the iPhone's sentence with Sign in. No web board draws either. To
+  draw: both notices in the panel.
+- **Roadmap Coach on the web · the phone's roadmap sheet (08.3).** The board draws four full-width rows. The shipped
+  roadmap sheet keeps its form, the title, the guide row, its verbs as four tiles, Activity and the roadmaps list, with
+  Coach the first tile in the soft brand fill and brand ink. To draw: 08.3 on the shipped sheet.
+- **Roadmap Coach on the web · the Shell's head on the phone's page (08.1).** The board draws the head 44 px tall; the
+  shipped Shell's head is 52 px, and the Coach page stands under it. To redraw 08.1 on the 52 px head.
+- **Roadmap Coach on the web · a reader on a phone.** A reader's phone sheet has no Coach tile, so a reader on a phone
+  reaches Coach from a step's menu alone. No board draws a reader's Coach below 1440 (10.1 is the panel). To draw or
+  rule: a reader's door to Coach on a phone.
+- **Roadmap Coach on the web · the phone's page on a share opened by its path.** A share opened as `/t/<id>` has no hash
+  for the page's address to stand on, so the Coach page is held in the room's state there and the browser's Back does not
+  close it; its own Back does. To rule: whether a share's Coach page needs an address.
+- **Roadmap Coach on the web · the band of a turn that writes more than once.** No board draws it. One band stands for
+  all of a turn's direct writes: one write reads its receipt, more read their count, *2 changes made*, with one Undo
+  that takes them all back; where only some come back the band reads *1 of 2 undone*. Both sentences are the build's
+  own. To draw: the band with a count, and the partly undone line.
+- **Roadmap Coach on the web · Coach's band beside a held delete.** No board draws the two together. Coach's band, a
+  receipt's or an Apply's, waits while a band that holds a delete stands, a step's or a conversation's, and shows for its
+  own six seconds once that one has left. To draw: the order of the two bands.
+- **Roadmap Coach on the web · History's lines no board gives.** A filter that leaves no rows reads *No conversations
+  about Learn to sail.*, and a delete the store failed reads *Couldn't delete the conversation* in the band. Both are
+  the build's own words.
+- **Roadmap Coach on the web · a reader's running line and questions.** A reader's step line reads *Reading this
+  roadmap…*, *Searching this roadmap…* and *Checking this roadmap…* where an owner's says *your roadmap*, and a
+  reader's fresh chat about a step offers two questions, without *Split this step*. No board draws a reader's turn
+  running or a reader's chat about a step.
+- **Roadmap Coach on the web · a step opened from the phone's Coach page.** Its Back reads *Coach*, where a step opened
+  from the Board reads the roadmap's title. No board draws that step.
 - **Step relations · "Opens", "Unlocks" and "Tree" (18–22, 27, 28).** The approved step editor heads the steps a
   step unlocks with *Opens*; the Board card says *Unlocks*. The approved
   [28 · A node opens a tree](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=876-48881) calls the tree a
@@ -1254,7 +1350,7 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   their own values.
 - **Shell · signed-in avatar size.** The Shared Shell's Signed in variants (290:7065, 290:7079) draw a 28px avatar whose initial sits at the top. The shipped seat renders a 30px avatar centred in a 44px target, matching the Signed out variants (642:20246, 642:20267). Redraw the Signed in variants at 30px.
 - **Board · Shell at 200% text.** The Shell defines no reflow: from 744px `web/src/shell/chrome/chrome.css` keeps room links in
-  one row of 44px-high targets with no fill, bold-width reservation and `white-space: nowrap`. Below 744px room links are
+  one row of 44px-high targets with no fill, each holding its width at the current room's 500, and `white-space: nowrap`. Below 744px room links are
   30px high with `white-space: nowrap`; Home, journal and gym use a filled active pill. The 18.05 specimen (380:18803) leaves
   the Shell out. Proposed, awaiting the owner: the links fold into one current-room menu by em width (phone 25.23–25.24).
   The Shell owner draws it in the Shell file and builds it.
@@ -1943,13 +2039,13 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
     links offers Copy answer only (owner rulings), as task 116 builds. One difference remains: the
     menu opens below the bubble over the composer, where 08.67 flips it above. iOS renders no link
     (`Gym/Coach/CoachMessages.swift`); 08.66–08.67 iOS are 🚧.
-  - *D4 · Faint ink.* Android Dark `inkFaint` is `#898E88` (`ui/GymSkin.kt`, task 115), and the
-    Design System library's `dark/text/tertiary` Gym value is `#898E88`, published; the Gym file has
-    not accepted that update, so its boards still resolve `text/tertiary` Dark to `#727771`. The
-    library's `dark/ios/gym/ink-faint` is `#898E88` too, not yet published. iOS `gym/ink-faint` Dark
-    is still `#727771` (`Theme.xcassets/gym/ink-faint.colorset`, `ios/ios-redesign.md`) though iOS
-    draws text in it (planned rows, Edit sets numbers). Web gym-night `--neutral-500` is still
-    `#727771`.
+  - *D4 · Faint ink.* Web gym night's `--text-tertiary` is `#8A8F89`, as is the Design System library's
+    `dark/text/tertiary` Gym value, which waits for the owner's Publish; the Gym file's boards resolve
+    `text/tertiary` Dark to `#898E88`, the library's last published value. Android Dark `inkFaint` is
+    `#898E88` (`ui/GymSkin.kt`, task 115), one step under. The library's `dark/ios/gym/ink-faint` is
+    `#898E88`, not yet published. iOS `gym/ink-faint` Dark is still `#727771`
+    (`Theme.xcassets/gym/ink-faint.colorset`, `ios/ios-redesign.md`) though iOS draws text in it (planned
+    rows, Edit sets numbers).
   - *D5 · Window sizes (owner rulings).* Every screen no board draws uses the bounded column; the
     rail grows with 200 % text; 03.52 follows its caption and the rack stays as today. Every modal
     sheet is bounded to 560 dp and centred (`platform/design/WindmillSheet.kt`, 02.27). The rail,
@@ -2428,6 +2524,32 @@ Android. It and the product differ in these places.
   - Under 1360 a Movement filter shows that movement's compact card in place of its chart, a state no frame draws.
 
   The old Record / Log boards and Start here's *02 · The log* paragraph describe the list-and-reader log the table replaced.
+- **Gym web type pass and the lighter shared parts (owner, 2026-12-01).** Web sets every gym word in the gym web type ramp
+  (`--gym-type-*`, `gymTokens.css`: Title, Heading, Subhead, Label, Body, Small, Head, Caption, Entry, at 400 and 500), and
+  the shared parts at 400 and 500: Button and Tag 500, a Toast's sentence 400 and its action 500, Tabs 400, SegmentedControl
+  13/18 at 400. Each ground's `--text-tertiary` clears 4.5:1 on canvas, card and raised: family cream `#77684E`, family
+  night `#8B8984`, journal night `#898A8C`, gym night `#8A8F89`; journal's and gym's days keep `#5E6979` and `#625C58`
+  (`guidelines/system-architecture.md`). Where the drawings differ:
+  - The Design System library carries the parts, the `Gym/Web/*` styles and the gym night tertiary, and waits for the
+    owner's Publish. Until then the product files draw Buttons at 700 (the Gym file's Button `2307:21735` says *Weight is
+    always 700*), Tabs at 700, the gym night tertiary at `#898E88`, and no lifted tertiary for roadmap or journal.
+  - Still bold in the library, outside the owner's approval, and left as they are in code: the Dialog title, the Tooltip
+    and the `Display/*` styles. The Input's field label stays 700 too, and the gym's movement form label
+    (`.gym-name-label`) matches it.
+  - The `/app` bar (`web/src/shell/chrome/chrome.css`): the library's `Shell/Switch` (Regular), `Shell/Switch Active`
+    (Medium) and `Shell/Status` (Regular) draw the room links and the room's status as the build sets them. The home's
+    pre-open cells set their name and link at 500, where the library's `Shell/Cell Name` and `Shell/Cell Link` are still
+    Bold. Sign in, the seat's Account label, an Avatar's initial and the account menu's name and Appearance label are 500
+    in the build, the menu's rows 400.
+  - WL.15 aligns the shell bar's Weigh in popover with the right edge of the room's actions; the build keeps a popover under
+    its opener and 16px inside the page, which puts it 40px further right at 1440.
+  - WL.4 draws the rail's window chips and Record ↗ at 500; the build sets the chips at Small 400, as the ramp's chips are,
+    and Record at Label.
+  - Share log draws Back with a chevron in secondary ink; the build's Back, the one every pushed page shares, keeps its
+    arrow in link ink. The frames name the History and Updates pairs a radiogroup; the build's are buttons that say
+    `aria-pressed`, as before.
+  - Share log's live-updates boards (`513:1886`, `513:2054`, `513:1938`, `513:2100`), its link and revoked boards and the
+    recipient boards still draw the old type; the build gives them the ramp.
 - **F59 · Web navigation.** The owner deferred navigation changes. Reconcile narrow Coach
   shortcuts, contextual rail, public-reader chrome, back glyphs, sheet scrims and the empty-filter
   Log footer. Preserve Rename, More movement facts and contextual Log/Workout actions where a
@@ -2473,7 +2595,14 @@ bought in a store are drawn at 🚧 in the Shell file, section `302:361`.
   section (`380:2535`) copy these boards.
 - **Superseded landing boards.** The Marketing file's superapp landing boards, among them `98:2538`
   (three product bands with per-room platform lines), and its boards for the earlier `/roadmap`, `/journal` and `/gym`
-  landings describe pages the Instrument pages replaced. Archive them (🗄 Archived prefix and tag).
+  landings describe pages the Instrument pages replaced. Archive them (🗄 Archived prefix and tag). Their navigation is
+  drawn in Bold and Extra Bold (the Landings page, `2:3`), heavier than any page the build serves.
+- **Static pages' header and footer type.** The build sets the family look's header and footer
+  (`web/scripts/staticPageChrome.css`) on the light ramp: the room links at 400 and the current one at 500, Sign in, Start
+  your tree and the skip link at 500, the Light · Dark toggle at 400, and the wordmark at the Logo canon's 600. The
+  Marketing file's Static pages page (`2:4`) still draws the wordmark, the room links, Sign in and Start your tree in
+  Bold; redraw them at the build's weights. The Site redesign page (`260:2508`) draws the Instrument look's header as the
+  build does: the wordmark Semi Bold, the navigation Medium.
 - **0g / 0h · Landing colour rules.** Clarify whether several product-skin windows are allowed
   and whether a roadmap kind may use brick when brick is excluded from landing chrome.
 - **0m · First paint.** `appBoot.js` does not reset the browser's body margin before the main

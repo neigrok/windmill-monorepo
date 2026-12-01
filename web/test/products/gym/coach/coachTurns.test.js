@@ -27,33 +27,7 @@ const { CoachTurns } = await import('../../../../src/products/gym/coach/coachTur
 const { GymProfile } = await import('../../../../src/products/gym/coach/profile.js');
 const { GymTurnTelemetry } = await import('../../../../src/products/gym/coach/turnTelemetry.js');
 const { Harness } = await import('../../../platform/domain-kit/harness.js');
-
-const ok = { tier: 'free', period: 'calendar_month_utc', limit: '1', used: '0', reserved: '0', remaining: '1', resetsAt: null, budgetResetsAt: null,
-  code: 'ok', capabilities: { text: { large: 'large', medium: 'medium', small: 'small' }, transcription: false } };
-const ended = (stop, parts) => ({ id: 9, event: 'ended', data: { stop, message: { role: 'assistant', parts, carry: 'c' }, charged: '0', allowance: null } });
-
-// A played AI service: each round answers the next of `rounds`, a function of the request that may stream text first.
-function playedAi(rounds, { result = null, allowance = ok } = {}) {
-  const requests = [];
-  return {
-    requests,
-    connected: () => true,
-    clearPass() {},
-    allowance: async () => allowance,
-    text: async (options) => {
-      requests.push(options);
-      const round = rounds.shift();
-      if (!round) throw new Error('no round left to play');
-      return round(options);
-    },
-    result: async (options) => result(options),
-  };
-}
-
-function runtime() {
-  let serial = 0;
-  return { now: () => 0, newId: () => `call${String(++serial).padStart(18, '0')}`, withLock: (id, options, body) => body(true) };
-}
+const { ended, okAllowance: ok, playedAi, runtime } = await import('../../../platform/agent/playedAi.js');
 
 async function room(t, ai, options = {}) {
   const phone = await Harness.open({ registry, product: new GymProduct(), scope: CoachMessage.scope });

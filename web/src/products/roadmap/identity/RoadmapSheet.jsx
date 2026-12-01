@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Activity, Check, ChevronLeft, ChevronRight, Compass, Download, Plus, Search, Share, Sparkles, Sun, X } from 'lucide-react';
+import { Activity, Check, ChevronLeft, ChevronRight, Compass, Download, MessagesSquare, Plus, Search, Share, Sparkles, Sun, X } from 'lucide-react';
 import { flushSync } from 'react-dom';
 import { requestNavigation } from '../../../shell/navigation.js';
 import { track } from '../../../telemetry/beacon.js';
@@ -9,9 +9,10 @@ import { roadmapMatch, SEARCH_THRESHOLD } from './roadmapSearch.js';
 import { Sheet } from '../board/BoardControls.jsx';
 import { useComposerViewport } from '../step/composerFocus.js';
 import { ACTIVITY, COMPACT_COUNT_THRESHOLD, LABELS, ROADMAP_SHEET, ROADMAP_VERBS, STEP_DETAIL, exactProgress, progressFigure, progressLabel, roadmapMatches, roadmapsHeading } from '../copy.js';
+import { t } from '../i18n/index.js';
 import './identity.css';
 
-export function RoadmapSheet({ sheet, view, band, guide = null, guideOpen = false, onAskAI, onShare, onExport, onSettings, onClose }) {
+export function RoadmapSheet({ sheet, view, band, guide = null, guideOpen = false, onAskAI, onCoach = null, onShare, onExport, onSettings, onClose }) {
   const { current, listTrees } = sheet;
   const [loaded, setLoaded] = useState(null);
   const roadmapsId = useId();
@@ -76,10 +77,11 @@ export function RoadmapSheet({ sheet, view, band, guide = null, guideOpen = fals
     onClose(via);
   };
 
+  // An act that tells its own event is given none here.
   const act = (callback, event, navigationKey = null) => {
     const run = (tx) => {
       onClose('act');
-      track(event.name, event.props);
+      if (event) track(event.name, event.props);
       return callback(tx);
     };
     if (navigationKey) return requestNavigation({ key: navigationKey, run });
@@ -102,6 +104,7 @@ export function RoadmapSheet({ sheet, view, band, guide = null, guideOpen = fals
   const sheetClass = activityPage ? 'st-roadmap-sheet--activity' : entryClass;
   const verbs = [
     { verb: 'askAI', label: ROADMAP_VERBS.askAI, Icon: Sparkles, callback: onAskAI },
+    { verb: 'coach', label: t('roadmap.coach.title'), Icon: MessagesSquare, callback: onCoach && ((transaction) => onCoach('sheet', { transaction })) },
     { verb: 'share', label: ROADMAP_VERBS.share, Icon: Share, callback: onShare },
     { verb: 'export', label: ROADMAP_VERBS.export, Icon: Download, callback: onExport },
     { verb: 'settings', label: ROADMAP_VERBS.settings, Icon: Sun, callback: onSettings },
@@ -155,9 +158,10 @@ export function RoadmapSheet({ sheet, view, band, guide = null, guideOpen = fals
                   <button
                     key={verb}
                     type="button"
-                    onClick={() => act(callback, {
+                    className={verb === 'coach' ? 'st-roadmap-sheet-coach' : undefined}
+                    onClick={() => (verb === 'coach' ? act(callback, null, 'coach:open') : act(callback, {
                       name: 'roadmap_verb', props: { verb, door: 'sheet', view: view === 'tree' ? 'graph' : 'board', band },
-                    }, verb === 'settings' ? 'sheet:settings' : null)}
+                    }, verb === 'settings' ? 'sheet:settings' : null))}
                   >
                     <Icon size={20} strokeWidth={1.7} aria-hidden />
                     <span>{label}</span>

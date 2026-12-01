@@ -161,7 +161,6 @@
   "gym.notes.byteCount": "{count} of {max} bytes",
   "gym.bodyweight.title": "Bodyweight",
   "gym.bodyweight.weighIn": "Weigh in",
-  "gym.bodyweight.date": "Date",
   "gym.bodyweight.save": "Save",
   "gym.bodyweight.empty": "No weigh-ins yet.",
   "gym.bodyweight.emptyLine": "Weigh in from the log and the number lands here.",

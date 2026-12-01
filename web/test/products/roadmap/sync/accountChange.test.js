@@ -7,18 +7,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomInt } from 'node:crypto';
+import { register } from 'node:module';
 import { hello } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
 import { Id } from '../../../../src/platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../../../src/platform/domain-kit/runner.js';
 import { FixedZone } from '../../../../src/platform/domain-kit/time.js';
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { registry } from '../../../../src/platform/sync/schema.js';
-import { CoachMessage, CoachProposal, CoachThread, Conversation, EndTurn, MintProposal, OpenTurn, WithdrawTurn } from '../../../../src/products/roadmap/domain/conversation.js';
+import { CoachMessage, CoachPictureRow, CoachProposal, CoachThread, Conversation, EndTurn, MintProposal, OpenTurn, WithdrawTurn } from '../../../../src/products/roadmap/domain/conversation.js';
 import { CreateRoadmap, CreateSubtree, DeleteRoadmap, WriteRoadmap } from '../../../../src/products/roadmap/domain/roadmaps.js';
 import { ChangeStep } from '../../../../src/products/roadmap/domain/steps.js';
 import { MarkStep } from '../../../../src/products/roadmap/domain/progress.js';
 import { environment } from '../../../platform/sync/fakes.js';
 import { browserWith } from '../../gym/harness.mjs';
+
+// Coach's own code, loaded where the browser keeps a row of its, reads its prompt as Vite hands it over.
+register('../../../jsxLoader.mjs', import.meta.url);
 
 const note = { nodes: ['n2'], edges: [['n1', 'n2']], revived: [], names: [{ id: 'n1', name: 'Read the wind' }] };
 
@@ -707,4 +711,55 @@ test('signed out, a conversation beside work on another’s public roadmap: the 
     note: null,
     discard: { title: 'Discard 1 roadmap, 1 conversation, and 1 change?', body: 'They are deleted from this browser. You can’t undo this.' },
   });
+});
+
+// The device rows Coach keeps, by kind, in every replica of the browser, a dormant one's included.
+const coachRows = (engine) => engine.device.replicas.flatMap((replica) => Object.keys(replica.device.roadmap ?? {}))
+  .filter((key) => /^(runningTurn|picture):/.test(key)).map((key) => key.split(':')[0]).sort();
+
+// A question asked with a photo, its turn left running: the turn's mark and the photo's row stand on the device.
+async function askedWithPhoto(runner, tree) {
+  const copy = { mediaType: 'image/jpeg', width: 4, height: 3, data: '/9j/4AAQ' };
+  const row = CoachPictureRow.of('picture0001', copy, copy);
+  const opened = await runner.runAct(new OpenTurn({ about: { treeId: tree }, question: 'What knot is this?', pictures: [row.picture], kept: { [row.id]: row.json } }));
+  assert.equal(opened.kind, 'committed');
+  return new Id(opened.result.coach, CoachMessage);
+}
+
+test('a sign-in’s Discard takes roadmap’s device rows from the browser with the signed-out work, a running turn’s mark and a photo’s row among them: no replica of the device keeps one (Roadmap Coach §11)', async (t) => {
+  const server = new Server();
+  const phone = await tab(t, ownDisk(), server, 'A');
+  assert.equal((await runnerOf(phone).runAct(new CreateRoadmap('Learn to row'))).kind, 'committed');
+  await sent(phone);
+  const engine = await tab(t, ownDisk(), server);
+  const made = await runnerOf(engine).runAct(new CreateRoadmap('Learn to sail'));
+  await askedWithPhoto(runnerOf(engine), String(made.result.tree));
+  const before = coachRows(engine);
+  engine.transport.account = 'A';
+  const due = roadmapDue(await engine.signIn('A'));
+  assert.equal((await engine.signIn('A', { decisions: { roadmap: 'discard' }, counted: { roadmap: due.counted } })).complete, true);
+  assert.deepEqual({ before, after: coachRows(engine), seat: engine.device.activeReplica.meta.state, conversations: coachOf(engine).conversations },
+    { before: ['picture', 'runningTurn'], after: [], seat: 'bound', conversations: [] });
+});
+
+test('where Coach is on, a sign-out ends each turn the browser marks before it sends what it holds, its finish takes Coach’s rows from the account’s replica, and a browser that keeps none loads nothing of Coach', async (t) => {
+  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const server = new Server();
+  const engine = await tab(t, ownDisk(), server, 'A');
+  const made = await runnerOf(engine).runAct(new CreateRoadmap('Learn to sail'));
+  assert.deepEqual([await accountChange.coachSignOutForgets(engine), await accountChange.coachSignOutBegins(engine), await accountChange.coachSeatWillChange(engine)],
+    [null, undefined, undefined]);
+  const coach = await askedWithPhoto(runnerOf(engine), String(made.result.tree));
+  await sent(engine);
+  await accountChange.coachSeatWillChange(engine);
+  const state = () => runnerOf(engine).read(RoadmapScopes.account, (read) => read.repository(CoachMessage).find(coach, 'drawn').state);
+  const untouched = state();
+  await accountChange.coachSignOutBegins(engine);
+  const forgets = await accountChange.coachSignOutForgets(engine);
+  assert.deepEqual({ untouched, ended: state(), rows: coachRows(engine), forgets }, { untouched: 'running', ended: 'interrupted', rows: ['picture'], forgets: ['picture:picture0001'] },
+    'no page runs the turn, so a seat about to change leaves it to the sign-out, which ends it as its record holds it');
+  await sent(engine);
+  await engine.beginSignOut();
+  assert.equal((await engine.finishSignOut({ choice: 'keep', forgetDeviceRows: { roadmap: forgets } })).complete, true);
+  assert.deepEqual(coachRows(engine), []);
 });

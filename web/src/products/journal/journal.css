@@ -282,7 +282,7 @@
 .journal-pip {
   width: 10px;
   height: 10px;
-  border-radius: 999px;
+  border-radius: 50%;
   box-sizing: border-box;
   background: color-mix(in srgb, var(--journal-ink) 26%, transparent);
   border: 1px solid var(--journal-swatch-edge);
@@ -304,12 +304,12 @@
   right: 0;
   bottom: -2px;
   height: 1px;
-  border-radius: 0.5px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--journal-energy) 45%, transparent);
 }
 .journal-tick-bar {
   width: 2.5px;
-  border-radius: 2px;
+  border-radius: var(--radius-pill);
   background: var(--journal-gap);
 }
 .journal-tick-bar:nth-child(1) { height: 5px; }
@@ -348,7 +348,7 @@
   color: var(--journal-ink);
   background: transparent;
   border: 1px solid var(--journal-swatch-edge);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-surface);
   font: inherit;
   resize: vertical;
 }
@@ -485,8 +485,8 @@ a.journal-link:focus-visible {
   outline: none;
   -webkit-tap-highlight-color: transparent;
 }
-.journal-track-mood { --head-w: 14px; --head-h: 14px; --head-r: 999px; --unset-w: 12px; --unset-h: 12px; }
-.journal-track-energy { --head-w: 6px; --head-h: 16px; --head-r: 3px; --unset-w: 5px; --unset-h: 14px; }
+.journal-track-mood { --head-w: 14px; --head-h: 14px; --unset-w: 12px; --unset-h: 12px; }
+.journal-track-energy { --head-w: 6px; --head-h: 16px; --unset-w: 5px; --unset-h: 14px; }
 
 /* The head centre runs between the insets, so every stop is spaced across the travel, not the bed. */
 .journal-track-bed,
@@ -501,7 +501,7 @@ a.journal-link:focus-visible {
   top: 50%;
   height: var(--journal-bed-h);
   transform: translateY(-50%);
-  border-radius: calc(var(--journal-bed-h) / 2);
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--journal-ink) 12%, transparent);
   overflow: hidden;
 }
@@ -525,7 +525,7 @@ a.journal-link:focus-visible {
   left: calc(var(--journal-inset) + (100% - 2 * var(--journal-inset)) * var(--i) / 10);
   width: var(--journal-tick-d);
   height: var(--journal-tick-d);
-  border-radius: 1px;
+  border-radius: 50%;
   transform: translate(-50%, -50%);
   background: color-mix(in srgb, var(--journal-ink) 20%, transparent);
   transition: background 120ms var(--ease-standard);
@@ -543,7 +543,7 @@ a.journal-link:focus-visible {
   top: 50%;
   height: var(--journal-bed-h);
   transform: translateY(-50%);
-  border-radius: calc(var(--journal-bed-h) / 2);
+  border-radius: var(--radius-pill);
   overflow: hidden;
 }
 .journal-track.is-empty .journal-track-fill { visibility: hidden; }
@@ -609,7 +609,7 @@ a.journal-link:focus-visible {
   width: var(--head-w);
   height: var(--head-h);
   box-sizing: border-box;
-  border-radius: var(--head-r);
+  border-radius: var(--radius-pill);
   border: var(--head-ring-w) solid var(--journal-head-ring);
   background: var(--head-fill);
   transform: translate(-50%, -50%);
@@ -648,7 +648,7 @@ a.journal-link:focus-visible {
   content: '';
   position: absolute;
   inset: calc(-1 * var(--head-ring-w));
-  border-radius: calc(var(--head-r) + var(--head-ring-w));
+  border-radius: var(--radius-pill);
 }
 /* The hold's structural mark: a static 1px ring whose CENTRELINE sits 6px clear of the head's edge —
    stroke +5.5 -> +6.5, clearing the 2 -> 4px focus band by 1.5px. That centreline is the canonical
@@ -660,7 +660,7 @@ a.journal-link:focus-visible {
   width: calc(var(--head-w) + 13px);
   height: calc(var(--head-h) + 13px);
   box-sizing: border-box;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--journal-head-ring);
   transform: translate(-50%, -50%);
 }
@@ -694,7 +694,7 @@ a.journal-link:focus-visible {
   width: var(--unset-w);
   height: var(--unset-h);
   box-sizing: border-box;
-  border-radius: var(--head-r);
+  border-radius: var(--radius-pill);
   border: var(--head-ring-w) solid var(--journal-swatch-edge);
   transform: translate(-50%, -50%);
   opacity: 0;
@@ -761,7 +761,7 @@ a.journal-link:focus-visible {
   width: var(--bloom-w, 220px);
   height: 180px;
   transform: translate(-50%, -50%);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   opacity: 0;
   background: radial-gradient(circle at 50% 50%, var(--bloom-c), transparent 70%);
 }
@@ -787,7 +787,7 @@ a.journal-link:focus-visible {
 .journal-flare-ring {
   width: var(--head-w);
   height: var(--head-h);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--mood-10);
   opacity: 0;
   animation: journal-flare-ring var(--dur) var(--journal-ease-settle) var(--d) 1 both;
@@ -795,7 +795,7 @@ a.journal-link:focus-visible {
 .journal-hold-ring {
   width: calc(var(--head-w) + 40px);
   height: calc(var(--head-h) + 40px);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--mood-0);
   opacity: 0;
   animation: journal-hold-ring 1020ms var(--journal-ease-settle) 1 both;
@@ -803,7 +803,7 @@ a.journal-link:focus-visible {
 .journal-mote {
   width: 1.5px;
   height: 1.5px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--mood-10);
   animation: journal-mote var(--mdur, 1000ms) var(--journal-ease-rise) 1 both;
 }
@@ -1084,7 +1084,7 @@ a.journal-link:focus-visible {
   height: 44px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid color-mix(in srgb, var(--lamp-400) 30%, transparent);
   background: color-mix(in srgb, var(--surface-card) 88%, transparent);
   color: var(--lamp-400);
@@ -1109,7 +1109,7 @@ a.journal-link:focus-visible {
   width: min(560px, 100%);
   background: var(--surface-card);
   border: 1px solid color-mix(in srgb, var(--lamp-400) 18%, transparent);
-  border-radius: var(--radius-lg, 16px);
+  border-radius: var(--radius-frame);
   box-shadow: var(--journal-panel-shadow);
   overflow: hidden;
 }
@@ -1190,7 +1190,7 @@ a.journal-link:focus-visible {
 .journal-highlight {
   background: color-mix(in srgb, var(--lamp-400) 26%, transparent);
   color: inherit;
-  border-radius: 3px;
+  border-radius: var(--radius-mark);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--lamp-400) 18%, transparent);
   animation: journal-flew 2600ms var(--ease-soft) forwards;
 }
@@ -1249,7 +1249,7 @@ a.journal-link:focus-visible {
   height: 26px;
   border: 1px solid var(--je-tab-line);
   border-right: 0;
-  border-radius: 8px 0 0 8px;
+  border-radius: var(--radius-mark) 0 0 var(--radius-mark);
   background: var(--je-tab-fill);
   color: var(--je-tab-ink);
   font: 700 9px/1 var(--font-text);
@@ -1465,7 +1465,7 @@ a.journal-link:focus-visible {
 .je-first {
   margin-top: 26px;
   padding: 18px 16px;
-  border-radius: 16px;
+  border-radius: var(--radius-surface);
   background: var(--surface-canvas);
 }
 .je-first-lead {
@@ -1764,7 +1764,7 @@ a.journal-link:focus-visible {
 .je-chip {
   padding: 5px 9px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-pill);
   background: var(--je-trail-fill);
   color: var(--text-secondary);
   font: 400 10px/1 var(--font-text);
@@ -1798,7 +1798,7 @@ a.journal-link:focus-visible {
   height: 40px;
   padding: 0 16px;
   border: 1px solid var(--border-default);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-card);
   box-shadow: var(--shadow-md);
   color: var(--text-secondary);
@@ -1822,7 +1822,7 @@ a.journal-link:focus-visible {
   width: min(420px, 100%);
   background: var(--surface-card);
   border: 1px solid color-mix(in srgb, var(--lamp-400) 22%, transparent);
-  border-radius: var(--radius-lg, 16px);
+  border-radius: var(--radius-frame);
   box-shadow: var(--journal-panel-shadow);
   padding: 26px 26px 20px;
 }
@@ -1851,7 +1851,7 @@ a.journal-link:focus-visible {
   flex: none;
   width: 42px;
   height: 24px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--journal-ink-dim) 30%, transparent);
   transition: background var(--duration-base, 280ms) var(--ease-standard);
 }
@@ -1882,7 +1882,7 @@ a.journal-link:focus-visible {
 .journal-nudge-channel { display: flex; gap: 8px; margin-top: 18px; }
 .journal-nudge-chip {
   padding: 7px 14px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid color-mix(in srgb, var(--journal-ink-dim) 30%, transparent);
   background: none;
   color: var(--journal-ink-dim);
@@ -1958,7 +1958,7 @@ a.journal-link:focus-visible {
   padding: 18px 20px;
   background: color-mix(in srgb, var(--surface-card) 70%, transparent);
   border: 1px solid color-mix(in srgb, var(--lamp-400) 14%, transparent);
-  border-radius: var(--radius-lg, 16px);
+  border-radius: var(--radius-frame);
 }
 .journal-week-count {
   color: var(--journal-ink-dim);
@@ -1974,7 +1974,7 @@ a.journal-link:focus-visible {
   width: 100%;
   max-width: 44px;
   aspect-ratio: 1;
-  border-radius: 6px;
+  border-radius: var(--radius-mark);
   border: 1px solid var(--journal-swatch-edge);
 }
 .journal-week-energy { position: relative; display: flex; gap: 2px; align-items: flex-end; height: 10px; }
@@ -1985,10 +1985,10 @@ a.journal-link:focus-visible {
   right: 0;
   bottom: -2px;
   height: 1px;
-  border-radius: 0.5px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--journal-energy) 45%, transparent);
 }
-.journal-week-bar { width: 3px; height: 100%; border-radius: 1px; background: color-mix(in srgb, var(--journal-ink-dim) 26%, transparent); }
+.journal-week-bar { width: 3px; height: 100%; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--journal-ink-dim) 26%, transparent); }
 .journal-week-bar.is-on { background: var(--journal-energy); }
 .journal-week-dow { color: var(--journal-ink-dim); font: 400 10px/1 var(--font-text); font-variant-numeric: tabular-nums; }
 
@@ -2012,7 +2012,7 @@ a.journal-link:focus-visible {
 .journal-zoom-cell {
   width: 15px;
   height: 15px;
-  border-radius: 3px;
+  border-radius: 20%;
   border: 1px solid color-mix(in srgb, var(--journal-ink-dim) 16%, transparent);
   padding: 0;
   cursor: pointer;
@@ -2073,7 +2073,7 @@ a.journal-link:focus-visible {
   width: 268px;
   box-sizing: border-box;
   padding: 16px 18px 14px;
-  border-radius: 16px;
+  border-radius: var(--radius-surface);
   border: 1px solid color-mix(in srgb, var(--lamp-400) 26%, transparent);
   background: var(--surface-card);
   box-shadow: var(--shadow-lg);
@@ -2130,7 +2130,7 @@ a.journal-link:focus-visible {
   align-items: center;
   gap: 10px;
   padding: 6px 10px 6px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--lamp-400) 8%, transparent);
 }
 .journal-talk-play {
@@ -2141,7 +2141,7 @@ a.journal-link:focus-visible {
   height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--lamp-400) 13%, transparent);
   color: var(--lamp-400);
   cursor: pointer;
@@ -2164,7 +2164,7 @@ a.journal-link:focus-visible {
 .journal-talk-wave span {
   flex: none;
   width: 2px;
-  border-radius: 1px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--lamp-400) 55%, transparent);
 }
 /* The journal's dim ink: by night the secondary text (#B6B5B0, 8.56:1 on the card) where the board draws the tertiary
@@ -2186,7 +2186,7 @@ a.journal-link:focus-visible {
   height: 20px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--text-tertiary);
   cursor: pointer;

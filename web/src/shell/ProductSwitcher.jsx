@@ -19,9 +19,9 @@ export function ProductSwitcher({ current }) {
 
 export default ProductSwitcher;
 
-const row = { display: 'inline-flex', gap: 4, background: 'var(--surface-canvas)', borderRadius: 'var(--radius-full)', padding: 4 };
+const row = { display: 'inline-flex', gap: 4, background: 'var(--surface-canvas)', borderRadius: 'var(--radius-pill)', padding: 4 };
 const pill = {
-  fontFamily: 'var(--font-text)', fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--text-tertiary)',
-  textDecoration: 'none', borderRadius: 'var(--radius-full)', padding: '6px 14px',
+  fontFamily: 'var(--font-text)', fontSize: 'var(--text-xs)', fontWeight: 400, color: 'var(--text-tertiary)',
+  textDecoration: 'none', borderRadius: 'var(--radius-pill)', padding: '6px 14px',
 };
-const pillOn = { background: 'var(--neutral-0)', color: 'var(--text-primary)', fontWeight: 800, boxShadow: 'var(--shadow-xs)' };
+const pillOn = { background: 'var(--neutral-0)', color: 'var(--text-primary)', fontWeight: 500, boxShadow: 'var(--shadow-xs)' };

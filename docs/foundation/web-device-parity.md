@@ -34,7 +34,8 @@ that one left closed. Roadmap ([Roadmap on the sync engine](roadmap-on-the-engin
 ([Journal Talk](journal-talk.md)). The iOS release, which does not wait for this work (R-4).
 
 **Depends on:** the sync engine and the domain kit as built; gym Coach's move for Coach in §4; the
-browser's installation credential ([Roadmap Coach](roadmap-coach.md) §11) for signed-out Coach.
+browser's installation credential ([Roadmap Coach](roadmap-coach.md) §11), which a signed-out Coach
+asks on.
 
 ## §1 Principles
 
@@ -69,9 +70,11 @@ Signed out, the gym room is the room, on the browser's `anon` replica.
 
 - **What it holds:** routines, movements, workouts and weigh-ins, as on the phones.
 - **What it leaves out, as the phones do:** Notes, shares, log shares and the connected log, which
-  need the account, and Coach until the browser holds an installation credential. The web's forms
-  for a past workout and for correcting one are left out too: each is a server command, which a
-  signed-out replica never sends. (R-5)
+  need the account. The web's forms for a past workout and for correcting one are left out too: each
+  is a server command, which a signed-out replica never sends. (R-5)
+- **Coach** is left out, where the phones offer it signed out. A signed-out Coach asks on the
+  browser's installation credential ([Roadmap Coach](roadmap-coach.md) §11), and gym's room on the
+  web does not ask on it.
 - **What it says.** Nothing of where the work is kept, as on the iPhone. A browser can clear a
   site's data where a phone cannot, and the room does not say so. (R-6)
 

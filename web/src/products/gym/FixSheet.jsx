@@ -9,9 +9,12 @@ import { readSetFields } from './correction/correction.js';
 
 // Fix set on a phone, from a set of the log (WL.5 · 390): Cancel and Save in its head, the load focused over the reps'
 // stepper, the set's note, and Delete set last. The load is typed in kilograms, as every gym field is, and says what it also
-// reads in pounds. It sends only the load, reps and note that changed.
-// `set` is the table's cell; `onSave(changes)` answers null when the fix landed and the refusal to draw when it did not.
+// reads in pounds. It sends only the load, reps and note that changed. A cell with no set id is a new set, prefilled from the
+// one before it: the sheet is Add a set, Save sends its load and reps, and it has no note and no Delete.
+// `set` is the table's cell; `onSave(changes)` answers null when the write landed and the refusal to draw when it did not.
 export function FixSheet({ set, ordinal, movement, day, exercise = null, note = '', onSave, onDelete, onClose }) {
+  const fresh = set.setId === null;
+  const title = fresh ? t('gym.logbook.addSetItem') : t('gym.fix.title');
   const shownLoad = fmtKg(set.weightKg);
   const [load, setLoad] = useState(shownLoad);
   const [reps, setReps] = useState(String(set.reps));
@@ -31,19 +34,20 @@ export function FixSheet({ set, ordinal, movement, day, exercise = null, note = 
     const parsed = readSetFields({ weightKg: load, reps, note: text });
     if (parsed.reason) { setRefusal(parsed.reason); return; }
     const weightKg = load === shownLoad ? set.weightKg : parsed.value.weightKg;
-    const changes = { ...(weightKg !== set.weightKg ? { weightKg } : {}), ...(parsed.value.reps !== set.reps ? { reps: parsed.value.reps } : {}),
-      ...(text !== note ? { note: text } : {}) };
+    const changes = fresh ? { weightKg, reps: parsed.value.reps }
+      : { ...(weightKg !== set.weightKg ? { weightKg } : {}), ...(parsed.value.reps !== set.reps ? { reps: parsed.value.reps } : {}),
+        ...(text !== note ? { note: text } : {}) };
     setBusy(true);
     const refused = await onSave(changes);
     setBusy(false);
     if (refused) setRefusal(refused);
   };
   return (
-    <Sheet label={t('gym.fix.title')} onClose={onClose} className="gym-fix-sheet">
+    <Sheet label={title} onClose={onClose} className="gym-fix-sheet">
       <form onSubmit={save}>
-        <header className="gym-fix-sheet-head">
+        <header className="gym-sheet-bar">
           <button type="button" onClick={onClose} disabled={busy}>{t('gym.common.cancel')}</button>
-          <span><strong>{t('gym.fix.title')}</strong><small>{t('gym.logbook.fixSubtitle', { ordinal, movement, day })}</small></span>
+          <span><strong>{title}</strong><small>{t('gym.logbook.fixSubtitle', { ordinal, movement, day })}</small></span>
           <button type="submit" className="is-save" disabled={busy || Boolean(noteRefusal)}>{t('gym.common.save')}</button>
         </header>
         <label className="gym-fix-sheet-load">
@@ -61,13 +65,13 @@ export function FixSheet({ set, ordinal, movement, day, exercise = null, note = 
           </label>
           <button type="button" aria-label={t('gym.logbook.moreReps')} onClick={() => step(1)}><Plus size={18} aria-hidden="true" /></button>
         </span>
-        <label className="gym-fix-sheet-note">
+        {!fresh && <label className="gym-fix-sheet-note">
           <span>{t('gym.logbook.note')}</span>
           <input name="note" value={text} placeholder={t('gym.logbook.addNote')} aria-invalid={Boolean(noteRefusal)} onChange={(event) => { setRefusal(null); setText(event.target.value); }} />
           {showsSetNoteCount(text) && <small className={isSetNoteOverCap(text) ? 'gym-name-count is-over' : 'gym-name-count'}>{setNoteCountLabel(text)}</small>}
-        </label>
+        </label>}
         {(refusal || noteRefusal) && <p id="gym-fix-sheet-refusal" className="gym-fix-sheet-refusal" role="alert">{refusal ?? noteRefusal}</p>}
-        <button type="button" className="gym-fix-sheet-delete" onClick={onDelete} disabled={busy}>{t('gym.logbook.deleteSet')}</button>
+        {!fresh && <button type="button" className="gym-fix-sheet-delete" onClick={onDelete} disabled={busy}>{t('gym.logbook.deleteSet')}</button>}
       </form>
     </Sheet>
   );

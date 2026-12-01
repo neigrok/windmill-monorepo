@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PersonStanding, Plus, Rows3, Share2 } from 'lucide-react';
+import { PersonStanding, Plus, Rows3, Share2, X } from 'lucide-react';
 import { Button, useMediaQuery } from '../../design-system/index.js';
 import { Id } from '../../platform/domain-kit/entities.js';
 import { registerRoomActions } from '../../shell/roomActions.jsx';
 import { Back } from './Back.jsx';
 import { failureReason, GymRefusal, isStoreFailure } from './errors.js';
-import { useBodyweight, WeighInSheet, BodyweightChart } from './bodyweight/Bodyweight.jsx';
+import { useBodyweight, WeighIn, BodyweightChart } from './bodyweight/Bodyweight.jsx';
 import { deleteFailure, fixFailure } from './fix.js';
 import { FixSheet } from './FixSheet.jsx';
 import { t } from './i18n/index.js';
@@ -85,8 +85,8 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId, pagePosit
   const firstPull = reads.phase === 'ready' && !complete;
   const bands = useMemo(() => logTable({
     sessions: bodyweightOnly ? reads.data?.trained ?? [] : sessions, next: history.data?.next ?? null, weighIns: weights.rows,
-    catalog: log.catalog, progress: log.progress?.data ?? null, filters, notes: new Set(notes.keys()), marksClosed: true, zone: deviceZone,
-  }), [history.data, weights.rows, log.catalog, log.progress?.data, hash, reads.data, hiddenSessions.size, held.data]);
+    catalog: log.catalog, filters, notes: new Set(notes.keys()), marksClosed: true, zone: deviceZone,
+  }), [history.data, weights.rows, log.catalog, hash, reads.data, hiddenSessions.size, held.data]);
   const filtered = Boolean(filters.year || filters.exercise || filters.routine || bodyweightOnly);
   const from = historyHref(filters);
 
@@ -106,8 +106,19 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId, pagePosit
     window.location.hash = historyHref(filters, { year: null, month: null, exercise: '', routine: '', only: '', selected: null });
   };
 
-  const weighIn = useCallback(() => { logStep('gym_action', { screen: 'log', action: 'open', item: 'weigh_in' }); setWeighing({ day: null }); }, []);
-  const fixWeighIn = useCallback((day) => { logStep('gym_action', { screen: 'log', action: 'fix', item: 'weigh_in' }); setWeighing({ day }); }, []);
+  // A weigh-in hangs from the control that opened it: the shell bar's Weigh in, a band's weight, a row, a dot. Pressed again
+  // while its weigh-in is open, that control closes it, and nothing is told opened twice.
+  const weighingNow = useRef(null);
+  weighingNow.current = weighing;
+  const toggleWeighing = useCallback((day, opener, action) => {
+    if (opener && weighingNow.current?.opener === opener && weighingNow.current.day === day) { setWeighing(null); return; }
+    logStep('gym_action', { screen: 'log', action, item: 'weigh_in' });
+    setWeighing({ day, opener });
+  }, []);
+  const weighIn = useCallback((opener = null) => toggleWeighing(null, opener, 'open'), [toggleWeighing]);
+  const fixWeighIn = useCallback((day, opener = null) => toggleWeighing(day, opener, 'fix'), [toggleWeighing]);
+  // A navigation inside the log — a filter, a day's address — takes the weigh-in's opener with it, and closes it unsaved.
+  useEffect(() => { setWeighing(null); }, [hash]);
   const lease = useRef(null);
   useEffect(() => {
     lease.current = registerRoomActions();
@@ -218,8 +229,9 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId, pagePosit
       share: signedIn ? <ShareWorkout sessionId={band.sessionId} /> : null,
     }),
     weighIn: fixWeighIn,
+    weighing: (day) => weighing?.day === day,
     removeWeighIn: (day) => weights.remove(day),
-  }), [api, anonymous, signedIn, from, heldSets, notes, log, weights, fixWeighIn]);
+  }), [api, anonymous, signedIn, from, heldSets, notes, log, weights, fixWeighIn, weighing]);
 
   const exerciseName = log.catalog.find((exercise) => exercise.id === filters.exercise)?.name ?? (filters.exercise ? t('gym.log.unknownMovement') : null);
   const routineName = (history.data?.routines ?? []).find((routine) => routine.id === filters.routine)?.name ?? (filters.routine ? t('gym.logbook.otherRoutine') : null);
@@ -258,7 +270,7 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId, pagePosit
     : summary && summary.sessions > 0 ? historyTotals(summary, unit)
     : t('gym.logbook.loadsIn', { unit });
   const foot = bodyweightOnly || !ready || !sessions.length ? null
-    : { state: history.data?.next ? ({ idle: 'more', loading: 'loading', failed: 'failed' }[history.more]) : complete ? 'end' : null, onLoad: history.load };
+    : { state: history.data?.next ? ({ idle: 'more', loading: 'loading', failed: 'failed' }[history.more]) : null, onLoad: history.load };
   // An old address of a set the workout no longer holds says so; one of a workout the log does not draw says why.
   const workout = sessionId ? sessions.find((session) => session.id === sessionId) : null;
   const notice = workout && fixSetId && !workout.sets.some((set) => set.id === fixSetId) ? t('gym.fix.setGone')
@@ -286,7 +298,7 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId, pagePosit
         <div className="gym-log-caption">
           {!narrow && chips.length > 0 && <span className="gym-log-filters">
             {chips.map(([kind, value, clear]) => <span className="gym-log-chip" key={kind}>{value}
-              <button type="button" aria-label={t('gym.logbook.clearFilter', { filter: value })} onClick={clear}>×</button></span>)}
+              <button type="button" aria-label={t('gym.logbook.clearFilter', { filter: value })} onClick={clear}><X size={12} aria-hidden="true" /></button></span>)}
             <button type="button" className="gym-log-clear" onClick={clearAll}>{t('gym.logbook.clearAll')}</button>
           </span>}
           {caption && <span className="gym-log-count">{caption}</span>}
@@ -323,15 +335,19 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId, pagePosit
         {signedIn && <InThisBrowser log={log} placement="wide" />}
         {rail}
       </aside>}
-      {weighing && <WeighInSheet key={weighing.day ?? 'new'} unit={unit}
+      {weighing && <WeighIn key={weighing.day ?? 'new'} unit={unit} opener={weighing.opener} narrow={narrow}
         entry={weighing.day ? weights.rows.find((row) => row.dateLocal === weighing.day) ?? null : null} fixedDate={weighing.day}
         onSave={async (write) => { const refused = await weights.save(write); if (!refused) setWeighing(null); return refused; }}
         onDelete={weighing.day ? (day) => { weights.remove(day); setWeighing(null); } : null}
         onClose={() => setWeighing(null)} />}
-      {sheet && <FixSheet key={sheet.cell.setId} set={sheet.cell} ordinal={sheet.index + 1} movement={sheet.row.name ?? t('gym.log.unknownMovement')}
+      {sheet && <FixSheet key={sheet.cell.setId ?? 'new'} set={sheet.cell} ordinal={sheet.index + 1} movement={sheet.row.name ?? t('gym.log.unknownMovement')}
         day={dayLabel(sheet.band.startedAt)} exercise={log.catalog.find((exercise) => exercise.id === sheet.row.exerciseId) ?? null}
         note={notes.get(sheet.cell.setId) ?? ''}
-        onSave={async (changes) => { const answer = await editor.fix(sheet.band, sheet.row, sheet.cell, changes); if (!answer) setSheet(null); return answer?.refusal ?? null; }}
+        onSave={async (changes) => {
+          const answer = sheet.cell.setId ? await editor.fix(sheet.band, sheet.row, sheet.cell, changes) : await editor.add(sheet.band, sheet.row, changes);
+          if (!answer?.refusal) setSheet(null);
+          return answer?.refusal ?? null;
+        }}
         onDelete={() => { editor.remove(sheet.band, sheet.row, sheet.cell); setSheet(null); }}
         onClose={() => { editor.cancelled(); setSheet(null); }} />}
     </section>

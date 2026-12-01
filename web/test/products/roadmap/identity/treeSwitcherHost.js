@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { createServer } from 'vite';
-import { beacon, withBrowserErrors } from '../browserFixture.js';
+import { beacon, roomPage, withBrowserErrors } from '../browserFixture.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const entry = `
@@ -52,7 +52,7 @@ export function createTreeSwitcherHost(name) {
           configureServer(vite) {
             vite.middlewares.use('/tree-switcher-test', (_request, response) => {
               response.setHeader('Content-Type', 'text/html');
-              response.end('<!doctype html><meta name="viewport" content="width=device-width"><div id="fixture" style="width:200px"></div><div id="blank" style="margin-top:300px;height:100px">Outside</div><script type="module" src="/tree-switcher-entry.js"></script>');
+              response.end('<!doctype html><meta name="viewport" content="width=device-width">' + roomPage + '<div id="fixture" style="width:200px"></div><div id="blank" style="margin-top:300px;height:100px">Outside</div><script type="module" src="/tree-switcher-entry.js"></script>');
             });
           },
         }], optimizeDeps: { include: ['react', 'react-dom/client', 'lucide-react'] },

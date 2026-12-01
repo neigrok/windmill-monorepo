@@ -27,8 +27,8 @@ conversations, in `web/src/products/roadmap/domain/conversation.js` and
 `packages/api-contract/roadmap/domain/conversation-actions.json`; and a proposal decided, applied as the person's own act
 and settled, rejected, and marked undone once its Undo took something back (§7), in
 `web/src/products/roadmap/domain/apply.js` and `apps/ios/Domain/Sources/RoadmapDomain/Coach/Apply.swift`, proven by
-`packages/api-contract/roadmap/domain/apply-actions.json` and the `Roadmap Coach §7` scenes of `undo.json`; the iPhone offers
-Apply and Reject, the web not yet. Signed out, the records reach the account at sign-in with the roadmaps they name, and the sign-in
+`packages/api-contract/roadmap/domain/apply-actions.json` and the `Roadmap Coach §7` scenes of `undo.json`; the iPhone and the
+web offer Apply and Reject. Signed out, the records reach the account at sign-in with the roadmaps they name, and the sign-in
 question on the web and the iPhone counts the conversations (§11). What a turn writes beyond its opening and end, its calls
 and receipts among them, and History's read are built on both domains (`turnRecords.js`, `TurnRecords.swift`, proven by
 `turn-records-actions.json`), and the iPhone claims the context's vectors too. On the iPhone a turn runs: Coach in the room,
@@ -37,7 +37,19 @@ copy, with its composer, a photo, conversation, receipts and Undo, History and W
 review drawing the changes on the Graph and listing them, and Apply as one act with Undo (`apps/ios/App/Sources/Roadmap/Coach/`).
 The check of `draft_step` (§6.2) is built on both domains, which claim its vectors; the iPhone's New step form offers it,
 where Coach fills the form's draft and the form's Create writes the step (§8). The web's form has no composer.
-No turn runs on the web yet. The roadmap's AI today is tending: a server-side agent that edits a
+On the web a turn runs behind a switch that is off for people (`web/src/products/roadmap/coach/coachSwitch.js`): the page's
+Coach (`coach/roadmapCoach.js`) runs it on the Coach engine with roadmap's profile and host over the room's standing roadmap,
+each direct write through the room's doors with its receipt and its Undo's fate, each proposal minted, a turn a closed tab
+left read back or ended, and a running turn ended before the seat changes (`coach/README.md`). Behind the same switch the
+room draws it (`coach/useRoomCoach.js`, `coach/RoomCoach.jsx`): the panel docked beside the room in a window of 1160px or wider, where
+the room keeps 744px and lays out for the width it has, a bottom sheet from 744px and a page on a phone, opened from the row, ⌘K, the roadmap sheet and a step's menu, with the conversation, a
+photo, receipts and Undo in the room's band, History and What Coach Read, for an owner and for a reader, and a signed-out
+browser asks on its installation credential (§11). The direct writes of one turn stand there as one band, whose Undo
+takes back every one of them, and Coach's band waits for a band that holds a delete. A proposal stands as a card in its conversation
+(`coach/proposal/useRoomProposals.jsx`): Review draws it on the Board or the Graph beside a docked Coach, with Apply in
+the review bar, and opens the review sheet below the docking width; Apply, Reject, the review's opening and the Undo
+of an Apply are the domain's acts on the device's copy, and a row found `applying` is settled as the room mounts on a seat. The
+roadmap's AI today is tending: a server-side agent that edits a
 roadmap at once from one sentence (`backend/products/roadmap`, `TendingApi`). What a person
 sees of Coach is ruled in the [design canon](../design/roadmap-coach.md); this document says how it
 is built. The build order lives in the Roadmap Coach roadmap tree, which the dogfood tree
@@ -725,8 +737,8 @@ A turn runs as the [Coach engine](coach-engine.md) says: its loop, Stop and what
 its gate (§6), its access states (§7) and its AI client (§4). This section says what roadmap gives
 it.
 
-**The first content.** The earlier conversation, at most 24 turns and 24,000 bytes; the context
-(§5); one picture when the person added one; and the question.
+**The first content.** The earlier conversation in canonical form, each message under its speaker, at
+most 24 turns and 24,000 bytes; the context (§5); one picture when the person added one; and the question.
 
 **The gate.** Beyond the engine's rules, roadmap's tool host refuses:
 
@@ -738,8 +750,8 @@ it.
 A turn proposes once about each roadmap. The tool host's propose route keeps the roadmaps the turn has proposed about and
 the ability refuses another proposal about one of them as `one-proposal`, before anything else is read
 (`propose_roadmap_change.json` holds it); the profile names no group, since the engine's group counts a turn, not a
-roadmap. The profile counts toward the write cap every ability that runs and is not a read. Gym's rule on
-minted ids has no part here (§6).
+roadmap. The profile counts toward the write cap every ability that is not a read, the proposal among them. Gym's
+rule on minted ids has no part here (§6).
 
 **A turn from the New step form.** A turn asked from the New step form is about the form's roadmap and is offered its
 reads and `draft_step` alone: not `list_trees`, which only a conversation about every roadmap is offered, and no direct
@@ -872,8 +884,12 @@ Coach goes live, on the web and on the iPhone, only when it works signed out too
   §5 says. Work that changes no roadmap of the device's own joins the account without a question, its
   conversations with it.
 - **A credential to ask with, in the browser.** The AI service admits an installation on a pass the
-  backend signs for an installation credential. The iPhone holds one already; no such credential
-  exists in the browser yet.
+  backend signs for an installation credential. The browser holds one as the iPhone does: issued for
+  the first question asked signed out, kept in the browser's storage through sign-in and sign-out,
+  and sent to the pass door alone and with no cookie. It is bound to the account once a sign-in has
+  completed, the engine signed in and the device the account's: a sign-in whose question is still to
+  be answered, or is cancelled, binds nothing. From then on a question asked signed out in that
+  browser meets the sign-in state (`web/src/platform/ai/README.md`).
 
 ## §12 What retires, and what stays
 
@@ -940,7 +956,14 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
   iPhone, where the tool host throws it to its caller, by the wiring that calls it, as `roadmap_write`
   with the write `coachUndo`.
 - The backend logs nothing of a turn but the pass it signed.
-- The iPhone's are listed in its observability document (`docs/IOS_OBSERVABILITY.md`); the web's will be in its notes when built.
+- The iPhone's are listed in its observability document (`docs/IOS_OBSERVABILITY.md`), the web's in `web/OBSERVABILITY.md`:
+  what a turn tells there (`roadmap_coach_turn`, `roadmap_coach_ability`, `roadmap_coach_ask_refused`, `roadmap_coach_stopped`,
+  `roadmap_coach_write_undone`), what its screens tell (`roadmap_coach_opened`, whose `entry` on the web is `row`, `key`,
+  `more`, `sheet`, `step`, `link` or `traverse`, with the `frame` it showed in; `roadmap_coach_history_opened`,
+  `roadmap_coach_read_opened` and `roadmap_coach_conversation_deleted` with its `outcome`; `roadmap_coach_picture_added`,
+  `roadmap_coach_picture_failed` and `roadmap_coach_picture_removed`, whose one `source` on the web is `file`; `roadmap_proposal_review_opened`,
+  `roadmap_proposal_decided` and `roadmap_proposal_undone`) and the operations `roadmap-coach-turn`, `roadmap-coach-screen` and
+  `roadmap-coach-apply`.
 
 ## §14 What must be built beneath Coach
 
@@ -974,7 +997,7 @@ states them. This document's own:
 | R-8 | How "you asked for exactly this" is enforced | By the prompt. The catalog's shape keeps a direct write to one step that removes nothing, and the gate keeps it within the turn's volume. (2026-11-15) |
 | R-9 | What `merge` and `split` do | As §7's table says. (2026-11-15) |
 | R-10 | An applied proposal the server then refuses | A proposal is applied on the device and then synced, and the server can refuse the synced change: a cap reached by an edit elsewhere, a roadmap deleted or no longer the person's. The refusal stands as it does for a person's own edit, and the record stays `applied`. A person's own edit is no longer shown as refused for what happened elsewhere, and what cannot land is listed in one place ([Roadmap on the sync engine](roadmap-on-the-engine.md) §5). (2026-11-15, revised 2026-11-17) |
-| R-11 | One allowance while gym's Coach is metered elsewhere | Roadmap Coach is built beside gym's move and goes live only after the server's gym Coach has closed ([Gym Coach on the AI service](gym-coach-on-ai-service.md) §8), so a person never holds two allowances for Coach. (2026-11-15) |
+| R-11 | One allowance while gym's Coach is metered elsewhere | On the web, Roadmap Coach opens once it is proven signed in and signed out on the live site: the web's gym Coach already asks the AI service, so a person on the web holds one allowance for Coach. On the iPhone it goes live only after the server's gym Coach has closed ([Gym Coach on the AI service](gym-coach-on-ai-service.md) §8). (2026-11-15, revised 2026-11-30) |
 | R-12 | The Windmill One button on the web | The web shows no such button while Windmill One cannot be bought there. It says the allowance is used up and when it returns. (2026-11-15) |
 | R-13 | The copy Coach's abilities run on | The device's replica of the sync engine, once roadmap has moved onto it. Nothing of Coach is built on roadmap's former sync. (2026-11-17) |
 | R-14 | Coach on the iPhone | In the iPhone's first release of the Roadmap room, on the same catalog, vectors and records. (2026-11-17) |

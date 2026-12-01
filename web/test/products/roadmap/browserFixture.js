@@ -12,6 +12,10 @@ export function fixtureNodes(total) {
   ];
 }
 
+// A host that mounts a part of the room on a bare page makes the page the room: its body is the container the room's
+// style sheets ask for the room's width (`st-room`, the room root's own in skilltree.css).
+export const roomPage = '<body style="container: st-room / inline-size">';
+
 export const beacon = `
 export const SESSION_KEY_STORAGE = 'windmill:beacon:key';
 export const DEV_OPT_IN_STORAGE = 'windmill:beacon:dev';

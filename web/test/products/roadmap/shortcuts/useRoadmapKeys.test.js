@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleRoomKey, handleRoomPaste } from '../../../../src/products/roadmap/shortcuts/useRoadmapKeys.js';
 
-function room(t, { covered = false, typing = false, field = typing, boardActive = true, activityEnabled = true, canTend = false, tendOpen = false, findable = true, deleted = true, switches = true } = {}) {
+function room(t, { covered = false, typing = false, field = typing, boardActive = true, activityEnabled = true, canTend = false, tendOpen = false, findable = true, deleted = true, switches = true, coach = null } = {}) {
   const calls = [];
   const realDocument = globalThis.document;
   globalThis.document = { activeElement: typing ? { tagName: field ? 'INPUT' : 'DIV', isContentEditable: !field } : { tagName: 'BUTTON' } };
@@ -19,6 +19,7 @@ function room(t, { covered = false, typing = false, field = typing, boardActive 
     focusCamera: act('focusCamera'), showAllSteps: act('showAllSteps'), toggleShortcuts: act('shortcuts'),
     deleteSelection: () => { calls.push('deleteSelection'); return deleted; },
     openComposer: act('composer'),
+    ...(coach ? { coach: { covers: coach.covers === true, underDialog: () => coach.underDialog === true, summon: act('coach') } } : {}),
   };
   const event = (chord) => ({ preventDefault: () => calls.push('preventDefault'), ...chord });
   return {
@@ -140,6 +141,25 @@ test('⌘K toggles Ask AI where it can, Escape closes it first, and a key alread
   const handled = room(t);
   handled.key({ key: 'z', metaKey: true, defaultPrevented: true });
   assert.deepEqual(handled.calls, []);
+});
+
+test('where Coach stands in the room ⌘K summons it, over a step and while typing, and waits under a dialog; while Coach covers the room every other key and a paste are its own', (t) => {
+  const beside = room(t, { coach: {} });
+  beside.key({ key: 'k', metaKey: true });
+  beside.key({ key: 'K', ctrlKey: true });
+  beside.key({ key: 'z', metaKey: true });
+  assert.deepEqual(beside.calls, ['preventDefault', ['coach', 'key'], 'preventDefault', ['coach', 'key'], 'preventDefault', 'undo']);
+  const overStep = room(t, { coach: {}, covered: true, typing: true });
+  overStep.key({ key: 'k', metaKey: true });
+  assert.deepEqual(overStep.calls, ['preventDefault', ['coach', 'key']]);
+  const underDialog = room(t, { coach: { underDialog: true }, covered: true });
+  underDialog.key({ key: 'k', metaKey: true });
+  assert.deepEqual(underDialog.calls, []);
+  const covering = room(t, { coach: { covers: true } });
+  for (const chord of [{ key: 'z', metaKey: true }, { key: 'g' }, { key: '/' }, { key: '?' }, { key: 'Escape' }, { key: 'Backspace' }]) covering.key(chord);
+  covering.paste();
+  covering.key({ key: 'k', metaKey: true });
+  assert.deepEqual(covering.calls, ['preventDefault', ['coach', 'key']]);
 });
 
 test('in a text field ⌘Z and ⇧⌘Z belong to the field', (t) => {

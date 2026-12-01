@@ -102,8 +102,15 @@ pointer, and once as it comes into view on a phone
   night under the same rules — journal a cool ink-black, gym a verdigris-grey stone.
 - **Type**: one typeface. Every surface sets all its text in one face: **Inter** on web, the
   system face on iOS (SF) and Android (Roboto). Weight and size carry hierarchy, never a second
-  family. A product room's page title is Bold 32px on a 40px line, 28px on a 36px line at narrow
-  width, letter-spacing 0 (Gym Figma style `Gym/Web/Title`). Gym's numerals are tabular figures
+  family. On web the shared parts set their words at 400 and 500 — Button, Tag and a Toast's action
+  at 500; Tabs, SegmentedControl and a Toast's sentence at 400 — so no page is anchored by heavy
+  labels. The app's bar follows: the current room at 500, told by its ink, the other rooms at 400,
+  and an Avatar's initial at 500; its account menu sets the person's name and the Appearance label
+  at 500 and its rows at 400. The public pages' headers and footers set theirs at 400 and 500 too,
+  the wordmark aside (Logo). Gym web sets every word in one ramp of nine roles at 400 and 500,
+  where ink, not weight, separates primary from secondary (Gym Figma type ramp, `--gym-type-*` in
+  `web/src/products/gym/gymTokens.css`). A product room's page title is 500 at 32px on a 40px line,
+  −0.022em, 28px on a 36px line under 744px (Gym Figma style `Gym/Web/Title`). Gym's numerals are tabular figures
   (OpenType `tnum`), so a column of loads lines up, and a count readout ("6/17 done") anywhere is
   tabular too. Two exceptions on every surface: code and API keys are set in the system monospace,
   and **Caveat** is the ink-notes hand, used only for Journal's ink notes (the first-run notes under
@@ -135,10 +142,25 @@ pointer, and once as it comes into view on a phone
 - **Shadows**: soft, warm-tinted, low-opacity (`rgba(33,27,19,…)`), 4 levels from `xs` to
   `lg`. A separate glow-shadow system (`--glow-olive`, `--glow-gold`, `--glow-terracotta`,
   `--glow-ember`) exists for products that light things up.
-- **Corner radii**: generously rounded throughout — 8px (chips/inputs) up to 32px (large
-  cards), full pill for buttons/tags/tabs.
-- **Cards**: white surface, 24px radius, 1px subtle border, soft shadow; `hoverable` cards
-  lift 2px and deepen their shadow on hover — no colored left-border accent.
+- **Corner radii**: four steps, one role each (`web/src/styles/tokens/radius.css`).
+  - `pill` (999px): every control a person presses or toggles — buttons of every variant and
+    size, icon buttons, chips, tags, segmented controls and their thumbs, switches, search fields.
+  - `frame` (16px): a top-level card, panel, column, sheet, dialog, page frame or picture frame.
+    On iOS a frame is 22 pt continuous.
+  - `surface` (12px): what sits inside a frame or floats — inner cards, text fields, menus,
+    popovers, dropdowns, toasts, chat bubbles, images.
+  - `mark` (6px): small marks — menu items, list-row highlights, tooltips, keyboard keys, inline
+    highlights, checkboxes.
+  - A shape nested inside another, closer to its edge than the outer radius, takes the outer
+    radius minus the gap, never more: a surface sits 4px inside a frame, a mark 6px inside a
+    menu. Any other gap is written as the role less it (`calc(var(--radius-surface) - 7px)`). The
+    rule caps rectangles only: a pill control stays a pill wherever it sits.
+  - Geometry-led shapes follow their own shape: dots, avatars, progress bars, grabbers, skeleton
+    lines, the roadmap's nodes and circles. A focus ring follows its element's corners; a text
+    link or text button, which draws none, rings as a `mark`. Emails, which cannot read custom
+    properties, write the scale's pixel values.
+- **Cards**: a top-level card is a `frame`: white surface, 1px subtle border, soft shadow;
+  `hoverable` cards lift 2px and deepen their shadow on hover — no colored left-border accent.
 - **Transparency/blur**: used only for the modal overlay (`--surface-overlay`, a translucent
   warm black) — no frosted-glass/backdrop-blur elsewhere.
 - **Imagery**: the approved windmill logo carries the brand illustration; no photography exists
@@ -191,9 +213,10 @@ artwork. Child node `9:108` is the standalone mark.
   `BrandWordmark` (mark with readable brand text, for navigation) and `BrandLogo` (the stacked
   lockup, for standalone branding). Give each image explicit width and height; the full export
   keeps Figma's whitespace, so size the visible artwork deliberately.
-- On the public pages in the Instrument look, the header and footer set the word "Windmill" in the
-  page's type (Inter 600) beside the approved mark, and draw the night mark on a night ground. The
-  front page and the product landings fall back to the day mark if the night mark fails to load
+- On the public pages, the header and footer set the word "Windmill" in the page's type (Inter 600)
+  beside the approved mark, in the Instrument look and the family look alike; the Instrument look
+  draws the night mark on a night ground. The front page and the product landings fall back to the
+  day mark if the night mark fails to load
   (`web/src/shell/marketing/SiteChrome.jsx`). Elsewhere the assets above apply, the stacked lockup
   with its outlined wordmark included.
 - Outside the night mark, keep the artwork's own colours on light and dark surfaces; the logo has no

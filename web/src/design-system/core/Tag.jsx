@@ -21,13 +21,13 @@ export function Tag({ children, onRemove, selected = false, size = 'md' }) {
         alignItems: 'center',
         gap: '6px',
         padding: s.padding,
-        borderRadius: 'var(--radius-full)',
+        borderRadius: 'var(--radius-pill)',
         background: selected ? 'var(--color-brand-soft)' : hover ? 'var(--surface-hover)' : 'var(--surface-sunken)',
         border: selected ? '1px solid var(--chip-selected-edge)' : '1px solid var(--border-subtle)',
         color: selected ? 'var(--color-brand-hover)' : 'var(--text-secondary)',
         fontFamily: 'var(--font-text)',
         fontSize: s.fontSize,
-        fontWeight: 600,
+        fontWeight: 500,
         transition: 'background var(--duration-fast) var(--ease-standard)',
       }}
     >

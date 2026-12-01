@@ -4,6 +4,7 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'reac
 import { CircleAlert } from 'lucide-react';
 import { Tooltip } from '../../../design-system';
 import { GRAPH_UNAVAILABLE, VIEW_SWITCH } from '../copy.js';
+import { roomWidth } from '../room/useViewMode.js';
 
 const TOOLTIP_LEFT_OFFSET = 84;
 const TOOLTIP_ROW_GAP = 10;
@@ -71,7 +72,7 @@ function UnavailableGraph({ phone, onPress }) {
     const place = () => {
       const box = button.current.getBoundingClientRect();
       const width = reason.current.getBoundingClientRect().width;
-      const rightmostLeft = window.innerWidth - width - TOOLTIP_VIEWPORT_GUTTER;
+      const rightmostLeft = roomWidth() - width - TOOLTIP_VIEWPORT_GUTTER;
       const left = Math.max(TOOLTIP_VIEWPORT_GUTTER, Math.min(box.left - TOOLTIP_LEFT_OFFSET, rightmostLeft));
       setPosition({ left, top: box.bottom + TOOLTIP_ROW_GAP });
     };

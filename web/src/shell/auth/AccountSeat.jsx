@@ -89,14 +89,14 @@ export function AccountSeat({ user, status, size = 36, onSignIn, onSignOut, onSe
           minHeight: display === 'label' ? undefined : 'var(--wm-account-seat-target-size, auto)',
           padding: 0,
           border: 'none',
-          borderRadius: 'var(--radius-full)',
+          borderRadius: 'var(--radius-pill)',
           background: 'transparent',
           cursor: 'pointer',
           transform: `scale(${pressed ? 0.94 : 1})`,
           transition: 'transform var(--duration-fast) var(--ease-standard)',
         }}
       >
-        {display === 'label' ? <span style={{ color: 'var(--text-primary)', font: '700 13px/18px var(--font-text)' }}>{t('shell.account.label')}</span> : <>
+        {display === 'label' ? <span style={{ color: 'var(--text-primary)', font: '500 13px/18px var(--font-text)' }}>{t('shell.account.label')}</span> : <>
         <span
           style={{
             position: 'absolute',
@@ -107,7 +107,7 @@ export function AccountSeat({ user, status, size = 36, onSignIn, onSignOut, onSe
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            borderRadius: 'var(--radius-full)',
+            borderRadius: '50%',
             background: 'var(--surface-card)',
             border: '1px solid var(--border-subtle)',
             boxShadow: 'var(--shadow-xs)',
@@ -154,7 +154,7 @@ export function AccountSeat({ user, status, size = 36, onSignIn, onSignOut, onSe
             padding: 6,
             background: 'var(--surface-card)',
             border: '1px solid var(--border-subtle)',
-            borderRadius: 'var(--radius-lg)',
+            borderRadius: 'var(--radius-surface)',
             boxShadow: 'var(--shadow-lg)',
             zIndex: 40,
             fontFamily: 'var(--font-text)',
@@ -168,7 +168,7 @@ export function AccountSeat({ user, status, size = 36, onSignIn, onSignOut, onSe
                 <Avatar name={name} size={28} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   {user.name?.trim() && (
-                    <div style={{ fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div style={{ fontWeight: 500, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {user.name.trim()}
                     </div>
                   )}
@@ -217,7 +217,7 @@ function AppearanceRow() {
   const labelId = useId();
   return (
     <div style={{ padding: '8px 10px 10px', marginBottom: 4, borderBottom: '1px solid var(--border-subtle)' }}>
-      <div id={labelId} style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--text-tertiary)', marginBottom: 6 }}>{t('shell.appearance.label')}</div>
+      <div id={labelId} style={{ fontSize: 'var(--text-xs)', fontWeight: 500, color: 'var(--text-tertiary)', marginBottom: 6 }}>{t('shell.appearance.label')}</div>
       <SegmentedControl labelledBy={labelId} options={APPEARANCE_OPTIONS} value={choice} onChange={set} />
     </div>
   );
@@ -244,12 +244,12 @@ function MenuRow({ label, detail = null, onSelect }) {
         width: '100%',
         padding: '8px 10px',
         border: 'none',
-        borderRadius: 'var(--radius-sm)',
+        borderRadius: 'calc(var(--radius-surface) - 7px)',
         background: 'transparent',
         color: 'var(--text-primary)',
         fontFamily: 'inherit',
         fontSize: 'var(--text-sm)',
-        fontWeight: 600,
+        fontWeight: 400,
         textAlign: 'left',
         cursor: 'pointer',
       }}

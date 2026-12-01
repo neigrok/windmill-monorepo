@@ -20,7 +20,7 @@ export function Avatar({ name, src, size = 36 }) {
     <img
       src={src}
       alt={name}
-      style={{ width: size, height: size, borderRadius: '999px', objectFit: 'cover', border: '2px solid var(--surface-card)', boxShadow: 'var(--shadow-xs)' }}
+      style={{ width: size, height: size, borderRadius: '50%', objectFit: 'cover', border: '2px solid var(--surface-card)', boxShadow: 'var(--shadow-xs)' }}
     />
   ) : (
     <div
@@ -28,14 +28,14 @@ export function Avatar({ name, src, size = 36 }) {
       style={{
         width: size,
         height: size,
-        borderRadius: '999px',
+        borderRadius: '50%',
         background: bg,
         color: 'var(--text-on-accent)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         fontFamily: 'var(--font-text)',
-        fontWeight: 600,
+        fontWeight: 500,
         fontSize: size * 0.4,
         border: '2px solid var(--surface-card)',
         boxShadow: 'var(--shadow-xs)',

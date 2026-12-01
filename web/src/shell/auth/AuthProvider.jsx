@@ -6,6 +6,7 @@ import { closeAccount as requestAccountClosure, listSessions } from './AccountCl
 import { DeviceSeat, DocumentDataScope, ProductQuestions } from './accountChange.js';
 import { requestNavigation } from '../navigation.js';
 import { PRODUCTS } from '../products.js';
+import { installationOf } from '../../platform/ai/installation.js';
 import { syncSession } from '../../platform/sync/session.js';
 import { captureError } from '../../telemetry/sentry.js';
 import { track } from '../../telemetry/beacon.js';
@@ -132,6 +133,9 @@ export default function AuthProvider({ children }) {
     if (revision === roomOwnership.current.revision)
       dataScope.reconcile(syncSession.engine, roomOwnership.current.scopeTicket ?? dataScope.ticket);
     syncSession.publish({ signedIn: Boolean(value.account), account: value.account?.id ?? null });
+    // The page's AI installation hears who holds the seat once it is settled, so a sign-in binds it only when the engine's
+    // has completed, and one cancelled at its question binds nothing. It waits for nothing here and reports its own failures.
+    installationOf(API_BASE).signedInAs(value.account?.id ?? null);
     if (value.confirmed) remember(value.user);
   }, [seat, dataScope]);
   const signedOut = useCallback(() => {
@@ -483,13 +487,13 @@ export default function AuthProvider({ children }) {
     {!session.online && roomStatus?.status?.connectivity !== 'offline' && (
       <div role="status" style={{
         position: 'fixed', left: 16, bottom: 62, zIndex: 80, padding: '8px 12px',
-        background: 'var(--surface-card)', color: 'var(--text-secondary)', borderRadius: 8, fontSize: 13,
+        background: 'var(--surface-card)', color: 'var(--text-secondary)', borderRadius: 'var(--radius-surface)', fontSize: 13,
       }}>
         {t('shell.auth.offline')}
       </div>
     )}
     {session.error && !deviceLineHolders && <div role="alert">{t('shell.auth.deviceOpenFailed')}</div>}
-    {upgradeRequired && <div role="alert" style={{ position: 'fixed', left: 16, bottom: 16, zIndex: 90, padding: '12px 16px', background: 'var(--surface-card)', color: 'var(--text-primary)', borderRadius: 8 }}>
+    {upgradeRequired && <div role="alert" style={{ position: 'fixed', left: 16, bottom: 16, zIndex: 90, padding: '12px 16px', background: 'var(--surface-card)', color: 'var(--text-primary)', borderRadius: 'var(--radius-surface)' }}>
       <p>{superseded ? t('shell.auth.updateSuperseded') : t('shell.auth.updateRequired')}</p>
       <button type="button" onClick={reloadLatest} disabled={updating}>{updating ? t('shell.auth.fetchingUpdate') : t('shell.auth.reloadLatest')}</button>
       {updateError && <p>{t('shell.auth.updateFailed')}</p>}

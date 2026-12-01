@@ -20,8 +20,6 @@ struct CoachProfile {
     }
     struct Earlier: Decodable {
       let marker: String
-      let person: String
-      let coach: String
     }
     let contextLeads: Leads
     let earlierConversation: Earlier
@@ -82,14 +80,14 @@ struct CoachProfile {
     return try Profile(value)
   }
 
-  // The earlier conversation as one block, oldest first, each message under its speaker's name: the last 24 turns, fewer
-  // where they pass 24,000 bytes; nothing where there is none.
+  // The earlier conversation as one block: its marker, then the last 24 turns in canonical form, oldest first, each message
+  // under its speaker, so no text it holds reads as a line of its own; fewer from the oldest where the block passes 24,000
+  // bytes; nothing where there is none.
   func history(_ messages: [CoachMessage]) -> String {
-    var kept = Array(messages.suffix(Self.historyTurns * 2))
-    let earlier = words.earlierConversation
-    let line = { (message: CoachMessage) in "\n\n\(message.isCoach ? earlier.coach : earlier.person): \(message.text)" }
-    while !kept.isEmpty, (earlier.marker + kept.map(line).joined()).utf8.count > Self.historyBytes { kept.removeFirst() }
-    return kept.isEmpty ? "" : earlier.marker + kept.map(line).joined()
+    var kept: [JSON] = messages.suffix(Self.historyTurns * 2).map { ["speaker": .string($0.isCoach ? "coach" : "person"), "text": .string($0.text)] }
+    let block = { words.earlierConversation.marker + "\n" + JSON.array(kept).jcsText }
+    while !kept.isEmpty, block().utf8.count > Self.historyBytes { kept.removeFirst() }
+    return kept.isEmpty ? "" : block()
   }
 
   // The context as the model reads it: its lead, then the context in canonical form.

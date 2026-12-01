@@ -5,6 +5,7 @@ import { register } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
+import { roomPage } from '../browserFixture.js';
 
 register('../../../jsxLoader.mjs', import.meta.url);
 const React = (await import('react')).default;
@@ -276,7 +277,7 @@ const ready = (async () => {
       configureServer(server) {
         server.middlewares.use('/board-view-test', (_request, response) => {
           response.setHeader('Content-Type', 'text/html');
-          response.end('<!doctype html><meta name="viewport" content="width=device-width"><title>Board view test</title><div id="root"></div><script type="module" src="/board-view-entry.js"></script>');
+          response.end('<!doctype html><meta name="viewport" content="width=device-width"><title>Board view test</title>' + roomPage + '<div id="root"></div><script type="module" src="/board-view-entry.js"></script>');
         });
       },
     }], optimizeDeps: { include: ['react', 'react-dom/client'] },

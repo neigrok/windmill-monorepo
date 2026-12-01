@@ -124,9 +124,11 @@ import WindmillPlatform
   }
 
   // What a part of the first content tells after its lead, none for the question.
+  // A context block: its lead, then its canonical JSON object. The earlier conversation's block is an array, so it is not one.
   static func told(_ text: String) -> JSON? {
-    guard let newline = text.firstIndex(of: "\n") else { return nil }
-    return try? JSON(parsing: Array(text[text.index(after: newline)...].utf8))
+    guard let newline = text.firstIndex(of: "\n"), let read = try? JSON(parsing: Array(text[text.index(after: newline)...].utf8)),
+          case .object = read else { return nil }
+    return read
   }
 
   // A round of a turn asked from the New step form, by its story: a fill with no words after it, a question back, a fill

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-# Roadmap Coach on the local stack (tools/local-stack) for a phone's suite: the backend signing passes and serving roadmap
-# through the sync engine, the AI service, a provider the stack plays and one origin in front, then the suite the command
-# file names.
+# Roadmap Coach on the local stack (tools/local-stack) for a phone's suite or the web's: the backend signing passes and
+# serving roadmap through the sync engine, the AI service, a provider the stack plays and one origin in front, a built web
+# app on an origin of its own where one is given, then the suite the command file names, or with none it serves until it
+# is stopped.
 import argparse
 import http.server
 import json
@@ -11,9 +12,10 @@ import re
 import secrets
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "local-stack"))
-from local_stack import ROOT, Account, LocalStack, Origin  # noqa: E402
+from local_stack import ROOT, Account, LocalStack, Origin, status  # noqa: E402
 
 
 def texts(body):
@@ -100,12 +102,17 @@ class RoomStack(LocalStack):
         self.args = args
         self.backend_port, self.ai_port, self.provider_port, self.internal_port, self.origin_port = args.ports
         self.account = Account("room-" + secrets.token_hex(4) + "@example.com")
+        # A browser's cookie is believed only under its page's origin, so the web origin is the app's and both are allowed.
+        self.web_origin = "http://127.0.0.1:" + str(args.web_port) if args.web_root else None
+        # Every pass signed and every installation issued through the origin, kept to search the logs for.
+        self.passes, self.credentials = set(), set()
 
     def start(self):
+        origin = "http://127.0.0.1:" + str(self.origin_port)
         self.serve(Provider, self.provider_port)
         self.serve(Origin, self.origin_port)
-        self.start_backend(self.backend_port, "http://127.0.0.1:" + str(self.origin_port), [self.account.email],
-                           ["gym.coach", "roadmap.coach"], {"ROADMAP_ENGINE_ENABLED": "1"})
+        self.start_backend(self.backend_port, self.web_origin or origin, [self.account.email], ["gym.coach", "roadmap.coach"],
+                           {"ROADMAP_ENGINE_ENABLED": "1", "WINDMILL_ALLOWED_ORIGINS": ",".join(filter(None, [self.web_origin, origin]))})
         self.sign_in(self.account)
         self.start_ai(self.ai_port, self.internal_port, {"AI_ANTHROPIC_KEY": "local-fixture",
                       "AI_ANTHROPIC_URL": "http://127.0.0.1:" + str(self.provider_port)})
@@ -115,6 +122,28 @@ class RoomStack(LocalStack):
                                     "WM_COACH_E2E_SESSION": str(self.session_file)}, stdout=log, stderr=subprocess.STDOUT, timeout=150)
         if seeded.returncode != 0:
             raise SystemExit("the browser could not seed the account; see " + str(self.scratch / "seed.log"))
+        if self.web_origin:
+            web = self.start_process(["node", str(ROOT / "web/scripts/serve-built.mjs"), "--root", str(self.args.web_root.resolve()),
+                                      "--port", str(self.args.web_port), "--backend", origin, "--duration", str(self.args.suite_seconds + 600)],
+                                     {"PATH": os.environ["PATH"], "TZ": "UTC"}, "web", ROOT)
+            self.wait_for(web, lambda: status(self.args.web_port, "/") == 200, 60, "the web origin")
+
+    def heard(self, method, path, headers, body, status, answer):
+        super().heard(method, path, headers, body, status, answer)
+        if path in ("/v1/ai/passes", "/v1/ai/installations") and status < 300 and answer:
+            answered = json.loads(answer)
+            self.passes.update(filter(None, [answered.get("pass")]))
+            self.credentials.update(filter(None, [answered.get("credential")]))
+
+    # With no suite to run, the stack says where it serves and stays up until it is stopped or its time passes; either
+    # way the run goes on to judge what it served.
+    def hold(self):
+        print("serving", json.dumps({"api": "http://127.0.0.1:" + str(self.origin_port), "web": self.web_origin,
+                                     "session": str(self.session_file)}), flush=True)
+        try:
+            time.sleep(self.args.suite_seconds)
+        except SystemExit:
+            pass
 
     # Once the suite has run, a second browser of the account reads by sync the proposal the phone applied; a read that runs
     # past its time read nothing.
@@ -128,14 +157,21 @@ class RoomStack(LocalStack):
                 return False
         return read.returncode == 0
 
+    # What the run leaves to judge it by. Every log the stack writes, the services', the web origin's, the seed's and the
+    # suite's, is searched for the session, for a pass signed and for a credential issued.
     def evidence(self):
+        logs = "".join(path.read_text(errors="replace") for path in sorted(self.scratch.glob("*.log")))
         backend = (self.scratch / "backend.log").read_text(errors="replace")
-        ai = (self.scratch / "ai.log").read_text(errors="replace")
         names = [event["name"] for event in self.events]
         coach = sorted(name for name in set(names) if name.startswith(("roadmap_coach_", "roadmap_proposal_")))
-        return {"leaks": self.leaks, "sessionLogged": self.account.token in backend or self.account.token in ai,
+        return {"leaks": self.leaks, "sessionLogged": self.account.token in logs, "passLogged": any(value in logs for value in self.passes),
+                "credentialLogged": any(value in logs for value in self.credentials),
                 "passesSigned": backend.count("ai.pass.sign"), "calls": sum(1 for request in self.requests if request.startswith("PUT /v1/calls/")),
                 "requests": len(self.requests), "coachEvents": {name: names.count(name) for name in coach}}
+
+    @staticmethod
+    def exposed(evidence):
+        return bool(evidence["leaks"] or evidence["sessionLogged"] or evidence["passLogged"] or evidence["credentialLogged"])
 
 
 def main():
@@ -143,29 +179,42 @@ def main():
     parser.add_argument("--backend-binary", type=Path, required=True)
     parser.add_argument("--ai-binary", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, required=True)
-    parser.add_argument("--command-file", type=Path, required=True, help="the suite's command, a JSON argv array")
+    parser.add_argument("--command-file", type=Path, help="the suite's command, a JSON argv array; with none the stack serves until it is stopped")
     parser.add_argument("--client-cwd", type=Path, default=ROOT)
     parser.add_argument("--database-prefix", default="wm_coach_room_")
     parser.add_argument("--ports", type=int, nargs=5, default=[8302, 8303, 8304, 8305, 8306],
                         help="backend, AI service, provider, AI service internal, the phone's origin")
-    parser.add_argument("--suite-seconds", type=int, default=1500)
+    parser.add_argument("--web-root", type=Path, help="a built web app to serve on an origin of its own")
+    parser.add_argument("--web-port", type=int, default=5302, help="the web origin's port")
+    parser.add_argument("--suite-seconds", type=int, default=1500, help="the longest the suite may run, or the stack serve")
     args = parser.parse_args()
     LocalStack.stop_on_signals()
     stack = RoomStack(args)
     read_back, code = False, 1
     try:
         stack.start()
-        code = stack.run_suite(args.command_file, args.client_cwd, {
-            "WM_COACH_E2E_SERVER": "http://127.0.0.1:" + str(stack.origin_port), "WM_COACH_E2E_SESSION": str(stack.session_file),
-            "WM_COACH_E2E_EMAIL": stack.account.email}, args.suite_seconds)
-        read_back = stack.read_back()
+        if args.command_file:
+            code = stack.run_suite(args.command_file, args.client_cwd, {
+                "WM_COACH_E2E_SERVER": "http://127.0.0.1:" + str(stack.origin_port), "WM_COACH_E2E_SESSION": str(stack.session_file),
+                "WM_COACH_E2E_EMAIL": stack.account.email, **({"WM_COACH_E2E_WEB": stack.web_origin} if stack.web_origin else {})},
+                args.suite_seconds)
+            read_back = stack.read_back()
+        else:
+            stack.hold()
     finally:
         stack.close()
+    if not args.command_file:
+        served = stack.evidence()
+        (stack.scratch / "evidence.json").write_text(json.dumps(served, indent=1))
+        print("served", json.dumps(served))
+        if RoomStack.exposed(served):
+            raise SystemExit("the stack's evidence fails: " + json.dumps(served))
+        return
     evidence = {**stack.evidence(), "browserReadsApplied": read_back}
     (stack.scratch / "evidence.json").write_text(json.dumps(evidence, indent=1))
     print("suite exit", code, json.dumps(evidence))
     proposed = all(evidence["coachEvents"].get(name, 0) > 0 for name in ("roadmap_proposal_review_opened", "roadmap_proposal_decided"))
-    if evidence["leaks"] or evidence["sessionLogged"] or not evidence["passesSigned"] or not evidence["browserReadsApplied"] or not proposed:
+    if RoomStack.exposed(evidence) or not evidence["passesSigned"] or not evidence["browserReadsApplied"] or not proposed:
         raise SystemExit("the stack's evidence fails: " + json.dumps(evidence))
     raise SystemExit(code)
 

@@ -83,7 +83,7 @@ async function visit(t, width, run, query = '', engine = chromium) {
     await page.locator('.wm-head-seat button').waitFor();
     await page.evaluate(async () => {
       const family = getComputedStyle(document.querySelector('.wm-switch-btn')).fontFamily;
-      await Promise.all([400, 600, 700].map((weight) => document.fonts.load(`${weight} 12px ${family}`, 'Home Roadmap Journal Gym')));
+      await Promise.all([400, 500].map((weight) => document.fonts.load(`${weight} 12px ${family}`, 'Home Roadmap Journal Gym')));
       await document.fonts.ready;
     });
     await run(page);
@@ -345,14 +345,14 @@ async function assertWideGeometry(page, { width, room, ghost, status, engine }) 
       const box = link.getBoundingClientRect();
       probe.style.fontFamily = style.fontFamily;
       probe.style.fontSize = '12px';
-      probe.style.fontWeight = '700';
+      probe.style.fontWeight = '500';
       probe.style.lineHeight = '18px';
       probe.textContent = link.textContent;
       const width = Math.max(44, probe.getBoundingClientRect().width + 8);
       const current = link.textContent.toLowerCase() === room;
       expectedLinks.push({
         left, width, height: 44,
-        fontSize: '12px', lineHeight: '18px', fontWeight: current ? '700' : '400',
+        fontSize: '12px', lineHeight: '18px', fontWeight: current ? '500' : '400',
         color: current ? primary : secondary, background: 'rgba(0, 0, 0, 0)',
         current: current ? 'page' : null, label: link.textContent,
       });
@@ -372,13 +372,13 @@ async function assertWideGeometry(page, { width, room, ghost, status, engine }) 
       const box = slot.getBoundingClientRect();
       probe.style.fontFamily = style.fontFamily;
       probe.style.fontSize = '12px';
-      probe.style.fontWeight = '600';
+      probe.style.fontWeight = '400';
       probe.style.lineHeight = style.lineHeight;
       probe.textContent = status.line;
       expectedStatus = {
         width: probe.getBoundingClientRect().width,
         right: seatBox.left - 16,
-        fontSize: '12px', fontWeight: '600', color: secondary,
+        fontSize: '12px', fontWeight: '400', color: secondary,
       };
       actualStatus = {
         width: box.width, right: box.right,

@@ -74,6 +74,7 @@ test('the chosen segment is the card thumb, slid one column and one gap per step
     '.wm-segmented-thumb { position: absolute; top: 2px; left: 2px; height: 24px;',
     'background: var(--surface-card); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-xs); }',
     'height: 24px; padding: 0 10px 0 8px;',
+    'font-family: inherit; font-size: 13px; font-weight: 400; line-height: 18px;',
     '.wm-segmented-segment:hover { background: var(--surface-hover); color: var(--text-secondary); }',
     '.wm-segmented-segment[aria-checked="true"] { color: var(--text-primary); }',
     '.wm-segmented-segment[aria-checked="true"] svg { color: var(--text-link); }',

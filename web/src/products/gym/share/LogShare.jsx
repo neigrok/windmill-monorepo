@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Calendar, Check, Lock } from 'lucide-react';
 import { Button, useMediaQuery } from '../../../design-system/index.js';
 import { Back } from '../Back.jsx';
+import { DateButton } from '../DateButton.jsx';
 import { failureReason } from '../errors.js';
 import { t } from '../i18n/index.js';
 import { historyQuery, historyTotals, monthLabel } from '../logbook/history.js';
@@ -52,7 +54,7 @@ export function LogShareScreen() {
     return () => {
       window.removeEventListener('keydown', key, true);
       if (opener?.isConnected && opener !== document.body) opener.focus();
-      else globalThis.requestAnimationFrame?.(() => document.querySelector?.('.gym-share-scope > button')?.focus());
+      else globalThis.requestAnimationFrame?.(() => document.querySelector?.('.gym-share-commit > button')?.focus());
     };
   }, [Boolean(preview)]);
   const change = (fields) => { setDraft({ ...draft, ...fields }); setPreview(null); identity.current = null; setNote(''); };
@@ -80,7 +82,7 @@ export function LogShareScreen() {
   };
   if (detail) return <section className="gym-log-share is-link">
     <Back href="#/gym/log">{t('gym.share.backToLog')}</Back>
-    <header className="gym-share-heading"><h1 className="gym-title">{t('gym.share.logTitle')}</h1><p className="gym-share-subtitle">{detail.revoked ? t('gym.share.linkRevoked') : t('gym.share.linkReady')}</p></header>
+    <header className="gym-share-heading"><h1 className="gym-heading">{t('gym.share.logTitle')}</h1><p className="gym-share-subtitle">{detail.revoked ? t('gym.share.linkRevoked') : t('gym.share.linkReady')}</p></header>
     <div className="gym-share-link-card">
       {detail.revoked ? <><p>{t('gym.share.revokedBody')}</p><p className="gym-share-meta">{t('gym.share.revokedMeta')}</p></> : <>
         <p>{detail.scope === 'all' ? t('gym.share.entireHistoryMode', { mode: detail.mode }) : logShareDescription(detail)}</p>
@@ -91,13 +93,13 @@ export function LogShareScreen() {
         <input className="gym-share-url" readOnly aria-label={t('gym.share.shareLinkLabel')} value={detail.url} onFocus={(event) => event.target.select()} />
         <a className="gym-share-view" href={detail.url} target="_blank" rel="noreferrer">{t('gym.share.viewLog')}</a>
         <p className="gym-share-meta">{t('gym.share.anyoneCanRead')}</p>
-        <button type="button" className="gym-share-revoke" disabled={busy} onClick={revoke}>{busy ? t('gym.share.revoking') : t('gym.share.revokeLink')}</button>
+        <button type="button" className="gym-log-share-revoke" disabled={busy} onClick={revoke}>{busy ? t('gym.share.revoking') : t('gym.share.revokeLink')}</button>
       </>}
     </div>
-    {detail.revoked ? <Button onClick={() => { setDetail(null); setCopied(false); identity.current = null; }}>{t('gym.share.newLink')}</Button> : <Button onClick={async () => {
+    <span className="gym-share-commit">{detail.revoked ? <Button onClick={() => { setDetail(null); setCopied(false); identity.current = null; }}>{t('gym.share.newLink')}</Button> : <Button onClick={async () => {
       try { await navigator.clipboard.writeText(detail.url); setCopied(true); }
       catch { setNote(t('gym.share.copyByHand')); }
-    }}>{copied ? t('gym.share.copied') : t('gym.share.copy')}</Button>}
+    }}>{copied ? t('gym.share.copied') : t('gym.share.copy')}</Button>}</span>
     {note && <p role="status">{note}</p>}
   </section>;
   if (preview) return <dialog className="gym-share-preview" aria-label={t('gym.share.previewLabel')} tabIndex={-1} ref={previewBox} onCancel={(event) => { event.preventDefault(); setPreview(null); }}>
@@ -108,29 +110,44 @@ export function LogShareScreen() {
       <div className="gym-share-preview-actions"><Button disabled={busy || !previewReady} onClick={create}>{busy ? t('gym.share.creating') : t('gym.share.createLink')}</Button></div>
     </div>
   </dialog>;
+  const choice = (legend, options, chosen, field) => <fieldset className="gym-share-choice"><legend>{legend}</legend>
+    <span className="gym-share-segments">{options.map(([value, label]) => <button type="button" key={value} aria-pressed={chosen === value}
+      onClick={() => change({ [field]: value })}>{label}</button>)}</span>
+  </fieldset>;
+  // A range's end as quiet words over the browser's picker, named with the day it holds.
+  const day = (field, label, name) => {
+    const shown = draft[field] ? shareDateLabel(new Date(`${draft[field]}T00:00:00`).getTime()) : t('gym.share.chooseDay');
+    return <span className="gym-share-date"><span aria-hidden="true">{label}</span>
+      <DateButton value={draft[field]} label={name(shown)} onChange={(value) => change({ [field]: value })}>
+        <span>{shown}</span><Calendar size={16} aria-hidden="true" />
+      </DateButton>
+    </span>;
+  };
   return <section className="gym-log-share">
     <Back href="#/gym/log">{t('gym.share.backToLog')}</Back>
-    <header className="gym-share-heading"><h1 className="gym-title">{t('gym.share.logTitle')}</h1><p className="gym-share-subtitle">{t('gym.share.logSubtitle')}</p></header>
+    <header className="gym-share-heading"><h1 className="gym-heading">{t('gym.share.logTitle')}</h1><p className="gym-share-subtitle">{t('gym.share.logSubtitle')}</p></header>
     <div className="gym-share-scope">
       <div className="gym-share-group">
-        <fieldset className="gym-share-choice"><legend>{t('gym.share.historyLegend')}</legend>
-          {[['all', t('gym.share.entireHistory')], ['range', t('gym.share.dateRange')]].map(([value, label]) => <button type="button" key={value} aria-pressed={draft.scope === value} onClick={() => change({ scope: value })}>{label}</button>)}
-        </fieldset>
-        {draft.scope === 'range' && <div className="gym-share-dates"><label>{t('gym.share.from')}<input type="date" value={draft.from} onChange={(event) => change({ from: event.target.value })} /></label><label>{t('gym.share.through')}<input type="date" value={draft.until} onChange={(event) => change({ until: event.target.value })} /></label></div>}
+        {choice(t('gym.share.historyLegend'), [['all', t('gym.share.entireHistory')], ['range', t('gym.share.dateRange')]], draft.scope, 'scope')}
+        {draft.scope === 'range' && <div className="gym-share-dates">
+          {day('from', t('gym.share.from'), (shown) => t('gym.share.fromDay', { day: shown }))}
+          {day('until', t('gym.share.through'), (shown) => t('gym.share.throughDay', { day: shown }))}
+        </div>}
         {historyCount.data?.summary && <p className="gym-share-meta">{historyCount.data.sessions[0]
           ? t('gym.share.completedThrough', { count: historyCount.data.summary.sessions, day: shareDateLabel(historyCount.data.sessions[0].startedAt) })
           : t('gym.share.completed', { count: historyCount.data.summary.sessions })}</p>}
       </div>
       <div className="gym-share-group">
-        <fieldset className="gym-share-choice"><legend>{t('gym.share.updatesLegend')}</legend>
-          {[['snapshot', t('gym.share.snapshot')], ['live', t('gym.share.liveUpdates')]].map(([value, label]) => <button type="button" key={value} aria-pressed={draft.mode === value} onClick={() => change({ mode: value })}>{label}</button>)}
-        </fieldset>
+        {choice(t('gym.share.updatesLegend'), [['snapshot', t('gym.share.snapshot')], ['live', t('gym.share.liveUpdates')]], draft.mode, 'mode')}
         <p className="gym-share-meta">{draft.mode === 'snapshot' ? t('gym.share.snapshotMeta') : draft.scope === 'range' ? t('gym.share.liveRangeMeta') : t('gym.share.liveMeta')}</p>
       </div>
-      <div className="gym-share-disclosure"><strong>{t('gym.share.disclosureTitle')}</strong><p>{t('gym.share.disclosureShared')}</p><p>{t('gym.share.disclosurePrivate')}</p></div>
-      <div className="gym-share-group"><p className="gym-share-meta">{t('gym.share.anyoneCanRead')}</p><p className="gym-share-meta">{t('gym.share.expiryTerms')}</p></div>
+      <div className="gym-share-disclosure">
+        <p className="is-shared"><Check size={16} aria-hidden="true" /><span><strong>{t('gym.share.disclosureTitle')}</strong><span>{t('gym.share.disclosureShared')}</span></span></p>
+        <p className="is-private"><Lock size={16} aria-hidden="true" /><span>{t('gym.share.disclosurePrivate')}</span></p>
+      </div>
+      <div className="gym-log-share-terms"><p>{t('gym.share.anyoneCanRead')}</p><p>{t('gym.share.expiryTerms')}</p></div>
       {note && <p role="alert">{note}</p>}
-      <Button onClick={openPreview}>{t('gym.share.preview')}</Button>
+      <span className="gym-share-commit"><Button onClick={openPreview}>{t('gym.share.preview')}</Button></span>
     </div>
     {(active.phase !== 'ready' || active.data?.length > 0) && <section className="gym-share-active"><h2>{t('gym.share.activeLinks')}</h2>
       {active.phase === 'loading' && <p>{t('gym.share.openingLinks')}</p>}
@@ -173,7 +190,7 @@ export function ReadOnlyLog({ token = null, preview = null, hash = '', onReady =
   useEffect(() => { onReady?.(history.phase === 'ready'); }, [history.phase, onReady]);
   const catalog = history.data?.exercises ?? [];
   const bands = useMemo(() => logTable({ sessions: history.data?.sessions ?? [], next: history.data?.next ?? null, catalog,
-    progress: history.data?.progress ?? null, filters, zone: deviceZone }), [history.data, hash, localFilters]);
+    filters, zone: deviceZone }), [history.data, hash, localFilters]);
   const share = preview ?? history.data?.share;
   const move = (change) => {
     const next = { ...filters, ...change, selected: null };
@@ -215,7 +232,7 @@ export function ReadOnlyLog({ token = null, preview = null, hash = '', onReady =
         {!railFits && rail}
         <div className="gym-log-caption"><span className="gym-log-count">{history.data?.summary ? historyTotals(history.data.summary, 'kg') : t('gym.share.openingLog')}</span></div>
         <LogTable bands={bands} view={filters.exercise ? 'folded' : 'days'} heads={narrow ? null : controls} narrow={narrow} density={filters.density} unit="kg"
-          highlight={filters.selected} foot={ready && bands.length ? { state: history.data?.next ? ({ idle: 'more', loading: 'loading', failed: 'failed' }[history.more]) : 'end', onLoad: history.load } : null} />
+          highlight={filters.selected} foot={ready && bands.length && history.data?.next ? { state: { idle: 'more', loading: 'loading', failed: 'failed' }[history.more], onLoad: history.load } : null} />
         {ready && bands.length === 0 && <section className="gym-log-state gym-log-empty"><p>{t('gym.logbook.noMatches')}</p>
           <Button variant="secondary" size="sm" onClick={() => move({ year: null, month: null, exercise: '', routine: '' })}>{t('gym.share.clearFilters')}</Button></section>}
       </div>

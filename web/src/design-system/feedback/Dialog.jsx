@@ -130,7 +130,7 @@ export function Dialog({ open, onClose, title, labelledBy, header, children, foo
           display: 'flex',
           flexDirection: 'column',     // the body scrolls, header/close/footer stay pinned
           background: 'var(--surface-card)',
-          borderRadius: 'var(--radius-2xl)',
+          borderRadius: 'var(--radius-frame)',
           boxShadow: 'var(--shadow-lg)',
           padding,
           outline: 'none',
@@ -154,7 +154,7 @@ export function Dialog({ open, onClose, title, labelledBy, header, children, foo
               alignItems: 'center',
               justifyContent: 'center',
               border: 'none',
-              borderRadius: 'var(--radius-full)',
+              borderRadius: 'var(--radius-pill)',
               cursor: 'pointer',
               background: closeHover ? 'var(--surface-hover)' : 'transparent',
               color: closeHover ? 'var(--text-primary)' : 'var(--text-tertiary)',

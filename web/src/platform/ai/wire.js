@@ -2,6 +2,14 @@ export class TransportFailure extends Error {
   constructor(code) { super(code); this.code = code; }
 }
 
+// A pass the seat that asks cannot be signed, known before the door is asked: the door's own code for that seat, or null
+// where the installation routes did not answer.
+export class PassRefusal extends Error {
+  constructor(code) { super(code ?? 'no-answer'); this.code = code; }
+}
+
+export const INSTALLATION_HEADER = 'X-Windmill-Installation';
+
 const refusalStatus = { invalid_request: 400, provider_rejected: 400, pass_missing: 401, pass_signature: 401,
   pass_audience: 401, pass_malformed: 401, pass_expired: 401, funding_required: 403, device_bound: 403,
   call_unknown: 404, conflict: 409, result_gone: 410, picture_gone: 410, too_large: 413,
@@ -114,22 +122,28 @@ export async function* decodeEvents(body) {
 }
 
 export class HttpAiTransport {
-  constructor({ base = '', fetch = globalThis.fetch, installation = () => null, timers = globalThis }) {
-    Object.assign(this, { base, fetch: fetch.bind(globalThis), installation, timers });
+  // `seat` answers which seat asks, the engine's `anon` or `bound`; `installation` answers the credential it presents.
+  constructor({ base = '', fetch = globalThis.fetch, seat = () => 'bound', installation = () => null, timers = globalThis }) {
+    Object.assign(this, { base, fetch: fetch.bind(globalThis), seat, installation, timers });
   }
 
-  async pass(body, { signal } = {}) {
+  // An account's seat sends its cookie, with the installation the browser holds beside it. A signed-out seat sends its
+  // installation alone, which only a question (`asking`) has issued, and with none to send the door is not asked. The
+  // installation is not handed the signal: an issue under way outlives the question that began it.
+  async pass(body, { signal, asking = false } = {}) {
     const controller = new AbortController();
     const stop = () => controller.abort();
     signal?.addEventListener('abort', stop, { once: true });
     const timer = this.timers.setTimeout(() => controller.abort(), 30_000);
     let response;
     try {
-      const installation = await this.installation();
+      const anon = this.seat() === 'anon';
+      const installation = await this.installation({ issue: anon && asking });
       if (signal?.aborted) throw new TransportFailure('stopped');
+      if (anon && !installation) throw new PassRefusal('unauthenticated');
       try {
-        response = await this.fetch(`${this.base}/v1/ai/passes`, { method: 'POST', credentials: 'include', cache: 'no-store', redirect: 'manual', signal: controller.signal,
-          headers: { 'Content-Type': 'application/json', ...(installation ? { 'X-Windmill-Installation': installation } : {}) }, body: JSON.stringify(body) });
+        response = await this.fetch(`${this.base}/v1/ai/passes`, { method: 'POST', credentials: anon ? 'omit' : 'include', cache: 'no-store', redirect: 'manual', signal: controller.signal,
+          headers: { 'Content-Type': 'application/json', ...(installation ? { [INSTALLATION_HEADER]: installation } : {}) }, body: JSON.stringify(body) });
       } catch { throw new TransportFailure(signal?.aborted ? 'stopped' : globalThis.navigator?.onLine === false ? 'offline' : 'lost'); }
       if (response.status === 404) return { status: 404, body: null };
       try { return { status: response.status, body: await response.json() }; }

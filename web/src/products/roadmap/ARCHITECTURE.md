@@ -43,11 +43,28 @@ server lines, the demo tree and the starter quests' content are data and stay as
 
 ## Bands, roles and views
 
-| Band | Width | Board | Graph chrome |
+The room lays out for its own width, not the window's: the width of its root, `.st-root`, which is the window's while
+nothing stands beside the room and what a docked Coach leaves it otherwise. `room/useViewMode.js` is the one place
+that says how wide the room is. Its hook observes the root's box and hands the room its band and `fullDesktop`, the
+row's fold at 1280px, drawing a band a new width brings in the same frame; `roomWidth()` answers the width itself to a
+part that asks it once (the reason an unavailable Graph gives, the step document's rail as it opens, the demo's chip).
+The root is also the container `st-room` (`skilltree.css`), and every style rule that follows the room's width is a
+container query on it. Every width in this document is the room's unless it says the window's.
+
+| Band | Room's width | Board | Graph chrome |
 |---|---|---|---|
 | Phone | below 744px | One column at a time behind tabs in a bottom band | Direct node activation; camera under the row |
 | Tablet | 744–1023px | One side column folds to a rail | Shared step document; retained naming/tools panel; camera pill at the bottom right |
 | Desktop | 1024px and up | Three columns | Step document and selection bar; camera pill |
+
+What leaves the room's box follows the window: the layers on the document's body (the step composer and its picker,
+the guide's note, the phone's roadmap sheet, a draft's recovery and its discard question, Kept here), the draft notice
+in the Shell's notice slot, the pages that are not the room (Your roadmaps, the birth page, the quest shelf, Browse),
+and Coach's docking, which asks whether the window leaves the room 744px. A phone card's swipe reads the window's edge.
+The editor follows the window's band too (`editorOf`): a desktop window keeps the desktop editor (⌘A, ⌘Z and ⇧⌘Z,
+Delete, the Graph's letters, the selection bar, legend editing) while a docked Coach lays the room out as a tablet, and
+the owner's touch editing is a tablet window's; the room never offers both.
+A room in its phone band is as wide as its window, since Coach docks only where the room keeps a tablet's width.
 
 | Role | Who | Can |
 |---|---|---|
@@ -231,12 +248,12 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   the domain's `cannotLand` into a kept change: its reason, its title (its own words, else the name the device last read
   of it in its roadmap) and every word it holds. After them come the records the carry-over set aside in the active
   replica's ledger rows (the domain's `carriedKept`), each named by its own words or by the step or roadmap it belonged to. While the list shows a change, the session offers the shell's account
-  menu `Kept here · N` (flow 49.06, `useAccountRowOffer`), N the list's count. Choosing it opens `kept/KeptList.jsx`: from
-  1024px a dialog, the list beside the change it selected with Copy (49.01); below, a page of the list with its count
+  menu `Kept here · N` (flow 49.06, `useAccountRowOffer`), N the list's count. Choosing it opens `kept/KeptList.jsx`, on the document's body: in a window of
+  1024px and wider a dialog, the list beside the change it selected with Copy (49.01); below, a page of the list with its count
   and Close (49.02), a page of a change with Copy, Copied, or Copy failed and Select text, and Discard (49.03, 49.05,
   49.08), and Discard's one question on a page of its own (49.04). Discard dismisses the notice, or lets the ledger go of
   a carried record (`DiscardKept`); the list closes when it holds nothing. The boards do not draw, so the list does not build: a layout for 744–1023px (the pages show there),
-  Discard and a copy's outcome from 1024px, the empty list, a change with no words of its own (a mark, a pointer, a link
+  Discard and a copy's outcome in a window from 1024px, the empty list, a change with no words of its own (a mark, a pointer, a link
   between steps) and a record the carry-over kept whole past its bound (`pastBound`, §8.2); the last two are neither
   listed nor counted. Each change that cannot land is told once (`roadmap_write_cannot_land`), and a notice no rule lists reports
   `roadmap-kept-unexpected` once, `kept/toldNotices.js` keeping the told ids for the page load and, where the browser
@@ -381,7 +398,11 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
     person set since. A write that landed tells the room's Activity, which the host takes as a collaborator, the row the
     Board tells of the same change, silently: a new name alone, as the room tells none of a step's words, a new step, a
     link or a subtask, and a mark's rows come as the room adopts the copy's marks. It emits none of the room's gesture
-    events. No turn runs the host yet.
+    events. The page's Coach (`coach/roadmapCoach.js`) builds one host for each turn it runs, over the room that handed
+    itself to it (`enterRoom`): the room's reading, the steps under its Board's held delete, which the copy still draws
+    until the hold ends, and a reader's marks make the standing roadmap the host reads (`coach/roomStanding.js`), and its
+    session takes the writes. `coach/README.md` says how a turn runs and what the page's Coach offers a screen. Coach
+    stands behind `COACH_ON` (`coach/coachSwitch.js`), where the room draws it ([Roadmap Coach in the room](#roadmap-coach-in-the-room)).
   - Such a room draws no presence and hands its session neither to a reconnect nor to a claim of the device's trees: the
     engine reconnects, and its lineage rule takes what the device holds at sign-in.
 - **Export.** The row's Export writes the room's picture (below), here `ReplicaRoadmap.seed` and the owner's marks.
@@ -606,7 +627,7 @@ roadmap the row names no title or progress and offers no Share; after a failed l
 `room/useRowVerbs.js` owns the query handoff, read models and verbs that route to Share, Fork, Ask AI
 and shortcuts.
 
-| Width | Row |
+| Room's width | Row |
 |---|---|
 | 1280px and up | *Find a step* and Ask AI in full |
 | 1024–1279px | Find and Ask AI fold to icons |
@@ -1077,7 +1098,7 @@ Retained-only voluntary sign-out offers Keep draft or Discard; forced account cl
 invalidates the slot. Stale clipboard, return and focus callbacks cannot affect a newer scope or draft.
 
 The composer sits inside its error boundary and portals to `document.body`, covering the viewport
-independently of the shell's containing blocks. At 1440px and wider the picker is anchored beside the form;
+independently of the shell's containing blocks. In a window of 1440px and wider the picker is anchored beside the form;
 below that it replaces the form, as a page in the 600px dialog from 744px and a full-screen page on phones.
 `StepComposer` owns picker selection and query, so resizing keeps them. With zero candidates the Prerequisites
 row stays focusable but cannot open the picker. The draft starts in Sky; Graph roots start in the first legend
@@ -1146,6 +1167,142 @@ and touches nothing on the stack (`SyncSession.holdAct`). ⌘Z and ⇧⌘Z bump 
 backed by a receipt leaves: no Undo offer stands once there may be nothing to undo. A later write with no toast of its own
 takes an earlier receipt's toast with it when ⌘Z undoes that write. A successful discard invalidates session Undo and Redo
 and captured receipts, and dismisses only toasts backed by those receipts.
+
+## Roadmap Coach in the room
+
+Where `COACH_ON` (`coach/coachSwitch.js`), `SkillTreeView` gives the room a Coach through one hook and one mount, and
+tending stands down: Ask AI, its bar, its toast and the step document's placeholder rail are not drawn, and Settings
+keeps tending's section. The demo has no Coach. `coach/useRoomCoach.js` hands the room to the page's Coach while it
+stands on a roadmap it has read (`enterRoom`, the Board's held delete and a reader's marks read as a turn needs them),
+holds which conversation shows, keeps the frame and the address in step, and offers a turn's direct writes their Undo in
+the room's band. `coach/RoomCoach.jsx` draws it.
+`coach/README.md` says what the page's Coach offers a screen.
+
+| Window | Frame |
+|---|---|
+| 1160px and up (`DOCKS_FROM`) | The 416px panel, docked in the room's Shell beside its head and the room, which lay out in the width left. The room keeps 744px or more and wears the band of that width: its tablet layout in a window under 1440px, its folded desktop from there to 1695px, its full desktop from 1696px |
+| 744–1159px | A bottom sheet inside the room, over a scrim |
+| below 744px | A page inside the room at `#/app/<treeId>/coach` (`coach/coachAddress.js`), `?step=<id>` on it naming the step the conversation is about |
+
+**Doors.** The row's Coach button stands in Ask AI's place, an icon while the row folds and a chip with its ⌘K keycap
+from 1280px. An owner's tablet More and phone roadmap sheet carry it, so beside a panel docked in a window under 1440px
+an owner's Coach is in More. ⌘K opens it, or returns to its field, over a step as over the Board, and waits under a
+dialog. A step's ⋯ menu asks about that step. A reader has the row's button from 744px and, on a phone, the step's menu
+alone. Each tells `roadmap_coach_opened` with its entry, and so does an opening that comes by the page's address:
+`link` for a link to it, `traverse` for the browser's Back or Forward onto it. The row's button says whether Coach is
+open (`aria-expanded`). Opening shows a fresh chat, about the roadmap or the step, unless the conversation the room
+holds still has its turn running on this page or a proposal waiting. Esc, Close and the page's Back close it, and
+focus returns to what opened it, or, where that is gone, to the row's Coach button, its More or its title. The return
+waits for the room to have measured itself again, so an owner who opened Coach from the row in a window of 1160 to
+1439px gets the Coach button back, which the docked room's tablet row had folded into More. Focus goes into History
+and What Coach Read as each takes the conversation's place, and stays in History's list as a row is deleted, so Esc
+closes Coach from there too.
+
+**The page's address.** The route table and the room's step address read `…/coach` as the room beneath it
+(`roomHashOf`), whatever the switch says, so the room stays mounted under the page and reads no step from the page's
+address; with Coach off the address opens the room. The page is pushed with `roadmapCoach: { pushed: true }` in its
+history state, and Back traverses to the entry that opened it; a page reached by a link replaces its address with the
+room's, keeping `?step`. A `?step` that names no step of the room asks about the roadmap. A share opened by its path
+has no hash to stand on, and its page is held in the room's state.
+
+A page stands on its address, and a panel and a sheet on none (`useRoomCoach`). A window narrowed under an open panel or
+sheet pushes the page's address; a window widened over a page, or a link to the page opened in a wide window, holds
+Coach open and leaves the address for the room's; and where the address leaves a page, by the browser's Back as by a
+step's link, the page closes. A step opened from the page says so in its history state (`boardStep.fromPage`): its Back
+reads *Coach* and returns to the page, and closing it returns there with the page's own `?step` as it was.
+
+**Covering.** The sheet and the page are drawn inside `.st-root`, under the room's toast seat, and make every other
+layer of the room inert while they stand. The room's keys stand down (`useRoadmapKeys`) and its toast takes the room's
+seat, so a receipt's Undo is in reach over them: Tab goes round the frame and the band (`wrapTab` on the room's root), as
+it goes round the room's other sheets, and reaches nothing of the room or its Shell. A step an answer names closes the
+sheet or leaves the page and opens in the room; beside the docked panel it opens in place.
+
+**The conversation** (`coach/Conversation.jsx`) is `<ol role="log" aria-live="polite">`, busy while its turn runs on
+the page, so an answer is announced once it has ended: the person's messages; each
+answer rendered from Markdown, a paragraph or a list a bubble (`coach/Answer.jsx`), a link to `?step=<id>` a button
+where the room holds the step, words where it does not or its id does not decode, and any other address a link under
+`SAFE_URL`; each receipt from `receiptLine`, *Undone*
+by its fate; how a turn ended where it did not complete; the line of what Coach read, which opens What Coach Read
+(`coach/WhatCoachRead.jsx`), both made from the calls the message records; and
+`proposals({ proposals, titleOf })`, the slot a message's proposals stand in after its answer, which
+`useRoomProposals` fills with their cards ([Roadmap Coach's proposals](#roadmap-coachs-proposals)). While this
+conversation's turn runs on the page the field reads its step line, what Coach is doing by the ability it runs now
+(`snapshot.calling`) in fixed words, *Reading your roadmap…* before its first call, a reader's naming *this roadmap*,
+and Send is Stop. A reader's fresh chat about a step offers no question that asks for a change. A notice appears inside
+a status that stands empty before it, so it is announced. The composer keeps its draft in the page's Coach and attaches
+one picture, chosen through one control; the Enter that commits an input method's composition asks nothing. History
+(`coach/History.jsx`) is one list, the room's roadmap first, filtered by roadmap from its head, and says so where a
+filter leaves it empty; a row's delete is held, with its Undo in the band. A conversation a turn of this browser still
+writes is refused its delete in every tab (`RoadmapCoach.deleteConversation`), and a delete the store failed says so.
+
+**The band.** The direct writes a turn lands are one line in the room's one toast slot with Undo, over whatever
+shows: one write's receipt, or their count, *2 changes made*, its six seconds starting again as each lands. Undo takes
+back every one of them, the latest first, and the line then says *Undone*, *Couldn't undo* or how many of them were
+undone; as the line leaves, the page's Coach lets the Undos go. An Apply's line, *Applied · 3 changes*, stands in the
+same slot with its Undo. Coach's lines wait (`useRoadmapToast`, `waits`): they never take the slot from a band that
+holds a delete, a step's or a conversation's (`holdsDelete`), and stand for their own six seconds once it has left. A
+band of the person's own act takes the slot from Coach's, as from any other. A mark Coach makes is said by its band alone:
+while this page's Coach marks a step (`coach.marking()`), the room says nothing of the progress it adopts, whose line
+would take the slot from the band.
+
+## Roadmap Coach's proposals
+
+`coach/proposal/` holds a proposal in the room, drawn on the Roadmap Coach page's boards 07, 08 and 10. Its parts each
+take plain props and callbacks and call no store. `useRoomProposals`, the one hook the room calls beside
+`useRoomCoach`, puts them to work: it fills the conversation's slot with each message's cards, holds the one review
+that is open and runs the person's decisions as the domain's acts (`domain/apply.js`) on the page's Coach's records.
+
+A card reads its proposal over the roadmap as the room shows it (`roomStanding`): the review where its changes fold,
+else the record's own rows, the steps deleted since and the roadmap unmarked. Review on a card opens the review over
+the proposal's roadmap. A card about another roadmap first brings that roadmap up: Coach pushes its address with the
+conversation and the proposal in the entry's state, and the room that mounts there opens Coach on that conversation and
+the review. Opening runs `ReviewProposal`, which marks out of date a proposal that no longer folds, and runs again where
+the copy changes under an open review. Beside a docked Coach the review is Preview: the hook hands the Board
+`preview.board` and the scene `preview.scene`, in whichever view shows and across a switch of views, with `ReviewBar`
+seated at the room's foot; a step open over the room closes first. In a room narrower than 1024px, as a panel docked
+in a window under 1440px leaves it, the bar sits above the Graph's camera controls, and a change in the Board's railed
+column shows once its Show stands the column up. While it stands, `previewing` makes the room's keys
+that open or change a step (Enter, Delete, ⌘Z, ⌘A, a pasted plan) and New step do nothing. Below the docking width the
+review is `ReviewSheet`. A proposal that does not fold draws nothing on the room. Esc, the bar's exit and the card's
+pressed Reviewing end a preview, and so does Coach closing.
+
+Apply runs `ApplyProposal`: the act lands whole, the room's band says how many changes and offers Undo for six
+seconds, and `SettleApplying` then settles the device's row; a row a closed tab left is settled as the room mounts on
+a seat. A second tab's Apply finds the proposal decided and writes nothing. Undo, once an Apply, is the kit's Undo of the
+act and then, where it took the roadmap back, `SettleApplying` and `ProposalUndone`, so an Undo pressed before the
+Apply's settle still leaves the card reading Undone on every device; the band says *Couldn’t undo* where nothing was
+taken back. A proposal whose picture cannot be built shows its recorded changes, as one that no longer folds. Reject runs `RejectProposal`, from the card or the review. A
+refusal a moment may lift stays in the review with Apply on, and a roadmap gone turns Apply off. On a roadmap the
+person only reads, a card stands with no button.
+
+`ProposalPreview` is the picture a review draws. From a `ProposalReview` and the room's tree it builds the union of the
+roadmap as it stands and as the proposal would leave it, as a `SkillTree`, and seats it with the room's layout engine:
+every link stays in the layout, so a step moves only as the layout moves it for what the proposal adds, and a removed
+step or link stays where it stood. Where a removed link would close a loop with a new one, the layout reads the links
+the proposal leaves. It hands out three readings: `scene`, the Graph's; `board`, the Board's tree, done steps and
+marks; and `picture`, the diff drawing's. With no review, where the changes no longer fold, it is the roadmap unmarked.
+
+`SkillTreeScene.showPreview(preview.scene)` draws a proposal on the Graph and `clearPreview()` ends it. The scene takes
+the union as its model with the links that stay; `ProposalMarks`, an overlay of the scene's own in world units moved by
+the live camera, draws the rest: a dashed link and a dashed disc with a plus for what is added, a dotted link with a
+minus for a link removed, a pencil badge on a changed step. A removed step is faded, and the captions name an added step
+in the accent and strike a removed one. A marked step that would stand within two discs of the view's edge fits the
+whole picture. Under a preview the tool is `PreviewTool`: the picture pans, zooms and names the step under the pointer,
+and takes no pick, edit, long press or activation. What the room hands the scene meanwhile (`applyModel`,
+`applyStates`) is kept, and `clearPreview` restores that model, those states, the tools and the view; a full load
+(`setModel`) ends a preview.
+
+`BoardView` takes `preview`, each marked step's mark, with `preview.board`'s tree and done steps. A step the proposal
+adds is a dashed ghost card in its column, last in it; one it removes is struck where it stood; one it changes, or whose
+links change, wears a dot; each says its mark under its title. While `preview` stands every card is `aria-disabled` and
+no card opens, completes, deletes or starts a selection.
+
+`DiffDrawing` is the same picture as plain SVG over `ProposalMarks`' shapes: a card's thumbnail, framed on the steps the
+proposal touches, and the review sheet's Graph, the whole roadmap with every step named, scrolled to those steps.
+`ProposalCard` is the card in a conversation: it never applies, offers Reject and Review while pending, and once decided
+says its outcome under its changes. `ReviewBar`, Preview's bar under the drawn diff, and `ReviewSheet`, the bottom sheet
+below the docked width, hold the only Apply; both say why where nothing can be applied, and the bar ends the preview on
+Escape from anywhere outside a dialog. Every word is `coach/changeLine.js`'s or a `roadmap.coach.proposal.*` message.
 
 ## Domain and shared geometry
 

@@ -58,7 +58,7 @@ import SyncTesting
     let pending = try #require(gym.runner.read(Gym.scope) { try $0.repository(TrainingSet.self).record(expected.id, in: .stored) })
     #expect(pending.isPending && pending.isVisible)
     #expect(try gym.runner.read(Gym.scope) { try $0.commands().isEmpty })
-    #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_activity_set_logged" }.map(\.properties) } == [["surface": "activity"]])
+    #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_activity_set_logged" }.map(\.properties) } == [["surface": "activity", "moved_on": "false"]])
     harness.sync(); gym.refresh(); workout.reconcile()
     let confirmed = TrainingSet(id: expected.id, sessionId: expected.sessionId, exerciseId: expected.exerciseId,
                                 weightKg: expected.weightKg, reps: expected.reps, completedAt: expected.completedAt, setNumber: 1)
@@ -212,7 +212,7 @@ import SyncTesting
     #expect(next.setID != offer.setID)
     #expect(workout.logActivityOffer(offer) && workout.logActivityOffer(offer))
     #expect(workout.sets == retained && retained.map { $0.id.description } == [offer.setID])
-    #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_activity_set_logged" }.map(\.properties) } == [["surface": "activity"]])
+    #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_activity_set_logged" }.map(\.properties) } == [["surface": "activity", "moved_on": "false"]])
     #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_set_logged" }.map(\.properties) } == [["screen": "workout", "outcome": "ok"]])
     #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_activity_offer_refused" }.isEmpty })
   }
@@ -819,7 +819,7 @@ import SyncTesting
     let secondReopen = GymModel(runner: harness.runner, telemetry: recorder)
     #expect(secondReopen.workout.logActivityOffer(offer) && secondReopen.workout.sets == retained)
     #expect(retained.map { $0.id.description } == [offer.setID])
-    #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_activity_set_logged" }.map(\.properties) } == [["surface": "activity"]])
+    #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_activity_set_logged" }.map(\.properties) } == [["surface": "activity", "moved_on": "false"]])
   }
 
   @Test func enteringTheKeypadDurablyRevokesTheOfferBeforeProcessExit() throws {
@@ -931,13 +931,83 @@ import SyncTesting
     harness.sync(); gym.refresh(); workout.reconcile()
     workout.weightKg = 50
     let heavier = try #require(workout.activityOffer())
-    #expect(workout.logActivityOffer(heavier))
-    workout.select(fixtures.second)
+    #expect(workout.logActivityOffer(heavier) && workout.selected == fixtures.second)
     let next = try #require(workout.activityOffer())
     #expect(next.movementID == fixtures.second.description && next.setID != heavier.setID)
     #expect(workout.logActivityOffer(next))
     #expect(workout.sets.map(\.exerciseId) == [fixtures.first, fixtures.second])
     #expect(gym.routines.first { $0.id == plan.id } == plan)
+  }
+
+  func setLoggedEvents(_ recorder: TelemetryRecorder) -> [[String: String]] {
+    recorder.entries.withLock { $0.filter { $0.name == "gym_activity_set_logged" }.map(\.properties) }
+  }
+
+  // The set that completes a movement's plan from outside the app moves the rack on to the next movement, in the same
+  // save, and the card offers that movement's first set; a set short of the plan leaves the rack where it stands.
+  @Test func aSetFromOutsideThatCompletesItsPlanMovesTheRackOn() throws {
+    let recorder = TelemetryRecorder(), (harness, gym) = try fixtures.fixture(telemetry: recorder)
+    let workout = try fixtures.begin(gym, routine: try fixtures.routine(gym, planning: [1, 2, 0]))
+    let session = try #require(workout.session), controller = WorkoutActivityController(gym: gym)
+    #expect(workout.selected == fixtures.first)
+    #expect(workout.logActivityOffer(try #require(workout.activityOffer())))
+    #expect(workout.selected == fixtures.second && GymModel(runner: harness.runner).workout.selected == fixtures.second)
+    let next = try #require(workout.activityOffer()), card = try controller.content(session: session, offer: next).state
+    let name = try #require(gym.catalogue.find(fixtures.second)?.name)
+    #expect([card.movement, card.load, card.place, card.effort] == [name, "60 kg", "Set 1 of 2", "60 × 5"])
+    #expect(next.movementID == fixtures.second.description && card.offer == next)
+    #expect(workout.logActivityOffer(next) && workout.selected == fixtures.second)
+    #expect(workout.logActivityOffer(try #require(workout.activityOffer())) && workout.selected == fixtures.third)
+    #expect(workout.sets.map(\.exerciseId) == [fixtures.first, fixtures.second, fixtures.second])
+    #expect(setLoggedEvents(recorder) == [["surface": "activity", "moved_on": "true"], ["surface": "activity", "moved_on": "false"],
+                                          ["surface": "activity", "moved_on": "true"]])
+  }
+
+  // The rack moves on past movements already done to the next one waiting, from the top again past the end, and stays
+  // when none waits; a set logged in the app, or one past the plan, moves nothing.
+  @Test func theRackMovesOnToTheNextMovementStillWaiting() throws {
+    let recorder = TelemetryRecorder(), (_, gym) = try fixtures.fixture(telemetry: recorder)
+    let workout = try fixtures.begin(gym, routine: try fixtures.routine(gym, planning: [1, 1, 1]))
+    workout.select(fixtures.second)
+    #expect(workout.logSet() && workout.selected == fixtures.second)
+    workout.select(fixtures.third)
+    #expect(workout.logActivityOffer(try #require(workout.activityOffer())) && workout.selected == fixtures.first)
+    #expect(workout.logActivityOffer(try #require(workout.activityOffer())) && workout.selected == fixtures.first)
+    #expect(workout.logActivityOffer(try #require(workout.activityOffer())) && workout.selected == fixtures.first)
+    #expect(workout.sets.map(\.exerciseId) == [fixtures.second, fixtures.third, fixtures.first, fixtures.first])
+    #expect(setLoggedEvents(recorder) == [["surface": "activity", "moved_on": "true"], ["surface": "activity", "moved_on": "false"],
+                                          ["surface": "activity", "moved_on": "false"]])
+  }
+
+  // Numbers the lifter left on the next movement's rack come back with it, as they do when the lifter pages there.
+  @Test func theRackMovesOnToTheDraftLeftOnTheNextMovement() throws {
+    let (_, gym) = try fixtures.fixture()
+    let workout = try fixtures.begin(gym, routine: try fixtures.routine(gym, planning: [1, 1, 0]))
+    workout.select(fixtures.second); workout.weightKg = 72.5; workout.reps = 3
+    workout.select(fixtures.first)
+    #expect(workout.logActivityOffer(try #require(workout.activityOffer())))
+    #expect(workout.selected == fixtures.second && workout.weightKg == 72.5 && workout.reps == 3)
+    let offer = try #require(workout.activityOffer())
+    #expect([offer.movementID, "\(offer.weightKg)", "\(offer.reps)"] == [fixtures.second.description, "72.5", "3"])
+  }
+
+  // A movement another phone took out of the plan stays in this phone's walk; the rack moves on past it.
+  @Test func theRackMovesOnPastAMovementThePlanNoLongerNames() throws {
+    let (harness, gym) = try fixtures.fixture(anonymous: false)
+    let created = try fixtures.routine(gym, planning: [1, 1, 1])
+    harness.sync(); gym.refresh()
+    let plan = try #require(gym.routines.first { $0.id == created.id })
+    let workout = try fixtures.begin(gym, routine: plan)
+    harness.sync(); gym.refresh(); workout.reconcile()
+    _ = try #require(workout.activityOffer())
+    let other = harness.device()
+    harness.sync()
+    let remote = GymModel(runner: other.runner), session = try #require(remote.openSession)
+    #expect(remote.run(ReviseWorkoutPlan(sessionId: session.id, base: session.plan, operations: [.removeMovement(index: 1)]))?.refusal == nil)
+    harness.sync(); gym.refresh(); workout.reconcile()
+    #expect(workout.session?.plan?.entries.map(\.exerciseId) == [fixtures.first, fixtures.third])
+    #expect(workout.walk.order == [fixtures.first, fixtures.second, fixtures.third])
+    #expect(workout.logActivityOffer(try #require(workout.activityOffer())) && workout.selected == fixtures.third)
   }
 
   // An Activity an earlier build started still draws after the update: its state counted unsent sets, as

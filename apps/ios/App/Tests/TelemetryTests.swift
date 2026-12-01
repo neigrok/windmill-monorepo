@@ -86,6 +86,10 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
             ["action": .label("apply"), "outcome": .label("decided"), "method": .label("PUT"), "cap": .label("daily")])
     #expect(TelemetryPrivacy.properties(["cap": "private-marker", "screen": "private-marker", "action": "private-marker"]).isEmpty)
     #expect(TelemetryPrivacy.properties(["screen": "settings"]).isEmpty && TelemetryPrivacy.properties(["screen": "sign_out"]).isEmpty)
+    for moved in ["true", "false"] {
+      #expect(TelemetryPrivacy.properties(["surface": "activity", "moved_on": moved, "movement": "private-marker"]) == ["surface": .label("activity"), "moved_on": .label(moved)])
+    }
+    #expect(TelemetryPrivacy.properties(["moved_on": "workout-squat"]).isEmpty)
     #expect(TelemetryPrivacy.events.contains("gym_hidden_workout") && TelemetryPrivacy.properties(["action": "hide"]) == ["action": .label("hide")])
     #expect(TelemetryPrivacy.properties(["action": "open", "door": "accessory", "name": "private-marker"]) == ["action": .label("open"), "door": .label("accessory")])
     #expect(TelemetryPrivacy.events.contains("coach_turn") && TelemetryPrivacy.events.contains("coach_ability"))

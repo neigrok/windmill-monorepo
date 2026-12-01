@@ -1,11 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ClipboardList, Clock, MessageSquare, MoreHorizontal, Pencil, PersonStanding, Plus, Share2, TimerOff, Trash2, Weight, X } from 'lucide-react';
+import { ClipboardList, Clock, MessageSquare, MoreHorizontal, Pencil, PersonStanding, Plus, Share2, TimerOff, Trash2, Weight } from 'lucide-react';
 import { Button } from '../../../design-system/index.js';
 import { readSetFields } from '../correction/correction.js';
 import { t } from '../i18n/index.js';
 import { CLOSED_ITSELF_NOTE, dayLabel, fmt, fmtKg, NO_ROUTINE, recordHref, timeLabel, tonnageLabel } from '../log.js';
 import { gapLabel, msOfDateLocal, weightReading } from '../bodyweight/bodyweight.js';
-import { estimateValue } from '../progress/progress.js';
 import { weightUnit } from '../units.js';
 import { monthLabel } from './history.js';
 import './table.css';
@@ -20,12 +19,6 @@ const HINT_EDITS = 3;
 const BODY = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
 function bodyReading(weightKg, unit = weightUnit()) {
   return BODY.format(Number(weightReading(weightKg, unit)));
-}
-
-// An estimate as the table states it: the account's unit, to a tenth.
-function estimateReading(e1rm, unit = weightUnit()) {
-  const shown = estimateValue(e1rm, unit);
-  return shown === '—' ? shown : Number(shown).toFixed(1);
 }
 
 // A change signed with a real minus, no colour and no arrow.
@@ -103,7 +96,6 @@ export function LogTable({ bands, view = 'days', heads = null, narrow = false, d
             <span role="columnheader" className="gym-col-movement">{heads?.movement ?? t('gym.log.filterMovement')}</span>
           </>}
           {setHeads.map((label) => <span role="columnheader" className="gym-col-set" key={label}>{label}</span>)}
-          {view !== 'bodyweight' && <span role="columnheader" className="gym-col-e1rm">{t('gym.progress.e1rm')}</span>}
         </div>
       </div>
       {notice && <div role="rowgroup"><div role="row" className="gym-log-notice"><span role="gridcell">{notice}</span></div></div>}
@@ -170,36 +162,30 @@ function FoldedDay({ band, outlined, cells }) {
   );
 }
 
-// A movement's row: its name opening its record, the basis its loads are read in, a cell per set — more than five run on
-// under the first columns with their ordinals — and its estimate for the day, the movement's best in pr-ink with its dot.
+// A movement's row: its name opening its record, `added` when a bodyweight movement carries a load, a cell per set — more
+// than five run on under the first columns with their ordinals — and its menu: Add a set, then the day's acts. A set is
+// added in a new cell after the last, prefilled from it, or on a phone in the Fix set sheet as a new set.
 function MovementRow({ band, row, cells, lead = null }) {
-  const { editor, narrow, unit, editing } = cells;
+  const { editor, narrow, editing, setEditing } = cells;
   const name = row.name ?? t('gym.log.unknownMovement');
-  const basis = row.basis === 'each' || (row.basis === 'added' && row.cells.some((cell) => cell.weightKg !== 0)) ? row.basis : null;
-  const editable = Boolean(editor?.editable(band));
+  const added = row.basis === 'added' && row.cells.some((cell) => cell.weightKg !== 0);
   const adding = editing?.sessionId === band.sessionId && editing.exerciseId === row.exerciseId && editing.setId === null;
   const last = row.cells.at(-1);
+  const fresh = { setId: null, weightKg: last?.weightKg ?? 0, reps: last?.reps ?? 1, hasNote: false, same: false };
+  const add = editor?.editable(band) ? { name: t('gym.logbook.addSet', { movement: name }),
+    run: () => (narrow ? editor.openSheet(band, row, fresh, row.cells.length) : setEditing({ sessionId: band.sessionId, exerciseId: row.exerciseId, setId: null })) } : null;
   return (
     <div role="row" className={`gym-move${editing?.sessionId === band.sessionId && editing.exerciseId === row.exerciseId ? ' is-editing' : ''}`}>
       {lead ?? <span role="rowheader" className="gym-col-movement gym-move-name">
         {editor ? <a href={recordHref(row.exerciseId, { screen: 'log', href: editor.from })}>{name}</a> : <span>{name}</span>}
-        {basis && <small>{basis === 'each' ? t('gym.logbook.basisEach') : t('gym.logbook.basisAdded')}</small>}
+        {added && <small>{t('gym.logbook.basisAdded')}</small>}
       </span>}
       {lead && narrow && <span className="gym-move-name is-narrow-name"><span>{name}</span></span>}
       <span role="none" className="gym-move-sets" data-cells={`${band.sessionId}:${row.exerciseId}`}>
         {row.cells.map((cell, index) => <SetCell key={cell.setId} band={band} row={row} cell={cell} index={index} name={name} basis={row.basis} cells={cells} />)}
-        {adding && <SetCell band={band} row={row} cell={{ setId: null, weightKg: last?.weightKg ?? 0, reps: last?.reps ?? 1, hasNote: false, same: false }}
-          index={row.cells.length} name={name} basis={row.basis} cells={cells} />}
-        {editable && !adding && !narrow && <span role="gridcell" className="gym-cell is-ghost">
-          <button type="button" aria-label={t('gym.logbook.addSet', { movement: name })}
-            onClick={() => cells.setEditing({ sessionId: band.sessionId, exerciseId: row.exerciseId, setId: null })}><Plus size={14} aria-hidden="true" /></button>
-        </span>}
+        {adding && <SetCell band={band} row={row} cell={fresh} index={row.cells.length} name={name} basis={row.basis} cells={cells} />}
       </span>
-      <span role="gridcell" className={`gym-col-e1rm${row.best ? ' is-best' : ''}`}
-        aria-label={row.e1rm !== null && row.best ? t('gym.logbook.bestEstimate', { value: estimateReading(row.e1rm, unit) }) : undefined}>
-        {row.e1rm !== null && <>{row.best && <i className="gym-best-dot" aria-hidden="true" />}{estimateReading(row.e1rm, unit)}</>}
-      </span>
-      <span role="gridcell" className="gym-col-menu">{editor && (lead || !narrow) && <DayMenu band={band} editor={editor} quiet={!lead} />}</span>
+      <span role="gridcell" className="gym-col-menu">{editor && <DayMenu band={band} editor={editor} movement={name} add={add} quiet={!lead && !narrow} />}</span>
       {editing?.refusal && editing.sessionId === band.sessionId && editing.exerciseId === row.exerciseId
         && <p className="gym-move-refusal" role="alert">{editing.refusal}</p>}
     </div>
@@ -239,8 +225,6 @@ function SetCell({ band, row, cell, index, name, basis, cells }) {
         onClick={() => (narrow ? editor.openSheet(band, row, cell, index) : setEditing({ sessionId: band.sessionId, exerciseId: row.exerciseId, setId: cell.setId }))}>
         {ordinal}<span aria-hidden="true">{reading}</span>{cell.hasNote && <i className="gym-cell-note" aria-hidden="true" />}
       </button>
-      {!narrow && <button type="button" className="gym-cell-remove" tabIndex={-1} aria-label={t('gym.logbook.removeSetOf', { ordinal: index + 1, movement: name })}
-        onClick={() => editor.remove(band, row, cell)}><X size={12} aria-hidden="true" /></button>}
     </span>
   );
 }
@@ -369,9 +353,10 @@ function nextEditable(grid, from, index, direction) {
 
 const lastSetOf = (row) => row.cells.at(-1)?.setId ?? null;
 
-// The day's menu, from its band and from a row of it: Edit workout, Share workout, Session review, then Discard workout in
-// alarm ink, and the plan snapshot line under them. Which acts a day offers is the editor's to say.
-function DayMenu({ band, editor, quiet = false }) {
+// The day's menu, from its band and from a row of it: a movement's row names its menu by its `movement` and leads with
+// `add`, its Add a set, then Edit workout, Share workout, Session review, then Discard workout in alarm ink, and the plan
+// snapshot line under them. Which acts a day offers is the editor's to say.
+function DayMenu({ band, editor, movement = null, add = null, quiet = false }) {
   const [open, setOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
   const box = useRef(null);
@@ -394,10 +379,14 @@ function DayMenu({ band, editor, quiet = false }) {
       items[(items.indexOf(document.activeElement) + step + items.length) % items.length]?.focus();
     }}>
       <button type="button" className="gym-menu-open" aria-haspopup="menu" aria-expanded={open}
-        aria-label={t('gym.logbook.dayMenu', { day: dayLabel(band.startedAt) })} onClick={() => setOpen((shown) => !shown)}>
+        aria-label={movement ? t('gym.logbook.movementMenu', { movement, day: dayLabel(band.startedAt) }) : t('gym.logbook.dayMenu', { day: dayLabel(band.startedAt) })}
+        onClick={() => setOpen((shown) => !shown)}>
         <MoreHorizontal size={16} aria-hidden="true" />
       </button>
       {open && !sharing && <span className="gym-menu-list" role="menu">
+        {add && <button type="button" role="menuitem" aria-label={add.name} onClick={() => { shut(); add.run(); }}>
+          <Plus size={16} aria-hidden="true" />{t('gym.logbook.addSetItem')}
+        </button>}
         {menu.items.map((item) => <button key={item.id} type="button" role="menuitem" className={item.danger ? 'is-danger' : undefined}
           onClick={() => { if (item.id === 'share') { setSharing(true); return; } shut(); item.run(); }}>
           {React.createElement(MENU_ICONS[item.id], { size: 16, 'aria-hidden': 'true' })}{item.label}
@@ -409,18 +398,18 @@ function DayMenu({ band, editor, quiet = false }) {
   );
 }
 
-// A weigh-in on a day with no workout: an outlined band of its own, the date and the weight opening its sheet, and ⋯ with
-// Fix weigh-in and Delete weigh-in.
+// A weigh-in on a day with no workout: an outlined band of its own, the date and the weight opening Fix weigh-in, and ⋯ with
+// Fix weigh-in and Delete weigh-in. The band takes the brand edge while its weigh-in is open.
 function WeighInBand({ band, editor, unit }) {
   const weight = bodyReading(band.weightKg, unit);
   return (
-    <div role="rowgroup" className="gym-day is-weigh-in" data-day={band.day}>
+    <div role="rowgroup" className={`gym-day is-weigh-in${editor?.weighing(band.day) ? ' is-weighing' : ''}`} data-day={band.day}>
       <div role="row" className="gym-day-band">
         <span role="rowheader" className="gym-col-date">{dayOf(band.day)}</span>
         <span role="gridcell" className="gym-day-facts">
           {editor
             ? <button type="button" className="gym-fact is-door" aria-label={t('gym.logbook.fixWeighInOf', { day: dayOf(band.day), weight, unit })}
-              onClick={() => editor.weighIn(band.day)}><PersonStanding size={14} aria-hidden="true" />{weight}</button>
+              onClick={(event) => editor.weighIn(band.day, event.currentTarget)}><PersonStanding size={14} aria-hidden="true" />{weight}</button>
             : <span className="gym-fact"><PersonStanding size={14} aria-hidden="true" />{weight}</span>}
         </span>
         <span role="gridcell" className="gym-col-menu">{editor && <WeighInMenu day={band.day} editor={editor} />}</span>
@@ -430,16 +419,16 @@ function WeighInBand({ band, editor, unit }) {
 }
 
 // Bodyweight's row: the date, that day's routine when one was trained, the weight, its change and the days since the one
-// before. The row opens the weigh-in's sheet; ⋯ holds Fix and Delete.
+// before. The row opens Fix weigh-in; ⋯ holds Fix and Delete.
 function WeighInRow({ band, editor, unit, narrow }) {
   const weight = bodyReading(band.weightKg, unit);
   const since = band.sinceDays === null ? '' : t('gym.logbook.sinceDays', { count: band.sinceDays });
   const name = t('gym.logbook.weighInRow', { day: dayOf(band.day), weight, unit, change: changeReading(band.changeKg, unit) || 'none', since: since || 'none' });
   return (
-    <div role="rowgroup" className="gym-day is-weight" data-day={band.day}>
+    <div role="rowgroup" className={`gym-day is-weight${editor?.weighing(band.day) ? ' is-weighing' : ''}`} data-day={band.day}>
       <div role="row" className="gym-weight-row">
         <span role="rowheader" className="gym-col-date">
-          {editor ? <button type="button" className="gym-weight-door" aria-label={name} onClick={() => editor.weighIn(band.day)}>{dayOf(band.day)}</button>
+          {editor ? <button type="button" className="gym-weight-door" aria-label={name} onClick={(event) => editor.weighIn(band.day, event.currentTarget)}>{dayOf(band.day)}</button>
             : dayOf(band.day)}
         </span>
         <span role="gridcell" className="gym-col-routine">{band.routineName ?? ''}</span>
@@ -467,15 +456,15 @@ function WeighInMenu({ day, editor }) {
       <button type="button" className="gym-menu-open" aria-haspopup="menu" aria-expanded={open} aria-label={t('gym.logbook.weighInMenu', { day: dayOf(day) })}
         onClick={() => setOpen((shown) => !shown)}><MoreHorizontal size={16} aria-hidden="true" /></button>
       {open && <span className="gym-menu-list" role="menu">
-        <button type="button" role="menuitem" onClick={() => { setOpen(false); editor.weighIn(day); }}>{t('gym.logbook.fixWeighIn')}</button>
+        <button type="button" role="menuitem" onClick={() => { setOpen(false); editor.weighIn(day, box.current?.querySelector('.gym-menu-open')); }}>{t('gym.logbook.fixWeighIn')}</button>
         <button type="button" role="menuitem" className="is-danger" onClick={() => { setOpen(false); editor.removeWeighIn(day); }}>{t('gym.bodyweight.delete')}</button>
       </span>}
     </span>
   );
 }
 
-// The last row of the loaded log: Load older, Loading…, a failed page with its retry, or End of history. Older pages load
-// on their own as the foot comes near the view.
+// The last row of the loaded log while older pages wait: Load older, Loading… or a failed page with its retry. Older pages
+// load on their own as the foot comes near the view; a log that has loaded every page simply ends.
 function TableFoot({ foot }) {
   const row = useRef(null);
   useEffect(() => {
@@ -491,7 +480,6 @@ function TableFoot({ foot }) {
         {foot.state === 'more' && <Button variant="secondary" size="sm" onClick={foot.onLoad}>{t('gym.log.loadOlder')}</Button>}
         {foot.state === 'loading' && <span className="gym-quiet">{t('gym.log.loadingOlder')}</span>}
         {foot.state === 'failed' && <button type="button" className="gym-foot-retry" onClick={foot.onLoad}>{t('gym.log.olderFailed')}</button>}
-        {foot.state === 'end' && <span className="gym-quiet">{t('gym.log.historyEnd')}</span>}
       </span></div>
     </div>
   );

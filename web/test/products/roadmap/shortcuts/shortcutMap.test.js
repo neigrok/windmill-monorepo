@@ -157,6 +157,16 @@ test('the Graph groups read slash as Find a step and leave Ask AI on ⌘K', () =
   assert.deepEqual(visibleGroups(true, 'graph').map(({ title }) => title), ['Navigate', 'View']);
 });
 
+test('where Coach stands in the room ⌘K is its row under View, for an owner and a reader on either view, and Ask AI has none', () => {
+  const chord = [[{ kind: 'key', label: '⌘' }, { kind: 'key', label: 'K' }]];
+  const labels = (groups) => groups.flatMap((group) => group.rows.filter((row) => JSON.stringify(row.chords) === JSON.stringify(chord)).map((row) => `${group.title}: ${row.label}`));
+  assert.deepEqual([
+    labels(visibleGroups(false, 'graph', true, true, true)), labels(visibleGroups(true, 'graph', false, true, true)),
+    labels(visibleGroups(false, 'board', true, true, true)), labels(visibleGroups(true, 'board', false, true, true)),
+    labels(visibleGroups(false, 'graph')), labels(visibleGroups(true, 'board', false)),
+  ], [['View: Coach'], ['View: Coach'], ['View: Coach'], ['View: Coach'], ['Edit: Ask AI'], []]);
+});
+
 test('boardKey gives Activity one unmodified owner-neutral key result for host capability checks', () => {
   assert.deepEqual(['a', 'A'].map((key) => boardKey({ key })), ['activity', 'activity']);
   for (const guard of [{ typing: true }, { covered: true }]) {

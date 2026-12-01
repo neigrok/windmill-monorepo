@@ -1052,7 +1052,7 @@ async function weighInRoom(t, entries) {
   // The newest weigh-in the log draws: the first of its rows.
   const latest = () => { const band = tableOf(view.tree.screen).bands.find((each) => each.kind === 'weigh-in'); return band ? { dateLocal: band.day, weightKg: band.weightKg } : null; };
   const chart = () => named(view.tree.chart, 'DotChart');
-  const sheet = () => named(view.tree.screen, 'WeighInSheet');
+  const sheet = () => named(view.tree.screen, 'WeighIn');
   const weighIn = () => getRoomActions().find((action) => action.id === 'weigh-in').onSelect();
   // Every quiet line the log draws under its Bodyweight filter: its stance about the account and its chart's line.
   const quiet = () => [...findByClass(view.tree.chart, 'gym-quiet').map(textOf),

@@ -140,7 +140,7 @@ test('Chromium: offline settings in another tab update the chart and open correc
     assert.equal(await settings.getByRole('button', { name: 'lb', exact: true }).getAttribute('aria-pressed'), 'true');
     await chart.getByRole('textbox', { name: 'Bodyweight in lb', exact: true }).fill('200');
     await chart.getByRole('button', { name: 'Save', exact: true }).click();
-    await chart.getByRole('dialog', { name: 'Weigh in', exact: true }).waitFor({ state: 'hidden' });
+    await chart.getByRole('dialog', { name: 'Fix weigh-in', exact: true }).waitFor({ state: 'hidden' });
     assert.deepEqual(await chart.evaluate(() => engine.observe('self/gym').getSnapshot().drawn
       .filter((row) => row.t === 'weighin').map((row) => ({ id: row.id, kg: row.f.kg[0] }))),
     [{ id: '2027-01-15', kg: 90.72 }]);
