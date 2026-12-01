@@ -7,7 +7,7 @@ import { closuresIn } from '../sourceClosures.js';
 
 import { syncSession as platformSync } from '../../../../src/platform/sync/session.js';
 import { getRoomStatus, registerRoomStatus } from '../../../../src/shell/roomStatus.js';
-import { ANONYMOUS_OWNER, SYNC_OFFLINE_SHORT, SYNC_STATUS } from '../../../../src/products/roadmap/copy.js';
+import { ANONYMOUS_OWNER, ANONYMOUS_OWNER_SHORT, SYNC_OFFLINE_SHORT, SYNC_STATUS } from '../../../../src/products/roadmap/copy.js';
 
 const notices = await closuresIn('sync/useRoomSyncNotices.js');
 
@@ -170,7 +170,7 @@ test('an eligible room publishes Offline inside the platform publish that goes o
   status = 'ghost';
   view.redraw();
   assert.equal(platformSync.listeners.size, listening);
-  assert.deepEqual(getRoomStatus(), { line: ANONYMOUS_OWNER });
+  assert.deepEqual(getRoomStatus(), { line: ANONYMOUS_OWNER, short: ANONYMOUS_OWNER_SHORT });
   owner = false;
   view.redraw();
   assert.equal(getRoomStatus(), null);
