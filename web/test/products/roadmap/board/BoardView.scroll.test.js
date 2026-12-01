@@ -45,6 +45,7 @@ window.openCap = (breakpoint) => {
     const completedAt = useMemo(() => Object.fromEntries(done.map((id, index) => [id, index + 1])), [done]);
     window.find = (text) => setQuery((current) => current.searchingFor(text));
     window.setBand = setBand;
+    window.completeStep = (id) => setDone((current) => [...current, id]);
     return React.createElement('div', { className: 'st-view-layer--board is-active', style: { height: '100vh' } },
       React.createElement(BoardView, { tree, completed, completedAt, selectedId, onSelect: setSelectedId, onAnchor: setSelectedId,
         breakpoint: band, active: true, query, onQuery: setQuery, editable: true,
@@ -349,6 +350,7 @@ for (const { width, height, breakpoint } of [
         await holdsStill(page);
         await page.evaluate(() => window.find('399'));
         await page.evaluate(() => window.settle());
+        await page.evaluate(() => window.climb());
         assert.deepEqual({ rendered: await page.evaluate(() => window.rendered()), first: await page.evaluate(() => window.firstCards()) },
           { rendered: breakpoint === 'tablet' ? { locked: 0, upNext: 2, done: 14 } : { locked: 14, upNext: 2, done: 14 }, first: atRest });
         await page.evaluate(() => window.find(''));
@@ -561,3 +563,73 @@ for (const engine of ['chromium', 'webkit']) {
     }
   });
 }
+
+test('Chromium 1440: with no card in view to take it, a hand-off rests focus on the Board’s scroller, so C completes nothing out of view', async () => {
+  await ready;
+  const { page } = await openCap({ width: 1440, height: 900 }, 'desktop');
+  try {
+    await withBrowserErrors(page, async () => {
+      await page.evaluate(async () => { window.scrollers()[0].scrollTop = 30000; await window.settle(); });
+      const card = await page.evaluate(() => window.upNextAtMiddle());
+      await page.locator(`.st-board-card[data-step-id="${card.id}"]`).focus();
+      await page.evaluate((id) => {
+        for (const other of document.querySelectorAll('.st-board-card')) if (other !== document.activeElement) other.disabled = true;
+        window.completeStep(id);
+      }, card.id);
+      await page.waitForFunction(() => document.activeElement.matches('[data-board-scroller]'));
+      await page.evaluate(async () => {
+        for (const other of document.querySelectorAll('.st-board-card')) other.disabled = false;
+        await window.settle();
+      });
+      await page.keyboard.press('c');
+      await page.evaluate(() => window.settle());
+      assert.deepEqual(await page.evaluate(() => ({ focused: document.activeElement.className, scrollTop: window.scrollers()[0].scrollTop,
+        done: document.querySelector('[data-column="done"] .st-board-columns-heading').getAttribute('aria-label') })),
+      { focused: 'st-board-columns', scrollTop: 30000, done: 'Done, 4,001 steps' });
+    });
+  } finally {
+    await page.close();
+  }
+});
+
+test('Chromium 1440: a completion that unlocks 4,000 steps renders only the cards near the view once their wake is over, the Board where it stood', async (t) => {
+  await ready;
+  const { page } = await openCap({ width: 1440, height: 900 }, 'desktop');
+  try {
+    await withBrowserErrors(page, async () => {
+      await page.evaluate(async () => { window.scrollers()[0].scrollTop = 30000; await window.settle(); });
+      await page.evaluate(() => window.completeStep('u0'));
+      await page.waitForFunction(() => document.querySelector('[data-column="upNext"] .st-board-columns-heading').getAttribute('aria-label') === 'Up next, 5,999 steps');
+      const during = await page.evaluate(() => document.querySelectorAll('.st-board .st-board-card').length);
+      await page.waitForFunction(() => document.querySelectorAll('.st-board-card.is-arrived').length === 0, null, { timeout: 10000 });
+      await page.evaluate(() => window.settle());
+      const after = await page.evaluate(() => ({ nodes: window.rendered(), scrollTop: window.scrollers()[0].scrollTop }));
+      t.diagnostic(`4,000 arrivals: ${during} card nodes as they landed, ${JSON.stringify(after.nodes)} once the wake was over`);
+      assert.deepEqual({ bounded: Object.values(after.nodes).reduce((sum, count) => sum + count, 0) <= 120, scrollTop: after.scrollTop, locked: after.nodes.locked },
+        { bounded: true, scrollTop: 30000, locked: 0 });
+    });
+  } finally {
+    await page.close();
+  }
+});
+
+test('Chromium 390: Complete swiped open on a card deep in Up next hands focus to the card that takes its place, the pane where it stood', async () => {
+  await ready;
+  const { page } = await openCap({ width: 390, height: 844 }, 'phone');
+  try {
+    await withBrowserErrors(page, async () => {
+      await page.evaluate(async () => { window.scrollers()[0].scrollTop = 30000; await window.settle(); });
+      const card = await page.evaluate(() => window.upNextAtMiddle());
+      await page.locator(`.st-board-card[data-step-id="${card.id}"]`).focus();
+      const before = await page.evaluate(() => window.standing());
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => document.activeElement.matches('.st-board-swipe-complete')), true);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction((id) => document.activeElement.dataset.stepId === id, card.after[0]);
+      await page.evaluate(() => window.settle());
+      assert.deepEqual(await page.evaluate(() => window.standing()), { scrollTop: before.scrollTop, step: card.after[0], column: 'upNext', top: before.top });
+    });
+  } finally {
+    await page.close();
+  }
+});

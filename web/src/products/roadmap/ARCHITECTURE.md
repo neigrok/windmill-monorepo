@@ -900,8 +900,11 @@ standing a spacer in for every stretch it skips. As cards above the view settle,
 still by standing its own run off by as much, counted net of any scroll the browser has not yet announced (WebKit
 renders a settle before its scroll event), never by moving the scroll the columns share, in place of the
 browser's scroll anchoring, which the Board turns off and WebKit lacks; as the view rises toward the run's top
-the run eases back into place in step with the scroll. The roving stop and the selected step always render, so
-focus and a reveal reach them anywhere. Above twelve, Done folds to its twelve newest
+the run eases back into place in step with the scroll. Only a card in view anchors: with none in view, nothing a
+person sees needs holding. The run holds its whole height as its least height, so it never stands short mid-commit
+while React replaces a spacer (browsers lay out then when they blur a removed focused card, and a short run would
+pull back the shared scroll). The roving stop and the selected step always render, so focus and a reveal reach
+them anywhere; a card moving between columns stays rendered out of view only while it travels. Above twelve, Done folds to its twelve newest
 completions and a Show all row (`Board.shownCards`).
 
 ### Keyboard traversal
@@ -916,12 +919,14 @@ itself takes focus, and the tabs keep their own arrow keys.
 
 Focus the person did not steer never moves the Board. A focused stop that unmounts (C, Delete, a sync, its
 column folding to the rail) hands focus to the stop already in the scroller's view nearest where it stood: in its
-own column while that stands, else in Up next, else in any column (`stopInView`); only when none is in view does
-it fall back to the entry stop, without scrolling, or to the phone's column tab. C completes the card into Done
+own column while that stands, else in Up next, else in any column (`stopInView`); with none in view it rests on
+the phone's column tab, else on the columns' scroller, never on a stop out of view, so a key such as C then has no
+card to act on. C completes the card into Done
 and leaves focus in Up next on the card that takes its place; a refused action moves no focus. A swiped card
 hands focus the same way once it reaches Done. After Try again focus rests on the skeleton until the roadmap
-loads. `boardFocusTarget` owns fallback targets on the displayed Board: the card asked for, the roving stop
-while it is in view, else the stop in view nearest a card being let go of, excluding covered, hidden and leaving
+loads. `boardFocusTarget` owns fallback targets on the displayed Board, never a card out of view: the card asked
+for while it is in view, the roving stop while it is, else the stop in view nearest where the card asked for or
+let go of stood, else the phone's column tab or the columns' scroller, excluding covered, hidden and leaving
 elements.
 
 ### Regroup
@@ -939,7 +944,7 @@ moving regroup holds the previous Board.
 | Toast | Follows the last beat by 120ms | Follows the last beat by 120ms |
 
 Any pointer, wheel or key fast-forwards within 150ms; reduced motion uses opacity without travel or scale.
-The Board keeps its scroll, and moving and pending cards stay rendered through virtualization. Undo, including
+The Board keeps its scroll, and travelling and pending cards stay rendered through virtualization. Undo, including
 inline Undo of Reset, dims in place for 280ms without a wake. User focus or pointer interaction ends a card's
 wake; programmatic reveal focus preserves it. Equivalent rerenders preserve the running quiet phase. Regroup
 delays only a new toast's entry: a visible toast and its Undo stay available during later motion.
@@ -998,7 +1003,7 @@ restore their prior inertness, and return focus to their opener. Hidden origin n
 The open step rides the hash as `?step=<id>` (`stepAddress.js`). Each activation and related step is a history entry;
 Back leaves one step, Close leaves the visit, and a direct link uses replace-removal. Unrelated hash fields and
 history state survive. A route drops a missing step only after its own tree loads. Undo of a deleted step never
-reopens it. Close restores the originating Board card, else a stop in view (after a delete, the one nearest where the deleted card stood) or the shown scroller; the Graph has a stable focusable
+reopens it. Close restores the originating Board card while it stands in view; once it has left its place there (completed or deleted from the page), the stop in view nearest where it stood, else the shown scroller; the Graph has a stable focusable
 canvas. A later deliberate focus move is respected.
 
 The document's heading, Description, Requires, Opens, Tree, My workspace and History share one scroll area between

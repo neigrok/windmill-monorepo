@@ -68,6 +68,11 @@ export class CardStack {
 
   get count() { return this.heights.length; }
 
+  // The whole run's height. The run holds it as its least height, which React writes after the cards and spacers inside it:
+  // mid-commit, with a spacer replaced and the focused card removed (when browsers lay out), the run never stands short,
+  // which would pull back the scroll the columns share.
+  get height() { return this.count === 0 ? 0 : this.span(0, this.count - 1); }
+
   // The cards any part of which lies between top and bottom.
   rangeIn(top, bottom) {
     if (this.count === 0) return { first: 0, last: -1 };
@@ -140,7 +145,11 @@ export function useRegroup(board, { quiet = 0, phone = false, root } = {}) {
     setState({ ...state, quiet });
   }
 
-  const pinned = useMemo(() => new Set(state.moved.map(({ id }) => id)), [state.moved]);
+  // A card stays rendered out of view only while it travels: one that moved between columns from where it was rendered as
+  // the regroup began. A completion that unlocks a thousand steps renders none of them beyond the view.
+  const pinned = useMemo(() => (state.phase === 'travelling'
+    ? new Set(state.moved.map(({ id }) => id).filter((id) => positions.current.has(id)))
+    : NOTHING_ARRIVED), [state.moved, state.phase]);
 
   useEffect(() => {
     if (state.phase === 'settled') return undefined;
@@ -307,7 +316,10 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   // Where the scroller's view begins, in px from the run's top edge.
   const viewTop = () => scrollerRef.current.getBoundingClientRect().top - listRef.current.getBoundingClientRect().top;
 
+  // The window follows the view; a view that moved since the anchor was marked (a programmatic scroll whose event is still to
+  // come) marks it first, so the cards the window brings in settle around the card that is in view now.
   const follow = () => {
+    if (anchor.current === null || Math.abs(scrollerRef.current.scrollTop - anchor.current.scrollTop) >= 1) markAnchor();
     const top = viewTop();
     const next = latest.current.rangeIn(top, top + scrollerRef.current.clientHeight);
     setRange((current) => (current.first === next.first && current.last === next.last ? current : next));
@@ -323,14 +335,28 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   // How far below the run's own place the view begins; above zero once the run's top has scrolled out of view.
   const depth = () => viewTop() + shift.current;
 
-  // The first card in view and where it stands, as of the Board's last scroll.
-  const markAnchor = () => {
+  // Where each of the run's cards stands in the view, counted down from the run's own top through what comes before it (a
+  // spacer at the height React gave it) rather than read off the layout, which WebKit can still hold at a spacer's old height.
+  const placesInView = () => {
     const list = listRef.current;
-    const viewEdge = scrollerRef.current.getBoundingClientRect().top;
-    const first = [...list.children].find((element) => element.dataset.stepId && element.getBoundingClientRect().bottom > viewEdge);
-    anchor.current = first
-      ? { id: first.dataset.stepId, offset: first.getBoundingClientRect().top - viewEdge, scrollTop: scrollerRef.current.scrollTop }
-      : null;
+    const view = scrollerRef.current.getBoundingClientRect();
+    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    let top = list.getBoundingClientRect().top - view.top;
+    const places = [];
+    for (const element of list.children) {
+      const height = element.classList.contains('st-board-cards-spacer') ? parseFloat(element.style.height) || 0 : element.getBoundingClientRect().height;
+      if (element.dataset.stepId) places.push({ id: element.dataset.stepId, top, bottom: top + height });
+      top += height + gap;
+    }
+    return { places, height: view.height };
+  };
+
+  // The first card in view and where it stands, as of the Board's last scroll; none when no card stands in the view, since a
+  // card above or below it holds nothing a person sees still.
+  const markAnchor = () => {
+    const { places, height } = placesInView();
+    const first = places.find((place) => place.bottom > 0 && place.top < height);
+    anchor.current = { id: first?.id ?? null, offset: first?.top ?? 0, scrollTop: scrollerRef.current.scrollTop };
   };
 
   // Cards above the anchor that settled to their measured height, or took a spacer's place, stand the run off by as much as
@@ -338,10 +364,9 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   // scroll anchoring done here, since the Board turns the browser's off and WebKit has none.
   const keepAnchor = () => {
     const held = anchor.current;
-    const scroller = scrollerRef.current;
-    const element = held && depth() > 0 ? listRef.current.querySelector(`:scope > [data-step-id="${CSS.escape(held.id)}"]`) : null;
-    if (element) {
-      const drift = element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - held.offset + scroller.scrollTop - held.scrollTop;
+    const now = held?.id && depth() > 0 ? placesInView().places.find((place) => place.id === held.id) : null;
+    if (now) {
+      const drift = now.top - held.offset + scrollerRef.current.scrollTop - held.scrollTop;
       if (Math.abs(drift) >= 0.5) standOff(shift.current - drift);
     }
     markAnchor();
@@ -354,7 +379,8 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
     const now = depth();
     depthSeen.current = now;
     if (shift.current === 0 || now >= was) return;
-    standOff(now <= 0 ? 0 : shift.current * (now / was));
+    const eased = now <= 0 ? 0 : shift.current * (now / was);
+    standOff(Math.abs(eased) < 1 ? 0 : eased);
   };
 
   // The run's width and gap shape every estimate; a card's settled size replaces its estimate; the scroller's size sets the view.
@@ -440,7 +466,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
 
   return (
     <>
-      <div className="st-board-cards" ref={listRef}>
+      <div className="st-board-cards" ref={listRef} style={{ minHeight: stack.height }}>
         {items.map((item) => {
           if (typeof item !== 'number') return <div key={`spacer-${item.from}`} className="st-board-cards-spacer" style={{ height: item.spacer }} aria-hidden />;
           const card = cards[item];

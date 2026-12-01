@@ -46,13 +46,14 @@ test('estimatedHeight — a card that opens a tree counts its pill’s row, and 
   assert.deepEqual([card(null), card(read), card(Opening.unread('t_sail'))].map((each) => estimatedHeight(each, 420)), [74, 104, 74]);
 });
 
-test('CardStack — the range holds every card any part of which lies in view, the gap counted between cards', () => {
+test('CardStack — the range holds every card any part of which lies in view, the gap counted between cards, and the run is as tall as all of them', () => {
   const stack = new CardStack([100, 50, 100, 50, 100], 10);
   assert.deepEqual(stack.offsets, [0, 110, 170, 280, 340]);
   assert.deepEqual(stack.rangeIn(-40, 100), { first: 0, last: 0 });
   assert.deepEqual(stack.rangeIn(105, 200), { first: 1, last: 2 });
   assert.deepEqual(stack.rangeIn(1000, 1200), { first: 4, last: 4 });
   assert.deepEqual(new CardStack([], 10).rangeIn(0, 500), { first: 0, last: -1 });
+  assert.deepEqual([stack.height, new CardStack([], 10).height], [440, 0]);
 });
 
 test('CardStack — the window widens the range by the overscan, keeps each pinned card and spans every skipped stretch with one spacer', () => {
@@ -81,7 +82,7 @@ test('ColumnCards — a folded Done paints its twelve newest, then the Show all 
   const board = knotsDone(14);
   const card = (n, tabIndex = -1) => `<button type="button" class="st-board-card st-board-card--done" style="--st-board-rail:var(--kind-plum)" data-step-id="knot${n}" tabindex="${tabIndex}"></button>`;
   assert.equal(runMarkup(board, { shown: board.shownCards('done'), stopId: SHOW_ALL }), [
-    '<div class="st-board-cards">',
+    '<div class="st-board-cards" style="min-height:688px">',
     ...[13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((n) => card(n)),
     '</div>',
     '<button type="button" tabindex="0" class="st-board-show-all">Show all 14<svg/></button>',

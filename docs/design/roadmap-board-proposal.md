@@ -126,7 +126,7 @@ Up next card. ↑ ↓ move within a column; ← → move to the neighbouring col
 skipping an empty one. ⏎ opens the step; esc closes it and returns focus to its card. **C**
 completes the focused Up next card: the card lands in Done, focus stays in Up next on the card that takes its
 place, and the Board does not move. C does nothing on Locked or Done. Focus that moves without the person
-steering it (a card leaving, a column folding to the rail) lands on a card already in view and never scrolls the Board.
+steering it (a card leaving, a column folding to the rail) lands on a card already in view, or on the Board itself when none is, and never scrolls the Board.
 ⌫ deletes, held nine seconds with Undo. **G** switches Board and Graph. `/` focuses *Find a step*;
 ⌘K stays Ask AI. Locked and Done cards stay focusable.
 
