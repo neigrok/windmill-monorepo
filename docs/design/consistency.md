@@ -49,7 +49,10 @@ matching the container does not establish that its inherited text is current.
     (`--radius-sm` … `--radius-full`, `--look-radius-frame` and `--look-radius-inner`, gym's `--gym-card-radius`) and
     raw values until each room's own pass moves them onto the roles. `web/test/styles/radius.test.js` holds each
     folder's count of corners off the scale to a ceiling that may only fall (roadmap 298, gym 182); lower it as a pass
-    lands, and retire the legacy block of `web/src/styles/tokens/radius.css` with the last.
+    lands, and retire the legacy block of `web/src/styles/tokens/radius.css` with the last. Roadmap Coach's panel,
+    sheet, page and proposal review (`roadmap/coach/coach.css`, `coach/proposal/proposal.css`) already draw the roles;
+    their boards on the Roadmap Coach page draw the corners from before the scale. For the designer: redraw them on the
+    roles.
   - *iOS and Android.* Both apps draw their own corners until their radius pass (dogfood node
     `radius-scale-native`).
 

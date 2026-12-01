@@ -10,7 +10,7 @@
   height: 36px;
   padding: 0 var(--space-4);
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
+  border-radius: var(--radius-pill);
   background: transparent;
   font-family: var(--font-text);
   font-weight: 700;
@@ -65,7 +65,7 @@
   width: 100%;
   padding: 14px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
   font-family: var(--font-text);
   color: var(--text-primary);
@@ -88,14 +88,14 @@
 }
 button.st-coach-proposal-head {
   cursor: pointer;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-mark);
   -webkit-tap-highlight-color: transparent;
 }
 .st-coach-proposal-thumb {
   flex-shrink: 0;
   width: 40px;
   height: 40px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-mark);
   background: var(--surface-sunken);
   overflow: hidden;
 }
@@ -131,7 +131,7 @@ button.st-coach-proposal-head {
   align-self: flex-start;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-mark);
   background: none;
   font-family: var(--font-text);
   font-weight: 700;
@@ -147,7 +147,7 @@ button.st-coach-proposal-head {
 .st-coach-proposal-decide .st-coach-button {
   flex: 1;
   height: 44px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   font-size: 15px;
 }
 .st-coach-proposal-outcome {
@@ -184,7 +184,7 @@ button.st-coach-proposal-head {
 .st-coach-proposal--docked .st-coach-proposal-decide .st-coach-button {
   flex: none;
   height: 36px;
-  border-radius: 10px;
+  border-radius: var(--radius-pill);
   font-size: 14px;
 }
 
@@ -370,7 +370,7 @@ button.st-coach-proposal-head {
   max-width: 100%;
   padding: 6px;
   border: 1px solid var(--border-subtle);
-  border-radius: 20px;
+  border-radius: var(--radius-surface);
   background: var(--surface-hover);
   box-shadow: var(--shadow-md);
   font-family: var(--font-text);
@@ -391,7 +391,7 @@ button.st-coach-proposal-head {
 .st-coach-review-exit {
   width: 36px;
   height: 36px;
-  border-radius: 14px;
+  border-radius: var(--radius-pill);
 }
 .st-coach-review-line {
   min-width: 0;
@@ -407,7 +407,7 @@ button.st-coach-proposal-head {
 
 /* ---- The review sheet: the design system's sheet on the room's canvas, its head taking the drag its handle offers. ---- */
 .wm-sheet:has(> .st-coach-review-sheet) {
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  border-radius: var(--radius-frame) var(--radius-frame) 0 0;
   background: var(--surface-canvas);
 }
 .wm-sheet-body.st-coach-review-sheet {
@@ -417,7 +417,7 @@ button.st-coach-proposal-head {
 }
 .st-coach-review-sheet > .wm-sheet-grabber {
   height: 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-pill);
   background: var(--text-tertiary);
   pointer-events: none;
 }
@@ -462,7 +462,7 @@ button.st-coach-proposal-head {
 .st-coach-review-close {
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   color: var(--text-primary);
 }
 .st-coach-review-tabs {
@@ -471,14 +471,14 @@ button.st-coach-proposal-head {
   grid-template-columns: 1fr 1fr;
   margin-top: 6px;
   padding: 2px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   background: var(--surface-sunken);
 }
 .st-coach-review-tabs [role="tab"] {
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-pill);
   background: transparent;
   font-family: var(--font-text);
   font-weight: 700;
@@ -525,6 +525,6 @@ button.st-coach-proposal-head {
 .st-coach-review-decide .st-coach-button {
   flex: 1;
   height: 48px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   font-size: 15px;
 }
