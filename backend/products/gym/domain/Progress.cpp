@@ -48,9 +48,8 @@ std::strong_ordering EstimateScore::operator<=>(const EstimateScore& other) cons
   return std::strong_ordering::equal;
 }
 
-std::optional<Estimate> Estimate::of(double weightKg, int reps, std::optional<double> rpe) {
+std::optional<Estimate> Estimate::of(double weightKg, int reps) {
   if (!std::isfinite(weightKg) || weightKg <= 0 || reps < 1 || reps > 10) return std::nullopt;
-  if (rpe && (!std::isfinite(*rpe) || *rpe < 7)) return std::nullopt;
   const EstimateScore score{weightKg, reps};
   const double value = reps == 1 ? weightKg : weightKg * (1.0 + reps / 30.0);
   return Estimate{std::isfinite(value) ? std::optional<double>{value} : std::nullopt, score};
@@ -58,7 +57,7 @@ std::optional<Estimate> Estimate::of(double weightKg, int reps, std::optional<do
 
 double Estimate::stated(double e1rm) { return sync::Quantum{0.1}.round(e1rm); }
 
-std::optional<Estimate> PerformedFact::estimate() const { return Estimate::of(weightKg, reps, rpe); }
+std::optional<Estimate> PerformedFact::estimate() const { return Estimate::of(weightKg, reps); }
 
 bool PerformedFact::heavierThan(const PerformedFact& other) const {
   return std::tuple(weightKg, reps, other.set.str()) > std::tuple(other.weightKg, other.reps, set.str());
@@ -66,7 +65,7 @@ bool PerformedFact::heavierThan(const PerformedFact& other) const {
 
 ProgressSet ProgressSet::of(const Session& session, const Set& set) {
   return ProgressSet{session.id, session.startedAtMs, set.exercise,
-                     PerformedFact{set.id, set.weightKg, set.reps, set.rpe}};
+                     PerformedFact{set.id, set.weightKg, set.reps}};
 }
 
 std::vector<ProgressSession> progressSessions(const std::vector<ProgressSet>& sets) {

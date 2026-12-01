@@ -73,12 +73,7 @@ SetWrite parseSetWrite(const Json::Value& body) {
   if (!body["reps"].isInt()) throw InvalidTraining("reps must be a whole number");
 
   SetWrite write{SetId{body["id"].asString()}, ExerciseId{body["exerciseId"].asString()},
-                 body["weightKg"].asDouble(), body["reps"].asInt(),
-                 std::nullopt, "", instantOf(body, "completedAt")};
-  if (body.isMember("rpe") && !body["rpe"].isNull()) {
-    if (!body["rpe"].isNumeric()) throw InvalidTraining("rpe must be a number");
-    write.rpe = body["rpe"].asDouble();
-  }
+                 body["weightKg"].asDouble(), body["reps"].asInt(), "", instantOf(body, "completedAt")};
   if (body.isMember("note") && !body["note"].isNull()) {
     if (!body["note"].isString()) throw InvalidTraining("note must be a string");
     write.note = body["note"].asString();
@@ -112,10 +107,10 @@ SessionImport parseSessionImport(const Json::Value& body) {
     if (set.isObject())
       for (const std::string& field : set.getMemberNames()) {
         if (field == "id" || field == "exerciseId" || field == "weightKg" || field == "reps" ||
-            field == "completedAt" || field == "rpe" || field == "note")
+            field == "completedAt" || field == "note")
           continue;
         throw InvalidTraining(path + "unknown set field \"" + field +
-                              "\". A set takes: id, exerciseId, weightKg, reps, completedAt, rpe, note.");
+                              "\". A set takes: id, exerciseId, weightKg, reps, completedAt, note.");
       }
     try {
       incoming.sets.push_back(parseSetWrite(set));
@@ -283,7 +278,6 @@ Json::Value toJson(const Set& set) {
   body["setNumber"] = set.setNumber;
   body["weightKg"] = set.weightKg;
   body["reps"] = set.reps;
-  if (set.rpe) body["rpe"] = *set.rpe;
   body["note"] = set.note;
   body["completedAt"] = Json::Value::UInt64(set.completedAtMs);
   return body;
@@ -1015,7 +1009,6 @@ Json::Value toJson(const StatsProgress& progress) {
     body["setId"] = fact.set.str();
     body["weightKg"] = fact.weightKg;
     body["reps"] = fact.reps;
-    if (fact.rpe) body["rpe"] = *fact.rpe;
     return body;
   };
   Json::Value sessions(Json::arrayValue);
@@ -1093,7 +1086,6 @@ Json::Value toJson(const SharedSession& shared) {
     line["setNumber"] = set.setNumber;
     line["weightKg"] = set.weightKg;
     line["reps"] = set.reps;
-    if (set.rpe) line["rpe"] = *set.rpe;
     line["note"] = set.note;
     line["completedAt"] = Json::Value::UInt64(set.completedAtMs);
     sets.append(line);

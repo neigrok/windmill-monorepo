@@ -25,8 +25,8 @@ constexpr std::string_view kSessionColumns =
     "(extract(epoch from finished_at) * 1000)::bigint AS finished_ms, coalesce(closed_by, '') AS closed_by";
 
 constexpr std::string_view kSetColumns =
-    "id, session_id, exercise_id, set_number, weight_kg::float8 AS weight_kg, reps, "
-    "rpe::float8 AS rpe, note, (extract(epoch from completed_at) * 1000)::bigint AS completed_ms";
+    "id, session_id, exercise_id, set_number, weight_kg::float8 AS weight_kg, reps, note, "
+    "(extract(epoch from completed_at) * 1000)::bigint AS completed_ms";
 
 template <typename Row>
 Session sessionFrom(const Row& row) {
@@ -45,15 +45,12 @@ Session sessionFrom(const Row& row) {
 
 template <typename Row>
 Set setFrom(const Row& row) {
-  std::optional<double> rpe;
-  if (!row["rpe"].is_null()) rpe = row["rpe"].template as<double>();
   return Set{SetId{row["id"].template as<std::string>()},
              SessionId{row["session_id"].template as<std::string>()},
              ExerciseId{row["exercise_id"].template as<std::string>()},
              row["set_number"].template as<int>(),
              row["weight_kg"].template as<double>(),
              row["reps"].template as<int>(),
-             rpe,
              row["note"].template as<std::string>(),
              instantFrom(row["completed_ms"])};
 }
@@ -62,19 +59,17 @@ Set setFrom(const Row& row) {
 // set, dated by its session's start, in the order the progress reads group them. No estimate is computed in SQL.
 constexpr std::string_view kFactColumns =
     "st.session_id, (extract(epoch from s.started_at) * 1000)::bigint AS started_ms, st.exercise_id, "
-    "st.id AS set_id, st.weight_kg::float8 AS weight_kg, st.reps, st.rpe::float8 AS rpe";
+    "st.id AS set_id, st.weight_kg::float8 AS weight_kg, st.reps";
 constexpr std::string_view kFactsFrom = " FROM gym_sets st JOIN gym_sessions s ON s.id = st.session_id ";
 constexpr std::string_view kFactOrder =
     " ORDER BY s.started_at, s.id COLLATE \"C\", st.exercise_id COLLATE \"C\", st.id COLLATE \"C\"";
 
 template <typename Row>
 ProgressSet factFrom(const Row& row) {
-  std::optional<double> rpe;
-  if (!row["rpe"].is_null()) rpe = row["rpe"].template as<double>();
   return ProgressSet{SessionId{row["session_id"].template as<std::string>()}, instantFrom(row["started_ms"]),
                      ExerciseId{row["exercise_id"].template as<std::string>()},
                      PerformedFact{SetId{row["set_id"].template as<std::string>()},
-                                   row["weight_kg"].template as<double>(), row["reps"].template as<int>(), rpe}};
+                                   row["weight_kg"].template as<double>(), row["reps"].template as<int>()}};
 }
 
 std::string factsWhere(std::string_view where) {
@@ -562,7 +557,7 @@ std::optional<SharedSession> PgLogRepository::sharedSession(const std::string& t
     // The names are the owner's, resolved through the owner the session row itself names.
     pqxx::result block = txn.exec_params(
         "SELECT coalesce(n.name, e.name) AS exercise, st.set_number, "
-        "       st.weight_kg::float8 AS weight_kg, st.reps, st.rpe::float8 AS rpe, st.note, "
+        "       st.weight_kg::float8 AS weight_kg, st.reps, st.note, "
         "       (extract(epoch from st.completed_at) * 1000)::bigint AS completed_ms "
         "FROM gym_sets st JOIN gym_exercises e ON e.id = st.exercise_id "
         "                 LEFT JOIN gym_exercise_names n "
@@ -570,13 +565,10 @@ std::optional<SharedSession> PgLogRepository::sharedSession(const std::string& t
         "WHERE st.session_id = $1 ORDER BY st.completed_at ASC, st.set_number ASC",
         sessions[0]["session_id"].as<std::string>(), sessions[0]["owner"].as<std::string>());
     std::vector<SharedSet> sets;
-    for (const auto& row : block) {
-      std::optional<double> rpe;
-      if (!row["rpe"].is_null()) rpe = row["rpe"].as<double>();
+    for (const auto& row : block)
       sets.push_back(SharedSet{row["exercise"].as<std::string>(), row["set_number"].as<int>(),
-                               row["weight_kg"].as<double>(), row["reps"].as<int>(), rpe,
+                               row["weight_kg"].as<double>(), row["reps"].as<int>(),
                                row["note"].as<std::string>(), instantFrom(row["completed_ms"])});
-    }
     std::optional<std::uint64_t> finished;
     if (!sessions[0]["finished_ms"].is_null()) finished = instantFrom(sessions[0]["finished_ms"]);
     found = SharedSession{instantFrom(sessions[0]["started_ms"]), finished,

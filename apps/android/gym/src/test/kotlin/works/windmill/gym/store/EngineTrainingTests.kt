@@ -672,10 +672,9 @@ class EngineTrainingTests {
                 }
                 assertEquals(beforeCollision, engine.snapshot())
             }
-            gym.fixSet("session1", write.id, SetFix(weightKg = 82.5, rpeNamed = true, rpe = 8.5, note = "felt heavy"))
+            gym.fixSet("session1", write.id, SetFix(weightKg = 82.5, note = "felt heavy"))
             assertEquals(82.5, gym.appendSet("session1", write).weightKg, 0.0)
-            val fixed = gym.fixSet("session1", write.id, SetFix(rpeNamed = true, rpe = null, note = ""))
-            assertNull(fixed.rpe)
+            val fixed = gym.fixSet("session1", write.id, SetFix(note = ""))
             assertEquals("", fixed.note)
             gym.deleteSet("session1", write.id)
             assertEquals(emptyList<TrainingSet>(), gym.session("session1")!!.sets)

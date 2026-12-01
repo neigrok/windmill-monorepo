@@ -123,8 +123,8 @@ std::vector<Set> setsOfMovement(const std::vector<Set>& sets, const ExerciseId& 
 std::optional<Set> heaviestOf(const std::vector<Set>& sets) {
   std::optional<Set> top;
   for (const Set& set : sets)
-    if (!top || PerformedFact{set.id, set.weightKg, set.reps, set.rpe}.heavierThan(
-                    PerformedFact{top->id, top->weightKg, top->reps, top->rpe}))
+    if (!top ||
+        PerformedFact{set.id, set.weightKg, set.reps}.heavierThan(PerformedFact{top->id, top->weightKg, top->reps}))
       top = set;
   return top;
 }

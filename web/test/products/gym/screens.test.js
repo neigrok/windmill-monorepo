@@ -327,7 +327,7 @@ test('web correction uses plain numeric fields and validates their raw values', 
   const fix = read('FixSheet.jsx');
   assert.equal(fix.includes('inputMode="decimal"'), true);
   assert.equal(fix.includes('inputMode="numeric"'), true);
-  assert.equal(fix.includes("readSetFields({ weightKg: load, reps, rpe: '', note: text })"), true);
+  assert.equal(fix.includes("readSetFields({ weightKg: load, reps, note: text })"), true);
   assert.equal(/Keypad|LADDER_KEYS|ladderLabels/.test(fix), false);
 });
 

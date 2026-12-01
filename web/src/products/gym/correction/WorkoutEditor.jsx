@@ -8,12 +8,12 @@ import { dayLabel, fmtKg, groupByExercise, loadBasisLabel, movementOf, NO_ROUTIN
 import { KG } from '../units.js';
 import { mintId } from '../mint.js';
 import { workoutTotals } from '../logbook/history.js';
-import { correctionDraft, correctionScheme, correctionWrite } from './correction.js';
+import { correctionDraft, correctionScheme, correctionWrite, keptCorrection } from './correction.js';
 
 export function WorkoutEditor({ session, sets, catalog, log, from, onDelete }) {
   const api = useGymApi();
   const draftKey = `correction:${session.id}`;
-  const [restored] = useState(() => api?.workoutSave(draftKey)?.draft);
+  const [restored] = useState(() => keptCorrection(api?.workoutSave(draftKey)?.draft));
   const original = restored?.session ?? session;
   const originalSets = restored?.sets ?? sets;
   const [draft, setDraft] = useState(() => restored?.draft ?? correctionDraft(original, originalSets));
@@ -59,7 +59,7 @@ export function WorkoutEditor({ session, sets, catalog, log, from, onDelete }) {
   };
   const addSet = (exerciseId) => {
     const previous = draft.sets.filter((set) => set.exerciseId === exerciseId).at(-1);
-    const next = { id: mintId('set_'), exerciseId, fields: previous ? { ...previous.fields, rpe: '', note: '' } : { weightKg: '', reps: '', rpe: '', note: '' } };
+    const next = { id: mintId('set_'), exerciseId, fields: { weightKg: previous?.fields.weightKg ?? '', reps: previous?.fields.reps ?? '', note: '' } };
     setDraft((current) => ({ ...current, sets: [...current.sets, next] }));
     setPick(false);
     setSelected(exerciseId);
@@ -120,7 +120,7 @@ export function WorkoutEditor({ session, sets, catalog, log, from, onDelete }) {
                     <input className="gym-num" style={{ '--gym-number-chars': Math.max(2, set.fields.reps.length) }} name="reps" inputMode="numeric" aria-label={t('gym.correction.repsField', { name: String(names.get(exerciseId)), position: index + 1 })} value={set.fields.reps} aria-invalid={failure?.setId === set.id && failure.field === 'reps'} onChange={(event) => updateSet(set.id, 'reps', event.target.value)} />
                     <button type="button" className="gym-workout-remove" aria-label={t('gym.correction.deleteSet', { name: String(names.get(exerciseId)), position: index + 1 })} onClick={() => setDraft({ ...draft, sets: draft.sets.filter((row) => row.id !== set.id) })}>×</button>
                   </div>
-                  {(set.fields.note || set.fields.rpe) && <p className="gym-workout-set-note">{[set.fields.rpe && t('gym.correction.rpe', { rpe: set.fields.rpe }), set.fields.note].filter(Boolean).join(' · ')}</p>}
+                  {set.fields.note && <p className="gym-workout-set-note">{set.fields.note}</p>}
                 </div>)}
                 {selected === exerciseId && <button type="button" className="gym-workout-add" onClick={() => addSet(exerciseId)}>{t('gym.correction.addSet')}</button>}
               </section>)}

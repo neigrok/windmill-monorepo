@@ -31,11 +31,11 @@ test('Fix set types its load in kilograms with the movement’s basis, and says 
   } finally { spellWeightsIn('kg'); }
 });
 
-test('Fix set sends what changed of load, reps and note and nothing else, so a stored rating stays as it is', async (t) => {
-  const untouched = await sheet(t, { cell: { rpe: 8.5 }, note: 'felt heavy' });
+test('Fix set sends what changed of load, reps and note and nothing else', async (t) => {
+  const untouched = await sheet(t, { note: 'felt heavy' });
   await untouched.submit();
   assert.deepEqual(untouched.saved, [{}]);
-  const changed = await sheet(t, { cell: { rpe: 8.5 }, note: 'felt heavy' });
+  const changed = await sheet(t, { note: 'felt heavy' });
   changed.type('weightKg', '50');
   changed.type('reps', '5');
   changed.type('note', '');

@@ -124,6 +124,21 @@ import SyncSchema
     #expect(holds == [true, true])
   }
 
+  // A tap on a step the handbook planted, on a phone never signed in, so the entry of 500 records that planted it is
+  // still unsent: the domain's read of that one step, one transaction of its own, within a frame at 60 a second. Twenty
+  // steps a fifth of the roadmap apart, so the reads fall in different planting entries.
+  @Test func aTapOnAPlantedStepIsReadWithinAFrame() throws {
+    let (phone, planted) = try plantedHandbook()
+    var reading: [Double] = []
+    for step in stride(from: 0, to: planted.steps.count, by: planted.steps.count / 20).map({ planted.steps[$0].id }) {
+      let began = ContinuousClock.now
+      let read = try phone.runner.read(planted.tree.tree) { try $0.repository(RoadmapStep.self).record(step, in: .drawn) }
+      reading.append(ms(ContinuousClock.now - began))
+      #expect(read?.id == step.record)
+    }
+    #expect(report("the read of a planted step", reading, budgetMs: 1_000.0 / 60))
+  }
+
   // Each query the Board asks of the domain's read: another order, a kind shown, Find's words a key at a time, and a
   // branch, each read over the whole roadmap as the Board's list draws it.
   @Test func eachQueryOfFiveThousandStepsIsReadWithinAFrame() throws {

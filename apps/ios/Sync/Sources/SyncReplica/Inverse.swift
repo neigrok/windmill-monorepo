@@ -34,7 +34,7 @@ public struct Inverses: Sendable {
       return try cancelHeld(act, entries: entries, in: &replica, at: instance.deviceNow, identities: identities)
     }
     let forward: [Target: JSON]
-    let planned: [(scope: ScopeRef, recipe: SlotRecipe)]
+    var planned: [(scope: ScopeRef, recipe: SlotRecipe)]
     switch (act, cancellation, replacement) {
     case (let act?, _, _):
       forward = Inverses.forward(of: act)
@@ -51,6 +51,10 @@ public struct Inverses: Sendable {
       planned = redoSlots(of: cancellation)
     case (nil, nil, _):
       return .unavailable(requestId: nil, reason: "not-reversible")
+    }
+    planned = planned.map { (scope: $0.scope, recipe: declared($0.recipe)) }.filter { planned in
+      guard case .restore(_, let operations) = planned.recipe else { return true }
+      return !operations.isEmpty
     }
     let inverseActId = try identities.gestureID()
     let requestId = try identities.gestureID()
@@ -368,6 +372,39 @@ public struct Inverses: Sendable {
     }
   }
 
+  // A slot's recipe naming only what the registry declares, whatever registry its act, request or cancellation was kept
+  // under (§7.3 Materialize): an operation on a field or text its type does not declare goes, a created record's values
+  // keep their declared fields and texts, and a product slot's evidence owns only declared fields.
+  func declared(_ recipe: SlotRecipe) -> SlotRecipe {
+    let declares = { (target: Target) -> Bool in
+      switch target.slot {
+      case .field(let name), .text(let name): registry.type(target.key.type)?.field(name) != nil
+      case .born, .life: true
+      }
+    }
+    switch recipe {
+    case .command(let name, let input, var evidence):
+      evidence.ownedFields = evidence.ownedFields.filter(declares)
+      return .command(name, input: input, evidence: evidence)
+    case .restore(let command, let operations):
+      return .restore(command: command, operations: operations.compactMap { operation in
+        switch operation {
+        case .field(let target, _, _, _): return declares(target) ? operation : nil
+        case .createdRecord: return operation
+        case .createRecord(let record, let values, let reference):
+          guard let definition = registry.type(record.key.type) else { return operation }
+          let kept = values.members.compactMap { part, registers -> (String, JSON)? in
+            guard case .object(let named) = registers else { return (part, registers) }
+            let declaredNames = named.members.filter { definition.field($0.key) != nil }.map { ($0.key, $0.value) }
+            return declaredNames.isEmpty ? nil : (part, .object(JSON.Object(uniqueKeysWithValues: declaredNames)))
+          }
+          return .createRecord(record, values: JSON.Object(uniqueKeysWithValues: kept), reference: reference)
+        }
+      })
+    case .withdrawn: return recipe
+    }
+  }
+
   // The local id's ordinal: its position in its act's commit order.
   static func ordinal(of localId: String) -> Int {
     Int(localId[localId.index(after: localId.lastIndex(of: "/") ?? localId.startIndex)...]) ?? 0
@@ -486,6 +523,7 @@ public struct Inverses: Sendable {
         outcomes[index] = .some(nil)
         continue
       }
+      slots[index].recipe = declared(slots[index].recipe)
       var args: JSON?
       let recorded = slots[index].skipped ?? []
       slots[index].skipped = recorded

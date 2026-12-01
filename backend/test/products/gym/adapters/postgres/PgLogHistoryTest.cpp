@@ -18,7 +18,7 @@ using namespace wm::gym::doortest;
 namespace {
 
 SetWrite bench(const std::string& id, double weightKg, std::uint64_t completedAtMs) {
-  return SetWrite{SetId{id}, ExerciseId{"bench-press"}, weightKg, 8, std::nullopt, "", completedAtMs};
+  return SetWrite{SetId{id}, ExerciseId{"bench-press"}, weightKg, 8, "", completedAtMs};
 }
 
 // A start the lifter makes at `atMs`: the clock stands there, so the door holds no start ahead of it.
@@ -244,7 +244,7 @@ TEST(pg_gym_correction_replaces_a_workout_atomically_preserves_plan_and_replays_
   const Routine routine = pushA(h, "rt_correct01");
   started(h, h.user, id.str(), at, routine.id);
   logged(h, h.user, id.str(), SetWrite{SetId{"set_correct01"}, ExerciseId{"bench-press"}, 60, 8,
-                                       6, "keep this note", at + 1'000});
+                                       "keep this note", at + 1'000});
   logged(h, h.user, id.str(), bench("set_correct02", 80, at + 2'000));
   finished(h, h.user, id.str(), at + 3'000);
   const auto plan = h.repo.log.session(h.user, id).value().plan;
@@ -254,7 +254,6 @@ TEST(pg_gym_correction_replaces_a_workout_atomically_preserves_plan_and_replays_
   const auto frozen = wm::dump(toJson(h.repo.log.sharedHistory(snapshot.token, {}, at + 5'000)->page));
   h.clock.now = at + 10'000;
   Json::Value added = lineOf("set_correct03", "back-squat", 1, 90, 5, at + 3'000);
-  added["rpe"] = Json::Value();
   added["note"] = "new note";
   const Json::Value request = correctionOf(id.str(), "fix_correct01", at, at + 4'000, "Historical name",
                                            {lineOf("set_correct01", "bench-press", 1, 65, 8, at + 1'000), added});
@@ -263,8 +262,8 @@ TEST(pg_gym_correction_replaces_a_workout_atomically_preserves_plan_and_replays_
   CHECK_EQ(h.repo.log.session(h.user, id),
            std::optional<Session>(Session{id, h.user, at, at + 4'000, routine.id, plan, ClosedBy::finish, "Historical name"}));
   const std::vector<Set> after{
-      Set{SetId{"set_correct01"}, id, ExerciseId{"bench-press"}, 1, 65, 8, 6, "keep this note", at + 1'000},
-      Set{SetId{"set_correct03"}, id, ExerciseId{"back-squat"}, 1, 90, 5, std::nullopt, "new note", at + 3'000}};
+      Set{SetId{"set_correct01"}, id, ExerciseId{"bench-press"}, 1, 65, 8, "keep this note", at + 1'000},
+      Set{SetId{"set_correct03"}, id, ExerciseId{"back-squat"}, 1, 90, 5, "new note", at + 3'000}};
   CHECK_EQ(h.repo.log.setsOf(id), after);
   CHECK_EQ(h.repo.log.history(h.user, {}).sessions[0].routineName, "Historical name");
   const auto replay = h.door.command(h.user, "gym.correctSession", request);
@@ -317,10 +316,8 @@ TEST(pg_gym_correction_refusals_leave_every_set_and_session_unchanged) {
   const auto initialSets = h.repo.log.setsOf(id);
   h.clock.now = at + 10'000;
   Json::Value kept = lineOf("set_correct01", "bench-press", 1, 99, 8, at + 1'000);
-  kept["rpe"] = Json::Value();
   kept["note"] = "";
   Json::Value unknown = lineOf("set_correct02", "ex_unknown01", 1, 50, 5, at + 1'000);
-  unknown["rpe"] = Json::Value();
   unknown["note"] = "";
   Json::Value request = correctionOf(id.str(), "fix_correct01", at, at + 2'000, "Changed", {kept, unknown});
   CHECK_EQ(GymDoor::refusal(h.door.command(h.user, "gym.correctSession", request)), "unknown-exercise");

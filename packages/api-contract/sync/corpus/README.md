@@ -46,7 +46,7 @@ for the `gym/` files, `../journal.registry.json` for the `journal/` files and `.
 |---|---|
 | all | `constants.json`, `stamp/`, `hlc/tick.json`, `hlc/observe.json`, `jcs/`, `join/`, `derive/`, `registry/`, `identity/seeded.json`, `digest/`, `protocol/` |
 | server | `identity/table.json`, `admit/`, `text/`, `envelope/credentials.json`, `push/serve.json`, `pull/serve.json`, `pull/hello.json`, `live/death.json`, `machine/scope.json`, `gym/admit.json`, `journal/admit.json`, `journal/revisions.json`, `roadmap/admit.json` |
-| client | `hlc/offset.json`, `hlc/jump.json`, `fracindex/`, `view/`, `commit/`, `hold/`, `refusal/`, `write/`, `refs/`, `lineage/`, `pull/pages.json`, `machine/intent.json`, `machine/replica.json`, `journal/client.json`, `journal/content-clock.json`, `journal/claim-edit.json`, `roadmap/client.json` |
+| client | `hlc/offset.json`, `hlc/jump.json`, `fracindex/`, `view/`, `commit/`, `hold/`, `refusal/`, `write/`, `refs/`, `lineage/`, `pull/pages.json`, `push/conform.json`, `machine/intent.json`, `machine/replica.json`, `journal/client.json`, `journal/content-clock.json`, `journal/claim-edit.json`, `roadmap/client.json` |
 
 ## The probe product
 
@@ -59,7 +59,7 @@ journal.
 | `board` | `self/probe` | minted, global `^b_[0-9a-f]{8}$` | terminal, keep | the governing type: a board creates and kills `tree/<id>` and its overlays; primary; `parent` const server, a nullable `{board, tag}` (both required): the step that owns it, its typed leaves `board` (a board in `self/probe`) and `tag` (a tag in the tree `board` names) (E-8) |
 | `day` | `self/probe` | keyed, a date `^[0-9]{4}-[0-9]{2}-[0-9]{2}$` | yes, spent | a keyed type whose dead rows are spent: its `sync_spent` row has no born, and a newer put removes it; `score` lww 0–10 |
 | `fact` | `self/probe` | keyed, a date | yes, spent; `wholePut` | a record that is one fact: every put that leaves it present writes `value` (lww 0–500, quantum 0.1) and `at` (lww integer ≥ 0) and a fresh life at one stamp, so the newest save wins whole and beats an older delete; a delete carries its life alone |
-| `card` | `self/probe` | minted, global | terminal, spent | lww chars/bytes bounds, `ord` order key, `size` quantum 0.01, `claim` fww, `tier` ranked (draft 0, review 1, done 2, dropped 2), `attachment` referencing a `localOnly` device row, its optional `scale` a nested number of quantum 0.5; cap 3; guarded saves; primary and headline |
+| `card` | `self/probe` | minted, global | terminal, spent | lww chars/bytes bounds, `ord` order key, `size` quantum 0.01, `claim` fww, `tier` ranked (draft 0, review 1, done 2, dropped 2), `attachment` referencing a `localOnly` device row, its optional `scale` a nested number of quantum 0.5; retires `mood`; cap 3; guarded saves; primary and headline |
 | `run` | `self/probe` | minted, global | terminal, spent | created only by `probe.start`; `startedAt` time, `label` lww, `endedAt` server-written |
 | `lap` | `self/probe` | minted, global, seeded (seed ≤ 58, n ≤ 99 999) | terminal, spent | `runId` const parent ref, `no` serial next `[runId]`, `at` time, `weight` quantum 0.01 |
 | `meta` | `tree/<T>` | singleton `meta` | none | `title` lww; `visibility` server-written, whose `opens` values `unlisted` and `public` open the tree to every reader (D-4) |
@@ -122,7 +122,7 @@ characters; `tag` is 12 of `0-9a-z`.
   `mark`) — replica and server origin; `scopedEffects` and `engine: "restore"`: the platform holds or skips
   each operation of engine.md §6.4's fixed arguments and answers `{inverse: {outcomes}}`.
 - `probe.unbranch {input: {parent, child, title}, evidence}` — replica and server origin; `scopedEffects`,
-  `inverse: true`; `input.parent` and `input.child` are boards of `self/probe` (E-8). Discovery declares
+  `inverse: true`; `input.parent` and `input.child` are boards of `self/probe` (E-8), and `input` retires `colour`. Discovery declares
   `tree:parent` and `tree:child`.
   1. Evidence that names no created record `self/probe` board `child`, or no created scope `tree/child`,
      or `parent = child` → `invalid`.
@@ -226,7 +226,7 @@ outside every scope. A proposal's unset `state` reads as `pending`, the registry
      `session-overlap`.
   4. The session takes `startedAt`, `finishedAt`, `closedBy: finish` and `displayName := routineName`.
      A named set standing in the session keeps its movement (another → `invalid`), takes
-     `weightKg`, `reps`, `completedAt` and `setNumber`, and `rpe` and `note` only when named. A new one
+     `weightKg`, `reps`, `completedAt` and `setNumber`, and `note` only when named. A new one
      is created with its `setNumber`. Every standing set left out dies
      unless optional `preserveOtherSets` is true. That mode leaves unnamed rows unchanged; their
      numbers must not collide with named sets, and their times must remain within the interval.
@@ -1651,6 +1651,27 @@ the governor mappings. A `creation` leaf is never renamed.
 - A scope `behind` (a live page short of its head, or chunks a death cut short) answers the next
   seq's `change` frame `pull`: its rows are not the server's at that seq, so the frame's digest check
   would fail on a correct replica.
+
+### push/conform.json
+
+Pending writes conform to the registry (engine.md §7.4). The steps run under `../probe.registry.json`, whose `card`
+retires `mood` and whose `probe.unbranch` `input` domain retires `colour`. Most devices hold writes queued under an
+older probe registry, which declared both, and the card's confirmed row keeps its `mood` as an older pull left it
+(§7.6); one holds writes a newer probe registry queued, which declares a card's `aside` besides.
+- A `push` sends again every sent entry, and numbers each ready entry, as conformance leaves it: a delta loses the
+  fields and texts its type retires and goes once it holds neither a life nor a field or text; a guard on a retired
+  field goes; each command argument loses the object properties its domain retires, at any depth. Every other name
+  stays as committed, one the registry does not know included, so an older leader pushes a newer tab's `aside`
+  untouched. The entry is stored so, and a sent one takes the digest of its new intent. A held entry is left as it is
+  until it is numbered.
+- An entry left with no delta and no command of its own ends `undone` with event `silent-fold`, with no notice.
+  A sent one first gives its `n` back: `nextN` becomes its `n`, and it and every later sent entry return to
+  ready, the later ones numbered again in commit order, whatever order their old numbers ran in. A store that
+  keeps sent numbers unique by index keeps them unique at every statement of that transaction.
+- A view draws a pending delta's declared fields and texts only, so its `mood` never meets the confirmed row's.
+- An Undo of an act, and a Redo of a cancellation, kept under the older registry restore only what the registry
+  declares (§7.3 Materialize): an operation on an undeclared field is never planned or bound, and a created
+  record's values keep their declared fields.
 
 ## Replay coverage (§11.3)
 

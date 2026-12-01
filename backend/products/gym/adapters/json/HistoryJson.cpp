@@ -31,7 +31,6 @@ Json::Value toJson(const HistoryWorkout& workout) {
     line["setNumber"] = set.setNumber;
     line["weightKg"] = set.weightKg;
     line["reps"] = set.reps;
-    if (set.rpe) line["rpe"] = *set.rpe;
     line["completedAt"] = Json::UInt64(set.completedAtMs);
     body["sets"].append(line);
     names.insert(set.exercise);
@@ -60,11 +59,9 @@ HistoryWorkout historyWorkoutFrom(const Json::Value& value) {
     if (!set["weightKg"].isNumeric() || !std::isfinite(set["weightKg"].asDouble()) ||
         !set["reps"].isInt() || set["reps"].asInt() <= 0)
       throw std::runtime_error("stored history set has unavailable numeric facts");
-    std::optional<double> rpe;
-    if (set["rpe"].isNumeric()) rpe = set["rpe"].asDouble();
     workout.sets.push_back(HistorySet{set["id"].asString(), set["exerciseId"].asString(),
         set["exercise"].asString(), set["setNumber"].asInt(), set["weightKg"].asDouble(),
-        set["reps"].asInt(), rpe, set["completedAt"].asUInt64(), equipmentFromStored(set.get("equipment", "barbell").asString()),
+        set["reps"].asInt(), set["completedAt"].asUInt64(), equipmentFromStored(set.get("equipment", "barbell").asString()),
         set.get("loadCount", 0).asInt(), set.get("movementAvailable", true).asBool()});
   }
   return workout;

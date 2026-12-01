@@ -57,7 +57,7 @@ public enum Corpus {
     ("roadmap/client.json", .client),
     ("hlc/offset.json", .client), ("hlc/jump.json", .client), ("fracindex/", .client), ("view/", .client), ("commit/", .client),
     ("hold/", .client), ("refusal/", .client), ("write/", .client), ("refs/", .client), ("lineage/", .client), ("undo/", .client),
-    ("pull/pages.json", .client), ("machine/intent.json", .client), ("machine/replica.json", .client),
+    ("pull/pages.json", .client), ("push/conform.json", .client), ("machine/intent.json", .client), ("machine/replica.json", .client),
   ]
 
   // The client files written in the client-step language (corpus/README.md "Client steps").
@@ -65,6 +65,7 @@ public enum Corpus {
     "commit/acts.json", "commit/deltas.json", "commit/grouping.json", "commit/guards.json", "commit/ids.json", "commit/retire.json",
     "commit/throws.json", "commit/supersede.json", "hold/release.json", "hold/undo.json", "refusal/base-unknown.json", "refusal/fold.json", "refusal/restamp.json", "refusal/transport.json",
     "write/map.json", "write/references.json", "write/scoped-predictions.json", "undo/journal.json", "undo/restore.json", "lineage/signin.json", "lineage/signout.json", "lineage/start.json", "pull/pages.json",
+    "push/conform.json",
   ]
 
   public static func role(of path: String) -> CorpusRole? {
