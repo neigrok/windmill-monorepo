@@ -48,7 +48,7 @@ matching the container does not establish that its inherited text is current.
   - *Roadmap and gym on web.* `web/src/products/roadmap/` and `web/src/products/gym/` draw the legacy steps
     (`--radius-sm` … `--radius-full`, `--look-radius-frame` and `--look-radius-inner`, gym's `--gym-card-radius`) and
     raw values until each room's own pass moves them onto the roles. `web/test/styles/radius.test.js` holds each
-    folder's count of corners off the scale to a ceiling that may only fall (roadmap 298, gym 183); lower it as a pass
+    folder's count of corners off the scale to a ceiling that may only fall (roadmap 298, gym 182); lower it as a pass
     lands, and retire the legacy block of `web/src/styles/tokens/radius.css` with the last.
   - *iOS and Android.* Both apps draw their own corners until their radius pass (dogfood node
     `radius-scale-native`).
