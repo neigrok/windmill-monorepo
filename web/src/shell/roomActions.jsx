@@ -76,8 +76,9 @@ export function focusRoomAction(id) {
 // The room's verbs as a head draws them before its seat, the shell's or a room's own: each an icon with its words and its key
 // as a tooltip, the labelled one a button with its words, then one ⋯ whose rows are the overflow ones and their key marks.
 // Under 760 the same ⋯ holds them all: the head's verbs, the one drawn nearest the seat first, then a hairline and the
-// overflow.
+// overflow. A pressed icon's tooltip steps aside until the pointer leaves it, so what the press opens stands clear.
 export function RoomActions({ actions }) {
+  const [pressed, setPressed] = useState(null);
   const more = t('shell.chrome.roomActions');
   const verbs = actions.filter((action) => !action.overflow);
   const overflow = actions.filter((action) => action.overflow);
@@ -95,9 +96,9 @@ export function RoomActions({ actions }) {
           ? <span key={id} className="wm-head-labelled" data-room-action={id}>
             <Button variant="secondary" size="sm" icon={glyph(icon)} onClick={(event) => onSelect(event.currentTarget)}>{label}</Button>
           </span>
-          : <Tooltip key={id} label={label} keys={keys} side="bottom">
+          : <Tooltip key={id} label={label} keys={keys} side="bottom" disabled={pressed === id}>
             <button type="button" className="wm-head-action" aria-label={label} aria-keyshortcuts={keys} data-room-action={id}
-              onClick={(event) => onSelect(event.currentTarget)}>{glyph(icon)}</button>
+              onClick={(event) => { setPressed(id); onSelect(event.currentTarget); }} onMouseLeave={() => setPressed(null)}>{glyph(icon)}</button>
           </Tooltip>))}
         {overflow.length > 0 && <Menu label={more} items={overflow.map((action) => ({ ...row(action), keys: action.keys }))} opener={opener} />}
       </div>

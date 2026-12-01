@@ -184,3 +184,17 @@ test('narrow, one ⋯ holds the head\'s verbs nearest the seat first, a hairline
   for (const item of narrow.props.items) item.run();
   assert.deepEqual(chosen, [['new-step', null], ['ask', null], ['share', null], ['activity', null], ['export', null], ['shortcuts', null]]);
 });
+
+test('an icon\'s tooltip steps aside from its press until the pointer leaves it, so what the press opens stands clear', (t) => {
+  browserWith();
+  const chosen = [];
+  const view = renderHook(t, () => RoomActions({ actions: lease(chosen) }));
+  const icon = (index) => view.tree.props.children[0].props.children.flat().filter(Boolean)[index];
+  const hidden = () => [0, 1].map((index) => icon(index).props.disabled);
+  assert.deepEqual(hidden(), [false, false]);
+  icon(0).props.children.props.onClick({ currentTarget: 'the share icon' });
+  assert.deepEqual(hidden(), [true, false], 'Share\'s tooltip stands aside, Ask AI\'s does not');
+  icon(0).props.children.props.onMouseLeave();
+  assert.deepEqual(hidden(), [false, false]);
+  assert.deepEqual(chosen, [['share', 'the share icon']]);
+});
