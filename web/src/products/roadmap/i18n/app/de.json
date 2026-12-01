@@ -1,0 +1,11 @@
+{
+  "roadmap.home.resume": "{name} fortsetzen →",
+  "roadmap.home.start": "Deinen Baum starten →",
+  "roadmap.landing.firstTreeInBrowser": "Kein Konto nötig — dein erster Baum lebt in deinem Browser.",
+  "roadmap.ago.minutes": "{count, plural, one {vor # Minute} other {vor # Minuten}}",
+  "roadmap.ago.hours": "{count, plural, one {vor # Stunde} other {vor # Stunden}}",
+  "roadmap.ago.days": "{count, plural, one {vor # Tag} other {vor # Tagen}}",
+  "roadmap.ago.weeks": "{count, plural, one {vor # Woche} other {vor # Wochen}}",
+  "roadmap.resume.summary": "{name} · {progress} erledigt",
+  "roadmap.resume.summaryTended": "{name} · {progress} erledigt · zuletzt gepflegt {tended}"
+}

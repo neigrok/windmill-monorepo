@@ -1,0 +1,11 @@
+{
+  "ds.chart.focusedLabel": "{chart}. {point}",
+  "ds.chart.hint": "Fahre mit der Maus darüber oder nutze ← →, um eine Einheit zu lesen",
+  "ds.chart.label": "Diagramm",
+  "ds.crash.message": "Auf diesem Bildschirm ist etwas schiefgelaufen.",
+  "ds.crash.reload": "Neu laden",
+  "ds.dialog.close": "Schließen",
+  "ds.tabRail.label": "Bereiche",
+  "ds.tag.remove": "Entfernen",
+  "ds.toast.dismiss": "Ausblenden"
+}

@@ -1,0 +1,11 @@
+{
+  "roadmap.home.resume": "Продолжить «{name}» →",
+  "roadmap.home.start": "Начать своё дерево →",
+  "roadmap.landing.firstTreeInBrowser": "Аккаунт не нужен — первое дерево хранится в браузере.",
+  "roadmap.ago.minutes": "{count, plural, one {# минуту назад} few {# минуты назад} many {# минут назад} other {# минуты назад}}",
+  "roadmap.ago.hours": "{count, plural, one {# час назад} few {# часа назад} many {# часов назад} other {# часа назад}}",
+  "roadmap.ago.days": "{count, plural, one {# день назад} few {# дня назад} many {# дней назад} other {# дня назад}}",
+  "roadmap.ago.weeks": "{count, plural, one {# неделю назад} few {# недели назад} many {# недель назад} other {# недели назад}}",
+  "roadmap.resume.summary": "{name} · готово {progress}",
+  "roadmap.resume.summaryTended": "{name} · готово {progress} · последнее изменение {tended}"
+}

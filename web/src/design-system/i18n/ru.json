@@ -1,0 +1,11 @@
+{
+  "ds.chart.focusedLabel": "{chart}. {point}",
+  "ds.chart.hint": "Наведи курсор или используй ← →, чтобы посмотреть тренировку",
+  "ds.chart.label": "график",
+  "ds.crash.message": "На этом экране что-то пошло не так.",
+  "ds.crash.reload": "Перезагрузить",
+  "ds.dialog.close": "Закрыть",
+  "ds.tabRail.label": "Разделы",
+  "ds.tag.remove": "Убрать",
+  "ds.toast.dismiss": "Скрыть"
+}

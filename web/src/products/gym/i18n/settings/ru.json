@@ -1,0 +1,14 @@
+{
+  "gym.settings.title": "Твой журнал тренировок",
+  "gym.settings.typedInKg": "Прошлая тренировка, исправление, цель в комплексе — вводятся в кг.",
+  "gym.settings.units": "Единицы",
+  "gym.settings.unitsLabel": "Единицы веса",
+  "gym.settings.restOff": "Выкл.",
+  "gym.settings.notSaved": "Настройка не сохранилась — {reason}.",
+  "gym.settings.restDefault": "Отдых по умолчанию",
+  "gym.settings.restDefaultMeta": "Для упражнений с отдыхом «По умолчанию»",
+  "gym.settings.restDefaultFollowed": "Для упражнений с отдыхом «По умолчанию» · действует в тренировке «{workout}»",
+  "gym.settings.restSound": "Звук отдыха",
+  "gym.settings.restSoundMeta": "Сигнал и вибрация, когда отдых закончился",
+  "gym.settings.saved": "Сохранено."
+}

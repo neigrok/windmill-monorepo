@@ -1,0 +1,15 @@
+{
+  "shell.chrome.home": "Inicio",
+  "shell.chrome.homeMark": "Windmill, inicio",
+  "shell.chrome.rooms": "Espacios",
+  "shell.chrome.roomActions": "Más acciones",
+  "shell.home.notOpen": "aún no disponible",
+  "shell.home.preOpenBody": "{tagline}: aún no tiene espacio aquí, y su página explica en qué punto está.",
+  "shell.home.readAbout": "Más información →",
+  "shell.home.statusBoth": "{open} {openCount, plural, one {está disponible} many {están disponibles} other {están disponibles}} hoy; {preOpen} {preOpenCount, plural, one {se sumará cuando abra} many {se sumarán cuando abran} other {se sumarán cuando abran}}.",
+  "shell.home.statusOpen": "{products} {count, plural, one {está disponible} many {están disponibles} other {están disponibles}} hoy.",
+  "shell.home.statusPreOpen": "{products} {count, plural, one {se sumará cuando abra} many {se sumarán cuando abran} other {se sumarán cuando abran}}.",
+  "shell.install.copy": "Windmill puede estar en tu pantalla de inicio, y se abre incluso sin conexión.",
+  "shell.install.install": "Instalar",
+  "shell.install.notNow": "Ahora no"
+}
