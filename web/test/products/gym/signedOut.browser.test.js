@@ -243,7 +243,7 @@ test('Chromium: signed out, the gym room is the room on the browser’s copy, wi
     await page.evaluate((at) => { window.location.hash = at; }, hash);
     await page.locator('[data-session="pullday01"] .gym-col-routine', { hasText: 'Pull day' }).waitFor();
     assert.deepEqual({ editor: await page.locator('.gym-workout-editor').count(), fix: await page.getByRole('dialog', { name: 'Fix set' }).count(),
-      fixable: await page.locator('[data-session="pullday01"] [data-set]').count(), sets: await page.locator('[data-session="pullday01"] .gym-cell:not(.is-ghost)').count() },
+      fixable: await page.locator('[data-session="pullday01"] [data-set]').count(), sets: await page.locator('[data-session="pullday01"] .gym-cell').count() },
     { editor: 0, fix: 0, fixable: 0, sets: 1 }, `${hash} draws the workout as it was logged`);
   }
 

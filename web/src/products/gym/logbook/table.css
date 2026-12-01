@@ -7,6 +7,7 @@
 }
 
 .gym-log {
+  /* Date, routine, movement, five sets and the menu; the 72px track before the menu holds no column, so the sets keep their places. */
   --log-cols: 96px 108px minmax(140px, 1fr) repeat(5, 96px) 72px 48px;
   --log-row: 40px;
   font-family: var(--font-text);
@@ -61,9 +62,10 @@
 .gym-log-columns { position: sticky; top: 0; z-index: 3; background: var(--gym-canvas); }
 .gym-log-columns [role='row'] { height: 44px; border-bottom: 1px solid var(--gym-line); color: var(--gym-ink-dim); font: 500 12px/16px var(--font-text); }
 .gym-log-columns .gym-col-date, .gym-log-columns .gym-col-routine, .gym-log-columns .gym-col-movement { position: relative; }
+/* A head opens its list under it, so no head clips what it holds, whatever a column's rows do with their overflow. */
+.gym-log-columns [role='columnheader'] { overflow: visible; }
 .gym-log-columns :is(.gym-col-routine, .gym-col-movement) > .gym-filter { margin-left: -8px; }
-.gym-col-set, .gym-col-e1rm { text-align: right; padding-right: 12px; font-variant-numeric: tabular-nums; }
-.gym-col-e1rm { grid-column: 9; }
+.gym-col-set { text-align: right; padding-right: 12px; font-variant-numeric: tabular-nums; }
 .gym-col-menu { grid-column: 10; display: flex; justify-content: center; }
 
 /* A day: its band, then its movement rows. */
@@ -90,9 +92,6 @@
 .gym-move-name small { color: var(--gym-ink-faint); font: 400 12px/16px var(--font-text); }
 .gym-move-name.is-narrow-name { display: none; }
 .gym-move-sets { grid-column: 4 / 9; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-self: stretch; align-items: center; }
-.gym-move .gym-col-e1rm { align-self: start; line-height: var(--log-row); color: var(--gym-ink-dim); font-size: 13px; }
-.gym-col-e1rm.is-best { color: var(--pr-ink); }
-.gym-best-dot { display: inline-block; width: 5px; height: 5px; margin-right: 6px; border-radius: 50%; background: var(--pr-ink); vertical-align: middle; }
 .gym-move .gym-col-menu { align-self: start; height: var(--log-row); align-items: center; }
 .gym-move-refusal { grid-column: 3 / 10; margin: 0 0 8px; color: var(--alarm-ink); font: 400 13px/18px var(--font-text); }
 
@@ -129,19 +128,6 @@
 .gym-cell.is-done { background: var(--set-done-soft); transition: background 600ms var(--ease-standard); }
 .gym-cell-note { position: absolute; top: 5px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--gym-ink-dim); }
 .gym-cell-ordinal { margin-right: auto; padding-left: 6px; color: var(--gym-ink-faint); font: 400 11px/14px var(--font-text); }
-.gym-cell-remove {
-  position: absolute; left: 4px; top: 50%; transform: translateY(-50%);
-  width: 20px; height: 20px; display: none; place-items: center; border: 0; border-radius: var(--radius-full);
-  background: transparent; color: var(--gym-ink-dim); cursor: pointer;
-}
-.gym-cell.is-editable:hover .gym-cell-remove { display: grid; }
-.gym-cell-remove:hover { color: var(--alarm-ink); }
-/* The add-cell after a row's last set: shown on the row's hover or its own focus, and otherwise reachable by Tab yet taking no
-   room, so a row never grows or shrinks under a pointer because focus moved elsewhere. */
-.gym-cell.is-ghost { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; justify-content: center; border: 1px dashed var(--gym-line-strong); }
-.gym-move:hover .gym-cell.is-ghost, .gym-cell.is-ghost:focus-within { position: relative; width: auto; height: calc(var(--log-row) - 6px); overflow: visible; opacity: 1; }
-.gym-move.is-editing .gym-cell.is-ghost { display: none; }
-.gym-cell.is-ghost button { width: 100%; height: 100%; display: grid; place-items: center; border: 0; background: transparent; color: var(--gym-ink-dim); cursor: pointer; }
 .gym-move .gym-menu.is-quiet { visibility: hidden; }
 .gym-move:hover .gym-menu.is-quiet, .gym-menu.is-quiet:focus-within { visibility: visible; }
 /* Under a filter and in the weight history each line is its own day, and its ⋯ shows on the line under the pointer or with
@@ -365,7 +351,6 @@
 .gym-log-table.is-narrow [role='row'] { grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0 12px; }
 .gym-log-table.is-narrow .gym-log-columns [role='row'] { height: 32px; font-size: 12px; }
 .gym-log-table.is-narrow .gym-col-set { text-align: center; padding-right: 0; }
-.gym-log-table.is-narrow .gym-log-columns .gym-col-e1rm { display: none; }
 .gym-log-table.is-narrow .gym-log-month > span { padding-left: 0; }
 .gym-log-table.is-narrow .gym-day-band {
   height: auto; grid-template-columns: auto 1fr auto; grid-template-areas: 'date routine menu' 'facts facts facts';
@@ -378,16 +363,15 @@
 .gym-log-table.is-narrow .gym-day.is-weigh-in .gym-day-band { grid-template-areas: 'date facts menu'; }
 .gym-log-table.is-narrow .gym-day.is-weigh-in .gym-day-facts { padding-left: 12px; }
 .gym-log-table.is-narrow .gym-move {
-  grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-areas: 'name name name name e1rm' 'sets sets sets sets sets';
+  grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-areas: 'name name name name menu' 'sets sets sets sets sets';
   padding: 8px 12px 6px;
 }
 .gym-log-table.is-narrow .gym-move-name { grid-area: name; padding: 0; font-size: 15px; }
 .gym-log-table.is-narrow .gym-move-sets { grid-area: sets; grid-column: 1 / -1; }
-.gym-log-table.is-narrow .gym-move .gym-col-e1rm { grid-area: e1rm; padding-right: 0; line-height: 20px; }
-.gym-log-table.is-narrow .gym-move .gym-col-menu { display: none; }
+.gym-log-table.is-narrow .gym-move .gym-col-menu { grid-area: menu; height: auto; justify-content: flex-end; }
 .gym-log-table.is-narrow .gym-cell { margin: 2px 0; justify-content: center; }
 .gym-log-table.is-narrow .gym-cell > span, .gym-log-table.is-narrow .gym-cell > button:first-child { padding-right: 0; justify-content: center; }
-.gym-log-table.is-narrow .gym-day.is-folded .gym-move { grid-template-areas: 'date date routine routine e1rm' 'sets sets sets sets sets'; }
+.gym-log-table.is-narrow .gym-day.is-folded .gym-move { grid-template-areas: 'date date routine routine menu' 'sets sets sets sets sets'; }
 .gym-log-table.is-narrow .gym-day.is-folded .gym-col-date { grid-area: date; padding-left: 0; }
 .gym-log-table.is-narrow .gym-day.is-folded .gym-col-routine { grid-area: routine; color: var(--gym-ink-dim); }
 .gym-log-table.is-narrow .gym-day.is-folded .gym-folded-totals { display: none; }

@@ -89,14 +89,16 @@ Correction and backfill helpers parse fields and arrange draft rows into domain 
 `trainingReads.js` owns prefill, last time, records, the log's new bests (`ProgressRecords`, read by no web screen yet) and chart windows, and
 `trainingHistory.js` composes history, reviews and screen documents.
 
-The log (`Log.jsx`, WL) is a paper table. `logbook/table.js` turns a history page, the weigh-ins, the catalogue and the
-progress read into bands, newest first: one per workout with a row per movement and its sets across, and one per weigh-in
-on a day with no workout, woven in only down to the oldest loaded workout while older pages wait. `logbook/LogTable.jsx`
-draws them, filtered from the column heads in `logbook/Filters.jsx`: `?year`, `?month`, `?exercise`, `?routine`, and
+The log (`Log.jsx`, WL) is a paper table. `logbook/table.js` turns a history page, the weigh-ins and the catalogue into
+bands, newest first: one per workout with a row per movement and its sets across, and one per weigh-in on a day with no
+workout, woven in only down to the oldest loaded workout while older pages wait. `logbook/LogTable.jsx` draws them,
+filtered from the column heads in `logbook/Filters.jsx`: `?year`, `?month`, `?exercise`, `?routine`, and
 `?only=bodyweight`, which lists weigh-ins alone and is never written beside a movement or a routine. A cell writes through
-`fixSet`, an added set through `correctSession`, and a removal through the room's held delete, struck through until its
-window closes. While it shows, the log puts Share log, Weigh in and Add past workout in the shell bar through
-`shell/roomActions.js`; standalone, `GymApp`'s head draws them. `#/gym/bodyweight` opens the log under its Bodyweight
+`fixSet`. Add a set, first in a movement row's ⋯, opens a new cell after the row's last set, or on a phone the Fix set
+sheet as a new set, and writes through `addSet`. A set is removed from the open cell's details, the Fix set sheet or with
+Delete on a focused set, through the room's held delete, struck through until its window closes. While it shows, the log
+puts Share log, Weigh in and Add past workout in the shell bar through `shell/roomActions.jsx`; standalone, `GymApp`'s
+head draws them. `#/gym/bodyweight` opens the log under its Bodyweight
 filter. `#/gym/session/<id>` opens it at that workout's day, outlined; `/set/<setId>/edit` opens it on that set, and
 `/edit` opens the workout's editor. The shared log (`share/LogShare.jsx`) draws the same table read-only, from the safe
 projection: no note, no weigh-in, no verb and no cell that opens.

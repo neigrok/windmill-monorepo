@@ -50,6 +50,18 @@ async function shot(page, name) {
   await page.screenshot({ path: `${folder}/${name}.png` });
 }
 
+// A set is added from its movement's row menu, and removed from the open cell's details.
+async function addASet(row, movement) {
+  await row.hover();
+  await row.locator('.gym-menu-open').click();
+  await row.getByRole('menuitem', { name: `Add a set to ${movement}`, exact: true }).click();
+}
+async function removeASet(page, cell, ordinal, movement) {
+  await cell.locator('button').first().click();
+  await page.getByRole('button', { name: `Details of set ${ordinal}, ${movement}`, exact: true }).click();
+  await page.locator('.gym-set-details').getByRole('button', { name: 'Remove set', exact: true }).click();
+}
+
 test('Chromium 1440×900: the log is a paper table, a six-movement day whole under the shell bar, weigh-ins woven in', async (t) => {
   const { tab } = await browserWith(t, { width: 1440, height: 900, rows: week(), colorScheme: 'dark' });
   const page = await tab('#/gym');
@@ -63,11 +75,15 @@ test('Chromium 1440×900: the log is a paper table, a six-movement day whole und
     assert.ok(box.y >= head.y + head.height, `the day starts under the shell bar (${box.y} ≥ ${head.y + head.height})`);
     assert.ok(box.y + box.height <= tabs.y, `the six-movement day ends above the tab bar (${box.y + box.height} ≤ ${tabs.y})`);
     assert.equal(await band.locator('.gym-move').count(), 6);
-    assert.deepEqual(await band.locator('.gym-move').first().locator('.gym-cell:not(.is-ghost)').allTextContents(), ['80 × 5', '80 × 5', '80 × 5', '80 × 5', '80 × 4']);
+    assert.deepEqual(await band.locator('.gym-move-name').evaluateAll((names) => names.map((name) => [name.querySelector('a').textContent, name.querySelector('small')?.textContent ?? null])), [
+      ['Bench Press', null], ['Barbell Row', null], ['Overhead Press', null], ['Pull Up', 'added'], ['Incline Dumbbell Press', null], ['Face Pull', null],
+    ], 'a bodyweight movement says added, and nothing else says a basis');
+    assert.deepEqual(await band.locator('.gym-move').first().locator('.gym-cell').allTextContents(), ['80 × 5', '80 × 5', '80 × 5', '80 × 5', '80 × 4']);
     assert.deepEqual(await band.locator('.gym-move').first().locator('.gym-cell.is-ditto').count(), 3);
     assert.equal(await page.locator('.gym-day.is-weigh-in').count(), 1, 'the rest day’s weigh-in is a band of its own');
     assert.deepEqual(await page.locator('.wm-head-actions-wide button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent)),
       ['Share log', 'Weigh in', 'Add past workout']);
+    assert.equal(await page.locator('.gym-log-foot').count(), 0, 'a log that holds every page simply ends');
   });
 });
 
@@ -99,17 +115,20 @@ test('Chromium 1440: a cell edits in place, Escape cancels, a refused load stays
 
     const row = page.locator('[data-session="ses_upper"] .gym-move').nth(1);
     await row.hover();
-    await row.getByRole('button', { name: 'Add a set to Barbell Row', exact: true }).click();
+    assert.equal(await row.locator('.gym-cell').count(), 4, 'the row draws its sets and no add-cell');
+    await addASet(row, 'Barbell Row');
     await page.getByLabel('Barbell Row set 5 reps', { exact: true }).waitFor();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => !document.querySelector('.gym-cell.is-open')
-      && [...document.querySelectorAll('[data-session="ses_upper"] .gym-move')][1]?.querySelectorAll('.gym-cell:not(.is-ghost)').length === 5);
-    assert.deepEqual(await row.locator('.gym-cell:not(.is-ghost)').allTextContents(), ['70 × 8', '70 × 8', '70 × 8', '70 × 7', '70 × 7']);
+      && [...document.querySelectorAll('[data-session="ses_upper"] .gym-move')][1]?.querySelectorAll('.gym-cell').length === 5);
+    assert.deepEqual(await row.locator('.gym-cell').allTextContents(), ['70 × 8', '70 × 8', '70 × 8', '70 × 7', '70 × 7']);
     assert.deepEqual(await steps(page, 'gym_log_set'), [{ action: 'add', outcome: 'ok' }]);
 
     const cell = row.locator('.gym-cell').nth(3);
     await cell.hover();
-    await cell.getByRole('button', { name: 'Remove set 4 of Barbell Row', exact: true }).click();
+    assert.deepEqual(await cell.locator('button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
+      ['Set 4 of Barbell Row: 70 × 7'], 'a hovered cell offers its set and nothing to remove it with');
+    await removeASet(page, cell, 4, 'Barbell Row');
     await page.getByRole('button', { name: 'Undo', exact: true }).waitFor();
     await page.waitForFunction(() => [...document.querySelectorAll('[data-session="ses_upper"] .gym-move')][1]?.querySelector('.gym-cell.is-held'));
     assert.deepEqual(await steps(page, 'gym_log_set'), [{ action: 'add', outcome: 'ok' }, { action: 'remove', outcome: 'ok' }]);
@@ -226,7 +245,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
       await shot(page, `empty-${width}`);
       assert.equal(await page.getByRole('link', { name: 'Open Routines' }).getAttribute('href'), '#/gym/routines');
       assert.deepEqual(await page.locator('.gym-log-columns [role="columnheader"]').allTextContents(),
-        width > 760 ? ['Date', 'Routine', 'Movement', '1', '2', '3', '4', '5', 'e1RM'] : ['1', '2', '3', '4', '5', 'e1RM']);
+        width > 760 ? ['Date', 'Routine', 'Movement', '1', '2', '3', '4', '5'] : ['1', '2', '3', '4', '5']);
     });
   });
 }
@@ -279,8 +298,7 @@ test('Chromium 1440: clicking from an open cell onto another keeps the second op
 
     const row = page.locator('[data-session="ses_upper"] .gym-move').nth(1);
     const before = await page.evaluate(() => window.drawnSets().length);
-    await row.hover();
-    await row.getByRole('button', { name: 'Add a set to Barbell Row', exact: true }).click();
+    await addASet(row, 'Barbell Row');
     await page.getByLabel('Barbell Row set 5 reps', { exact: true }).waitFor();
     await page.locator('.gym-log-caption').click();
     await page.waitForFunction(() => !document.querySelector('.gym-cell.is-open'));
@@ -291,13 +309,12 @@ test('Chromium 1440: clicking from an open cell onto another keeps the second op
   });
 });
 
-test('Chromium 1440: the arrows step over a set its delete holds, and a removal is told once its hold lands', async (t) => {
+test('Chromium 1440: Delete removes a focused set, the arrows step over a set its delete holds, and a removal is told once its hold lands', async (t) => {
   const { tab } = await browserWith(t, { width: 1440, height: 900, rows: week(), colorScheme: 'dark' });
   const page = await tab('#/gym');
   await withBrowserErrors(page, async () => {
-    const cell = benchCell(page, 1);
-    await cell.hover();
-    await cell.getByRole('button', { name: 'Remove set 2 of Bench Press', exact: true }).click();
+    await benchCell(page, 1).locator('button').first().focus();
+    await page.keyboard.press('Delete');
     await page.getByRole('button', { name: 'Undo', exact: true }).waitFor();
     await page.waitForFunction(() => document.querySelector('[data-session="ses_upper"] .gym-move .gym-cell.is-held'));
     assert.deepEqual(await steps(page, 'gym_log_set'), [{ action: 'remove', outcome: 'ok' }]);
@@ -312,9 +329,7 @@ test('Chromium 1440: the arrows step over a set its delete holds, and a removal 
       const { syncSession } = await import('/src/platform/sync/session.js');
       syncSession.engine.commit = async () => { throw new DOMException('storage refused', 'QuotaExceededError'); };
     });
-    const third = benchCell(page, 3);
-    await third.hover();
-    await third.getByRole('button', { name: 'Remove set 4 of Bench Press', exact: true }).click();
+    await removeASet(page, benchCell(page, 3), 4, 'Bench Press');
     await page.waitForFunction(() => (window.events ?? []).filter((event) => event.name === 'gym_log_set').length === 2);
     assert.deepEqual(await steps(page, 'gym_log_set'), [{ action: 'remove', outcome: 'ok' }, { action: 'remove', outcome: 'failed' }]);
   });
@@ -379,8 +394,7 @@ test('Chromium 1440: an add that breaks is reported once under its write and rea
         engine[name] = async () => { engine[name] = original; throw new Error('the store broke'); };
       }
     });
-    await row.hover();
-    await row.getByRole('button', { name: 'Add a set to Barbell Row', exact: true }).click();
+    await addASet(row, 'Barbell Row');
     await page.getByLabel('Barbell Row set 5 reps', { exact: true }).waitFor();
     await page.keyboard.press('Enter');
     await row.locator('.gym-move-refusal').filter({ hasText: 'That set wasn’t added.' }).waitFor();
@@ -395,3 +409,62 @@ test('Chromium 1440: an add that breaks is reported once under its write and rea
     assert.deepEqual(await steps(page, 'gym_log_filter'), [{ filter: 'movement', action: 'clear' }]);
   });
 });
+
+test('Chromium 390: a movement line’s ⋯ adds a set in the sheet, prefilled from the last set, with no note and no Delete', async (t) => {
+  const { tab } = await browserWith(t, { width: 390, height: 844, rows: week(), colorScheme: 'dark' });
+  const page = await tab('#/gym');
+  await withBrowserErrors(page, async () => {
+    const row = page.locator('[data-session="ses_upper"] .gym-move').nth(1);
+    await row.waitFor();
+    await row.locator('.gym-menu-open').click();
+    await row.getByRole('menuitem', { name: 'Add a set to Barbell Row', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Add a set' });
+    await sheet.waitFor();
+    await shot(page, 'add-390');
+    assert.deepEqual({ load: await sheet.locator('input[name="weightKg"]').inputValue(), reps: await sheet.locator('input[name="reps"]').inputValue(),
+      notes: await sheet.locator('input[name="note"]').count(), deletes: await sheet.getByRole('button', { name: 'Delete set' }).count(),
+      named: await sheet.getByText('Set 5 · Barbell Row', { exact: false }).count() }, { load: '70', reps: '7', notes: 0, deletes: 0, named: 1 });
+    await sheet.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.waitForFunction(() => document.querySelectorAll('dialog[open]').length === 0
+      && [...document.querySelectorAll('[data-session="ses_upper"] .gym-move')][1]?.querySelectorAll('.gym-cell').length === 5);
+    assert.deepEqual(await row.locator('.gym-cell').allTextContents(), ['70 × 8', '70 × 8', '70 × 8', '70 × 7', '70 × 7']);
+    assert.deepEqual(await steps(page, 'gym_log_set'), [{ action: 'add', outcome: 'ok' }]);
+  });
+});
+
+for (const width of [1440, 1280]) {
+  test(`Chromium ${width}: the Routine head opens its list whole on the page, each routine with its workouts, and a choice filters`, async (t) => {
+    const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+    const row = (type, id, fields) => ({ t: type, id, born: stamp, life: ['alive', stamp], f: Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, [value, stamp]])) });
+    const rows = [['ses_a1', 2, 'Full Body A', 'routineFullBodyA'], ['ses_b1', 4, 'Full Body B', 'routineFullBodyB'], ['ses_a2', 6, 'Full Body A', 'routineFullBodyA']]
+      .flatMap(([id, daysAgo, name, routineId]) => {
+        const startedAt = midnight.getTime() - daysAgo * DAY + 17 * 3600000;
+        return [row('session', id, { startedAt, finishedAt: startedAt + 3600000, displayName: name, historyRoutineId: routineId }),
+          row('set', `set_${id}`, { sessionId: id, exerciseId: 'back-squat', weightKg: 100, reps: 5, note: '', completedAt: startedAt + 600000 })];
+      });
+    const { tab } = await browserWith(t, { width, height: 900, rows, colorScheme: 'dark' });
+    const page = await tab('#/gym');
+    await withBrowserErrors(page, async () => {
+      await page.locator('[data-session="ses_a1"]').waitFor();
+      await page.getByRole('button', { name: 'Routine', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Routine' });
+      await panel.waitFor();
+      await panel.evaluate((layer) => Promise.all(layer.getAnimations().map((animation) => animation.finished)));
+      await shot(page, `routine-open-${width}`);
+      const box = await panel.boundingBox();
+      assert.ok(box.width >= 240 && box.height >= 100 && box.x >= 0 && box.x + box.width <= width && box.y + box.height <= 900, JSON.stringify(box));
+      assert.deepEqual(await panel.evaluate((layer) => {
+        const edge = layer.getBoundingClientRect();
+        return [[edge.left + 6, edge.top + 6], [edge.right - 6, edge.top + 6], [edge.left + 6, edge.bottom - 6], [edge.right - 6, edge.bottom - 6]]
+          .map(([x, y]) => layer.contains(document.elementFromPoint(x, y)));
+      }), [true, true, true, true], 'every corner of the list is the list’s own, nothing clips it');
+      assert.deepEqual(await panel.getByRole('option').evaluateAll((options) => options.map((option) =>
+        [option.querySelector('.gym-filter-name').textContent, option.querySelector('.gym-filter-count')?.textContent ?? null])),
+      [['All routines', '3'], ['Full Body A', '2'], ['Full Body B', '1']]);
+      await panel.getByRole('option').filter({ hasText: 'Full Body B' }).click();
+      await page.waitForFunction(() => document.querySelectorAll('.gym-day[data-session]').length === 1);
+      assert.deepEqual(await page.locator('.gym-day[data-session]').evaluateAll((days) => days.map((day) => day.getAttribute('data-session'))), ['ses_b1']);
+      assert.equal(await page.getByRole('button', { name: 'Routine: Full Body B', exact: true }).count(), 1);
+    });
+  });
+}
