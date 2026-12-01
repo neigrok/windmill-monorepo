@@ -2457,9 +2457,11 @@ Android. It and the product differ in these places.
   - Still bold in the library, outside the owner's approval, and left as they are in code: the Dialog title, the Tooltip
     and the `Display/*` styles. The Input's field label stays 700 too, and the gym's movement form label
     (`.gym-name-label`) matches it.
-  - The `/app` bar is lighter in code than in the library's `Shell/*` styles: the current room at 500 and told by its ink,
-    the other rooms and the room's status at 400, Sign in, the seat's Account label and an Avatar's initial at 500
-    (`web/src/shell/chrome/chrome.css`, `design-system/core/Avatar.jsx`), and the room switch a standalone room draws (`ProductSwitcher.jsx`) at 400 and 500.
+  - The `/app` bar (`web/src/shell/chrome/chrome.css`): the library's `Shell/Switch` (Regular), `Shell/Switch Active`
+    (Medium) and `Shell/Status` (Regular) draw the room links and the room's status as the build sets them. The home's
+    pre-open cells set their name and link at 500, where the library's `Shell/Cell Name` and `Shell/Cell Link` are still
+    Bold. Sign in, the seat's Account label, an Avatar's initial and the account menu's name and Appearance label are 500
+    in the build, the menu's rows 400.
   - WL.15 aligns the shell bar's Weigh in popover with the right edge of the room's actions; the build keeps a popover under
     its opener and 16px inside the page, which puts it 40px further right at 1440.
   - WL.4 draws the rail's window chips and Record ↗ at 500; the build sets the chips at Small 400, as the ramp's chips are,
@@ -2514,7 +2516,14 @@ bought in a store are drawn at 🚧 in the Shell file, section `302:361`.
   section (`380:2535`) copy these boards.
 - **Superseded landing boards.** The Marketing file's superapp landing boards, among them `98:2538`
   (three product bands with per-room platform lines), and its boards for the earlier `/roadmap`, `/journal` and `/gym`
-  landings describe pages the Instrument pages replaced. Archive them (🗄 Archived prefix and tag).
+  landings describe pages the Instrument pages replaced. Archive them (🗄 Archived prefix and tag). Their navigation is
+  drawn in Bold and Extra Bold (the Landings page, `2:3`), heavier than any page the build serves.
+- **Static pages' header and footer type.** The build sets the family look's header and footer
+  (`web/scripts/staticPageChrome.css`) on the light ramp: the room links at 400 and the current one at 500, Sign in, Start
+  your tree and the skip link at 500, the Light · Dark toggle at 400, and the wordmark at the Logo canon's 600. The
+  Marketing file's Static pages page (`2:4`) still draws the wordmark, the room links, Sign in and Start your tree in
+  Bold; redraw them at the build's weights. The Site redesign page (`260:2508`) draws the Instrument look's header as the
+  build does: the wordmark Semi Bold, the navigation Medium.
 - **0g / 0h · Landing colour rules.** Clarify whether several product-skin windows are allowed
   and whether a roadmap kind may use brick when brick is excluded from landing chrome.
 - **0m · First paint.** `appBoot.js` does not reset the browser's body margin before the main

@@ -106,7 +106,8 @@ pointer, and once as it comes into view on a phone
   at 500; Tabs, SegmentedControl and a Toast's sentence at 400 — so no page is anchored by heavy
   labels. The app's bar follows: the current room at 500, told by its ink, the other rooms at 400,
   and an Avatar's initial at 500; its account menu sets the person's name and the Appearance label
-  at 500 and its rows at 400. Gym web sets every word in one ramp of nine roles at 400 and 500,
+  at 500 and its rows at 400. The public pages' headers and footers set theirs at 400 and 500 too,
+  the wordmark aside (Logo). Gym web sets every word in one ramp of nine roles at 400 and 500,
   where ink, not weight, separates primary from secondary (Gym Figma type ramp, `--gym-type-*` in
   `web/src/products/gym/gymTokens.css`). A product room's page title is 500 at 32px on a 40px line,
   −0.022em, 28px on a 36px line under 744px (Gym Figma style `Gym/Web/Title`). Gym's numerals are tabular figures
@@ -212,9 +213,10 @@ artwork. Child node `9:108` is the standalone mark.
   `BrandWordmark` (mark with readable brand text, for navigation) and `BrandLogo` (the stacked
   lockup, for standalone branding). Give each image explicit width and height; the full export
   keeps Figma's whitespace, so size the visible artwork deliberately.
-- On the public pages in the Instrument look, the header and footer set the word "Windmill" in the
-  page's type (Inter 600) beside the approved mark, and draw the night mark on a night ground. The
-  front page and the product landings fall back to the day mark if the night mark fails to load
+- On the public pages, the header and footer set the word "Windmill" in the page's type (Inter 600)
+  beside the approved mark, in the Instrument look and the family look alike; the Instrument look
+  draws the night mark on a night ground. The front page and the product landings fall back to the
+  day mark if the night mark fails to load
   (`web/src/shell/marketing/SiteChrome.jsx`). Elsewhere the assets above apply, the stacked lockup
   with its outlined wordmark included.
 - Outside the night mark, keep the artwork's own colours on light and dark surfaces; the logo has no
