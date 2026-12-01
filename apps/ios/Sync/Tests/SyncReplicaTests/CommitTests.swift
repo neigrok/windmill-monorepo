@@ -202,7 +202,7 @@ struct CommitTests {
       spent[scope] = replica.spentIDs(scope)
     }
     return LoadedReplica(
-      meta: replica.meta, outbox: replica.outbox, confirmed: rows, spent: spent, cursors: replica.cursors, known: replica.known,
+      meta: replica.meta, outbox: replica.outbox.map(IndexedEntry.init), confirmed: rows, spent: spent, cursors: replica.cursors, known: replica.known,
       deviceRows: replica.deviceRows, wholeScopes: false)
   }
 

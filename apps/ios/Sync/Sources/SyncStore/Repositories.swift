@@ -8,10 +8,10 @@ import SyncReplica
 // build the working copies planners change; its queries serve the readers. Each finds a replica by its id once, then
 // reads by its handle. The cursors, staging digests, known scopes and device rows of a replica are always loaded whole;
 // rows only as a planner's read set names them, and outbox entries whole or as its entry selection names them, each
-// decoded once a transaction. The journal loads whole, with the entries it names, for a planner that reads it; a commit's
-// load reads its inverse requests and the rest only where one is unsettled; a reader's load leaves it, so a read costs
-// the same whatever the journal holds. A legacy entry is found in a scope by its own columns, an opted one by its
-// projections (`outbox_projection`).
+// found by its local id and decoded and indexed by record once a transaction. The journal loads whole, with the entries
+// it names, for a planner that reads it; a commit's load reads its inverse requests and the rest only where one is
+// unsettled; a reader's load leaves it, so a read costs the same whatever the journal holds. A legacy entry is found in a
+// scope by its own columns, an opted one by its projections (`outbox_projection`).
 
 public struct StoreTransaction {
   let db: Database
@@ -183,60 +183,62 @@ public struct StoreTransaction {
     try Int64.fetchOne(db.cachedStatement(sql: "SELECT active_replica FROM device WHERE id = 1")) == handle.value
   }
 
-  func outbox(of handle: ReplicaHandle) throws -> [OutboxEntry] {
-    try GRDB.Row.fetchAll(db, sql: "SELECT * FROM outbox WHERE replica = ? ORDER BY commit_order", arguments: [handle.value]).map(entry)
+  func outbox(of handle: ReplicaHandle) throws -> [IndexedEntry] {
+    try String.fetchAll(db.cachedStatement(sql: "SELECT local_id FROM outbox WHERE replica = ? ORDER BY commit_order"), arguments: [handle.value])
+      .map(entry)
   }
 
-  // The entries `selection` names, each found through an index, and the highest commit order among those left unread, above every one read.
+  // The entries `selection` names, each found through an index by its local id alone, and the highest commit order among
+  // those left unread, above every one read.
   func outbox(of handle: ReplicaHandle, _ selection: EntrySelection,
-              touching reads: [ScopeRef: RowSelection]) throws -> (read: [OutboxEntry], unreadCommitOrder: Int64) {
+              touching reads: [ScopeRef: RowSelection]) throws -> (read: [IndexedEntry], unreadCommitOrder: Int64) {
     if selection.all { return (try outbox(of: handle), 0) }
     var queries: [(sql: String, arguments: StatementArguments)] = []
     for (scope, rows) in reads {
       if rows.all { queries += Self.entries(in: scope, of: handle) }
       for key in rows.keys {
         queries.append(("""
-          SELECT outbox.* FROM outbox_touch JOIN outbox USING (local_id)
+          SELECT outbox.local_id FROM outbox_touch JOIN outbox USING (local_id)
           WHERE outbox_touch.scope = ? AND outbox_touch.type = ? AND outbox_touch.id = ? AND outbox.replica = ?
           """, [scope.text, key.type, key.id.text, handle.value]))
       }
       for type in rows.types {
         queries.append(("""
-          SELECT outbox.* FROM outbox_touch JOIN outbox USING (local_id)
+          SELECT DISTINCT outbox.local_id FROM outbox_touch JOIN outbox USING (local_id)
           WHERE outbox_touch.scope = ? AND outbox_touch.type = ? AND outbox.replica = ?
           """, [scope.text, type, handle.value]))
       }
     }
     if selection.heldGestures {
       queries.append(("""
-        SELECT gesture.* FROM outbox AS held JOIN outbox AS gesture USING (gesture_id)
+        SELECT gesture.local_id FROM outbox AS held JOIN outbox AS gesture USING (gesture_id)
         WHERE held.replica = ?1 AND held.state = 'held' AND gesture.replica = ?1
         """, [handle.value]))
     }
     for localId in selection.localIds {
-      queries.append(("SELECT * FROM outbox WHERE replica = ? AND local_id = ?", [handle.value, localId]))
+      queries.append(("SELECT local_id FROM outbox WHERE replica = ? AND local_id = ?", [handle.value, localId]))
     }
     for n in selection.numbered {
-      queries.append(("SELECT * FROM outbox WHERE replica = ? AND state = 'sent' AND n = ?", [handle.value, n]))
+      queries.append(("SELECT local_id FROM outbox WHERE replica = ? AND state = 'sent' AND n = ?", [handle.value, n]))
     }
     if let covered = selection.covered {
       queries.append(("""
-        SELECT * FROM outbox WHERE replica = ? AND scope = ? AND state = 'acked' AND result_epoch = ? AND result_seq <= ?
+        SELECT local_id FROM outbox WHERE replica = ? AND scope = ? AND state = 'acked' AND result_epoch = ? AND result_seq <= ?
           AND predictions IS NULL
         ORDER BY commit_order LIMIT ?
         """, [handle.value, covered.scope.text, covered.epoch, covered.cleanSeq, covered.limit]))
       queries.append(("""
-        SELECT outbox.* FROM outbox_projection JOIN outbox USING (local_id)
+        SELECT outbox.local_id FROM outbox_projection JOIN outbox USING (local_id)
         WHERE outbox_projection.scope = ? AND outbox_projection.covered = 0 AND outbox_projection.result_seq <= ?
           AND outbox.replica = ? AND outbox.state = 'acked' AND outbox.result_epoch = ?
         ORDER BY outbox.commit_order LIMIT ?
         """, [covered.scope.text, covered.cleanSeq, handle.value, covered.epoch, covered.limit]))
     }
     for scope in selection.scopes { queries += Self.entries(in: scope, of: handle) }
-    var read: [[UInt8]: GRDB.Row] = [:]
+    var read: [[UInt8]: String] = [:]
     for query in queries {
-      for record in try GRDB.Row.fetchAll(db.cachedStatement(sql: query.sql), arguments: query.arguments) {
-        read[Array((record["local_id"] as String).utf8)] = record
+      for localId in try String.fetchAll(db.cachedStatement(sql: query.sql), arguments: query.arguments) {
+        read[Array(localId.utf8)] = localId
       }
     }
     let highest = try GRDB.Row.fetchAll(
@@ -246,10 +248,10 @@ public struct StoreTransaction {
     return (try read.values.map(entry), unread?["commit_order"] ?? 0)
   }
 
-  // Every entry with effects in `scope`: a legacy entry of it, and an opted entry projecting into it.
+  // Every entry with effects in `scope`, by its local id: a legacy entry of it, and an opted entry projecting into it.
   static func entries(in scope: ScopeRef, of handle: ReplicaHandle) -> [(sql: String, arguments: StatementArguments)] {
-    [("SELECT * FROM outbox WHERE replica = ? AND scope = ?", [handle.value, scope.text]),
-     ("SELECT outbox.* FROM outbox_projection JOIN outbox USING (local_id) WHERE outbox_projection.scope = ? AND outbox.replica = ?",
+    [("SELECT local_id FROM outbox WHERE replica = ? AND scope = ?", [handle.value, scope.text]),
+     ("SELECT outbox.local_id FROM outbox_projection JOIN outbox USING (local_id) WHERE outbox_projection.scope = ? AND outbox.replica = ?",
       [scope.text, handle.value])]
   }
 
@@ -265,9 +267,32 @@ public struct StoreTransaction {
     return targets
   }
 
-  // An entry as its row stores it, decoded once a transaction.
-  func entry(_ record: GRDB.Row) throws -> OutboxEntry {
-    try decoded.entry(record["local_id"]) { try decode(record) }
+  // An entry as its row stores it, decoded and indexed once a transaction: its row is read only when the transaction holds
+  // no copy of it.
+  func entry(_ localId: String) throws -> IndexedEntry {
+    try decoded.entry(localId) {
+      guard let record = try GRDB.Row.fetchOne(db.cachedStatement(sql: "SELECT * FROM outbox WHERE local_id = ?"), arguments: [localId]) else {
+        throw StoreError.corrupt("outbox entry \(localId)")
+      }
+      return IndexedEntry(try decode(record))
+    }
+  }
+
+  // `body` in a savepoint of the transaction, which commits or rolls back as `body` answers, and rolls back when it throws;
+  // a rollback drops every entry the transaction holds that was written inside it. Every savepoint runs through here.
+  func inSavepoint(_ body: () throws -> Database.TransactionCompletion) throws {
+    let mark = decoded.mark
+    var completion = Database.TransactionCompletion.rollback
+    do {
+      try db.inSavepoint {
+        completion = try body()
+        return completion
+      }
+    } catch {
+      decoded.rolledBack(to: mark)
+      throw error
+    }
+    if completion == .rollback { decoded.rolledBack(to: mark) }
   }
 
   func decode(_ record: GRDB.Row) throws -> OutboxEntry {
@@ -467,7 +492,7 @@ public struct StoreTransaction {
        .bool(record["covered"])]
     }
     var expected: [JSON] = []
-    for entry in try GRDB.Row.fetchAll(db, sql: "SELECT * FROM outbox").map(entry) {
+    for entry in try GRDB.Row.fetchAll(db, sql: "SELECT * FROM outbox").map(decode) {
       for effect in entry.effects() {
         for key in Set(effect.deltas.map(\.key)) {
           expected.append(.array([entry.localId, effect.scope.text, key.type, key.id.text].map { .string($0) }))
@@ -481,28 +506,39 @@ public struct StoreTransaction {
   }
 }
 
-// The unit of work's identity map of the outbox: each entry one transaction decoded, by its local id's bytes, so the
-// transaction decodes a stored entry once however many of its loads read it. Inside a transaction a stored entry changes
-// only by the transaction's own writes, since SQLite gives it the database alone (the writer) or one snapshot (a read),
-// and every put or delete of an entry goes through the transaction's `BatchWriter`, which marks it written. A written
-// entry is never held but decoded at each load, so what the map answers for a row a load found is that row as stored,
-// never an older copy, a savepoint rolled back included. It lives and dies with its transaction.
+// The unit of work's identity map of the outbox: each entry one transaction decoded and indexed by record, by its local
+// id's bytes, so the transaction decodes and indexes a stored entry once however many of its loads read it. Inside a
+// transaction a stored entry changes only by the transaction's own writes, since SQLite gives it the database alone (the
+// writer) or one snapshot (a read), and every put or delete of an entry goes through the transaction's `BatchWriter`,
+// which marks it written: its copy is dropped, and the next load decodes the row as written and holds that. A savepoint
+// that rolls back (`StoreTransaction.inSavepoint`) drops every copy of an entry written since it began, so what the map
+// answers for a row a load found is that row as stored, never an older copy. It lives and dies with its transaction.
 final class DecodedEntries {
-  private var held: [[UInt8]: OutboxEntry] = [:]
-  private var written: Set<[UInt8]> = []
+  private var held: [[UInt8]: IndexedEntry] = [:]
+  // Every entry the transaction wrote, in the order it wrote them, which a savepoint marks as it begins.
+  private var written: [[UInt8]] = []
 
-  func entry(_ localId: String, decoding decode: () throws -> OutboxEntry) throws -> OutboxEntry {
+  func entry(_ localId: String, decoding decode: () throws -> IndexedEntry) throws -> IndexedEntry {
     let id = Array(localId.utf8)
     if let entry = held[id] { return entry }
     let entry = try decode()
-    if !written.contains(id) { held[id] = entry }
+    held[id] = entry
     return entry
   }
 
   func wrote(_ localId: String) {
     let id = Array(localId.utf8)
     held[id] = nil
-    written.insert(id)
+    written.append(id)
+  }
+
+  // Where a savepoint begins: the writes it may undo come after it.
+  var mark: Int { written.count }
+
+  // A savepoint that began at `mark` rolled back: every entry written since may stand as it did before, so none is held.
+  func rolledBack(to mark: Int) {
+    for id in written[mark...] { held[id] = nil }
+    written.removeSubrange(mark...)
   }
 }
 

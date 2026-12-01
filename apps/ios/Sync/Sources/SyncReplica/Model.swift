@@ -393,6 +393,50 @@ public struct OutboxEntry: Sendable, Hashable {
   public func hash(into hasher: inout Hasher) { hasher.combine(json) }
 }
 
+// An entry as a load holds it: the entry, and its deltas by the record they touch, scope by scope, each record's in the
+// entry's order: all its effects (`every`), and those views draw (`active`, §7.6). Built once from the entry, so a read of
+// one record looks its deltas up and never walks the others an entry of many records holds.
+public struct IndexedEntry: Sendable {
+  public let entry: OutboxEntry
+  let every: [ScopeRef: [RecordKey: [Delta]]]
+  let active: [ScopeRef: [RecordKey: [Delta]]]
+
+  public init(_ entry: OutboxEntry) {
+    let byRecord = { (effects: [ScopedDeltas]) -> [ScopeRef: [RecordKey: [Delta]]] in
+      var records: [ScopeRef: [RecordKey: [Delta]]] = [:]
+      for effect in effects {
+        for delta in effect.deltas { records[effect.scope, default: [:]][delta.key, default: []].append(delta) }
+      }
+      return records
+    }
+    self.entry = entry
+    every = byRecord(entry.effects())
+    active = byRecord(entry.effects(active: true))
+  }
+
+  // Whether any effect touches a record `coverage` reads in `scope`.
+  func touches(_ coverage: Rows.Coverage, in scope: ScopeRef) -> Bool {
+    guard let records = every[scope] else { return false }
+    switch coverage {
+    case .all: return true
+    case .some(let keys, let types, _):
+      if !types.isEmpty && records.keys.contains(where: { types.contains($0.type) }) { return true }
+      return keys.count < records.count ? keys.contains { records[$0] != nil } : records.keys.contains { keys.contains($0) }
+    }
+  }
+
+  // The deltas views draw in `scope` of the records `coverage` reads, each record's in the entry's order.
+  func activeDeltas(in scope: ScopeRef, of coverage: Rows.Coverage) -> [Delta] {
+    guard let records = active[scope] else { return [] }
+    switch coverage {
+    case .all: return records.values.flatMap { $0 }
+    case .some(let keys, let types, _):
+      if types.isEmpty && keys.count < records.count { return keys.flatMap { records[$0] ?? [] } }
+      return records.filter { keys.contains($0.key) || types.contains($0.key.type) }.values.flatMap { $0 }
+    }
+  }
+}
+
 // MARK: - Scopes: cursors, staging, spent ids, known scopes
 
 public struct CursorRecord: Sendable, Hashable {

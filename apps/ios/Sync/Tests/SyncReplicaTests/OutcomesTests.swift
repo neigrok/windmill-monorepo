@@ -632,7 +632,7 @@ struct OutcomesTests {
       })] : []
       var meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
       meta.hlc = HLC(ms: 1000)
-      let start = LoadedReplica(meta: meta, outbox: outbox, wholeScopes: true)
+      let start = LoadedReplica(meta: meta, outbox: outbox.map(IndexedEntry.init), wholeScopes: true)
       var once = start, oneAtATime = start
       planner.applyAccepted(versions, previous: previous, of: "c/0", in: &once, instance: instance)
       Self.restampedOneAtATime(versions, previous: previous, of: "c/0", in: &oneAtATime, instance: instance)
