@@ -12,7 +12,7 @@ SPEC = 'docs/foundation/roadmap-coach.md'
 VERSION = 'roadmap/1'
 ENTRY = {'name', 'description', 'input', 'result', 'class', 'agent', 'seats', 'strict', 'phrase', 'ui'}
 CLASSES = {'read', 'add', 'change', 'remove'}
-AGENTS = {'runs', 'proposes', 'withheld'}
+AGENTS = {'runs', 'proposes', 'drafts', 'withheld'}
 SEATS = {'any', 'bound'}
 RESULT_BYTES = 16 * 1024
 # What the kit's schema checks read (domain-kit.md §9.4) and strict mode accepts (gym-coach-on-ai-service.md §3).
@@ -42,6 +42,9 @@ STAMPS = {'scope', 't', 'id', 'life', 'f'}
 # A register of a proposal's base (§7), and the types of record it may name.
 BASE = {'t', 'id', 'register', 'stamp'}
 BASE_TYPES = {'node', 'edge', 'kind', 'progress'}
+# The New step form's draft a `draft_step` case gives and expects (§6.2), and the fields a call fills, in the form's order.
+DRAFT = {'step', 'label', 'description', 'color', 'requires', 'opens', 'links'}
+DRAFT_FIELDS = ['label', 'description', 'kind', 'requires', 'opens', 'links']
 # The fields of the roadmap a proposal leaves, as `folded` pins it, each kind and each step.
 FOLDED_KIND = {'id', 'label', 'hue', 'description'}
 FOLDED_STEP = {'id', 'label', 'color', 'description', 'links', 'prerequisites', 'state'}
@@ -50,8 +53,8 @@ NAMES = ('nodeId', 'prerequisiteId', 'removeId', 'kind')
 # The codes that refuse a whole call, before any change of a proposal folds (§7).
 CALL_CODES = {'not-owner', 'roadmap-unavailable', 'unknown-roadmap'}
 # The codes §6 refuses a write with before its caps: the roadmap and whether the write may reach it (rules 1 to 3), and
-# the rules of its input.
-BEFORE_CAPS = CALL_CODES | {'invalid-input', 'roadmap-not-ready', 'out-of-scope'}
+# the rules of its input; and a draft's form gone (§6.2).
+BEFORE_CAPS = CALL_CODES | {'invalid-input', 'roadmap-not-ready', 'out-of-scope', 'no-draft'}
 # A text the domain cannot store: one that holds U+0000 or a lone surrogate (§6.1, `invalid-input`).
 UNSTORABLE = re.compile('[\x00\ud800-\udfff]')
 # The white space the domain trims from either end of an address before it measures it, ECMAScript's `trim`, which
@@ -441,12 +444,13 @@ class Contract:
         if isinstance(case['call']['input'], dict) and case['call']['input'].get('treeId') in case['given'].get('proposed', []) and code != 'one-proposal':
             refuse(where, 'a proposal about a roadmap the turn has proposed about that is not refused `one-proposal`')
         if 'refused' in expect: return self.check_refusal(ability, case, where, found)
-        kind = 'proposal' if ability['agent'] == 'proposes' else 'read' if ability['class'] == 'read' else 'write'
-        wanted = {'read': [['result']], 'proposal': [['folded', 'proposal', 'result']], 'write': [['result', 'writes']]}[kind]
+        kind = {'proposes': 'proposal', 'drafts': 'draft'}.get(ability['agent'], 'read' if ability['class'] == 'read' else 'write')
+        wanted = {'read': [['result']], 'proposal': [['folded', 'proposal', 'result']], 'write': [['result', 'writes']], 'draft': [['draft', 'result']]}[kind]
         if sorted(expect) not in wanted: refuse(where, f'a {kind} that expects `{" ".join(sorted(expect))}` where it expects `{" ".join(wanted[0])}`')
         result = fault(expect['result'], result_schema(ability), 'result')
         if result: refuse(where, result)
         if kind == 'proposal': return self.check_proposal(case, where)
+        if kind == 'draft': return self.check_draft(case, where)
         if kind == 'write': return self.check_write(ability, case, where)
         size = len(canonical(expect['result'], where))
         if size > ability['result']['maxBytes']: refuse(where, f'a result of {size} bytes, past {ability["result"]["maxBytes"]}')
@@ -464,7 +468,9 @@ class Contract:
         if header and 'title' in header and header['title'] != tree['meta']['title']: refuse(where, 'a header whose title is not the roadmap\'s')
 
     def check_given(self, case, where):
-        members(case['given'], {'trees'}, f'{where} · given', {'held', 'ids', 'subtasks', 'stamps', 'seen', 'proposed'})
+        drafts = self.ability(case['call']['name'])['agent'] == 'drafts' if isinstance(case.get('call'), dict) and case['call'].get('name') in [ability['name'] for ability in self.catalog['abilities']] else False
+        members(case['given'], {'trees', 'draft'} if drafts else {'trees'}, f'{where} · given', {'held', 'ids', 'subtasks', 'stamps', 'seen', 'proposed'})
+        if drafts and case['given']['draft'] is not None: self.check_draft_shape(case['given']['draft'], f'{where} · given.draft')
         proposed = case['given'].get('proposed', [])
         if not isinstance(proposed, list) or not all(isinstance(tree, str) for tree in proposed): refuse(where, '`proposed` that is not a list of roadmaps')
         for key in ('stamps', 'seen'):
@@ -514,12 +520,14 @@ class Contract:
                 or any(isinstance(link, dict) and (text(trimmed(link.get('url')), 'webLinkAddress') or text(link.get('label'), 'webLinkLabel')) for link in links)
                 or any(text(trimmed(item), 'subtaskLabel') for item in subtasks))
 
-    # Whether a direct write sends a text the domain cannot store.
+    # Whether a direct write, or a draft's fill, sends a text the domain cannot store; a fill stores a link's address as the
+    # form's link sheet writes what a person types, escaped (§6.2), so its address is no text it stores as sent.
     def unstorable(self, ability, fields):
-        if ability['agent'] != 'runs' or ability['class'] == 'read': return False
+        if ability['agent'] not in ('runs', 'drafts') or ability['class'] == 'read': return False
         links = fields.get('links') if isinstance(fields.get('links'), list) else []
         subtasks = fields.get('subtasks') if isinstance(fields.get('subtasks'), list) else []
-        texts = [fields.get('label'), fields.get('description'), *subtasks] + [value for link in links if isinstance(link, dict) for value in (link.get('url'), link.get('label'))]
+        stored = ('label',) if ability['agent'] == 'drafts' else ('url', 'label')
+        texts = [fields.get('label'), fields.get('description'), *subtasks] + [link.get(key) for link in links if isinstance(link, dict) for key in stored]
         return any(isinstance(text, str) and UNSTORABLE.search(text) for text in texts)
 
     # Whether a direct write would pass its roadmap's caps of steps, links or subtasks (§6 rule 4), counted alive as the
@@ -567,6 +575,8 @@ class Contract:
             if refusal != {'code': code, 'id': input['treeId']}: refuse(where, '`one-proposal` that names no roadmap, or carries an `at`')
             return
         if code not in self.spec.codes: refuse(where, f'`{code}`, which is no refusal code of §6.1')
+        if (code == 'no-draft') != (ability['agent'] == 'drafts' and given.get('draft') is None):
+            refuse(where, '`no-draft` for a form that is open' if code == 'no-draft' else 'a closed form whose call is not refused `no-draft`')
         if 'id' in refusal and (not isinstance(refusal['id'], str) or not refusal['id']): refuse(where, 'an `id` that is not an id')
         trees = {tree['id']: tree for tree in given['trees']}
         tree = trees.get(input.get('treeId'))
@@ -603,6 +613,37 @@ class Contract:
         if code == 'over-limit' and at == count and 'id' in refusal: refuse(where, 'an `id` on a refusal of the count of changes')
         shaped = re.match(r'^input\.changes\[(\d+)\]', shape or '')
         if shaped and int(shaped[1]) != refusal['at']: refuse(where, f'an `at` of {refusal["at"]} on a Shape refusal of changes[{shaped[1]}]')
+
+    # §6.2: a draft as the case gives and expects it, the form's step, texts, a hue, two lists of steps and the links.
+    def check_draft_shape(self, draft, where):
+        members(draft, DRAFT, where)
+        hues = next(entry for entry in self.registry['types'] if entry['type'] == 'kind')['fields']['hue']['domain']['enum']
+        if not all(isinstance(draft[key], str) for key in ('step', 'label', 'description')) or draft['color'] not in hues: refuse(where, 'a draft whose texts are not texts or whose colour is no hue')
+        for side in ('requires', 'opens'):
+            if not isinstance(draft[side], list) or not all(isinstance(id, str) for id in draft[side]) or len(set(draft[side])) != len(draft[side]): refuse(where, f'`{side}` that are not distinct ids')
+        for link in draft['links']: members(link, {'url', 'label'}, f'{where}.links')
+
+    # §6.2: a fill keeps the draft's step, writes each field it names as the domain stores it and no other, and answers the
+    # fields whose value changed, in the form's order. How the form's link sheet writes an address is the executors' to
+    # claim: here a link's address is the one the call names, written in its place, and its title the one it sends.
+    def check_draft(self, case, where):
+        before, after, input = case['given']['draft'], case['expect']['draft'], case['call']['input']
+        self.check_draft_shape(after, f'{where} · draft')
+        if after['step'] != before['step']: refuse(where, 'a draft whose step is not the form\'s')
+        named = [field for field in DRAFT_FIELDS if field in input]
+        def stored(field):
+            if field in ('label', 'description'): return input[field]
+            if field in ('requires', 'opens'): return list(dict.fromkeys(input[field]))
+            if field == 'links': return [{'url': stored_link['url'], 'label': link.get('label', '')} for link, stored_link in zip(input['links'], after['links'])] if len(after['links']) == len(input['links']) else None
+            return after['color']
+        key = {'kind': 'color'}
+        for field in DRAFT_FIELDS:
+            held = after[key.get(field, field)]
+            if field not in named and held != before[key.get(field, field)]: refuse(where, f'`{field}` changed, which the call does not name')
+            if field in named and held != stored(field): refuse(where, f'`{field}` that is not the call\'s as the domain stores it')
+        changed = [field for field in named if after[key.get(field, field)] != before[key.get(field, field)]]
+        if case['expect']['result']['filled'] != changed: refuse(where, f'filled {case["expect"]["result"]["filled"]}, where the call changed {changed}')
+        if not changed: refuse(where, 'a fill that changed nothing, which §6.2 refuses `no-change`')
 
     def check_write(self, ability, case, where):
         writes, result, ids = case['expect']['writes'], case['expect']['result'], case['given'].get('ids', [])

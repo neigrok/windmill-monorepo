@@ -7,8 +7,8 @@ import RoadmapDomain
 // The composer (Roadmap · iOS 11.1, 11.2, 11.16a, 11.16b, 11.17, 11.19a to 11.21): at rest a field in a capsule; focused,
 // up to three suggestions as small glass buttons above it and the attach circle leading the field, whose photo sits in the
 // capsule over the words; while a turn runs, the turn's step line in the field's place and Stop in the send slot. A notice of what the AI service lets this phone ask stands in the band slot right above it, until the question is
-// sent, the field is cleared or the state changes. It stands at the foot of the Board, the Graph and a step's page, and at the
-// sheet's foot while a conversation is open: one place at a time.
+// sent, the field is cleared or the state changes. It stands at the foot of the Board, the Graph and a step's page, at the
+// foot of the New step form while it stands (05.10b), and at the sheet's foot while a conversation is open: one place at a time.
 struct CoachComposer: View {
   @Bindable var coach: RoadmapCoach
   let entry: RoadmapCoach.Entry
@@ -23,7 +23,12 @@ struct CoachComposer: View {
   @State private var choosingFile = false
   @State private var takingPhoto = false
 
+  // While the New step form stands, its composer is the one Coach has, and the room's gives way to it.
   var body: some View {
+    if coach.form == nil || entry == .form || entry == .sheet { composer }
+  }
+
+  var composer: some View {
     VStack(alignment: .leading, spacing: RoomSpace.related) {
       if let notice = coach.notice { CoachNoticeBand(notice: notice, coach: coach, app: app) }
       if coach.focused, coach.running == nil, coach.field.isEmpty { suggestions }
@@ -58,6 +63,7 @@ struct CoachComposer: View {
       .onChange(of: coach.focused, initial: true) { _, focused in focus = focused }
       .onChange(of: focus) { _, focused in
         if focused && !coach.focused, let room { coach.open(in: room, about: step, from: entry) }
+        else if focused && !coach.focused && entry == .form { coach.opened(from: .form) }
         coach.focused = focused
       }
   }
@@ -154,8 +160,12 @@ struct CoachComposer: View {
   }
 
   // The field's prompt: what the composer asks about (11.17), and in the sheet of a conversation about a step, the change it
-  // most often makes there (11.6c).
+  // most often makes there (11.6c); in the New step form, the step, and a reply while Coach's words stand over it (05.11).
   var placeholder: String {
+    if entry == .form {
+      return coach.form?.answer == nil ? String(localized: "Describe your step", comment: "The Coach composer's prompt in the New step form")
+        : String(localized: "Reply to Coach", comment: "The Coach composer's prompt in the New step form while Coach's words stand over it")
+    }
     let open = String(localized: "Ask or make a change…", comment: "The Coach composer's prompt")
     guard let label = coach.about?.stepLabel else { return open }
     if entry == .sheet {
@@ -171,13 +181,16 @@ struct CoachComposer: View {
   var suggestions: some View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: RoomSpace.related) {
-        ForEach(Self.suggestions(about: coach.about?.step != nil), id: \.self) { words in
+        ForEach(entry == .form ? Self.drafting : Self.suggestions(about: coach.about?.step != nil), id: \.self) { words in
           Button(words) { Task { await coach.send(words) } }.modifier(GlassSuggestion())
             .accessibilityIdentifier("roadmap-coach-suggestion")
         }
       }
     }.scrollClipDisabled()
   }
+
+  // The New step form's one suggestion (05.10b), which sends its own words as the person's message.
+  static var drafting: [String] { [String(localized: "Draft this step", comment: "The New step form's suggestion, which asks Coach to fill the draft")] }
 
   static func suggestions(about step: Bool) -> [String] {
     step ? [String(localized: "How do I start?"), String(localized: "Add a subtask"), String(localized: "What does it open?")]

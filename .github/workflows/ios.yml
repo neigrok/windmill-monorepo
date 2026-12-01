@@ -352,6 +352,10 @@ jobs:
       contents: read
       actions: read
       pull-requests: write
+    # The workflow's default directory lies outside this job's sparse checkout.
+    defaults:
+      run:
+        working-directory: .
     steps:
       - uses: actions/checkout@v5
         with:

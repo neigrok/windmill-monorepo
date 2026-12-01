@@ -345,6 +345,9 @@ final class RoadmapModel {
       case deletedConversation
       // A Coach proposal applied (11.12), by the changes a person counts in it.
       case applied(changes: Int)
+      // Coach's fill of the New step form's draft, whose Undo puts back the fields it wrote (05.9), and that Undo taken (05.9b).
+      case draftUpdated
+      case draftUndone
     }
 
     // A receipt's Undo: the gesture its act wrote, whether the engine holds that act, the act it takes back, and the kit's
@@ -382,6 +385,9 @@ final class RoadmapModel {
     // and a step the form made.
     let arrived: [String]
     let lasts: Duration
+
+    // Whether the band offers Undo: of an act the engine holds, of Coach's direct write, or of Coach's fill of the form.
+    var offersUndo: Bool { undo != nil || coach != nil || says == .draftUpdated }
 
     // A receipt: a removal the engine holds offers its Undo for the engine's hold, any other act for six seconds.
     init(_ says: Says, of receipt: Receipt<ActReceipt>, act: Undo.Act, arrived: [String] = []) {
@@ -556,6 +562,10 @@ final class RoadmapModel {
   @ObservationIgnored var account = RoadmapAccount([])
   // Each listed roadmap's tree scope as the domain last read it, which a change of marks alone reads the roadmap over.
   @ObservationIgnored var treeScopes = TreeScopes()
+  // The listed roadmaps the room has read since it last started over, whole or as made on this phone: one stays read while
+  // a pull lands its views, so the room goes on showing what it read last, for as long as its entry is alive and its
+  // tree scope holds its meta.
+  @ObservationIgnored var readOnce: Set<ID<RoadmapEntry>> = []
   // A roadmap the room made, or brought back by Undo, which it opens once the list holds it.
   @ObservationIgnored var arriving: String?
   // The open roadmap's Activity, and each step's History, by the step, as the domain read them from the phone's copy:
@@ -696,9 +706,9 @@ final class RoadmapModel {
     if watch == 0 { observe() }
   }
 
-  // Try Again on a failed read: every view is asked for anew.
+  // Try Again on a failed read: every view is asked for anew, and every roadmap waits to be read again.
   func retry() {
-    views = [:]; phase = .unread
+    views = [:]; readOnce = []; phase = .unread
     observe()
   }
 
@@ -731,6 +741,7 @@ final class RoadmapModel {
   }
 
   // Every listed roadmap is read with its tree scope and their overlay of it; while a view has yet to load, what is shown stays.
+  // A roadmap reads as not read yet only until the room first reads it.
   func read() throws {
     if case .reader(let shared) = role { return try shared.read(into: self) }
     if case .inside(let tree, _) = role { return try readInside(tree) }
@@ -747,13 +758,18 @@ final class RoadmapModel {
       loaded = loaded && tree.count == Self.treeTypes.count && overlay.count == Self.overlayTypes.count
       guard loaded else { continue }
       overlays[id] = overlay.flatMap(\.records)
-      trees.append(try RoadmapTree(id: id, listed: listed, scope: treeScopes.scope(of: id, in: tree), overlay: overlays[id],
-                                   read: list.firstPullComplete && (tree + overlay).allSatisfy(\.firstPullComplete)))
+      let stands = listed.life?.isAlive == true && tree.contains { $0.records.contains { $0.type == RoadmapMeta.type } }
+      if !stands { readOnce.remove(id) }
+      let roadmap = try RoadmapTree(id: id, listed: listed, scope: treeScopes.scope(of: id, in: tree), overlay: overlays[id],
+                                    read: readOnce.contains(id) || list.firstPullComplete && (tree + overlay).allSatisfy(\.firstPullComplete))
+      if stands && roadmap.read == .loaded { readOnce.insert(id) }
+      trees.append(roadmap)
     }
     views = views.filter { scopes.contains($0.key.scope) }
     guard loaded else { return }
     self.overlays = overlays
     treeScopes.keep(Set(overlays.keys))
+    readOnce.formIntersection(overlays.keys)
     account = RoadmapAccount(trees)
     landed.remembered.merge(trees.map { ($0.id, $0) }) { _, read in read }
     let listed = roadmaps
@@ -1163,14 +1179,19 @@ final class RoadmapModel {
     show(Band(.deletedRoadmap(roadmap.title), of: written.receipt, act: .roadmapDelete(reopens: wasOpen ? roadmap.id : nil)))
   }
 
-  // The band's Undo: a removal the engine holds is cancelled while it is held, and any other act, or a step's delete whose
-  // hold has ended, is taken back by the kit's Undo of it. The engine then keeps nothing more of the act, nor of its Undo,
+  // The band's Undo: Coach's fill of the form's draft is taken back by the form; a removal the engine holds is cancelled
+  // while it is held, and any other act, or a step's delete whose hold has ended, is taken back by the kit's Undo of it. The engine then keeps nothing more of the act, nor of its Undo,
   // which the room never redoes. A roadmap brought back is the open one again where it was. An Undo that brought nothing
   // back, a roadmap's delete or a workspace removal past its hold, an act the engine keeps no Undo of, one whose every
   // restore a write elsewhere stood in the way of, or one the domain refuses where it is asked, as a kind's removal whose
   // hue another kind has come to wear, says so in the band's place, with a warning (02.10d, 06.5c).
   func undo() {
     guard root === self else { return root.undo() }
+    if band?.says == .draftUpdated {
+      bandTime?.cancel()
+      stackBand = nil
+      return coach?.undoFill() ?? ()
+    }
     if let write = band?.coach {
       bandTime?.cancel()
       stackBand = nil
@@ -1278,6 +1299,13 @@ final class RoadmapModel {
   func flush() {
     for room in rooms.reversed() { room.note?.save() }
     root.letBandGo()
+  }
+
+  // The account changes or leaves the phone: the room keeps nothing in memory of the account before, and shows each
+  // roadmap only once it reads it again.
+  func forgetAccount() {
+    landed.forget()
+    readOnce = []
   }
 
   // The engine keeps nothing more of an act the room offers no Undo of, or offers one of no longer.

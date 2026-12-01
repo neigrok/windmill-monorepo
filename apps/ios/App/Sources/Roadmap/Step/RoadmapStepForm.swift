@@ -7,7 +7,9 @@ import SyncCore
 // and Description, then Kind, Requires, Opens and Roadmap, each pushed inside the sheet and bound to the draft, the links
 // the step shares, each sliding left for Delete, with Add Link raising the link form, and Delete Step on a step that may go. Cancel and Create or Save stand in the bar and are the form's only ways out: Cancel asks once
 // on a changed draft, which a swipe down does not send away. A refusal is its section's footer in ink, announced as it
-// comes. The room's band stands at the sheet's foot, away while a field has the keyboard.
+// comes. The room's band stands at the sheet's foot, away while a field has the keyboard; in a new step's form, with Coach,
+// over Coach's composer, which fills the draft (05.9 to 05.14): Coach's words stand between them, and a long answer raises
+// the conversation over the form (05.11c).
 struct RoadmapStepForm: View {
   enum Field {
     case name, description
@@ -21,6 +23,7 @@ struct RoadmapStepForm: View {
   @State private var description: String
   @State private var addingLink = false
   @FocusState private var focused: Field?
+  @Environment(AppModel.self) private var app
 
   init(roadmap: RoadmapModel, draft: StepDraft) {
     self.roadmap = roadmap
@@ -90,7 +93,14 @@ struct RoadmapStepForm: View {
             }.fontWeight(.semibold).disabled(!draft.commits).accessibilityIdentifier("roadmap-form-commit")
           }
         }.roomBar(.roadmap)
-        .roadmapFoot(roadmap, away: focused != nil || addingLink || roadmap.kindsDoor == .form, inSheet: true) {}
+        .roadmapFoot(roadmap, away: focused != nil || addingLink || roadmap.kindsDoor == .form, inSheet: true) {
+          if draft.isNew, let coach = roadmap.coach, coach.form === draft, !coach.sheet {
+            VStack(alignment: .leading, spacing: RoomSpace.related) {
+              if let words = coachWords(coach) { CoachWordsSlot(words: words) { coach.sheet = true; draft.answer = nil } }
+              CoachComposer(coach: coach, entry: .form)
+            }.padding(.horizontal, RoomSpace.inset).padding(.vertical, 6)
+          }
+        }
         .sheet(isPresented: $addingLink) {
           NewLink(title: RoadmapSpecs.linkLabel, address: RoadmapSpecs.linkUrl) { address, title in
             draft.add(link: address, titled: title)
@@ -98,8 +108,18 @@ struct RoadmapStepForm: View {
           }
         }
         .sheet(isPresented: Binding(get: { roadmap.kindsDoor == .form }, set: { if !$0 { roadmap.closeKinds() } })) { RoadmapKinds(roadmap: roadmap) }
+        .sheet(isPresented: Binding(get: { roadmap.coach.map { $0.form === draft && $0.sheet } ?? false }, set: { if !$0 { roadmap.coach?.sheet = false } })) {
+          if let coach = roadmap.coach { CoachSheet(coach: coach, roadmap: roadmap).environment(app) }
+        }
     }.tint(RoadmapPalette.accent).presentationDetents([.large]).presentationDragIndicator(.visible)
       .interactiveDismissDisabled(draft.isChanged)
+      .onAppear { if draft.isNew { roadmap.coach?.enter(draft) } }
+      .onDisappear { roadmap.coach?.leave(draft) }
+      // One owner of the keyboard at a time (R18): a field of the form takes it from the composer.
+      .onChange(of: focused) { _, field in if field != nil { roadmap.coach?.focused = false } }
+      // What Coach wrote, or its Undo put back, shows in the two fields.
+      .onChange(of: draft.name) { _, held in if name != held { name = held } }
+      .onChange(of: draft.description) { _, held in if description != held { description = held } }
       .onChange(of: name) { _, typed in
         draft.name = typed
         name = draft.name
@@ -111,6 +131,13 @@ struct RoadmapStepForm: View {
       .onChange(of: draft.refusal) { _, refused in
         if refused != nil, let words = draft.refusalWords { UIAccessibility.post(notification: .announcement, argument: words) }
       }
+  }
+
+  // Coach's words over the composer (05.11, 05.11b): the answer streaming in, or the last one the form's turn gave.
+  func coachWords(_ coach: RoadmapCoach) -> String? {
+    if let live = coach.live, coach.running?.drafting == true, !live.text.isEmpty { return live.text }
+    guard let answer = draft.answer else { return nil }
+    return coach.conversation?.messages.first { $0.id == answer }?.text
   }
 
   var refusal: some View {
@@ -281,5 +308,24 @@ extension StepDraft {
       if side == .requires { return String(localized: "\(name) comes after this step.", comment: "A step's form: a step that cannot be required, by its name") }
       return String(localized: "\(name) comes before this step.", comment: "A step's form: a step that cannot be opened, by its name")
     }
+  }
+}
+
+// Coach's words in the band slot over the form's composer (05.11, 05.11b): up to three lines, with no action; words longer
+// than that are the conversation sheet's to show (05.11c), which `overflowed` raises.
+struct CoachWordsSlot: View {
+  let words: String
+  let overflowed: () -> Void
+  // A line of the band's words at the default text size, scaled as they are.
+  @ScaledMetric(relativeTo: .subheadline) private var line: CGFloat = 20
+
+  var body: some View {
+    ViewThatFits(in: .vertical) {
+      Text(words).fixedSize(horizontal: false, vertical: true)
+      Text(words).lineLimit(3).onAppear(perform: overflowed)
+    }.frame(maxHeight: line * 3 + 1, alignment: .topLeading).fixedSize(horizontal: false, vertical: true)
+      .font(.subheadline).foregroundStyle(RoadmapPalette.ink).padding(16).frame(maxWidth: .infinity, alignment: .leading)
+      .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(RoadmapPalette.raised))
+      .accessibilityIdentifier("roadmap-coach-words")
   }
 }

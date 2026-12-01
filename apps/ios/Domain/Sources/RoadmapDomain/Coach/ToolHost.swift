@@ -100,6 +100,21 @@ public final class RoadmapToolHost {
     return context
   }
 
+  // §6.2 `draft_step`: the call checked over the standing roadmap as it is now and the draft of the New step form the turn
+  // was asked from, none once the form has closed. It writes nothing: what it answers is the form's to take. An input
+  // outside the ability's schema never reaches the check.
+  public func draft(_ input: JSON, into draft: DraftedStep?) throws -> Result<DraftStep.Fill, CoachRefusal> {
+    guard let ability = Catalog.roadmap.ability(named: DraftStep.name), JSONSchema(ability.input).fault(in: input) == nil else {
+      return .failure(CoachRefusal(.invalidInput))
+    }
+    return DraftStep.answer(input, over: try standing(), draft: draft)
+  }
+
+  // §8 The draft a turn asked from the New step form is told beside the context, read over the standing roadmap as it is now.
+  public func context(of draft: DraftedStep) throws -> JSON {
+    DraftStep.context(draft, over: try standing())
+  }
+
   // §7 `propose_roadmap_change`: the proposal decided over the standing roadmap as it is now, against what the turn saw and
   // the roadmaps it has proposed about, and minted at once in the person's records, in one task with no suspension in it, as
   // Coach's message `message` of the conversation `thread` naming it. The proposal and its new steps and kinds take ids the

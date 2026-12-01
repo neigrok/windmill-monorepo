@@ -12,7 +12,8 @@ import WindmillPlatform
 // Roadmap Coach in the iPhone's room (roadmap-ios.md §8; Roadmap · iOS section 11): the composer, a turn running on the
 // Coach engine, the direct writes it makes with their receipts and Undo, the conversation the sheet shows, History, and what
 // the AI service lets this phone ask. One composer is in the room at a time: at the foot of the Board, the Graph and a step's
-// page, or at the sheet's foot while a conversation is open.
+// page, at the foot of the New step form, where Coach fills the form's draft (05.9 to 05.15), or at the sheet's foot while
+// a conversation is open.
 @Observable @MainActor final class RoadmapCoach: RoadmapTurnHost.Listener {
   // What a conversation is about: one roadmap, one step of it, or every roadmap of the person's (no roadmap); and whether
   // Coach may write there, which it does in a roadmap of the person's own alone. The sheet's subtitle, the context, the
@@ -25,9 +26,21 @@ import WindmillPlatform
   }
 
   // Where a person opened Coach, as `roadmap_coach_opened` names it: the foot of the Board or the Graph, a step's page,
-  // Ask Coach on a Board row, or the sheet.
+  // Ask Coach on a Board row, the sheet, or the New step form.
   enum Entry: String {
-    case foot, step, row, sheet
+    case foot, step, row, sheet, form
+  }
+
+  // What the composer holds where it stands: its words and photo, what they ask about, the conversation they go on with,
+  // whether its sheet stands, and the notice in its band slot. The New step form's composer holds its own while the form
+  // stands, and the room's comes back as the form closes.
+  struct Composing {
+    var field = ""
+    var picture: CoachPictureRow?
+    var about: About?
+    var thread: ID<CoachThread>?
+    var sheet = false
+    var notice: Notice?
   }
 
   // What the AI service lets this phone ask, said in the band slot above the composer (11.19a to 11.21), each in the board's
@@ -106,10 +119,12 @@ import WindmillPlatform
     }
   }
 
-  // The turn this phone runs: its records, what it is about, and the line the field shows in its place.
+  // The turn this phone runs: its records, the line the field shows in its place, and whether it was asked from the New step
+  // form.
   struct Running: Equatable {
     let turn: RoadmapDomain.OpenTurn.Turn
     var line: String
+    var drafting = false
   }
 
   // Each turn's tool host while a write of it may still be undone: the writes the band offers the Undo of, and those whose
@@ -165,8 +180,12 @@ import WindmillPlatform
   @ObservationIgnored var images: [String: UIImage] = [:]
   // The kinds of failure a read of Coach's records has reported, once each while the room lives.
   @ObservationIgnored var readFailures: Set<String> = []
-  // The question a turn took from the field, and its photo, given back if the turn is withdrawn.
-  @ObservationIgnored var asked: (question: String, picture: CoachPictureRow?, about: About?)?
+  // The question a turn took from the field, and its photo, given back if the turn is withdrawn; and the form it was asked
+  // from, none in the room.
+  @ObservationIgnored var asked: (question: String, picture: CoachPictureRow?, about: About?, form: StepDraft?)?
+  // The New step form the composer stands in, none in the room, and the room's composer, held while it does.
+  private(set) var form: StepDraft?
+  @ObservationIgnored var held: Composing?
   @ObservationIgnored var hosts: [ID<CoachMessage>: Host] = [:]
   @ObservationIgnored var sweep: Task<Void, Never>?
   // While a turn this replica marked is read back, or the seat changes, Coach holds: a question waits in the field and
@@ -198,8 +217,41 @@ import WindmillPlatform
       about = About(treeId: treeId, step: step?.id, stepLabel: step?.label, writes: shown.owns)
     }
     focused = true
+    opened(from: entry)
+  }
+
+  // Coach opened: told by where, and the allowance read before anything is asked.
+  func opened(from entry: Entry) {
     telemetry.event("roadmap_coach_opened", properties: ["entry": entry.rawValue])
     Task { await readAllowance() }
+  }
+
+  // The New step form opens (05.10b): its composer asks about the form's roadmap in a conversation of its own, one for the
+  // open form, and the room's composer is held as it was.
+  func enter(_ form: StepDraft) {
+    guard self.form !== form else { return }
+    if self.form == nil { held = composing }
+    self.form = form
+    composing = Composing(about: About(treeId: form.tree.description, step: nil, stepLabel: nil, writes: form.room.owns))
+    focused = false
+  }
+
+  // The form closes, by Create, Cancel, Discard or a swipe: a turn it asked is stopped, and a call that still reaches the
+  // host finds no form and fills nothing (`no-draft`); its band goes with it. The room's composer comes back as it was.
+  func leave(_ form: StepDraft) {
+    guard self.form === form else { return }
+    if running?.drafting == true { stop(.formClosed) }
+    if room?.band?.says == .draftUpdated { room?.endBand() }
+    self.form = nil
+    composing = held ?? Composing()
+    held = nil
+    focused = false
+  }
+
+  // What the composer holds where it stands now.
+  var composing: Composing {
+    get { Composing(field: field, picture: picture, about: about, thread: thread, sheet: sheet, notice: notice) }
+    set { (field, picture, about, thread, sheet, notice) = (newValue.field, newValue.picture, newValue.about, newValue.thread, newValue.sheet, newValue.notice) }
   }
 
   // New Chat (11.6b): the thread empties, and the composer is focused with its suggestions.
@@ -255,7 +307,7 @@ import WindmillPlatform
     guard running == nil, !holds, !TextSpec.isBlank(question) || picture != nil, question.utf8.count <= RoadmapLimits.questionBytes,
           let about = thread.flatMap(about(of:)) ?? about else { return }
     let profile: Profile
-    do { profile = try self.profile.profile(seat: seat.kind, about: about.treeId, writes: about.writes) } catch {
+    do { profile = try self.profile.profile(seat: seat.kind, about: about.treeId, writes: about.writes, drafting: form != nil) } catch {
       telemetry.failure("roadmap-coach-turn", kind: "unexpected")
       return
     }
@@ -276,14 +328,21 @@ import WindmillPlatform
     }
     let tools = RoadmapToolHost(runner: runner, about: about.treeId) { [weak self] receipt, undo in self?.told(receipt, undo, of: turn.coach) }
     hosts[turn.coach] = Host(tools: tools)
-    engine.host.next = RoadmapTurnHost.Opened(turn: turn, about: about.treeId, step: about.step, seat: seat, tools: tools)
-    asked = (question, picture, self.about)
+    engine.host.next = RoadmapTurnHost.Opened(turn: turn, about: about.treeId, step: about.step, seat: seat, tools: tools, draftStep: form?.step.description)
+    asked = (question, picture, self.about, form)
     field = ""
     if picture != nil { self.picture = nil }
     notice = nil
     thread = turn.thread
     self.about = about
-    running = Running(turn: turn, line: Self.line(of: nil))
+    running = Running(turn: turn, line: Self.line(of: form == nil ? nil : DraftStep.name), drafting: form != nil)
+    if let form {
+      // 05.12: Send lowers the keyboard, Draft updated and Coach's last words leave, and the turn fills the draft afresh.
+      focused = false
+      if room?.band?.says == .draftUpdated { room?.endBand() }
+      form.asked(question, answeredBy: turn.coach)
+      telemetry.event("roadmap_coach_draft", properties: ["step": "requested", "via": words == nil ? "typed" : "suggestion"])
+    }
     let input = TurnInput(turnId: turn.coach.description, seat: seat, question: question,
                           pictures: picture.map { [Agent.Picture(pictureId: $0.id, mediaType: "image/jpeg", bytes: [UInt8]($0.model))] } ?? [])
     guard let end = await engine.turn.run(input: input, profile: profile) else {
@@ -304,39 +363,79 @@ import WindmillPlatform
     running = nil
     if live?.message == turn.coach { live = nil }
     let withdrawn = (try? runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).find(turn.coach, in: .drawn) }) == nil
+    let asked = self.asked
+    self.asked = nil
+    let asker = asked?.form
     if withdrawn, let asked {
-      field = asked.question
-      picture = asked.picture
-      about = asked.about
-      if (try? runner.read(CoachThread.scope) { try $0.repository(CoachThread.self).find(turn.thread, in: .drawn) }) == nil { thread = nil }
+      let gone = (try? runner.read(CoachThread.scope) { try $0.repository(CoachThread.self).find(turn.thread, in: .drawn) }) == nil
+      giveBack(to: asker) {
+        ($0.field, $0.picture, $0.about) = (asked.question, asked.picture, asked.about)
+        if gone { $0.thread = nil }
+      }
     }
-    asked = nil
+    if let asker, asker === form, let end, !withdrawn { ended(turn, end, in: asker, question: asked?.question ?? "") }
     if let end, end.state == .failed || withdrawn {
       let refused = Notice(code: end.code, allowance: engine.client.lastAllowance, signedIn: (try? seat())?.kind == .bound)
-      notice = refused
-      if withdrawn { telemetry.event("roadmap_coach_ask_refused", properties: ["reason": refused.reason]) }
+      giveBack(to: asker) { $0.notice = refused }
+      if withdrawn { telemetry.event("roadmap_coach_ask_refused", properties: ["reason": refused.reason, "door": asker == nil ? "room" : "form"]) }
     }
     closeIfSettled(turn.coach)
   }
 
+  // What a turn gives back goes to the composer it was asked from: the one standing, or the room's, held behind the New step
+  // form; a form that has closed since takes nothing.
+  func giveBack(to asker: StepDraft?, _ change: (inout Composing) -> Void) {
+    if asker === form { return change(&composing) }
+    guard asker == nil, var room = held else { return }
+    change(&room)
+    held = room
+  }
+
+  // A turn of the New step form ended (05.9, 05.11, 05.12): Stop gives its sentence back to the field, its words stand over the
+  // composer, unless the sheet already shows them, and a fill is Draft updated in the band, with Undo.
+  func ended(_ turn: RoadmapDomain.OpenTurn.Turn, _ end: TurnEnd, in form: StepDraft, question: String) {
+    if end.state == .stopped, field.isEmpty { field = question }
+    if !end.text.isEmpty, !sheet { form.answer = turn.coach }
+    guard let fill = form.coachFill, fill.message == turn.coach, !fill.written.isEmpty else { return }
+    room?.show(.init(told: .draftUpdated))
+    telemetry.event("roadmap_coach_draft", properties: ["step": "filled", "fields": String(fill.written.count)])
+  }
+
   func refuse(_ notice: Notice) {
     self.notice = notice
-    telemetry.event("roadmap_coach_ask_refused", properties: ["reason": notice.reason])
+    telemetry.event("roadmap_coach_ask_refused", properties: ["reason": notice.reason, "door": form == nil ? "room" : "form"])
+  }
+
+  // What stopped a turn, as `roadmap_coach_stopped` names it: the person's Stop, or the New step form closing under it.
+  enum StopCause: String {
+    case person
+    case formClosed = "form_closed"
   }
 
   // Stop (11.2): the turn ends stopped before its next round or call.
-  func stop() {
+  func stop(_ cause: StopCause = .person) {
     guard running != nil else { return }
     engine.turn.stop()
-    telemetry.event("roadmap_coach_stopped")
+    telemetry.event("roadmap_coach_stopped", properties: ["cause": cause.rawValue])
   }
 
   // MARK: - What the turn tells
 
+  // The words so far: in the room they raise the sheet; in the New step form they stand over its composer, and raise the sheet
+  // only once they pass its three lines (05.11c).
   func answering(_ message: ID<CoachMessage>, text: String) {
     live = (message, text)
-    if !text.isEmpty, !sheet { sheet = true }
+    if !text.isEmpty, !sheet, form == nil { sheet = true }
   }
+
+  // A fill of the New step form's draft (05.9, 05.12): the form takes it as it stands now.
+  func drafted(_ fill: DraftStep.Fill, of message: ID<CoachMessage>) {
+    running?.line = Self.line(of: DraftStep.name)
+    form?.fill(fill)
+  }
+
+  // The draft of the form the composer stands in, as a `draft_step` call reads it; none in the room.
+  var draft: DraftedStep? { form?.drafted }
 
   // A proposal was minted: the conversation rises to show its card, as an answer in words does (the NOTE).
   func proposed(_ message: ID<CoachMessage>) {
@@ -365,6 +464,7 @@ import WindmillPlatform
     case "create_node": String(localized: "Adding a step…")
     case "connect": String(localized: "Linking two steps…")
     case RoadmapProposals.name: String(localized: "Writing a proposal…")
+    case DraftStep.name: String(localized: "Drafting the step…")
     default: String(localized: "Reading your roadmap…")
     }
   }
@@ -433,6 +533,26 @@ import WindmillPlatform
   func close(_ message: ID<CoachMessage>) {
     guard let host = hosts.removeValue(forKey: message) else { return }
     try? host.tools.close()
+  }
+
+  // Undo in the form's band (05.9b): the fields Coach wrote go back to their values just before it wrote them, the sentence
+  // is back in the field with the keyboard down, the band says Undone, and the fill's receipt reads Undone in the form's
+  // conversation on every device.
+  // A band that offers an Undo with no fill under it, or a fill whose receipt cannot be marked, is this phone's fault.
+  func undoFill() {
+    let unrecorded = { self.telemetry.failure("roadmap_write", kind: "unexpected", properties: ["write": "coachUndo"]) }
+    guard let form, let undone = form.undoFill() else { return unrecorded() }
+    field = undone.sentence
+    focused = false
+    room?.show(.init(told: .draftUndone))
+    telemetry.event("roadmap_coach_draft", properties: ["step": "undone"])
+    let message = reported { try runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).find(undone.message, in: .drawn) } } ?? nil
+    guard let index = message?.receipts?.firstIndex(where: { $0.receipt?.change == .drafted }) else { return unrecorded() }
+    do {
+      if case .refused = try runner.runAct(RecordWriteFate(undone.message, receipt: index, fate: .undone)) { unrecorded() }
+    } catch {
+      room?.report(error, write: "coachUndo")
+    }
   }
 
   // MARK: - A photo
@@ -733,8 +853,10 @@ import WindmillPlatform
     engine.host.seatDidChange()
     for message in Array(hosts.keys) { close(message) }
     notice = nil
-    // The draft is the seat's: its words, its photo, the question a turn took, the conversation and the review open go with it.
+    // The draft is the seat's: its words, its photo, the question a turn took, the conversation and the review open go with it,
+    // and the room's composer held behind the New step form's.
     (field, picture, asked, thread, reviewing, sheet) = ("", nil, nil, nil, nil, false)
+    if held != nil { held = Composing() }
     images = [:]
   }
 
@@ -772,7 +894,8 @@ extension RoadmapCoach {
       return Agent.Seat(kind: .bound, key: account)
     }
     let host = RoadmapTurnHost(runner: runtime.roadmapRunner, profile: profile, seat: seat)
-    let ports = CoachTelemetry(telemetry: telemetry) { [weak host] in host?.lastEnd?.truncated ?? false }
+    let ports = CoachTelemetry(telemetry: telemetry, truncated: { [weak host] in host?.lastEnd?.truncated ?? false },
+                               door: { [weak host] in host?.door ?? "room" })
     #if DEBUG && targetEnvironment(simulator)
     let played: (any AiTransport)? = PlayedAiService.asked()
     #else
