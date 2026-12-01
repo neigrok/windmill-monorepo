@@ -98,10 +98,16 @@ filtered from the column heads in `logbook/Filters.jsx`: `?year`, `?month`, `?ex
 sheet as a new set, and writes through `addSet`. A set is removed from the open cell's details, the Fix set sheet or with
 Delete on a focused set, through the room's held delete, struck through until its window closes. While it shows, the log
 puts Share log, Weigh in and Add past workout in the shell bar through `shell/roomActions.jsx`; standalone, `GymApp`'s
-head draws them. `#/gym/bodyweight` opens the log under its Bodyweight
+head draws them. Weigh in and Fix weigh-in (`bodyweight/Bodyweight.jsx` `WeighIn`, WL.15–16) hang from the control that
+opened them — the shell bar's Weigh in, which `roomActions.jsx` hands the room, a weigh-in's band, row, ⋯ or dot — as a
+non-modal popover from 760 and a short `Sheet` under it; the day is a `DateButton`, quiet words over the browser's own
+picker, which Share log's range uses too. `#/gym/bodyweight` opens the log under its Bodyweight
 filter. `#/gym/session/<id>` opens it at that workout's day, outlined; `/set/<setId>/edit` opens it on that set, and
 `/edit` opens the workout's editor. The shared log (`share/LogShare.jsx`) draws the same table read-only, from the safe
-projection: no note, no weigh-in, no verb and no cell that opens.
+projection: no note, no weigh-in, no verb and no cell that opens. Every word the room draws takes one role of the gym web
+type ramp, `--gym-type-*` in `gymTokens.css` (Title, Heading, Subhead, Label, Body, Small, Head, Caption and Entry, at 400
+and 500 only); `test/products/gym/gymTokens.test.js` fails a rule that sets a weight, a shorthand or a size under 12px of
+its own.
 Proposal values and decisions live in `domain/proposals.js`; their shared domain reads supply
 the proposal screen and routine history. `domain/proposalDiff.js` reads a routine's proposal or the open
 workout's as the blocks of field lines its card shows (`ProposalDiff.ofRoutine`, `ProposalDiff.ofWorkout`). Removal receipts survive sync and restart until shown.

@@ -27,7 +27,7 @@ export function Tag({ children, onRemove, selected = false, size = 'md' }) {
         color: selected ? 'var(--color-brand-hover)' : 'var(--text-secondary)',
         fontFamily: 'var(--font-text)',
         fontSize: s.fontSize,
-        fontWeight: 600,
+        fontWeight: 500,
         transition: 'background var(--duration-fast) var(--ease-standard)',
       }}
     >

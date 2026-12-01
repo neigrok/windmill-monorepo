@@ -102,8 +102,12 @@ pointer, and once as it comes into view on a phone
   night under the same rules — journal a cool ink-black, gym a verdigris-grey stone.
 - **Type**: one typeface. Every surface sets all its text in one face: **Inter** on web, the
   system face on iOS (SF) and Android (Roboto). Weight and size carry hierarchy, never a second
-  family. A product room's page title is Bold 32px on a 40px line, 28px on a 36px line at narrow
-  width, letter-spacing 0 (Gym Figma style `Gym/Web/Title`). Gym's numerals are tabular figures
+  family. On web the shared parts set their words at 400 and 500 — Button, Tag and a Toast's action
+  at 500; Tabs, SegmentedControl and a Toast's sentence at 400 — so no page is anchored by heavy
+  labels. Gym web sets every word in one ramp of nine roles at 400 and 500, where ink, not weight,
+  separates primary from secondary (Gym Figma type ramp, `--gym-type-*` in
+  `web/src/products/gym/gymTokens.css`). A product room's page title is 500 at 32px on a 40px line,
+  −0.022em, 28px on a 36px line under 744px (Gym Figma style `Gym/Web/Title`). Gym's numerals are tabular figures
   (OpenType `tnum`), so a column of loads lines up, and a count readout ("6/17 done") anywhere is
   tabular too. Two exceptions on every surface: code and API keys are set in the system monospace,
   and **Caveat** is the ink-notes hand, used only for Journal's ink notes (the first-run notes under

@@ -102,7 +102,7 @@ export function Button({
         padding: s.padding,
         fontSize: s.fontSize,
         fontFamily: 'var(--font-text)',
-        fontWeight: 700,
+        fontWeight: 500,
         borderRadius: 'var(--radius-pill)',
         border: v.border,
         background: disabled ? 'var(--neutral-200)' : active && !held ? v.activeBg : hover && !held ? v.hoverBg : v.background,

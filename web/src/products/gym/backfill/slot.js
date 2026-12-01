@@ -18,7 +18,7 @@ export const DURATION_CHIPS = [
 export const DEFAULT_MINUTES = 60;
 
 export const DAY_CHIPS = {
-  today: t('gym.backfill.dayToday'),
+  today: t('gym.common.today'),
   yesterday: t('gym.backfill.dayYesterday'),
   other: t('gym.backfill.dayOther'),
 };

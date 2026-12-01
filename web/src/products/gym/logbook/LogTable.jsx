@@ -398,18 +398,18 @@ function DayMenu({ band, editor, movement = null, add = null, quiet = false }) {
   );
 }
 
-// A weigh-in on a day with no workout: an outlined band of its own, the date and the weight opening its sheet, and ⋯ with
-// Fix weigh-in and Delete weigh-in.
+// A weigh-in on a day with no workout: an outlined band of its own, the date and the weight opening Fix weigh-in, and ⋯ with
+// Fix weigh-in and Delete weigh-in. The band takes the brand edge while its weigh-in is open.
 function WeighInBand({ band, editor, unit }) {
   const weight = bodyReading(band.weightKg, unit);
   return (
-    <div role="rowgroup" className="gym-day is-weigh-in" data-day={band.day}>
+    <div role="rowgroup" className={`gym-day is-weigh-in${editor?.weighing(band.day) ? ' is-weighing' : ''}`} data-day={band.day}>
       <div role="row" className="gym-day-band">
         <span role="rowheader" className="gym-col-date">{dayOf(band.day)}</span>
         <span role="gridcell" className="gym-day-facts">
           {editor
             ? <button type="button" className="gym-fact is-door" aria-label={t('gym.logbook.fixWeighInOf', { day: dayOf(band.day), weight, unit })}
-              onClick={() => editor.weighIn(band.day)}><PersonStanding size={14} aria-hidden="true" />{weight}</button>
+              onClick={(event) => editor.weighIn(band.day, event.currentTarget)}><PersonStanding size={14} aria-hidden="true" />{weight}</button>
             : <span className="gym-fact"><PersonStanding size={14} aria-hidden="true" />{weight}</span>}
         </span>
         <span role="gridcell" className="gym-col-menu">{editor && <WeighInMenu day={band.day} editor={editor} />}</span>
@@ -419,16 +419,16 @@ function WeighInBand({ band, editor, unit }) {
 }
 
 // Bodyweight's row: the date, that day's routine when one was trained, the weight, its change and the days since the one
-// before. The row opens the weigh-in's sheet; ⋯ holds Fix and Delete.
+// before. The row opens Fix weigh-in; ⋯ holds Fix and Delete.
 function WeighInRow({ band, editor, unit, narrow }) {
   const weight = bodyReading(band.weightKg, unit);
   const since = band.sinceDays === null ? '' : t('gym.logbook.sinceDays', { count: band.sinceDays });
   const name = t('gym.logbook.weighInRow', { day: dayOf(band.day), weight, unit, change: changeReading(band.changeKg, unit) || 'none', since: since || 'none' });
   return (
-    <div role="rowgroup" className="gym-day is-weight" data-day={band.day}>
+    <div role="rowgroup" className={`gym-day is-weight${editor?.weighing(band.day) ? ' is-weighing' : ''}`} data-day={band.day}>
       <div role="row" className="gym-weight-row">
         <span role="rowheader" className="gym-col-date">
-          {editor ? <button type="button" className="gym-weight-door" aria-label={name} onClick={() => editor.weighIn(band.day)}>{dayOf(band.day)}</button>
+          {editor ? <button type="button" className="gym-weight-door" aria-label={name} onClick={(event) => editor.weighIn(band.day, event.currentTarget)}>{dayOf(band.day)}</button>
             : dayOf(band.day)}
         </span>
         <span role="gridcell" className="gym-col-routine">{band.routineName ?? ''}</span>
@@ -456,7 +456,7 @@ function WeighInMenu({ day, editor }) {
       <button type="button" className="gym-menu-open" aria-haspopup="menu" aria-expanded={open} aria-label={t('gym.logbook.weighInMenu', { day: dayOf(day) })}
         onClick={() => setOpen((shown) => !shown)}><MoreHorizontal size={16} aria-hidden="true" /></button>
       {open && <span className="gym-menu-list" role="menu">
-        <button type="button" role="menuitem" onClick={() => { setOpen(false); editor.weighIn(day); }}>{t('gym.logbook.fixWeighIn')}</button>
+        <button type="button" role="menuitem" onClick={() => { setOpen(false); editor.weighIn(day, box.current?.querySelector('.gym-menu-open')); }}>{t('gym.logbook.fixWeighIn')}</button>
         <button type="button" role="menuitem" className="is-danger" onClick={() => { setOpen(false); editor.removeWeighIn(day); }}>{t('gym.bodyweight.delete')}</button>
       </span>}
     </span>

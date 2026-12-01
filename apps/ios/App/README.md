@@ -891,7 +891,12 @@ snapshot aborts the account change. `WorkoutActivityController` keeps the Live A
 pre-minted offer and its dismissal in the device row `rack:liveactivity`; the widget's
 `WorkoutLogSetIntent` runs in the app and logs through the same runner as the rack only while the
 offer still matches this phone's open workout, its owner and a resolved identity, and otherwise
-opens the workout. The App Shortcuts *Log set* and *Start workout* (`WorkoutActivityShared/WorkoutIntents.swift`) run
+opens the workout. A set logged outside the app (the Live Activity's or the control's *Log set*, or the shortcut's) that
+completes its movement's plan moves the rack on in the same save (`LogWorkoutSet`'s walk, `WorkoutWalk.movingOn`): to
+the next movement in order still waiting on a set, with plan sets left or open with nothing logged (in a workout that
+follows a plan, only one the plan still names), from the top again past the end, so the card offers that movement's
+next set without opening the app; a set short of the plan, past it, or logged in the app leaves the rack where it
+stands. The App Shortcuts *Log set* and *Start workout* (`WorkoutActivityShared/WorkoutIntents.swift`) run
 in the app too: *Log set* without an offer logs the rack's and answers with it, and *Start workout* opens Routines at its
 root, or the logger while a workout is open. The workout control (Control Center, the Lock Screen, the Action button)
 draws only what `WorkoutActivityController` last wrote to the App Group `group.works.windmill.app`: *Log set* with
