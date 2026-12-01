@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_log_title">Registro</string>
+    <string name="gym_log_progress_unavailable">Progresso indisponível</string>
+    <string name="gym_log_reading_progress">Lendo o progresso…</string>
+    <string name="gym_log_empty_title">Nenhum treino ainda</string>
+    <string name="gym_log_empty_detail">Seus treinos vão aparecer aqui.</string>
+    <string name="gym_log_discard_workout">Descartar treino</string>
+    <string name="gym_log_delete_weigh_in">Excluir pesagem</string>
+    <string name="gym_log_open_record">Abrir ficha</string>
+    <string name="gym_log_open_bodyweight">Abrir peso corporal</string>
+    <string name="gym_log_open_workout">Abrir treino</string>
+    <string name="gym_log_workout_actions">Ações do treino</string>
+    <string name="gym_log_new_best">Novo recorde</string>
+    <string name="gym_log_share_workout">Compartilhar este treino</string>
+    <string name="gym_log_reading_log">Lendo seu registro…</string>
+    <string name="gym_log_loading">Carregando</string>
+    <string name="gym_log_load_older">Carregar anteriores</string>
+    <string name="gym_log_read_failed">A leitura falhou.</string>
+    <string name="gym_log_day_today">Hoje</string>
+    <string name="gym_log_day_yesterday">Ontem</string>
+    <string name="gym_log_under_a_minute">&lt;1 min</string>
+    <string name="gym_log_minutes">%1$s min</string>
+    <string name="gym_log_hours">%1$s h %2$s min</string>
+    <string name="gym_log_moment_best">%1$s · novo recorde</string>
+    <string name="gym_log_moment_best_detail">%1$s kg est. · subiu %2$s kg desde %3$s</string>
+    <plurals name="gym_log_full_month">
+        <item quantity="one">Treinou %1$s de %1$s semana</item>
+        <item quantity="many">Treinou %1$s de %1$s de semanas</item>
+        <item quantity="other">Treinou %1$s de %1$s semanas</item>
+    </plurals>
+    <string name="gym_log_full_month_detail">%1$s · mês completo</string>
+    <string name="gym_log_weight_up">%1$s kg a mais desde %2$s</string>
+    <string name="gym_log_weight_down">%1$s kg a menos desde %2$s</string>
+    <string name="gym_log_progress_no_answer">o registro não respondeu — não foi possível ler seu progresso.</string>
+    <string name="gym_log_weigh_in_no_answer">o registro não respondeu — não foi possível salvar a pesagem.</string>
+    <string name="gym_log_first_workout">Primeiro treino · %1$s</string>
+</resources>

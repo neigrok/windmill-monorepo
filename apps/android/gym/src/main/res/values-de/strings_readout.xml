@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="gym_readout_reps">
+        <item quantity="one">%1$s Wdh.</item>
+        <item quantity="other">%1$s Wdh.</item>
+    </plurals>
+    <string name="gym_readout_max">max.</string>
+    <string name="gym_readout_last">zuletzt</string>
+    <string name="gym_readout_open">offen</string>
+    <string name="gym_readout_set">%1$s × %2$s</string>
+    <string name="gym_readout_scheme">%1$s × %2$s</string>
+    <string name="gym_readout_scheme_load">%1$s × %2$s · %3$s</string>
+    <string name="gym_readout_scheme_kg">%1$s kg</string>
+    <string name="gym_readout_scheme_unit">%1$s %2$s</string>
+    <string name="gym_readout_reps_to_max">%1$s–max.</string>
+    <string name="gym_readout_load_to_last">%1$s–zuletzt</string>
+    <string name="gym_readout_free_workout">Freies Training</string>
+    <string name="gym_readout_e1rm">e1RM %1$s</string>
+    <string name="gym_readout_today_at">heute · %1$s</string>
+    <string name="gym_readout_today">heute</string>
+    <string name="gym_readout_yesterday">gestern</string>
+    <plurals name="gym_readout_days_ago">
+        <item quantity="one">vor %1$s Tag</item>
+        <item quantity="other">vor %1$s Tagen</item>
+    </plurals>
+    <string name="gym_readout_minutes_short">%1$s Min.</string>
+    <string name="gym_readout_hours_short">%1$s Std. %2$s Min.</string>
+    <plurals name="gym_readout_sets">
+        <item quantity="one">%1$s Satz</item>
+        <item quantity="other">%1$s Sätze</item>
+    </plurals>
+    <plurals name="gym_readout_workouts">
+        <item quantity="one">%1$s Training</item>
+        <item quantity="other">%1$s Trainings</item>
+    </plurals>
+    <string name="gym_readout_kg">kg</string>
+    <string name="gym_readout_kg_each">kg je Hantel</string>
+    <string name="gym_readout_kg_total">kg gesamt</string>
+    <string name="gym_readout_kg_added">kg zusätzlich</string>
+    <string name="gym_readout_kilograms">%1$s kg</string>
+</resources>

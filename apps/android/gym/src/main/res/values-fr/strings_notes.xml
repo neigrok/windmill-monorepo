@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_notes_unavailable">Notes indisponibles</string>
+    <string name="gym_notes_reading">Lecture de tes notes…</string>
+    <string name="gym_notes_write_note">Écrire une note</string>
+    <string name="gym_notes_reorder_named">Réordonner %1$s</string>
+    <string name="gym_notes_empty_row">vide · touche pour écrire</string>
+    <string name="gym_notes_open_note">Ouvrir la note</string>
+    <string name="gym_notes_editor_title">Note</string>
+    <string name="gym_notes_title">Notes</string>
+    <string name="gym_notes_honesty">Tout agent que tu connectes peut les lire aussi.</string>
+    <string name="gym_notes_add">Ajouter une note</string>
+    <string name="gym_notes_full">10 notes sur 10. Supprimes-en une pour en ajouter une autre.</string>
+    <string name="gym_notes_placeholder_talk">Comment je veux qu’on me parle</string>
+    <string name="gym_notes_placeholder_training">Ce pour quoi je m’entraîne</string>
+    <string name="gym_notes_signed_out">Les notes vivent avec ton compte, il faut donc te connecter.</string>
+    <string name="gym_notes_body_placeholder">Écris une note pour Coach</string>
+    <string name="gym_notes_delete">Supprimer la note</string>
+    <string name="gym_notes_bytes_counter">%1$s sur %2$s octets</string>
+    <string name="gym_notes_title_counter">%1$s sur %2$s caractères</string>
+    <string name="gym_notes_field_title">Titre</string>
+    <string name="gym_notes_field_note">Note</string>
+    <string name="gym_notes_read_no_answer">le carnet n’a pas répondu — tes notes n’ont pas pu être lues.</string>
+    <string name="gym_notes_order_no_answer">le carnet n’a pas répondu — l’ordre est resté le même.</string>
+    <string name="gym_notes_delete_no_answer">le carnet n’a pas répondu — cette note est toujours là</string>
+    <string name="gym_notes_save_no_answer">le carnet n’a pas répondu — la note est restée telle quelle.</string>
+    <string name="gym_notes_field_described">Champ %1$s</string>
+</resources>

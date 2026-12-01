@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_logger_finish">শেষ করুন</string>
+    <string name="gym_logger_coach">Coach</string>
+    <string name="gym_logger_hide_workout">ওয়ার্কআউট লুকান</string>
+    <string name="gym_logger_picker_title">কী তুলছেন?</string>
+    <string name="gym_logger_picker_plan_walked">এই পরিকল্পনায় আর কিছু বাকি নেই</string>
+    <string name="gym_logger_workout_changed_reopen">ওয়ার্কআউটটি বদলেছে। এটি আবার খুলুন।</string>
+    <string name="gym_logger_check_before_logging">লগ করার আগে ওজন ও রেপ দেখে নিন।</string>
+    <string name="gym_logger_add_movement">ব্যায়াম যোগ করুন</string>
+    <string name="gym_logger_workout_closed">ওয়ার্কআউটটি আর খোলা নেই</string>
+    <string name="gym_logger_open_this_workout">এই ওয়ার্কআউটটি খুলুন</string>
+    <string name="gym_logger_previous_movement">আগের ব্যায়াম</string>
+    <string name="gym_logger_next_movement">পরের ব্যায়াম</string>
+    <string name="gym_logger_fix_this_set">এই সেটটি ঠিক করুন</string>
+    <string name="gym_logger_log_set">সেট লগ করুন</string>
+    <string name="gym_logger_workout_time">ওয়ার্কআউটের সময়</string>
+    <string name="gym_logger_clock_spoken">%1$s, %2$s</string>
+    <string name="gym_logger_this_workout">এই ওয়ার্কআউট</string>
+    <string name="gym_logger_remove_movement">ব্যায়াম সরান</string>
+    <string name="gym_logger_movement_not_removed">ব্যায়ামটি সরানো যায়নি। বর্তমান ওয়ার্কআউটটি দেখে নিন।</string>
+    <string name="gym_logger_reorder_named">ক্রম বদলান: %1$s</string>
+    <string name="gym_logger_walk_to_named">যান: %1$s</string>
+    <string name="gym_logger_just_added">এইমাত্র যোগ হয়েছে</string>
+    <string name="gym_logger_current_movement">বর্তমান ব্যায়াম</string>
+    <string name="gym_logger_just_added_current">এইমাত্র যোগ হয়েছে, বর্তমান ব্যায়াম</string>
+    <string name="gym_logger_notification_off">নোটিফিকেশন বন্ধ</string>
+    <string name="gym_logger_show">দেখান</string>
+    <string name="gym_logger_load">ওজন</string>
+    <string name="gym_logger_reps">রেপ</string>
+    <string name="gym_logger_reps_unit">রেপ</string>
+    <string name="gym_logger_stepper_spoken">%1$s, %2$s</string>
+    <string name="gym_logger_decrease">কমান</string>
+    <string name="gym_logger_increase">বাড়ান</string>
+    <string name="gym_logger_decrease_named">%1$s কমান</string>
+    <string name="gym_logger_increase_named">%1$s বাড়ান</string>
+    <string name="gym_logger_workout_in_progress">%1$s, চলছে</string>
+    <string name="gym_logger_saving">সেভ হচ্ছে…</string>
+    <string name="gym_logger_discard_workout_title">এই ওয়ার্কআউটটি বাদ দেবেন?</string>
+    <plurals name="gym_logger_discard_workout_body">
+        <item quantity="one">এতে ওয়ার্কআউটটি আর এর %1$sটি সেট মুছে যাবে। এটি আর ফেরানো যাবে না।</item>
+        <item quantity="other">এতে ওয়ার্কআউটটি আর এর %1$sটি সেট মুছে যাবে। এটি আর ফেরানো যাবে না।</item>
+    </plurals>
+    <string name="gym_logger_workout_changed_check">ওয়ার্কআউটটি বদলেছে। বর্তমান সেটটি দেখে নিন।</string>
+    <plurals name="gym_logger_assembly_logged">
+        <item quantity="one">%1$sটি সেট লগ হয়েছে · %2$s</item>
+        <item quantity="other">%1$sটি সেট লগ হয়েছে · %2$s</item>
+    </plurals>
+</resources>

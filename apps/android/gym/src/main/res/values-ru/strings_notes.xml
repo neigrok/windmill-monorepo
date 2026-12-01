@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_notes_unavailable">Заметки недоступны</string>
+    <string name="gym_notes_reading">Загружаем твои заметки…</string>
+    <string name="gym_notes_write_note">Написать заметку</string>
+    <string name="gym_notes_reorder_named">Переместить «%1$s»</string>
+    <string name="gym_notes_empty_row">пусто · нажми, чтобы написать</string>
+    <string name="gym_notes_open_note">Открыть заметку</string>
+    <string name="gym_notes_editor_title">Заметка</string>
+    <string name="gym_notes_title">Заметки</string>
+    <string name="gym_notes_honesty">Их также может читать любой агент, которого ты подключишь.</string>
+    <string name="gym_notes_add">Добавить заметку</string>
+    <string name="gym_notes_full">10 из 10 заметок. Удали одну, чтобы добавить новую.</string>
+    <string name="gym_notes_placeholder_talk">Как со мной разговаривать</string>
+    <string name="gym_notes_placeholder_training">Ради чего я тренируюсь</string>
+    <string name="gym_notes_signed_out">Заметки хранятся в аккаунте, поэтому для них нужно войти.</string>
+    <string name="gym_notes_body_placeholder">Напиши заметку для Coach</string>
+    <string name="gym_notes_delete">Удалить заметку</string>
+    <string name="gym_notes_bytes_counter">%1$s из %2$s байт</string>
+    <string name="gym_notes_title_counter">%1$s из %2$s символов</string>
+    <string name="gym_notes_field_title">Заголовок</string>
+    <string name="gym_notes_field_note">Заметка</string>
+    <string name="gym_notes_read_no_answer">журнал не ответил — заметки не удалось загрузить.</string>
+    <string name="gym_notes_order_no_answer">журнал не ответил — порядок не изменился.</string>
+    <string name="gym_notes_delete_no_answer">журнал не ответил — заметка всё ещё здесь</string>
+    <string name="gym_notes_save_no_answer">журнал не ответил — заметка не изменилась.</string>
+    <string name="gym_notes_field_described">Поле «%1$s»</string>
+</resources>

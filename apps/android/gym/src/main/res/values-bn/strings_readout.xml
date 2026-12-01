@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <plurals name="gym_readout_reps">
+        <item quantity="one">%1$s রেপ</item>
+        <item quantity="other">%1$s রেপ</item>
+    </plurals>
+    <string name="gym_readout_max">সর্বোচ্চ</string>
+    <string name="gym_readout_last">গতবার</string>
+    <string name="gym_readout_open">খোলা</string>
+    <string name="gym_readout_set">%1$s × %2$s</string>
+    <string name="gym_readout_scheme">%1$s × %2$s</string>
+    <string name="gym_readout_scheme_load">%1$s × %2$s · %3$s</string>
+    <string name="gym_readout_scheme_kg">%1$skg</string>
+    <string name="gym_readout_scheme_unit">%1$s %2$s</string>
+    <string name="gym_readout_reps_to_max">%1$s–সর্বোচ্চ</string>
+    <string name="gym_readout_load_to_last">%1$s–গতবার</string>
+    <string name="gym_readout_free_workout">রুটিন ছাড়া ওয়ার্কআউট</string>
+    <string name="gym_readout_e1rm">e1RM %1$s</string>
+    <string name="gym_readout_today_at">আজ · %1$s</string>
+    <string name="gym_readout_today">আজ</string>
+    <string name="gym_readout_yesterday">গতকাল</string>
+    <plurals name="gym_readout_days_ago">
+        <item quantity="one">%1$s দিন আগে</item>
+        <item quantity="other">%1$s দিন আগে</item>
+    </plurals>
+    <string name="gym_readout_minutes_short">%1$s মি.</string>
+    <string name="gym_readout_hours_short">%1$s ঘ. %2$s মি.</string>
+    <plurals name="gym_readout_sets">
+        <item quantity="one">%1$s সেট</item>
+        <item quantity="other">%1$s সেট</item>
+    </plurals>
+    <plurals name="gym_readout_workouts">
+        <item quantity="one">%1$sটি ওয়ার্কআউট</item>
+        <item quantity="other">%1$sটি ওয়ার্কআউট</item>
+    </plurals>
+    <string name="gym_readout_kg">kg</string>
+    <string name="gym_readout_kg_each">kg (প্রতিটি)</string>
+    <string name="gym_readout_kg_total">kg মোট</string>
+    <string name="gym_readout_kg_added">kg অতিরিক্ত</string>
+    <string name="gym_readout_kilograms">%1$s kg</string>
+</resources>

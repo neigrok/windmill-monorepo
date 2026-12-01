@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_live_target">%1$s × %2$s</string>
+    <string name="gym_live_target_spoken">%1$s, %2$s</string>
+    <string name="gym_live_no_load_yet">aún sin peso</string>
+    <string name="gym_live_max_reps">máx. reps</string>
+    <string name="gym_live_logged_spoken">Serie %1$s, registrada, %2$s, %3$s</string>
+    <string name="gym_live_logged_here_spoken">Serie %1$s, registrada, %2$s, %3$s, en este dispositivo</string>
+    <string name="gym_live_set_n">serie %1$s</string>
+    <string name="gym_live_set_n_of">serie %1$s de %2$s</string>
+    <string name="gym_live_current_spoken">Serie %1$s, en curso, %2$s</string>
+    <string name="gym_live_current_open_spoken">Serie %1$s, en curso</string>
+    <string name="gym_live_planned_spoken">Serie %1$s, prevista, %2$s</string>
+    <string name="gym_live_exercise_of">Ejercicio %1$s de %2$s</string>
+    <string name="gym_live_just_added">recién añadido</string>
+    <plurals name="gym_live_done_of_planned">
+        <item quantity="one">%1$s de %2$s serie</item>
+        <item quantity="many">%1$s de %2$s de series</item>
+        <item quantity="other">%1$s de %2$s series</item>
+    </plurals>
+    <string name="gym_live_no_sets_yet">aún no hay series: registrar una lo empieza</string>
+    <string name="gym_live_up_next">A continuación</string>
+    <string name="gym_live_up_next_scheme">A continuación · %1$s</string>
+    <string name="gym_live_no_sets">Aún no hay series</string>
+    <plurals name="gym_live_held_offline">
+        <item quantity="one">%1$s serie está guardada solo en este dispositivo. Se sincronizará cuando tengas conexión.</item>
+        <item quantity="many">%1$s de series están guardadas solo en este dispositivo. Se sincronizarán cuando tengas conexión.</item>
+        <item quantity="other">%1$s series están guardadas solo en este dispositivo. Se sincronizarán cuando tengas conexión.</item>
+    </plurals>
+    <plurals name="gym_live_held_no_answer">
+        <item quantity="one">%1$s serie está guardada solo en este dispositivo. El registro no respondió. Se sincronizará cuando esté disponible.</item>
+        <item quantity="many">%1$s de series están guardadas solo en este dispositivo. El registro no respondió. Se sincronizarán cuando esté disponible.</item>
+        <item quantity="other">%1$s series están guardadas solo en este dispositivo. El registro no respondió. Se sincronizarán cuando esté disponible.</item>
+    </plurals>
+    <plurals name="gym_live_held_sign_in">
+        <item quantity="one">%1$s serie está guardada solo en este dispositivo. Vuelve a iniciar sesión para sincronizarla.</item>
+        <item quantity="many">%1$s de series están guardadas solo en este dispositivo. Vuelve a iniciar sesión para sincronizarlas.</item>
+        <item quantity="other">%1$s series están guardadas solo en este dispositivo. Vuelve a iniciar sesión para sincronizarlas.</item>
+    </plurals>
+    <plurals name="gym_live_held_waiting">
+        <item quantity="one">%1$s serie está guardada solo en este dispositivo. Está esperando para sincronizarse.</item>
+        <item quantity="many">%1$s de series están guardadas solo en este dispositivo. Están esperando para sincronizarse.</item>
+        <item quantity="other">%1$s series están guardadas solo en este dispositivo. Están esperando para sincronizarse.</item>
+    </plurals>
+    <string name="gym_live_since_start">Desde el inicio</string>
+    <string name="gym_live_since_last_set">Desde la última serie</string>
+</resources>

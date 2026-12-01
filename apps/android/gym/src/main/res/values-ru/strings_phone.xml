@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_phone_title">На этом телефоне</string>
+    <plurals name="gym_phone_workouts_count">
+        <item quantity="one">%1$s тренировка</item>
+        <item quantity="few">%1$s тренировки</item>
+        <item quantity="many">%1$s тренировок</item>
+        <item quantity="other">%1$s тренировки</item>
+    </plurals>
+    <string name="gym_phone_saved_training">Сохранённые тренировки</string>
+    <string name="gym_phone_adding_progress">Добавление…</string>
+    <plurals name="gym_phone_need_you_count">
+        <item quantity="one">Ждёт тебя: %1$s</item>
+        <item quantity="few">Ждут тебя: %1$s</item>
+        <item quantity="many">Ждут тебя: %1$s</item>
+        <item quantity="other">Ждут тебя: %1$s</item>
+    </plurals>
+    <string name="gym_phone_needs_you_status">Ждёт тебя</string>
+    <string name="gym_phone_needs_you_heading">Ждут тебя</string>
+    <string name="gym_phone_adding_heading">Добавляются</string>
+    <string name="gym_phone_today">Сегодня</string>
+    <string name="gym_phone_keep_as_finished">Сохранить как завершённую</string>
+    <string name="gym_phone_fix_workout">Исправить тренировку</string>
+    <string name="gym_phone_discard_workout">Удалить тренировку</string>
+    <string name="gym_phone_keep_failed">Исходная тренировка всё ещё сохранена на этом телефоне. Не удалось сохранить её как завершённую.</string>
+    <string name="gym_phone_retry_failed">Исходная тренировка всё ещё сохранена на этом телефоне. Повторить не удалось.</string>
+    <string name="gym_phone_fix_failed">Исходная тренировка всё ещё сохранена на этом телефоне. Не удалось исправить тренировку.</string>
+    <string name="gym_phone_discard_failed">Исходная тренировка всё ещё сохранена на этом телефоне. Не удалось удалить тренировку.</string>
+    <string name="gym_phone_reason_open_workout">В аккаунте есть открытая тренировка — сохрани эту как завершённую.</string>
+    <string name="gym_phone_reason_overlap">Пересекается с другой тренировкой — исправь время.</string>
+    <string name="gym_phone_reason_bad_time">Неверное время — исправь его.</string>
+    <string name="gym_phone_duration">Длительность</string>
+    <string name="gym_phone_sets">Подходы</string>
+    <string name="gym_phone_volume">Объём</string>
+    <string name="gym_phone_started">Начало</string>
+    <string name="gym_phone_finished">Окончание</string>
+    <string name="gym_phone_not_finished">Не завершена</string>
+    <string name="gym_phone_mark_finished">Отметить завершённой</string>
+    <string name="gym_phone_save_and_retry">Сохранить и повторить</string>
+    <string name="gym_phone_times">Время</string>
+    <string name="gym_phone_linked_to">Связано с комплексом «%1$s»</string>
+    <string name="gym_phone_use_date">Выбрать дату</string>
+    <string name="gym_phone_started_time">Время начала</string>
+    <string name="gym_phone_finished_time">Время окончания</string>
+    <string name="gym_phone_use_time">Выбрать время</string>
+    <plurals name="gym_phone_held_workouts">
+        <item quantity="one">%1$s тренировка</item>
+        <item quantity="few">%1$s тренировки</item>
+        <item quantity="many">%1$s тренировок</item>
+        <item quantity="other">%1$s тренировки</item>
+    </plurals>
+    <plurals name="gym_phone_held_routines">
+        <item quantity="one">%1$s комплекс</item>
+        <item quantity="few">%1$s комплекса</item>
+        <item quantity="many">%1$s комплексов</item>
+        <item quantity="other">%1$s комплекса</item>
+    </plurals>
+    <plurals name="gym_phone_held_weigh_ins">
+        <item quantity="one">%1$s взвешивание</item>
+        <item quantity="few">%1$s взвешивания</item>
+        <item quantity="many">%1$s взвешиваний</item>
+        <item quantity="other">%1$s взвешивания</item>
+    </plurals>
+    <plurals name="gym_phone_held_movements">
+        <item quantity="one">%1$s упражнение</item>
+        <item quantity="few">%1$s упражнения</item>
+        <item quantity="many">%1$s упражнений</item>
+        <item quantity="other">%1$s упражнения</item>
+    </plurals>
+    <plurals name="gym_phone_held_notes">
+        <item quantity="one">%1$s заметка</item>
+        <item quantity="few">%1$s заметки</item>
+        <item quantity="many">%1$s заметок</item>
+        <item quantity="other">%1$s заметки</item>
+    </plurals>
+    <plurals name="gym_phone_held_conversations">
+        <item quantity="one">%1$s разговор</item>
+        <item quantity="few">%1$s разговора</item>
+        <item quantity="many">%1$s разговоров</item>
+        <item quantity="other">%1$s разговора</item>
+    </plurals>
+    <plurals name="gym_phone_held_journal_pages">
+        <item quantity="one">%1$s страница дневника</item>
+        <item quantity="few">%1$s страницы дневника</item>
+        <item quantity="many">%1$s страниц дневника</item>
+        <item quantity="other">%1$s страницы дневника</item>
+    </plurals>
+    <string name="gym_phone_held_training">тренировки</string>
+    <string name="gym_phone_list_next">%1$s, %2$s</string>
+    <string name="gym_phone_list_last">%1$s и %2$s</string>
+    <string name="gym_phone_sign_in_question_it">На этом телефоне есть данные, сохранённые до входа: %1$s. В твоём аккаунте уже есть тренировки. Добавь это в аккаунт или удали с этого телефона.</string>
+    <string name="gym_phone_sign_in_question_them">На этом телефоне есть данные, сохранённые до входа: %1$s. В твоём аккаунте уже есть тренировки. Добавь их в аккаунт или удали с этого телефона.</string>
+    <string name="gym_phone_discard_training_title">Удалить тренировки с этого телефона?</string>
+    <string name="gym_phone_discard_held_title">Удалить: %1$s?</string>
+    <string name="gym_phone_discard_all_title">Удалить всё?</string>
+    <string name="gym_phone_discard_held_body">С этого телефона будет удалено: %1$s. Это нельзя отменить.</string>
+    <string name="gym_phone_discard_it_body">Это будет удалено с этого телефона. Отменить нельзя.</string>
+    <string name="gym_phone_discard_them_body">Всё это будет удалено с этого телефона. Отменить нельзя.</string>
+</resources>

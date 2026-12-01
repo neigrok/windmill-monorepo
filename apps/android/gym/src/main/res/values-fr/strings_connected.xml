@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_connected_reading">Lecture de tes connexions…</string>
+    <string name="gym_connected_title">Carnet connecté</string>
+    <string name="gym_connected_head">Ton carnet, lu par ChatGPT ou Claude.</string>
+    <string name="gym_connected_caption">Une modification de routine attend que tu touches Appliquer ; le reste arrive aussitôt.</string>
+    <string name="gym_connected_action">Connecter un outil</string>
+    <string name="gym_connected_action_signed_out">Connecte-toi d’abord</string>
+    <string name="gym_connected_opens_in_browser">s’ouvre dans ton navigateur</string>
+    <string name="gym_connected_disclosure">Comment ça marche</string>
+    <string name="gym_connected_how_url">Une URL collée dans ton outil. Ton navigateur s’ouvre une fois pour approuver.</string>
+    <string name="gym_connected_how_share">Une séance partagée est publique pendant 30 jours, jusqu’à ce que tu y mettes fin.</string>
+    <string name="gym_connected_how_no_apply">Aucun outil ne peut appliquer une proposition ni modifier une série notée.</string>
+    <string name="gym_connected_how_delete">Le droit de supprimer est accordé à part, et une séance abandonnée est supprimée définitivement.</string>
+    <string name="gym_connected_how_end">Mets fin à une connexion dans Paramètres → Outils connectés ; à une clé dans Clés API.</string>
+    <string name="gym_connected_connected_head">Connectés</string>
+    <string name="gym_connected_unnamed_grant">Un outil connecté</string>
+    <string name="gym_connected_unnamed_key">Une clé statique</string>
+    <string name="gym_connected_unread">Impossible de lire tes connexions.</string>
+    <string name="gym_connected_offline">Connecte-toi à Internet pour lire tes connexions.</string>
+    <string name="gym_connected_whole_account">tout le compte</string>
+    <string name="gym_connected_api_key">Clé API</string>
+    <string name="gym_connected_since">depuis le %1$s</string>
+    <string name="gym_connected_level_read">Lire</string>
+    <string name="gym_connected_level_read_meta">séries, séances, routines, records, notes, pesées</string>
+    <string name="gym_connected_level_read_held">lecture</string>
+    <string name="gym_connected_level_write">Écrire</string>
+    <string name="gym_connected_level_write_meta">note des séries · enregistre des notes · ajoute des routines · partage des séances · propose des modifications</string>
+    <string name="gym_connected_level_write_held">écriture</string>
+    <string name="gym_connected_level_delete">Supprimer</string>
+    <string name="gym_connected_level_delete_meta">abandonne une séance · met fin à un partage</string>
+    <string name="gym_connected_level_delete_held">suppression</string>
+</resources>

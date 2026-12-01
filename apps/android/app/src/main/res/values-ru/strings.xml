@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Windmill</string>
+    <string name="app_workout_tile">Тренировка</string>
+    <string name="app_account_unavailable_title">Аккаунт недоступен</string>
+    <string name="app_account_unavailable_body">Не удалось восстановить аккаунт на этом устройстве. Попробуй ещё раз или войди.</string>
+    <string name="app_update_required_title">Нужно обновление</string>
+    <string name="app_update_keep_working">Продолжить на этом телефоне</string>
+    <string name="app_sign_in_add_title">Добавить в аккаунт?</string>
+    <string name="app_sign_in_cancel">Отменить вход</string>
+</resources>

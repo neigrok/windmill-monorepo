@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_proposal_source_coach">Coach</string>
+    <string name="gym_proposal_source_connected_agent">আপনার যুক্ত এজেন্ট</string>
+    <string name="gym_proposal_source_your_agent">আপনার এজেন্ট</string>
+    <string name="gym_proposal_wrote">%1$s লিখেছে:</string>
+    <string name="gym_proposal_removed_from">%1$s রুটিন থেকে সরানো হয়েছে</string>
+    <string name="gym_proposal_removed_never_logged">%1$s রুটিন থেকে সরানো হয়েছে · কখনো লগ হয়নি</string>
+    <plurals name="gym_proposal_removed_kept">
+        <item quantity="one">%1$s রুটিন থেকে সরানো হয়েছে · লগ করা %2$sটি সেট থাকছে</item>
+        <item quantity="other">%1$s রুটিন থেকে সরানো হয়েছে · লগ করা %2$sটি সেট থাকছে</item>
+    </plurals>
+    <string name="gym_proposal_receipt_removed">প্রয়োগ হয়েছে · %1$s · রুটিন সরানো হয়েছে</string>
+    <string name="gym_proposal_receipt_applied">প্রয়োগ হয়েছে · %1$s · %2$s</string>
+    <string name="gym_proposal_receipt_turned_down">নাকচ হয়েছে · কিছুই বদলায়নি।</string>
+    <string name="gym_proposal_byline">%1$s থেকে · %2$s</string>
+    <string name="gym_proposal_summary_remove">%1$s সরানোর প্রস্তাব।</string>
+    <string name="gym_proposal_summary_changes">%2$s: %1$s।</string>
+    <string name="gym_proposal_a_removal">সরানোর প্রস্তাব</string>
+    <plurals name="gym_proposal_changes">
+        <item quantity="one">%1$sটি পরিবর্তন</item>
+        <item quantity="other">%1$sটি পরিবর্তন</item>
+    </plurals>
+    <string name="gym_proposal_remove_routine">%1$s সরান</string>
+    <string name="gym_proposal_apply">প্রয়োগ করুন</string>
+    <string name="gym_proposal_apply_all">সব %1$sটি প্রয়োগ করুন</string>
+    <string name="gym_proposal_atomic_remove">রুটিনটি সরে যায়, আর আপনার লগ করা সেটগুলো থেকে যায়। আপনি ট্যাপ না করা পর্যন্ত কিছুই সরানো হয় না।</string>
+    <string name="gym_proposal_atomic_one">আপনি ট্যাপ না করা পর্যন্ত কিছুই প্রয়োগ হয় না।</string>
+    <plurals name="gym_proposal_atomic_all">
+        <item quantity="one">হয় %1$sটিই, নয়তো একটিও নয়। আপনি ট্যাপ না করা পর্যন্ত কিছুই প্রয়োগ হয় না।</item>
+        <item quantity="other">হয় %1$sটিই, নয়তো একটিও নয়। আপনি ট্যাপ না করা পর্যন্ত কিছুই প্রয়োগ হয় না।</item>
+    </plurals>
+    <string name="gym_proposal_settled_applied">প্রয়োগ হয়েছে: %1$s · %2$s %3$s।</string>
+    <string name="gym_proposal_settled_turned_down">নাকচ হয়েছে · %1$s %2$s। কিছুই বদলায়নি।</string>
+    <string name="gym_proposal_settled_superseded">এটি লেখার পরে %1$s বদলেছে, তাই এটি সরিয়ে রাখা হয়েছে (%2$s %3$s)। এর কিছুই প্রয়োগ হয়নি।</string>
+    <string name="gym_proposal_this_routine">এই রুটিন</string>
+    <string name="gym_proposal_this_workout">এই ওয়ার্কআউট</string>
+    <string name="gym_proposal_this_workout_heading">এই ওয়ার্কআউট</string>
+    <string name="gym_proposal_the_routine">রুটিনটি</string>
+    <string name="gym_proposal_set_n">সেট %1$s</string>
+    <string name="gym_proposal_sets">সেট</string>
+    <string name="gym_proposal_stale">%1$s কিছুই প্রয়োগ হয়নি।</string>
+    <string name="gym_proposal_stale_replaced">নতুন একটি প্রস্তাব এটির জায়গা নিয়েছে।</string>
+    <string name="gym_proposal_stale_finished">এই ওয়ার্কআউটটি শেষ হয়ে গেছে।</string>
+    <string name="gym_proposal_stale_moved">এই প্রস্তাবের পরে আপনি %1$s লগ করেছেন।</string>
+    <string name="gym_proposal_stale_a_movement">একটি ব্যায়াম</string>
+    <string name="gym_proposal_stale_changed">এই প্রস্তাবের পরে ওয়ার্কআউটটি বদলেছে।</string>
+    <plurals name="gym_proposal_unchanged">
+        <item quantity="one">আর %1$sটি সারি অপরিবর্তিত</item>
+        <item quantity="other">আর %1$sটি সারি অপরিবর্তিত</item>
+    </plurals>
+    <string name="gym_proposal_review">দেখুন</string>
+    <string name="gym_proposal_apply_hint">প্রয়োগ করতে শেষ পর্যন্ত স্ক্রল করুন।</string>
+    <string name="gym_proposal_still_waiting">এখনো অপেক্ষায়</string>
+    <string name="gym_proposal_turn_down_verb">নাকচ করুন</string>
+    <string name="gym_proposal_turn_down_ask">এটি নাকচ করবেন?</string>
+    <string name="gym_proposal_turn_down_body">কিছুই বদলাবে না।</string>
+    <string name="gym_proposal_turn_down">নাকচ করুন</string>
+    <string name="gym_proposal_sign_in_to_review">এই প্রস্তাবটি দেখতে সাইন ইন করুন।</string>
+    <string name="gym_proposal_next_time">পরের বার</string>
+    <string name="gym_proposal_out_of_date">পুরোনো হয়ে গেছে</string>
+</resources>

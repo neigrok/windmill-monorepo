@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_session_no_longer_on_log">Latihan itu sudah tidak ada di log.</string>
+    <string name="gym_session_volume">Volume</string>
+    <string name="gym_session_plan_saved">Rencana disimpan saat mulai</string>
+    <string name="gym_session_closed_itself">Ditutup setelah empat jam tanpa set</string>
+    <string name="gym_session_share">Bagikan latihan ini</string>
+    <string name="gym_session_discard">Buang latihan</string>
+    <string name="gym_session_open_this_movement">buka gerakan ini</string>
+    <string name="gym_session_fix_this_set">perbaiki set ini</string>
+    <string name="gym_session_set_position">Set %1$s</string>
+    <string name="gym_session_spoken_next">%1$s, %2$s</string>
+    <string name="gym_session_plan">Rencana %1$s</string>
+    <string name="gym_session_added_today">ditambahkan hari ini</string>
+    <string name="gym_session_over_plan">+%1$s di atas rencana</string>
+    <string name="gym_session_under_plan">%1$s di bawah rencana</string>
+    <plurals name="gym_session_short">
+        <item quantity="other">kurang %1$s</item>
+    </plurals>
+    <string name="gym_session_on_plan">sesuai rencana</string>
+    <string name="gym_session_set_delete_no_answer">log tidak menjawab — set itu masih ada di log</string>
+    <string name="gym_session_sets_no_answer">log tidak menjawab — set yang tersimpan ditampilkan</string>
+    <plurals name="gym_session_movements">
+        <item quantity="other">%1$s gerakan</item>
+    </plurals>
+    <string name="gym_session_not_in_plan">tidak ada di rencana</string>
+</resources>

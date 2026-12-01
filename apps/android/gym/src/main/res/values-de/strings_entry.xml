@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_entry_one_point">Nur ein Komma oder Punkt.</string>
+    <string name="gym_entry_not_a_number">Das ist noch keine Zahl.</string>
+    <string name="gym_entry_outside_reps">Ganze Wiederholungen, 1 bis %1$s.</string>
+    <string name="gym_entry_reps_hint">ganze Wiederholungen</string>
+    <string name="gym_entry_below_floor">Gib %1$s oder mehr ein oder brich ab, um %2$s zu behalten</string>
+    <string name="gym_entry_empty">Gib eine Zahl ein oder brich ab, um %1$s zu behalten</string>
+</resources>

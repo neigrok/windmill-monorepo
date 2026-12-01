@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_phone_title">Neste celular</string>
+    <plurals name="gym_phone_workouts_count">
+        <item quantity="one">%1$s treino</item>
+        <item quantity="many">%1$s de treinos</item>
+        <item quantity="other">%1$s treinos</item>
+    </plurals>
+    <string name="gym_phone_saved_training">Treinos salvos</string>
+    <string name="gym_phone_adding_progress">Adicionando…</string>
+    <plurals name="gym_phone_need_you_count">
+        <item quantity="one">%1$s precisa de você</item>
+        <item quantity="many">%1$s precisam de você</item>
+        <item quantity="other">%1$s precisam de você</item>
+    </plurals>
+    <string name="gym_phone_needs_you_status">Precisa de você</string>
+    <string name="gym_phone_needs_you_heading">Precisam de você</string>
+    <string name="gym_phone_adding_heading">Adicionando</string>
+    <string name="gym_phone_today">Hoje</string>
+    <string name="gym_phone_keep_as_finished">Manter como finalizado</string>
+    <string name="gym_phone_fix_workout">Corrigir treino</string>
+    <string name="gym_phone_discard_workout">Descartar treino</string>
+    <string name="gym_phone_keep_failed">O treino original continua salvo neste celular. Não foi possível mantê-lo como finalizado.</string>
+    <string name="gym_phone_retry_failed">O treino original continua salvo neste celular. Não foi possível concluir a nova tentativa.</string>
+    <string name="gym_phone_fix_failed">O treino original continua salvo neste celular. Não foi possível concluir a correção do treino.</string>
+    <string name="gym_phone_discard_failed">O treino original continua salvo neste celular. Não foi possível descartar o treino.</string>
+    <string name="gym_phone_reason_open_workout">Sua conta tem um treino aberto — mantenha este como finalizado.</string>
+    <string name="gym_phone_reason_overlap">Sobrepõe outro treino — corrija os horários.</string>
+    <string name="gym_phone_reason_bad_time">Um horário é inválido — corrija os horários.</string>
+    <string name="gym_phone_duration">Duração</string>
+    <string name="gym_phone_sets">Séries</string>
+    <string name="gym_phone_volume">Volume</string>
+    <string name="gym_phone_started">Início</string>
+    <string name="gym_phone_finished">Fim</string>
+    <string name="gym_phone_not_finished">Não finalizado</string>
+    <string name="gym_phone_mark_finished">Marcar como finalizado</string>
+    <string name="gym_phone_save_and_retry">Salvar e tentar de novo</string>
+    <string name="gym_phone_times">Horários</string>
+    <string name="gym_phone_linked_to">Vinculado a %1$s</string>
+    <string name="gym_phone_use_date">Usar data</string>
+    <string name="gym_phone_started_time">Horário de início</string>
+    <string name="gym_phone_finished_time">Horário de fim</string>
+    <string name="gym_phone_use_time">Usar horário</string>
+    <plurals name="gym_phone_held_workouts">
+        <item quantity="one">%1$s treino</item>
+        <item quantity="many">%1$s de treinos</item>
+        <item quantity="other">%1$s treinos</item>
+    </plurals>
+    <plurals name="gym_phone_held_routines">
+        <item quantity="one">%1$s rotina</item>
+        <item quantity="many">%1$s de rotinas</item>
+        <item quantity="other">%1$s rotinas</item>
+    </plurals>
+    <plurals name="gym_phone_held_weigh_ins">
+        <item quantity="one">%1$s pesagem</item>
+        <item quantity="many">%1$s de pesagens</item>
+        <item quantity="other">%1$s pesagens</item>
+    </plurals>
+    <plurals name="gym_phone_held_movements">
+        <item quantity="one">%1$s exercício</item>
+        <item quantity="many">%1$s de exercícios</item>
+        <item quantity="other">%1$s exercícios</item>
+    </plurals>
+    <plurals name="gym_phone_held_notes">
+        <item quantity="one">%1$s nota</item>
+        <item quantity="many">%1$s de notas</item>
+        <item quantity="other">%1$s notas</item>
+    </plurals>
+    <plurals name="gym_phone_held_conversations">
+        <item quantity="one">%1$s conversa</item>
+        <item quantity="many">%1$s de conversas</item>
+        <item quantity="other">%1$s conversas</item>
+    </plurals>
+    <plurals name="gym_phone_held_journal_pages">
+        <item quantity="one">%1$s página do diário</item>
+        <item quantity="many">%1$s de páginas do diário</item>
+        <item quantity="other">%1$s páginas do diário</item>
+    </plurals>
+    <string name="gym_phone_held_training">treinos</string>
+    <string name="gym_phone_list_next">%1$s, %2$s</string>
+    <string name="gym_phone_list_last">%1$s e %2$s</string>
+    <string name="gym_phone_sign_in_question_it">Este celular tem %1$s de antes de você entrar. Sua conta já tem treinos. Adicione à conta ou descarte deste celular.</string>
+    <string name="gym_phone_sign_in_question_them">Este celular tem %1$s de antes de você entrar. Sua conta já tem treinos. Adicione à conta ou descarte deste celular.</string>
+    <string name="gym_phone_discard_training_title">Descartar os treinos deste celular?</string>
+    <string name="gym_phone_discard_held_title">Descartar %1$s?</string>
+    <string name="gym_phone_discard_all_title">Descartar tudo?</string>
+    <string name="gym_phone_discard_held_body">Isto é excluído deste celular: %1$s. Não dá para desfazer.</string>
+    <string name="gym_phone_discard_it_body">Isso é excluído deste celular. Não dá para desfazer.</string>
+    <string name="gym_phone_discard_them_body">Tudo é excluído deste celular. Não dá para desfazer.</string>
+</resources>

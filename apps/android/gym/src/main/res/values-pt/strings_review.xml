@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_review_removal_still_waiting">Ainda aguardando o registro. Tente de novo para conferir esta remoção.</string>
+    <string name="gym_review_ask_coach">Perguntar ao Coach</string>
+    <string name="gym_review_remove_routine">Remover %1$s</string>
+    <string name="gym_review_remove_routine_body">A rotina inteira sai do seu programa. Todas as séries que você registrou nela continuam no registro.</string>
+    <string name="gym_review_routine_name">Nome da rotina</string>
+    <string name="gym_review_expanded">expandido</string>
+    <string name="gym_review_collapsed">recolhido</string>
+    <string name="gym_review_show_sets">mostrar as séries</string>
+    <string name="gym_review_hide_sets">ocultar as séries</string>
+    <string name="gym_review_set_numbered">série %1$s</string>
+    <string name="gym_review_one_proposal">1 proposta</string>
+    <string name="gym_review_add_named">Adicionar %1$s</string>
+    <string name="gym_review_remove_named">Remover %1$s</string>
+    <string name="gym_review_move_named">Mover %1$s</string>
+    <string name="gym_review_superseded">Esta rotina mudou depois que a proposta foi escrita, então ela não pode mais ser aplicada — nada daqui foi aplicado. O que vale é o que a rotina diz agora.</string>
+    <string name="gym_review_apply_no_answer">o registro não respondeu — nada foi aplicado</string>
+    <string name="gym_review_dismiss_no_answer">o registro não respondeu — a proposta continua aguardando</string>
+    <string name="gym_review_head">Proposta</string>
+    <string name="gym_review_head_addressed">Proposta · %1$s</string>
+    <string name="gym_review_lands_after">depois de %1$s</string>
+    <string name="gym_review_lands_first">primeiro em %1$s</string>
+    <string name="gym_review_no_targets">Sem metas</string>
+    <string name="gym_review_move">%1$s → %2$s</string>
+    <string name="gym_review_move_labelled">%1$s · %2$s → %3$s</string>
+</resources>

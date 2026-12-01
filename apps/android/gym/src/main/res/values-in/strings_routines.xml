@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_routines_title">Rutinitas</string>
+    <string name="gym_routines_new_routine">Rutinitas baru</string>
+    <string name="gym_routines_empty">Belum ada rutinitas.</string>
+    <string name="gym_routines_delete_named">Hapus %1$s</string>
+    <string name="gym_routines_more_named">Opsi lain untuk %1$s</string>
+    <string name="gym_routines_open_named">buka %1$s</string>
+    <string name="gym_routines_gone">Rutinitas itu sudah tidak ada di programmu. Semua yang kamu catat untuknya masih ada di log.</string>
+    <string name="gym_routines_movement_yours">%1$s · milikmu</string>
+    <string name="gym_routines_start_workout">Mulai latihan</string>
+    <string name="gym_routines_edit_routine">Edit rutinitas</string>
+</resources>

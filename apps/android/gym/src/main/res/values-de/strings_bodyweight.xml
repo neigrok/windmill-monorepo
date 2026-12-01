@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="gym_bodyweight_use_date">Datum übernehmen</string>
+    <string name="gym_bodyweight_weight">Gewicht</string>
+    <string name="gym_bodyweight_date">Datum</string>
+    <string name="gym_bodyweight_choose_date">Datum wählen</string>
+    <string name="gym_bodyweight_reading">Deine Gewichtseinträge werden gelesen…</string>
+    <string name="gym_bodyweight_every_weigh_in">Alle Gewichtseinträge</string>
+    <string name="gym_bodyweight_correct_weigh_in">Gewicht korrigieren</string>
+    <string name="gym_bodyweight_title">Körpergewicht</string>
+    <string name="gym_bodyweight_chip">Wiegen</string>
+    <string name="gym_bodyweight_save">Gewicht speichern</string>
+    <string name="gym_bodyweight_out_of_range">Zwischen 20 und 400 kg — prüfe die Zahl.</string>
+    <string name="gym_bodyweight_not_a_forecast">Ein Gewichtseintrag ist keine Prognose — heute oder früher.</string>
+    <string name="gym_bodyweight_delete">Gewichtseintrag löschen</string>
+    <string name="gym_bodyweight_nothing_yet">Noch keine Gewichtseinträge. Trag dein Gewicht im Protokoll ein.</string>
+    <string name="gym_bodyweight_none_in_window">kein Gewichtseintrag in den letzten 90 Tagen</string>
+    <string name="gym_bodyweight_window_ninety">90 Tage</string>
+    <string name="gym_bodyweight_window_all">Alle</string>
+    <plurals name="gym_bodyweight_window_ninety_count">
+        <item quantity="one">90 Tage · %1$s Gewichtseintrag</item>
+        <item quantity="other">90 Tage · %1$s Gewichtseinträge</item>
+    </plurals>
+    <plurals name="gym_bodyweight_window_all_count">
+        <item quantity="one">Alle · %1$s Gewichtseintrag</item>
+        <item quantity="other">Alle · %1$s Gewichtseinträge</item>
+    </plurals>
+    <string name="gym_bodyweight_date_described">Datum, %1$s</string>
+    <string name="gym_bodyweight_entry">%1$s kg · %2$s</string>
+    <string name="gym_bodyweight_gap">kein Gewichtseintrag · %1$s – %2$s</string>
+    <string name="gym_bodyweight_correct_no_answer">das Protokoll hat nicht geantwortet — der Gewichtseintrag wurde nicht gespeichert</string>
+    <string name="gym_bodyweight_weight_field">Gewicht in Kilogramm</string>
+</resources>

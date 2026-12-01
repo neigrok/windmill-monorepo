@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_entry_one_point">Maksimal satu angka di belakang koma.</string>
+    <string name="gym_entry_not_a_number">Itu belum berupa angka.</string>
+    <string name="gym_entry_outside_reps">Rep utuh, 1 sampai %1$s.</string>
+    <string name="gym_entry_reps_hint">rep utuh</string>
+    <string name="gym_entry_below_floor">Masukkan %1$s atau lebih, atau batalkan untuk mempertahankan %2$s</string>
+    <string name="gym_entry_empty">Masukkan angka, atau batalkan untuk mempertahankan %1$s</string>
+</resources>

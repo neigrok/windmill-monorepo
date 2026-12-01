@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_room_tab_routines">Routinen</string>
+    <string name="gym_room_tab_log">Protokoll</string>
+    <string name="gym_room_tab_coach">Coach</string>
+    <string name="gym_room_on_this_phone">Auf diesem Smartphone</string>
+    <string name="gym_room_you_notes">Notizen</string>
+    <string name="gym_room_you_connected_log">Verbundenes Protokoll</string>
+    <string name="gym_room_link_not_copied">Der Link ließ sich nicht kopieren. Versuch es noch einmal mit „Dieses Training teilen“.</string>
+    <string name="gym_room_link_copied">Link kopiert — alle, die ihn haben, können dieses Training lesen</string>
+    <string name="gym_room_ask_about_change">Was würde diese Änderung an %1$s bewirken?</string>
+    <string name="gym_room_delete_unconfirmed">Dieses Training ließ sich auf diesem Smartphone nicht löschen. Es ist noch gespeichert.</string>
+    <string name="gym_room_undo">Rückgängig</string>
+    <string name="gym_room_undo_closed">„Rückgängig“ ist nicht mehr möglich.</string>
+    <string name="gym_room_routine_delete_no_answer">das Protokoll hat nicht geantwortet — %1$s ist weiterhin in deinem Programm</string>
+    <string name="gym_room_start_no_answer">das Protokoll hat nicht geantwortet — nichts wurde gestartet</string>
+    <string name="gym_room_finish_no_answer">das Protokoll hat nicht geantwortet — die Einheit ist noch offen</string>
+    <string name="gym_room_routine_save_no_answer">das Protokoll hat nicht geantwortet — %1$s wurde nicht gespeichert</string>
+    <string name="gym_room_discard_no_answer">das Protokoll hat nicht geantwortet — das Training ist noch gespeichert</string>
+</resources>

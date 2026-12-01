@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_connected_reading">Membaca koneksimu…</string>
+    <string name="gym_connected_title">Log terhubung</string>
+    <string name="gym_connected_head">Log kamu, dibaca oleh ChatGPT atau Claude.</string>
+    <string name="gym_connected_caption">Perubahan rutinitas menunggu kamu menekan Terapkan; sisanya langsung masuk.</string>
+    <string name="gym_connected_action">Hubungkan alat</string>
+    <string name="gym_connected_action_signed_out">Masuk dulu</string>
+    <string name="gym_connected_opens_in_browser">terbuka di browser kamu</string>
+    <string name="gym_connected_disclosure">Cara kerjanya</string>
+    <string name="gym_connected_how_url">Satu URL ditempel ke alatmu. Browser kamu terbuka sekali untuk menyetujui.</string>
+    <string name="gym_connected_how_share">Latihan yang dibagikan bersifat publik selama 30 hari, sampai kamu mengakhirinya.</string>
+    <string name="gym_connected_how_no_apply">Tidak ada alat yang bisa menerapkan usulan atau mengedit set yang tercatat.</string>
+    <string name="gym_connected_how_delete">Izin hapus disetujui tersendiri, dan membuang bersifat permanen.</string>
+    <string name="gym_connected_how_end">Akhiri koneksi di Pengaturan → Alat yang terhubung; kunci di Kunci API.</string>
+    <string name="gym_connected_connected_head">Terhubung</string>
+    <string name="gym_connected_unnamed_grant">Alat yang terhubung</string>
+    <string name="gym_connected_unnamed_key">Kunci statis</string>
+    <string name="gym_connected_unread">Koneksimu tidak bisa dibaca.</string>
+    <string name="gym_connected_offline">Sambungkan ke internet untuk membaca koneksimu.</string>
+    <string name="gym_connected_whole_account">seluruh akun</string>
+    <string name="gym_connected_api_key">Kunci API</string>
+    <string name="gym_connected_since">sejak %1$s</string>
+    <string name="gym_connected_level_read">Baca</string>
+    <string name="gym_connected_level_read_meta">set, latihan, rutinitas, rekor, catatan, catatan berat</string>
+    <string name="gym_connected_level_read_held">baca</string>
+    <string name="gym_connected_level_write">Tulis</string>
+    <string name="gym_connected_level_write_meta">mencatat set · menyimpan catatan · menambah rutinitas · membagikan latihan · mengusulkan perubahan</string>
+    <string name="gym_connected_level_write_held">tulis</string>
+    <string name="gym_connected_level_delete">Hapus</string>
+    <string name="gym_connected_level_delete_meta">membuang latihan · mengakhiri berbagi</string>
+    <string name="gym_connected_level_delete_held">hapus</string>
+</resources>

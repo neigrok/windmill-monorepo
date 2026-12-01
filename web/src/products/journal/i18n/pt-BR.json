@@ -26,7 +26,7 @@
   "journal.date.stampCompact": "{day} {month} {year}",
   "journal.date.stampDay": "{day} {month}",
   "journal.date.stampPlain": "{day} {month} {year}",
-  "journal.date.stampWeekday": "{weekday} {day} {month}",
+  "journal.date.stampWeekday": "{weekday}, {day} {month}",
   "journal.date.weeks": "{weeks, plural, one {# SEM} many {# SEM} other {# SEM}}",
   "journal.date.years": "{years, plural, one {# A} many {# A} other {# A}}",
   "journal.date.yearsMonths": "{years, plural, one {# A {months} M} many {# A {months} M} other {# A {months} M}}",

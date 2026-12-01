@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_proposal_source_coach">Coach</string>
+    <string name="gym_proposal_source_connected_agent">seu agente conectado</string>
+    <string name="gym_proposal_source_your_agent">Seu agente</string>
+    <string name="gym_proposal_wrote">%1$s escreveu:</string>
+    <string name="gym_proposal_removed_from">removido de %1$s</string>
+    <string name="gym_proposal_removed_never_logged">removido de %1$s · nunca registrado</string>
+    <plurals name="gym_proposal_removed_kept">
+        <item quantity="one">removido de %1$s · %2$s série registrada mantida</item>
+        <item quantity="many">removido de %1$s · %2$s de séries registradas mantidas</item>
+        <item quantity="other">removido de %1$s · %2$s séries registradas mantidas</item>
+    </plurals>
+    <string name="gym_proposal_receipt_removed">Aplicada · %1$s · rotina removida</string>
+    <string name="gym_proposal_receipt_applied">Aplicada · %1$s · %2$s</string>
+    <string name="gym_proposal_receipt_turned_down">Recusada · nada mudou.</string>
+    <string name="gym_proposal_byline">de %1$s · %2$s</string>
+    <string name="gym_proposal_summary_remove">Uma proposta para remover %1$s.</string>
+    <string name="gym_proposal_summary_changes">%1$s em %2$s.</string>
+    <string name="gym_proposal_a_removal">uma remoção</string>
+    <plurals name="gym_proposal_changes">
+        <item quantity="one">%1$s alteração</item>
+        <item quantity="many">%1$s de alterações</item>
+        <item quantity="other">%1$s alterações</item>
+    </plurals>
+    <string name="gym_proposal_remove_routine">Remover %1$s</string>
+    <string name="gym_proposal_apply">Aplicar</string>
+    <string name="gym_proposal_apply_all">Aplicar todas as %1$s</string>
+    <string name="gym_proposal_atomic_remove">A rotina sai e suas séries registradas ficam. Nada é removido até você tocar.</string>
+    <string name="gym_proposal_atomic_one">Nada é aplicado até você tocar.</string>
+    <plurals name="gym_proposal_atomic_all">
+        <item quantity="one">Todas as %1$s ou nenhuma. Nada é aplicado até você tocar.</item>
+        <item quantity="many">Todas as %1$s ou nenhuma. Nada é aplicado até você tocar.</item>
+        <item quantity="other">Todas as %1$s ou nenhuma. Nada é aplicado até você tocar.</item>
+    </plurals>
+    <string name="gym_proposal_settled_applied">Aplicada a %1$s · %2$s, %3$s.</string>
+    <string name="gym_proposal_settled_turned_down">Recusada · %1$s, %2$s. Nada mudou.</string>
+    <string name="gym_proposal_settled_superseded">%1$s mudou depois que isto foi escrito, então a proposta foi deixada de lado (%2$s, %3$s). Nada foi aplicado.</string>
+    <string name="gym_proposal_this_routine">esta rotina</string>
+    <string name="gym_proposal_this_workout">este treino</string>
+    <string name="gym_proposal_this_workout_heading">Este treino</string>
+    <string name="gym_proposal_the_routine">a rotina</string>
+    <string name="gym_proposal_set_n">série %1$s</string>
+    <string name="gym_proposal_sets">séries</string>
+    <string name="gym_proposal_stale">%1$s Nada foi aplicado.</string>
+    <string name="gym_proposal_stale_replaced">Uma sugestão mais nova substituiu esta.</string>
+    <string name="gym_proposal_stale_finished">Este treino já terminou.</string>
+    <string name="gym_proposal_stale_moved">Você registrou %1$s depois desta sugestão.</string>
+    <string name="gym_proposal_stale_a_movement">um exercício</string>
+    <string name="gym_proposal_stale_changed">Este treino mudou depois desta sugestão.</string>
+    <plurals name="gym_proposal_unchanged">
+        <item quantity="one">e %1$s linha sem alteração</item>
+        <item quantity="many">e %1$s de linhas sem alteração</item>
+        <item quantity="other">e %1$s linhas sem alteração</item>
+    </plurals>
+    <string name="gym_proposal_review">Revisar</string>
+    <string name="gym_proposal_apply_hint">Role até o fim para aplicar.</string>
+    <string name="gym_proposal_still_waiting">ainda aguardando</string>
+    <string name="gym_proposal_turn_down_verb">Recusar</string>
+    <string name="gym_proposal_turn_down_ask">Recusar esta proposta?</string>
+    <string name="gym_proposal_turn_down_body">Nada muda.</string>
+    <string name="gym_proposal_turn_down">Recusar</string>
+    <string name="gym_proposal_sign_in_to_review">Entre para revisar esta proposta.</string>
+    <string name="gym_proposal_next_time">próxima vez</string>
+    <string name="gym_proposal_out_of_date">desatualizada</string>
+</resources>

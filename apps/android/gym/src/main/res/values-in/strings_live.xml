@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_live_target">%1$s × %2$s</string>
+    <string name="gym_live_target_spoken">%1$s, %2$s</string>
+    <string name="gym_live_no_load_yet">belum ada beban</string>
+    <string name="gym_live_max_reps">rep maks</string>
+    <string name="gym_live_logged_spoken">Set %1$s, tercatat, %2$s, %3$s</string>
+    <string name="gym_live_logged_here_spoken">Set %1$s, tercatat, %2$s, %3$s, di perangkat ini</string>
+    <string name="gym_live_set_n">set %1$s</string>
+    <string name="gym_live_set_n_of">set %1$s dari %2$s</string>
+    <string name="gym_live_current_spoken">Set %1$s, saat ini, %2$s</string>
+    <string name="gym_live_current_open_spoken">Set %1$s, saat ini</string>
+    <string name="gym_live_planned_spoken">Set %1$s, direncanakan, %2$s</string>
+    <string name="gym_live_exercise_of">Gerakan %1$s dari %2$s</string>
+    <string name="gym_live_just_added">baru ditambahkan</string>
+    <plurals name="gym_live_done_of_planned">
+        <item quantity="other">%1$s dari %2$s set</item>
+    </plurals>
+    <string name="gym_live_no_sets_yet">belum ada set — mencatat satu set akan memulainya</string>
+    <string name="gym_live_up_next">Berikutnya</string>
+    <string name="gym_live_up_next_scheme">Berikutnya · %1$s</string>
+    <string name="gym_live_no_sets">Belum ada set</string>
+    <plurals name="gym_live_held_offline">
+        <item quantity="other">%1$s set hanya tersimpan di perangkat ini. Set itu akan disinkronkan saat kamu online.</item>
+    </plurals>
+    <plurals name="gym_live_held_no_answer">
+        <item quantity="other">%1$s set hanya tersimpan di perangkat ini. Log tidak menjawab. Set itu akan disinkronkan saat log tersedia.</item>
+    </plurals>
+    <plurals name="gym_live_held_sign_in">
+        <item quantity="other">%1$s set hanya tersimpan di perangkat ini. Masuk lagi untuk menyinkronkan set ini.</item>
+    </plurals>
+    <plurals name="gym_live_held_waiting">
+        <item quantity="other">%1$s set hanya tersimpan di perangkat ini. Set itu menunggu untuk disinkronkan.</item>
+    </plurals>
+    <string name="gym_live_since_start">Sejak mulai</string>
+    <string name="gym_live_since_last_set">Sejak set terakhir</string>
+</resources>

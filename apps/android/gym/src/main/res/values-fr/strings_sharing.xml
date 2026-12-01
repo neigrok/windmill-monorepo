@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_sharing_chooser_title">Partager le lien de la séance</string>
+    <string name="gym_sharing_unavailable">Le partage n’est pas disponible ici. Copie plutôt le lien.</string>
+    <string name="gym_sharing_copied_announcement">Lien copié</string>
+    <string name="gym_sharing_offer_title">Partager cette séance</string>
+    <string name="gym_sharing_offer">Toute personne qui a le lien peut lire cette séance.\nNotes de série incluses.\nLes liens sont valables 30 jours. Arrête le partage à tout moment.</string>
+    <string name="gym_sharing_get_link">Obtenir un lien</string>
+    <string name="gym_sharing_working">…</string>
+    <string name="gym_sharing_live_title">Le lien est actif</string>
+    <string name="gym_sharing_live_body">Toute personne qui a ce lien peut lire cette séance-là. Il cesse de fonctionner le %1$s, et le révoquer le désactive immédiatement.</string>
+    <string name="gym_sharing_copied">Copié</string>
+    <string name="gym_sharing_copy_link">Copier le lien</string>
+    <string name="gym_sharing_share">Partager</string>
+    <string name="gym_sharing_revoke">Révoquer le lien</string>
+    <string name="gym_sharing_dead_title">Le lien est désactivé</string>
+    <string name="gym_sharing_dead_body">Qui l’a encore n’obtient plus rien. Tu peux en créer un nouveau quand tu veux.</string>
+    <string name="gym_sharing_mint_no_answer">le carnet n’a pas répondu — le lien n’a pas été créé</string>
+    <string name="gym_sharing_revoke_no_answer">le carnet n’a pas répondu — le lien est toujours actif</string>
+</resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_entry_one_point">শুধু একটি দশমিক বিন্দু দিন।</string>
+    <string name="gym_entry_not_a_number">এটি এখনো সংখ্যা নয়।</string>
+    <string name="gym_entry_outside_reps">পূর্ণ রেপ, 1 থেকে %1$s।</string>
+    <string name="gym_entry_reps_hint">পূর্ণ রেপ</string>
+    <string name="gym_entry_below_floor">%1$s বা তার বেশি লিখুন, অথবা %2$s রাখতে বাতিল করুন</string>
+    <string name="gym_entry_empty">একটি সংখ্যা লিখুন, অথবা %1$s রাখতে বাতিল করুন</string>
+</resources>

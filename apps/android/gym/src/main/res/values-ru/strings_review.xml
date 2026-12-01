@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_review_removal_still_waiting">Всё ещё ждём журнал. Повтори, чтобы проверить удаление.</string>
+    <string name="gym_review_ask_coach">Спросить Coach</string>
+    <string name="gym_review_remove_routine">Удалить: %1$s</string>
+    <string name="gym_review_remove_routine_body">Комплекс целиком удаляется из твоей программы. Все подходы, записанные по нему, остаются в журнале.</string>
+    <string name="gym_review_routine_name">Название комплекса</string>
+    <string name="gym_review_expanded">развёрнуто</string>
+    <string name="gym_review_collapsed">свёрнуто</string>
+    <string name="gym_review_show_sets">показать подходы</string>
+    <string name="gym_review_hide_sets">скрыть подходы</string>
+    <string name="gym_review_set_numbered">подход %1$s</string>
+    <string name="gym_review_one_proposal">1 предложение</string>
+    <string name="gym_review_add_named">Добавить «%1$s»</string>
+    <string name="gym_review_remove_named">Убрать «%1$s»</string>
+    <string name="gym_review_move_named">Переместить «%1$s»</string>
+    <string name="gym_review_superseded">Комплекс изменился после этого предложения, поэтому применить его уже нельзя — ничего отсюда не применено. Действует то, что сейчас записано в комплексе.</string>
+    <string name="gym_review_apply_no_answer">журнал не ответил — ничего не применено</string>
+    <string name="gym_review_dismiss_no_answer">журнал не ответил — предложение всё ещё ждёт</string>
+    <string name="gym_review_head">Предложение</string>
+    <string name="gym_review_head_addressed">Предложение · %1$s</string>
+    <string name="gym_review_lands_after">после «%1$s»</string>
+    <string name="gym_review_lands_first">первым в: %1$s</string>
+    <string name="gym_review_no_targets">Целей нет</string>
+    <string name="gym_review_move">%1$s → %2$s</string>
+    <string name="gym_review_move_labelled">%1$s · %2$s → %3$s</string>
+</resources>

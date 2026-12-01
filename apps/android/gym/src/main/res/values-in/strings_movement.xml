@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_movement_title_edit_movement">Edit gerakan</string>
+    <string name="gym_movement_field_name">Nama</string>
+    <string name="gym_movement_field_name_description">Nama gerakan</string>
+    <string name="gym_movement_field_equipment">Alat</string>
+    <string name="gym_movement_equipment_selected">Dipilih</string>
+    <string name="gym_movement_target">Target</string>
+    <string name="gym_movement_kg_blank">kg kosong: tentukan saat berlatih pertama kali; setelah itu, angka terakhir kali yang mengisinya.</string>
+    <string name="gym_movement_vary_by_set">Beda tiap set</string>
+    <string name="gym_movement_column_set">Set</string>
+    <string name="gym_movement_column_reps">Rep</string>
+    <string name="gym_movement_set_load">Beban set %1$s</string>
+    <string name="gym_movement_check_sets">Periksa Set</string>
+    <string name="gym_movement_check_reps">Periksa Rep</string>
+    <string name="gym_movement_check_load">Periksa Beban</string>
+    <plurals name="gym_movement_sets_vary">
+        <item quantity="other">%1$s set · bervariasi</item>
+    </plurals>
+    <string name="gym_movement_stepper_sets">Set</string>
+    <string name="gym_movement_stepper_reps">Rep</string>
+    <string name="gym_movement_stepper_load">Beban</string>
+    <string name="gym_movement_unit_sets">set</string>
+    <string name="gym_movement_unit_reps">rep</string>
+    <string name="gym_movement_set_reps">Rep set %1$s</string>
+</resources>

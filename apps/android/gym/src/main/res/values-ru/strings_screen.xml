@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_screen_back_to">Назад: %1$s</string>
+    <string name="gym_screen_open_account">открыть аккаунт</string>
+    <string name="gym_screen_your_account">Твой аккаунт</string>
+</resources>

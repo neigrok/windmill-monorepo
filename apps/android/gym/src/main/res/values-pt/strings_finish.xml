@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_finish_review_no_answer">o registro não respondeu — a sessão está salva</string>
+    <string name="gym_finish_personal_record">Recorde pessoal</string>
+    <string name="gym_finish_no_sets">Nenhuma série registrada</string>
+    <string name="gym_finish_ended">Este treino terminou.</string>
+    <string name="gym_finish_ended_early">Terminou antes.</string>
+    <string name="gym_finish_well_done">Bom trabalho.</string>
+    <string name="gym_finish_sets">Séries</string>
+    <string name="gym_finish_volume">Volume</string>
+    <string name="gym_finish_only_on_this_phone">Só neste celular · %1$s</string>
+    <string name="gym_finish_performed">Realizado</string>
+    <string name="gym_finish_record_e1rm">%1$s e1RM %2$s kg — superou %3$s, de %4$s.</string>
+    <string name="gym_finish_record_heaviest">%1$s %2$s kg × %3$s — superou %4$s, de %5$s.</string>
+    <plurals name="gym_finish_record_reps_at_weight">
+        <item quantity="one">%1$s %2$s repetição com %3$s kg — superou %4$s, de %5$s.</item>
+        <item quantity="many">%1$s %2$s de repetições com %3$s kg — superou %4$s, de %5$s.</item>
+        <item quantity="other">%1$s %2$s repetições com %3$s kg — superou %4$s, de %5$s.</item>
+    </plurals>
+    <string name="gym_finish_source_plan">Plano</string>
+    <string name="gym_finish_source_last_time">Última vez</string>
+    <string name="gym_finish_against_plan">Comparado ao plano</string>
+    <string name="gym_finish_against_last">Comparado ao último treino de %1$s</string>
+    <string name="gym_finish_against_last_time">Comparado à última vez</string>
+    <string name="gym_finish_comparison">Comparação</string>
+    <string name="gym_finish_sourced">%1$s: %2$s</string>
+    <string name="gym_finish_planned_short">planejado %1$s — feito %2$s</string>
+    <string name="gym_finish_moved">%1$s → %2$s</string>
+    <string name="gym_finish_duration">Duração</string>
+    <string name="gym_finish_share_with_coach">Compartilhar com o Coach</string>
+    <string name="gym_finish_coach_question">Analise meu último treino.</string>
+</resources>

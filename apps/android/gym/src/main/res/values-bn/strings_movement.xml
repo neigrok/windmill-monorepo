@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_movement_title_edit_movement">ব্যায়াম এডিট করুন</string>
+    <string name="gym_movement_field_name">নাম</string>
+    <string name="gym_movement_field_name_description">ব্যায়ামের নাম</string>
+    <string name="gym_movement_field_equipment">সরঞ্জাম</string>
+    <string name="gym_movement_equipment_selected">নির্বাচিত</string>
+    <string name="gym_movement_target">লক্ষ্য</string>
+    <string name="gym_movement_kg_blank">kg ফাঁকা: প্রথমবার র‍্যাকে দাঁড়িয়ে ঠিক করুন; এরপর গতবারের মান বসে যাবে।</string>
+    <string name="gym_movement_vary_by_set">সেট অনুযায়ী আলাদা</string>
+    <string name="gym_movement_column_set">সেট</string>
+    <string name="gym_movement_column_reps">রেপ</string>
+    <string name="gym_movement_set_load">সেট %1$s-এর ওজন</string>
+    <string name="gym_movement_check_sets">সেট দেখে নিন</string>
+    <string name="gym_movement_check_reps">রেপ দেখে নিন</string>
+    <string name="gym_movement_check_load">ওজন দেখে নিন</string>
+    <plurals name="gym_movement_sets_vary">
+        <item quantity="one">%1$s সেট · ভিন্ন ভিন্ন</item>
+        <item quantity="other">%1$s সেট · ভিন্ন ভিন্ন</item>
+    </plurals>
+    <string name="gym_movement_stepper_sets">সেট</string>
+    <string name="gym_movement_stepper_reps">রেপ</string>
+    <string name="gym_movement_stepper_load">ওজন</string>
+    <string name="gym_movement_unit_sets">সেট</string>
+    <string name="gym_movement_unit_reps">রেপ</string>
+    <string name="gym_movement_set_reps">সেট %1$s-এর রেপ</string>
+</resources>

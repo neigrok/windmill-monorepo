@@ -5,7 +5,49 @@
       "comment" : "The app's name under its icon",
       "extractionState" : "manual",
       "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill"
+          }
+        },
         "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill"
+          }
+        },
+        "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Windmill"
@@ -17,10 +59,52 @@
       "comment" : "Why the app asks for the camera: Take Photo in Roadmap Coach's attach menu",
       "extractionState" : "manual",
       "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach যাতে পড়তে পারে, সে জন্য একটি ছবি তুলুন।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nimm ein Foto auf, das Coach lesen kann."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Take a photo for Coach to read."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toma una foto para que Coach la lea."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prends une photo pour que Coach la lise."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ambil foto agar Coach bisa membacanya."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tire uma foto para o Coach ler."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сними фото, которое прочитает Coach."
           }
         }
       }
@@ -29,10 +113,52 @@
       "comment" : "Why the app asks for the microphone, shown in the system's request and in Settings: Talk in the journal",
       "extractionState" : "manual",
       "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "আজকের পাতায় আপনি যা বলেন তা লিখে দিতে Talk মাইক্রোফোন ব্যবহার করে। Windmill কোনো অডিও রাখে না। যে সেবা এটি লিখে দেয়, সেটি তা 30 দিন রেখে দেয়।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Talk nutzt das Mikrofon, um das, was du sagst, auf der heutigen Seite aufzuschreiben. Windmill speichert kein Audio. Der Transkriptionsdienst bewahrt das Audio 30 Tage lang auf."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Talk uses the microphone to write what you say on today’s page. Windmill keeps no audio. The service that writes it down keeps it for 30 days."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Talk usa el micrófono para escribir lo que dices en la página de hoy. Windmill no guarda audio. El servicio que lo transcribe lo conserva durante 30 días."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Talk utilise le micro pour écrire ce que tu dis sur la page du jour. Windmill ne garde aucun audio. Le service qui le transcrit le conserve 30 jours."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Talk memakai mikrofon untuk menuliskan apa yang kamu ucapkan di halaman hari ini. Windmill tidak menyimpan audio. Layanan yang menuliskannya menyimpan audio itu selama 30 hari."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Talk usa o microfone para escrever o que você fala na página de hoje. O Windmill não guarda nenhum áudio. O serviço que transcreve guarda por 30 dias."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Talk использует микрофон, чтобы записывать сказанное на сегодняшнюю страницу. Windmill не хранит аудио. Сервис, который переводит его в текст, хранит его 30 дней."
           }
         }
       }

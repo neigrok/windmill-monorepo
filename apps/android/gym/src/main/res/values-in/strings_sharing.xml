@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_sharing_chooser_title">Bagikan tautan latihan</string>
+    <string name="gym_sharing_unavailable">Berbagi tidak tersedia di sini. Salin tautannya saja.</string>
+    <string name="gym_sharing_copied_announcement">Tautan disalin</string>
+    <string name="gym_sharing_offer_title">Bagikan latihan ini</string>
+    <string name="gym_sharing_offer">Siapa pun yang punya tautannya bisa membaca latihan ini.\nTermasuk catatan set.\nTautan berlaku 30 hari. Hentikan berbagi kapan saja.</string>
+    <string name="gym_sharing_get_link">Dapatkan tautan</string>
+    <string name="gym_sharing_working">…</string>
+    <string name="gym_sharing_live_title">Tautan aktif</string>
+    <string name="gym_sharing_live_body">Siapa pun yang punya tautan ini bisa membaca satu latihan ini. Tautan berhenti berfungsi pada %1$s, dan mencabutnya langsung mematikannya.</string>
+    <string name="gym_sharing_copied">Disalin</string>
+    <string name="gym_sharing_copy_link">Salin tautan</string>
+    <string name="gym_sharing_share">Bagikan</string>
+    <string name="gym_sharing_revoke">Cabut tautan</string>
+    <string name="gym_sharing_dead_title">Tautan sudah mati</string>
+    <string name="gym_sharing_dead_body">Siapa pun yang masih punya tautan itu tidak akan melihat apa pun. Kamu bisa membuat tautan baru kapan saja.</string>
+    <string name="gym_sharing_mint_no_answer">log tidak menjawab — tautan tidak dibuat</string>
+    <string name="gym_sharing_revoke_no_answer">log tidak menjawab — tautan masih aktif</string>
+</resources>

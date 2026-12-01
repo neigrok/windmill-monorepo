@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_room_tab_routines">Rutinas</string>
+    <string name="gym_room_tab_log">Registro</string>
+    <string name="gym_room_tab_coach">Coach</string>
+    <string name="gym_room_on_this_phone">En este teléfono</string>
+    <string name="gym_room_you_notes">Notas</string>
+    <string name="gym_room_you_connected_log">Registro conectado</string>
+    <string name="gym_room_link_not_copied">No se pudo copiar el enlace. Vuelve a probar Compartir este entrenamiento.</string>
+    <string name="gym_room_link_copied">Enlace copiado: cualquiera que lo tenga puede leer este entrenamiento</string>
+    <string name="gym_room_ask_about_change">¿Qué haría este cambio en %1$s?</string>
+    <string name="gym_room_delete_unconfirmed">No se pudo eliminar este entrenamiento en este teléfono. Sigue guardado.</string>
+    <string name="gym_room_undo">Deshacer</string>
+    <string name="gym_room_undo_closed">Se cerró el plazo para deshacer.</string>
+    <string name="gym_room_routine_delete_no_answer">el registro no respondió: %1$s sigue en tu programa</string>
+    <string name="gym_room_start_no_answer">el registro no respondió: no se empezó nada</string>
+    <string name="gym_room_finish_no_answer">el registro no respondió: la sesión sigue abierta</string>
+    <string name="gym_room_routine_save_no_answer">el registro no respondió: no se guardó %1$s</string>
+    <string name="gym_room_discard_no_answer">el registro no respondió: el entrenamiento sigue guardado</string>
+</resources>

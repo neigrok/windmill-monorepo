@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_routines_title">Routinen</string>
+    <string name="gym_routines_new_routine">Neue Routine</string>
+    <string name="gym_routines_empty">Noch keine Routinen.</string>
+    <string name="gym_routines_delete_named">%1$s löschen</string>
+    <string name="gym_routines_more_named">Mehr für %1$s</string>
+    <string name="gym_routines_open_named">%1$s öffnen</string>
+    <string name="gym_routines_gone">Diese Routine ist nicht mehr in deinem Programm. Alles, was du dafür eingetragen hast, ist noch im Protokoll.</string>
+    <string name="gym_routines_movement_yours">%1$s · eigene</string>
+    <string name="gym_routines_start_workout">Training starten</string>
+    <string name="gym_routines_edit_routine">Routine bearbeiten</string>
+</resources>

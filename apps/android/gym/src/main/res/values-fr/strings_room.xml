@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_room_tab_routines">Routines</string>
+    <string name="gym_room_tab_log">Le carnet</string>
+    <string name="gym_room_tab_coach">Coach</string>
+    <string name="gym_room_on_this_phone">Sur ce téléphone</string>
+    <string name="gym_room_you_notes">Notes</string>
+    <string name="gym_room_you_connected_log">Carnet connecté</string>
+    <string name="gym_room_link_not_copied">Le lien n’a pas pu être copié. Réessaie « Partager cette séance ».</string>
+    <string name="gym_room_link_copied">Lien copié — toute personne qui l’a peut lire cette séance</string>
+    <string name="gym_room_ask_about_change">Que ferait cette modification de %1$s ?</string>
+    <string name="gym_room_delete_unconfirmed">Cette séance n’a pas pu être supprimée sur ce téléphone. Elle est toujours enregistrée.</string>
+    <string name="gym_room_undo">Annuler</string>
+    <string name="gym_room_undo_closed">Le délai pour annuler est passé.</string>
+    <string name="gym_room_routine_delete_no_answer">le carnet n’a pas répondu — %1$s est toujours dans ton programme</string>
+    <string name="gym_room_start_no_answer">le carnet n’a pas répondu — rien n’a démarré</string>
+    <string name="gym_room_finish_no_answer">le carnet n’a pas répondu — la séance est toujours ouverte</string>
+    <string name="gym_room_routine_save_no_answer">le carnet n’a pas répondu — %1$s n’a pas été enregistrée</string>
+    <string name="gym_room_discard_no_answer">le carnet n’a pas répondu — la séance est toujours enregistrée</string>
+</resources>

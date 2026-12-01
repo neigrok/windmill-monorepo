@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_proposal_source_coach">Coach</string>
+    <string name="gym_proposal_source_connected_agent">подключённый агент</string>
+    <string name="gym_proposal_source_your_agent">Твой агент</string>
+    <string name="gym_proposal_wrote">%1$s пишет:</string>
+    <string name="gym_proposal_removed_from">удалено из: %1$s</string>
+    <string name="gym_proposal_removed_never_logged">удалено из: %1$s · ещё не записывалось</string>
+    <plurals name="gym_proposal_removed_kept">
+        <item quantity="one">удалено из: %1$s · %2$s записанный подход остаётся</item>
+        <item quantity="few">удалено из: %1$s · %2$s записанных подхода остаются</item>
+        <item quantity="many">удалено из: %1$s · %2$s записанных подходов остаются</item>
+        <item quantity="other">удалено из: %1$s · %2$s записанного подхода остаются</item>
+    </plurals>
+    <string name="gym_proposal_receipt_removed">Применено · %1$s · комплекс удалён</string>
+    <string name="gym_proposal_receipt_applied">Применено · %1$s · %2$s</string>
+    <string name="gym_proposal_receipt_turned_down">Отклонено · ничего не изменилось.</string>
+    <string name="gym_proposal_byline">источник: %1$s · %2$s</string>
+    <string name="gym_proposal_summary_remove">Предложение удалить: %1$s.</string>
+    <string name="gym_proposal_summary_changes">%1$s — %2$s.</string>
+    <string name="gym_proposal_a_removal">удаление</string>
+    <plurals name="gym_proposal_changes">
+        <item quantity="one">%1$s изменение</item>
+        <item quantity="few">%1$s изменения</item>
+        <item quantity="many">%1$s изменений</item>
+        <item quantity="other">%1$s изменения</item>
+    </plurals>
+    <string name="gym_proposal_remove_routine">Удалить: %1$s</string>
+    <string name="gym_proposal_apply">Применить</string>
+    <string name="gym_proposal_apply_all">Применить все (%1$s)</string>
+    <string name="gym_proposal_atomic_remove">Комплекс удаляется, а записанные подходы остаются. Ничего не удалится, пока ты не нажмёшь.</string>
+    <string name="gym_proposal_atomic_one">Ничего не применится, пока ты не нажмёшь.</string>
+    <plurals name="gym_proposal_atomic_all">
+        <item quantity="one">Всё или ничего: %1$s изменение. Ничего не применится, пока ты не нажмёшь.</item>
+        <item quantity="few">Всё или ничего: %1$s изменения. Ничего не применится, пока ты не нажмёшь.</item>
+        <item quantity="many">Всё или ничего: %1$s изменений. Ничего не применится, пока ты не нажмёшь.</item>
+        <item quantity="other">Всё или ничего: %1$s изменения. Ничего не применится, пока ты не нажмёшь.</item>
+    </plurals>
+    <string name="gym_proposal_settled_applied">Применено: %1$s, %2$s в %3$s.</string>
+    <string name="gym_proposal_settled_turned_down">Отклонено %1$s в %2$s. Ничего не изменилось.</string>
+    <string name="gym_proposal_settled_superseded">После этого предложения изменилось: %1$s. Поэтому оно отложено %2$s в %3$s, и ничего из него не применено.</string>
+    <string name="gym_proposal_this_routine">этот комплекс</string>
+    <string name="gym_proposal_this_workout">эта тренировка</string>
+    <string name="gym_proposal_this_workout_heading">Эта тренировка</string>
+    <string name="gym_proposal_the_routine">комплекс</string>
+    <string name="gym_proposal_set_n">подход %1$s</string>
+    <string name="gym_proposal_sets">подходы</string>
+    <string name="gym_proposal_stale">%1$s Ничего не применено.</string>
+    <string name="gym_proposal_stale_replaced">Это предложение заменено более новым.</string>
+    <string name="gym_proposal_stale_finished">Тренировка уже завершена.</string>
+    <string name="gym_proposal_stale_moved">После этого предложения записано: %1$s.</string>
+    <string name="gym_proposal_stale_a_movement">упражнение</string>
+    <string name="gym_proposal_stale_changed">Тренировка изменилась после этого предложения.</string>
+    <plurals name="gym_proposal_unchanged">
+        <item quantity="one">и %1$s строка без изменений</item>
+        <item quantity="few">и %1$s строки без изменений</item>
+        <item quantity="many">и %1$s строк без изменений</item>
+        <item quantity="other">и %1$s строки без изменений</item>
+    </plurals>
+    <string name="gym_proposal_review">Посмотреть</string>
+    <string name="gym_proposal_apply_hint">Прокрути до конца, чтобы применить.</string>
+    <string name="gym_proposal_still_waiting">всё ещё ждёт</string>
+    <string name="gym_proposal_turn_down_verb">Отклонить</string>
+    <string name="gym_proposal_turn_down_ask">Отклонить?</string>
+    <string name="gym_proposal_turn_down_body">Ничего не изменится.</string>
+    <string name="gym_proposal_turn_down">Отклонить</string>
+    <string name="gym_proposal_sign_in_to_review">Войди, чтобы посмотреть это предложение.</string>
+    <string name="gym_proposal_next_time">в следующий раз</string>
+    <string name="gym_proposal_out_of_date">устарело</string>
+</resources>

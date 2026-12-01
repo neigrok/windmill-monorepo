@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_live_target">%1$s × %2$s</string>
+    <string name="gym_live_target_spoken">%1$s, %2$s</string>
+    <string name="gym_live_no_load_yet">веса пока нет</string>
+    <string name="gym_live_max_reps">макс. повторений</string>
+    <string name="gym_live_logged_spoken">Подход %1$s, записан, %2$s, %3$s</string>
+    <string name="gym_live_logged_here_spoken">Подход %1$s, записан, %2$s, %3$s, на этом устройстве</string>
+    <string name="gym_live_set_n">подход %1$s</string>
+    <string name="gym_live_set_n_of">подход %1$s из %2$s</string>
+    <string name="gym_live_current_spoken">Подход %1$s, текущий, %2$s</string>
+    <string name="gym_live_current_open_spoken">Подход %1$s, текущий</string>
+    <string name="gym_live_planned_spoken">Подход %1$s, запланирован, %2$s</string>
+    <string name="gym_live_exercise_of">Упражнение %1$s из %2$s</string>
+    <string name="gym_live_just_added">только что добавлено</string>
+    <plurals name="gym_live_done_of_planned">
+        <item quantity="one">%1$s из %2$s подхода</item>
+        <item quantity="few">%1$s из %2$s подходов</item>
+        <item quantity="many">%1$s из %2$s подходов</item>
+        <item quantity="other">%1$s из %2$s подхода</item>
+    </plurals>
+    <string name="gym_live_no_sets_yet">подходов пока нет — первая запись начнёт тренировку</string>
+    <string name="gym_live_up_next">Далее</string>
+    <string name="gym_live_up_next_scheme">Далее · %1$s</string>
+    <string name="gym_live_no_sets">Подходов пока нет</string>
+    <plurals name="gym_live_held_offline">
+        <item quantity="one">%1$s подход сохранён только на этом устройстве. Он синхронизируется, когда появится связь.</item>
+        <item quantity="few">%1$s подхода сохранены только на этом устройстве. Они синхронизируются, когда появится связь.</item>
+        <item quantity="many">%1$s подходов сохранены только на этом устройстве. Они синхронизируются, когда появится связь.</item>
+        <item quantity="other">%1$s подхода сохранены только на этом устройстве. Они синхронизируются, когда появится связь.</item>
+    </plurals>
+    <plurals name="gym_live_held_no_answer">
+        <item quantity="one">%1$s подход сохранён только на этом устройстве. Журнал не ответил. Подход синхронизируется, когда журнал станет доступен.</item>
+        <item quantity="few">%1$s подхода сохранены только на этом устройстве. Журнал не ответил. Они синхронизируются, когда журнал станет доступен.</item>
+        <item quantity="many">%1$s подходов сохранены только на этом устройстве. Журнал не ответил. Они синхронизируются, когда журнал станет доступен.</item>
+        <item quantity="other">%1$s подхода сохранены только на этом устройстве. Журнал не ответил. Они синхронизируются, когда журнал станет доступен.</item>
+    </plurals>
+    <plurals name="gym_live_held_sign_in">
+        <item quantity="one">%1$s подход сохранён только на этом устройстве. Войди снова, чтобы его синхронизировать.</item>
+        <item quantity="few">%1$s подхода сохранены только на этом устройстве. Войди снова, чтобы их синхронизировать.</item>
+        <item quantity="many">%1$s подходов сохранены только на этом устройстве. Войди снова, чтобы их синхронизировать.</item>
+        <item quantity="other">%1$s подхода сохранены только на этом устройстве. Войди снова, чтобы их синхронизировать.</item>
+    </plurals>
+    <plurals name="gym_live_held_waiting">
+        <item quantity="one">%1$s подход сохранён только на этом устройстве. Он ждёт синхронизации.</item>
+        <item quantity="few">%1$s подхода сохранены только на этом устройстве. Они ждут синхронизации.</item>
+        <item quantity="many">%1$s подходов сохранены только на этом устройстве. Они ждут синхронизации.</item>
+        <item quantity="other">%1$s подхода сохранены только на этом устройстве. Они ждут синхронизации.</item>
+    </plurals>
+    <string name="gym_live_since_start">С начала</string>
+    <string name="gym_live_since_last_set">С последнего подхода</string>
+</resources>

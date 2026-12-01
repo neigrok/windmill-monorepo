@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_sharing_chooser_title">Trainingslink teilen</string>
+    <string name="gym_sharing_unavailable">Teilen ist hier nicht verfügbar. Kopiere stattdessen den Link.</string>
+    <string name="gym_sharing_copied_announcement">Link kopiert</string>
+    <string name="gym_sharing_offer_title">Dieses Training teilen</string>
+    <string name="gym_sharing_offer">Alle mit dem Link können dieses Training lesen.\nEnthält Satznotizen.\nLinks gelten 30 Tage. Du kannst das Teilen jederzeit beenden.</string>
+    <string name="gym_sharing_get_link">Link erstellen</string>
+    <string name="gym_sharing_working">…</string>
+    <string name="gym_sharing_live_title">Der Link ist aktiv</string>
+    <string name="gym_sharing_live_body">Alle, die diesen Link haben, können genau dieses Training lesen. Ab dem %1$s funktioniert er nicht mehr, und Widerrufen beendet ihn sofort.</string>
+    <string name="gym_sharing_copied">Kopiert</string>
+    <string name="gym_sharing_copy_link">Link kopieren</string>
+    <string name="gym_sharing_share">Teilen</string>
+    <string name="gym_sharing_revoke">Link widerrufen</string>
+    <string name="gym_sharing_dead_title">Der Link ist deaktiviert</string>
+    <string name="gym_sharing_dead_body">Wer ihn noch hat, bekommt nichts. Du kannst jederzeit einen neuen erstellen.</string>
+    <string name="gym_sharing_mint_no_answer">das Protokoll hat nicht geantwortet — der Link wurde nicht erstellt</string>
+    <string name="gym_sharing_revoke_no_answer">das Protokoll hat nicht geantwortet — der Link ist weiterhin aktiv</string>
+</resources>

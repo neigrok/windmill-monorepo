@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_equipment_barbell">বারবেল</string>
+    <string name="gym_equipment_dumbbell">ডাম্বেল</string>
+    <string name="gym_equipment_dumbbells">ডাম্বেল</string>
+    <string name="gym_equipment_one_dumbbell">একটি ডাম্বেল</string>
+    <string name="gym_equipment_two_dumbbells">দুটি ডাম্বেল</string>
+    <string name="gym_equipment_machine">মেশিন</string>
+    <string name="gym_equipment_cable">কেবল</string>
+    <string name="gym_equipment_bodyweight">বডিওয়েট</string>
+    <string name="gym_equipment_kettlebell">কেটলবেল</string>
+    <string name="gym_equipment_other">অন্যান্য</string>
+</resources>

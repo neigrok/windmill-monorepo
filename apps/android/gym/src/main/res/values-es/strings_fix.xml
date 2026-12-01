@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_fix_no_answer">El registro no respondió: esa serie no se cambió.</string>
+    <string name="gym_fix_title">Corregir serie</string>
+    <string name="gym_fix_subtitle_spoken">%1$s, serie %2$s</string>
+    <string name="gym_fix_note_label">Nota de la serie</string>
+    <string name="gym_fix_add_note">Añadir una nota</string>
+    <string name="gym_fix_note_caption">Un apunte para ti, no una instrucción para Coach.</string>
+    <string name="gym_fix_note_too_long">Una nota de serie admite hasta 4000 bytes.</string>
+    <string name="gym_fix_note_counter">%1$s de %2$s bytes</string>
+    <string name="gym_fix_delete_set">Eliminar serie</string>
+    <string name="gym_fix_routine_keeps_targets">%1$s conserva sus objetivos previstos.</string>
+    <string name="gym_fix_save">Guardar corrección</string>
+</resources>

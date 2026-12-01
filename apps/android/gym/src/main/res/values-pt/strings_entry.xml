@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_entry_one_point">Só um separador decimal.</string>
+    <string name="gym_entry_not_a_number">Isso ainda não é um número.</string>
+    <string name="gym_entry_outside_reps">Repetições inteiras, de 1 a %1$s.</string>
+    <string name="gym_entry_reps_hint">repetições inteiras</string>
+    <string name="gym_entry_below_floor">Digite %1$s ou mais, ou cancele para manter %2$s</string>
+    <string name="gym_entry_empty">Digite um número ou cancele para manter %1$s</string>
+</resources>

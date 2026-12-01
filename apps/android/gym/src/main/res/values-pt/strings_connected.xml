@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_connected_reading">Lendo suas conexões…</string>
+    <string name="gym_connected_title">Registro conectado</string>
+    <string name="gym_connected_head">Seu registro, lido pelo ChatGPT ou pelo Claude.</string>
+    <string name="gym_connected_caption">Uma alteração de rotina espera você tocar em Aplicar; o resto entra na hora.</string>
+    <string name="gym_connected_action">Conectar uma ferramenta</string>
+    <string name="gym_connected_action_signed_out">Entre primeiro</string>
+    <string name="gym_connected_opens_in_browser">abre no seu navegador</string>
+    <string name="gym_connected_disclosure">Como funciona</string>
+    <string name="gym_connected_how_url">Uma URL colada na sua ferramenta. Seu navegador abre uma vez para aprovar.</string>
+    <string name="gym_connected_how_share">Um treino compartilhado fica público por 30 dias, até você encerrar.</string>
+    <string name="gym_connected_how_no_apply">Nenhuma ferramenta pode aplicar uma proposta ou editar uma série registrada.</string>
+    <string name="gym_connected_how_delete">Excluir é aprovado separadamente, e um descarte é permanente.</string>
+    <string name="gym_connected_how_end">Encerre uma conexão em Configurações → Ferramentas conectadas; uma chave, em Chaves de API.</string>
+    <string name="gym_connected_connected_head">Conectado</string>
+    <string name="gym_connected_unnamed_grant">Uma ferramenta conectada</string>
+    <string name="gym_connected_unnamed_key">Uma chave fixa</string>
+    <string name="gym_connected_unread">Não foi possível ler suas conexões.</string>
+    <string name="gym_connected_offline">Conecte-se à internet para ver suas conexões.</string>
+    <string name="gym_connected_whole_account">conta inteira</string>
+    <string name="gym_connected_api_key">Chave de API</string>
+    <string name="gym_connected_since">desde %1$s</string>
+    <string name="gym_connected_level_read">Ler</string>
+    <string name="gym_connected_level_read_meta">séries, treinos, rotinas, recordes, notas, pesagens</string>
+    <string name="gym_connected_level_read_held">ler</string>
+    <string name="gym_connected_level_write">Escrever</string>
+    <string name="gym_connected_level_write_meta">registra séries · salva notas · adiciona rotinas · compartilha treinos · propõe alterações</string>
+    <string name="gym_connected_level_write_held">escrever</string>
+    <string name="gym_connected_level_delete">Excluir</string>
+    <string name="gym_connected_level_delete_meta">descarta um treino · encerra um compartilhamento</string>
+    <string name="gym_connected_level_delete_held">excluir</string>
+</resources>

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_phone_title">এই ফোনে</string>
+    <plurals name="gym_phone_workouts_count">
+        <item quantity="one">%1$sটি ওয়ার্কআউট</item>
+        <item quantity="other">%1$sটি ওয়ার্কআউট</item>
+    </plurals>
+    <string name="gym_phone_saved_training">সেভ করা ট্রেনিং</string>
+    <string name="gym_phone_adding_progress">যোগ হচ্ছে…</string>
+    <plurals name="gym_phone_need_you_count">
+        <item quantity="one">%1$sটিতে আপনাকে লাগবে</item>
+        <item quantity="other">%1$sটিতে আপনাকে লাগবে</item>
+    </plurals>
+    <string name="gym_phone_needs_you_status">আপনাকে লাগবে</string>
+    <string name="gym_phone_needs_you_heading">আপনাকে লাগবে</string>
+    <string name="gym_phone_adding_heading">যোগ হচ্ছে</string>
+    <string name="gym_phone_today">আজ</string>
+    <string name="gym_phone_keep_as_finished">শেষ হিসেবে রাখুন</string>
+    <string name="gym_phone_fix_workout">ওয়ার্কআউট ঠিক করুন</string>
+    <string name="gym_phone_discard_workout">ওয়ার্কআউট বাদ দিন</string>
+    <string name="gym_phone_keep_failed">মূল ওয়ার্কআউটটি এখনো এই ফোনে সেভ করা আছে। ‘শেষ হিসেবে রাখুন’ সম্পন্ন করা যায়নি।</string>
+    <string name="gym_phone_retry_failed">মূল ওয়ার্কআউটটি এখনো এই ফোনে সেভ করা আছে। ‘আবার চেষ্টা করুন’ সম্পন্ন করা যায়নি।</string>
+    <string name="gym_phone_fix_failed">মূল ওয়ার্কআউটটি এখনো এই ফোনে সেভ করা আছে। ‘ওয়ার্কআউট ঠিক করুন’ সম্পন্ন করা যায়নি।</string>
+    <string name="gym_phone_discard_failed">মূল ওয়ার্কআউটটি এখনো এই ফোনে সেভ করা আছে। ‘ওয়ার্কআউট বাদ দিন’ সম্পন্ন করা যায়নি।</string>
+    <string name="gym_phone_reason_open_workout">আপনার অ্যাকাউন্টে একটি ওয়ার্কআউট খোলা আছে — এটি শেষ হিসেবে রাখুন।</string>
+    <string name="gym_phone_reason_overlap">আরেকটি ওয়ার্কআউটের সময়ের সঙ্গে মিলে যায় — এর সময় ঠিক করুন।</string>
+    <string name="gym_phone_reason_bad_time">একটি সময় সঠিক নয় — এর সময় ঠিক করুন।</string>
+    <string name="gym_phone_duration">সময়কাল</string>
+    <string name="gym_phone_sets">সেট</string>
+    <string name="gym_phone_volume">ভলিউম</string>
+    <string name="gym_phone_started">শুরু</string>
+    <string name="gym_phone_finished">শেষ</string>
+    <string name="gym_phone_not_finished">শেষ হয়নি</string>
+    <string name="gym_phone_mark_finished">শেষ হিসেবে চিহ্নিত করুন</string>
+    <string name="gym_phone_save_and_retry">সেভ করে আবার চেষ্টা করুন</string>
+    <string name="gym_phone_times">সময়</string>
+    <string name="gym_phone_linked_to">যুক্ত: %1$s</string>
+    <string name="gym_phone_use_date">এই তারিখ নিন</string>
+    <string name="gym_phone_started_time">শুরুর সময়</string>
+    <string name="gym_phone_finished_time">শেষের সময়</string>
+    <string name="gym_phone_use_time">এই সময় নিন</string>
+    <plurals name="gym_phone_held_workouts">
+        <item quantity="one">%1$sটি ওয়ার্কআউট</item>
+        <item quantity="other">%1$sটি ওয়ার্কআউট</item>
+    </plurals>
+    <plurals name="gym_phone_held_routines">
+        <item quantity="one">%1$sটি রুটিন</item>
+        <item quantity="other">%1$sটি রুটিন</item>
+    </plurals>
+    <plurals name="gym_phone_held_weigh_ins">
+        <item quantity="one">%1$sটি ওজন এন্ট্রি</item>
+        <item quantity="other">%1$sটি ওজন এন্ট্রি</item>
+    </plurals>
+    <plurals name="gym_phone_held_movements">
+        <item quantity="one">%1$sটি ব্যায়াম</item>
+        <item quantity="other">%1$sটি ব্যায়াম</item>
+    </plurals>
+    <plurals name="gym_phone_held_notes">
+        <item quantity="one">%1$sটি নোট</item>
+        <item quantity="other">%1$sটি নোট</item>
+    </plurals>
+    <plurals name="gym_phone_held_conversations">
+        <item quantity="one">%1$sটি কথোপকথন</item>
+        <item quantity="other">%1$sটি কথোপকথন</item>
+    </plurals>
+    <plurals name="gym_phone_held_journal_pages">
+        <item quantity="one">জার্নালের %1$sটি পাতা</item>
+        <item quantity="other">জার্নালের %1$sটি পাতা</item>
+    </plurals>
+    <string name="gym_phone_held_training">ট্রেনিংয়ের ডেটা</string>
+    <string name="gym_phone_list_next">%1$s, %2$s</string>
+    <string name="gym_phone_list_last">%1$s ও %2$s</string>
+    <string name="gym_phone_sign_in_question_it">সাইন ইন করার আগের %1$s এই ফোনে আছে। আপনার অ্যাকাউন্টে আগে থেকেই ট্রেনিংয়ের ডেটা আছে। এটি যোগ করুন, অথবা এই ফোন থেকে বাদ দিন।</string>
+    <string name="gym_phone_sign_in_question_them">সাইন ইন করার আগের %1$s এই ফোনে আছে। আপনার অ্যাকাউন্টে আগে থেকেই ট্রেনিংয়ের ডেটা আছে। এগুলো যোগ করুন, অথবা এই ফোন থেকে বাদ দিন।</string>
+    <string name="gym_phone_discard_training_title">এই ফোনের ট্রেনিং বাদ দেবেন?</string>
+    <string name="gym_phone_discard_held_title">%1$s বাদ দেবেন?</string>
+    <string name="gym_phone_discard_all_title">সবটাই বাদ দেবেন?</string>
+    <string name="gym_phone_discard_held_body">%1$s এই ফোন থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
+    <string name="gym_phone_discard_it_body">এটি এই ফোন থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
+    <string name="gym_phone_discard_them_body">এগুলো এই ফোন থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
+</resources>

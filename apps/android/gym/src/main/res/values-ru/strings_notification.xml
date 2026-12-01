@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_notification_channel">Тренировка</string>
+    <string name="gym_notification_text">%1$s · %2$s · %3$s</string>
+    <string name="gym_notification_big_text">%1$s · %2$s\n%3$s</string>
+    <string name="gym_notification_open_workout">Открыть тренировку</string>
+    <string name="gym_notification_log_set">Записать подход</string>
+    <string name="gym_notification_tile_label">Тренировка</string>
+    <string name="gym_notification_tile_off">Выкл.</string>
+    <string name="gym_notification_tile_description">Тренировка, %1$s</string>
+    <string name="gym_notification_rack">%1$s кг × %2$s</string>
+    <string name="gym_notification_rack_open">Открыть тренировку</string>
+    <string name="gym_notification_choose_movement">Выбрать упражнение</string>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_equipment_barbell">Штанга</string>
+    <string name="gym_equipment_dumbbell">Гантели</string>
+    <string name="gym_equipment_dumbbells">Гантели</string>
+    <string name="gym_equipment_one_dumbbell">Одна гантель</string>
+    <string name="gym_equipment_two_dumbbells">Две гантели</string>
+    <string name="gym_equipment_machine">Тренажёр</string>
+    <string name="gym_equipment_cable">Блок</string>
+    <string name="gym_equipment_bodyweight">Свой вес</string>
+    <string name="gym_equipment_kettlebell">Гиря</string>
+    <string name="gym_equipment_other">Другое</string>
+</resources>

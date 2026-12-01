@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_logger_finish">Terminar</string>
+    <string name="gym_logger_coach">Coach</string>
+    <string name="gym_logger_hide_workout">Ocultar entrenamiento</string>
+    <string name="gym_logger_picker_title">¿Qué vas a levantar?</string>
+    <string name="gym_logger_picker_plan_walked">no queda nada de este plan por recorrer</string>
+    <string name="gym_logger_workout_changed_reopen">El entrenamiento cambió. Vuelve a abrir esto.</string>
+    <string name="gym_logger_check_before_logging">Revisa el peso y las repeticiones antes de registrar.</string>
+    <string name="gym_logger_add_movement">Añadir ejercicio</string>
+    <string name="gym_logger_workout_closed">ese entrenamiento ya no está abierto</string>
+    <string name="gym_logger_open_this_workout">abrir este entrenamiento</string>
+    <string name="gym_logger_previous_movement">Ejercicio anterior</string>
+    <string name="gym_logger_next_movement">Siguiente ejercicio</string>
+    <string name="gym_logger_fix_this_set">corregir esta serie</string>
+    <string name="gym_logger_log_set">Registrar serie</string>
+    <string name="gym_logger_workout_time">Tiempo de entrenamiento</string>
+    <string name="gym_logger_clock_spoken">%1$s, %2$s</string>
+    <string name="gym_logger_this_workout">Este entrenamiento</string>
+    <string name="gym_logger_remove_movement">Quitar ejercicio</string>
+    <string name="gym_logger_movement_not_removed">No se pudo quitar el ejercicio. Revisa el entrenamiento actual.</string>
+    <string name="gym_logger_reorder_named">Reordenar %1$s</string>
+    <string name="gym_logger_walk_to_named">ir a %1$s</string>
+    <string name="gym_logger_just_added">Recién añadido</string>
+    <string name="gym_logger_current_movement">Ejercicio actual</string>
+    <string name="gym_logger_just_added_current">Recién añadido, Ejercicio actual</string>
+    <string name="gym_logger_notification_off">Notificación desactivada</string>
+    <string name="gym_logger_show">Mostrar</string>
+    <string name="gym_logger_load">Peso</string>
+    <string name="gym_logger_reps">Reps</string>
+    <string name="gym_logger_reps_unit">reps</string>
+    <string name="gym_logger_stepper_spoken">%1$s, %2$s</string>
+    <string name="gym_logger_decrease">Reducir</string>
+    <string name="gym_logger_increase">Aumentar</string>
+    <string name="gym_logger_decrease_named">Reducir %1$s</string>
+    <string name="gym_logger_increase_named">Aumentar %1$s</string>
+    <string name="gym_logger_workout_in_progress">%1$s, en curso</string>
+    <string name="gym_logger_saving">Guardando…</string>
+    <string name="gym_logger_discard_workout_title">¿Descartar este entrenamiento?</string>
+    <plurals name="gym_logger_discard_workout_body">
+        <item quantity="one">Esto elimina el entrenamiento con %1$s serie. No se puede deshacer.</item>
+        <item quantity="many">Esto elimina el entrenamiento y sus %1$s de series. No se puede deshacer.</item>
+        <item quantity="other">Esto elimina el entrenamiento y sus %1$s series. No se puede deshacer.</item>
+    </plurals>
+    <string name="gym_logger_workout_changed_check">El entrenamiento cambió. Revisa la serie actual.</string>
+    <plurals name="gym_logger_assembly_logged">
+        <item quantity="one">%1$s serie registrada · %2$s</item>
+        <item quantity="many">%1$s de series registradas · %2$s</item>
+        <item quantity="other">%1$s series registradas · %2$s</item>
+    </plurals>
+</resources>

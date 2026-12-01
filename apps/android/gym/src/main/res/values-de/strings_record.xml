@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_record_edit_movement">Übung bearbeiten</string>
+    <string name="gym_record_unavailable">Profil nicht verfügbar</string>
+    <string name="gym_record_reading">Dein Protokoll wird gelesen…</string>
+    <string name="gym_record_earlier_records">Frühere Rekorde</string>
+    <string name="gym_record_recent_sets">Letzte Sätze</string>
+    <string name="gym_record_estimated_strength">Geschätzte Kraft</string>
+    <string name="gym_record_twelve_weeks">12 Wochen</string>
+    <string name="gym_record_all">Alle</string>
+    <string name="gym_record_no_eligible_estimate">Keine gültige Schätzung in diesem Zeitraum.</string>
+    <string name="gym_record_workout_estimates">Schätzungen pro Training</string>
+    <string name="gym_record_earlier_workout">Früheres Training</string>
+    <string name="gym_record_later_workout">Späteres Training</string>
+    <string name="gym_record_no_data_range">Keine Daten · %1$s – %2$s</string>
+    <string name="gym_record_tile_best">Bestes e1RM</string>
+    <string name="gym_record_tile_heaviest">Schwerstes</string>
+    <string name="gym_record_tile_most_reps">Meiste Wdh.</string>
+    <string name="gym_record_tile_kg_on">kg · %1$s</string>
+    <string name="gym_record_tile_no_added_load">Wdh. · ohne Zusatzgewicht</string>
+    <string name="gym_record_untrained">Für diese Übung ist noch nichts eingetragen. Der erste Satz, den du einträgst, erscheint hier.</string>
+    <string name="gym_record_no_estimate">Noch keine gültige Schätzung. Schätzungen nutzen Sätze mit 1–10 Wiederholungen.</string>
+    <string name="gym_record_progress_point">%1$s kg geschätzt · %2$s · %3$s</string>
+    <string name="gym_record_point_standing_best">%1$s, aktueller Bestwert</string>
+    <string name="gym_record_no_workout_range">Kein Training · %1$s – %2$s</string>
+    <string name="gym_record_read_no_answer">das Protokoll hat nicht geantwortet — dein Profil ließ sich nicht lesen.</string>
+    <string name="gym_record_edit_no_answer">das Protokoll hat nicht geantwortet — die Übung wurde nicht geändert.</string>
+    <string name="gym_record_last_twelve_weeks">Letzte 12 Wochen</string>
+</resources>

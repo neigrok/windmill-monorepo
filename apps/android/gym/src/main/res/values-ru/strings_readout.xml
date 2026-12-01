@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="gym_readout_reps">
+        <item quantity="one">%1$s повторение</item>
+        <item quantity="few">%1$s повторения</item>
+        <item quantity="many">%1$s повторений</item>
+        <item quantity="other">%1$s повторения</item>
+    </plurals>
+    <string name="gym_readout_max">макс.</string>
+    <string name="gym_readout_last">прошлый</string>
+    <string name="gym_readout_open">свободно</string>
+    <string name="gym_readout_set">%1$s × %2$s</string>
+    <string name="gym_readout_scheme">%1$s × %2$s</string>
+    <string name="gym_readout_scheme_load">%1$s × %2$s · %3$s</string>
+    <string name="gym_readout_scheme_kg">%1$s кг</string>
+    <string name="gym_readout_scheme_unit">%1$s %2$s</string>
+    <string name="gym_readout_reps_to_max">%1$s–макс.</string>
+    <string name="gym_readout_load_to_last">%1$s–прошлый</string>
+    <string name="gym_readout_free_workout">Свободная тренировка</string>
+    <string name="gym_readout_e1rm">1ПМ %1$s</string>
+    <string name="gym_readout_today_at">сегодня · %1$s</string>
+    <string name="gym_readout_today">сегодня</string>
+    <string name="gym_readout_yesterday">вчера</string>
+    <plurals name="gym_readout_days_ago">
+        <item quantity="one">%1$s день назад</item>
+        <item quantity="few">%1$s дня назад</item>
+        <item quantity="many">%1$s дней назад</item>
+        <item quantity="other">%1$s дня назад</item>
+    </plurals>
+    <string name="gym_readout_minutes_short">%1$s мин</string>
+    <string name="gym_readout_hours_short">%1$s ч %2$s мин</string>
+    <plurals name="gym_readout_sets">
+        <item quantity="one">%1$s подход</item>
+        <item quantity="few">%1$s подхода</item>
+        <item quantity="many">%1$s подходов</item>
+        <item quantity="other">%1$s подхода</item>
+    </plurals>
+    <plurals name="gym_readout_workouts">
+        <item quantity="one">%1$s тренировка</item>
+        <item quantity="few">%1$s тренировки</item>
+        <item quantity="many">%1$s тренировок</item>
+        <item quantity="other">%1$s тренировки</item>
+    </plurals>
+    <string name="gym_readout_kg">кг</string>
+    <string name="gym_readout_kg_each">кг каждая</string>
+    <string name="gym_readout_kg_total">кг всего</string>
+    <string name="gym_readout_kg_added">кг доп.</string>
+    <string name="gym_readout_kilograms">%1$s кг</string>
+</resources>

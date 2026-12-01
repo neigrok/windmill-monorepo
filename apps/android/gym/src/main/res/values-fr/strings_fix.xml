@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_fix_no_answer">Le carnet n’a pas répondu — la série n’a pas été modifiée.</string>
+    <string name="gym_fix_title">Corriger la série</string>
+    <string name="gym_fix_subtitle_spoken">%1$s, série %2$s</string>
+    <string name="gym_fix_note_label">Note de série</string>
+    <string name="gym_fix_add_note">Ajouter une note</string>
+    <string name="gym_fix_note_caption">Une trace pour toi — pas une consigne pour Coach.</string>
+    <string name="gym_fix_note_too_long">Une note de série est limitée à 4000 octets.</string>
+    <string name="gym_fix_note_counter">%1$s sur %2$s octets</string>
+    <string name="gym_fix_delete_set">Supprimer la série</string>
+    <string name="gym_fix_routine_keeps_targets">%1$s garde ses objectifs prévus.</string>
+    <string name="gym_fix_save">Enregistrer</string>
+</resources>

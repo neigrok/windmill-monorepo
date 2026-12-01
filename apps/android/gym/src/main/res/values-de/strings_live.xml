@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_live_target">%1$s × %2$s</string>
+    <string name="gym_live_target_spoken">%1$s, %2$s</string>
+    <string name="gym_live_no_load_yet">noch kein Gewicht</string>
+    <string name="gym_live_max_reps">max. Wdh.</string>
+    <string name="gym_live_logged_spoken">Satz %1$s, eingetragen, %2$s, %3$s</string>
+    <string name="gym_live_logged_here_spoken">Satz %1$s, eingetragen, %2$s, %3$s, auf diesem Gerät</string>
+    <string name="gym_live_set_n">Satz %1$s</string>
+    <string name="gym_live_set_n_of">Satz %1$s von %2$s</string>
+    <string name="gym_live_current_spoken">Satz %1$s, aktuell, %2$s</string>
+    <string name="gym_live_current_open_spoken">Satz %1$s, aktuell</string>
+    <string name="gym_live_planned_spoken">Satz %1$s, geplant, %2$s</string>
+    <string name="gym_live_exercise_of">Übung %1$s von %2$s</string>
+    <string name="gym_live_just_added">gerade hinzugefügt</string>
+    <plurals name="gym_live_done_of_planned">
+        <item quantity="one">%1$s von %2$s Satz</item>
+        <item quantity="other">%1$s von %2$s Sätzen</item>
+    </plurals>
+    <string name="gym_live_no_sets_yet">noch keine Sätze — mit dem ersten geht es los</string>
+    <string name="gym_live_up_next">Als Nächstes</string>
+    <string name="gym_live_up_next_scheme">Als Nächstes · %1$s</string>
+    <string name="gym_live_no_sets">Noch keine Sätze</string>
+    <plurals name="gym_live_held_offline">
+        <item quantity="one">%1$s Satz ist nur auf diesem Gerät gespeichert. Er wird synchronisiert, sobald du online bist.</item>
+        <item quantity="other">%1$s Sätze sind nur auf diesem Gerät gespeichert. Sie werden synchronisiert, sobald du online bist.</item>
+    </plurals>
+    <plurals name="gym_live_held_no_answer">
+        <item quantity="one">%1$s Satz ist nur auf diesem Gerät gespeichert. Das Protokoll hat nicht geantwortet. Er wird synchronisiert, sobald es erreichbar ist.</item>
+        <item quantity="other">%1$s Sätze sind nur auf diesem Gerät gespeichert. Das Protokoll hat nicht geantwortet. Sie werden synchronisiert, sobald es erreichbar ist.</item>
+    </plurals>
+    <plurals name="gym_live_held_sign_in">
+        <item quantity="one">%1$s Satz ist nur auf diesem Gerät gespeichert. Melde dich erneut an, um ihn zu synchronisieren.</item>
+        <item quantity="other">%1$s Sätze sind nur auf diesem Gerät gespeichert. Melde dich erneut an, um diese Sätze zu synchronisieren.</item>
+    </plurals>
+    <plurals name="gym_live_held_waiting">
+        <item quantity="one">%1$s Satz ist nur auf diesem Gerät gespeichert. Er wartet auf die Synchronisierung.</item>
+        <item quantity="other">%1$s Sätze sind nur auf diesem Gerät gespeichert. Sie warten auf die Synchronisierung.</item>
+    </plurals>
+    <string name="gym_live_since_start">Seit Start</string>
+    <string name="gym_live_since_last_set">Seit letztem Satz</string>
+</resources>

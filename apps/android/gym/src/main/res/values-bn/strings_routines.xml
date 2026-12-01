@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_routines_title">রুটিন</string>
+    <string name="gym_routines_new_routine">নতুন রুটিন</string>
+    <string name="gym_routines_empty">এখনো কোনো রুটিন নেই।</string>
+    <string name="gym_routines_delete_named">%1$s মুছুন</string>
+    <string name="gym_routines_more_named">%1$s: আরও বিকল্প</string>
+    <string name="gym_routines_open_named">%1$s খুলুন</string>
+    <string name="gym_routines_gone">এই রুটিনটি আর আপনার প্রোগ্রামে নেই। এর জন্য আপনি যা লগ করেছেন, সব এখনো লগে আছে।</string>
+    <string name="gym_routines_movement_yours">%1$s · আপনার</string>
+    <string name="gym_routines_start_workout">ওয়ার্কআউট শুরু করুন</string>
+    <string name="gym_routines_edit_routine">রুটিন এডিট করুন</string>
+</resources>

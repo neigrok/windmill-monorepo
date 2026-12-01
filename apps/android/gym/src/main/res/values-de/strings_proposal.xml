@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_proposal_source_coach">Coach</string>
+    <string name="gym_proposal_source_connected_agent">dein verbundener Agent</string>
+    <string name="gym_proposal_source_your_agent">Dein Agent</string>
+    <string name="gym_proposal_wrote">%1$s schrieb:</string>
+    <string name="gym_proposal_removed_from">aus %1$s entfernt</string>
+    <string name="gym_proposal_removed_never_logged">aus %1$s entfernt · nie eingetragen</string>
+    <plurals name="gym_proposal_removed_kept">
+        <item quantity="one">aus %1$s entfernt · %2$s eingetragener Satz bleibt</item>
+        <item quantity="other">aus %1$s entfernt · %2$s eingetragene Sätze bleiben</item>
+    </plurals>
+    <string name="gym_proposal_receipt_removed">Übernommen · %1$s · Routine entfernt</string>
+    <string name="gym_proposal_receipt_applied">Übernommen · %1$s · %2$s</string>
+    <string name="gym_proposal_receipt_turned_down">Abgelehnt · nichts geändert.</string>
+    <string name="gym_proposal_byline">von %1$s · %2$s</string>
+    <string name="gym_proposal_summary_remove">Ein Vorschlag, %1$s zu entfernen.</string>
+    <string name="gym_proposal_summary_changes">%1$s an %2$s.</string>
+    <string name="gym_proposal_a_removal">eine Entfernung</string>
+    <plurals name="gym_proposal_changes">
+        <item quantity="one">%1$s Änderung</item>
+        <item quantity="other">%1$s Änderungen</item>
+    </plurals>
+    <string name="gym_proposal_remove_routine">%1$s entfernen</string>
+    <string name="gym_proposal_apply">Übernehmen</string>
+    <string name="gym_proposal_apply_all">Alle %1$s übernehmen</string>
+    <string name="gym_proposal_atomic_remove">Die Routine fällt weg, deine eingetragenen Sätze bleiben. Nichts wird entfernt, bevor du tippst.</string>
+    <string name="gym_proposal_atomic_one">Nichts wird übernommen, bevor du tippst.</string>
+    <plurals name="gym_proposal_atomic_all">
+        <item quantity="one">Alle %1$s oder keine. Nichts wird übernommen, bevor du tippst.</item>
+        <item quantity="other">Alle %1$s oder keine. Nichts wird übernommen, bevor du tippst.</item>
+    </plurals>
+    <string name="gym_proposal_settled_applied">Übernommen für %1$s, %2$s um %3$s.</string>
+    <string name="gym_proposal_settled_turned_down">Abgelehnt, %1$s um %2$s. Nichts wurde geändert.</string>
+    <string name="gym_proposal_settled_superseded">Nachdem dies geschrieben wurde, hat sich %1$s geändert, daher wurde es %2$s um %3$s zurückgestellt. Nichts davon wurde übernommen.</string>
+    <string name="gym_proposal_this_routine">diese Routine</string>
+    <string name="gym_proposal_this_workout">dieses Training</string>
+    <string name="gym_proposal_this_workout_heading">Dieses Training</string>
+    <string name="gym_proposal_the_routine">die Routine</string>
+    <string name="gym_proposal_set_n">Satz %1$s</string>
+    <string name="gym_proposal_sets">Sätze</string>
+    <string name="gym_proposal_stale">%1$s Nichts wurde übernommen.</string>
+    <string name="gym_proposal_stale_replaced">Ein neuerer Vorschlag hat diesen ersetzt.</string>
+    <string name="gym_proposal_stale_finished">Dieses Training ist beendet.</string>
+    <string name="gym_proposal_stale_moved">Du hast seit diesem Vorschlag %1$s eingetragen.</string>
+    <string name="gym_proposal_stale_a_movement">eine Übung</string>
+    <string name="gym_proposal_stale_changed">Dieses Training wurde nach diesem Vorschlag geändert.</string>
+    <plurals name="gym_proposal_unchanged">
+        <item quantity="one">und %1$s Zeile unverändert</item>
+        <item quantity="other">und %1$s Zeilen unverändert</item>
+    </plurals>
+    <string name="gym_proposal_review">Prüfen</string>
+    <string name="gym_proposal_apply_hint">Scrolle bis zum Ende, um zu übernehmen.</string>
+    <string name="gym_proposal_still_waiting">wartet noch</string>
+    <string name="gym_proposal_turn_down_verb">Ablehnen</string>
+    <string name="gym_proposal_turn_down_ask">Ablehnen?</string>
+    <string name="gym_proposal_turn_down_body">Nichts ändert sich.</string>
+    <string name="gym_proposal_turn_down">Ablehnen</string>
+    <string name="gym_proposal_sign_in_to_review">Melde dich an, um diesen Vorschlag zu prüfen.</string>
+    <string name="gym_proposal_next_time">beim nächsten Mal</string>
+    <string name="gym_proposal_out_of_date">veraltet</string>
+</resources>

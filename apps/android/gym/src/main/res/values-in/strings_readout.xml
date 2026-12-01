@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="gym_readout_reps">
+        <item quantity="other">%1$s rep</item>
+    </plurals>
+    <string name="gym_readout_max">maks</string>
+    <string name="gym_readout_last">terakhir</string>
+    <string name="gym_readout_open">bebas</string>
+    <string name="gym_readout_set">%1$s × %2$s</string>
+    <string name="gym_readout_scheme">%1$s × %2$s</string>
+    <string name="gym_readout_scheme_load">%1$s × %2$s · %3$s</string>
+    <string name="gym_readout_scheme_kg">%1$s kg</string>
+    <string name="gym_readout_scheme_unit">%1$s %2$s</string>
+    <string name="gym_readout_reps_to_max">%1$s–maks</string>
+    <string name="gym_readout_load_to_last">%1$s–terakhir</string>
+    <string name="gym_readout_free_workout">Latihan bebas</string>
+    <string name="gym_readout_e1rm">e1RM %1$s</string>
+    <string name="gym_readout_today_at">hari ini · %1$s</string>
+    <string name="gym_readout_today">hari ini</string>
+    <string name="gym_readout_yesterday">kemarin</string>
+    <plurals name="gym_readout_days_ago">
+        <item quantity="other">%1$s hari yang lalu</item>
+    </plurals>
+    <string name="gym_readout_minutes_short">%1$s mnt</string>
+    <string name="gym_readout_hours_short">%1$s j %2$s mnt</string>
+    <plurals name="gym_readout_sets">
+        <item quantity="other">%1$s set</item>
+    </plurals>
+    <plurals name="gym_readout_workouts">
+        <item quantity="other">%1$s latihan</item>
+    </plurals>
+    <string name="gym_readout_kg">kg</string>
+    <string name="gym_readout_kg_each">kg masing-masing</string>
+    <string name="gym_readout_kg_total">kg total</string>
+    <string name="gym_readout_kg_added">kg tambahan</string>
+    <string name="gym_readout_kilograms">%1$s kg</string>
+</resources>

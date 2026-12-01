@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_connected_reading">Загружаем твои подключения…</string>
+    <string name="gym_connected_title">Подключённый журнал</string>
+    <string name="gym_connected_head">Журнал, который могут читать ChatGPT или Claude.</string>
+    <string name="gym_connected_caption">Изменение комплекса ждёт, пока ты нажмёшь «Применить»; остальное записывается сразу.</string>
+    <string name="gym_connected_action">Подключить инструмент</string>
+    <string name="gym_connected_action_signed_out">Сначала войди</string>
+    <string name="gym_connected_opens_in_browser">откроется в браузере</string>
+    <string name="gym_connected_disclosure">Как это работает</string>
+    <string name="gym_connected_how_url">Один URL вставляется в твой инструмент. Браузер откроется один раз для подтверждения.</string>
+    <string name="gym_connected_how_share">Тренировка по ссылке открыта всем 30 дней, пока ты не отключишь ссылку.</string>
+    <string name="gym_connected_how_no_apply">Ни один инструмент не может применить предложение или изменить записанный подход.</string>
+    <string name="gym_connected_how_delete">Удаление подтверждается отдельно, и удалённое не вернуть.</string>
+    <string name="gym_connected_how_end">Отключить подключение можно в «Настройки → Подключённые инструменты», ключ — в «API-ключи».</string>
+    <string name="gym_connected_connected_head">Подключено</string>
+    <string name="gym_connected_unnamed_grant">Подключённый инструмент</string>
+    <string name="gym_connected_unnamed_key">Постоянный ключ</string>
+    <string name="gym_connected_unread">Не удалось загрузить твои подключения.</string>
+    <string name="gym_connected_offline">Подключись к интернету, чтобы увидеть свои подключения.</string>
+    <string name="gym_connected_whole_account">весь аккаунт</string>
+    <string name="gym_connected_api_key">API-ключ</string>
+    <string name="gym_connected_since">подключено: %1$s</string>
+    <string name="gym_connected_level_read">Чтение</string>
+    <string name="gym_connected_level_read_meta">подходы, тренировки, комплексы, рекорды, заметки, взвешивания</string>
+    <string name="gym_connected_level_read_held">чтение</string>
+    <string name="gym_connected_level_write">Запись</string>
+    <string name="gym_connected_level_write_meta">записывает подходы · сохраняет заметки · добавляет комплексы · делится тренировками · предлагает изменения</string>
+    <string name="gym_connected_level_write_held">запись</string>
+    <string name="gym_connected_level_delete">Удаление</string>
+    <string name="gym_connected_level_delete_meta">удаляет тренировку · отключает ссылку</string>
+    <string name="gym_connected_level_delete_held">удаление</string>
+</resources>

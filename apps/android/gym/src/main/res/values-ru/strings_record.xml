@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_record_edit_movement">Изменить упражнение</string>
+    <string name="gym_record_unavailable">Карточка недоступна</string>
+    <string name="gym_record_reading">Загружаем твой журнал…</string>
+    <string name="gym_record_earlier_records">Прежние рекорды</string>
+    <string name="gym_record_recent_sets">Последние подходы</string>
+    <string name="gym_record_estimated_strength">Расчётная сила</string>
+    <string name="gym_record_twelve_weeks">12 недель</string>
+    <string name="gym_record_all">Всё</string>
+    <string name="gym_record_no_eligible_estimate">За этот период нет подходящей оценки.</string>
+    <string name="gym_record_workout_estimates">Оценки по тренировкам</string>
+    <string name="gym_record_earlier_workout">Предыдущая тренировка</string>
+    <string name="gym_record_later_workout">Следующая тренировка</string>
+    <string name="gym_record_no_data_range">Нет данных · %1$s – %2$s</string>
+    <string name="gym_record_tile_best">Лучший 1ПМ</string>
+    <string name="gym_record_tile_heaviest">Макс. вес</string>
+    <string name="gym_record_tile_most_reps">Макс. повторений</string>
+    <string name="gym_record_tile_kg_on">кг · %1$s</string>
+    <string name="gym_record_tile_no_added_load">повт. · без доп. веса</string>
+    <string name="gym_record_untrained">Для этого упражнения пока ничего не записано. Первый записанный подход появится здесь.</string>
+    <string name="gym_record_no_estimate">Подходящей оценки пока нет. Для оценки нужны подходы на 1–10 повторений.</string>
+    <string name="gym_record_progress_point">%1$s кг расч. · %2$s · %3$s</string>
+    <string name="gym_record_point_standing_best">%1$s, действующий рекорд</string>
+    <string name="gym_record_no_workout_range">Нет тренировок · %1$s – %2$s</string>
+    <string name="gym_record_read_no_answer">журнал не ответил — карточку не удалось загрузить.</string>
+    <string name="gym_record_edit_no_answer">журнал не ответил — упражнение не изменено.</string>
+    <string name="gym_record_last_twelve_weeks">Последние 12 недель</string>
+</resources>

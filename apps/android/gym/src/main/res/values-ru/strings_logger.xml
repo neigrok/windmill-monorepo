@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_logger_finish">Завершить</string>
+    <string name="gym_logger_coach">Coach</string>
+    <string name="gym_logger_hide_workout">Скрыть тренировку</string>
+    <string name="gym_logger_picker_title">Какое упражнение?</string>
+    <string name="gym_logger_picker_plan_walked">в плане больше не осталось упражнений</string>
+    <string name="gym_logger_workout_changed_reopen">Тренировка изменилась. Открой это снова.</string>
+    <string name="gym_logger_check_before_logging">Проверь вес и повторения перед записью.</string>
+    <string name="gym_logger_add_movement">Добавить упражнение</string>
+    <string name="gym_logger_workout_closed">эта тренировка больше не открыта</string>
+    <string name="gym_logger_open_this_workout">открыть эту тренировку</string>
+    <string name="gym_logger_previous_movement">Предыдущее упражнение</string>
+    <string name="gym_logger_next_movement">Следующее упражнение</string>
+    <string name="gym_logger_fix_this_set">исправить этот подход</string>
+    <string name="gym_logger_log_set">Записать подход</string>
+    <string name="gym_logger_workout_time">Время тренировки</string>
+    <string name="gym_logger_clock_spoken">%1$s, %2$s</string>
+    <string name="gym_logger_this_workout">Эта тренировка</string>
+    <string name="gym_logger_remove_movement">Убрать упражнение</string>
+    <string name="gym_logger_movement_not_removed">Не удалось убрать упражнение. Проверь текущую тренировку.</string>
+    <string name="gym_logger_reorder_named">Переместить «%1$s»</string>
+    <string name="gym_logger_walk_to_named">перейти к «%1$s»</string>
+    <string name="gym_logger_just_added">Только что добавлено</string>
+    <string name="gym_logger_current_movement">Текущее упражнение</string>
+    <string name="gym_logger_just_added_current">Только что добавлено, текущее упражнение</string>
+    <string name="gym_logger_notification_off">Уведомление выключено</string>
+    <string name="gym_logger_show">Показать</string>
+    <string name="gym_logger_load">Вес</string>
+    <string name="gym_logger_reps">Повторения</string>
+    <string name="gym_logger_reps_unit">повт.</string>
+    <string name="gym_logger_stepper_spoken">%1$s, %2$s</string>
+    <string name="gym_logger_decrease">Уменьшить</string>
+    <string name="gym_logger_increase">Увеличить</string>
+    <string name="gym_logger_decrease_named">Уменьшить: %1$s</string>
+    <string name="gym_logger_increase_named">Увеличить: %1$s</string>
+    <string name="gym_logger_workout_in_progress">%1$s, идёт</string>
+    <string name="gym_logger_saving">Сохранение…</string>
+    <string name="gym_logger_discard_workout_title">Удалить эту тренировку?</string>
+    <plurals name="gym_logger_discard_workout_body">
+        <item quantity="one">Будут удалены тренировка и её %1$s подход. Это нельзя отменить.</item>
+        <item quantity="few">Будут удалены тренировка и её %1$s подхода. Это нельзя отменить.</item>
+        <item quantity="many">Будут удалены тренировка и её %1$s подходов. Это нельзя отменить.</item>
+        <item quantity="other">Будут удалены тренировка и её %1$s подхода. Это нельзя отменить.</item>
+    </plurals>
+    <string name="gym_logger_workout_changed_check">Тренировка изменилась. Проверь текущий подход.</string>
+    <plurals name="gym_logger_assembly_logged">
+        <item quantity="one">Записан %1$s подход · %2$s</item>
+        <item quantity="few">Записано %1$s подхода · %2$s</item>
+        <item quantity="many">Записано %1$s подходов · %2$s</item>
+        <item quantity="other">Записано %1$s подхода · %2$s</item>
+    </plurals>
+</resources>

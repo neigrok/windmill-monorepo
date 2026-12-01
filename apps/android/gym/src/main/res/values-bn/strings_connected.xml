@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_connected_reading">আপনার সংযোগগুলো পড়া হচ্ছে…</string>
+    <string name="gym_connected_title">যুক্ত লগ</string>
+    <string name="gym_connected_head">আপনার লগ, যা ChatGPT বা Claude পড়ে।</string>
+    <string name="gym_connected_caption">রুটিনের পরিবর্তন আপনার ‘প্রয়োগ করুন’-এর অপেক্ষায় থাকে; বাকিটা সঙ্গে সঙ্গে যোগ হয়।</string>
+    <string name="gym_connected_action">একটি টুল যুক্ত করুন</string>
+    <string name="gym_connected_action_signed_out">আগে সাইন ইন করুন</string>
+    <string name="gym_connected_opens_in_browser">আপনার ব্রাউজারে খোলে</string>
+    <string name="gym_connected_disclosure">এটি কীভাবে কাজ করে</string>
+    <string name="gym_connected_how_url">আপনার টুলে একটি URL পেস্ট করুন। অনুমোদনের জন্য আপনার ব্রাউজার একবার খোলে।</string>
+    <string name="gym_connected_how_share">শেয়ার করা ওয়ার্কআউট 30 দিন পাবলিক থাকে, যতক্ষণ না আপনি বন্ধ করেন।</string>
+    <string name="gym_connected_how_no_apply">কোনো টুল প্রস্তাব প্রয়োগ করতে বা লগ করা সেট এডিট করতে পারে না।</string>
+    <string name="gym_connected_how_delete">মোছার অনুমতি আলাদাভাবে দেওয়া হয়, আর বাদ দেওয়া স্থায়ী।</string>
+    <string name="gym_connected_how_end">সেটিংস → যুক্ত টুল থেকে সংযোগ বন্ধ করুন; কী বন্ধ করুন API কী থেকে।</string>
+    <string name="gym_connected_connected_head">যুক্ত</string>
+    <string name="gym_connected_unnamed_grant">একটি যুক্ত টুল</string>
+    <string name="gym_connected_unnamed_key">একটি স্থায়ী কী</string>
+    <string name="gym_connected_unread">আপনার সংযোগগুলো পড়া যায়নি।</string>
+    <string name="gym_connected_offline">আপনার সংযোগগুলো পড়তে ইন্টারনেটে যুক্ত হোন।</string>
+    <string name="gym_connected_whole_account">পুরো অ্যাকাউন্ট</string>
+    <string name="gym_connected_api_key">API কী</string>
+    <string name="gym_connected_since">%1$s থেকে</string>
+    <string name="gym_connected_level_read">পড়া</string>
+    <string name="gym_connected_level_read_meta">সেট, ওয়ার্কআউট, রুটিন, রেকর্ড, নোট, ওজন এন্ট্রি</string>
+    <string name="gym_connected_level_read_held">পড়া</string>
+    <string name="gym_connected_level_write">লেখা</string>
+    <string name="gym_connected_level_write_meta">সেট লগ করে · নোট সেভ করে · রুটিন যোগ করে · ওয়ার্কআউট শেয়ার করে · পরিবর্তনের প্রস্তাব দেয়</string>
+    <string name="gym_connected_level_write_held">লেখা</string>
+    <string name="gym_connected_level_delete">মোছা</string>
+    <string name="gym_connected_level_delete_meta">ওয়ার্কআউট বাদ দেয় · শেয়ার বন্ধ করে</string>
+    <string name="gym_connected_level_delete_held">মোছা</string>
+</resources>

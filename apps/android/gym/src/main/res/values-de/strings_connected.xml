@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_connected_reading">Deine Verbindungen werden gelesen…</string>
+    <string name="gym_connected_title">Verbundenes Protokoll</string>
+    <string name="gym_connected_head">Dein Protokoll, gelesen von ChatGPT oder Claude.</string>
+    <string name="gym_connected_caption">Eine Änderung an einer Routine wartet auf dein „Übernehmen“; der Rest kommt sofort an.</string>
+    <string name="gym_connected_action">Tool verbinden</string>
+    <string name="gym_connected_action_signed_out">Zuerst anmelden</string>
+    <string name="gym_connected_opens_in_browser">öffnet sich in deinem Browser</string>
+    <string name="gym_connected_disclosure">So funktioniert es</string>
+    <string name="gym_connected_how_url">Eine URL, in dein Tool eingefügt. Dein Browser öffnet sich einmal zur Bestätigung.</string>
+    <string name="gym_connected_how_share">Ein geteiltes Training ist 30 Tage lang öffentlich, außer du beendest das Teilen vorher.</string>
+    <string name="gym_connected_how_no_apply">Kein Tool kann einen Vorschlag übernehmen oder einen eingetragenen Satz bearbeiten.</string>
+    <string name="gym_connected_how_delete">Löschen wird separat erlaubt, und Verwerfen ist endgültig.</string>
+    <string name="gym_connected_how_end">Beende eine Verbindung unter Einstellungen → Verbundene Tools, einen Schlüssel unter API-Schlüssel.</string>
+    <string name="gym_connected_connected_head">Verbunden</string>
+    <string name="gym_connected_unnamed_grant">Ein verbundenes Tool</string>
+    <string name="gym_connected_unnamed_key">Statischer Schlüssel</string>
+    <string name="gym_connected_unread">Deine Verbindungen ließen sich nicht lesen.</string>
+    <string name="gym_connected_offline">Verbinde dich mit dem Internet, um deine Verbindungen zu lesen.</string>
+    <string name="gym_connected_whole_account">ganzes Konto</string>
+    <string name="gym_connected_api_key">API-Schlüssel</string>
+    <string name="gym_connected_since">seit dem %1$s</string>
+    <string name="gym_connected_level_read">Lesen</string>
+    <string name="gym_connected_level_read_meta">Sätze, Trainings, Routinen, Rekorde, Notizen, Gewichtseinträge</string>
+    <string name="gym_connected_level_read_held">lesen</string>
+    <string name="gym_connected_level_write">Schreiben</string>
+    <string name="gym_connected_level_write_meta">trägt Sätze ein · speichert Notizen · fügt Routinen hinzu · teilt Trainings · schlägt Änderungen vor</string>
+    <string name="gym_connected_level_write_held">schreiben</string>
+    <string name="gym_connected_level_delete">Löschen</string>
+    <string name="gym_connected_level_delete_meta">verwirft ein Training · beendet eine Freigabe</string>
+    <string name="gym_connected_level_delete_held">löschen</string>
+</resources>

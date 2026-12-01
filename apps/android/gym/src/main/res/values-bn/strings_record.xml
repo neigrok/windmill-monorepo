@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_record_edit_movement">ব্যায়াম এডিট করুন</string>
+    <string name="gym_record_unavailable">রেকর্ড পাওয়া যাচ্ছে না</string>
+    <string name="gym_record_reading">আপনার লগ পড়া হচ্ছে…</string>
+    <string name="gym_record_earlier_records">আগের রেকর্ড</string>
+    <string name="gym_record_recent_sets">সাম্প্রতিক সেট</string>
+    <string name="gym_record_estimated_strength">আনুমানিক শক্তি</string>
+    <string name="gym_record_twelve_weeks">12 সপ্তাহ</string>
+    <string name="gym_record_all">সব</string>
+    <string name="gym_record_no_eligible_estimate">এই সময়সীমায় গ্রহণযোগ্য কোনো অনুমান নেই।</string>
+    <string name="gym_record_workout_estimates">ওয়ার্কআউটের অনুমান</string>
+    <string name="gym_record_earlier_workout">আগের ওয়ার্কআউট</string>
+    <string name="gym_record_later_workout">পরের ওয়ার্কআউট</string>
+    <string name="gym_record_no_data_range">কোনো তথ্য নেই · %1$s – %2$s</string>
+    <string name="gym_record_tile_best">সেরা e1RM</string>
+    <string name="gym_record_tile_heaviest">সবচেয়ে ভারী</string>
+    <string name="gym_record_tile_most_reps">সবচেয়ে বেশি রেপ</string>
+    <string name="gym_record_tile_kg_on">kg · %1$s</string>
+    <string name="gym_record_tile_no_added_load">রেপ · বাড়তি ওজন ছাড়া</string>
+    <string name="gym_record_untrained">এই ব্যায়ামের জন্য এখনো কিছু লগ হয়নি। প্রথম যে সেট লগ করবেন, তা এখানে দেখা যাবে।</string>
+    <string name="gym_record_no_estimate">এখনো গ্রহণযোগ্য কোনো অনুমান নেই। অনুমানে 1–10 রেপের সেট ব্যবহার হয়।</string>
+    <string name="gym_record_progress_point">আনুমানিক %1$s kg · %2$s · %3$s</string>
+    <string name="gym_record_point_standing_best">%1$s, এখনো সেরা</string>
+    <string name="gym_record_no_workout_range">কোনো ওয়ার্কআউট নেই · %1$s – %2$s</string>
+    <string name="gym_record_read_no_answer">লগ সাড়া দেয়নি — আপনার রেকর্ড পড়া যায়নি।</string>
+    <string name="gym_record_edit_no_answer">লগ সাড়া দেয়নি — ব্যায়ামটি বদলানো হয়নি।</string>
+    <string name="gym_record_last_twelve_weeks">গত 12 সপ্তাহ</string>
+</resources>

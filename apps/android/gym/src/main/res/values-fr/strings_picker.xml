@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_picker_search_movements">Rechercher un exercice</string>
+    <string name="gym_picker_the_six">Les six</string>
+    <string name="gym_picker_all_movements">Tous les exercices</string>
+    <string name="gym_picker_create_movement">Créer un exercice</string>
+    <string name="gym_picker_title_create_movement">Créer un exercice</string>
+    <string name="gym_picker_creating">Création…</string>
+    <string name="gym_picker_create_and_add">Créer et ajouter</string>
+    <string name="gym_picker_was_alias">anciennement « %1$s »</string>
+    <string name="gym_picker_add_named">ajouter %1$s</string>
+    <string name="gym_picker_never_logged">jamais noté</string>
+    <string name="gym_picker_last">dernière série %1$s · %2$s</string>
+    <string name="gym_picker_create_no_answer">le carnet n’a pas répondu — vérifie cet exercice avant de réessayer</string>
+    <string name="gym_picker_add_no_answer">le carnet n’a pas répondu — l’exercice a été créé ; réessaie de l’ajouter à cette séance</string>
+    <string name="gym_picker_catalog_unread">Le catalogue n’a pas pu être chargé. Il reviendra quand tu auras du réseau.</string>
+    <string name="gym_picker_no_match">Aucun exercice de ce nom.</string>
+</resources>

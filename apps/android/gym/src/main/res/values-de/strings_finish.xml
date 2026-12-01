@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_finish_review_no_answer">das Protokoll hat nicht geantwortet — die Einheit ist gespeichert</string>
+    <string name="gym_finish_personal_record">Persönlicher Rekord</string>
+    <string name="gym_finish_no_sets">Keine Sätze eingetragen</string>
+    <string name="gym_finish_ended">Dieses Training ist beendet.</string>
+    <string name="gym_finish_ended_early">Vorzeitig beendet.</string>
+    <string name="gym_finish_well_done">Gut gemacht.</string>
+    <string name="gym_finish_sets">Sätze</string>
+    <string name="gym_finish_volume">Volumen</string>
+    <string name="gym_finish_only_on_this_phone">Nur auf diesem Smartphone · %1$s</string>
+    <string name="gym_finish_performed">Absolviert</string>
+    <string name="gym_finish_record_e1rm">%1$s: e1RM %2$s kg — zuvor %3$s (%4$s).</string>
+    <string name="gym_finish_record_heaviest">%1$s: %2$s kg × %3$s — zuvor %4$s (%5$s).</string>
+    <plurals name="gym_finish_record_reps_at_weight">
+        <item quantity="one">%1$s: %2$s Wiederholung mit %3$s kg — zuvor %4$s (%5$s).</item>
+        <item quantity="other">%1$s: %2$s Wiederholungen mit %3$s kg — zuvor %4$s (%5$s).</item>
+    </plurals>
+    <string name="gym_finish_source_plan">Plan</string>
+    <string name="gym_finish_source_last_time">Letztes Mal</string>
+    <string name="gym_finish_against_plan">Gegenüber dem Plan</string>
+    <string name="gym_finish_against_last">Gegenüber %1$s zuletzt</string>
+    <string name="gym_finish_against_last_time">Gegenüber dem letzten Mal</string>
+    <string name="gym_finish_comparison">Vergleich</string>
+    <string name="gym_finish_sourced">%1$s: %2$s</string>
+    <string name="gym_finish_planned_short">geplant %1$s — geschafft %2$s</string>
+    <string name="gym_finish_moved">%1$s → %2$s</string>
+    <string name="gym_finish_duration">Dauer</string>
+    <string name="gym_finish_share_with_coach">Mit Coach teilen</string>
+    <string name="gym_finish_coach_question">Sieh dir mein letztes Training an.</string>
+</resources>

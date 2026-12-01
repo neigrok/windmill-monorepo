@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_review_removal_still_waiting">Toujours en attente du carnet. Réessaie pour vérifier cette suppression.</string>
+    <string name="gym_review_ask_coach">Demander à Coach</string>
+    <string name="gym_review_remove_routine">Supprimer %1$s</string>
+    <string name="gym_review_remove_routine_body">Toute la routine est retirée de ton programme. Chaque série notée avec elle reste dans le carnet.</string>
+    <string name="gym_review_routine_name">Nom de la routine</string>
+    <string name="gym_review_expanded">déplié</string>
+    <string name="gym_review_collapsed">replié</string>
+    <string name="gym_review_show_sets">afficher les séries</string>
+    <string name="gym_review_hide_sets">masquer les séries</string>
+    <string name="gym_review_set_numbered">série %1$s</string>
+    <string name="gym_review_one_proposal">1 proposition</string>
+    <string name="gym_review_add_named">Ajouter %1$s</string>
+    <string name="gym_review_remove_named">Retirer %1$s</string>
+    <string name="gym_review_move_named">Déplacer %1$s</string>
+    <string name="gym_review_superseded">Cette routine a changé depuis la rédaction de la proposition, qui ne peut donc plus être appliquée — rien ici ne l’a été. C’est la routine actuelle qui fait foi.</string>
+    <string name="gym_review_apply_no_answer">le carnet n’a pas répondu — rien n’a été appliqué</string>
+    <string name="gym_review_dismiss_no_answer">le carnet n’a pas répondu — elle est toujours en attente</string>
+    <string name="gym_review_head">Proposition</string>
+    <string name="gym_review_head_addressed">Proposition · %1$s</string>
+    <string name="gym_review_lands_after">après %1$s</string>
+    <string name="gym_review_lands_first">en premier dans %1$s</string>
+    <string name="gym_review_no_targets">Aucun objectif</string>
+    <string name="gym_review_move">%1$s → %2$s</string>
+    <string name="gym_review_move_labelled">%1$s · %2$s → %3$s</string>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_fix_no_answer">Log tidak menjawab — set itu tidak diubah.</string>
+    <string name="gym_fix_title">Perbaiki set</string>
+    <string name="gym_fix_subtitle_spoken">%1$s, set %2$s</string>
+    <string name="gym_fix_note_label">Catatan set</string>
+    <string name="gym_fix_add_note">Tambah catatan</string>
+    <string name="gym_fix_note_caption">Catatan untukmu — bukan instruksi untuk Coach.</string>
+    <string name="gym_fix_note_too_long">Catatan set maksimal 4000 byte.</string>
+    <string name="gym_fix_note_counter">%1$s dari %2$s byte</string>
+    <string name="gym_fix_delete_set">Hapus set</string>
+    <string name="gym_fix_routine_keeps_targets">%1$s tetap memakai target yang direncanakan.</string>
+    <string name="gym_fix_save">Simpan perbaikan</string>
+</resources>

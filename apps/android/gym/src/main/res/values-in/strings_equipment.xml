@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_equipment_barbell">Barbel</string>
+    <string name="gym_equipment_dumbbell">Dumbel</string>
+    <string name="gym_equipment_dumbbells">Dumbel</string>
+    <string name="gym_equipment_one_dumbbell">Satu dumbel</string>
+    <string name="gym_equipment_two_dumbbells">Dua dumbel</string>
+    <string name="gym_equipment_machine">Mesin</string>
+    <string name="gym_equipment_cable">Kabel</string>
+    <string name="gym_equipment_bodyweight">Beban tubuh</string>
+    <string name="gym_equipment_kettlebell">Kettlebell</string>
+    <string name="gym_equipment_other">Lainnya</string>
+</resources>

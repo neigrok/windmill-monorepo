@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_program_name_it">Zum Speichern benennen.</string>
+    <string name="gym_program_name_too_long">Höchstens 60 Zeichen.</string>
+    <string name="gym_program_at_least_one_movement">Eine Routine braucht mindestens eine Übung.</string>
+    <string name="gym_program_outside_reps">Ganze Wiederholungen, 1 bis 100.</string>
+    <string name="gym_program_outside_sets">Sätze, 1 bis 20.</string>
+    <string name="gym_program_zero_target">Eine Vorgabe von null ist keine Vorgabe — leere stattdessen das Feld.</string>
+    <string name="gym_program_below_floor">Gewicht: %1$s oder mehr.</string>
+    <string name="gym_program_sets_placeholder">offen</string>
+    <string name="gym_program_reps_placeholder">max.</string>
+    <string name="gym_program_varies">variiert</string>
+    <string name="gym_program_set_by_set">Jeder Satz</string>
+    <string name="gym_program_add_set">Satz hinzufügen</string>
+    <string name="gym_program_fill">Ausfüllen</string>
+    <string name="gym_program_ramp_up">Steigern</string>
+    <string name="gym_program_match_set_one">Wie Satz 1</string>
+</resources>

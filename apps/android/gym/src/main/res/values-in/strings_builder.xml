@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_builder_title_new_routine">Rutinitas baru</string>
+    <string name="gym_builder_title_edit_routine">Edit rutinitas</string>
+    <string name="gym_builder_title_create_movement">Buat gerakan</string>
+    <string name="gym_builder_title_add_movement">Tambah gerakan</string>
+    <string name="gym_builder_title_edit_movement">Edit gerakan</string>
+    <string name="gym_builder_movement_gone">Gerakan itu sudah tidak ada di log.</string>
+    <string name="gym_builder_discard_movement_title">Buang perubahan?</string>
+    <string name="gym_builder_discard_movement_text">Perubahan pada gerakan ini tidak akan disimpan.</string>
+    <string name="gym_builder_discard_routine_title">Buang perubahan rutinitas?</string>
+    <string name="gym_builder_keep_editing">Lanjut mengedit</string>
+    <string name="gym_builder_name">Nama</string>
+    <string name="gym_builder_routine_name">Nama rutinitas</string>
+    <string name="gym_builder_movements">Gerakan</string>
+    <string name="gym_builder_remove_movement">Hapus gerakan</string>
+    <string name="gym_builder_move_named">Pindahkan %1$s, %2$s dari %3$s</string>
+    <string name="gym_builder_edit_this_movement">edit gerakan ini</string>
+    <string name="gym_builder_add_movement">Tambah gerakan</string>
+    <string name="gym_builder_history">Riwayat</string>
+    <plurals name="gym_builder_history_sets">
+        <item quantity="other">%1$s set</item>
+    </plurals>
+    <plurals name="gym_builder_history_movements">
+        <item quantity="other">%1$s gerakan</item>
+    </plurals>
+    <string name="gym_builder_moved_to">%1$s, %2$s dari %3$s</string>
+    <string name="gym_builder_named_not_saved">%1$s tidak akan disimpan.</string>
+    <string name="gym_builder_routine_not_saved">Rutinitas ini tidak akan disimpan.</string>
+</resources>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_sharing_chooser_title">Compartilhar link do treino</string>
+    <string name="gym_sharing_unavailable">Não dá para compartilhar aqui. Copie o link.</string>
+    <string name="gym_sharing_copied_announcement">Link copiado</string>
+    <string name="gym_sharing_offer_title">Compartilhar este treino</string>
+    <string name="gym_sharing_offer">Quem tiver o link pode ver este treino.\nInclui as notas das séries.\nOs links duram 30 dias. Encerre o compartilhamento quando quiser.</string>
+    <string name="gym_sharing_get_link">Gerar um link</string>
+    <string name="gym_sharing_working">…</string>
+    <string name="gym_sharing_live_title">O link está ativo</string>
+    <string name="gym_sharing_live_body">Quem tiver este link pode ver só este treino. Ele para de funcionar em %1$s, e revogar desativa o link na hora.</string>
+    <string name="gym_sharing_copied">Copiado</string>
+    <string name="gym_sharing_copy_link">Copiar link</string>
+    <string name="gym_sharing_share">Compartilhar</string>
+    <string name="gym_sharing_revoke">Revogar o link</string>
+    <string name="gym_sharing_dead_title">O link está desativado</string>
+    <string name="gym_sharing_dead_body">Quem ainda tiver o link não vê nada. Você pode criar um novo quando quiser.</string>
+    <string name="gym_sharing_mint_no_answer">o registro não respondeu — o link não foi criado</string>
+    <string name="gym_sharing_revoke_no_answer">o registro não respondeu — o link continua ativo</string>
+</resources>

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_log_title">Журнал</string>
+    <string name="gym_log_progress_unavailable">Прогресс недоступен</string>
+    <string name="gym_log_reading_progress">Загружаем прогресс…</string>
+    <string name="gym_log_empty_title">Тренировок пока нет</string>
+    <string name="gym_log_empty_detail">Здесь появятся твои тренировки.</string>
+    <string name="gym_log_discard_workout">Удалить тренировку</string>
+    <string name="gym_log_delete_weigh_in">Удалить взвешивание</string>
+    <string name="gym_log_open_record">Открыть карточку</string>
+    <string name="gym_log_open_bodyweight">Открыть вес тела</string>
+    <string name="gym_log_open_workout">Открыть тренировку</string>
+    <string name="gym_log_workout_actions">Действия с тренировкой</string>
+    <string name="gym_log_new_best">Новый рекорд</string>
+    <string name="gym_log_share_workout">Поделиться этой тренировкой</string>
+    <string name="gym_log_reading_log">Загружаем твой журнал…</string>
+    <string name="gym_log_loading">Загрузка</string>
+    <string name="gym_log_load_older">Загрузить ещё</string>
+    <string name="gym_log_read_failed">Не удалось загрузить.</string>
+    <string name="gym_log_day_today">Сегодня</string>
+    <string name="gym_log_day_yesterday">Вчера</string>
+    <string name="gym_log_under_a_minute">&lt;1 мин</string>
+    <string name="gym_log_minutes">%1$s мин</string>
+    <string name="gym_log_hours">%1$s ч %2$s мин</string>
+    <string name="gym_log_moment_best">%1$s · новый рекорд</string>
+    <string name="gym_log_moment_best_detail">%1$s кг расч. · +%2$s кг с прошлого рекорда (%3$s)</string>
+    <plurals name="gym_log_full_month">
+        <item quantity="one">Тренировки в %1$s из %1$s недели</item>
+        <item quantity="few">Тренировки в %1$s из %1$s недель</item>
+        <item quantity="many">Тренировки в %1$s из %1$s недель</item>
+        <item quantity="other">Тренировки в %1$s из %1$s недели</item>
+    </plurals>
+    <string name="gym_log_full_month_detail">%1$s · весь месяц</string>
+    <string name="gym_log_weight_up">+%1$s кг с прошлого взвешивания (%2$s)</string>
+    <string name="gym_log_weight_down">−%1$s кг с прошлого взвешивания (%2$s)</string>
+    <string name="gym_log_progress_no_answer">журнал не ответил — прогресс не удалось загрузить.</string>
+    <string name="gym_log_weigh_in_no_answer">журнал не ответил — взвешивание не удалось сохранить.</string>
+    <string name="gym_log_first_workout">Первая тренировка · %1$s</string>
+</resources>

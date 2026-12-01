@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_notes_unavailable">Notas no disponibles</string>
+    <string name="gym_notes_reading">Leyendo tus notas…</string>
+    <string name="gym_notes_write_note">Escribir una nota</string>
+    <string name="gym_notes_reorder_named">Reordenar %1$s</string>
+    <string name="gym_notes_empty_row">vacía · toca para escribir</string>
+    <string name="gym_notes_open_note">Abrir nota</string>
+    <string name="gym_notes_editor_title">Nota</string>
+    <string name="gym_notes_title">Notas</string>
+    <string name="gym_notes_honesty">Cualquier agente que conectes también puede leerlas.</string>
+    <string name="gym_notes_add">Añadir una nota</string>
+    <string name="gym_notes_full">10 de 10 notas. Elimina una para añadir otra.</string>
+    <string name="gym_notes_placeholder_talk">Cómo quiero que me hablen</string>
+    <string name="gym_notes_placeholder_training">Para qué estoy entrenando</string>
+    <string name="gym_notes_signed_out">Las notas van con tu cuenta, así que necesitas iniciar sesión.</string>
+    <string name="gym_notes_body_placeholder">Escribe una nota para Coach</string>
+    <string name="gym_notes_delete">Eliminar nota</string>
+    <string name="gym_notes_bytes_counter">%1$s de %2$s bytes</string>
+    <string name="gym_notes_title_counter">%1$s de %2$s caracteres</string>
+    <string name="gym_notes_field_title">Título</string>
+    <string name="gym_notes_field_note">Nota</string>
+    <string name="gym_notes_read_no_answer">el registro no respondió: no se pudieron leer tus notas.</string>
+    <string name="gym_notes_order_no_answer">el registro no respondió: el orden se quedó como estaba.</string>
+    <string name="gym_notes_delete_no_answer">el registro no respondió: esa nota sigue aquí</string>
+    <string name="gym_notes_save_no_answer">el registro no respondió: la nota se quedó como estaba.</string>
+    <string name="gym_notes_field_described">Campo %1$s</string>
+</resources>

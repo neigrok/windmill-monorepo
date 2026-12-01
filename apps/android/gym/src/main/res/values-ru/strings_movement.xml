@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_movement_title_edit_movement">Изменить упражнение</string>
+    <string name="gym_movement_field_name">Название</string>
+    <string name="gym_movement_field_name_description">Название упражнения</string>
+    <string name="gym_movement_field_equipment">Оборудование</string>
+    <string name="gym_movement_equipment_selected">Выбрано</string>
+    <string name="gym_movement_target">Цель</string>
+    <string name="gym_movement_kg_blank">Пустой вес: в первый раз выбери его у стойки, потом он подставится из прошлого раза.</string>
+    <string name="gym_movement_vary_by_set">Разное по подходам</string>
+    <string name="gym_movement_column_set">Подход</string>
+    <string name="gym_movement_column_reps">Повт.</string>
+    <string name="gym_movement_set_load">Вес, подход %1$s</string>
+    <string name="gym_movement_check_sets">Проверь подходы</string>
+    <string name="gym_movement_check_reps">Проверь повторения</string>
+    <string name="gym_movement_check_load">Проверь вес</string>
+    <plurals name="gym_movement_sets_vary">
+        <item quantity="one">%1$s подход · по-разному</item>
+        <item quantity="few">%1$s подхода · по-разному</item>
+        <item quantity="many">%1$s подходов · по-разному</item>
+        <item quantity="other">%1$s подхода · по-разному</item>
+    </plurals>
+    <string name="gym_movement_stepper_sets">Подходы</string>
+    <string name="gym_movement_stepper_reps">Повторения</string>
+    <string name="gym_movement_stepper_load">Вес</string>
+    <string name="gym_movement_unit_sets">подх.</string>
+    <string name="gym_movement_unit_reps">повт.</string>
+    <string name="gym_movement_set_reps">Повторения, подход %1$s</string>
+</resources>

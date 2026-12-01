@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Windmill</string>
+    <string name="app_workout_tile">Latihan</string>
+    <string name="app_account_unavailable_title">Akun tidak tersedia</string>
+    <string name="app_account_unavailable_body">Akun di perangkat ini tidak bisa dipulihkan. Coba lagi, atau masuk.</string>
+    <string name="app_update_required_title">Perlu pembaruan</string>
+    <string name="app_update_keep_working">Lanjut bekerja di ponsel ini</string>
+    <string name="app_sign_in_add_title">Tambahkan ke akunmu?</string>
+    <string name="app_sign_in_cancel">Batalkan masuk</string>
+</resources>

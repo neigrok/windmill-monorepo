@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gym_builder_title_new_routine">Neue Routine</string>
+    <string name="gym_builder_title_edit_routine">Routine bearbeiten</string>
+    <string name="gym_builder_title_create_movement">Übung erstellen</string>
+    <string name="gym_builder_title_add_movement">Übung hinzufügen</string>
+    <string name="gym_builder_title_edit_movement">Übung bearbeiten</string>
+    <string name="gym_builder_movement_gone">Diese Übung ist nicht mehr im Protokoll.</string>
+    <string name="gym_builder_discard_movement_title">Änderungen verwerfen?</string>
+    <string name="gym_builder_discard_movement_text">Änderungen an dieser Übung werden nicht behalten.</string>
+    <string name="gym_builder_discard_routine_title">Änderungen an der Routine verwerfen?</string>
+    <string name="gym_builder_keep_editing">Weiter bearbeiten</string>
+    <string name="gym_builder_name">Name</string>
+    <string name="gym_builder_routine_name">Name der Routine</string>
+    <string name="gym_builder_movements">Übungen</string>
+    <string name="gym_builder_remove_movement">Übung entfernen</string>
+    <string name="gym_builder_move_named">%1$s verschieben, %2$s von %3$s</string>
+    <string name="gym_builder_edit_this_movement">diese Übung bearbeiten</string>
+    <string name="gym_builder_add_movement">Übung hinzufügen</string>
+    <string name="gym_builder_history">Verlauf</string>
+    <plurals name="gym_builder_history_sets">
+        <item quantity="one">%1$s Satz</item>
+        <item quantity="other">%1$s Sätze</item>
+    </plurals>
+    <plurals name="gym_builder_history_movements">
+        <item quantity="one">%1$s Übung</item>
+        <item quantity="other">%1$s Übungen</item>
+    </plurals>
+    <string name="gym_builder_moved_to">%1$s, %2$s von %3$s</string>
+    <string name="gym_builder_named_not_saved">%1$s wird nicht gespeichert.</string>
+    <string name="gym_builder_routine_not_saved">Diese Routine wird nicht gespeichert.</string>
+</resources>
