@@ -239,6 +239,7 @@ public struct TypeDef: Sendable {
   public let governsTree: Bool
   public let origins: [Origin]
   public let fields: [FieldDef]
+  let fieldsByName: [String: FieldDef]
   // §2.4 the field and text names this type once declared and now does not; a pending write sheds them (§7.4).
   public let retired: [String]
   public let cap: Int?
@@ -253,7 +254,7 @@ public struct TypeDef: Sendable {
   public var clientLatticeFields: [FieldDef] { fields.filter { $0.kind.isLattice && $0.writer == .client } }
 
   public func field(_ name: String) -> FieldDef? {
-    fields.first { $0.name.utf8.elementsEqual(name.utf8) }
+    fieldsByName[name].flatMap { $0.name.utf8.elementsEqual(name.utf8) ? $0 : nil }
   }
 
   init(json: JSON) throws(RegistryError) {
@@ -304,6 +305,7 @@ public struct TypeDef: Sendable {
       } ?? false
       origins = try object.member("origins").asDistinctStrings().map { try Origin(decoding: $0) }
       fields = try object.member("fields").asObject().members.map { try FieldDef(name: $0.key, json: $0.value) }
+      fieldsByName = Dictionary(fields.map { ($0.name, $0) }) { first, _ in first }
       retired = try object["retired"]?.asDistinctStrings() ?? []
       cap = try object["cap"].map { Int(try $0.asInteger(atLeast: 1)) }
       visibleWhen = try object["visibleWhen"]?.asDistinctStrings()

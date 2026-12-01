@@ -2,7 +2,7 @@ import DomainKit
 import SyncCore
 
 // A plan as the domain's acts take it (§7.1, §7.2): planted as a new roadmap by `CreateRoadmap`, or grafted into a roadmap
-// by `ImportSteps` and `CreateKind`. Each carries the keys of the steps the plan brings done.
+// by `CreateKind` and `ImportSteps`. Each carries the keys of the steps the plan brings done.
 extension RoadmapPlan {
   // A roadmap planted from the plan: its creation, then `MarkStep.complete` of each done key, by the id the creation gave it.
   public struct Planting: Sendable {
@@ -11,6 +11,8 @@ extension RoadmapPlan {
   }
 
   // Steps grafted into a roadmap under one of its steps: the import, with the keys it marks done, and the kinds it adds.
+  // Its acts create the kinds first and import last, so the import, the bulk of a paste, is the composed act's last part,
+  // which commits once (§9.7); its result is the act's last.
   public struct Graft: Sendable {
     public let imported: ImportedSteps
     public let under: String?
@@ -25,8 +27,8 @@ extension RoadmapPlan {
     }
 
     public func acts(in tree: ID<RoadmapEntry>) -> [AnyActAction<RoadmapRefusal>] {
-      [AnyActAction(ImportSteps(tree: tree, imported: imported, under: under.map { ID(RecordID($0)) }, done: done))]
-        + kinds.map { AnyActAction(CreateKind(tree: tree, kind: $0)) }
+      kinds.map { AnyActAction(CreateKind(tree: tree, kind: $0)) }
+        + [AnyActAction(ImportSteps(tree: tree, imported: imported, under: under.map { ID(RecordID($0)) }, done: done))]
     }
   }
 

@@ -481,7 +481,8 @@ person's next Undo takes back their own act.
   of is skipped, and says so. The means to undo live in the process's memory.
 - A message's receipts are final once its turn has ended. What became of a write afterwards, that it
   was undone or that the server refused it, is a record of its own (§9), so the receipt can read
-  "Undone" on every device.
+  "Undone" on every device. Signed out, no server settles an Undo, so a write is undone as the device
+  draws it.
 - A write that could not land afterwards joins the one list the room keeps of those
   ([Roadmap on the sync engine](roadmap-on-the-engine.md) §6).
 
@@ -924,7 +925,8 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
     or `already-decided` where another device decided the proposal first; and
     `roadmap_coach_write_undone`, which the tool host tells for each Undo of a direct write, since an
     Undo runs outside a turn, with the ability and what the Undo came to once the engine has settled
-    it: `undone`, `skipped` where a later write stood in its way, or `unavailable` where the room no
+    it, or, on a signed-out device's own copy, whose Undos no server settles, as the device draws it:
+    `undone`, `skipped` where a later write stood in its way, or `unavailable` where the room no
     longer holds the write;
   - `roadmap_proposal_undone`, with `outcome`, what the Undo of an applied proposal came to in the
     same words, `undone`, `skipped` or `unavailable` (`ProposalUndone`'s answer), told by the surface

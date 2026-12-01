@@ -95,7 +95,7 @@ extension Store {
         try tx.inSavepoint {
           let staging = ActStaging { (gesture: Gesture, scope: ScopeRef, offset: Int) throws -> (outcome: CommitOutcome, written: Bool) in
             let (outcome, batch) = try self.commitSegment(gesture, in: scope, of: active, tx: tx, instance: instance, identities: identities,
-                                                          offset: offset, firstOrder: firstOrder, capture: nil)
+                                                          offset: offset, firstOrder: firstOrder, capture: nil, views: nil)
             guard case .committed = outcome, !batch.writes.isEmpty else { return (outcome, false) }
             try BatchWriter(tx).apply(batch)
             return (outcome, true)
@@ -117,6 +117,7 @@ extension Store {
         var events: [EngineEvent] = []
         var change = StoreChange()
         var wrote = false
+        let views = ActViews()
         for (index, scope) in request.scopes.enumerated() {
           var gesture = try segment(prepared, index, scope, tx)
           guard gesture.gestureId == nil || gesture.gestureId == gestureId, !gesture.hold || request.hold else {
@@ -126,7 +127,7 @@ extension Store {
           gesture.hold = request.hold
           let capture = undoPlan?.opts(index) == true ? try planners.commits.capture(for: gesture, in: scope) : nil
           let (outcome, batch) = try commitSegment(gesture, in: scope, of: active, tx: tx, instance: instance, identities: identities,
-                                                   offset: localCount, firstOrder: firstOrder, capture: capture)
+                                                   offset: localCount, firstOrder: firstOrder, capture: capture, views: views)
           switch outcome {
           case .refused(let code, let detail, _): throw ActRefusal(segment: index, code: code, detail: detail)
           case .committed(let receipt):
@@ -158,23 +159,26 @@ extension Store {
     }
   }
 
-  // One gesture as the act's segment at `offset` (`planOverReads`).
+  // One gesture as the act's segment at `offset` (`planOverReads`), reading through the views the act's segments carry
+  // and leaving its own there; staging carries none, since it rolls back.
   func commitSegment(_ gesture: Gesture, in scope: ScopeRef, of active: String, tx: StoreTransaction, instance: Instance,
-                     identities: IdentitySource, offset: Int, firstOrder: Int64, capture: String?) throws -> (outcome: CommitOutcome, batch: ReplicaBatch) {
-    try planOverReads(gesture, in: scope, of: active, tx: tx) { (replica: inout LoadedReplica, draws: [Draw]) in
+                     identities: IdentitySource, offset: Int, firstOrder: Int64, capture: String?,
+                     views: ActViews?) throws -> (outcome: CommitOutcome, batch: ReplicaBatch) {
+    try planOverReads(gesture, in: scope, of: active, tx: tx, carried: views?.types(in: scope) ?? []) { (replica: inout LoadedReplica, draws: [Draw]) in
       try planners.commits.commit(gesture, in: scope, to: &replica, as: instance, identities: identities, gestureIdTaken: false, draws: draws,
-                                  actOffset: offset, actFirstOrder: firstOrder, capture: capture)
+                                  actOffset: offset, actFirstOrder: firstOrder, capture: capture, views: views)
     }
   }
 
   // A commit's plan over the rows its gesture reads and the entries that touch them, and of the journal only what settles
   // an ended entry's slot; a plan that found it needed more (`UnreadRows`: the records of ids it drew, a capped type it may
   // grow, every entry a silent fold may reach) is planned again over the same draws with those read too. Each plan reads
-  // more than the one before, or the planner asked again for what it read, which traps. Its outcome, and the batch it
-  // would write.
-  func planOverReads(_ gesture: Gesture, in scope: ScopeRef, of active: String, tx: StoreTransaction,
+  // more than the one before, or the planner asked again for what it read, which traps. A type an act's views carry whole
+  // in the scope (`carried`) is not read. Its outcome, and the batch it would write.
+  func planOverReads(_ gesture: Gesture, in scope: ScopeRef, of active: String, tx: StoreTransaction, carried: Set<String> = [],
                      _ commit: (inout LoadedReplica, [Draw]) throws -> CommitOutcome) throws -> (outcome: CommitOutcome, batch: ReplicaBatch) {
     var reads = planners.commits.reads(of: gesture, in: scope)
+    reads[scope]?.types.subtract(carried)
     var entries = planners.commits.entryReads(of: gesture)
     var draws: [Draw] = []
     while true {

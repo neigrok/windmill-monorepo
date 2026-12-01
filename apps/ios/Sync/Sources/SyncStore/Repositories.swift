@@ -6,7 +6,8 @@ import SyncReplica
 
 // `StoreTransaction`: an open transaction as the rest of the engine sees it, naming no GRDB type and no handle. Its loaders
 // build the working copies planners change; its queries serve the readers. Each finds a replica by its id once, then
-// reads by its handle. The cursors, staging digests, known scopes and device rows of a replica are always loaded whole;
+// reads by its handle. The cursors, staging digests, known scopes and device rows of a replica are always loaded whole,
+// its device rows decoded once a transaction;
 // rows only as a planner's read set names them, and outbox entries whole or as its entry selection names them, each
 // found by its local id and decoded and indexed by record once a transaction. The journal loads whole, with the entries
 // it names, for a planner that reads it; a commit's load reads its inverse requests and the rest only where one is
@@ -16,7 +17,10 @@ import SyncReplica
 public struct StoreTransaction {
   let db: Database
   let registry: Registry
-  let decoded = DecodedEntries()
+  // Each outbox entry decoded and indexed by record, by its local id's bytes.
+  let decodedEntries = Decoded<[UInt8], IndexedEntry>()
+  // Each replica's device rows, decoded whole.
+  let decodedDeviceRows = Decoded<ReplicaHandle, [String: JSON.Object]>()
 
   // MARK: Device and replicas
 
@@ -270,23 +274,29 @@ public struct StoreTransaction {
   // The entries of `localIds`, in their order, as their rows store them, each decoded and indexed once a transaction: the
   // rows of those the transaction holds no copy of are read together, a few hundred a statement.
   func entries(_ localIds: [String]) throws -> [IndexedEntry] {
-    let unheld = localIds.filter { decoded.held($0) == nil }.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+    let unheld = localIds.filter { decodedEntries.held(Array($0.utf8)) == nil }.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
     for chunk in stride(from: 0, to: unheld.count, by: 500).map({ unheld[$0..<min($0 + 500, unheld.count)] }) {
       let marks = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
       for record in try GRDB.Row.fetchAll(db, sql: "SELECT * FROM outbox WHERE local_id IN (\(marks))", arguments: StatementArguments(Array(chunk))) {
-        decoded.hold(IndexedEntry(try decode(record)))
+        let entry = IndexedEntry(try decode(record))
+        decodedEntries.hold(entry, as: Array(entry.entry.localId.utf8))
       }
     }
     return try localIds.map { localId in
-      guard let entry = decoded.held(localId) else { throw StoreError.corrupt("outbox entry \(localId)") }
+      guard let entry = decodedEntries.held(Array(localId.utf8)) else { throw StoreError.corrupt("outbox entry \(localId)") }
       return entry
     }
   }
 
   // `body` in a savepoint of the transaction, which commits or rolls back as `body` answers, and rolls back when it throws;
-  // a rollback drops every entry the transaction holds that was written inside it. Every savepoint runs through here.
+  // a rollback drops every entry and device row the transaction holds that was written inside it. Every savepoint runs
+  // through here.
   func inSavepoint(_ body: () throws -> Database.TransactionCompletion) throws {
-    let mark = decoded.mark
+    let marks = (entries: decodedEntries.mark, deviceRows: decodedDeviceRows.mark)
+    let rollBack = {
+      decodedEntries.rolledBack(to: marks.entries)
+      decodedDeviceRows.rolledBack(to: marks.deviceRows)
+    }
     var completion = Database.TransactionCompletion.rollback
     do {
       try db.inSavepoint {
@@ -294,10 +304,10 @@ public struct StoreTransaction {
         return completion
       }
     } catch {
-      decoded.rolledBack(to: mark)
+      rollBack()
       throw error
     }
-    if completion == .rollback { decoded.rolledBack(to: mark) }
+    if completion == .rollback { rollBack() }
   }
 
   func decode(_ record: GRDB.Row) throws -> OutboxEntry {
@@ -353,12 +363,15 @@ public struct StoreTransaction {
     }
   }
 
+  // A replica's device rows by product, read and decoded once a transaction until it writes them.
   func deviceRows(of handle: ReplicaHandle) throws -> [String: JSON.Object] {
+    if let rows = decodedDeviceRows.held(handle) { return rows }
     var rows: [String: JSON.Object] = [:]
     for record in try GRDB.Row.fetchAll(db.cachedStatement(sql: "SELECT product, key, value FROM device_row WHERE replica = ?"),
                                         arguments: [handle.value]) {
       rows[record["product"], default: JSON.Object()][record["key"]] = try Blob.json(record["value"])
     }
+    decodedDeviceRows.hold(rows, as: handle)
     return rows
   }
 
@@ -511,38 +524,37 @@ public struct StoreTransaction {
   }
 }
 
-// The unit of work's identity map of the outbox: each entry one transaction decoded and indexed by record, by its local
-// id's bytes, so the transaction decodes and indexes a stored entry once however many of its loads read it. Inside a
-// transaction a stored entry changes only by the transaction's own writes, since SQLite gives it the database alone (the
-// writer) or one snapshot (a read), and every put or delete of an entry goes through the transaction's `BatchWriter`,
-// which marks it written: its copy is dropped, and the next load decodes the row as written and holds that. A savepoint
-// that rolls back (`StoreTransaction.inSavepoint`) drops every copy of an entry written since it began, so what the map
-// answers for a row a load found is that row as stored, never an older copy. It lives and dies with its transaction.
-final class DecodedEntries {
-  private var copies: [[UInt8]: IndexedEntry] = [:]
-  // Every entry the transaction wrote, in the order it wrote them, which a savepoint marks as it begins.
-  private var written: [[UInt8]] = []
+// The unit of work's identity map: what a transaction decoded from the store, by its key, so it decodes a stored thing
+// once however many of its loads read it. Inside a transaction a stored thing changes only by the transaction's own
+// writes, since SQLite gives it the database alone (the writer) or one snapshot (a read), and every write of what a map
+// holds goes through the transaction's `BatchWriter`, which marks it written: its copy is dropped, and the next load
+// decodes it as written and holds that. A savepoint that rolls back (`StoreTransaction.inSavepoint`) drops every copy
+// written since it began, so what the map answers is the store as it stands, never an older copy. It lives and dies with
+// its transaction.
+final class Decoded<Key: Hashable, Value> {
+  private var copies: [Key: Value] = [:]
+  // Every key the transaction wrote, in the order it wrote them, which a savepoint marks as it begins.
+  private var written: [Key] = []
 
-  func held(_ localId: String) -> IndexedEntry? {
-    copies[Array(localId.utf8)]
+  func held(_ key: Key) -> Value? {
+    copies[key]
   }
 
-  func hold(_ entry: IndexedEntry) {
-    copies[Array(entry.entry.localId.utf8)] = entry
+  func hold(_ value: Value, as key: Key) {
+    copies[key] = value
   }
 
-  func wrote(_ localId: String) {
-    let id = Array(localId.utf8)
-    copies[id] = nil
-    written.append(id)
+  func wrote(_ key: Key) {
+    copies[key] = nil
+    written.append(key)
   }
 
   // Where a savepoint begins: the writes it may undo come after it.
   var mark: Int { written.count }
 
-  // A savepoint that began at `mark` rolled back: every entry written since may stand as it did before, so none is held.
+  // A savepoint that began at `mark` rolled back: everything written since may stand as it did before, so none is held.
   func rolledBack(to mark: Int) {
-    for id in written[mark...] { copies[id] = nil }
+    for key in written[mark...] { copies[key] = nil }
     written.removeSubrange(mark...)
   }
 }

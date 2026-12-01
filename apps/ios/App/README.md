@@ -1495,7 +1495,12 @@ planted the step is still unsent, and the read decodes it once and folds the one
 seconds past which the App Hang report names the app frozen, since the room writes on the main actor. On an iPhone 17
 simulator (iOS 27.0) on an M3 Pro whose load average stood near 26, three runs: the read of a planted step takes 3.8 to
 3.9 ms at the median of twenty, a quarter of its frame; Recolor takes 127 to 136 ms for a hundred steps and 543 to 575 ms
-for a thousand, and Delete 170 to 182 ms and 649 to 685 ms, a third of the two seconds at most.
+for a thousand, and Delete 170 to 182 ms and 649 to 685 ms, a third of the two seconds at most. It times a paste of a
+thousand steps under a heading the roadmap has no kind for, read over the roadmap's legend and written as Paste Steps
+writes it (02.17), into roadmaps of a thousand, three thousand and five thousand steps planted on a phone never signed
+in, against the same two seconds, and reports beside them a roadmap planted at its cap of 10,000 steps in one act. In
+one run on the same simulator, under a load average between 90 and 135: the paste takes 291, 434 and 571 ms, under a
+third of the two seconds, growing by about 70 ms a thousand steps the roadmap holds; the planting takes 1.27 s.
 `UITests/RoadmapBoardBenchmarks.swift` launches `-board roadmap-handbook`, switches to the Graph and back to the Board
 three times, and flings the list eight times down through Up next and Locked and eight times back. The app measures
 itself there (`BoardFrames`, written to the launch's `-board-measures` file): the time from the switch's tap to the
