@@ -1,0 +1,163 @@
+/* Share as a popover under the head's Share icon (I.07): placed by ShareDialog.jsx, drawn here off the shared roles. */
+.st-share-popover {
+  position: fixed;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  padding: 14px 14px 16px 16px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-surface);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-primary);
+  font-family: var(--font-text);
+  outline: none;
+  animation: wm-fade-in-up var(--duration-fast) var(--ease-soft);
+}
+.st-share-popover--link {
+  width: 388px;
+}
+.st-share-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.st-share-title {
+  flex: 1;
+  margin: 0;
+  font: 500 14px/20px var(--font-text);
+}
+.st-share-close {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+.st-share-close:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+.st-share-said,
+.st-share-error {
+  margin: 0;
+  color: var(--text-secondary);
+  font: 400 13px/20px var(--font-text);
+}
+.st-share-error {
+  color: var(--color-danger);
+}
+.st-share-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-surface);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+}
+.st-share-link > svg {
+  flex: none;
+}
+.st-share-link input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: 400 13px/20px var(--font-text);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+}
+.st-share-link:focus-within {
+  border-color: var(--field-focus-edge);
+}
+.st-share-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.st-share-act {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px 0 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-primary);
+  font: 500 13px/18px var(--font-text);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+}
+.st-share-act:hover {
+  background: var(--surface-hover);
+}
+.st-share-act--ink {
+  border-color: transparent;
+  background: var(--text-primary);
+  color: var(--surface-canvas);
+}
+.st-share-act--ink:hover {
+  background: color-mix(in oklab, var(--text-primary) 86%, var(--surface-canvas));
+}
+.st-share-act--lead {
+  height: 36px;
+  padding: 0 14px 0 12px;
+}
+.st-share-act:active {
+  transform: scale(0.97);
+}
+.st-share-act:disabled,
+.st-share-act[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.st-share-act[aria-busy="true"] {
+  cursor: progress;
+}
+.st-share-act:focus-visible,
+.st-share-close:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.st-share-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 0 auto;
+  color: var(--text-secondary);
+  font: 400 13px/20px var(--font-text);
+}
+.st-share-status > svg {
+  flex: none;
+  color: var(--color-brand);
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-share-popover {
+    animation: none;
+  }
+  .st-share-act {
+    transition: none;
+  }
+}
