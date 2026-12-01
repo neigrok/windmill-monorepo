@@ -234,10 +234,6 @@ button.gym-set:hover {
   font-size: 11px;
   color: var(--gym-ink-faint);
 }
-.gym-set-rpe {
-  font-size: 12px;
-  color: var(--gym-ink-faint);
-}
 .gym-set-time {
   margin-left: auto;
   font-size: 12px;

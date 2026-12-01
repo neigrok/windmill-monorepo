@@ -8,7 +8,7 @@ export function Checkbox({ label, checked, onChange }) {
         style={{
           width: 20,
           height: 20,
-          borderRadius: 'var(--radius-sm)',
+          borderRadius: 'var(--radius-mark)',
           border: checked ? 'none' : '1.5px solid var(--border-strong)',
           background: checked ? 'var(--color-brand)' : 'var(--surface-card)',
           display: 'flex',

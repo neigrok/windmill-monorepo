@@ -60,24 +60,23 @@ class EstimateScore(weightKg: Double, reps: Int) : Comparable<EstimateScore> {
 }
 
 object GymEstimate {
-    fun qualifies(weightKg: Double, reps: Int, rpe: Double?): Boolean = weightKg.isFinite() && weightKg > 0 && reps in 1..10 &&
-        (rpe == null || rpe.isFinite() && rpe >= 7)
+    fun qualifies(weightKg: Double, reps: Int): Boolean = weightKg.isFinite() && weightKg > 0 && reps in 1..10
 
-    fun value(weightKg: Double, reps: Int, rpe: Double? = null): Double? {
-        if (!qualifies(weightKg, reps, rpe)) return null
+    fun value(weightKg: Double, reps: Int): Double? {
+        if (!qualifies(weightKg, reps)) return null
         val value = if (reps == 1) weightKg else weightKg * (1 + reps / 30.0)
         return value.takeIf { it.isFinite() }
     }
 
-    fun score(weightKg: Double, reps: Int, rpe: Double? = null): EstimateScore? {
-        if (!qualifies(weightKg, reps, rpe)) return null
+    fun score(weightKg: Double, reps: Int): EstimateScore? {
+        if (!qualifies(weightKg, reps)) return null
         return EstimateScore(weightKg, reps)
     }
 
     fun stated(e1rm: Double): Double = Quantum(0.1).rounded(e1rm)
 
     fun top(sets: List<TrainingSet>): Double? {
-        val eligible = sets.filter { qualifies(it.weightKg, it.reps, it.rpe) }
+        val eligible = sets.filter { qualifies(it.weightKg, it.reps) }
         if (eligible.any { it.e1rm == null }) return null
         return eligible.mapNotNull { it.e1rm }.maxOrNull()
     }
@@ -175,12 +174,9 @@ data class RestTarget(val seconds: Int) {
     }
 }
 
-data class PerformedFact(val setId: Id<TrainingSet>, val weightKg: Double, val reps: Int, val rpe: Double? = null) {
-    constructor(set: TrainingSet) : this(set.id, set.weightKg, set.reps, set.rpe)
-    val json: Json get() = Json.Obj(buildList {
-        add("setId" to setId.json); add("weightKg" to Json.of(weightKg)); add("reps" to Json.of(reps))
-        rpe?.let { add("rpe" to Json.of(it)) }
-    })
+data class PerformedFact(val setId: Id<TrainingSet>, val weightKg: Double, val reps: Int) {
+    constructor(set: TrainingSet) : this(set.id, set.weightKg, set.reps)
+    val json: Json get() = Json.objectOf("setId" to setId.json, "weightKg" to Json.of(weightKg), "reps" to Json.of(reps))
 
     companion object {
         // The heaviest set first: the highest load, ties to more reps, then to the lowest set id.
@@ -193,8 +189,7 @@ data class EstimatedFact(val performed: PerformedFact, val e1rm: Double?) {
     val setId get() = performed.setId
     val weightKg get() = performed.weightKg
     val reps get() = performed.reps
-    val rpe get() = performed.rpe
-    val score get() = GymEstimate.score(weightKg, reps, rpe) ?: EstimateScore.zero
+    val score get() = GymEstimate.score(weightKg, reps) ?: EstimateScore.zero
     val json: Json get() = Json.Obj(performed.json.obj().toList() + ("e1rm" to (e1rm?.let(Json::of) ?: Json.Null)))
 }
 
@@ -211,7 +206,7 @@ data class MovementSessionFact(val exerciseId: Id<Exercise>, val workingSetCount
         // One movement's sets of one workout: its heaviest set, most reps, the set earning its estimate and most reps at zero load.
         fun of(sets: List<TrainingSet>): MovementSessionFact {
             val performed = sets.map { PerformedFact(it) }
-            val estimates = sets.filter { GymEstimate.qualifies(it.weightKg, it.reps, it.rpe) }.map { EstimatedFact(it, it.e1rm) }
+            val estimates = sets.filter { GymEstimate.qualifies(it.weightKg, it.reps) }.map { EstimatedFact(it, it.e1rm) }
             return MovementSessionFact(sets.first().exerciseId, sets.size,
                 heaviest = performed.sortedWith(PerformedFact.heavierFirst).first(),
                 mostReps = performed.sortedWith(compareByDescending<PerformedFact> { it.reps }.thenByDescending { it.weightKg }.thenBy { it.setId }).first(),
@@ -352,7 +347,7 @@ data class PersonalRecord(val kind: String, val exerciseId: Id<Exercise>, val va
             val prior = StatsProgress(log.copy(sessions = previous))
             val current = StatsProgress(log.copy(sessions = listOf(session)))
             data class Candidate(val rank: Int, val record: PersonalRecord, val fact: PerformedFact) {
-                val score get() = GymEstimate.score(fact.weightKg, fact.reps, fact.rpe) ?: EstimateScore.zero
+                val score get() = GymEstimate.score(fact.weightKg, fact.reps) ?: EstimateScore.zero
             }
             fun candidate(rank: Int, kind: String, exercise: Id<Exercise>, fact: PerformedFact, amount: Double, before: Double, beforeAt: Instant) =
                 Candidate(rank, PersonalRecord(kind, exercise, amount, fact.weightKg, fact.reps, before, beforeAt), fact)

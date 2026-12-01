@@ -22,7 +22,7 @@
   display: inline-grid;
   place-items: center;
   border: 0;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;

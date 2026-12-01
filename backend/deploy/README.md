@@ -395,8 +395,9 @@ the grace that container was created with, so a changed value holds from the dep
 
 ## Coordinated client cutoff
 
-The repository registry is schema 15 / minimum 15. Every schema in that interval carries explicit gym
-`other`, finite normalized loads without a fixed kg cap, nullable derived metrics and sets without a kind.
+The repository registry is schema 16 / minimum 16. Every schema in that interval carries explicit gym
+`other`, finite normalized loads without a fixed kg cap, nullable derived metrics and sets with neither a kind nor an
+RPE.
 
 - **Production.** Its hello advertises schema 15 / minimum 15 and answers schemas 11 to 14 `426 upgrade-required`.
   - [Deploy to VPS 45836480908](https://github.com/neigrok/windmill-monorepo/actions/runs/45836480908) moved it from
@@ -421,6 +422,13 @@ Web Deploy promotes each web push to `main` once the live hello admits it.
 
 The deployment guard requires exact acknowledgement for any further minimum change.
 
+Schema 16 drops the gym set's `rpe` (engine.md §2.4). A client of 15 or older would still write it and be refused, so
+the minimum rises to 16 with it: a server at 16 answers a client of 15 or older `426 upgrade-required` at hello, push,
+pull and the live upgrade. It drops a lattice field, so the digest resum runs once the deploy is live
+([below](#resum-the-scope-digests)). The schema drops `gym_sets.rpe`, `rpe_stamp` and `gym_set_revisions.rpe` while the
+old server still runs, and that server's set reads name `rpe`: until the new server replaces it, gym reads answer 500
+and report to Sentry. The burst ends with the swap and is not a regression.
+
 Schema 15 narrows roadmap's `meta.visibility` and `meta.reach` to private and public, and `reach` opens a roadmap at
 public alone (engine.md §2.4, A.1): Share has two states, and no roadmap holds `unlisted`. A rule clients enforce
 changes, so the minimum rises to 15 with it. A server at 15 answers a client of 14 or older `426 upgrade-required` at
@@ -441,7 +449,7 @@ stay beside them, served by nothing, until the Roadmap on the engine tree's node
 them with roadmap's own sync.
 
 A change of the registry's minimum ships in these steps. The old minimum is the live hello's `minSchema` and the new
-one the composed registries' `minVersion`; for schema 15 they are 11 and 15, so schemas 11 to 14 are refused.
+one the composed registries' `minVersion`; for schema 16 they are 15 and 16, so schema 15 is refused.
 
 1. Keep a maintenance image of the live server's interval available. Automatic deployment refuses a candidate minimum
    that differs from the live server's.
@@ -464,10 +472,10 @@ one the composed registries' `minVersion`; for schema 15 they are 11 and 15, so 
 
    Read the live minimum again, then dispatch **Deploy to VPS**
    from `main` with that `image_tag`, `expected_old_minimum` the live minimum, `expected_new_minimum` the registries'
-   `minVersion` and `expected_image_id` the recorded ID (`11`, `15` and the ID for schema 15). Both raises and lowers
+   `minVersion` and `expected_image_id` the recorded ID (`15`, `16` and the ID for schema 16). Both raises and lowers
    require exact acknowledgement. An interrupted attempt reads live state again. A fresh host uses old minimum 0.
 5. The deploy's verify step requires the new schema and minimum at hello, and `426 upgrade-required` at hello, push,
-   pull and WebSocket upgrade for every schema from the old minimum to the one below the new (11 to 14 for schema 15);
+   pull and WebSocket upgrade for every schema from the old minimum to the one below the new (15 alone for schema 16);
    it fails the deploy otherwise. Verify `windmill_resum_sync_digests` completed ("Resum the scope digests" below).
    Active Gym HTTP routes require the generated minimum header and return `426 client-update-required` for
    missing/old carriers before JSON, image or SSE delivery. Verify queued native/web work delivers only after a fresh

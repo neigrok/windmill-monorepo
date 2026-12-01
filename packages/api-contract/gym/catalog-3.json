@@ -568,9 +568,6 @@
                 "reps": {
                   "type": "integer"
                 },
-                "rpe": {
-                  "type": "number"
-                },
                 "note": {
                   "type": "string"
                 },
@@ -925,9 +922,6 @@
                       },
                       "reps": {
                         "type": "integer"
-                      },
-                      "rpe": {
-                        "type": "number"
                       },
                       "note": {
                         "type": "string"
@@ -1288,9 +1282,6 @@
                 "reps": {
                   "type": "integer"
                 },
-                "rpe": {
-                  "type": "number"
-                },
                 "note": {
                   "type": "string"
                 },
@@ -1469,9 +1460,6 @@
                       },
                       "reps": {
                         "type": "integer"
-                      },
-                      "rpe": {
-                        "type": "number"
                       },
                       "note": {
                         "type": "string"
@@ -1953,9 +1941,6 @@
                       },
                       "reps": {
                         "type": "integer"
-                      },
-                      "rpe": {
-                        "type": "number"
                       },
                       "note": {
                         "type": "string"
@@ -3506,10 +3491,6 @@
             "description": "Reps completed (1–500).",
             "type": "integer"
           },
-          "rpe": {
-            "description": "Rated exertion, 1–10. Omit if it was not rated.",
-            "type": "number"
-          },
           "sessionId": {
             "description": "The workout's id — list_sessions answers with it.",
             "type": "string"
@@ -3546,9 +3527,6 @@
           },
           "reps": {
             "type": "integer"
-          },
-          "rpe": {
-            "type": "number"
           },
           "note": {
             "type": "string"
@@ -3611,10 +3589,6 @@
                 "reps": {
                   "description": "Reps completed (1–500).",
                   "type": "integer"
-                },
-                "rpe": {
-                  "description": "Exertion from 1 to 10, at most one decimal place.",
-                  "type": "number"
                 },
                 "weightKg": {
                   "description": "Load in kg, at most two decimal places. A barbell or a pair of dumbbells logs 0 kg or more; on any other movement a negative load is assistance.",
@@ -3743,10 +3717,6 @@
                 "reps": {
                   "description": "Reps completed (1–500).",
                   "type": "integer"
-                },
-                "rpe": {
-                  "description": "Exertion from 1 to 10, at most one decimal place.",
-                  "type": "number"
                 },
                 "weightKg": {
                   "description": "Load in kg, at most two decimal places. A barbell or a pair of dumbbells logs 0 kg or more; on any other movement a negative load is assistance.",
@@ -3989,7 +3959,7 @@
     {
       "name": "fix_set",
       "declared": false,
-      "description": "Change a logged set's load, reps, exertion or note.",
+      "description": "Change a logged set's load, reps or note.",
       "input": {
         "type": "object",
         "properties": {
@@ -4002,9 +3972,6 @@
           },
           "reps": {
             "type": "integer"
-          },
-          "rpe": {
-            "type": "number"
           },
           "note": {
             "type": "string"
@@ -4032,9 +3999,6 @@
           },
           "reps": {
             "type": "integer"
-          },
-          "rpe": {
-            "type": "number"
           },
           "note": {
             "type": "string"
@@ -4104,9 +4068,6 @@
                 },
                 "reps": {
                   "type": "integer"
-                },
-                "rpe": {
-                  "type": "number"
                 },
                 "note": {
                   "type": "string"
@@ -4233,9 +4194,6 @@
                 },
                 "reps": {
                   "type": "integer"
-                },
-                "rpe": {
-                  "type": "number"
                 },
                 "note": {
                   "type": "string"

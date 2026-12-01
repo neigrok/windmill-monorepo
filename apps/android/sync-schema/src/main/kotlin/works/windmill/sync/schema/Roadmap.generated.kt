@@ -93,8 +93,8 @@ object Roadmap {
         listOf(
             "{",
             "  \"registry\": \"roadmap\",",
-            "  \"version\": 15,",
-            "  \"minVersion\": 15,",
+            "  \"version\": 16,",
+            "  \"minVersion\": 16,",
             "  \"products\": {",
             "    \"roadmap\": {",
             "      \"surfaces\": [",

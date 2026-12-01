@@ -53,7 +53,7 @@ export default AccountChrome;
 const CSS = `
   .wm-account-back { display:inline-flex; align-items:center; gap:8px; min-height:44px;
     color:var(--text-link); font-size:var(--text-xs); font-weight:700; text-decoration:none; }
-  .wm-account-back:focus-visible { outline:2px solid var(--text-link); outline-offset:3px; border-radius:var(--radius-sm); }
+  .wm-account-back:focus-visible { outline:2px solid var(--text-link); outline-offset:3px; border-radius:var(--radius-mark); }
   .wm-account-escape { color:var(--text-tertiary); font-size:10px; font-weight:400; }
   @media (pointer:coarse) { .wm-account-escape { display:none; } }
 `;
@@ -65,7 +65,7 @@ const shell = {
 };
 const card = {
   maxWidth: '100%', boxSizing: 'border-box', margin: 'auto', background: 'var(--surface-card)',
-  border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-lg)',
+  border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-frame)', boxShadow: 'var(--shadow-lg)',
   padding: '18px 20px 18px',
 };
 // In the app's room, whose every child fills it, the card fills the screen and grows with a page taller than it.

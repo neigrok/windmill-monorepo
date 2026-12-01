@@ -124,20 +124,19 @@ export class EstimateScore {
 }
 
 export const GymEstimate = Object.freeze({
-  /** @param {number} weightKg @param {number} reps @param {number | null} rpe */
-  qualifies(weightKg, reps, rpe) {
-    return Number.isFinite(weightKg) && weightKg > 0 && Number.isInteger(reps) && reps >= 1 && reps <= 10
-      && (rpe === null || Number.isFinite(rpe) && rpe >= 7);
+  /** @param {number} weightKg @param {number} reps */
+  qualifies(weightKg, reps) {
+    return Number.isFinite(weightKg) && weightKg > 0 && Number.isInteger(reps) && reps >= 1 && reps <= 10;
   },
-  /** @param {number} weightKg @param {number} reps @param {number | null} rpe */
-  value(weightKg, reps, rpe = null) {
-    if (!GymEstimate.qualifies(weightKg, reps, rpe)) return null;
+  /** @param {number} weightKg @param {number} reps */
+  value(weightKg, reps) {
+    if (!GymEstimate.qualifies(weightKg, reps)) return null;
     const value = reps === 1 ? weightKg : weightKg * (1 + reps / 30);
     return Number.isFinite(value) ? value : null;
   },
-  /** @param {number} weightKg @param {number} reps @param {number | null} rpe */
-  score(weightKg, reps, rpe = null) {
-    if (!GymEstimate.qualifies(weightKg, reps, rpe)) return null;
+  /** @param {number} weightKg @param {number} reps */
+  score(weightKg, reps) {
+    if (!GymEstimate.qualifies(weightKg, reps)) return null;
     return new EstimateScore(weightKg, reps);
   },
   // An estimate as the log states it, to a tenth of a kilogram.
@@ -145,7 +144,7 @@ export const GymEstimate = Object.freeze({
   stated(e1rm) { return roundToQuantum(e1rm, 0.1); },
   /** @param {readonly TrainingSetValue[]} sets */
   top(sets) {
-    const eligible = sets.filter((set) => GymEstimate.qualifies(set.weightKg, set.reps, set.rpe));
+    const eligible = sets.filter((set) => GymEstimate.qualifies(set.weightKg, set.reps));
     if (eligible.some((set) => set.e1rm === null)) return null;
     const estimates = eligible.flatMap((set) => set.e1rm === null ? [] : [set.e1rm]);
     return estimates.length === 0 ? null : Math.max(...estimates);
@@ -201,18 +200,16 @@ export class TrainingSetValue {
    * @param {number} weightKg
    * @param {number} reps
    * @param {Instant} completedAt
-   * @param {number | null} rpe
    * @param {string} note
    * @param {number | null} setNumber
    */
-  constructor(id, sessionId, exerciseId, weightKg, reps, completedAt, rpe = null, note = '', setNumber = null) {
+  constructor(id, sessionId, exerciseId, weightKg, reps, completedAt, note = '', setNumber = null) {
     this.id = id;
     this.sessionId = sessionId;
     this.exerciseId = exerciseId;
     this.weightKg = weightKg;
     this.reps = reps;
     this.completedAt = completedAt;
-    this.rpe = rpe;
     this.note = note;
     this.setNumber = setNumber;
     Object.freeze(this);
@@ -220,30 +217,28 @@ export class TrainingSetValue {
 
   fields() {
     return { sessionId: this.sessionId.json, exerciseId: this.exerciseId.json, weightKg: this.weightKg, reps: this.reps,
-      rpe: this.rpe, note: this.note, completedAt: this.completedAt.ms };
+      note: this.note, completedAt: this.completedAt.ms };
   }
 
   get volumeKg() { return new VolumePart(jcs(this.id.json), this.weightKg, this.reps, 1).kg; }
   /** @param {ExerciseValue | null} exercise */
   volumeFor(exercise) { return new VolumePart(jcs(this.id.json), this.weightKg, this.reps, exercise?.loadCount ?? null).kg; }
-  get e1rm() { return GymEstimate.value(this.weightKg, this.reps, this.rpe); }
+  get e1rm() { return GymEstimate.value(this.weightKg, this.reps); }
 }
 
 /** @type {EntityType<TrainingSetValue, string>} */
 export const TrainingSet = new EntityType({
   type: 'set', scope: 'self/gym', heldRemoval: true,
   decode: (f) => new TrainingSetValue(new Id(f.id, TrainingSet), f.ref('sessionId', Session), f.ref('exerciseId', Exercise),
-    f.double('weightKg'), f.int('reps'), f.instant('completedAt'), f.optionalDouble('rpe'),
+    f.double('weightKg'), f.int('reps'), f.instant('completedAt'),
     f.string('note', ''), f.serial('setNumber') ?? f.optionalInt('setNumber')),
   checks: [
     new Check('weightKg', (s) => new TrainingSetValue(s.id, s.sessionId, s.exerciseId,
-      SetRules.weightKg.apply(s.weightKg, new Path('weightKg')), s.reps, s.completedAt, s.rpe, s.note, s.setNumber)),
+      SetRules.weightKg.apply(s.weightKg, new Path('weightKg')), s.reps, s.completedAt, s.note, s.setNumber)),
     new Check('reps', (s) => new TrainingSetValue(s.id, s.sessionId, s.exerciseId, s.weightKg,
-      SetRules.reps.apply(s.reps, new Path('reps')), s.completedAt, s.rpe, s.note, s.setNumber)),
-    new Check('rpe', (s) => new TrainingSetValue(s.id, s.sessionId, s.exerciseId, s.weightKg, s.reps, s.completedAt,
-      SetRules.rpe.applyOptional(s.rpe, new Path('rpe')), s.note, s.setNumber)),
+      SetRules.reps.apply(s.reps, new Path('reps')), s.completedAt, s.note, s.setNumber)),
     new Check('note', (s) => new TrainingSetValue(s.id, s.sessionId, s.exerciseId, s.weightKg, s.reps, s.completedAt,
-      s.rpe, SetRules.note.apply(s.note, new Path('note')), s.setNumber)),
+      SetRules.note.apply(s.note, new Path('note')), s.setNumber)),
     new Check('completedAt', (s) => { SessionRules.instant(s.completedAt, 'set.completedAt', new Path('completedAt')); return s; }),
   ],
 });
@@ -251,7 +246,6 @@ export const TrainingSet = new EntityType({
 export const SetRules = Object.freeze({
   weightKg: new NumberSpec('set.weightKg', { quantum: 0.01 }),
   reps: new NumberSpec('set.reps', { min: 1, max: 500, integer: true }),
-  rpe: new NumberSpec('set.rpe', { min: 1, max: 10, quantum: 0.1 }),
   note: new TextSpec('set.note', { unit: 'bytes', min: 0, max: 4000, trim: false, nfc: false }),
   maxNumber: 2_147_483_647,
   loadFloor: 'set.loadFloor',

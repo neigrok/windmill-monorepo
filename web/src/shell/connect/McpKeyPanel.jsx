@@ -130,12 +130,12 @@ const honesty = { fontSize: 'var(--text-xs)', lineHeight: 1.5, color: 'var(--tex
 const usage = { fontSize: 'var(--text-xs)', lineHeight: 1.5, color: 'var(--text-tertiary)', margin: '8px 2px 0', wordBreak: 'break-word' };
 const errorLine = { fontSize: 'var(--text-xs)', color: 'var(--color-danger)', margin: '8px 0 0' };
 
-const well = { background: 'var(--neutral-900)', borderRadius: 'var(--radius-md)', overflow: 'hidden' };
+const well = { background: 'var(--neutral-900)', borderRadius: 'var(--radius-surface)', overflow: 'hidden' };
 const wellHead = { display: 'flex', alignItems: 'center', gap: 8, padding: '8px 8px 0 12px' };
 const wellLang = { flex: 1, fontFamily: 'var(--font-text)', fontSize: '9px', fontWeight: 700, letterSpacing: '.07em', color: 'var(--neutral-500)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 const copyBtn = {
   fontFamily: 'var(--font-text)', fontSize: '10px', fontWeight: 800, color: 'var(--neutral-0)',
-  background: 'transparent', border: '1px solid var(--neutral-500)', borderRadius: 'var(--radius-full)',
+  background: 'transparent', border: '1px solid var(--neutral-500)', borderRadius: 'var(--radius-pill)',
   padding: '5px 13px', cursor: 'pointer', flex: 'none',
 };
 const copyBtnOk = { ...copyBtn, background: 'var(--accent-olive-500)', borderColor: 'var(--accent-olive-500)' };

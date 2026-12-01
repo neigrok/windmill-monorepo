@@ -286,11 +286,11 @@ function dieAfter(step) {
   return step.dieAfter === undefined ? {} : { dieAfter: step.dieAfter };
 }
 
-export function stepsVector(name, input) {
+export function stepsVector(name, input, registryOverride = registry) {
   for (const key of ['limits', 'ids', 'actors', 'forkGuards', 'draws', 'actor']) {
     if (input[key] === undefined || (Array.isArray(input[key]) && input[key].length === 0)) delete input[key];
   }
-  const out = runSteps(input);
+  const out = runSteps(input, registryOverride);
   assertDistinctLocalIds(out.device, `${name} expects a device`);
   const expect = { returns: out.returns, device: out.device, ended: out.ended };
   if (out.telemetry.length) expect.telemetry = out.telemetry;
@@ -298,13 +298,14 @@ export function stepsVector(name, input) {
   return { name, input, expect };
 }
 
-// Client steps paired with the reference server's answers: `push` and `pull` ask the device for its request
-// as the steps so far leave it, let the server answer, and append the answer.
+// Client steps paired with the reference server's answers, both under one registry: `push` and `pull` ask the device
+// for its request as the steps so far leave it, let the server answer, and append the answer.
 export class Session {
-  constructor({ device, state }, input = {}) {
+  constructor({ device, state }, input = {}, registryOverride = registry) {
     this.device = device;
     this.state = state;
     this.input = input;
+    this.registry = registryOverride;
     this.steps = [];
     this.serverNow = 6000;
   }
@@ -315,7 +316,7 @@ export class Session {
   }
 
   run() {
-    return runSteps({ device: this.device, ...this.input, steps: this.steps });
+    return runSteps({ device: this.device, ...this.input, steps: this.steps }, this.registry);
   }
 
   last() {
@@ -327,7 +328,7 @@ export class Session {
     const request = this.last();
     if (!request) return null;
     this.serverNow += 1000;
-    const pushed = push({ state: this.state, registry, product, account: 'A', request, serverNow: this.serverNow });
+    const pushed = push({ state: this.state, registry: this.registry, product, account: 'A', request, serverNow: this.serverNow });
     this.state = pushed.state;
     const response = answer(structuredClone(pushed.response));
     this.steps.push({ op: 'pushResponse', response, deviceNow, ...(dieAfter === undefined ? {} : { dieAfter }) });
@@ -346,7 +347,7 @@ export class Session {
     this.otherN = (this.otherN ?? 0) + intents.length;
     const request = { replica: 'rp_0000000000000000000000000000000b', account: 'A', ackThrough: 0,
       intents: intents.map((intent, k) => ({ n: this.otherN - intents.length + 1 + k, ...intent })) };
-    const pushed = push({ state: this.state, registry, product, account: 'A', request, serverNow: this.serverNow });
+    const pushed = push({ state: this.state, registry: this.registry, product, account: 'A', request, serverNow: this.serverNow });
     assert.ok(pushed.response.body.results.every(({ s }) => s === 'ok'), 'a foreign write lands');
     this.state = pushed.state;
     return this;
@@ -357,7 +358,7 @@ export class Session {
     const request = this.last();
     if (!request) return null;
     this.serverNow += 1000;
-    const pulled = pull({ state: this.state, registry, product, account: 'A', request, serverNow: this.serverNow });
+    const pulled = pull({ state: this.state, registry: this.registry, product, account: 'A', request, serverNow: this.serverNow });
     this.state = pulled.state;
     this.steps.push({ op: 'pullResponse', response: pulled.response, deviceNow,
       ...(dieAfter === undefined ? {} : { dieAfter }), ...(perSlice === undefined ? {} : { settle: perSlice }) });
@@ -365,6 +366,6 @@ export class Session {
   }
 
   vector(name) {
-    return stepsVector(name, { device: this.device, ...this.input, steps: structuredClone(this.steps) });
+    return stepsVector(name, { device: this.device, ...this.input, steps: structuredClone(this.steps) }, this.registry);
   }
 }

@@ -20,7 +20,7 @@ class SignedOutWorkout(session: Session, sets: List<TrainingSet>) {
         return Json.objectOf("session" to row(session.id, session.fields()), "sets" to Json.Arr(sets.map { row(it.id, it.fields()) }))
     }
     val importAction: ImportSession get() = ImportSession(session.id, session.startedAt, session.finishedAt ?: SessionRules.lastActivity(session, sets),
-        sets.map { ImportedSet(it.id, it.exerciseId, it.weightKg, it.reps, it.completedAt, it.rpe, it.note, rpeNamed = true) }, session.routineId)
+        sets.map { ImportedSet(it.id, it.exerciseId, it.weightKg, it.reps, it.completedAt, it.note) }, session.routineId)
 
     // What this phone refuses before asking the account: the import's own checks, a window reaching past now, a
     // movement the catalogue lacks, then a crossing with a finished workout on the log.
@@ -119,29 +119,26 @@ object SavedSets {
     }
 
     // The account holds exactly these sets as the copy recorded them: each one born, with the copy's values, under the
-    // number the copy saved where it gave one. A record that leaves out rpe or note holds none.
+    // number the copy saved where it gave one. A record that leaves out its note holds none.
     fun heldBy(sets: List<TrainingSet>, records: List<Record>): Boolean {
         if (records.map { it.id }.toSet() != sets.map { it.id.record }.toSet() || records.size != sets.size) return false
         return sets.all { set ->
             val record = records.firstOrNull { it.id == set.id.record }
             val f = record?.values.orEmpty()
             record?.born != null && f["exerciseId"] == set.exerciseId.json && f["weightKg"] == Json.of(set.weightKg) &&
-                f["reps"] == Json.of(set.reps) && (f["rpe"] ?: Json.Null) == (set.rpe?.let(Json::of) ?: Json.Null) &&
-                (f["note"] ?: Json.of("")) == Json.of(set.note) && f["completedAt"] == Json.of(set.completedAt.ms) &&
+                f["reps"] == Json.of(set.reps) && (f["note"] ?: Json.of("")) == Json.of(set.note) && f["completedAt"] == Json.of(set.completedAt.ms) &&
                 (set.setNumber == null || (record.serials["setNumber"] ?: f["setNumber"]) == Json.of(set.setNumber))
         }
     }
 
-    // The delta created this set, under its workout, as the copy recorded it. A server that kept neither its rpe nor
-    // its note still created it.
+    // The delta created this set, under its workout, as the copy recorded it. A server that kept no note still created it.
     fun createdBy(set: TrainingSet, delta: Delta): Boolean {
         val f = delta.lattice.fields.mapValues { it.value.value }
-        val rpe = f["rpe"] ?: Json.Null
         val note = f["note"] ?: Json.of("")
         return delta.key == RecordKey(TrainingSet.type, set.id.record) && delta.creates && f["sessionId"] == set.sessionId.json &&
             f["exerciseId"] == set.exerciseId.json && f["completedAt"] == Json.of(set.completedAt.ms) &&
             f["weightKg"] == Json.of(set.weightKg) && f["reps"] == Json.of(set.reps) &&
-            (rpe == (set.rpe?.let(Json::of) ?: Json.Null) && note == Json.of(set.note) || rpe == Json.Null && note == Json.of(""))
+            (note == Json.of(set.note) || note == Json.of(""))
     }
 }
 

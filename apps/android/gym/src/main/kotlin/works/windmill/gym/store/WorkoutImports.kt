@@ -703,7 +703,7 @@ class WorkoutImports(private val engine: Engine, private val writeAuthority: () 
                 val decision = action.recorded.decision(action.load(reader), IDSource(context))
                 if (decision !is Decision.Write) throw RefusedImport("bad-instant")
                 decision.plan.guardRead(session.id, listOf("startedAt", "finishedAt", "displayName", "closedBy"))
-                decision.plan.guardRead(stranded.set.id, listOf("sessionId", "exerciseId", "weightKg", "reps", "rpe", "note", "completedAt"))
+                decision.plan.guardRead(stranded.set.id, listOf("sessionId", "exerciseId", "weightKg", "reps", "note", "completedAt"))
                 decision.plan.gesture(scope, engine.registry).also { repair ->
                     repair.gestureId = context.opaqueID()
                     items[operation.token] = item.changed("state" to Json.of("recovering"), "code" to null,
@@ -1139,7 +1139,7 @@ class WorkoutImports(private val engine: Engine, private val writeAuthority: () 
         }
         // A saved set as the domain reads it, under the workout that holds it.
         private fun TrainingSet.synced(session: Id<SyncSession>) = SyncSet(Id(id, SyncSet), session, Id(exerciseId, SyncExercise),
-            weightKg, reps, rpe, note, Instant(completedAtMs), setNumber)
+            weightKg, reps, note, Instant(completedAtMs), setNumber)
         private val ServerCommand.command: Command get() = Command(name, Json.Obj(args.toList()))
         // A refusal this phone predicts, under the journal's code: the bounded label recovery reports everywhere.
         private fun code(refusal: GymRefusal): String = WorkoutRecovery.Reason.of(refusal).label
@@ -1163,10 +1163,13 @@ class WorkoutImports(private val engine: Engine, private val writeAuthority: () 
                 if (entry.sets.isNotEmpty()) add("sets" to Json.parse(diskJson.encodeToString(ListSerializer(SetTarget.serializer()), entry.sets)))
             }) }))
 
+        // Keys an earlier build saved on a set and this one reads past: a saved copy holding them is still known.
+        private val earlierSetKeys = setOf("kind", "rpe")
+
         private fun unknownFinishedFields(source: Json): Boolean {
             fun extra(value: Json?, allowed: Set<String>) = value is Json.Obj && value.obj().keys.any { it !in allowed }
             if (extra(source, setOf("session", "sets", "deleted")) || extra(source["session"], setOf("id", "startedAt", "finishedAt", "routineId", "plan", "closedItself", "closedBy"))) return true
-            if (source["sets"]?.arr().orEmpty().any { extra(it, setOf("id", "exerciseId", "setNumber", "weightKg", "reps", "kind", "rpe", "note", "completedAt")) }) return true
+            if (source["sets"]?.arr().orEmpty().any { extra(it, setOf("id", "exerciseId", "setNumber", "weightKg", "reps", "note", "completedAt") + earlierSetKeys) }) return true
             val plan = source["session"]?.get("plan")
             if (extra(plan, setOf("routine", "entries"))) return true
             return plan?.get("entries")?.arr().orEmpty().any { entry ->

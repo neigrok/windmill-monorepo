@@ -35,7 +35,7 @@ export function Input({
           alignItems: 'center',
           gap: 8,
           padding: '10px 14px',
-          borderRadius: 'var(--radius-lg)',
+          borderRadius: 'var(--radius-surface)',
           background: 'var(--surface-card)',
           border: `1.5px solid ${error ? 'var(--color-danger)' : focus ? 'var(--field-focus-edge)' : 'var(--border-default)'}`,
           boxShadow: focus ? 'var(--focus-ring)' : 'none',

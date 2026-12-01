@@ -153,7 +153,7 @@ class CorrectSet(val value: TrainingSet) : EntersLoads<TrainingState, Unit> {
         val old = loaded.sets.firstOrNull { it.id == value.id && loaded.drawnSets.any { drawn -> drawn.id == value.id } } ?: return Decision.Refuse(GymRefusal.of(Refused(RefusalCode.unknownRecord, value.id.ref, path = Refused.Path.predicted)))
         if (old.sessionId != value.sessionId || old.exerciseId != value.exerciseId || old.completedAt != value.completedAt || old.setNumber != value.setNumber)
             throw Violation("set.identity", Path("id"), Violation.Reason.Custom("immutable"))
-        val fields = listOf("weightKg", "reps", "rpe", "note")
+        val fields = listOf("weightKg", "reps", "note")
         val valid = Valid(value, TrainingSet, fields, loaded.moment)
         val changed = fields.filter { valid.value.fields()[it] != old.fields()[it] }
         if (changed.isEmpty()) return Decision.Unchanged(Unit)
@@ -178,8 +178,8 @@ class DiscardSession(val id: Id<Session>) : Action<TrainingState, Unit, GymRefus
 }
 
 data class ImportedSet(val id: Id<TrainingSet>, val exerciseId: Id<Exercise>, val weightKg: Double, val reps: Int,
-    val completedAt: Instant, val rpe: Double? = null, val note: String? = null, val rpeNamed: Boolean = rpe != null) {
-    fun value(session: Id<Session>) = TrainingSet(id, session, exerciseId, weightKg, reps, rpe, note ?: "", completedAt)
+    val completedAt: Instant, val note: String? = null) {
+    fun value(session: Id<Session>) = TrainingSet(id, session, exerciseId, weightKg, reps, note ?: "", completedAt)
 }
 
 class ImportSession(val id: Id<Session>, val startedAt: Instant, val finishedAt: Instant, val sets: List<ImportedSet>, val routineId: Id<Routine>? = null) : EntersLoads<ImportSession.Loaded, Id<Session>> {
@@ -211,7 +211,6 @@ class ImportSession(val id: Id<Session>, val startedAt: Instant, val finishedAt:
                 add("id" to set.id.json); add("exerciseId" to set.exerciseId.json)
                 add("weightKg" to Json.of(set.weightKg)); add("reps" to Json.of(set.reps)); add("completedAt" to Json.of(set.completedAt.ms))
                 set.note?.let { add("note" to Json.of(it)) }
-                if (set.rpeNamed) add("rpe" to (set.rpe?.let(Json::of) ?: Json.Null))
             }) }))
         }
         val predictions = listOf(Prediction.create(Session, id, predicted.fields())) + checked.map { Prediction.create(TrainingSet, it.id, it.fields()) }
@@ -220,8 +219,8 @@ class ImportSession(val id: Id<Session>, val startedAt: Instant, val finishedAt:
 }
 
 data class CorrectedSet(val id: Id<TrainingSet>, val exerciseId: Id<Exercise>, val setNumber: Long, val weightKg: Double, val reps: Int,
-    val completedAt: Instant, val rpe: Double? = null, val note: String? = null, val rpeNamed: Boolean = rpe != null) {
-    fun value(session: Id<Session>) = TrainingSet(id, session, exerciseId, weightKg, reps, rpe, note ?: "", completedAt, setNumber.toInt())
+    val completedAt: Instant, val note: String? = null) {
+    fun value(session: Id<Session>) = TrainingSet(id, session, exerciseId, weightKg, reps, note ?: "", completedAt, setNumber.toInt())
 }
 
 class CorrectSession(val id: Id<Session>, val requestId: String, val startedAt: Instant, val finishedAt: Instant,
@@ -251,7 +250,7 @@ class CorrectSession(val id: Id<Session>, val requestId: String, val startedAt: 
         val checked = sets.map { set ->
             val previous = loaded.sets.firstOrNull { it.id == set.id }
             val current = TrainingSet(set.id, id, set.exerciseId, set.weightKg, set.reps,
-                if (set.rpeNamed) set.rpe else previous?.rpe, set.note ?: previous?.note ?: "", set.completedAt, set.setNumber.toInt())
+                set.note ?: previous?.note ?: "", set.completedAt, set.setNumber.toInt())
             Valid(current, TrainingSet, at = loaded.moment).value
         }
         val name = routineName?.let { TextSpec("gym.correctSession.routineName", works.windmill.sync.core.MeasureUnit.bytes, 0, 240, trim = false, nfc = false).apply(it, Path("routineName")) }
@@ -260,7 +259,7 @@ class CorrectSession(val id: Id<Session>, val requestId: String, val startedAt: 
             "routineName" to (name?.let(Json::of) ?: Json.Null), "sets" to Json.Arr(sets.zip(checked).map { (input, value) -> Json.Obj(buildList {
                 add("id" to value.id.json); add("exerciseId" to value.exerciseId.json); add("setNumber" to Json.of(input.setNumber))
                 add("weightKg" to Json.of(input.weightKg)); add("reps" to Json.of(input.reps)); add("completedAt" to Json.of(input.completedAt.ms))
-                if (input.rpeNamed) add("rpe" to (input.rpe?.let(Json::of) ?: Json.Null)); input.note?.let { add("note" to Json.of(it)) }
+                input.note?.let { add("note" to Json.of(it)) }
             }) })) + if (preserveOtherSets) mapOf("preserveOtherSets" to Json.of(true)) else emptyMap()
         val predictions = (predicted?.let { listOf(Prediction.update(Session, id, it.fields())) } ?: emptyList()) + checked.map { set ->
             if (old.any { it.id == set.id }) Prediction.update(TrainingSet, set.id, set.fields())

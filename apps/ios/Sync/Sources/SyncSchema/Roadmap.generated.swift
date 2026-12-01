@@ -276,7 +276,7 @@ public enum Roadmap {
         "serverInternal": false,
       ],
     ],
-    "minVersion": 15,
+    "minVersion": 16,
     "products": [
       "roadmap": [
         "codes": ["step-opens-a-tree", "depth-limit", "not-a-root", "turn-final"],
@@ -834,6 +834,6 @@ public enum Roadmap {
         "type": "coachWriteFate",
       ],
     ],
-    "version": 15,
+    "version": 16,
   ]
 }

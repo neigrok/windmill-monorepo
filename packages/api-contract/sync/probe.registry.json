@@ -84,7 +84,8 @@
             "required": ["id"]
           }
         }
-      }
+      },
+      "retired": ["mood"]
     },
     {
       "type": "run",
@@ -242,7 +243,7 @@
       "args": {
         "input": { "type": "json", "domain": { "type": "object", "properties": {
           "parent": { "type": "string" }, "child": { "type": "string" },
-          "title": { "type": "string", "unit": "chars", "max": 12 } }, "required": ["parent", "child", "title"] } }
+          "title": { "type": "string", "unit": "chars", "max": 12 } }, "required": ["parent", "child", "title"], "retired": ["colour"] } }
       },
       "refPaths": [
         { "path": ["input", "parent"], "type": "board", "scope": { "kind": "fixed", "value": "self/probe" } },

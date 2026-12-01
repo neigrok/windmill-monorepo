@@ -9,6 +9,7 @@ import { CONSTANTS } from './core/constants.js';
 import * as admitVectors from './vectors/admit.js';
 import * as actVectors from './vectors/acts.js';
 import * as commitVectors from './vectors/commit.js';
+import * as conformVectors from './vectors/conform.js';
 import * as credentialsVectors from './vectors/credentials.js';
 import * as digestVectors from './vectors/digest.js';
 import * as deriveVectors from './vectors/derive.js';
@@ -42,7 +43,7 @@ import * as writeVectors from './vectors/write.js';
 
 const BUILDERS = [
   scopedPredictionVectors,
-  stampVectors, hlcVectors, jcsVectors, joinVectors, deriveVectors, identityVectors, fracindexVectors, digestVectors, machineVectors, textVectors, admitVectors, credentialsVectors, pushVectors, pullVectors, liveVectors, pagesVectors, viewVectors, commitVectors, actVectors, holdVectors, refusalVectors, referenceVectors, registryVectors, writeVectors, lineageVectors, protocolVectors, gymVectors, journalVectors, journalClaimVectors, roadmapVectors, undoVectors, restoreVectors,
+  stampVectors, hlcVectors, jcsVectors, joinVectors, deriveVectors, identityVectors, fracindexVectors, digestVectors, machineVectors, textVectors, admitVectors, credentialsVectors, pushVectors, pullVectors, liveVectors, pagesVectors, viewVectors, commitVectors, conformVectors, actVectors, holdVectors, refusalVectors, referenceVectors, registryVectors, writeVectors, lineageVectors, protocolVectors, gymVectors, journalVectors, journalClaimVectors, roadmapVectors, undoVectors, restoreVectors,
 ];
 
 export const CORPUS = fileURLToPath(new URL('../corpus/', import.meta.url));

@@ -135,10 +135,25 @@ pointer, and once as it comes into view on a phone
 - **Shadows**: soft, warm-tinted, low-opacity (`rgba(33,27,19,…)`), 4 levels from `xs` to
   `lg`. A separate glow-shadow system (`--glow-olive`, `--glow-gold`, `--glow-terracotta`,
   `--glow-ember`) exists for products that light things up.
-- **Corner radii**: generously rounded throughout — 8px (chips/inputs) up to 32px (large
-  cards), full pill for buttons/tags/tabs.
-- **Cards**: white surface, 24px radius, 1px subtle border, soft shadow; `hoverable` cards
-  lift 2px and deepen their shadow on hover — no colored left-border accent.
+- **Corner radii**: four steps, one role each (`web/src/styles/tokens/radius.css`).
+  - `pill` (999px): every control a person presses or toggles — buttons of every variant and
+    size, icon buttons, chips, tags, segmented controls and their thumbs, switches, search fields.
+  - `frame` (16px): a top-level card, panel, column, sheet, dialog, page frame or picture frame.
+    On iOS a frame is 22 pt continuous.
+  - `surface` (12px): what sits inside a frame or floats — inner cards, text fields, menus,
+    popovers, dropdowns, toasts, chat bubbles, images.
+  - `mark` (6px): small marks — menu items, list-row highlights, tooltips, keyboard keys, inline
+    highlights, checkboxes.
+  - A shape nested inside another, closer to its edge than the outer radius, takes the outer
+    radius minus the gap, never more: a surface sits 4px inside a frame, a mark 6px inside a
+    menu. Any other gap is written as the role less it (`calc(var(--radius-surface) - 7px)`). The
+    rule caps rectangles only: a pill control stays a pill wherever it sits.
+  - Geometry-led shapes follow their own shape: dots, avatars, progress bars, grabbers, skeleton
+    lines, the roadmap's nodes and circles. A focus ring follows its element's corners; a text
+    link or text button, which draws none, rings as a `mark`. Emails, which cannot read custom
+    properties, write the scale's pixel values.
+- **Cards**: a top-level card is a `frame`: white surface, 1px subtle border, soft shadow;
+  `hoverable` cards lift 2px and deepen their shadow on hover — no colored left-border accent.
 - **Transparency/blur**: used only for the modal overlay (`--surface-overlay`, a translucent
   warm black) — no frosted-glass/backdrop-blur elsewhere.
 - **Imagery**: the approved windmill logo carries the brand illustration; no photography exists

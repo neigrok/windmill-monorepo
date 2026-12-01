@@ -7,16 +7,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -35,7 +29,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -46,8 +39,8 @@ import works.windmill.gym.presentation.Ladder
 import works.windmill.gym.presentation.LoggedSetLimits
 import works.windmill.gym.presentation.NumberEntry
 import works.windmill.gym.presentation.Readout
-import works.windmill.gym.presentation.SetEffort
 import works.windmill.gym.presentation.SetFix
+import works.windmill.gym.presentation.SetNote
 import works.windmill.gym.presentation.TrainingSet
 import works.windmill.gym.store.FixOrigin
 import works.windmill.gym.store.FixOutcome
@@ -59,7 +52,6 @@ import androidx.compose.ui.platform.LocalContext
 import works.windmill.platform.i18n.text
 import works.windmill.platform.i18n.Words
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FixSheet(
     set: TrainingSet,
@@ -82,9 +74,8 @@ fun FixSheet(
     val scope = rememberCoroutineScope()
     val telemetry = LocalTelemetry.current
     val context = LocalContext.current
-    val rpeUnrated = stringResource(R.string.gym_effort_rpe_unrated)
-    val noteCaption = stringResource(R.string.gym_effort_note_caption)
-    val noteTooLong = stringResource(R.string.gym_effort_note_too_long)
+    val noteCaption = stringResource(R.string.gym_fix_note_caption)
+    val noteTooLong = stringResource(R.string.gym_fix_note_too_long)
     val unit = Readout.loadUnit(exercise)
     val fieldColors = TextFieldDefaults.colors(
         focusedContainerColor = colors.surfaceContainerHighest, unfocusedContainerColor = colors.surfaceContainerHighest,
@@ -92,21 +83,18 @@ fun FixSheet(
         focusedTextColor = colors.onSurface, unfocusedTextColor = colors.onSurface, disabledTextColor = colors.onSurfaceVariant,
         focusedIndicatorColor = colors.primary, unfocusedIndicatorColor = colors.onSurfaceVariant,
         focusedLabelColor = colors.primary, unfocusedLabelColor = colors.onSurfaceVariant,
-        focusedTrailingIconColor = colors.onSurfaceVariant, unfocusedTrailingIconColor = colors.onSurfaceVariant,
         cursorColor = colors.primary, errorIndicatorColor = colors.error, errorCursorColor = colors.error,
     )
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var weightKg by rememberSaveable(draftKey) { mutableDoubleStateOf(set.weightKg) }
     var reps by rememberSaveable(draftKey) { mutableIntStateOf(set.reps) }
-    var rpe by rememberSaveable(draftKey) { mutableStateOf(set.rpe) }
     var note by rememberSaveable(draftKey) { mutableStateOf(set.note) }
     val load = rememberNumberDraft(draftKey, NumberEntry.Field.Load, weightKg, exercise?.loadFloor)
     val count = rememberNumberDraft(draftKey, NumberEntry.Field.Reps, reps.toDouble())
-    var effortOpen by rememberSaveable(draftKey) { mutableStateOf(false) }
     var refusal by rememberSaveable(draftKey) { mutableStateOf<Words?>(null) }
     var busy by remember(draftKey) { mutableStateOf(false) }
-    val tooLong = SetEffort.noteOverlong(note)
+    val tooLong = SetNote.overlong(note)
     val cancelEntry: () -> Unit = remember(load, count, focus, keyboard) { {
         load.cancel()
         count.cancel()
@@ -144,7 +132,7 @@ fun FixSheet(
         acceptReps(repsValue)
         focus.clearFocus()
         keyboard?.hide()
-        val fix = SetFix(set, weightKg = loadValue, reps = repsValue.toInt(), rpe = rpe, note = note)
+        val fix = SetFix(set, weightKg = loadValue, reps = repsValue.toInt(), note = note)
         busy = true
         onBusy(true)
         refusal = null
@@ -192,31 +180,15 @@ fun FixSheet(
                     else count.read()?.let(::acceptReps) ?: NumberEditResult.Refused
                 },
                 enabled = !busy)
-            ExposedDropdownMenuBox(expanded = effortOpen, onExpandedChange = { if (!busy) effortOpen = it }) {
-                TextField(value = rpe?.let { SetEffort.rpe(it).text() } ?: rpeUnrated,
-                    onValueChange = {}, readOnly = true, enabled = !busy, singleLine = true,
-                    modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-                    textStyle = GymType.noteInput,
-                    label = { Text(stringResource(R.string.gym_fix_effort), style = WindmillType.caption) }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(effortOpen) },
-                    colors = fieldColors)
-                ExposedDropdownMenu(expanded = effortOpen, onDismissRequest = { effortOpen = false }, containerColor = colors.surfaceContainerHighest) {
-                    (listOf<Double?>(null) + SetEffort.rpeBand).forEach { value ->
-                        val label = value?.let { SetEffort.rpe(it).text() } ?: rpeUnrated
-                        DropdownMenuItem(text = { Text(label, style = WindmillType.body, color = colors.onSurface) },
-                            onClick = { rpe = value; effortOpen = false },
-                            modifier = Modifier.heightIn(min = 48.dp).semantics { selected = rpe == value })
-                    }
-                }
-            }
             refusal?.let { message ->
                 Text(message.text(), style = GymType.supportingTight, color = gymColors.alarmInk,
                     modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite })
             }
-            val noteCounter = SetEffort.noteBytesCounter(note)?.text()
+            val noteCounter = SetNote.counter(note)?.text()
             TextField(
                 value = note, onValueChange = { note = it }, enabled = !busy, maxLines = 6, isError = tooLong,
                 textStyle = GymType.noteInput,
-                label = { Text(stringResource(R.string.gym_effort_note_label), style = WindmillType.caption) },
+                label = { Text(stringResource(R.string.gym_fix_note_label), style = WindmillType.caption) },
                 placeholder = { Text(stringResource(R.string.gym_fix_add_note), style = GymType.noteInput) },
                 supportingText = if (!tooLong && noteCounter == null) null else { {
                     Column {

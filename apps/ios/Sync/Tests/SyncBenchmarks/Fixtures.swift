@@ -189,14 +189,14 @@ final class GymHistory: Sendable {
     })
   }
 
-  // A logged set as the set logger writes it: its session and movement, the load and the reps; now and then an RPE and
-  // a note.
+  // A logged set as the set logger writes it: its session and movement, the load and the reps; now and then a load on the
+  // 0.01 kg quantum, past the whole plates, and a note.
   static func setValues(session: RecordID, exercise: RecordID, number: Int) -> [String: JSON] {
+    let fractional = number % 3 == 0 ? 0.25 : 0
     var values: [String: JSON] = [
-      "sessionId": session.json, "exerciseId": exercise.json, "weightKg": JSON(floatLiteral: 60 + Double(number % 8) * 2.5),
-      "reps": JSON(5 + number % 4),
+      "sessionId": session.json, "exerciseId": exercise.json,
+      "weightKg": JSON(floatLiteral: 60 + Double(number % 8) * 2.5 + fractional), "reps": JSON(5 + number % 4),
     ]
-    if number % 3 == 0 { values["rpe"] = JSON(floatLiteral: 7.5) }
     if number % 10 == 0 { values["note"] = "Felt strong, bar speed good" }
     return values
   }

@@ -150,10 +150,8 @@ public struct GymServerRules: ServerRules {
   }
 
   func setFields(_ session: String, set: JSON) -> [String: JSON] {
-    var fields: [String: JSON] = ["sessionId": .string(session), "exerciseId": set["exerciseId"]!,
-      "weightKg": set["weightKg"]!, "reps": set["reps"]!, "note": set["note"] ?? "", "completedAt": set["completedAt"]!]
-    fields["rpe"] = set["rpe"]
-    return fields
+    ["sessionId": .string(session), "exerciseId": set["exerciseId"]!,
+     "weightKg": set["weightKg"]!, "reps": set["reps"]!, "note": set["note"] ?? "", "completedAt": set["completedAt"]!]
   }
 
   func replayWrite(_ session: String, sets: [JSON], in context: RuleContext) -> [WriteClaim] {
@@ -195,7 +193,6 @@ public struct GymServerRules: ServerRules {
       if let prior = standing.first(where: { $0.key == setKey }) {
         guard value(prior, "exerciseId") == set["exerciseId"] else { throw Refusal(.invalid) }
         var fields = ["weightKg": set["weightKg"]!, "reps": set["reps"]!, "completedAt": set["completedAt"]!]
-        fields["rpe"] = set["rpe"]
         fields["note"] = set["note"]
         var delta = PlannedDelta.serverUpdate(setKey, born: prior.lattice.born, fields: fields)
         delta.serials = ["setNumber": set["setNumber"]!]
