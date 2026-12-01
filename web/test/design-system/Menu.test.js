@@ -93,14 +93,15 @@ test('Escape and a pointer outside close it, and the listeners live only while i
   assert.equal(isOpen(), false);
 });
 
-test('a row\'s keys are a key mark at its end and its aria-keyshortcuts, and a group\'s first row has a hairline above it', async (t) => {
+test('a row\'s keys are its aria-keyshortcuts and a key mark at its end with modifiers as symbols, and a group\'s first row has a hairline above it', async (t) => {
   listeningWindow();
   const { Menu } = await loadScreen('design-system/core/Menu.jsx');
   const ran = [];
   const menu = renderHook(t, () => Menu({ label: 'More actions', items: [
     { label: 'New step', startsGroup: true, run: () => ran.push('New step') },
     { label: 'Activity', keys: 'A', startsGroup: true, run: () => ran.push('Activity') },
-    { label: 'Export', run: () => ran.push('Export') },
+    { label: 'Export', keys: '', run: () => ran.push('Export') },
+    { label: 'Coach', keys: 'Meta+K', run: () => ran.push('Coach') },
     { label: 'Keyboard shortcuts', keys: '?', run: () => ran.push('Keyboard shortcuts') },
   ] }));
   findByClass(menu.tree, 'wm-menu-open')[0].props.onClick();
@@ -119,10 +120,26 @@ test('a row\'s keys are a key mark at its end and its aria-keyshortcuts, and a g
     { type: 'span', className: 'wm-menu-separator', children: undefined },
     { shortcut: 'A', children: [null, 'Activity', key('A')] },
     { shortcut: undefined, children: [null, 'Export', null] },
+    { shortcut: 'Meta+K', children: [null, 'Coach', key('⌘K')] },
     { shortcut: '?', children: [null, 'Keyboard shortcuts', key('?')] },
   ]);
   findByClass(menu.tree, 'wm-menu-item')[1].props.onClick();
   assert.deepEqual(ran, ['Activity']);
+});
+
+test('rows are keyed by their id, so two rows may share a label', async (t) => {
+  listeningWindow();
+  const { Menu } = await loadScreen('design-system/core/Menu.jsx');
+  const ran = [];
+  const menu = renderHook(t, () => Menu({ label: 'More actions', items: [
+    { id: 'export-a', label: 'Export', run: () => ran.push('export-a') },
+    { id: 'export-b', label: 'Export', run: () => ran.push('export-b') },
+    { label: 'Settings', run: () => ran.push('settings') },
+  ] }));
+  findByClass(menu.tree, 'wm-menu-open')[0].props.onClick();
+  assert.deepEqual(findByClass(menu.tree, 'wm-menu-list')[0].props.children.map((row) => row.key), ['export-a', 'export-b', 'Settings']);
+  findByClass(menu.tree, 'wm-menu-item')[1].props.onClick();
+  assert.deepEqual(ran, ['export-b']);
 });
 
 test('an opener the caller draws is handed the menu\'s wiring and whether its list is open, in place of the ⋯', async (t) => {

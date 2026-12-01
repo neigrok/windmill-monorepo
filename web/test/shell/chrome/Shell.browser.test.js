@@ -267,8 +267,18 @@ for (const width of [1440, 390]) {
 
       await menu.getByRole('menuitem', { name: 'Activity', exact: true }).click();
       await menu.waitFor({ state: 'detached' });
+      const focused = () => page.evaluate(() => ({ name: document.activeElement?.getAttribute('aria-label') ?? null, popup: document.activeElement?.getAttribute('aria-haspopup') ?? null }));
+      assert.deepEqual(await focused(), { name: 'More actions', popup: 'menu' }, 'a row that leaves focus nowhere hands it back to the ⋯');
+      await page.keyboard.press('Enter');
+      await menu.waitFor();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
+      await menu.waitFor({ state: 'detached' });
+      assert.deepEqual(await focused(), { name: 'More actions', popup: 'menu' }, 'and so does a row run from the keyboard');
       if (width >= 760) await head.getByRole('button', { name: 'Share roadmap', exact: true }).click();
-      assert.deepEqual(await page.evaluate(() => window.chosen), width >= 760 ? [['activity', null], ['share', 'Share roadmap']] : [['activity', null]]);
+      const first = width >= 760 ? 'activity' : 'new-step';
+      assert.deepEqual(await page.evaluate(() => window.chosen), width >= 760
+        ? [['activity', null], [first, null], ['share', 'Share roadmap']] : [['activity', null], [first, null]]);
     }, '?room=gym');
   });
 }

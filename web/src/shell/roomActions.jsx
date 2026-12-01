@@ -7,7 +7,7 @@ import './roomActions.css';
 // The active room's verbs in the head it sits under, through one lease at a time as roomStatus.js publishes its status.
 // An action is `{ id, label, icon, labelled, overflow, keys, onSelect }`: `label` is the room's own translated words, `icon`
 // a component the head draws at 16px, and the one `labelled` action shows its words beside its icon. An `overflow` action
-// is a row of the head's own ⋯, drawn last, nearest the seat, with `keys`, a short display string, as its key mark.
+// is a row of the head's own ⋯, drawn last, nearest the seat, with `keys`, its shortcut as `aria-keyshortcuts` writes it.
 // `onSelect` is handed the control that chose it, so a room can hang a popover from it; from a menu row, which is gone as
 // it runs, it is handed none. The head knows nothing of any room.
 let current = null;
@@ -70,7 +70,7 @@ export function RoomActions({ actions }) {
   const more = t('shell.chrome.roomActions');
   const verbs = actions.filter((action) => !action.overflow);
   const overflow = actions.filter((action) => action.overflow);
-  const row = ({ label, icon: ActionIcon, onSelect }) => ({ label, icon: <ActionIcon size={16} aria-hidden="true" />, run: () => onSelect(null) });
+  const row = ({ id, label, icon: ActionIcon, onSelect }) => ({ id, label, icon: <ActionIcon size={16} aria-hidden="true" />, run: () => onSelect(null) });
   return (
     <div className="wm-head-actions">
       <div className="wm-head-actions-wide">
