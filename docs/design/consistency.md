@@ -57,6 +57,13 @@ matching the container does not establish that its inherited text is current.
     roles.
   - *iOS and Android.* Both apps draw their own corners until their radius pass (dogfood node
     `radius-scale-native`).
+- **Menus against the roadmap Instrument boards.** The design-system `Menu` (`web/src/design-system/core/Menu.jsx`,
+  `.wm-menu-*` in `styles/global.css`) draws its list on `--surface-hover` with a hovered row on `--surface-card`, rows
+  at least 40px tall, a 5px padding and a list that hugs its words. The Roadmap file's Instrument boards (I.05, I.06 in
+  section `1755:5287`) swap the two fills and draw 36px rows 2px apart, a 6px padding and a 248px list. They draw the
+  group hairline in `--border-subtle`, which equals the list's fill at night, so the build draws it in
+  `--border-default`. Under 760px the head's ⋯ is the 44px glyph button gym's head draws, where I.06 draws a 32px pill
+  with the Ellipsis icon. For the designer: settle the menu once in the Design System library, for every room.
 
 ### Sync engine
 
