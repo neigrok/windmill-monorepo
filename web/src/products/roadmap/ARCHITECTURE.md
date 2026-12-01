@@ -897,7 +897,8 @@ fold, or out of the rail) and scrolls its card into view.
 Each column renders only the cards in the scroller's view plus ten either side (`ColumnCards.jsx`), estimating
 an unmeasured card's height from its text and the column's width, measuring each card as it renders and
 standing a spacer in for every stretch it skips. As cards above the view settle, it keeps the first card in view
-still by standing its own run off by as much, never by moving the scroll the columns share, in place of the
+still by standing its own run off by as much, counted net of any scroll the browser has not yet announced (WebKit
+renders a settle before its scroll event), never by moving the scroll the columns share, in place of the
 browser's scroll anchoring, which the Board turns off and WebKit lacks; as the view rises toward the run's top
 the run eases back into place in step with the scroll. The roving stop and the selected step always render, so
 focus and a reveal reach them anywhere. Above twelve, Done folds to its twelve newest
@@ -913,11 +914,15 @@ height, skipping an empty column; a rail offers only its Show. Enter is the stop
 its step. On phones each pane has a roving card stop with the same Up, Down, Home and End; an empty pane
 itself takes focus, and the tabs keep their own arrow keys.
 
-A focused stop that unmounts hands focus to the new stop, and after Try again focus rests on the skeleton
-until the roadmap loads. C follows an accepted completion to the same step in Done without expanding the
-column. A refused action creates no pending focus request. Deletion reads the current projected membership and
-leaves recovery to the surviving stop, or the phone's column tab while regroup settles. `boardFocusTarget`
-owns fallback targets on the displayed Board, excluding covered, hidden and leaving elements.
+Focus the person did not steer never moves the Board. A focused stop that unmounts (C, Delete, a sync, its
+column folding to the rail) hands focus to the stop already in the scroller's view nearest where it stood: in its
+own column while that stands, else in Up next, else in any column (`stopInView`); only when none is in view does
+it fall back to the entry stop, without scrolling, or to the phone's column tab. C completes the card into Done
+and leaves focus in Up next on the card that takes its place; a refused action moves no focus. A swiped card
+hands focus the same way once it reaches Done. After Try again focus rests on the skeleton until the roadmap
+loads. `boardFocusTarget` owns fallback targets on the displayed Board: the card asked for, the roving stop
+while it is in view, else the stop in view nearest a card being let go of, excluding covered, hidden and leaving
+elements.
 
 ### Regroup
 
@@ -993,7 +998,7 @@ restore their prior inertness, and return focus to their opener. Hidden origin n
 The open step rides the hash as `?step=<id>` (`stepAddress.js`). Each activation and related step is a history entry;
 Back leaves one step, Close leaves the visit, and a direct link uses replace-removal. Unrelated hash fields and
 history state survive. A route drops a missing step only after its own tree loads. Undo of a deleted step never
-reopens it. Close restores the originating Board card, else the Board's stop or its scroller; the Graph has a stable focusable
+reopens it. Close restores the originating Board card, else a stop in view (after a delete, the one nearest where the deleted card stood) or the shown scroller; the Graph has a stable focusable
 canvas. A later deliberate focus move is respected.
 
 The document's heading, Description, Requires, Opens, Tree, My workspace and History share one scroll area between

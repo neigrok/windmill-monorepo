@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL('../../../../', import.meta.url));
 // Every fifth step carries a long description, and every seventh one set in wide glyphs wraps a line past its estimate,
 // so cards keep settling from their estimated heights as they render.
 const entry = `
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '/src/styles/global.css';
 import BoardView from '/src/products/roadmap/board/BoardView.jsx';
@@ -34,17 +34,22 @@ window.openCap = (breakpoint) => {
     ...Array.from({ length: 2000 }, (_, index) => step('u' + index, 'Up next ' + index, index, [])),
     ...Array.from({ length: 4000 }, (_, index) => step('l' + index, 'Locked ' + index, index, ['u0'])),
   ];
-  const tree = new SkillTree({ id: 'cap', title: 'At the cap', nodes });
-  const done = nodes.slice(0, 4000).map((node) => node.id);
-  const completed = new Set(done);
-  const completedAt = Object.fromEntries(done.map((id, index) => [id, index + 1]));
   function Room() {
     const [selectedId, setSelectedId] = useState(null);
     const [query, setQuery] = useState(() => new BoardQuery());
+    const [band, setBand] = useState(breakpoint);
+    const [done, setDone] = useState(() => nodes.slice(0, 4000).map((node) => node.id));
+    const [deleted, setDeleted] = useState(() => new Set());
+    const tree = useMemo(() => new SkillTree({ id: 'cap', title: 'At the cap', nodes: nodes.filter((node) => !deleted.has(node.id)) }), [deleted]);
+    const completed = useMemo(() => new Set(done), [done]);
+    const completedAt = useMemo(() => Object.fromEntries(done.map((id, index) => [id, index + 1])), [done]);
     window.find = (text) => setQuery((current) => current.searchingFor(text));
+    window.setBand = setBand;
     return React.createElement('div', { className: 'st-view-layer--board is-active', style: { height: '100vh' } },
       React.createElement(BoardView, { tree, completed, completedAt, selectedId, onSelect: setSelectedId, onAnchor: setSelectedId,
-        breakpoint, active: true, query, onQuery: setQuery }));
+        breakpoint: band, active: true, query, onQuery: setQuery, editable: true,
+        onComplete: (id) => { setDone((current) => [...current, id]); return true; },
+        onDelete: (ids) => setDeleted((current) => new Set([...current, ...ids])) }));
   }
   return new Promise((resolve) => {
     const started = performance.now();
@@ -168,6 +173,32 @@ window.focusedStanding = () => {
   const box = card.getBoundingClientRect();
   const sticky = heading && getComputedStyle(heading).position === 'sticky' ? heading.getBoundingClientRect().bottom : view.top;
   return { step: card.dataset.stepId, clearOfHeading: box.top >= sticky - 0.5, clearOfBottom: box.bottom <= view.bottom + 0.5 };
+};
+
+// The Board's scroll, the focused card and its column, and where it stands in the view.
+window.standing = () => {
+  const scroller = window.scrollers()[0];
+  const card = document.activeElement;
+  return { scrollTop: Math.round(scroller.scrollTop), step: card.dataset.stepId ?? card.className, column: card.closest('[data-column]')?.dataset.column ?? null,
+    top: Math.round(card.getBoundingClientRect().top - scroller.getBoundingClientRect().top) };
+};
+
+// The Up next card standing nearest the middle of the view, and the card after it.
+window.upNextAtMiddle = () => {
+  const scroller = window.scrollers()[0];
+  const view = scroller.getBoundingClientRect();
+  const cards = [...scroller.querySelectorAll('[data-column="upNext"] .st-board-card')];
+  const middle = (card) => (card.getBoundingClientRect().top + card.getBoundingClientRect().bottom) / 2;
+  const at = cards.reduce((best, card) => (Math.abs(middle(card) - (view.top + view.bottom) / 2) < Math.abs(middle(best) - (view.top + view.bottom) / 2) ? card : best));
+  return { id: at.dataset.stepId, after: cards.slice(cards.indexOf(at) + 1, cards.indexOf(at) + 3).map((card) => card.dataset.stepId) };
+};
+
+// Whether any card of a column stands in the view below the sticky heading.
+window.columnInView = (column) => {
+  const scroller = window.scrollers()[0];
+  const view = scroller.getBoundingClientRect();
+  return [...scroller.querySelectorAll('.st-board-columns-column[data-column="' + column + '"] .st-board-card')]
+    .some((card) => (card.getBoundingClientRect().top + card.getBoundingClientRect().bottom) / 2 > view.top + 52 && card.getBoundingClientRect().bottom < view.bottom);
 };
 
 window.entryReady = true;
@@ -355,6 +386,94 @@ test('Chromium 390: the shown column is the one scroll, virtualized the same way
       t.diagnostic(`390: first paint ${firstPaint} ms; Up next top to bottom ${run.frames} frames at 600 px, median ${run.median} ms, p95 ${run.p95} ms, ${run.longTasks} long tasks, at most ${run.most} card nodes`);
       assert.ok(run.most <= 90, `${run.most} card nodes at once`);
       assert.equal(await dock(), docked);
+    });
+  } finally {
+    await page.close();
+  }
+});
+
+// A hand-off the person did not steer lands on a stop already in view and never moves the Board.
+const deepUpNext = async (page, key) => {
+  await page.evaluate(async () => { window.scrollers()[0].scrollTop = 30000; await window.settle(); });
+  const card = await page.evaluate(() => window.upNextAtMiddle());
+  await page.locator(`.st-board-card[data-step-id="${card.id}"]`).focus();
+  const before = await page.evaluate(() => window.standing());
+  await page.keyboard.press(key);
+  await page.waitForFunction((id) => document.activeElement.dataset.stepId === id, card.after[0]);
+  await page.evaluate(() => window.settle());
+  return { card, before };
+};
+
+test('Chromium 1440: C deep in Up next leaves the Board where it stands, focus on the card that takes the completed card’s place', async () => {
+  await ready;
+  const { page } = await openCap({ width: 1440, height: 900 }, 'desktop');
+  try {
+    await withBrowserErrors(page, async () => {
+      const { card, before } = await deepUpNext(page, 'c');
+      assert.deepEqual({ standing: await page.evaluate(() => window.standing()), done: await page.locator('[data-column="done"] .st-board-columns-heading').getAttribute('aria-label') },
+        { standing: { scrollTop: before.scrollTop, step: card.after[0], column: 'upNext', top: before.top }, done: 'Done, 4,001 steps' });
+    });
+  } finally {
+    await page.close();
+  }
+});
+
+test('Chromium 1440: Delete deep in Up next hands focus to the card that takes the deleted card’s place, and ArrowDown moves only to the next', async () => {
+  await ready;
+  const { page } = await openCap({ width: 1440, height: 900 }, 'desktop');
+  try {
+    await withBrowserErrors(page, async () => {
+      const { card, before } = await deepUpNext(page, 'Delete');
+      const deleted = await page.evaluate(() => window.standing());
+      await page.keyboard.press('ArrowDown');
+      await page.evaluate(() => window.settle());
+      assert.deepEqual({ deleted, arrow: await page.evaluate(() => window.standing()), count: await page.locator('[data-column="upNext"] .st-board-columns-heading').getAttribute('aria-label') }, {
+        deleted: { scrollTop: before.scrollTop, step: card.after[0], column: 'upNext', top: before.top },
+        arrow: { scrollTop: before.scrollTop, step: card.after[1], column: 'upNext', top: (await page.evaluate(() => window.standing())).top },
+        count: 'Up next, 1,999 steps',
+      });
+    });
+  } finally {
+    await page.close();
+  }
+});
+
+test('Chromium: folding the focused Done column to the tablet rail hands focus to a card in view and leaves the Board where it stands', async () => {
+  await ready;
+  const { page } = await openCap({ width: 1440, height: 900 }, 'desktop');
+  try {
+    await withBrowserErrors(page, async () => {
+      await page.getByRole('button', { name: 'Show all 4,000' }).click();
+      await page.evaluate(async () => { window.scrollers()[0].scrollTop = 60000; await window.settle(); });
+      await page.evaluate(() => {
+        const view = window.scrollers()[0].getBoundingClientRect();
+        [...document.querySelectorAll('[data-column="done"] .st-board-card')].find((card) => card.getBoundingClientRect().top > view.top + 200).focus();
+      });
+      const before = await page.evaluate(() => window.standing());
+      await page.setViewportSize({ width: 1000, height: 900 });
+      await page.evaluate(() => window.setBand('tablet'));
+      await page.waitForFunction(() => document.activeElement.closest('[data-column]') && document.activeElement.closest('[data-column]').dataset.column !== 'done');
+      await page.evaluate(() => window.settle());
+      const after = await page.evaluate(() => window.standing());
+      const expected = await page.evaluate(() => (window.columnInView('upNext') ? 'upNext' : 'locked'));
+      assert.deepEqual({ before: before.column, scrollTop: after.scrollTop, column: after.column, inView: after.top > 52 && after.top < 900 },
+        { before: 'done', scrollTop: before.scrollTop, column: expected, inView: true });
+    });
+  } finally {
+    await page.close();
+  }
+});
+
+test('Chromium 1000: Show on the rail while deep swaps the rail and leaves the Board where it stands', async () => {
+  await ready;
+  const { page } = await openCap({ width: 1000, height: 900 }, 'tablet');
+  try {
+    await withBrowserErrors(page, async () => {
+      await page.evaluate(async () => { window.scrollers()[0].scrollTop = 30000; await window.settle(); });
+      await page.getByRole('button', { name: 'Show Done' }).click();
+      await page.waitForFunction(() => document.activeElement.textContent.includes('Show Locked'));
+      await page.evaluate(() => window.settle());
+      assert.deepEqual(await page.evaluate(() => ({ scrollTop: window.scrollers()[0].scrollTop, rail: document.querySelector('.st-board-columns-rail').dataset.column })), { scrollTop: 30000, rail: 'locked' });
     });
   } finally {
     await page.close();

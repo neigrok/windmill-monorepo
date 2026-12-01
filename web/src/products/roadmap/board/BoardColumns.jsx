@@ -39,7 +39,7 @@ function railStops(column) {
 // query emptied names its way out; when every column is empty, only Up next does. Their scroller is never a tab stop of its
 // own (Chromium otherwise makes a scroller with nothing tabbable inside it keyboard-focusable).
 export function BoardColumns({
-  board, focusBoard = board, band, railed, onShowRail, selectedId, onSelect, doneExpanded, onExpandDone, query = new BoardQuery(), onQuery, onComplete, onDelete, onStandColumn, arrived = new Set(), leaving = new Set(), dimmed = new Set(), pinned = new Set(), settle, counts = board, marks = null,
+  board, focusBoard = board, band, railed, onShowRail, selectedId, onSelect, doneExpanded, onExpandDone, query = new BoardQuery(), onQuery, onComplete, onDelete, arrived = new Set(), leaving = new Set(), dimmed = new Set(), pinned = new Set(), settle, counts = board, marks = null,
 }) {
   const showPressed = useRef(false);
   const [scrolled, setScrolled] = useState(false);
@@ -60,18 +60,15 @@ export function BoardColumns({
       stops: stage[column.name] === 'rail' ? railStops(focusBoard[column.name]) : columnStops(focusBoard.shownCards(column.name, { doneExpanded })),
     }));
   }, [focusBoard, board, layout, doneExpanded, band, railed]);
-  const roving = useRovingFocus(layout, { revision: board, recoveryLayout, existingIds: focusBoard.states, onDelete, onComplete: onComplete && ((id, door) => {
-    if (!onComplete(id, door)) return false;
-    onStandColumn?.('done');
-    return true;
-  }) });
+  const roving = useRovingFocus(layout, { recoveryLayout, existingIds: focusBoard.states, onDelete, onComplete });
   const everyEmpty = board.columns.every((column) => column.count === 0);
 
-  // The rail that was pressed has stood up and a new rail took its place, so focus moves to that rail's Show.
+  // The rail that was pressed has stood up and a new rail took its place, so focus moves to that rail's Show, which stays in
+  // view and so moves nothing.
   useEffect(() => {
     if (!showPressed.current) return;
     showPressed.current = false;
-    roving.ref.current?.querySelector('.st-board-columns-show')?.focus();
+    roving.ref.current?.querySelector('.st-board-columns-show')?.focus({ preventScroll: true });
   }, [railed]);
 
   const show = (column) => {

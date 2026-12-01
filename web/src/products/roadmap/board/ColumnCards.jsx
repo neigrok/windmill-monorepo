@@ -174,7 +174,7 @@ export function useRegroup(board, { quiet = 0, phone = false, root } = {}) {
       const travels = state.moved.some((move) => state.arrived.has(move.id));
       if (travels) {
         timers.push(setTimeout(() => setState((current) => ({
-          ...current, board: current.target, phase: 'travelling',
+          ...current, board: current.target, leaving: NOTHING_ARRIVED, phase: 'travelling',
         })), 430));
         timers.push(setTimeout(finish, 750));
       } else {

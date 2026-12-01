@@ -694,7 +694,7 @@ test('Chromium: scrolling the Board end to end through a 1,770-card column keeps
 });
 
 
-test('Chromium: C completes only a focused Up next card and follows the same step into Done', async () => {
+test('Chromium: C completes only a focused Up next card and leaves focus in Up next on the card that takes its place', async () => {
   await ready;
   const page = await openBoardPage({ viewport: { width: 1440, height: 900 }, band: 'desktop' });
   try {
@@ -704,8 +704,13 @@ test('Chromium: C completes only a focused Up next card and follows the same ste
       assert.equal(await page.locator('[data-column="locked"] .st-board-card[data-step-id="dock"]').count(), 1);
       await page.locator('.st-board-card[data-step-id="wind"]').focus();
       await page.keyboard.press('c');
-      await page.waitForFunction(() => document.activeElement?.dataset.stepId === 'wind' && document.activeElement.closest('[data-column]').dataset.column === 'done');
-      assert.deepEqual([await focused(page), await page.evaluate(() => document.activeElement.tabIndex)], ['Read the wind', 0]);
+      await page.waitForFunction(() => document.activeElement?.dataset.stepId === 'dock');
+      assert.deepEqual(await page.evaluate(() => ({
+        focused: [document.activeElement.closest('[data-column]').dataset.column, document.activeElement.dataset.stepId, document.activeElement.tabIndex],
+        upNext: [...document.querySelectorAll('[data-column="upNext"] .st-board-card')].map((card) => card.dataset.stepId),
+        done: [...document.querySelectorAll('[data-column="done"] .st-board-card')].map((card) => card.dataset.stepId),
+      })), { focused: ['upNext', 'dock', 0], upNext: ['dock', 'bowline'], done: ['wind', 'rig', 'parts', 'course'] });
+      await page.locator('[data-column="done"] .st-board-card[data-step-id="wind"]').focus();
       await page.keyboard.press('c');
       assert.equal(await page.locator('[data-column="done"] .st-board-card[data-step-id="wind"]').count(), 1);
     });
