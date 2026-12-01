@@ -23,8 +23,9 @@ extension StandingRoadmaps {
   }
 }
 
-// `set_progress`: the room's Complete or Reset. A step that opens a roadmap is complete when that roadmap is, and takes no
-// mark either way; a locked step is not marked complete, as the room offers no Complete on it.
+// `set_progress`: the room's Complete or Reset. A step that opens or owns a roadmap takes no mark either way, whether that
+// roadmap stands or is gone, as the domain's Complete and Reset write none (`EffectsRead.marks`); a locked step is not
+// marked complete, as the room offers no Complete on it.
 struct SetProgress: RoadmapAbility {
   static let name = "set_progress"
 
@@ -41,7 +42,7 @@ struct SetProgress: RoadmapAbility {
   func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     let roadmap = try standing.writable(treeId, about: about, naming: [nodeId])
     guard roadmap.shown(nodeId) != nil else { throw CoachRefusal(.unknownStep, nodeId) }
-    guard roadmap.openings[nodeId] == nil else { throw CoachRefusal(.opensRoadmap, nodeId) }
+    guard EffectsRead(roadmap.graph, ids: [nodeId]).marks != false else { throw CoachRefusal(.opensRoadmap, nodeId) }
     let state = roadmap.graph.states[nodeId]
     if completes && state == .locked { throw CoachRefusal(.stepLocked, nodeId) }
     if (state == .complete) == completes { throw CoachRefusal(.noChange, nodeId) }

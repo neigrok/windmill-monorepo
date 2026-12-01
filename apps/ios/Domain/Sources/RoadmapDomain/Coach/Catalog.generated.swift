@@ -696,5 +696,53 @@ extension Catalog {
         "required": ["proposalId", "removes"],
         "type": "object",
       ]),
+    Ability(
+      name: "draft_step", kind: .add, agent: .drafts, seats: .any, declared: true, strict: false,
+      phrase: "filled the step's draft",
+      input: [
+        "additionalProperties": false,
+        "properties": [
+          "description": ["type": "string"],
+          "kind": [
+            "description": "One of the six kinds the form's Kind list offers: a named kind by its id, any other by its colour's name.",
+            "type": "string",
+          ],
+          "label": ["description": "The step's name.", "type": "string"],
+          "links": [
+            "description": "Every web link the step is to share, in order, each an http or https address; a label left out is empty.",
+            "items": [
+              "additionalProperties": false,
+              "properties": ["label": ["type": "string"], "url": ["type": "string"]],
+              "required": ["url"],
+              "type": "object",
+            ],
+            "type": "array",
+          ],
+          "opens": [
+            "description": "The ids of the steps it unlocks: each comes to need it.",
+            "items": ["type": "string"],
+            "type": "array",
+          ],
+          "requires": [
+            "description": "The ids of the steps it needs first, in order; it is placed after the first.",
+            "items": ["type": "string"],
+            "type": "array",
+          ],
+          "treeId": ["pattern": "^t_[0-9a-f]{16}$", "type": "string"],
+        ],
+        "required": ["treeId"],
+        "type": "object",
+      ],
+      result: [
+        "additionalProperties": false,
+        "properties": [
+          "filled": [
+            "items": ["enum": ["label", "description", "kind", "requires", "opens", "links"], "type": "string"],
+            "type": "array",
+          ],
+        ],
+        "required": ["filled"],
+        "type": "object",
+      ]),
   ]
 }

@@ -107,6 +107,8 @@ export class TreeIndex {
       this.parents[to]?.push(from);
       this.children[from]?.push(to);
     }
+    // Which present steps take the person's mark: none that owns a subtree or holds a pointer, whatever it opens.
+    this.takesMark = Uint8Array.from(this.nodes, (node) => (node.branch || pointers.get(node.id)?.present ? 0 : 1));
     this.markedDone = new Uint8Array(this.ids.length);
     /** @type {(number|null)[]} */
     this.markedAt = this.ids.map(() => null);
@@ -114,7 +116,7 @@ export class TreeIndex {
       const slot = this.slot.get(mark.node);
       if (slot === undefined) continue;
       this.markedAt[slot] = mark.at;
-      if (mark.status === 'complete' && !this.nodes[slot]?.branch && !pointers.get(mark.node)?.present) this.markedDone[slot] = 1;
+      if (mark.status === 'complete' && this.takesMark[slot] === 1) this.markedDone[slot] = 1;
     }
   }
 

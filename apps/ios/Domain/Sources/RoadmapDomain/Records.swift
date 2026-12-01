@@ -349,7 +349,9 @@ public struct TreeIndex: Sendable {
   public let rawIds: [String]
   public let parents: [[Int]]
   public let children: [[Int]]
-  // Which present steps the tree's own marks complete, a step that owns a subtree or opens a roadmap taking none, and when.
+  // Which present steps take the person's mark: none that owns a subtree or holds a pointer, whatever it opens.
+  public private(set) var takesMark: [Bool]
+  // Which present steps the tree's own marks complete, a step that takes no mark taking none, and when.
   public private(set) var markedDone: [Bool]
   public private(set) var markedAt: [Instant?]
   let vertices: ByText<Int>
@@ -381,6 +383,7 @@ public struct TreeIndex: Sendable {
     self.rawIds = rawIds
     self.parents = parents
     self.children = children
+    takesMark = [Bool](repeating: true, count: present.count)
     markedDone = [Bool](repeating: false, count: present.count)
     markedAt = [Instant?](repeating: nil, count: present.count)
     self.vertices = vertices
@@ -389,11 +392,11 @@ public struct TreeIndex: Sendable {
   // The same slots and links under `marks` and `pointers`: which present steps the marks complete, and when.
   func marked(by marks: ByText<RoadmapTree.Mark>, pointers: ByText<RoadmapTree.Pointer>) -> TreeIndex {
     var marked = self
+    marked.takesMark = nodes.map { (node: Step) -> Bool in (node.branch ?? "").isEmpty && pointers[node.id]?.present != true }
     for mark in marks.values {
       guard let slot = slot(of: mark.node) else { continue }
-      let node = nodes[slot]
       marked.markedAt[slot] = mark.at
-      marked.markedDone[slot] = mark.isComplete && (node.branch ?? "").isEmpty && pointers[node.id]?.present != true
+      marked.markedDone[slot] = mark.isComplete && marked.takesMark[slot]
     }
     return marked
   }

@@ -5,7 +5,8 @@ import RoadmapDomain
 // The conversation (Roadmap · iOS 11.5 to 11.8): a sheet at medium over the live room, which pulls up to large and is large
 // while the keyboard is up; Close, Coach over the conversation's scope, and History and New Chat in one capsule; the thread,
 // with each answer's steps as links, its line of what Coach read, and each direct write's receipt; the composer at its foot.
-// History and What Coach Read are pushed inside it, with no composer.
+// History and What Coach Read are pushed inside it, with no composer. Over the New step form (05.11c) it shows the form's one
+// conversation, with no History or New Chat.
 struct CoachSheet: View {
   enum Page: Hashable {
     case history
@@ -26,11 +27,13 @@ struct CoachSheet: View {
           ToolbarItem(placement: .cancellationAction) {
             SheetClose(word: "Close") { coach.sheet = false }.tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-coach-close")
           }
-          ToolbarItemGroup(placement: .topBarTrailing) {
-            Button("History", systemImage: "clock.arrow.circlepath") { path.append(.history) }.tint(RoadmapPalette.ink)
-              .accessibilityIdentifier("roadmap-coach-history")
-            Button("New Chat", systemImage: "square.and.pencil") { coach.newChat() }.tint(RoadmapPalette.ink)
-              .accessibilityIdentifier("roadmap-coach-new-chat")
+          if coach.form == nil {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+              Button("History", systemImage: "clock.arrow.circlepath") { path.append(.history) }.tint(RoadmapPalette.ink)
+                .accessibilityIdentifier("roadmap-coach-history")
+              Button("New Chat", systemImage: "square.and.pencil") { coach.newChat() }.tint(RoadmapPalette.ink)
+                .accessibilityIdentifier("roadmap-coach-new-chat")
+            }
           }
         }
         .navigationDestination(for: Page.self) { page in
@@ -51,14 +54,15 @@ struct CoachSheet: View {
   }
 
   // The scope, written only here (11.5): what the conversation is about, the roadmap's name, About the step it started from,
-  // or All roadmaps.
+  // or All roadmaps; and the New step form, of a conversation asked from it (05.11c, 05.15).
   var scope: String {
     _ = coach.revision
     guard let treeId = coach.about?.treeId else { return String(localized: "All roadmaps") }
     if let step = coach.about?.step, let label = roadmap.label(of: step, in: treeId) {
       return String(localized: "About \(label)", comment: "The scope of a Coach conversation started from a step: the step's name")
     }
-    return roadmap.title(of: treeId)
+    guard coach.form != nil || coach.conversation?.form == .newStep else { return roadmap.title(of: treeId) }
+    return CoachHistoryView.newStep(roadmap.title(of: treeId))
   }
 }
 
@@ -167,6 +171,10 @@ struct CoachThreadView: View {
       if message.state == .running && coach.running?.turn.coach != message.id {
         Text("Answering on another device…").font(.footnote).foregroundStyle(RoadmapPalette.inkDim)
       }
+      // A turn of the New step form stopped, or cut short as the form closed (05.15).
+      if message.state == .stopped && conversation?.form == .newStep {
+        Label("Stopped", systemImage: "stop.fill").font(.footnote).foregroundStyle(RoadmapPalette.inkDim).accessibilityIdentifier("roadmap-coach-stopped")
+      }
       // Each proposal the answer minted, as its card (11.9).
       ForEach((conversation?.proposals(of: message.id) ?? []).compactMap { coach.proposal($0) }, id: \.record.id) { proposal in
         CoachProposalCard(coach: coach, proposal: proposal)
@@ -258,12 +266,15 @@ struct CoachHistoryView: View {
       }
   }
 
-  // A row's tag: what the conversation is about, and the proposal it minted, its changes counted and its state where it is
-  // not pending; one out of date by its state alone, as 11.7 draws it, since nothing of it can be applied.
+  // A row's tag: what the conversation is about, the New step form it was asked from (05.15), and the proposal it minted, its
+  // changes counted and its state where it is not pending; one out of date by its state alone, as 11.7 draws it, since
+  // nothing of it can be applied.
   func tag(_ row: CoachHistory.Row) -> String {
     let about: String
     if let treeId = row.thread.treeId, let step = row.thread.stepId, let label = roadmap.label(of: step, in: treeId) {
       about = String(localized: "About \(label)", comment: "The scope of a Coach conversation started from a step: the step's name")
+    } else if let treeId = row.thread.treeId, row.form == .newStep {
+      about = Self.newStep(roadmap.title(of: treeId))
     } else if let treeId = row.thread.treeId {
       about = roadmap.title(of: treeId)
     } else {
@@ -280,6 +291,11 @@ struct CoachHistoryView: View {
     case .pending: break
     }
     return parts.joined(separator: " · ")
+  }
+
+  // A conversation asked from the New step form: its roadmap's name, and the form's.
+  static func newStep(_ roadmap: String) -> String {
+    String(localized: "\(roadmap) · New Step", comment: "The scope of a Coach conversation asked from the New step form: the roadmap's name")
   }
 
   // A conversation's day by the phone's clock: Today, Yesterday, or the day and month.
@@ -365,7 +381,8 @@ struct CoachSheets: ViewModifier {
   func body(content: Content) -> some View {
     if let coach = roadmap.coach {
       // One sheet: the conversation, or the review in its place, which gives way to it again on Apply, Reject or Close.
-      content.sheet(isPresented: Binding(get: { coach.sheet || coach.reviewing != nil }, set: { shown in
+      // While the New step form stands, the conversation is raised over the form, not over the room.
+      content.sheet(isPresented: Binding(get: { coach.form == nil && (coach.sheet || coach.reviewing != nil) }, set: { shown in
         guard !shown else { return }
         (coach.sheet, coach.reviewing) = (false, nil)
       })) {

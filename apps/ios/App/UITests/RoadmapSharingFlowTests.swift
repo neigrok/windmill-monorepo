@@ -193,7 +193,7 @@ import XCTest
 
   // 09.1a, 09.1b, through the model server: Share raises the sheet on a private roadmap; its switch makes it public, and
   // the sheet hands its address to the system's share sheet and the pasteboard; turned off, it is private again and the
-  // address is no longer offered.
+  // address is no longer offered. Each sentence stands once the phone has heard that the server holds the change.
   func testShareMakesTheRoadmapPublicHandsOutItsLinkAndMakesItPrivateAgain() {
     let app = launch("roadmap-learn-to-sail")
     let toggle = app.switches["roadmap-share-public"], footer = app.staticTexts["roadmap-share-footer"], copy = app.buttons["roadmap-share-copy"]
@@ -204,8 +204,8 @@ import XCTest
     XCTAssertFalse(copy.exists || app.buttons["roadmap-share-link"].exists)
 
     toggle.switches.firstMatch.tap()
-    XCTAssertTrue(footer.waitForLabel("Anyone with this link can view and fork this roadmap, and it can appear in the public gallery.", timeout: 10))
-    XCTAssertTrue(copy.waitForExistence(timeout: 5))
+    XCTAssertTrue(footer.waitForLabel("Anyone with this link can view and fork this roadmap, and it can appear in the public gallery.", timeout: 30))
+    XCTAssertTrue(copy.exists)
     // The pasteboard is asked whether it holds an address, which raises no question; reading one would.
     UIPasteboard.general.items = []
     copy.tap()
@@ -220,10 +220,50 @@ import XCTest
     XCTAssertTrue(UIPasteboard.general.hasURLs)
 
     toggle.switches.firstMatch.tap()
-    XCTAssertTrue(footer.waitForLabel("Only you can view this roadmap.", timeout: 10))
+    XCTAssertTrue(footer.waitForLabel("Only you can view this roadmap.", timeout: 30))
     XCTAssertTrue(copy.waitForNonExistence(timeout: 5))
     app.buttons["roadmap-share-close"].tap()
     XCTAssertTrue(toggle.waitForNonExistence(timeout: 10))
+  }
+
+  // 09.1d, 09.1e and 09.1b, through a model server that answers none of what the phone sends: the switch made public says
+  // the link opens once the change reaches Windmill, and once the connection goes, when the phone is online again, with the
+  // switch waiting and Share Link and Copy Link offered. Copy Link pressed, the board gives the connection back with the
+  // server answering, and the change sent, the sheet says what public means without closing.
+  func testALinkMadePublicBeforeItReachesWindmillSaysWhenItOpens() {
+    let app = launch("roadmap-share-pending-offline")
+    let toggle = app.switches["roadmap-share-public"], footer = app.staticTexts["roadmap-share-footer"], copy = app.buttons["roadmap-share-copy"]
+    XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
+    titleMenu("Learn to sail", item: "Share", in: app)
+    XCTAssertTrue(toggle.waitForExistence(timeout: 10) && toggle.isEnabled)
+
+    toggle.switches.firstMatch.tap()
+    XCTAssertTrue(footer.waitForLabel("This link opens once the change reaches Windmill, when you’re online again. Then anyone with it can view and fork this roadmap, and it can appear in the public gallery.", timeout: 30))
+    XCTAssertTrue(toggle.wait(for: \.isEnabled, toEqual: false, timeout: 5))
+    XCTAssertTrue(copy.exists && app.buttons["roadmap-share-link"].exists)
+
+    copy.tap()
+    XCTAssertTrue(footer.waitForLabel("Anyone with this link can view and fork this roadmap, and it can appear in the public gallery.", timeout: 30))
+    XCTAssertTrue(toggle.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+    XCTAssertTrue(copy.exists)
+  }
+
+  // 09.1d and 09.1f, through a model server that takes what the phone sends but holds every pull: the switch turned on and
+  // off again before the phone hears Windmill hold either change never says that only the person can view the roadmap,
+  // since Windmill may hold it public.
+  func testASwitchTurnedOnAndOffBeforeThePhoneHearsWindmillSaysTheLinkMayStillOpen() {
+    let app = launch("roadmap-share-unheard")
+    let toggle = app.switches["roadmap-share-public"], footer = app.staticTexts["roadmap-share-footer"]
+    XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
+    titleMenu("Learn to sail", item: "Share", in: app)
+    XCTAssertTrue(toggle.waitForExistence(timeout: 10) && toggle.isEnabled)
+    XCTAssertEqual(footer.label, "Only you can view this roadmap.")
+
+    toggle.switches.firstMatch.tap()
+    XCTAssertTrue(footer.waitForLabel("This link opens once the change reaches Windmill. Then anyone with it can view and fork this roadmap, and it can appear in the public gallery.", timeout: 10))
+    toggle.switches.firstMatch.tap()
+    XCTAssertTrue(app.buttons["roadmap-share-copy"].waitForNonExistence(timeout: 10))
+    XCTAssertEqual(footer.label, "The link keeps opening until the change reaches Windmill.")
   }
 
   // 09.2a, on a phone never signed in: the switch waits for an account, the sentence says so, and Sign In opens the shell's

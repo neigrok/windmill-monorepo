@@ -41,7 +41,7 @@ struct PlanActsTests {
                               marks: [RoadmapTree.Mark(node: "start", status: "complete", outOfOrder: false, recordedAt: nil, deviceAt: nil)])
     let plan = RoadmapPlan(reading: "## Day sail\n- [x] Check the forecast\n- Plan the passage\n  - Pack the boat", over: Self.genesis, into: true)
     let graft = try #require(plan.graft(under: "start", held: ["start", "wind"], liveKinds: Self.genesis))
-    #expect(graft.landing(in: roadmap).map { [$0.label, $0.state.rawValue] } == [
+    #expect(graft.landing(over: FollowGraph(roadmap)).map { [$0.label, $0.state.rawValue] } == [
       ["Day sail", "available"], ["Check the forecast", "complete"], ["Plan the passage", "locked"], ["Pack the boat", "locked"],
     ])
     #expect(graft.under == "start" && graft.done == ["check-the-forecast"])

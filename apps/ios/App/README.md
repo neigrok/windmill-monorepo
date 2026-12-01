@@ -215,20 +215,26 @@ band, read from the phone's copy, a photo in the draft, and each proposal: its c
 subtree through its parent's step (`bringUp`), the opening marking a proposal that no longer folds out of date and keeping
 why a roadmap still arriving, held deletes or a roadmap gone stop it, and run again where the copy changes under it, Apply
 as one act with the room's band offering its Undo and then settled, Reject, a row found applying settled and stray photo
-rows swept as Coach starts, and the draft cleared as the seat changes; `RoadmapTurnHost` is the Coach
+rows swept as Coach starts, and the draft cleared as the seat changes; while the New step form stands, its composer is
+the one Coach has (`enter`, `leave`): a conversation of its own about the form's roadmap, the room's composer held until the
+form closes, a turn the closing stops, and a fill's Undo (05.9 to 05.15); `RoadmapTurnHost` is the Coach
 engine's tool host over the room's runner and `RoadmapToolHost`, writing the turn's records as roadmap's acts under the
-turn's lease, the text at most once a second, a proposal through the tool host's propose route, and at the end the facts of
-its calls and receipts; `CoachProfile` reads the words the bundle carries from `packages/api-contract/roadmap/coach/` and
-the catalog; `CoachWords` words a receipt and a proposal, as `receipts.json` and `changes.json` hold them; `CoachComposer`
+turn's lease, the text at most once a second, a proposal through the tool host's propose route, a form turn's draft told
+beside the context and each `draft_step` call taken by the form in the span of its check, and at the end the facts of
+its calls and receipts, a form turn's fills as one `drafted` receipt; `CoachProfile` reads the words the bundle carries
+from `packages/api-contract/roadmap/coach/` and the catalog, and offers a form turn its roadmap's reads and `draft_step`
+alone; `CoachWords` words a receipt and a proposal, as `receipts.json` and `changes.json` hold them; `CoachComposer`
 is the composer, its suggestions, its attach menu and the photo in its draft, the turn's step line with Stop, and the notice
-above it; `CoachSheet` is the conversation sheet with History and What Coach Read, which takes the review's place while a
-proposal is reviewed, and whose close, as the review's, says *Close* before iOS 26 (12.10); `CoachReview` is the card
+above it, which in the New step form asks to describe the step and offers *Draft this step*; `CoachSheet` is the
+conversation sheet with History and What Coach Read, which takes the review's place while a proposal is reviewed, and
+over the New step form shows its one conversation with no History or New Chat, its stopped turns reading Stopped, and whose close, as the review's, says *Close* before iOS 26 (12.10); `CoachReview` is the card
 and the review sheet, whose Graph seats the review's union on the room's `RoadmapGraph` and draws its marks
 (`GraphMarks`), and whose Apply stands over Reject at the accessibility sizes, as the card's Review over Reject (12.4);
 `Sources/Coach/CoachPhoto.swift` prepares a photo for either room; and
 `PlayedAiService`, Debug alone, is the AI service a launch plays with `-coach-play` (and `-coach-allowance spent` or
 `capacity`), which the flows (`RoadmapCoachFlowTests`, `RoadmapProposalFlowTests`) and captures (`RoadmapCoachCaptures`)
-run their turns on, with `-coach-photo` handing Choose File a photo and `-coach-refuse arriving`, `heldDelete` or `gone`
+run their turns on, the New step form's stories among them (a fill, a question back, a fill refused, a long answer and
+one slow enough to Stop), with `-coach-photo` handing Choose File a photo and `-coach-refuse arriving`, `heldDelete` or `gone`
 refusing every Apply. A board launched with Coach runs the
 phone's clock, and the model server's with it, on from the board's moment (`RunningBoardClock`), so turns asked one after
 another are said in that order; `-board roadmap-signed-out` is a phone never signed in that holds *Learn to sail* with
@@ -327,8 +333,8 @@ which the system may ask the person to allow, and says *Paste not allowed* with 
 in Settings, where they did not (02.16c); and otherwise reads it into the open roadmap by `RoadmapPlan` over the
 roadmap's legend, the domain's legend shown (`LegendRead.shown`), grafted under its starting step, the first in authored
 order of the steps that follow nothing (the domain's `EffectsRead.under`), the grammar run off the main actor. A text that lands no step says *No text to
-paste* too. The read-back is a medium sheet of its counts and each step in the state it will land in
-(`Graft.landing(in:)`); *Add* writes the steps with the marks the text brings done and the kinds it adds as one act, and
+paste* too. The read-back is a medium sheet of its counts and each step in the state it will land in,
+read over the roadmap's own graph as *Add* would leave it (`Graft.landing(over:)`, the domain's `EffectsRead.pasted`); *Add* writes the steps with the marks the text brings done and the kinds it adds as one act, and
 the band says *Added N steps* with *Undo* for six seconds over the steps washed in their groups; an *Add* the domain
 refuses leaves the sheet open, *Add* off, and says why under its counts in the room's words (`pasteWords`); *Cancel*
 writes nothing. The room reads the clipboard through a `Clipboard`, which Set Aside's *Copy* writes to, the system's in
@@ -357,7 +363,8 @@ domain's `OpeningRead`): the roadmap, whether the step owns it as its subtree, t
 (open, complete, empty, loop, missing, unread; a pointer at a roadmap the phone holds no copy of, or one that is not the
 person's, reads as missing), its name and count, and the words the Board's pill, the Graph's line, the page's Roadmap
 row, its status row, its footer and its foot say of it. A step that opens a roadmap is complete as the roadmap is, so it
-takes no *Complete* or *Reset*, and a Done mark made by hand is set aside while it opens one that is not complete, which
+takes no *Complete* or *Reset*, nor does one whose roadmap is gone, as the domain writes no mark on either (the domain's
+`EffectsRead.marks`); a Done mark made by hand is set aside while it opens one that is not complete, which
 its footer says with the steps that lock again (`OpenRoadmap.setAside(of:)`, the domain's `EffectsRead.setAside`). `RoomStack.swift` is the room's one stack: going in (`goIn(_:by:)`) pushes a `Visit.roadmap`
 on the room's path, and the room makes the roadmap a room of its own (`inside`, in the role `.inside`, one deeper than the
 room it was gone into from, `outside`), which reads the phone's copy as that room last read it and holds its own Board,
@@ -556,7 +563,7 @@ lands. A fork that comes to nothing says *Couldn’t fork this roadmap. Try agai
 request and what it tells, its holder deciding what the copy does. `SharingRequests` makes the three requests over HTTP
 with the account's token; a 503 is the server busy, and a request given up is no failure.
 
-Share (`RoadmapShare.swift`, 09.1a to 09.2b) is a medium sheet the title menu's *Share* raises over a root
+Share (`RoadmapShare.swift`, 09.1a to 09.2b, 09.1d to 09.1g) is a medium sheet the title menu's *Share* raises over a root
 (`ShareSheet`, which the room holds as `share` and lets go once another roadmap is open); a roadmap gone into has none.
 Its one switch, *Public link*, reads the roadmap's `visibility` from the phone's copy and writes it by the domain's
 `SetVisibility` through the room's write door, `public` on and `private` off, with no Undo and nothing to confirm, and
@@ -564,8 +571,16 @@ shows the choice at once while the phone's copy is read again; the
 server then writes the reach of the roadmap and of every subtree under it. The switch needs an account and a connection:
 signed out it is dimmed, the footer says *Sign in to share a roadmap.* and *Sign In* at the sheet's foot opens the shell's
 sign-in over the sheet (`AppModel.RoomSignIn.share`); offline it is dimmed and the footer says *Sharing needs a
-connection.* Otherwise the footer is the one sentence true now, naming subtrees where a step owns one. While the roadmap
-is public, with a connection or without, *Share Link* hands its share address (`/t/<id>` on the site,
+connection.* A link opens for no one until Windmill holds the change, so the sheet reads what Windmill holds beside the
+phone's copy, with each read of it (`ShareSheet.Heard`): the confirmed row of the roadmap's meta, the server's copy as
+the phone last heard it (`ScopeReader.confirmed`), whether it is public, and whether it holds the phone's latest change of
+the visibility, its stamp then the one the phone's copy holds. A change sent and taken is heard only at the next pull.
+While what the sheet shows may not be Windmill's yet, public says *This link opens once the change reaches Windmill.*
+before what public means, and private *The link keeps opening until the change reaches Windmill.*; offline, either adds
+*when you’re online again*. Once the change is heard the sentence fades into the one true now; where the read fails, or
+no roadmap is open, the sheet claims nothing of Windmill. *Share Link* and *Copy Link* tell whether the link opens now.
+Otherwise the footer is the one sentence true now, naming subtrees where a step owns one. While the roadmap is public,
+with a connection or without, *Share Link* hands its share address (`/t/<id>` on the site,
 `RoadmapCover.Sources.address(of:)`) to the system's share sheet and *Copy Link* puts it on the pasteboard. Export
 (`RoadmapExport.swift`, 09.3, 07.11b), in the title menu and in a roadmap gone into's … menu, writes the open roadmap by
 the domain's `PlanFile(_:in:)`, the plan grammar's file of the phone's copy as the room shows it, and hands it to the
@@ -601,10 +616,12 @@ changed. A step that owns a subtree keeps it: the form names it and changes noth
 drops none, and offers no more at the domain's 32. Written, the form closes and the band holds *Undo* for six
 seconds, which takes the whole gesture back; a new step's group opens on the Board, which scrolls to the step and washes
 it while the band stands. Refused or failed, the form stays open. What a name, a description and a link may be, and every
-refusal of the save, are the domain's. Seven facts the draft settles itself, as the web's editor does: a new draft starts
+refusal of the save, are the domain's. Six facts the draft settles itself, as the web's editor does: a new draft starts
 on Sky (`DEFAULT_DRAFT_COLOR`); a step needs a name, written without the blanks around it (`StepDraft.validate`,
 `CreateStepRequest`, `SaveFieldRequest`); a field stops at the domain's limit, 200 characters of a name and 16,000 of a
-description; the group the step would land in and the steps not done that keep it Locked (`StepDraft.placement`); the six
+description; the group the step would land in and the steps not done that keep it Locked (`StepDraft.lands`, the
+domain's `EffectsRead.lands` over the draft's sides and the roadmap it opens, which the web's `StepDraft.placement` reads
+too; the form says nothing where it lands in Done); the six
 kinds, the roadmap's named ones first (`kindChoices`); a list's order, done, up next, then locked, each in the roadmap's
 order, and its search by name (`PrerequisiteChoices`); and the steps that would close a loop (`blocked(_:)`, the
 domain's `EffectsRead.loops` over the links the draft holds, which the web's `blockedPrerequisites` reads too), so a step
@@ -626,7 +643,12 @@ and asks *Discard draft?* on a changed one, which a swipe down does not send awa
 change. A step that may go has *Delete Step* in the form, which asks there as its page does. The room's band stands at
 the sheet's foot, away while a field has the keyboard. Under the placement footer *Links* lists the links the step
 shares, each sliding left for *Delete*, over *Add Link*, which raises New Link over the form; a link there only stands,
-and opens on the step's page. Left out until its screen is built: Coach's composer.
+and opens on the step's page. With Coach on, a new step's form has Coach's composer at its foot (05.9 to 05.14), which
+leaves while a field has the keyboard: a sentence, or *Draft this step*, fills the draft through `StepDraft.fill`, which
+writes only the fields Coach changed onto the draft as it stands, and the band says *Draft updated* with an Undo that puts
+back what those fields held just before and the sentence (`undoFill`); a hand edit of a field Coach wrote retires the
+band, Coach's words stand over the composer until the next send or the first hand edit, words past three lines raise the
+conversation over the form (`CoachWordsSlot`), and *Create* waits while a turn runs. Nothing is written until *Create*.
 
 `Kinds/` is a roadmap's kinds. `Kinds/RoadmapLegend.swift` is the legend the open roadmap reads once. `Kinds/KindActs.swift`
 is the Kinds sheet's acts, each one act of the domain through the door, on an entry by its subject as the legend holds it
@@ -1006,7 +1028,10 @@ in; the other keeps arriving behind it. A lost connection or session opens that 
 in which nothing lands (a hung pull, a server backing off).
 Hand-drawn Caveat ink notes appear automatically only on a true first Journal open. Previous Journal
 visits, retained history, drafts and unreadable state suppress automatic presentation; restored sign-in
-stays quiet. Writing or a tap lifts them while the editor keeps the tap. No note reaches under the bottom bar: while they
+stays quiet. Writing or a tap lifts them while the editor keeps the tap, and so does a press of Talk that begins a take
+that goes on to connect, which retires the placeholder as the first keystroke does (`JournalModel.liftFirstRunNotes`); a
+press refused, or one the take ends at once, retires nothing, and the sign-in sheet a signed-out press opens lifts the
+ink notes as any sheet does. A placeholder that cannot retire is reported (`journal_choice`) and shows no line. No note reaches under the bottom bar: while they
 stand, today sits higher, and *Tap to write* points down at Write from above it (05.8P). The room menu contains only the room switcher;
 ink notes belong to the first Journal open.
 `journal-empty-later` and `journal-history` board fixtures seed past pages through
@@ -1553,7 +1578,6 @@ taken on an iPhone 17; 12.3 also passes on an iPhone SE's 375 × 667 pt, which i
 iPhone SE (3rd generation) zoomed to 320 × 568 pt and skips on any other screen. simctl sets no Display Zoom, so it is set in
 the simulator's Settings after each boot: Developer › Display Zoom › View, *Larger Text*, *Set*, then *Use Zoomed*, after
 which SpringBoard restarts zoomed until the simulator shuts down. 12.6 to 12.10 draw iOS 18 and skip on iOS 26 and later.
-12.3 and 12.8 differ from their boards by Coach's composer at the step form's foot, which the form does not have.
 
 ## TestFlight releases
 

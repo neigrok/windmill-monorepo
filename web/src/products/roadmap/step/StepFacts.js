@@ -3,7 +3,6 @@
 // `readEffects`).
 
 import { COLUMN_OF_STATE, domainReading, readEffects } from '../model/domainReads.js';
-import { takesMark } from '../model/Opening.js';
 import { STEP_DETAIL } from '../copy.js';
 
 export const titleOf = (step) => step.label?.trim() || STEP_DETAIL.unnamed;
@@ -36,12 +35,11 @@ export class StepFacts {
     this.unlocks = related(steps(effects.follow));
     this.opens = steps(graph.unlocks(id));
     this.relocks = effects.relocks.length;
+    this.takesMark = effects.marks === true;
   }
 
   get id() { return this.step.id; }
   get prerequisitesDone() { return this.prerequisites.filter((prerequisite) => prerequisite.column === 'done').length; }
-  // Complete and Reset are a hand's marks: a step that opens a tree offers neither.
-  get takesMark() { return takesMark(this.step); }
 }
 
 // Subtasks never complete a step: once every one is checked, an unfinished step a hand may mark offers its Complete.

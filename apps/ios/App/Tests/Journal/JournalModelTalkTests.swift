@@ -75,13 +75,14 @@ import SyncSchema
     return socket
   }
 
-  // A whole take: "Walked to the river." settled and saved, Stop, the service's last word, and the page given back.
-  func take(_ room: Room, callId: String = first) async throws {
+  // A whole take whose one turn is `words`: settled and saved at the page's end, Stop, the service's last word, and the
+  // page given back.
+  func take(_ room: Room, callId: String = first, words: String = "Walked to the river.") async throws {
     let socket = try await listening(room, callId: callId)
-    socket.say(try Contract.turn(1, "Walked to the river."))
-    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text)?.hasSuffix("\n\nWalked to the river.") == true }
+    socket.say(try Contract.turn(1, words))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text)?.hasSuffix(words) == true }
     room.driver.end()
-    socket.say(try Contract.last("completed", "Walked to the river."))
+    socket.say(try Contract.last("completed", words))
     try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
   }
 
@@ -357,6 +358,93 @@ import SyncSchema
     await room.driver.press()?.value
     try await TalkDriverTests.waitUntil { !room.model.talkHolds }
     #expect(room.model.talkBand == TalkBand("Talk is busy. Try again in a moment.", .dismiss) && room.model.writable && room.driver.phase == nil)
+  }
+
+  // MARK: - The first run's notes
+
+  // The first press of Talk that begins a take lifts the first run's notes as the first keystroke does: the ink notes go,
+  // told once, and the placeholder retires in the journal's state. A press refused lifts nothing, as a keystroke the
+  // editor refuses lifts nothing; a second take, or a take after the keystroke, moves neither again.
+  @Test(arguments: [true, false]) func theFirstPressThatBeginsATakeLiftsTheFirstRunsNotes(talking: Bool) async throws {
+    let room = try room(page: nil)
+    room.rig.engine.sync()
+    room.model.openJournal()
+    #expect(room.model.inkVisible && room.model.showPlaceholder && room.model.showPrivacy)
+    if talking {
+      room.rig.room.signedInFor = 0
+      room.model.pressTalk()
+      try await TalkDriverTests.waitUntil { room.model.talkAnswers == 1 }
+      #expect(room.driver.refusal == .signedOut && room.model.inkVisible && room.model.showPlaceholder)
+      room.rig.room.signedInFor = .max
+      room.model.pressTalk()
+      try await TalkDriverTests.waitUntil { room.driver.phase == .connecting }
+    } else {
+      room.model.type("A line.")
+      room.model.saveTask?.cancel()
+    }
+    #expect(!room.model.inkVisible && room.model.room?.state.placeholder == "retired")
+    #expect(try room.rig.inspect.read(Journal.scope, JournalRoom.init).state.placeholder == "retired")
+    if talking {
+      room.driver.end()
+      try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+      #expect(!room.model.showPlaceholder && room.model.document.body.isEmpty)
+    }
+    try await take(room, callId: talking ? Self.second : Self.first, words: "Home by six.")
+    #expect(!room.model.inkVisible && room.model.room?.state.placeholder == "retired")
+    let inkTold = room.told.all.filter { if case .event(_, let properties) = $0 { return properties["screen"] == "ink_notes" }; return false }
+    #expect(inkTold == [.event("first_run_screen_viewed", ["screen": "ink_notes"]),
+                        .event("first_run_choice", ["screen": "ink_notes", "action": "dismiss_ink"])])
+  }
+
+  // A first run's press the take ends at once, the day's end near, opens no take: the ink notes stay, nothing is told of
+  // them, and the placeholder stays pending, while the band says when Talk starts again.
+  @Test func aFirstRunPressTheDaysEndEndsAtOnceLiftsNothing() async throws {
+    let room = try room(at: 1_790_899_190_000, page: nil)
+    room.rig.engine.sync()
+    room.model.openJournal()
+    #expect(room.model.inkVisible && room.model.showPlaceholder)
+    await room.driver.press()?.value
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    #expect(room.driver.ended?.opened == false && room.driver.ended?.end.cause == .dayEnd)
+    #expect(room.model.inkVisible && room.model.showPlaceholder && room.model.room?.state.placeholder == "pending")
+    #expect(try room.rig.inspect.read(Journal.scope, JournalRoom.init).state.placeholder == "pending")
+    let inkTold = room.told.all.filter { if case .event(_, let properties) = $0 { return properties["screen"] == "ink_notes" }; return false }
+    #expect(inkTold == [.event("first_run_screen_viewed", ["screen": "ink_notes"])])
+  }
+
+  // A placeholder the room cannot retire at a press is reported and shows no line, during the take or after it: nothing
+  // the person wrote failed.
+  @Test func aPlaceholderThatCannotRetireAtAPressIsReportedAndShowsNoLine() async throws {
+    let room = try room(page: nil)
+    room.rig.engine.sync()
+    room.model.openJournal()
+    room.reads.refusing.withLock { $0 = true }
+    await room.driver.press()?.value
+    try await TalkDriverTests.waitUntil { room.driver.phase == .connecting }
+    #expect(room.model.error == nil && room.model.talkHolds && !room.model.inkVisible && room.model.room?.state.placeholder == "pending")
+    room.reads.refusing.withLock { $0 = false }
+    room.driver.end()
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    #expect(room.model.error == nil && !room.model.dirty && room.model.document.body.isEmpty)
+    let failures = room.told.all.filter { if case .failure = $0 { return true }; return false }
+    #expect(failures == [.failure("journal_choice", kind: "unexpected", [:])])
+  }
+
+  // Signed out in the app, a press begins no take and retires no placeholder; its answer opens the sign-in sheet, which
+  // lifts the ink notes as any sheet over the room does.
+  @Test func aSignedOutPressInTheAppRetiresNothingAndItsSignInSheetLiftsTheInk() async throws {
+    let room = try room(inApp: true, page: nil)
+    room.rig.engine.sync()
+    room.model.openJournal()
+    #expect(room.model.inkVisible && room.model.showPlaceholder)
+    room.rig.room.signedInFor = 0
+    room.model.pressTalk()
+    try await TalkDriverTests.waitUntil { room.model.talkAnswers == 1 }
+    #expect(room.driver.refusal == .signedOut && room.driver.phase == nil && room.app?.sheet != nil)
+    #expect(!room.model.inkVisible && room.model.room?.state.placeholder == "pending")
+    let inkTold = room.told.all.filter { if case .event(_, let properties) = $0 { return properties["screen"] == "ink_notes" }; return false }
+    #expect(inkTold == [.event("first_run_screen_viewed", ["screen": "ink_notes"]),
+                        .event("first_run_choice", ["screen": "ink_notes", "action": "dismiss_ink"])])
   }
 
   // MARK: - Undo

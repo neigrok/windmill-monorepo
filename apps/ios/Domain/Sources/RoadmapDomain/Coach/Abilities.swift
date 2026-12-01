@@ -10,7 +10,7 @@ import SyncCore
 // §6.1 What refused a call: its code, as `id` what the failing check is about where that is a step, a ref, a kind or a
 // roadmap, and for a proposal's change its index, `at` (§7).
 public struct CoachRefusal: Error, Equatable, Sendable {
-  public enum Code: String, Sendable {
+  public enum Code: String, CaseIterable, Sendable {
     case invalidInput = "invalid-input"
     case roadmapUnavailable = "roadmap-unavailable"
     case unknownRoadmap = "unknown-roadmap"
@@ -28,6 +28,8 @@ public struct CoachRefusal: Error, Equatable, Sendable {
     case hueTaken = "hue-taken"
     case roadmapChanged = "roadmap-changed"
     case noChange = "no-change"
+    // §6.2: a draft_step call whose form has closed.
+    case noDraft = "no-draft"
     // The gate's, which the tool host keeps for a proposal (§8): a turn proposes once about each roadmap.
     case oneProposal = "one-proposal"
   }

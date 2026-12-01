@@ -17,15 +17,16 @@ export const COLUMN_OF_STATE = { locked: 'locked', available: 'upNext', complete
 // No step: none marked, none absent.
 const NONE = new Set();
 
-// The roadmap's records as the domain reads them: its steps in the room's order, `absent` ones deleted, each linked from
-// the steps it follows, the person's complete marks, and a pointer for each step that opens a roadmap.
+// The roadmap's records as the domain reads them: its steps in the room's order, `absent` ones deleted, each with the
+// subtree it owns, whether that subtree stands or is gone, and linked from the steps it follows, the person's complete
+// marks, and a pointer for each step that opens a roadmap.
 function recordsOf(tree, completed, absent = NONE) {
   const width = String(tree.nodes.length).length;
   return new RoadmapTree({
     id: tree.id ?? '',
     nodes: tree.nodes.map((step, place) => ({
       id: step.id, present: !absent.has(step.id), ord: String(place).padStart(width, '0'), rc: step.createdMs ?? null,
-      label: step.label ?? '', color: step.color ?? DEFAULT_NODE_COLOR, description: step.description ?? '',
+      label: step.label ?? '', color: step.color ?? DEFAULT_NODE_COLOR, description: step.description ?? '', branch: step.owns ?? null,
     })),
     edges: tree.nodes.flatMap((step) => step.prerequisites.map((from) => ({ from, to: step.id, present: true }))),
     marks: tree.nodes.filter((step) => completed.has(step.id)).map((step) => ({ node: step.id, status: 'complete' })),
@@ -108,6 +109,12 @@ export function domainReading(tree, progress = null) {
   const reading = readingOf(tree, progress?.completed ?? NONE);
   const graph = reading.graph(progress?.completedAt ?? null);
   return { graph, get states() { return reading.states; }, completed: reading.completed };
+}
+
+// Whether a hand marks the step, Complete and Reset writing its mark: not one that opens a tree, whatever the tree has
+// come to (`EffectsRead.marks`). A step the roadmap no longer holds, or a room with no roadmap, refuses nothing here.
+export function takesMark(tree, id) {
+  return readEffects(tree, [id])?.marks !== false;
 }
 
 // The domain's `EffectsRead` of `ids` over the room's roadmap: what a delete, a Reset, an attach or a new link would do.

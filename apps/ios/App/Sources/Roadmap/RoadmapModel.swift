@@ -40,9 +40,8 @@ final class RoadmapModel {
     let card: BoardRead.Card
     // The kind that owns the step's hue in the roadmap's legend; none where no kind wears it.
     let kind: Kind?
-    // The step's pointer opens a roadmap that stands, which the domain asks of whoever completes the step.
-    let opensStanding: Bool
-    // Complete is offered on an Up next step that opens no roadmap, and Reset on a Done one.
+    // Complete is offered on an Up next step and Reset on a Done one, where the domain writes its mark: not on a step
+    // that opens a roadmap, whether that roadmap stands or is gone.
     let completes: Bool
     let resets: Bool
     // Delete is offered on every step but the one the roadmap keeps.
@@ -175,10 +174,10 @@ final class RoadmapModel {
         guard let held = tree.step(card.id) else { return nil }
         let read = openings[Array(card.id.utf8)]
         let opening = read.map { Opened($0, in: account, of: held) }
+        let marks = EffectsRead(graph, ids: [card.id]).marks == true
         return (Array(card.id.utf8), Row(
           step: held, card: card, kind: owners[Array(held.color.utf8)],
-          opensStanding: read.map { $0.opening.kind == .pointer && account.location(of: $0.opening.tree).standing == .standing } ?? false,
-          completes: owned && card.column == .upNext && read == nil, resets: owned && card.column == .done && read == nil,
+          completes: owned && card.column == .upNext && marks, resets: owned && card.column == .done && marks,
           deletes: owned && (kept.map { !$0.utf8.elementsEqual(card.id.utf8) } ?? true), opening: opening))
       }) { first, _ in first }
       id = ID(RecordID(listed.id))
@@ -345,6 +344,9 @@ final class RoadmapModel {
       case deletedConversation
       // A Coach proposal applied (11.12), by the changes a person counts in it.
       case applied(changes: Int)
+      // Coach's fill of the New step form's draft, whose Undo puts back the fields it wrote (05.9), and that Undo taken (05.9b).
+      case draftUpdated
+      case draftUndone
     }
 
     // A receipt's Undo: the gesture its act wrote, whether the engine holds that act, the act it takes back, and the kit's
@@ -382,6 +384,9 @@ final class RoadmapModel {
     // and a step the form made.
     let arrived: [String]
     let lasts: Duration
+
+    // Whether the band offers Undo: of an act the engine holds, of Coach's direct write, or of Coach's fill of the form.
+    var offersUndo: Bool { undo != nil || coach != nil || says == .draftUpdated }
 
     // A receipt: a removal the engine holds offers its Undo for the engine's hold, any other act for six seconds.
     init(_ says: Says, of receipt: Receipt<ActReceipt>, act: Undo.Act, arrived: [String] = []) {
@@ -979,7 +984,7 @@ final class RoadmapModel {
   // page tells its acts as the web's step page does.
   func complete(_ row: Row, by door: Door) {
     guard case .open(let open) = phase else { return }
-    let mark = MarkStep.complete(tree: open.id, step: ID(RecordID(row.id)), opensStanding: row.opensStanding)
+    let mark = MarkStep.complete(tree: open.id, step: ID(RecordID(row.id)))
     guard let written = write(mark, as: "mark").committed else { return }
     if door == .page { telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "complete"]) }
     else { telemetry.event("roadmap_board_complete", properties: ["door": door.rawValue]) }
@@ -1173,14 +1178,19 @@ final class RoadmapModel {
     show(Band(.deletedRoadmap(roadmap.title), of: written.receipt, act: .roadmapDelete(reopens: wasOpen ? roadmap.id : nil)))
   }
 
-  // The band's Undo: a removal the engine holds is cancelled while it is held, and any other act, or a step's delete whose
-  // hold has ended, is taken back by the kit's Undo of it. The engine then keeps nothing more of the act, nor of its Undo,
+  // The band's Undo: Coach's fill of the form's draft is taken back by the form; a removal the engine holds is cancelled
+  // while it is held, and any other act, or a step's delete whose hold has ended, is taken back by the kit's Undo of it. The engine then keeps nothing more of the act, nor of its Undo,
   // which the room never redoes. A roadmap brought back is the open one again where it was. An Undo that brought nothing
   // back, a roadmap's delete or a workspace removal past its hold, an act the engine keeps no Undo of, one whose every
   // restore a write elsewhere stood in the way of, or one the domain refuses where it is asked, as a kind's removal whose
   // hue another kind has come to wear, says so in the band's place, with a warning (02.10d, 06.5c).
   func undo() {
     guard root === self else { return root.undo() }
+    if band?.says == .draftUpdated {
+      bandTime?.cancel()
+      stackBand = nil
+      return coach?.undoFill() ?? ()
+    }
     if let write = band?.coach {
       bandTime?.cancel()
       stackBand = nil

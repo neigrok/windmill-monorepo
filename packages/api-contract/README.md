@@ -180,8 +180,9 @@ a plan as the input of the domain's `CreateRoadmap` and `ImportSteps`, and a roa
 
 ## `roadmap/catalog.json`, `roadmap/limits.json` and `roadmap/abilities/`
 
-Roadmap Coach's abilities, which the web and the iPhone each run on the device's own copy of a roadmap
-([Roadmap Coach](../../docs/foundation/roadmap-coach.md) §3 to §7).
+Roadmap Coach's abilities, which the web and the iPhone each run on the device's own copy of a roadmap, or, for
+`draft_step`, on the draft of the New step form a turn was asked from ([Roadmap Coach](../../docs/foundation/roadmap-coach.md)
+§3 to §7).
 
 - `catalog.json` is catalog `roadmap/1`, `{catalog, abilities}`, each entry with `name`, `description`, `input`,
   `result`, `class`, `agent`, `seats`, `strict`, `phrase` and `ui`, so the domain kit's catalog types read it as they
@@ -205,7 +206,8 @@ spec, `Command.h`, the registry, `roadmapRules.js` or the domain's actions chang
 
 - the catalog to the kit's shape and the shared vocabulary, inputs and answers alike, and to the spec's tables: §4's
   abilities, with every `seats` `any` and no tool strict; §5.1's fields and states; §6's actions and answers; §7's ops,
-  each line of `propose_roadmap_change`'s description against §7's row; and the registry's hues;
+  each line of `propose_roadmap_change`'s description against §7's row; the registry's hues; and, of `draft_step`, that
+  its fills write the fields the call names as the domain stores them (§6.2);
 - each vector to the format the vectors' README gives, and to what the case itself gives, as that README lists;
 - `limits.json` to §6's table of caps, and each cap to the backend's constant, to every registry declaration in value
   and unit, and to the web's spec in value, unit and path, a constant or a spec defined twice refused.

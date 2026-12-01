@@ -185,6 +185,20 @@ export class RoadmapAccount {
     });
   }
 
+  // The account as a pointer from `step` in roadmap `tree` to `target` would leave it: the pointer replaces any the step
+  // holds, and a step the roadmap holds no record of stands in it. What the step comes to is then the account's own rule:
+  // a pointer at a root that stands follows that roadmap, one at anything else dangles and leaves the step its mark.
+  /** @param {string} step @param {string} tree @param {string} target */
+  pointing(step, tree, target) {
+    const trees = [...this.trees.values()].map((held) => {
+      if (held.id !== tree) return held;
+      const json = held.json;
+      const nodes = held.nodesById.has(step) ? json.nodes ?? [] : [...json.nodes ?? [], { id: step }];
+      return new RoadmapTree({ ...json, nodes, pointers: [...json.pointers ?? [], { node: step, present: true, opens: target }] });
+    });
+    return new RoadmapAccount(trees, { told: [...this.told].map(([id, { done, total }]) => ({ tree: id, done, total })) });
+  }
+
   /** @param {string} id */
   graph(id) {
     const tree = this.trees.get(id);

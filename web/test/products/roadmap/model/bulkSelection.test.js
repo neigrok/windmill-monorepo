@@ -42,6 +42,12 @@ test('markDoneTargets — a step that opens a tree is left out, and a step the r
   assert.deepEqual(markDoneTargets(tree, new Set(['a', 'sail', 'gone']), new Set()), ['a', 'gone']);
 });
 
+test('markDoneTargets — a step that owns a subtree is left out though the subtree is gone and it opens nothing', () => {
+  const tree = steps({ id: 'knots', label: 'Knots', prerequisites: [], owns: 't_knots' });
+
+  assert.deepEqual(markDoneTargets(tree, new Set(['a', 'knots']), new Set()), ['a']);
+});
+
 const tree = new SkillTree({ id: 'sail', title: 'Sail', nodes: [
   { id: 'wind', label: 'Read the wind', prerequisites: [], color: 'sky' },
   { id: 'dock', label: 'Leave the dock', prerequisites: ['wind'], color: 'sky' },

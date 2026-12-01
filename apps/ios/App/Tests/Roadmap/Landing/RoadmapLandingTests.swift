@@ -164,7 +164,7 @@ import SyncTesting
     await shows(next, board: board(model), on: engine)
     #expect(next.band == nil && next.lines(on: step).isEmpty)
     #expect(events(telemetry) == [
-      "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_board_create column=locked step=saved",
+      "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_board_create coached=false column=locked step=saved",
       "roadmap_landing place=band rule=follows", "roadmap_board_step_open column=upNext door=band surface=document",
     ])
   }

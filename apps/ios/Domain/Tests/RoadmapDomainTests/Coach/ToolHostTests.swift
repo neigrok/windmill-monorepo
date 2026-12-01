@@ -302,6 +302,31 @@ struct ToolHostTests {
     #expect(phone.undoOffers().count == offers, "nothing reached the engine")
   }
 
+  // §6.2, §8: a call of `draft_step` is checked over the copy as it stands and the form's draft, and writes nothing: it fills
+  // the draft through what it answers, takes the form's own order of fields, refuses an input outside the schema before the
+  // check, and once the form has closed refuses it as `no-draft`. The draft it is told beside the context is the form's.
+  @Test func aDraftIsCheckedOverTheCopyAndTheFormsDraftAndWritesNothing() throws {
+    let (phone, tree, steps, host, _) = try Self.sailing()
+    let (before, offers) = (try Self.drawn(tree, on: phone), phone.undoOffers().count)
+    let typed = DraftedStep(treeId: tree, step: "n_new", fields: StepDraftFields(label: "Reef", color: "sky"))
+    let filled = try host.draft(["treeId": .string(tree), "description": "Before the wind builds.", "requires": [.string(steps["knot"]!)],
+                                 "label": "Reef"], into: typed)
+    #expect(filled == .success(DraftStep.Fill(fields: StepDraftFields(label: "Reef", description: "Before the wind builds.", color: "sky",
+                                                                        requires: [steps["knot"]!]), filled: [.description, .requires])))
+    #expect(filled.success?.result == ["filled": ["description", "requires"]])
+    #expect(try host.draft(["treeId": .string(tree), "label": 7], into: typed) == .failure(CoachRefusal(.invalidInput)))
+    #expect(try host.draft(["treeId": .string(tree), "label": "Reef the main"], into: nil) == .failure(CoachRefusal(.noDraft)))
+    #expect(try host.context(of: typed) == ["treeId": .string(tree), "label": "Reef", "description": "", "kind": "sky", "requires": [], "opens": [],
+                                            "links": []])
+    #expect(try Self.drawn(tree, on: phone) == before)
+    #expect(phone.undoOffers().count == offers, "nothing reached the engine")
+
+    var draft = typed.fields
+    draft.take(.requires, from: try #require(filled.success).fields)
+    draft.take(.label, from: StepDraftFields(color: "gold"))
+    #expect(draft == StepDraftFields(label: "", color: "sky", requires: [steps["knot"]!]), "a field taken alone, the others kept")
+  }
+
   // §7, §8: a turn proposes through its host: the host notes what its reads saw, so a register written since is the roadmap
   // changed; a proposal is minted in the person's records as Coach's message names it; and a turn proposes once a roadmap.
   @Test func aTurnProposesThroughItsHostCheckedAgainstWhatItsReadsSawMintedInThePersonsRecordsOnceARoadmap() throws {

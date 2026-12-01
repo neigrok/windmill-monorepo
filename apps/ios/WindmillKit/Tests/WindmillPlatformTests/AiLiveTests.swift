@@ -70,7 +70,6 @@ import SyncCore
     let defects: [(String, AiSocketFrame)] = [
       ("half a message", .text(String(text.prefix(text.count / 2)))),
       ("a binary message", .binary(Array(text.utf8))),
-      ("a second started", .text(started.jcsText)),
       ("an unnamed field", .text(try wire.field("liveEvents").array[1].changed(["language"], to: "en").jcsText)),
       ("turn zero", .text(try wire.field("liveEvents").array[1].changed(["turn"], to: 0).jcsText)),
       ("a charge on a completed end", .text(try wire.field("liveTerminals").field("completed").changed(["charged"], to: 1).jcsText)),
@@ -110,6 +109,26 @@ import SyncCore
       #expect(socket.closed)
       #expect(diagnostics.reports == ["ai-live/wire"], "\(name)")
     }
+  }
+
+  // A second `started` on the open session is the service's defect, reported, and reaches the reader as itself, the
+  // connection left open for its reader to close.
+  @Test func aSecondStartedReachesTheReaderAsItself() async throws {
+    let wire = try Self.wire()
+    let started = try wire.field("liveEvents").array[0]
+    let socket = PlayedSocket([.success(.text(started.jcsText)), .success(.text(started.jcsText))])
+    let diagnostics = PolicyDiagnostics()
+    let client = ServiceAiClient(transport: PlayedLiveDoor([.success(Self.pass("pass"))], upgrades: [.open(socket)]), clock: LiveClock(),
+                                 diagnostics: diagnostics, credentials: { _ in AiCredentials() })
+    guard case .started(let connection) = try await client.openLive(callId: "abcdefghijklmnopqrstuv", use: AiUse(name: "journal.talk", version: 1, label: "talk"),
+                                                                    seat: Seat(kind: .anon, key: "seat"), livenessMs: 2_000) else {
+      Issue.record("the session did not start"); return
+    }
+    #expect(try await connection.next() == .started(callId: try started.field("callId").string, remainingSeconds: Int(try started.field("remainingSeconds").integer)))
+    #expect(!socket.closed && !connection.finished)
+    #expect(diagnostics.reports == ["ai-live/wire"])
+    connection.close()
+    #expect(socket.closed)
   }
 
   @Test func aTerminalWithACodeTheClientDoesNotKnowStillDeliversItsWords() async throws {
@@ -753,7 +772,7 @@ import SyncCore
   @Test func theLiveTypesDescribeThemselvesWithoutWhatTheyCarry() {
     let end = AiLiveEnd(stop: .cut, code: "idle", text: "MARKER-WORD", seconds: 1, charged: "0.123456789", allowance: ["remaining": "MARKER-AMOUNT"])
     let failure = AiFailure(source: .text, code: "subject_exhausted", allowance: ["remaining": "MARKER-AMOUNT"])
-    let values: [Any] = [AiLiveMessage.text(turn: 1, delta: "MARKER-WORD"), AiLiveMessage.turn(turn: 1, text: "MARKER-WORD"), AiLiveMessage.end(end),
+    let values: [Any] = [AiLiveMessage.started(callId: "MARKER-CALL-ID-0123456", remainingSeconds: 7), AiLiveMessage.text(turn: 1, delta: "MARKER-WORD"), AiLiveMessage.turn(turn: 1, text: "MARKER-WORD"), AiLiveMessage.end(end),
                          end, AiLiveOpening.failed(end, callIdFree: true), AiLiveOpening.refused(failure), AiLiveOpening.dropped(.wire),
                          AiLiveResult.answered(end), failure,
                          AiSocketFrame.text("MARKER-WORD"), AiSocketFrame.binary([0xAB, 0xAB])]
@@ -764,6 +783,7 @@ import SyncCore
         #expect(!text.contains("MARKER") && !text.contains("0.123456789") && !text.contains("171"), "\(type(of: value))")
       }
     }
+    #expect("\(AiLiveMessage.started(callId: "MARKER-CALL-ID-0123456", remainingSeconds: 7))" == "started(7 s)")
     #expect("\(AiLiveMessage.text(turn: 2, delta: "MARKER-WORD"))" == "text(turn: 2, 11 bytes)")
     #expect("\(AiLiveResult.answered(end))" == "answered(cut, code: idle, 11 bytes, 1 s)")
     #expect("\(failure)" == "AiFailure(source: text, code: subject_exhausted, admission: none)")
