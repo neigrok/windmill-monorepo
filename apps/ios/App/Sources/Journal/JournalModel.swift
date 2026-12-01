@@ -127,11 +127,7 @@ final class JournalModel {
 
   func type(_ text: String) {
     guard editorEditable else { return }
-    liftInk()
-    if PageDocument(body: text).hasText && room?.state.placeholder == "pending" {
-      do { _ = try runner.run(RetireJournalInvitation("placeholder")); room = try runner.read(Journal.scope, JournalRoom.init) }
-      catch { reportBoundary("journal_choice", error: error); self.error = String(localized: "Couldn't save on this phone. Your writing stays in the editor.") }
-    }
+    if PageDocument(body: text).hasText { liftFirstRunNotes() } else { liftInk() }
     document.body = text; dirty = true; error = nil
     preserveDraft()
     if editorDay != today { _ = save(); return }
@@ -141,6 +137,15 @@ final class JournalModel {
       guard !Task.isCancelled else { return }
       self?.save()
     }
+  }
+
+  // The first keystroke, and the first press of Talk that begins a take, lift the first run's notes: the ink notes go for
+  // this install and the placeholder retires in the journal's state, which syncs; each later one moves neither again.
+  func liftFirstRunNotes() {
+    liftInk()
+    guard room?.state.placeholder == "pending" else { return }
+    do { _ = try runner.run(RetireJournalInvitation("placeholder")); room = try runner.read(Journal.scope, JournalRoom.init) }
+    catch { reportBoundary("journal_choice", error: error); self.error = String(localized: "Couldn't save on this phone. Your writing stays in the editor.") }
   }
 
   // The editor's page saved; `reporting` false tells nothing of a save that did not commit, on any path, which the caller
@@ -286,6 +291,10 @@ final class JournalModel {
     (pageHold, bandLeft) = (.talk, false)
     return true
   }
+
+  // A press began a take: it lifts the first run's notes as the first keystroke does. A press refused lifts nothing, as a
+  // keystroke the editor refuses lifts nothing.
+  func takeBegan() { liftFirstRunNotes() }
 
   // The account changes or signs out: the take's end is saved and Talk forgets it, and the room reads the page at once,
   // before the account changes, which gives the editor the page back holding the take's words. Talk begins nothing again

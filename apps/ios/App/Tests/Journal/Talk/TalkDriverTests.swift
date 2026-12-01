@@ -152,13 +152,14 @@ final class PlayedZone: Zone {
   }
 }
 
-// The room around Talk as a test plays it: how often it was asked to hand its page over and whether it did, to save its
-// typing before a recovery's answer and whether that save committed, and to read the page a recovery wrote; each time the
-// screen was kept awake or let sleep; and the shell's session, signed in for as many reads of it as `signedInFor` allows,
+// The room around Talk as a test plays it: how often it was asked to hand its page over and whether it did, told that a
+// take began, asked to save its typing before a recovery's answer and whether that save committed, and to read the page a
+// recovery wrote; each time the screen was kept awake or let sleep; and the shell's session, signed in for as many reads of it as `signedInFor` allows,
 // and refused by the server while `paused`.
 @MainActor final class PlayedRoom: TalkRoom {
   var handOvers = 0
   var handsOver = true
+  var takesBegun = 0
   var typingSaves = 0
   var savesTyping = true
   var pagesRead = 0
@@ -176,6 +177,8 @@ final class PlayedZone: Zone {
     handOvers += 1
     return handsOver
   }
+
+  func takeBegan() { takesBegun += 1 }
 
   func saveTypingBeforeTalk() -> Bool {
     typingSaves += 1
@@ -459,7 +462,7 @@ extension Contract {
     #expect(rig.driver.phase == .connecting && !rig.driver.checking && rig.driver.refusal == nil && rig.driver.ended == nil)
     Self.same(Self.shown(rig.driver.page), "Up early.\n|[]", "the page shown while connecting")
     #expect(rig.driver.pressedAt == pressed && rig.driver.mustEndBy == pressed + 600_000 && rig.driver.timer?.at == pressed + 15_000)
-    #expect(rig.room.handOvers == 1 && rig.room.awake == [true])
+    #expect(rig.room.handOvers == 1 && rig.room.takesBegun == 1 && rig.room.awake == [true])
     Self.same(rig.service.paths, ["POST /v1/ai/passes", "GET /v1/allowance", "GET /v1/calls/AAAAAAAAAAAAAAAAAAAAAA/transcription?label=talk"],
               "the requests of the press")
     Self.same(try rig.stored().mark?.json, rig.mark(before: 9, page: "Up early.\n", sessions: [("AAAAAAAAAAAAAAAAAAAAAA", 0, pressed)]),
@@ -874,7 +877,7 @@ extension Contract {
     #expect(rig.room.handOvers == 1 && rig.subscription.reads == 1 && rig.fed == fed && rig.service.requests.count == requests)
     try await rig.fed { rig.driver.end() }
     await rig.driver.press()?.value
-    #expect(rig.room.handOvers == 1 && rig.subscription.reads == 1 && rig.fed == fed + 1 && rig.service.requests.count == requests)
+    #expect(rig.room.handOvers == 1 && rig.room.takesBegun == 1 && rig.subscription.reads == 1 && rig.fed == fed + 1 && rig.service.requests.count == requests)
     #expect(rig.driver.phase == .ending && !rig.driver.checking)
   }
 
@@ -890,7 +893,7 @@ extension Contract {
     await first?.value
     await second?.value
     try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
-    #expect(!rig.driver.checking && rig.driver.phase == .connecting && rig.room.handOvers == 1 && rig.subscription.reads == 1 && rig.fed == 1)
+    #expect(!rig.driver.checking && rig.driver.phase == .connecting && rig.room.handOvers == 1 && rig.room.takesBegun == 1 && rig.subscription.reads == 1 && rig.fed == 1)
     Self.same(rig.service.paths, ["POST /v1/ai/passes", "GET /v1/allowance", "GET /v1/calls/AAAAAAAAAAAAAAAAAAAAAA/transcription?label=talk"],
               "one check and one take for both presses")
   }
@@ -913,7 +916,7 @@ extension Contract {
     let rig = try rig()
     rig.room.handsOver = false
     await rig.driver.press()?.value
-    #expect(rig.room.handOvers == 1 && rig.subscription.reads == 0 && rig.service.requests.isEmpty && rig.fed == 0)
+    #expect(rig.room.handOvers == 1 && rig.room.takesBegun == 0 && rig.subscription.reads == 0 && rig.service.requests.isEmpty && rig.fed == 0)
     #expect(rig.driver.phase == nil && !rig.driver.checking && rig.room.awake == [] && rig.driver.refusal == nil && rig.telemetry.all.isEmpty)
     #expect(try rig.stored().mark == nil)
   }
@@ -1468,7 +1471,7 @@ extension Contract {
     rig.room.signedInFor = 3
     await rig.driver.press()?.value
     #expect(try rig.stored().mark == nil && rig.driver.refusal == .signedOut && rig.driver.phase == nil && rig.room.awake == [] && rig.fed == 0)
-    #expect(rig.room.sessionReads == 4 && rig.telemetry.all == [Self.refused("signedOut", phase: "before")])
+    #expect(rig.room.sessionReads == 4 && rig.room.takesBegun == 0 && rig.telemetry.all == [Self.refused("signedOut", phase: "before")])
     Self.leavesWhole(rig)
   }
 

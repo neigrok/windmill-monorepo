@@ -14,9 +14,11 @@ import WindmillPlatform
 // The room a take runs in, as the driver asks it (journal-talk.md §5.3, §5.6, R-16): to hand today's page over at a
 // press, its typing saved and the page held, false where that save failed; to save typing that waits unsaved before a
 // recovery's answer is stepped, with no hold taken and the keyboard left alone, false where that save did not commit;
-// and to read the page into its editor at once, whatever the editor's focus, after a recovery's write committed.
+// to read the page into its editor at once, whatever the editor's focus, after a recovery's write committed; and told
+// that a press began a take, which a press refused never does.
 @MainActor protocol TalkRoom: AnyObject {
   func handOverToTalk() -> Bool
+  func takeBegan()
   func saveTypingBeforeTalk() -> Bool
   func readPageTalkWrote()
 }
@@ -268,6 +270,7 @@ import WindmillPlatform
         return
       }
       undone = nil
+      room?.takeBegan()
     }
     pressing = Press(number: number, task: task)
     return task

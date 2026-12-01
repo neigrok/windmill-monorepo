@@ -150,6 +150,9 @@ both together and reads the rows once both have answered. It stops at the first 
 5. A take is not opened within `END_WAIT` of its day's end (§5.4), nor while a take is running or
    still ending. A press that opens no take changes nothing: a mark still standing stays, and its
    recovery goes on.
+6. A press that begins a take lifts the journal's first-run notes as the first keystroke does: the
+   ink notes go and `placeholder` retires. A press refused lifts nothing, as a keystroke the editor
+   refuses lifts nothing. (R-17)
 
 The room keeps the screen awake while a take runs, so Auto-Lock does not end it. (R-11)
 
@@ -472,3 +475,4 @@ stays a backend route and the journal architecture's account of Talk.
 | R-14 | An Undo that could not write because the page changed elsewhere | The band says "Couldn’t undo. The page changed." and the words stay, no longer lit. (2026-11-29) |
 | R-15 | The journal room is left, or a sheet covers it, during a take | The take ends as Stop ends it and its words stay; Talk listens only while its Stop is on screen. (2026-11-30) |
 | R-16 | A recovery's answer arrives while the page is being edited | Unsaved typing is saved first and wins; a recovery's write is read into the editor at once, the caret keeping its place in the text. (2026-11-30) |
+| R-17 | A first press of Talk on a first run | It lifts the first-run notes, as the first keystroke does. (2026-12-01) |
