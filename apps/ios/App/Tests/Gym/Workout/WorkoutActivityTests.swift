@@ -931,7 +931,8 @@ import SyncTesting
     #expect(workout.logActivityOffer(try #require(workout.activityOffer())))
     #expect(workout.selected == fixtures.second && GymModel(runner: harness.runner).workout.selected == fixtures.second)
     let next = try #require(workout.activityOffer()), card = try controller.content(session: session, offer: next).state
-    #expect([card.movement, card.load, card.place, card.effort] == ["Workout second", "60 kg", "Set 1 of 2", "60 × 5"])
+    let name = try #require(gym.catalogue.find(fixtures.second)?.name)
+    #expect([card.movement, card.load, card.place, card.effort] == [name, "60 kg", "Set 1 of 2", "60 × 5"])
     #expect(next.movementID == fixtures.second.description && card.offer == next)
     #expect(workout.logActivityOffer(next) && workout.selected == fixtures.second)
     #expect(workout.logActivityOffer(try #require(workout.activityOffer())) && workout.selected == fixtures.third)

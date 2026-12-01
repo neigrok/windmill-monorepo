@@ -43,9 +43,6 @@ import SyncTesting
 
   // A routine of the three test movements, each planned for the count of 60 kg × 5 sets given, and open at 0.
   func routine(_ gym: GymModel, planning counts: [Int]) throws -> Routine {
-    for (id, name) in [(second, "Workout second"), (third, "Workout third")] {
-      #expect(gym.run(CreateExercise(Exercise(id: id, name: name, pattern: "hinge", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
-    }
     let entries = zip([first, second, third], counts).map { id, count in
       RoutineEntry(exerciseId: id, sets: count == 0 ? nil : Array(repeating: SetTarget(reps: 5, weightKg: 60), count: count))
     }

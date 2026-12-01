@@ -894,7 +894,7 @@ offer still matches this phone's open workout, its owner and a resolved identity
 opens the workout. A set logged outside the app (the Live Activity's or the control's *Log set*, or the shortcut's) that
 completes its movement's plan moves the rack on in the same save (`LogWorkoutSet`'s walk, `WorkoutWalk.movingOn`): to
 the next movement in order still waiting on a set, with plan sets left or open with nothing logged, from the top again
-past the end, so the card offers that movement's first set without opening the app; a set short of the plan, past it, or
+past the end, so the card offers that movement's next set without opening the app; a set short of the plan, past it, or
 logged in the app leaves the rack where it stands. The App Shortcuts *Log set* and *Start workout* (`WorkoutActivityShared/WorkoutIntents.swift`) run
 in the app too: *Log set* without an offer logs the rack's and answers with it, and *Start workout* opens Routines at its
 root, or the logger while a workout is open. The workout control (Control Center, the Lock Screen, the Action button)
