@@ -4009,7 +4009,8 @@ negative control and the required delayed-admission, restart and reordered-respo
 [Shell · iOS](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=1-5). Mood and energy are visible on first open,
 unasked. The privacy fact is "Only you. No prompts, no fields, nothing to fill in — write a line or
 a page." Native first run writes today's page only; past days remain read-only, as on web.
-A first keystroke retires `placeholder`; the first successful durable written-page commit retires
+A first keystroke retires `placeholder`, and on the iPhone so does the first press of Talk that begins a take
+([Journal Talk](journal-talk.md) R-17); the first successful durable written-page commit retires
 `privacyLine` and `firstPage`, atomically with the page command. `scales` retires on the first
 answer or dismissal of its invitation, not just because the page was kept. The scale invitation
 appears after `firstPage` is retired; the controls are available from first open. A saved zero

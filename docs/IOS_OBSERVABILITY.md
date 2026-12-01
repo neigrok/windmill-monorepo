@@ -103,8 +103,10 @@ The allowlist below covers the app's screens and actions. Property labels accept
 status and duration use the bounded numeric rules above. Every row also carries the common
 platform/version/build/release/environment properties. The journal asks no mood or energy question on iOS, so no
 scale event exists. Journal ink emits `first_run_screen_viewed` with screen `ink_notes` for its automatic first-open
-presentation and `first_run_choice` with action `dismiss_ink` once when writing or a tap lifts it; no ink replay action
-is allowlisted. Write in the bottom bar, a tap on today's page and *Write tonight* each open the keyboard with
+presentation and `first_run_choice` with action `dismiss_ink` once when writing, a tap, a sheet or a press of Talk that
+begins a take lifts it; no ink replay action
+is allowlisted. A placeholder that cannot retire at the first keystroke or such a press reports `journal_choice` (kind
+unexpected, outside the store's own reports) and shows no line. Write in the bottom bar, a tap on today's page and *Write tonight* each open the keyboard with
 `first_run_choice` screen journal, action `write`; Done in the keyboard's bar ends it with action `done_writing`, and
 *Try again* under a page not saved records action `retry`. A save the phone refuses before it leaves, or the log's
 rules refuse, records `journal_save_refused` with its reason alone.
@@ -293,7 +295,8 @@ Journal Talk's driver (`TalkDriver`, [Journal Talk](foundation/journal-talk.md) 
 door and the capture, and tells what broke through `TalkTelemetry`:
 
 - The live door's own reports, from the AI client: a Sentry Issue and `client_error` under `ai-live` with `room` journal,
-  failure_kind wire (a message it cannot read, the first one included, a refused upgrade of 400, a redirect or a second
+  failure_kind wire (a message it cannot read, the first one included, a second `started` on an open session, which still
+  reaches the take and ends it as a defect, a refused upgrade of 400, a redirect or a second
   401, a handshake that answers no subprotocol or another one), transport (a socket or upgrade error that is no dropped
   network), code (a last
   message's code the client does not know) or refusal (a first failure `invalid_request` or `conflict`); and under

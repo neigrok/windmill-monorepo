@@ -152,13 +152,14 @@ final class PlayedZone: Zone {
   }
 }
 
-// The room around Talk as a test plays it: how often it was asked to hand its page over and whether it did, to save its
-// typing before a recovery's answer and whether that save committed, and to read the page a recovery wrote; each time the
-// screen was kept awake or let sleep; and the shell's session, signed in for as many reads of it as `signedInFor` allows,
+// The room around Talk as a test plays it: how often it was asked to hand its page over and whether it did, told that a
+// take began, asked to save its typing before a recovery's answer and whether that save committed, and to read the page a
+// recovery wrote; each time the screen was kept awake or let sleep; and the shell's session, signed in for as many reads of it as `signedInFor` allows,
 // and refused by the server while `paused`.
 @MainActor final class PlayedRoom: TalkRoom {
   var handOvers = 0
   var handsOver = true
+  var takesBegun = 0
   var typingSaves = 0
   var savesTyping = true
   var pagesRead = 0
@@ -176,6 +177,8 @@ final class PlayedZone: Zone {
     handOvers += 1
     return handsOver
   }
+
+  func takeBegan() { takesBegun += 1 }
 
   func saveTypingBeforeTalk() -> Bool {
     typingSaves += 1
@@ -459,7 +462,7 @@ extension Contract {
     #expect(rig.driver.phase == .connecting && !rig.driver.checking && rig.driver.refusal == nil && rig.driver.ended == nil)
     Self.same(Self.shown(rig.driver.page), "Up early.\n|[]", "the page shown while connecting")
     #expect(rig.driver.pressedAt == pressed && rig.driver.mustEndBy == pressed + 600_000 && rig.driver.timer?.at == pressed + 15_000)
-    #expect(rig.room.handOvers == 1 && rig.room.awake == [true])
+    #expect(rig.room.handOvers == 1 && rig.room.takesBegun == 1 && rig.room.awake == [true])
     Self.same(rig.service.paths, ["POST /v1/ai/passes", "GET /v1/allowance", "GET /v1/calls/AAAAAAAAAAAAAAAAAAAAAA/transcription?label=talk"],
               "the requests of the press")
     Self.same(try rig.stored().mark?.json, rig.mark(before: 9, page: "Up early.\n", sessions: [("AAAAAAAAAAAAAAAAAAAAAA", 0, pressed)]),
@@ -874,7 +877,7 @@ extension Contract {
     #expect(rig.room.handOvers == 1 && rig.subscription.reads == 1 && rig.fed == fed && rig.service.requests.count == requests)
     try await rig.fed { rig.driver.end() }
     await rig.driver.press()?.value
-    #expect(rig.room.handOvers == 1 && rig.subscription.reads == 1 && rig.fed == fed + 1 && rig.service.requests.count == requests)
+    #expect(rig.room.handOvers == 1 && rig.room.takesBegun == 1 && rig.subscription.reads == 1 && rig.fed == fed + 1 && rig.service.requests.count == requests)
     #expect(rig.driver.phase == .ending && !rig.driver.checking)
   }
 
@@ -890,7 +893,7 @@ extension Contract {
     await first?.value
     await second?.value
     try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
-    #expect(!rig.driver.checking && rig.driver.phase == .connecting && rig.room.handOvers == 1 && rig.subscription.reads == 1 && rig.fed == 1)
+    #expect(!rig.driver.checking && rig.driver.phase == .connecting && rig.room.handOvers == 1 && rig.room.takesBegun == 1 && rig.subscription.reads == 1 && rig.fed == 1)
     Self.same(rig.service.paths, ["POST /v1/ai/passes", "GET /v1/allowance", "GET /v1/calls/AAAAAAAAAAAAAAAAAAAAAA/transcription?label=talk"],
               "one check and one take for both presses")
   }
@@ -909,11 +912,21 @@ extension Contract {
     Self.same(doors, ["Bearer played-pass-1", "Bearer played-pass-2"], "the pass each door was opened with")
   }
 
+  // A press the take ends at once, by the day's end near or a page already full, opens no session: the room is not told
+  // a take began.
+  @Test(arguments: ["dayEnd", "pageFull"]) func aPressTheTakeEndsAtOnceTellsTheRoomNoTakeBegan(_ cause: String) async throws {
+    let rig = cause == "dayEnd" ? try rig(at: 1_790_899_190_000)
+      : try rig(page: PageDocument(body: String(repeating: "z", count: JournalRules.body.max - 1)))
+    await rig.driver.press()?.value
+    #expect(rig.driver.phase == .ended && rig.driver.ended?.opened == false && rig.driver.ended?.end.cause.rawValue == cause)
+    #expect(rig.room.handOvers == 1 && rig.room.takesBegun == 0 && rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0)
+  }
+
   @Test func aPressTheRoomDoesNotHandItsPageOverForOpensNothing() async throws {
     let rig = try rig()
     rig.room.handsOver = false
     await rig.driver.press()?.value
-    #expect(rig.room.handOvers == 1 && rig.subscription.reads == 0 && rig.service.requests.isEmpty && rig.fed == 0)
+    #expect(rig.room.handOvers == 1 && rig.room.takesBegun == 0 && rig.subscription.reads == 0 && rig.service.requests.isEmpty && rig.fed == 0)
     #expect(rig.driver.phase == nil && !rig.driver.checking && rig.room.awake == [] && rig.driver.refusal == nil && rig.telemetry.all.isEmpty)
     #expect(try rig.stored().mark == nil)
   }
@@ -1468,7 +1481,7 @@ extension Contract {
     rig.room.signedInFor = 3
     await rig.driver.press()?.value
     #expect(try rig.stored().mark == nil && rig.driver.refusal == .signedOut && rig.driver.phase == nil && rig.room.awake == [] && rig.fed == 0)
-    #expect(rig.room.sessionReads == 4 && rig.telemetry.all == [Self.refused("signedOut", phase: "before")])
+    #expect(rig.room.sessionReads == 4 && rig.room.takesBegun == 0 && rig.telemetry.all == [Self.refused("signedOut", phase: "before")])
     Self.leavesWhole(rig)
   }
 
@@ -2191,11 +2204,9 @@ extension Contract {
   // word. From the step at which a running take leaves its day, it shows the page that step was given, which on a device
   // is today's as stored, the new day's, where a story's one page is the take's own: `page` is compared with today's. A
   // story feeds `recover` itself, the room's and the driver's alike, so the driver plays it with its own recovery of an
-  // ended take off, over the journal's scope pulled whole. Every story is played but those of `unplayable`:
-  // `defect-started-twice`, whose second `started` the live connection gives as a wire defect: the take reads it as
-  // unreadable, which ends it the same way, and its mark keeps the time the session was last read; and the two whose
+  // ended take off, over the journal's scope pulled whole. Every story is played but the two of `unplayable`, whose
   // recovery begins with no mark stored, which the driver does not step, so that a launch with no mark tells nothing.
-  nonisolated static let unplayable: Set<String> = ["defect-started-twice", "recover-no-mark", "unsaved-recovery-begun-on-no-stored-mark"]
+  nonisolated static let unplayable: Set<String> = ["recover-no-mark", "unsaved-recovery-begun-on-no-stored-mark"]
 
   nonisolated static func playable() throws -> [String] {
     try Contract.files(under: "journal/talk/takes").filter { file in !unplayable.contains { file.hasSuffix("/\($0).json") } }

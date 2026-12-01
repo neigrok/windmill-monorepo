@@ -33,8 +33,8 @@ be offered again; after any other first failure the caller uses a new one. The w
 the caller's to bound: nothing checks it, and cancelling the opening closes the socket. The
 connection sends audio frames, `commit` and `end`, holds no audio, and from `started` on keeps one
 read of its socket outstanding, so each message is taken as it arrives. `next()` answers the next
-`text` or `turn`, then the session's `ended` or `failed`, or `lost`, and that last answer on every
-later call; callers waiting together share the stream, each message going to the one that asked
+`text` or `turn`, a second `started` (the service's defect, reported, which leaves the connection open for its reader
+to close), then the session's `ended` or `failed`, or `lost`, and that last answer on every later call; callers waiting together share the stream, each message going to the one that asked
 first. A terminal's shape is validated field by field and its code need only have the service's form:
 a code the client does not know is reported once and the message still arrives with its words, here
 and from `liveResult`. A loss names its cause: the socket closed, the network or the transport

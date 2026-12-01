@@ -14,9 +14,11 @@ import WindmillPlatform
 // The room a take runs in, as the driver asks it (journal-talk.md §5.3, §5.6, R-16): to hand today's page over at a
 // press, its typing saved and the page held, false where that save failed; to save typing that waits unsaved before a
 // recovery's answer is stepped, with no hold taken and the keyboard left alone, false where that save did not commit;
-// and to read the page into its editor at once, whatever the editor's focus, after a recovery's write committed.
+// to read the page into its editor at once, whatever the editor's focus, after a recovery's write committed; and told
+// that a press began a take that goes on to connect, which a press refused, or one the take ends at once, never does.
 @MainActor protocol TalkRoom: AnyObject {
   func handOverToTalk() -> Bool
+  func takeBegan()
   func saveTypingBeforeTalk() -> Bool
   func readPageTalkWrote()
 }
@@ -268,6 +270,7 @@ import WindmillPlatform
         return
       }
       undone = nil
+      if running { room?.takeBegan() }
     }
     pressing = Press(number: number, task: task)
     return task
@@ -544,7 +547,7 @@ import WindmillPlatform
           while let message = try? await connection.next() {
             guard !Task.isCancelled, let self, let input = TakeInput(message, of: callId) else { return }
             switch message {
-            case .text, .turn: self.feed(input)
+            case .started, .text, .turn: self.feed(input)
             // A last message bridges only as the provider's failure while listening.
             case .end(let end):
               self.doors[callId] = nil
@@ -758,10 +761,11 @@ extension TakeInput {
     }
   }
 
-  // A message of an open session: a wire defect is unreadable, and a loss the driver did not cause is lost; one it caused
-  // is none.
+  // A message of an open session, a second `started` among them: a wire defect is unreadable, and a loss the driver did
+  // not cause is lost; one it caused is none.
   init?(_ message: AiLiveMessage, of callId: String) {
     switch message {
+    case .started: self = .heard(callId: callId, .started)
     case .text(let turn, let delta): self = .heard(callId: callId, .text(turn: turn, delta: delta))
     case .turn(let turn, let text): self = .heard(callId: callId, .turn(turn, text: text))
     case .end(let end) where end.stop == .failed: self = .heard(callId: callId, .failed(code: end.code ?? "", text: end.text))

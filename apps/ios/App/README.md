@@ -1028,7 +1028,10 @@ in; the other keeps arriving behind it. A lost connection or session opens that 
 in which nothing lands (a hung pull, a server backing off).
 Hand-drawn Caveat ink notes appear automatically only on a true first Journal open. Previous Journal
 visits, retained history, drafts and unreadable state suppress automatic presentation; restored sign-in
-stays quiet. Writing or a tap lifts them while the editor keeps the tap. No note reaches under the bottom bar: while they
+stays quiet. Writing or a tap lifts them while the editor keeps the tap, and so does a press of Talk that begins a take
+that goes on to connect, which retires the placeholder as the first keystroke does (`JournalModel.liftFirstRunNotes`); a
+press refused, or one the take ends at once, retires nothing, and the sign-in sheet a signed-out press opens lifts the
+ink notes as any sheet does. A placeholder that cannot retire is reported (`journal_choice`) and shows no line. No note reaches under the bottom bar: while they
 stand, today sits higher, and *Tap to write* points down at Write from above it (05.8P). The room menu contains only the room switcher;
 ink notes belong to the first Journal open.
 `journal-empty-later` and `journal-history` board fixtures seed past pages through

@@ -29,7 +29,10 @@ nonisolated public enum AiLiveLoss: Sendable, Equatable {
   case refused(status: Int)
 }
 
+// A message of the live door. `started` opens a session and, read again on the open session, is that session's defect,
+// which reaches its reader as itself.
 nonisolated public enum AiLiveMessage: Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+  case started(callId: String, remainingSeconds: Int)
   case text(turn: Int, delta: String)
   case turn(turn: Int, text: String)
   case end(AiLiveEnd)
@@ -37,6 +40,7 @@ nonisolated public enum AiLiveMessage: Sendable, Equatable, CustomStringConverti
 
   public var description: String {
     switch self {
+    case .started(_, let remainingSeconds): "started(\(remainingSeconds) s)"
     case .text(let turn, let delta): "text(turn: \(turn), \(delta.utf8.count) bytes)"
     case .turn(let turn, let text): "turn(turn: \(turn), \(text.utf8.count) bytes)"
     case .end(let end): "end(\(end))"
@@ -133,6 +137,9 @@ extension AiLiveMessage {
     guard case .text(let text) = frame else { throw AiTransportFailure.invalidResponse }
     let value = try JSON(parsing: text)
     switch try value.member("type").asString() {
+    case "started":
+      let object = try AiWire.fields(value, "type callId remainingSeconds")
+      self = .started(callId: try object.member("callId").asString(), remainingSeconds: Int(try object.member("remainingSeconds").asInteger(atLeast: 0)))
     case "text":
       let object = try AiWire.fields(value, "type turn delta")
       self = .text(turn: Int(try object.member("turn").asInteger(atLeast: 1)), delta: try object.member("delta").asString())
@@ -224,10 +231,8 @@ extension AiLiveMessage {
         finish(.end(end))
         return .failed(end, callIdFree: AiLiveEnd.freeing.contains(end.code ?? ""))
       }
-      let started = try AiWire.fields(value, "type callId remainingSeconds")
-      guard try started.member("type").asString() == "started", try started.member("callId").asString() == callId
-      else { throw AiTransportFailure.invalidResponse }
-      remainingSeconds = Int(try started.member("remainingSeconds").asInteger(atLeast: 0))
+      guard case .started(callId, let remaining) = try AiLiveMessage(frame) else { throw AiTransportFailure.invalidResponse }
+      remainingSeconds = remaining
     } catch {
       diagnostics.failure(operation: "ai-live", kind: "wire")
       finish(.lost(.wire))
@@ -270,6 +275,7 @@ extension AiLiveMessage {
       finish(message)
       return false
     }
+    if case .started = message { diagnostics.failure(operation: "ai-live", kind: "wire") }
     if readers.isEmpty { unread.append(message) } else { readers.removeFirst().resume(returning: message) }
     return true
   }
