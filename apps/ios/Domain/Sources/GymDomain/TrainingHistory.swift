@@ -54,7 +54,7 @@ public struct TrainingHistory {
   func setDocument(_ value: TrainingSet) -> JSON {
     .object(omittingNil: ["id": value.id.json, "exerciseId": value.exerciseId.json, "setNumber": value.setNumber.map(JSON.init),
       "weightKg": .of(value.weightKg), "reps": JSON(value.reps), "note": .string(value.note),
-      "completedAt": .of(value.completedAt), "rpe": value.rpe.map(JSON.of)])
+      "completedAt": .of(value.completedAt)])
   }
 
   public func session(_ id: ID<Session>) -> JSON {
@@ -114,7 +114,7 @@ public struct TrainingHistory {
 
   func point(_ value: MovementProgress.Point, estimate: Bool) -> JSON {
     let fact = estimate ? value.fact.estimate!.performed : value.fact.heaviest
-    let e1rm = estimate ? value.fact.estimate!.e1rm : GymEstimate.value(weightKg: fact.weightKg, reps: fact.reps, rpe: fact.rpe)
+    let e1rm = estimate ? value.fact.estimate!.e1rm : GymEstimate.value(weightKg: fact.weightKg, reps: fact.reps)
     return .object(omittingNil: ["at": .of(value.startedAt), "weightKg": .of(fact.weightKg), "reps": JSON(fact.reps), "e1rm": e1rm.map(JSON.of)])
   }
 
@@ -300,7 +300,7 @@ public struct TrainingHistory {
     let current = StatsProgress(log: TrainingLog(sessions: [value], sets: log.sets, moment: read.moment, catalogue: catalogue))
     struct Candidate {
       let rank: Int, kind: String, exercise: ID<Exercise>, fact: PerformedFact, amount: Double, before: Double, beforeAt: Instant
-      var score: EstimateScore { GymEstimate.score(weightKg: fact.weightKg, reps: fact.reps, rpe: fact.rpe) ?? .zero }
+      var score: EstimateScore { GymEstimate.score(weightKg: fact.weightKg, reps: fact.reps) ?? .zero }
     }
     var candidates: [Candidate] = []
     for fact in current.sessions.flatMap(\.movements) {

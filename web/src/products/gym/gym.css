@@ -161,10 +161,6 @@ button.gym-set:hover {
 .gym-set-load {
   font: var(--gym-type-body);
 }
-.gym-set-rpe {
-  font: var(--gym-type-caption);
-  color: var(--gym-ink-faint);
-}
 .gym-set-time {
   margin-left: auto;
   font: var(--gym-type-caption);

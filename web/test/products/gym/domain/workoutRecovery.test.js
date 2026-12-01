@@ -160,7 +160,7 @@ test('a finished copy crossing a workout on the log is refused before the accoun
     { sessionOverlap: { code: 'session-overlap', subject: { t: 'session', id: 'copyA001' }, detail: { sessionId: 'on-the-log' }, path: 'predicted' } });
 
   const fix = WorkoutFix.ofRecovery(recovery).with({ startedAt: new Instant(DEFAULT_NOW - 20 * minute), finishedAt: new Instant(DEFAULT_NOW - 10 * minute),
-    sets: [new SetFix({ id: new Id('copyA001-set-0', TrainingSet), exerciseId: bench, weightKg: 62.5, reps: 5, rpe: null, note: '', completedAt: new Instant(DEFAULT_NOW - 15 * minute) })] });
+    sets: [new SetFix({ id: new Id('copyA001-set-0', TrainingSet), exerciseId: bench, weightKg: 62.5, reps: 5, note: '', completedAt: new Instant(DEFAULT_NOW - 15 * minute) })] });
   const log = phone.runner.read(Session.scope, (read) => ({ log: new TrainingLog(read), catalogue: new Catalogue(read) }));
   assert.equal(fix.isChanged, true);
   assert.equal(fix.refusal(log.log.moment, log.log.drawnSessions, log.catalogue), null);
@@ -178,7 +178,7 @@ test('a landed workout takes its stranded sets back, and the sets outside its wi
   const [first] = landed.sets;
   assert.ok(first);
   committed(await phone.runner.run(ImportSession({ id: landed.session.id, startedAt: landed.session.startedAt, finishedAt: new Instant(DEFAULT_NOW - 30 * minute),
-    sets: [new ImportedSet({ id: first.id, exerciseId: bench, weightKg: first.weightKg, reps: first.reps, completedAt: first.completedAt, note: '', rpeNamed: true })] })));
+    sets: [new ImportedSet({ id: first.id, exerciseId: bench, weightKg: first.weightKg, reps: first.reps, completedAt: first.completedAt, note: '' })] })));
   await phone.sync();
   committed(await phone.runner.run(SaveSignedOutWorkouts([landed])));
   assert.deepEqual(review(phone).map(row), [{ id: 'sessionL', reason: 'unsent', retry: 'restoreSets', notices: 0, stranded: ['sessionL-set-1', 'sessionL-set-2'] }]);

@@ -63,25 +63,25 @@ public struct EstimateScore: Comparable, Sendable {
 }
 
 public enum GymEstimate {
-  static func qualifies(weightKg: Double, reps: Int, rpe: Double?) -> Bool {
-    weightKg.isFinite && weightKg > 0 && (1...10).contains(reps) && (rpe.map { $0.isFinite && $0 >= 7 } ?? true)
+  static func qualifies(weightKg: Double, reps: Int) -> Bool {
+    weightKg.isFinite && weightKg > 0 && (1...10).contains(reps)
   }
 
-  public static func value(weightKg: Double, reps: Int, rpe: Double? = nil) -> Double? {
-    guard qualifies(weightKg: weightKg, reps: reps, rpe: rpe) else { return nil }
+  public static func value(weightKg: Double, reps: Int) -> Double? {
+    guard qualifies(weightKg: weightKg, reps: reps) else { return nil }
     let value = reps == 1 ? weightKg : weightKg * (1 + Double(reps) / 30)
     return value.isFinite ? value : nil
   }
 
-  public static func score(weightKg: Double, reps: Int, rpe: Double? = nil) -> EstimateScore? {
-    guard qualifies(weightKg: weightKg, reps: reps, rpe: rpe) else { return nil }
+  public static func score(weightKg: Double, reps: Int) -> EstimateScore? {
+    guard qualifies(weightKg: weightKg, reps: reps) else { return nil }
     return EstimateScore(weightKg: weightKg, reps: reps)
   }
 
   public static func stated(_ e1rm: Double) -> Double { Quantum(0.1)!.rounded(e1rm) }
 
   public static func top(_ sets: [TrainingSet]) -> Double? {
-    let eligible = sets.filter { qualifies(weightKg: $0.weightKg, reps: $0.reps, rpe: $0.rpe) }
+    let eligible = sets.filter { qualifies(weightKg: $0.weightKg, reps: $0.reps) }
     guard eligible.allSatisfy({ $0.e1rm != nil }) else { return nil }
     return eligible.compactMap(\.e1rm).max()
   }
@@ -200,10 +200,9 @@ public struct PerformedFact: Equatable, Sendable {
   public let setId: ID<TrainingSet>
   public let weightKg: Double
   public let reps: Int
-  public let rpe: Double?
 
-  public init(_ set: TrainingSet) { setId = set.id; weightKg = set.weightKg; reps = set.reps; rpe = set.rpe }
-  public var json: JSON { .object(omittingNil: ["setId": setId.json, "weightKg": .of(weightKg), "reps": JSON(reps), "rpe": rpe.map { .of($0) }]) }
+  public init(_ set: TrainingSet) { setId = set.id; weightKg = set.weightKg; reps = set.reps }
+  public var json: JSON { ["setId": setId.json, "weightKg": .of(weightKg), "reps": JSON(reps)] }
 }
 
 public struct EstimatedFact: Equatable, Sendable {
@@ -212,12 +211,11 @@ public struct EstimatedFact: Equatable, Sendable {
   public var setId: ID<TrainingSet> { performed.setId }
   public var weightKg: Double { performed.weightKg }
   public var reps: Int { performed.reps }
-  public var rpe: Double? { performed.rpe }
-  public var score: EstimateScore { GymEstimate.score(weightKg: weightKg, reps: reps, rpe: rpe) ?? .zero }
+  public var score: EstimateScore { GymEstimate.score(weightKg: weightKg, reps: reps) ?? .zero }
 
   public init(_ set: TrainingSet, e1rm: Double?) { performed = PerformedFact(set); self.e1rm = e1rm }
   public var json: JSON {
-    .object(omittingNil: ["setId": setId.json, "weightKg": .of(weightKg), "reps": JSON(reps), "rpe": rpe.map { .of($0) }, "e1rm": .of(e1rm)])
+    ["setId": setId.json, "weightKg": .of(weightKg), "reps": JSON(reps), "e1rm": .of(e1rm)]
   }
 }
 
@@ -263,7 +261,7 @@ public struct StatsProgress: Equatable, Sendable {
           if a.reps != b.reps { return a.reps > b.reps }
           return a.weightKg == b.weightKg ? a.id < b.id : a.weightKg > b.weightKg
         }).first else { continue }
-        let estimates = sets.filter { GymEstimate.qualifies(weightKg: $0.weightKg, reps: $0.reps, rpe: $0.rpe) }
+        let estimates = sets.filter { GymEstimate.qualifies(weightKg: $0.weightKg, reps: $0.reps) }
           .map { EstimatedFact($0, e1rm: $0.e1rm) }
         let estimate = estimates.sorted { $0.score == $1.score ? $0.setId < $1.setId : $0.score > $1.score }.first
         let bodyweightReps = sets.filter { $0.weightKg == 0 }.sorted { $0.reps == $1.reps ? $0.id < $1.id : $0.reps > $1.reps }.first

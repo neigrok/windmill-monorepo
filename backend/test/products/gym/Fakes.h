@@ -457,8 +457,7 @@ public:
           session.routine ? session.routine->str() : "", session.displayName.value_or(session.plan ? session.plan->routineName : ""), {}};
       for (const Set& set : setsOf(session.id))
         workout.sets.push_back(HistorySet{set.id.str(), set.exercise.str(),
-            db.nameOf(user, set.exercise).value_or(""), set.setNumber, set.weightKg, set.reps,
-            set.rpe, set.completedAtMs});
+            db.nameOf(user, set.exercise).value_or(""), set.setNumber, set.weightKg, set.reps, set.completedAtMs});
       workouts.push_back(std::move(workout));
     }
     return historyPage(std::move(workouts), query);
@@ -556,8 +555,7 @@ public:
         for (const Set& set : setsOf(ran.id)) {
           std::optional<std::string> movement = db.nameOf(ran.user, set.exercise);
           if (!movement) continue;
-          block.push_back(SharedSet{*movement, set.setNumber, set.weightKg, set.reps,
-                                    set.rpe, set.note, set.completedAtMs});
+          block.push_back(SharedSet{*movement, set.setNumber, set.weightKg, set.reps, set.note, set.completedAtMs});
         }
         return SharedSession{ran.startedAtMs, ran.finishedAtMs,
                              ran.displayName.value_or(ran.plan ? ran.plan->routineName : ""), std::move(block)};
@@ -584,7 +582,7 @@ private:
           [&](const auto& set) { return set.exerciseId == query.exercise; })) continue;
       for (const auto& set : workout.sets)
         facts.push_back(ProgressSet{SessionId{workout.id}, workout.startedAtMs,
-            ExerciseId{set.exerciseId}, PerformedFact{SetId{set.id}, set.weightKg, set.reps, set.rpe}});
+            ExerciseId{set.exerciseId}, PerformedFact{SetId{set.id}, set.weightKg, set.reps}});
       const auto totals = workout.totals();
       ++page.summary.sessions;
       page.summary.sets += totals.sets;

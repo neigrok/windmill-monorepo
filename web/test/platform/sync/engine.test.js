@@ -11,6 +11,7 @@ import { scopeDigest } from '../../../../packages/api-contract/sync/reference/co
 import { hashText } from '../../../src/platform/sync/core/encoding.js';
 import { jcs } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
+import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { environment, until, tick } from './fakes.js';
 import { OTHER, overlayScope, product, productScope, registry, row, serverState, st, treeScope } from './oracle-adapters/fixtures.js';
@@ -62,6 +63,93 @@ test('source10 retains exact ready work against server8 and delivers once after 
   assert.equal(env.requests.filter(({ endpoint }) => endpoint === 'push').length, 1);
   assert.equal(engine.device.activeReplica.entries()[0].state, 'acked');
   engine.close();
+});
+
+// engine.md §7.4: a tab of an older bundle, whose registry still declared a card's `mood`, queued writes into the shared
+// store while the server's minimum shut it out. The current bundle's registry retires `mood`: it draws the writes by
+// declaration and pushes them without `mood`, stored so in the transaction that numbers them. The create lands, the
+// write that only set `mood` ends, no notice tells anything, and the confirmed `mood` the older pull left stays where the
+// view never meets it.
+test('a write an older bundle queued is drawn by declaration, and pushed and stored without the field the registry retires', async () => {
+  const env = environment();
+  const current = env.options.registry;
+  const spec = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/sync/probe.registry.json', import.meta.url), 'utf8'));
+  spec.version -= 1;
+  const card = spec.types.find(({ type }) => type === 'card');
+  delete card.retired;
+  card.fields.mood = { kind: 'lww', writer: 'client', domain: { type: 'string' } };
+  env.options.registry = new Registry(spec);
+  env.state = new ServerState(serverState({ scopes: { 'acct:A/probe': productScope('A') },
+    rows: { 'acct:A/probe': [row({ t: 'card', id: 'card0000', life: ['alive', st(1)], born: st(1), f: { title: ['Old', st(1)], mood: ['tense', st(1)] }, seq: 1 })] } }));
+  const request = env.transport.request.bind(env.transport);
+  env.transport.request = async (endpoint, ...args) => {
+    const result = await request(endpoint, ...args);
+    if (endpoint === 'hello') result.response.body.minSchema = current.version;
+    return result;
+  };
+  const older = await open(env);
+  env.transport.account = 'A'; await older.signIn('A'); await until(() => older.leader);
+  await older.pull();
+  await older.commit('self/probe', [{ op: 'update', t: 'card', id: 'card0000', f: { title: 'New', mood: 'glad' } }]);
+  await older.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0001', f: { title: 'Kept', mood: 'calm' } }]);
+  await older.commit('self/probe', [{ op: 'update', t: 'card', id: 'card0001', f: { mood: 'glad' } }]);
+  await older.send(); await until(() => !older.sending);
+  assert.equal(older.upgradeRequired, true);
+  assert.deepEqual(env.requests.filter(({ endpoint }) => endpoint === 'push'), []);
+  older.close();
+
+  env.options.registry = current;
+  const engine = await open(env);
+  try {
+    const drawn = Object.fromEntries(engine.observe('self/probe').getSnapshot().drawn.map(({ id, f }) => [id, f]));
+    assert.deepEqual(drawn, { card0000: { title: ['New', drawn.card0000.title[1]], mood: ['tense', st(1)] }, card0001: { title: ['Kept', drawn.card0001.title[1]] } });
+    await engine.send(); await until(() => !engine.sending);
+    const [pushed] = env.requests.filter(({ endpoint }) => endpoint === 'push').map(({ request }) => request);
+    assert.deepEqual(pushed.intents.map(({ d }) => d.map(({ id, f }) => [id, Object.keys(f)])), [[['card0000', ['title']]], [['card0001', ['title']]]]);
+    const { device } = await engine.store.read([]);
+    const stored = device.activeReplica.entries();
+    assert.deepEqual(stored.map(({ state, intent }) => [state, intent.d[0].id, Object.keys(intent.d[0].f)]), [['acked', 'card0000', ['title']], ['acked', 'card0001', ['title']]]);
+    assert.deepEqual(device.activeReplica.notices, []);
+    assert.deepEqual(env.failures, []);
+  } finally { engine.close(); }
+});
+
+// engine.md §7.4, §7.8: two bundles of one store version share one leader. An older bundle's tab leads while a newer
+// bundle's tab, whose registry adds a card's `aside` (additive, so the minimum stays), writes it. The leader pushes the
+// writes as they were committed, a name its own registry does not know included, and the server, serving the newer
+// registry, keeps `aside`.
+test('an older leader pushes a newer tab\'s write with the field its own registry does not know', async () => {
+  const spec = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/sync/probe.registry.json', import.meta.url), 'utf8'));
+  spec.version += 1;
+  spec.types.find(({ type }) => type === 'card').fields.aside = { kind: 'lww', writer: 'client', domain: { type: 'string' } };
+  const newer = new Registry(spec);
+  const env = environment();
+  env.state = new ServerState(serverState({ scopes: { 'acct:A/probe': productScope('A') },
+    rows: { 'acct:A/probe': [row({ t: 'card', id: 'card0000', life: ['alive', st(1)], born: st(1), f: { title: ['Old', st(1)] }, seq: 1 })] } }));
+  env.transport.response = (endpoint, request) => {
+    const now = env.timers.time, account = env.transport.account, reading = { wall: now, mono: now, boot: 'test' };
+    if (endpoint === 'hello') return { response: hello({ state: env.state, registry: newer, account, serverTime: now }), timing: { send: reading, recv: reading } };
+    const out = (endpoint === 'push' ? push : pull)({ state: env.state, registry: newer, product, account, request, serverNow: now });
+    env.state = out.state;
+    return { response: out.response, timing: { send: reading, recv: reading } };
+  };
+  const leader = await open(env);
+  env.transport.account = 'A'; await leader.signIn('A'); await until(() => leader.leader);
+  await leader.pull();
+  const newerTab = await BrowserSyncEngine.open({ ...env.options, registry: newer });
+  try {
+    await newerTab.start();
+    assert.deepEqual([leader.leader, newerTab.leader === true], [true, false]);
+    await newerTab.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0001', f: { title: 'Kept', aside: 'calm' } }]);
+    await newerTab.commit('self/probe', [{ op: 'update', t: 'card', id: 'card0000', f: { aside: 'glad' } }]);
+    await leader.send(); await until(() => !leader.sending);
+    const pushed = env.requests.filter(({ endpoint }) => endpoint === 'push').flatMap(({ request }) => request.intents);
+    const values = (f) => Object.fromEntries(Object.entries(f).map(([name, [value]]) => [name, value]));
+    assert.deepEqual(pushed.map(({ d }) => d.map(({ id, f }) => [id, values(f)])), [[['card0001', { title: 'Kept', aside: 'calm' }]], [['card0000', { aside: 'glad' }]]]);
+    const cards = env.state.toJSON().rows['acct:A/probe'].filter(({ t }) => t === 'card').map(({ id, f }) => [id, f.aside?.[0]]);
+    assert.deepEqual(cards, [['card0000', 'glad'], ['card0001', 'calm']]);
+    assert.deepEqual(env.failures, []);
+  } finally { newerTab.close(); leader.close(); }
 });
 
 test('only a 200 hello says the app is too old by its minSchema', async () => {

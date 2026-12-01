@@ -3,7 +3,7 @@
 // driven by roadmap's domain on the kit, against windmill_server serving roadmap's scopes on :$PORT, its MCP's shared
 // bearer acting as the account $WM_E2E_MCP_USER names, and a THROWAWAY Postgres. This script wipes every sync_* row of
 // $WM_E2E_DB, and roadmap's engine rows with them.
-// - Every request carries the registry's schema, 15, and hello answers it.
+// - Every request carries the registry's schema, 16, and hello answers it.
 // - The first browser makes a roadmap, opens a conversation about it and ends its turn, and opens one about every roadmap.
 // - The account's second browser, which never runs a gesture on the roadmap, draws both conversations by sync; the other
 //   account draws neither.
@@ -137,7 +137,7 @@ async function browser(name, account) {
 }
 
 const hello = await (await fetch(`${base}/v1/sync/hello`, { headers: { 'Sync-Schema': String(registry.version) }, signal: AbortSignal.timeout(REQUEST_MS) })).json();
-check(registry.version === 15 && hello.schema === 15 && hello.minSchema === 15, 'the clients speak schema 15, the registry\'s, and hello answers 15 / minimum 15',
+check(registry.version === 16 && hello.schema === 16 && hello.minSchema === 16, 'the clients speak schema 16, the registry\'s, and hello answers 16 / minimum 16',
   `client ${registry.version}, server ${hello.schema}/${hello.minSchema}`);
 
 const first = await browser('coach-first', ACCOUNT);
@@ -207,7 +207,7 @@ try {
     && count(`select count(*) from roadmap_coach_threads where scope_key = 'acct:${ACCOUNT}/roadmap'`) === 1,
   'the server holds no message of the deleted conversation, and one conversation stays', 'rows remain');
 
-  check(sent.length > 0 && sent.every((schema) => schema === '15'), 'every request the browsers sent carried Sync-Schema 15', `${new Set(sent).size} carriers`);
+  check(sent.length > 0 && sent.every((schema) => schema === '16'), 'every request the browsers sent carried Sync-Schema 16', `${new Set(sent).size} carriers`);
   check(failures.length === 0, 'the engines report no failure', `failures ${[...new Set(failures)].sort().join(',')}`);
 } catch (error) {
   check(false, 'the run completes', error instanceof Error ? error.constructor.name : 'a thrown value');

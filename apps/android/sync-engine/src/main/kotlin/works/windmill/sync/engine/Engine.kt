@@ -335,6 +335,8 @@ class Engine internal constructor(val registry: Registry, internal val store: En
         replica.entries().flatMap { entry -> entry.activeDeltas(scope).map { OutboxDelta(entry, it) } }.groupBy { it.delta.key }
     internal fun outboxDeltas(replica: ReplicaState, scope: ScopeRef, key: RecordKey): List<OutboxDelta> =
         replica.entries().flatMap { entry -> entry.activeDeltas(scope).filter { it.key == key }.map { OutboxDelta(entry, it) } }
+    // A pending delta draws with only the fields and texts its type declares (§7.6): one a write queued under another registry holds is never
+    // drawn, so it never meets the one a confirmed row keeps.
     internal fun view(replica: ReplicaState, scope: ScopeRef, key: RecordKey, mode: ViewMode, gone: Set<Delta> = emptySet(),
         outbox: List<OutboxDelta> = outboxDeltas(replica, scope, key)): Record? {
         val row = store.row(replica.id, scope, key)
@@ -343,11 +345,12 @@ class Engine internal constructor(val registry: Registry, internal val store: En
         val serials = row?.serials?.toMutableMap() ?: mutableMapOf()
         var exists = row != null
         var pending = false; var held = false
-        for ((entry, delta) in outbox) {
-            if (delta in gone) continue
+        for ((entry, written) in outbox) {
+            if (written in gone) continue
             held = held || entry.state == "held"
             if (entry.state == "held" && mode == ViewMode.stored) continue
             exists = true; pending = true
+            val delta = written.declaredIn(registry)
             lattice = Join.record(registry.type(key.type), lattice, delta.lattice)
             for ((name, text) in delta.texts) texts[name] = TextValueState(text.text, false, true)
             serials.putAll(delta.serials)
@@ -361,7 +364,7 @@ class Engine internal constructor(val registry: Registry, internal val store: En
         outbox: List<OutboxDelta> = outboxDeltas(replica, scope, key)): Lattice? {
         var lattice = store.row(replica.id, scope, key)?.lattice
         for ((entry, delta) in outbox) if ((mode == ViewMode.drawn || entry.state != "held") && delta !in gone)
-            lattice = Join.record(registry.type(key.type), lattice ?: Lattice(), delta.lattice)
+            lattice = Join.record(registry.type(key.type), lattice ?: Lattice(), delta.declaredIn(registry).lattice)
         return lattice
     }
     internal fun keys(replica: ReplicaState, scope: ScopeRef, type: String, field: String? = null, id: RecordID? = null): Set<RecordKey> {

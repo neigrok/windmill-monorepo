@@ -18,7 +18,7 @@ export function progressSnapshot(snapshot, now) {
   if (snapshot instanceof StatsProgress) return snapshot;
   const sessions = (snapshot?.sessions ?? []).flatMap((session) => {
     const movements = session.movements.filter((movement) => movement.workingSetCount > 0).map((movement) => {
-      const fact = (value) => ({ id: new Id(value.setId, TrainingSet), weightKg: value.weightKg, reps: value.reps, rpe: value.rpe ?? null });
+      const fact = (value) => ({ id: new Id(value.setId, TrainingSet), weightKg: value.weightKg, reps: value.reps });
       const bodyweight = movement.bodyweightReps ?? [movement.mostReps, movement.heaviest].find((value) => value?.weightKg === 0);
       return new MovementSessionFact(new Id(movement.exerciseId, Exercise), movement.workingSetCount,
         new PerformedFact(fact(movement.heaviest)), new PerformedFact(fact(movement.mostReps ?? movement.heaviest)),

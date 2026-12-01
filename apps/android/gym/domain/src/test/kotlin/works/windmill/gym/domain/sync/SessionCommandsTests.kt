@@ -4,7 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 import works.windmill.domain.kit.*
 import works.windmill.sync.api.Change
+import works.windmill.sync.core.Command
+import works.windmill.sync.core.Delta
+import works.windmill.sync.core.Guard
+import works.windmill.sync.core.Intent
 import works.windmill.sync.core.Json
+import works.windmill.sync.core.Lattice
+import works.windmill.sync.core.Life
+import works.windmill.sync.core.RecordKey
+import works.windmill.sync.core.Register
+import works.windmill.sync.core.Stamp
 import works.windmill.sync.schema.Gym
 import works.windmill.sync.schema.SyncSchema
 
@@ -29,7 +38,7 @@ class SessionCommandsTests {
 
     @Test fun importKeepsRawReceiptArgumentsAndPredictsNormalizedSetsWithFrozenDrawnPlan() {
         val drawn = routine.copy(name = "Today", entries = listOf(entry.copy(sets = listOf(SetTarget(null, null)))))
-        val explicit = imported.copy(id = Id("set00002", TrainingSet), rpe = null, rpeNamed = true, note = "  note  ")
+        val explicit = imported.copy(id = Id("set00002", TrainingSet), note = "  note  ")
         val result = writing(decide(ImportSession(sessionId, start, finish, listOf(imported, explicit), routineId), reader(listOf(row(routine)), listOf(row(drawn)))))
         val session = Session(sessionId, start, finish, "finish", routineId, plan = PlanSnapshot(drawn))
         assertEquals(sessionId, result.result)
@@ -40,7 +49,7 @@ class SessionCommandsTests {
             "sets" to Json.array(
                 Json.objectOf("id" to setId.json, "exerciseId" to squat.json, "weightKg" to Json.of(80.125), "reps" to Json.of(5), "completedAt" to Json.of(imported.completedAt.ms)),
                 Json.objectOf("id" to explicit.id.json, "exerciseId" to squat.json, "weightKg" to Json.of(80.125), "reps" to Json.of(5), "completedAt" to Json.of(explicit.completedAt.ms),
-                    "rpe" to Json.Null, "note" to Json.of("  note  ")))), result.plan.command!!.args)
+                    "note" to Json.of("  note  ")))), result.plan.command!!.args)
         assertEquals(Gym.Commands.importSession, result.plan.command!!.name)
         assertTrue(result.plan.predictions.all { "setNumber" !in it.values })
     }
@@ -77,7 +86,7 @@ class SessionCommandsTests {
 
     @Test fun correctRetainsUnnamedValuesAndPredictsRemovalOfMissingSets() {
         val workout = Session(sessionId, start, finish, "stale", routineId, plan = PlanSnapshot(routine))
-        val old = imported.value(sessionId).copy(rpe = 8.0, note = "keep", setNumber = 3)
+        val old = imported.value(sessionId).copy(note = "keep", setNumber = 3)
         val removed = old.copy(id = Id("set00002", TrainingSet), setNumber = 7)
         val assisted = Id("back-extension", Exercise)
         val added = corrected.copy(id = Id("set00003", TrainingSet), exerciseId = assisted, setNumber = 9, completedAt = start, weightKg = -20.125)
@@ -94,21 +103,42 @@ class SessionCommandsTests {
         val args = result.plan.command!!.args.member("sets").arr()
         assertEquals(listOf(3, 9), args.map { it.member("setNumber").long().toInt() })
         assertEquals(listOf(80.125, -20.125), args.map { it.member("weightKg").num() })
-        assertTrue(args.all { it["rpe"] == null && it["note"] == null })
+        assertTrue(args.all { it["note"] == null })
         assertEquals(Change.delete(TrainingSet.type, removed.id.record), result.plan.gesture(Session.scope, SyncSchema.registry).predict.last())
         assertFalse(result.plan.gesture(Session.scope, SyncSchema.registry).hold)
     }
 
-    @Test fun correctCanExplicitlyClearRpeAndNoteAndKeepsAbsentNameNull() {
-        val old = imported.value(sessionId).copy(rpe = 8.0, note = "old", setNumber = 3)
+    @Test fun correctCanExplicitlyClearTheNoteAndKeepsAbsentNameNull() {
+        val old = imported.value(sessionId).copy(note = "old", setNumber = 3)
         val read = reader(listOf(row(Session(sessionId, start, finish)), setRow(old)))
         val result = writing(decide(CorrectSession(sessionId, "request1", start, finish, null,
-            listOf(corrected.copy(rpe = null, rpeNamed = true, note = ""))), read))
+            listOf(corrected.copy(note = ""))), read))
         val set = result.plan.predictions.single { it.type == TrainingSet.type }
-        assertEquals(old.copy(weightKg = 80.13, rpe = null, note = "").fields(), set.values)
+        assertEquals(old.copy(weightKg = 80.13, note = "").fields(), set.values)
         assertEquals(Json.Null, result.plan.command!!.args.member("routineName"))
-        assertEquals(Json.Null, result.plan.command!!.args.member("sets").arr().single().member("rpe"))
-        assertEquals(Json.of(""), result.plan.command!!.args.member("sets").arr().single().member("note"))
+        assertEquals(Json.objectOf("id" to setId.json, "exerciseId" to squat.json, "setNumber" to Json.of(3L), "weightKg" to Json.of(80.125), "reps" to Json.of(5),
+            "completedAt" to Json.of(imported.completedAt.ms), "note" to Json.of("")), result.plan.command!!.args.member("sets").arr().single())
+    }
+
+    // An older build queued its sets and imports with rpe: the registry retires the name, so each is pushed without it and with all
+    // else as committed (engine §7.4).
+    @Test fun aSetOrSessionAnOlderBuildQueuedWithRpeIsPushedWithoutIt() {
+        val stamp = Stamp("1800000000000:0:phone")
+        val rpe = "rpe" to Json.of(8.5)
+        fun queued(fields: Map<String, Json>) = Delta(RecordKey(TrainingSet.type, setId.record), Lattice(Life("alive", stamp), stamp, fields.mapValues { Register(it.value, stamp) }))
+        val set = imported.value(sessionId).fields()
+        val written = Intent(TrainingSet.scope, deltas = listOf(queued(set + rpe)), guards = listOf(Guard(RecordKey(TrainingSet.type, setId.record), "rpe", stamp)))
+        assertEquals(Intent(TrainingSet.scope, deltas = listOf(queued(set))).json, written.conformed(SyncSchema.registry).json)
+        val argument = Json.objectOf("id" to setId.json, "exerciseId" to squat.json, "weightKg" to Json.of(80.125), "reps" to Json.of(5), "completedAt" to Json.of(1L))
+        for ((name, args) in listOf(
+            Gym.Commands.importSession to Json.objectOf("id" to sessionId.json, "startedAt" to Json.of(1L), "finishedAt" to Json.of(2L)),
+            Gym.Commands.correctSession to Json.objectOf("sessionId" to sessionId.json, "requestId" to Json.of("request1"), "startedAt" to Json.of(1L),
+                "finishedAt" to Json.of(2L), "routineName" to Json.Null),
+        )) {
+            val row = if (name == Gym.Commands.correctSession) argument.with("setNumber" to Json.of(1)) else argument
+            fun session(row: Json) = Intent(Session.scope, command = Command(name, args.with("sets" to Json.array(row))))
+            assertEquals(name, session(row).json, session(row.with(rpe)).conformed(SyncSchema.registry).json)
+        }
     }
 
     @Test fun correctChecksRequestIdsCountsUniqueMovementNumbersAndInterval() {

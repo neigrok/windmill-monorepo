@@ -42,7 +42,7 @@ struct RepositoriesTests {
     bound.serverEpoch = "ep-1"
     let outbox = [entry("h/0", .held, 1), entry("g/0", .ready, 2), entry("g/1", .ready, 3), entry("s/0", .sent, 4), entry("a/0", .acked, 5)]
     let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
-      LoadedReplica(meta: bound, outbox: outbox, wholeScopes: true), LoadedReplica(meta: ReplicaMeta(replica: "rp_2", state: .anon), wholeScopes: true),
+      LoadedReplica(meta: bound, outbox: outbox.map(IndexedEntry.init), wholeScopes: true), LoadedReplica(meta: ReplicaMeta(replica: "rp_2", state: .anon), wholeScopes: true),
     ]), registry: try Corpus.probeRegistry())
     let taken = try TransactionsTests.readsRecorded(by: store)
     let tallies = try store.read { tx in try ["rp_1", "rp_2"].map(tx.outboxTally) }

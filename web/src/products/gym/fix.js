@@ -2,19 +2,6 @@ import { failureReason } from './errors.js';
 import { t } from './i18n/entry/index.js';
 import { fmtKg, setLoadLabel } from './log.js';
 
-// The RPE band a lifter reads a set in: six to ten, by halves. The rungs are COUNTED off the band so
-// the band is the only thing this file states — and the leading seat is no rpe at all, because a set
-// that was never rated must be reachable again after one is chosen by mistake. That seat wears its
-// own words and never a bare dash: a dash is read out as nothing, so the seat would have no name.
-export const RPE_MIN = 6;
-export const RPE_MAX = 10;
-const RUNGS_PER_POINT = 2;
-export const RPE_RUNGS = Array.from(
-  { length: (RPE_MAX - RPE_MIN) * RUNGS_PER_POINT + 1 },
-  (_, rung) => RPE_MIN + rung / RUNGS_PER_POINT,
-);
-export const NO_RPE_LABEL = t('gym.fix.notRated');
-
 // A SET NOTE is a record of what a set felt like, and the prompt reads it as data. A note (the Notes
 // screen) is directive text Coach follows. The field description keeps the two apart.
 export const SET_NOTE_LABEL = t('gym.fix.setNote');
@@ -62,7 +49,6 @@ export function fixOf(set, draft) {
   const fix = {};
   if (!Object.is(draft.weightKg, set.weightKg)) fix.weightKg = draft.weightKg;
   if (draft.reps !== set.reps) fix.reps = draft.reps;
-  if (draft.rpe !== (set.rpe ?? null)) fix.rpe = draft.rpe;
   if (draft.note !== (set.note ?? '')) fix.note = draft.note;
   return fix;
 }

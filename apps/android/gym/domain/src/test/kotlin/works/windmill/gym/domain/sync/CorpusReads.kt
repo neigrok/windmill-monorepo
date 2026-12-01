@@ -212,11 +212,11 @@ fun trainingReadsForm(vector: Vector, read: Reader): Json {
                 else -> error("unclaimed training history")
             }
         }
-        "GymEstimate" -> nullable(GymEstimate.value(f.double("weightKg"), f.int("reps"), f.optionalDouble("rpe")))
+        "GymEstimate" -> nullable(GymEstimate.value(f.double("weightKg"), f.int("reps")))
         "GymEstimateScore" -> {
             val left = Fields(f.json("left")!!); val right = Fields(f.json("right")!!)
-            val a = GymEstimate.score(left.double("weightKg"), left.int("reps"), left.optionalDouble("rpe"))
-            val b = GymEstimate.score(right.double("weightKg"), right.int("reps"), right.optionalDouble("rpe"))
+            val a = GymEstimate.score(left.double("weightKg"), left.int("reps"))
+            val b = GymEstimate.score(right.double("weightKg"), right.int("reps"))
             if (a == null || b == null) Json.Null else Json.of(a.compareTo(b).compareTo(0))
         }
         "GymVolume" -> nullable(GymVolume.total(f.json("parts")!!.arr().map { value ->

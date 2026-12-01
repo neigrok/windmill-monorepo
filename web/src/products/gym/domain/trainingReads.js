@@ -205,17 +205,16 @@ export class RestTarget {
 }
 
 export class PerformedFact {
-  /** @param {Pick<TrainingSetValue, 'id' | 'weightKg' | 'reps' | 'rpe'>} set */
+  /** @param {Pick<TrainingSetValue, 'id' | 'weightKg' | 'reps'>} set */
   constructor(set) {
     this.setId = set.id;
     this.weightKg = set.weightKg;
     this.reps = set.reps;
-    this.rpe = set.rpe;
     Object.freeze(this);
   }
 
   get json() {
-    return { setId: this.setId.json, weightKg: this.weightKg, reps: this.reps, ...(this.rpe === null ? {} : { rpe: this.rpe }) };
+    return { setId: this.setId.json, weightKg: this.weightKg, reps: this.reps };
   }
 
   // The heaviest set first: the highest load, ties to more reps, then to the lowest set id.
@@ -224,18 +223,17 @@ export class PerformedFact {
 }
 
 export class EstimatedFact {
-  /** @param {Pick<TrainingSetValue, 'id' | 'weightKg' | 'reps' | 'rpe'>} set @param {number | null} e1rm */
+  /** @param {Pick<TrainingSetValue, 'id' | 'weightKg' | 'reps'>} set @param {number | null} e1rm */
   constructor(set, e1rm) {
     this.performed = new PerformedFact(set);
     this.e1rm = e1rm;
-    this.score = GymEstimate.score(set.weightKg, set.reps, set.rpe) ?? EstimateScore.zero;
+    this.score = GymEstimate.score(set.weightKg, set.reps) ?? EstimateScore.zero;
     Object.freeze(this);
   }
 
   get setId() { return this.performed.setId; }
   get weightKg() { return this.performed.weightKg; }
   get reps() { return this.performed.reps; }
-  get rpe() { return this.performed.rpe; }
   get json() { return { ...this.performed.json, e1rm: this.e1rm }; }
 }
 
@@ -266,7 +264,7 @@ export class MovementSessionFact {
     const first = sets[0];
     precondition(first !== undefined && heaviest !== undefined && mostReps !== undefined, 'a movement fact is read from its sets');
     const bodyweight = performed.filter((set) => set.weightKg === 0).sort((a, b) => b.reps - a.reps || Id.compare(a.setId, b.setId))[0];
-    const estimates = sets.filter((set) => GymEstimate.qualifies(set.weightKg, set.reps, set.rpe)).map((set) => new EstimatedFact(set, set.e1rm));
+    const estimates = sets.filter((set) => GymEstimate.qualifies(set.weightKg, set.reps)).map((set) => new EstimatedFact(set, set.e1rm));
     const estimate = estimates.sort((a, b) => b.score.compare(a.score) || Id.compare(a.setId, b.setId))[0] ?? null;
     return new MovementSessionFact(first.exerciseId, sets.length, heaviest, mostReps, estimate, bodyweight ?? null,
       estimates.every((value) => value.e1rm !== null));

@@ -156,7 +156,7 @@ export const GymRules = Object.freeze({
     return Object.freeze([...Object.values(NoteRules), WeighInRules.kg, PreferencesRules.units,
       ...Object.values(ExerciseRules), ...Object.values(routine), ...Object.values(targets),
       ProposalRules.intent, ProposalRules.name, ...changeSpecs(ProposalRules.change), ...changeSpecs(WorkoutProposalRules.change),
-      WorkoutPlanRules.entries, SetRules.weightKg, SetRules.reps, SetRules.rpe, SetRules.note, ...CommandSpecs]);
+      WorkoutPlanRules.entries, SetRules.weightKg, SetRules.reps, SetRules.note, ...CommandSpecs]);
   },
   /** @param {string} path */
   spec(path) { return GymRules.specs.find((spec) => spec.path === path) ?? null; },

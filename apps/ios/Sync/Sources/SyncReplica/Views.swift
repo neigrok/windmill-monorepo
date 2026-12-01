@@ -49,8 +49,8 @@ public struct ScopeView: Sendable {
     self.registry = registry
     coverage = replica.rows(scope)
     loaded = coverage.loaded.mapValues(ViewRecord.init)
-    for entry in replica.entriesTouchingReads where entry.state != .held || mode == .drawn {
-      for delta in entry.deltas(in: scope, active: true) where coverage.covers(delta.key) { try fold(delta) }
+    for (entry, deltas) in replica.pendingDeltas(in: scope) where entry.state != .held || mode == .drawn {
+      for delta in deltas { try fold(delta) }
     }
   }
 
@@ -94,8 +94,11 @@ public struct ScopeView: Sendable {
     records(ofType: type).filter(isVisible).count
   }
 
-  // One delta folded in: the lattice join, and its texts and predicted serials replacing the view's.
-  public mutating func fold(_ delta: Delta) throws {
+  // One delta folded in as conformance leaves it (§7.4): the lattice join, and its texts and predicted serials replacing
+  // the view's. A field or text the registry does not declare, which a write queued under an older registry may hold, is
+  // never drawn, so it never meets the one a confirmed row keeps.
+  public mutating func fold(_ written: Delta) throws {
+    let delta = registry.declared(written)
     let current = loaded[delta.key] ?? ViewRecord(key: delta.key)
     var next = current
     next.lattice = try Join.record(registry.type(delta.key.type), current.lattice, delta.lattice)
