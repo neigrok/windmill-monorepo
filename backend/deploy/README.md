@@ -403,8 +403,12 @@ RPE.
     14 / 11 on 2026-11-26, with the image of `a92962882` (image ID `sha256:c207d343…`).
   - An anonymous hello, pull and Gym request after it confirmed this.
 - **Android.** The latest published release is
-  [0.19.0 / code 527](https://github.com/neigrok/windmill-monorepo/releases/tag/android-v0.19.0), tag
-  `android-v0.19.0` at `4b3e33ba`.
+  [0.20.0 / code 592](https://github.com/neigrok/windmill-monorepo/releases/tag/android-v0.20.0), tag
+  `android-v0.20.0` at `9c187c7b`. It speaks schema 16 / minimum 16.
+  - The signed APK updated 0.19.0 in place and kept its local work.
+  - Debug builds of both tags met a local server of schema 16 (step 3 below). 0.19.0's signed-out and queued sets
+    arrived without `rpe` after the update. Before it, 0.19.0 showed Update required and kept its work
+    ([the release record](../../apps/android/README.md#ci-and-releases)).
 - **iOS.** 0.2.0 (42) is uploaded and VALID, with internal READY_FOR_BETA_TESTING and external
   READY_FOR_BETA_SUBMISSION. Intended tester access is unverified.
 - **Digests.** [Digest resum 41101251226](https://github.com/neigrok/windmill-monorepo/actions/runs/41101251226)

@@ -469,11 +469,11 @@ no Sentry upload token, and builds and the release helper perform no mapping upl
 a production Issue: the release Robolectric envelope test and Debug Files listing provide proof.
 
 Minified acceptance runs after review on a freshly wiped `Release_API34` Google APIs emulator,
-using the retained-key candidate with a version code above 527:
+using the retained-key candidate with a version code above 592:
 
 1. Check non-debuggable badging with `aapt2`, the asset UUID against provenance, and record APK
    sizes before and after minification in the release notes.
-2. Install published 0.19.0/code 527. Signed out, create a finished two-set workout, an open
+2. Install published 0.20.0/code 592. Signed out, create a finished two-set workout, an open
    workout with a logged set, a bodyweight routine with negative per-set loads, a set note (a set note
    needs no account; the Notes notebook does) and a weigh-in. Update with `adb install -r`; preserve all data and finish
    the open workout. Check the image's keyboard (Gboard on `Release_API34`) minus key for uniform and per-set loads.
@@ -494,22 +494,23 @@ using the retained-key candidate with a version code above 527:
    shows as answering on the other device, and a seat change interrupts it. The web's History holds both phones'
    conversations, and the phones' hold the web's.
 
-The published [0.19.0/code527 release](https://github.com/neigrok/windmill-monorepo/releases/tag/android-v0.19.0)
-speaks sync schema 15 / minimum 15.
+The published [0.20.0/code592 release](https://github.com/neigrok/windmill-monorepo/releases/tag/android-v0.20.0)
+speaks sync schema 16 / minimum 16: a set carries no `rpe`.
 
-- **Build.** It uses tag `android-v0.19.0` at `4b3e33ba31ed7d3723f1ec5584a801b9d7fbc30b`, built from a tag push by
-  [Actions run 45818276254](https://github.com/neigrok/windmill-monorepo/actions/runs/45818276254), attempt 1. Both
+- **Build.** It uses tag `android-v0.20.0` at `9c187c7be9d2aa8c4071838097caf7f419cda859`, built from a tag push by
+  [Actions run 46585260108](https://github.com/neigrok/windmill-monorepo/actions/runs/46585260108), attempt 1. Both
   jobs passed.
 - **Signing.** Local finalization verified the retained certificate, the non-debuggable package, unchanged application
   contents and linked provenance. All three anonymously downloaded assets are byte-identical to the accepted files.
-- **APK.** SHA-256 `d4e70f9b939f87227dcbfab80a8af6eabe9d53febcb3823d94129497544e61fe`, at 8,595,129 bytes; the
-  unsigned CI candidate is 8,575,930 bytes.
+- **APK.** SHA-256 `0aeb862bf82c33f38dc82c86c5f83298c7bea9f98991f2fb5a21d907fee3d48b`, at 7,488,406 bytes; the
+  unsigned CI candidate is 7,472,051 bytes. It bundles no fonts.
 - **Update destination.** The release workflow supplies
   `-Pwindmill.updateUrl=https://github.com/neigrok/windmill-monorepo/releases/latest`. The APK contains that
   destination, which resolves to this release.
-- **Mapping.** The R8 mapping, bound to the APK by `apk.proguardUuid` `a3dba18e-f4e1-325f-b2b2-ca4462321444`, is not
+- **Mapping.** The R8 mapping, bound to the APK by `apk.proguardUuid` `969472fb-bb68-38b1-8a73-94760b1ee641`, is not
   yet uploaded to Sentry: the release machine has no Sentry CLI or token. The upload and the Debug Files check are
   pending, as they still are for the mappings of:
+  - 0.19.0 (`a3dba18e-f4e1-325f-b2b2-ca4462321444`);
   - 0.18.0 (`521624fb-c3da-3d83-bf78-26510bdddd86`);
   - 0.17.0 (`1188ef80-1e35-3047-9c30-8c724578bb4c`);
   - 0.16.0 (`2be7ac5f-e208-3acb-9550-b6cfc08892fb`).
@@ -517,10 +518,11 @@ speaks sync schema 15 / minimum 15.
 Android 14 acceptance ran on a freshly wiped API 34 Google APIs emulator against the production configuration,
 signed out, on the release-signed APK:
 
-- **Update in place.** The public 0.18.0/code463 APK's records survived `adb install -r`, which is the same-key update
-  check: a finished two-set workout with a set note, an open workout with one logged set, a bodyweight routine with
-  negative uniform and per-set loads, and a weigh-in. On 0.19.0 the open workout logged a set and finished.
-- **Negative loads.** Gboard's minus key entered `−20` as a uniform load, and `−7.5` and `−2.5` as per-set loads.
+- **Update in place.** The public 0.19.0/code527 APK's records survived `adb install -r`, which is the same-key update
+  check: a finished two-set workout with a set note and an Effort of RPE 8.5, an open workout with one logged set at
+  RPE 9, a bodyweight routine with negative per-set loads, and a weigh-in. On 0.20.0 neither set's row showed a rating,
+  Fix set on the open workout's set had no Effort, and the open workout logged a set and finished.
+- **Negative loads.** Gboard's minus key entered `−20` as a uniform load and `−5` as a per-set load.
 - **Process death.** HOME then `am kill` restored:
   - a routine draft with Vary by set open;
   - the logger's Assembly, Picker (with its search) and Fix (with an unsaved edit) sheets;
@@ -532,14 +534,24 @@ signed out, on the release-signed APK:
 - **Clean install.** The welcome carousel opened, and after Skip, Coach with an empty Routines tab. With TalkBack 14.2,
   heading navigation reached Movements and History in the routine editor and Performed on Finish, by swipe gestures
   sent through the emulator console's touchscreen.
-- **Coach.** Signed out, one question to Coach on production streamed a complete answer with its read receipt, in
-  about 20 to 25 seconds.
-- **Crashes.** The crash buffer stayed empty, and the system dropbox recorded no app crash or ANR. None of the listed
-  exceptions came from the app in the logcat captured from the 0.18.0 install to the end; six
-  `ClassNotFoundException` lines came from the system Settings app.
+- **Crashes.** The app wrote nothing to the crash buffer, and the system dropbox recorded no app crash or ANR. Logcat
+  from the 0.19.0 install to the end held none of the listed exceptions.
 - **Not run:**
   - 6, because sign-in and everything behind it need the owner's address and inbox;
   - 8, because cross-device needs a signed-in account on two devices.
+
+The schema 16 cutoff ran on the same emulator with debug builds of `android-v0.19.0` and `android-v0.20.0`, because a
+release build reaches production alone. They talked to a local `windmill_server` of schema 16 through a recording
+proxy:
+
+- **Signed out.** Sets rated on 0.19.0 while signed out, and unrated ones, reached the account after the update to
+  0.20.0 and sign-in, as `gym.importSession` for the finished workout and `set` deltas for the open one.
+- **Queued.** Sets 0.19.0 queued offline while signed in, two of them rated, reached the account after the update. The
+  proxy let 0.19.0 sign in by presenting the server's minimum as 15.
+- **On the wire.** No push carried `rpe`, the server admitted every entry, and REST reads at `Sync-Schema: 16` returned
+  each set without it.
+- **Old build.** Against the schema 16 server, 0.19.0 showed Update required, sent no write and kept its work across a
+  restart.
 
 Distribution is by sideload. Published APKs through 0.7.1 use different debug certificates and
 cannot update in place with the retained release key. This build reads no device records written
