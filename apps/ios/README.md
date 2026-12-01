@@ -163,15 +163,15 @@ credentials and sample counts remain failures.
 
 [CI](../../.github/workflows/ios.yml) pins Xcode 27.1 and the iOS 27 SDK. Its packages/builds job checks the
 generated registry, tests `WindmillSync`, `WindmillDomain` and `SyncTestingSurface` with the explicit import check,
-checks the App tools, builds SyncProbe and the App in Release for the simulator's arm64 slice, and runs SyncProbe's own
-tests. A pull request runs 32 seeds of the replay fuzz, a push to main 128. The App's Release build compiles every Sync
+checks the App tools, and builds SyncProbe and the App in Release for the simulator's arm64 slice. A pull request runs
+32 seeds of the replay fuzz, a push to main 128. The App's Release build compiles every Sync
 library for iOS, and its products check that the App's String Catalogs are current ([Localization](App/README.md#localization)). Over
 WindmillKit's build and the Release build, `App/Tools/warning_gate.py` reads the compiler's serialized diagnostics and
 fails on any warning but a deprecation kept from the App's or WindmillKit's sources, naming file, line and group: the
 warnings a `@preconcurrency` downgrade leaves, which warnings as errors do not escalate (kit §10.1). Run it the same way
 locally, over a derived data folder or a package's `.build`. The App's unit tests compile `SyncTesting`. The
 probe build, the layering test and the Release build share one package checkout per app, under `WM_SOURCE_PACKAGES`.
-The job keeps those checkouts and Sentry's frameworks in the Actions cache for every iOS job that builds the App, keyed
+The job keeps those checkouts and Sentry's frameworks in the Actions cache for every iOS job that builds an app, keyed
 on the App's and SyncProbe's `project.yml` and the packages' `Package.resolved`; a job that misses resolves them from
 the network. Main's first run of the day also keeps its builds: the packages' `.build` folders, SyncProbe's derived data
 and the Release build, and the App's test build. Every job that builds starts from the newest of them after
@@ -179,13 +179,13 @@ and the Release build, and the App's test build. Every job that builds starts fr
 files whose content differs from that build's; a miss builds everything. A build that stalls fails after 25 minutes
 rather than at its job's limit.
 
-Beside it, [the App's tests](../../.github/workflows/ios-app-tests.yml) run in lanes, one simulator each;
-`App/Tools/ci_lanes.py` says what each lane runs:
+Beside it, [the App's tests](../../.github/workflows/ios-app-tests.yml) and SyncProbe's own run in lanes, one simulator
+each; `App/Tools/ci_lanes.py` says what each lane runs:
 
 | Run | Lanes |
 |---|---|
-| Pull request | `unit`, the App's unit tests; `smoke`, twelve UI methods across the rooms |
-| Main and dispatch | `gym-journal`, the unit tests, then the gym, workout and journal classes; `roadmap-shell`, the shell, offline, onboarding and roadmap classes |
+| Pull request | `unit`, the App's unit tests; `smoke`, twelve UI methods across the rooms, then SyncProbe's tests |
+| Main and dispatch | `gym-journal`, the unit tests, then the gym, workout and journal classes; `roadmap-shell`, the shell, offline, onboarding and roadmap classes, then SyncProbe's tests |
 | iOS nightly | main's two lanes, and `nightly`: `NightlyFlowTests` and `GymNightlyFlowTests` with `WM_NIGHTLY_UI=1` |
 
 A pull request's lanes each build the App's tests. On main and nightly one job builds them and hands the products and

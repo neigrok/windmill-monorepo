@@ -6,8 +6,9 @@ import re
 import sys
 
 # What each iOS CI run tests, one lane per simulator. A pull request runs the App's unit tests in one lane and the smoke methods
-# in another; main and iOS nightly run every standard UI class exactly once across two lanes balanced on measured class times,
-# the unit tests in the one with less UI, and iOS nightly adds the nightly classes in a third.
+# with SyncProbe's own tests in another; main and iOS nightly run every standard UI class exactly once across two lanes balanced
+# on measured class times, the unit tests in one and SyncProbe's tests in the other, and iOS nightly adds the nightly classes in
+# a third.
 
 SMOKE = {
     "OnboardingFlowTests": ["testFirstLaunchFourScreensThenWhereToStart"],
@@ -27,7 +28,8 @@ SMOKE = {
     "RoadmapCoachFlowTests": ["testAQuestionFromTheBoardStreamsItsAnswerIntoTheSheet"],
 }
 
-# Median minutes over five runs on the xcode-27 image: gym-journal holds 42 of UI and the unit tests' 16, roadmap-shell 58 of UI.
+# Median minutes over five runs on the xcode-27 image: gym-journal holds 42 of UI and the unit tests' 16, roadmap-shell 58 of UI
+# and SyncProbe's build and tests' 3.
 FULL = {
     "gym-journal": [
         "GymWorkoutFlowTests", "GymIntegrationFlowTests", "GymCoachFlowTests", "GymAnonymousCoachFlowTests",
@@ -41,6 +43,7 @@ FULL = {
     ],
 }
 UNIT_LANE = "gym-journal"
+PROBE_LANE = "roadmap-shell"
 
 # The opt-in classes skip unless the runner sees their variable: the design captures and the Graph's and the Board's benchmarks,
 # which Tools/graph_bench.sh and Tools/board_bench.sh run, and the nightly classes, which iOS nightly runs.
@@ -60,14 +63,14 @@ def only_testing(classes=(), methods=None):
     return " ".join(selected)
 
 
-def lane(name, ui="", unit=False, nightly=False):
-    return {"lane": name, "ui": ui, "unit": unit, "nightly": nightly}
+def lane(name, ui="", unit=False, probe=False, nightly=False):
+    return {"lane": name, "ui": ui, "unit": unit, "probe": probe, "nightly": nightly}
 
 
 def lanes(run):
     if run == "pull-request":
-        return [lane("unit", unit=True), lane("smoke", ui=only_testing(methods=SMOKE))]
-    full = [lane(name, ui=only_testing(classes), unit=name == UNIT_LANE) for name, classes in FULL.items()]
+        return [lane("unit", unit=True), lane("smoke", ui=only_testing(methods=SMOKE), probe=True)]
+    full = [lane(name, ui=only_testing(classes), unit=name == UNIT_LANE, probe=name == PROBE_LANE) for name, classes in FULL.items()]
     if run == "main":
         return full
     if run == "nightly":
@@ -83,7 +86,7 @@ def check(tests):
         assert declared.pop(name, 0) == 1 and guard in (tests / file).read_text(), f"{name} must stay opt-in behind {variable}"
     full = Counter(name for classes in FULL.values() for name in classes)
     assert declared and full == declared, f"The full run differs from the UI classes: classes={declared}, full={full}"
-    assert UNIT_LANE in FULL, f"The unit tests' lane {UNIT_LANE} is not a lane of the full run"
+    assert UNIT_LANE in FULL and PROBE_LANE in FULL, f"The unit tests' lane {UNIT_LANE} or SyncProbe's {PROBE_LANE} is not a lane of the full run"
     assert set(NIGHTLY) == {name for name, (_, variable) in OPT_IN.items() if variable == "WM_NIGHTLY_UI"}, f"Nightly runs {NIGHTLY}"
     for name, methods in SMOKE.items():
         assert name in declared, f"The smoke class {name} is not a standard UI class"

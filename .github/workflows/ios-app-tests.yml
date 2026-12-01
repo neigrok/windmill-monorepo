@@ -146,13 +146,13 @@ jobs:
           mdutil -s /System/Volumes/Data
 
       - name: Install XcodeGen
-        if: inputs.run == 'pull-request'
+        if: inputs.run == 'pull-request' || matrix.probe
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: brew install xcodegen
 
       - name: Restore the package checkouts
-        if: inputs.run == 'pull-request'
+        if: inputs.run == 'pull-request' || matrix.probe
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/source-packages
@@ -246,6 +246,16 @@ jobs:
           UI_TEST_SELECTION: ${{ matrix.ui }}
           UI_TEST_LOG: ${{ runner.temp }}/ios-ui-${{ matrix.lane }}.log
         run: python3 Tools/check_ui_results.py
+
+      # The probe's own tests, a bundle with no host app: the pause recorder's energy at the values the rule pins.
+      - name: Run the SyncProbe app's own tests
+        if: ${{ matrix.probe && !cancelled() && steps.simulator.outcome == 'success' }}
+        working-directory: apps/ios/SyncProbe
+        timeout-minutes: 20
+        run: |
+          xcodegen generate
+          xcodebuild test -project SyncProbe.xcodeproj -scheme SyncProbe -destination "platform=iOS Simulator,id=$UI_SIMULATOR" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/source-packages/SyncProbe"
 
       # Each failed test's app hierarchy at its failure, so the job log alone shows what the screen held.
       - name: Show the screens of failed UI tests
