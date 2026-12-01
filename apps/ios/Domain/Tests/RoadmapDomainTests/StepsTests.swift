@@ -18,9 +18,12 @@ struct StepsTests {
     }
   }
 
-  // An import places its steps as it always has, the first step that waits for no step before it first, over random
-  // imports whose links run against the import's order and repeat: the steps it creates are in the order a walk that
-  // looks for that step afresh each time takes them, on the first paste case's roadmap.
+  // An import places its steps as it always has, over random imports whose links run against the import's order, repeat
+  // and give a step several prerequisites: the first step that waits for no step before it first, each followed by the
+  // links that lead to it in the order the import names them, and keyed after the steps before it under its trunk
+  // parent, the first of them, or at the roadmap's root. So the steps and links it creates are in the order of a walk
+  // that looks for that step afresh each time, the steps under each parent take keys that rise in that order, and the
+  // n-th step under each new parent takes the same key.
   @Test func anImportPlacesItsStepsFirstReadyFirst() throws {
     var random = SeededRandom.fromEnvironment()
     let paste = try #require(try Contract.vectors("roadmap/domain/steps-actions.json").first { $0.input["action"] == .string("ImportSteps") })
@@ -32,7 +35,10 @@ struct StepsTests {
         let earlier = (0..<count).filter { rank[$0] < rank[to] }
         for _ in 0..<min(earlier.count, Int.random(in: 0...3, using: &random)) { links.append((earlier.randomElement(using: &random)!, to)) }
       }
-      var waiting = (0..<count).map { step in Set(links.filter { $0.to == step }.map(\.from)).count }
+      let parents = (0..<count).map { step in
+        links.filter { $0.to == step }.map(\.from).reduce(into: [Int]()) { found, from in if !found.contains(from) { found.append(from) } }
+      }
+      var waiting = parents.map(\.count)
       var placed: [Int] = []
       while let next = waiting.firstIndex(of: 0) {
         waiting[next] = -1
@@ -50,9 +56,23 @@ struct StepsTests {
       input["ids"] = .array((0..<count).map { .string("m\($0)") })
       let decision = try RoadmapAct.decision(Vector(file: paste.file, name: "import \(round)", input: .object(input), expect: .null))
       let created = try decision.member("decision").member("write").member("segments").asArray().flatMap { segment in
-        try segment.member("gesture").member("changes").asArray().filter { $0["t"] == .string("node") }.map { try $0.member("id") }
+        try segment.member("gesture").member("changes").asArray().filter { $0["t"] == .string("node") || $0["t"] == .string("edge") }
       }
-      #expect(created == placed.map { .string("m\($0)") }, "seed \(random.seed), round \(round)")
+      let id = { (step: Int) -> JSON in .string("m\(step)") }
+      let expected: [JSON] = placed.flatMap { step in [["node", id(step)]] + parents[step].map { ["edge", .array([id($0), id(step)])] } }
+      #expect(try created.map { .array([try $0.member("t"), try $0.member("id")]) } == expected, "seed \(random.seed), round \(round)")
+      let ords = try Dictionary(uniqueKeysWithValues: created.filter { $0["t"] == .string("node") }.map { node in
+        (try node.member("id"), try node.member("f").member("ord").asString())
+      })
+      var under: [Int?: [String]] = [:]
+      for step in placed { under[parents[step].first, default: []].append(try #require(ords[id(step)])) }
+      for (parent, keys) in under {
+        #expect(zip(keys, keys.dropFirst()).allSatisfy { $0.utf8.lexicographicallyPrecedes($1.utf8) }, "seed \(random.seed), round \(round), under \(String(describing: parent))")
+      }
+      let newParents = under.filter { $0.key != nil }.values
+      for place in 0..<(newParents.map(\.count).max() ?? 0) {
+        #expect(Set(newParents.compactMap { $0.count > place ? $0[place] : nil }).count == 1, "seed \(random.seed), round \(round), place \(place)")
+      }
     }
   }
 
