@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
-import { Button, DotChart, Tabs } from '../../../design-system/index.js';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { Calendar, ChevronDown } from 'lucide-react';
+import { Button, DotChart, Sheet, Tabs } from '../../../design-system/index.js';
 import { Reader, Views } from '../../../platform/domain-kit/reading.js';
 
+import { DateButton } from '../DateButton.jsx';
 import { t } from '../i18n/index.js';
 import { dayLabel } from '../log.js';
 import { unitSymbol, weightUnit } from '../units.js';
@@ -9,7 +11,7 @@ import { useDomainRead } from '../useDomainRead.js';
 import { Bodyweight } from '../domain/bodyweight.js';
 import { bodyweightDocument, gymMoment, gymStep, preferencesDocument, weighInInput, weighInKilograms, useGymApi } from '../gymRuntime.js';
 import {
-  axisDate, axisValue, BODYWEIGHT_TITLE, chartCaption, chartDomainOf, chartPointsOf, DATE_LABEL,
+  axisDate, axisValue, BODYWEIGHT_TITLE, chartCaption, chartDomainOf, chartPointsOf,
   DEFAULT_WINDOW, deleteRefusal, DELETE_VERB, FAILED,
   fieldValueOf, gapLabel, msOfDateLocal,
   NO_WEIGH_INS_IN_WINDOW, OPENING, readingLine, SAVE_VERB, saveRefusal,
@@ -39,18 +41,57 @@ export function useBodyweight(log) {
     retry: view.retry, save, remove };
 }
 
-// One sheet for entering, correcting and deleting: a plain decimal field in the account's unit, a
-// date that defaults to today, reaches no later than today and is fixed when the sheet opens on a dot. `onSave` and `onDelete`
-// answer null when the write landed and the refusal to draw when it did not.
-export function WeighInSheet({ entry = null, fixedDate = null, onSave, onDelete = null, onClose, now = Date.now(), unit = weightUnit() }) {
+// Weigh in and Fix weigh-in (WL.15, WL.16): the weight in the account's unit, typed into a field as wide as its value, and the
+// day it was on — today, or an earlier day the picker chooses; a weigh-in being fixed keeps its own. From 760 it is a
+// non-modal popover under its `opener`; under 760 (`narrow`) a short sheet with Cancel and Save in its head. Enter saves,
+// Escape and Cancel close, and either hands focus back to the opener. `onSave` and `onDelete` answer null when the write
+// landed and the refusal to draw when it did not.
+export function WeighIn({ entry = null, fixedDate = null, opener = null, narrow = false, onSave, onDelete = null, onClose, now = Date.now(), unit = weightUnit() }) {
   const [field, setField] = useState(() => ({ text: entry ? fieldValueOf(entry.weightKg, unit) : '', unit }));
   const parsed = weighInKilograms(field.text, field.unit);
   const text = field.unit === unit || parsed.refusal ? field.text : fieldValueOf(parsed.weightKg, unit);
-  const [date, setDate] = useState(() => fixedDate ?? entry?.dateLocal ?? gymMoment(now).today.text);
+  const today = gymMoment(now).today.text;
+  const [date, setDate] = useState(() => fixedDate ?? entry?.dateLocal ?? today);
   const [refusal, setRefusal] = useState('');
   const [busy, setBusy] = useState(false);
+  const popover = useRef(null);
+  const title = fixedDate ? t('gym.logbook.fixWeighIn') : WEIGH_IN_VERB;
+  const close = ({ refocus = true } = {}) => {
+    onClose();
+    if (refocus && opener?.isConnected) opener.focus();
+  };
 
-  const save = async () => {
+  // The popover stands in the top layer, so no room's frame clips or offsets it: under its opener, inside the page's edges,
+  // following it as the page scrolls. A press anywhere else lets it go.
+  useLayoutEffect(() => {
+    const dialog = popover.current;
+    if (narrow || !dialog) return undefined;
+    if (typeof dialog.showPopover === 'function') dialog.showPopover();
+    else if (typeof dialog.show === 'function') dialog.show();
+    const place = () => {
+      const at = opener?.getBoundingClientRect();
+      if (!at) return;
+      dialog.style.top = `${at.bottom + 8}px`;
+      dialog.style.left = `${Math.max(16, Math.min(at.left, window.innerWidth - dialog.offsetWidth - 16))}px`;
+    };
+    const away = (event) => {
+      if (!dialog.contains(event.target) && !opener?.contains(event.target)) close({ refocus: false });
+    };
+    place();
+    window.addEventListener('resize', place);
+    document.addEventListener('scroll', place, true);
+    document.addEventListener('pointerdown', away);
+    return () => {
+      window.removeEventListener('resize', place);
+      document.removeEventListener('scroll', place, true);
+      document.removeEventListener('pointerdown', away);
+      if (dialog.matches?.(':popover-open')) dialog.hidePopover();
+      else if (dialog.open) dialog.close();
+    };
+  }, [narrow, opener]);
+
+  const save = async (event) => {
+    event?.preventDefault();
     if (busy) return;
     // A setting change only respells the input; saving keeps the amount the person typed.
     const write = weighInInput(field.text, date, undefined, field.unit);
@@ -64,69 +105,76 @@ export function WeighInSheet({ entry = null, fixedDate = null, onSave, onDelete 
     if (refused) {
       setRefusal(refused);
       setBusy(false);
+      return;
     }
+    if (opener?.isConnected) opener.focus();
   };
+  // One press. The window holds the delete, the weigh-in closes in the same act, and the room's transient is where the way
+  // back is drawn.
+  const remove = () => onDelete(fixedDate);
 
+  const shownDay = date === today ? t('gym.common.today') : dayLabel(msOfDateLocal(date));
+  const body = <>
+    <span className="gym-weigh-weight">
+      <input
+        className="gym-weigh-input"
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        value={text}
+        style={{ '--gym-weigh-chars': Math.max(text.length, 3) }}
+        aria-label={t('gym.bodyweight.field', { unit })}
+        aria-invalid={Boolean(refusal)}
+        aria-describedby={refusal ? 'gym-weigh-refusal' : undefined}
+        onChange={(event) => { setField({ text: event.target.value, unit }); setRefusal(''); }}
+        autoFocus
+      />
+      <span className="gym-weigh-unit" aria-hidden="true">{unitSymbol(unit)}</span>
+    </span>
+    {fixedDate
+      ? <span className="gym-weigh-day"><Calendar size={16} aria-hidden="true" />{dayLabel(msOfDateLocal(fixedDate))}</span>
+      : <DateButton className="gym-weigh-day" value={date} max={today} label={t('gym.bodyweight.dateOf', { day: shownDay })}
+        onChange={(value) => { setDate(value); setRefusal(''); }}>
+        <Calendar size={16} aria-hidden="true" /><span>{shownDay}</span><ChevronDown size={14} aria-hidden="true" />
+      </DateButton>}
+    {refusal && <p id="gym-weigh-refusal" className="gym-weigh-refusal" role="alert">{refusal}</p>}
+  </>;
+
+  if (narrow) {
+    return (
+      <Sheet label={title} onClose={close} className="gym-weigh is-sheet">
+        <form onSubmit={save}>
+          <header className="gym-sheet-bar">
+            <button type="button" onClick={() => close()}>{t('gym.common.cancel')}</button>
+            <span><strong>{title}</strong></span>
+            <button type="submit" className="is-save" aria-busy={busy}>{SAVE_VERB}</button>
+          </header>
+          {body}
+          {onDelete && <button type="button" className="gym-weigh-delete" onClick={remove}>{DELETE_VERB}</button>}
+        </form>
+      </Sheet>
+    );
+  }
   return (
-    <div className="gym-sheet-catch is-dimmed" role="presentation" onClick={onClose}>
-      <div className="gym-sheet gym-weigh" role="dialog" aria-label={WEIGH_IN_VERB} onClick={(event) => event.stopPropagation()}>
-        <div className="gym-sheet-head">
-          <span className="gym-sheet-title">{WEIGH_IN_VERB}</span>
-          <button type="button" className="gym-sheet-close" onClick={onClose} aria-label={t('gym.common.close')}>×</button>
-        </div>
-
-        <div className="gym-weigh-field">
-          <input
-            className="gym-weigh-input"
-            type="text"
-            inputMode="decimal"
-            autoComplete="off"
-            value={text}
-            aria-label={t('gym.bodyweight.field', { unit })}
-            onChange={(event) => { setField({ text: event.target.value, unit }); setRefusal(''); }}
-            onKeyDown={(event) => { if (event.key === 'Enter') save(); }}
-            autoFocus
-          />
-          <span className="gym-weigh-unit">{unitSymbol(unit)}</span>
-        </div>
-
-        {fixedDate ? (
-          <p className="gym-weigh-date">
-            <span className="gym-weigh-date-label">{DATE_LABEL}</span>
-            <span className="gym-weigh-date-fixed">{dayLabel(msOfDateLocal(fixedDate))}</span>
-          </p>
-        ) : (
-          <label className="gym-weigh-date">
-            <span className="gym-weigh-date-label">{DATE_LABEL}</span>
-            <input
-              className="gym-weigh-date-input"
-              type="date"
-              value={date}
-              max={gymMoment(now).today.text}
-              onChange={(event) => { setDate(event.target.value); setRefusal(''); }}
-            />
-          </label>
-        )}
-
-        {refusal && <p className="gym-weigh-refusal">{refusal}</p>}
-
-        <button type="button" className={busy ? 'gym-weigh-save is-inert' : 'gym-weigh-save'} onClick={save} aria-busy={busy}>
-          {SAVE_VERB}
-        </button>
-
-        {/* One press. The window holds the delete, the sheet closes in the same act, and the room's
-            transient — which a sheet would sit over — is where the way back is drawn. */}
-        {onDelete && (
-          <button type="button" className="gym-weigh-delete" onClick={() => onDelete(fixedDate)}>{DELETE_VERB}</button>
-        )}
-      </div>
-    </div>
+    <dialog ref={popover} popover="manual" className="gym-weigh is-popover" aria-label={title}
+      onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } }}>
+      <form onSubmit={save}>
+        <p className="gym-weigh-title">{title}</p>
+        {body}
+        <footer className="gym-weigh-foot">
+          {onDelete && <button type="button" className="gym-weigh-delete" onClick={remove}>{DELETE_VERB}</button>}
+          <Button variant="ghost" size="sm" onClick={() => close()}>{t('gym.common.cancel')}</Button>
+          <Button size="sm" type="submit" ariaBusy={busy}>{SAVE_VERB}</Button>
+        </footer>
+      </form>
+    </dialog>
   );
 }
 
 // The weight history's chart beside the log under its Bodyweight filter: a dot per weigh-in in a stated window, joined only
 // within a week, the window's caption and the gap under it, and the latest reading. `compact` draws it as the one card a
-// narrow page shows above the table. A dot opens its weigh-in through `onPick`.
+// narrow page shows above the table. A dot opens its weigh-in through `onPick`, handed the day and the dot, which a press
+// has just focused.
 export function BodyweightChart({ weights, compact = false, onPick = null }) {
   const [windowId, setWindowId] = useState(DEFAULT_WINDOW);
   const chart = weights.weights?.chart(windowId === 'all' ? 'all' : 'recent');
@@ -152,7 +200,7 @@ export function BodyweightChart({ weights, compact = false, onPick = null }) {
           height={compact ? 110 : 160}
           compact={compact}
           ariaLabel={BODYWEIGHT_TITLE}
-          onPick={onPick ? (point) => onPick(point.dateLocal) : null}
+          onPick={onPick ? (point) => onPick(point.dateLocal, document.activeElement) : null}
         />
         <p className="gym-weight-chart-caption">{[chartCaption(windowId, shown.length), ...(compact ? gaps : [])].join(' · ')}</p>
         {!compact && gaps.map((gap) => <p className="gym-weight-chart-caption" key={gap}>{gap}</p>)}

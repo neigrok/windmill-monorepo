@@ -1,61 +1,80 @@
-.gym-log-share { display: flex; flex-direction: column; gap: 24px; width: 640px; max-width: 100%; margin-inline: auto; }
-.gym-log-share > .gym-back { align-self: flex-start; margin: 0; }
+/* Share log (Gym file, Share section): a 560px column of the ramp's Heading, Small segmented choices and the one Preview,
+   which a phone pins above the tab rail where the right thumb rests. */
+.gym-log-share { display: flex; flex-direction: column; gap: 24px; width: 560px; max-width: 100%; margin-inline: auto; }
+.gym-log-share > .gym-back { align-self: flex-start; min-height: 20px; margin: 0; }
 .gym-share-heading { display: flex; flex-direction: column; gap: 4px; }
-.gym-share-subtitle { margin: 0; color: var(--gym-ink-dim); font: 400 14px/21px var(--font-text); }
-.gym-log-share.is-link .gym-share-subtitle { color: var(--gym-ink); font: 600 15px/22px var(--font-text); }
+.gym-share-subtitle { margin: 0; color: var(--gym-ink-dim); font: var(--gym-type-body); }
+.gym-log-share.is-link .gym-share-subtitle { color: var(--gym-ink); }
 .gym-share-scope { display: flex; flex-direction: column; gap: 24px; }
-.gym-share-group, .gym-share-disclosure { display: flex; flex-direction: column; gap: 8px; }
-.gym-share-choice { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; gap: 12px; }
-.gym-share-choice legend { padding: 0; font: 400 14px/21px var(--font-text); color: var(--gym-ink-dim); margin-bottom: 8px; }
-.gym-share-choice button { height: 44px; width: 180px; border: 1px solid transparent; border-radius: var(--radius-lg); padding: 8px 20px; background: transparent; color: var(--gym-ink); font: 700 16px/24px var(--font-text); cursor: pointer; }
-.gym-share-choice button + button { width: 160px; }
-.gym-share-choice button[aria-pressed='true'] { background: var(--gym-surface); border-color: var(--color-brand); }
-.gym-share-meta { margin: 0; color: var(--gym-ink-dim); font-size: 14px; line-height: 21px; }
-.gym-share-disclosure { margin: 0; padding: 16px; background: var(--gym-surface); box-shadow: inset 0 0 0 1px var(--gym-line); border-radius: var(--radius-lg); font: 400 14px/21px var(--font-text); }
-.gym-share-disclosure strong { font: 600 15px/22px var(--font-text); }
-.gym-share-disclosure p { color: var(--gym-ink-dim); margin: 0; }
-.gym-share-dates { display: flex; gap: 12px; }
-.gym-share-dates label { display: flex; flex-direction: column; gap: 8px; width: 240px; min-width: 0; color: var(--gym-ink-faint); font: 600 12px/16px var(--font-text); }
-.gym-share-dates input, .gym-share-url { border: 1px solid var(--gym-line-strong); border-radius: var(--radius-md); background: var(--gym-surface); color: var(--gym-ink); font: inherit; padding: 12px; max-width: 100%; box-sizing: border-box; color-scheme: dark; }
-.gym-share-dates input { width: 100%; height: 36px; padding: 0 0 8px; border-width: 0 0 1px; border-radius: 0; background: transparent; font: 400 16px/24px var(--font-text); }
-[data-theme='light'] .gym-share-dates input { color-scheme: light; }
-.gym-share-url { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.gym-share-group { display: flex; flex-direction: column; gap: 8px; }
+
+/* History and Updates: a legend over a segmented pair, the chosen one told by its raised ground, never by weight. */
+.gym-share-choice { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; border: 0; }
+.gym-share-choice legend { margin-bottom: 8px; padding: 0; color: var(--gym-ink-dim); font: var(--gym-type-head); }
+.gym-share-segments { align-self: flex-start; display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--gym-line); border-radius: var(--radius-sm); background: var(--gym-surface); }
+.gym-share-segments button { height: 32px; padding: 0 14px; border: 0; border-radius: 6px; background: transparent; color: var(--gym-ink-dim); font: var(--gym-type-small); cursor: pointer; }
+.gym-share-segments button:hover { color: var(--gym-ink); }
+.gym-share-segments button[aria-pressed='true'] { background: var(--gym-raised); color: var(--gym-ink); }
+.gym-share-segments button:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -2px; }
+.gym-share-meta { margin: 0; color: var(--gym-ink-dim); font: var(--gym-type-small); }
+
+/* A range's two ends: a Head label over the day, the browser's picker behind it. */
+.gym-share-dates { display: flex; gap: 16px; }
+.gym-share-date { display: flex; flex-direction: column; gap: 4px; width: 180px; min-width: 0; color: var(--gym-ink-dim); font: var(--gym-type-head); }
+.gym-share-date .gym-date-button { display: flex; }
+.gym-share-date .gym-date-button > button { flex: 1; justify-content: space-between; padding-bottom: 6px; border-bottom: 1px solid var(--gym-line); color: var(--gym-ink); font: var(--gym-type-body); }
+.gym-share-date .gym-date-button svg { color: var(--gym-ink-dim); }
+
+/* What the link shows, and what it keeps back. */
+.gym-share-disclosure { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 16px; border: 1px solid var(--gym-line); border-radius: var(--radius-md); background: var(--gym-surface); }
+.gym-share-disclosure p { display: flex; align-items: flex-start; gap: 12px; margin: 0; color: var(--gym-ink-dim); font: var(--gym-type-small); }
+.gym-share-disclosure p > span { display: flex; flex-direction: column; gap: 2px; }
+.gym-share-disclosure strong { color: var(--gym-ink); font: var(--gym-type-body); }
+.gym-share-disclosure .is-shared svg { flex: none; color: var(--color-brand); }
+.gym-share-disclosure .is-private { align-items: center; padding-top: 12px; border-top: 1px solid var(--gym-line); }
+.gym-share-disclosure .is-private svg { flex: none; }
+.gym-share-terms { display: flex; flex-direction: column; gap: 2px; }
+.gym-share-terms p { margin: 0; color: var(--gym-ink-dim); font: var(--gym-type-small); }
+.gym-share-commit { align-self: flex-start; }
+
 .gym-share-active { margin-top: 8px; }
-.gym-share-active h2 { font-size: 17px; line-height: 24px; }
-.gym-share-active-row { display: flex; flex-direction: column; gap: 8px; text-align: left; width: 100%; border: 0; border-bottom: 1px solid var(--gym-line); background: none; padding: 16px 0; font: inherit; color: var(--gym-ink); cursor: pointer; }
-.gym-share-active-row > span:last-child { font-size: 13px; color: var(--gym-ink-faint); }
-.gym-share-preview-actions { display: flex; align-items: center; justify-content: flex-start; gap: 24px; margin-top: 24px; }
-.gym-share-revoke { border: 0; background: none; padding: 0; margin-top: 32px; color: var(--alarm-ink); font: inherit; cursor: pointer; }
-.gym-public-log { max-width: calc(var(--gym-measure-log) + 32px); box-sizing: border-box; margin: 0 auto; padding: 36px 16px; }
-.gym-public-head { display: flex; align-items: center; gap: 16px; margin-bottom: 40px; }
-.gym-public-head > span:first-child { font-size: 17px; font-weight: 700; }
-.gym-public-head > span:last-child, .gym-public-scope { font-size: 14px; color: var(--gym-ink-dim); }
-.gym-public-scope { margin: 0 0 32px; }
-.gym-read-only-log > .gym-title { margin-bottom: 16px; }
-.gym-public-private { margin: 16px 0 0; font: 400 13px/18px var(--font-text); color: var(--gym-ink-faint); }
+.gym-share-active h2 { margin: 0 0 8px; font: var(--gym-type-heading); letter-spacing: var(--gym-tracking-heading); }
+.gym-share-active-row { display: flex; flex-direction: column; gap: 8px; text-align: left; width: 100%; border: 0; border-bottom: 1px solid var(--gym-line); background: none; padding: 16px 0; color: var(--gym-ink); font: var(--gym-type-body); cursor: pointer; }
+.gym-share-active-row > span:last-child { color: var(--gym-ink-faint); font: var(--gym-type-small); }
+
+/* The link, ready or revoked. */
+.gym-share-link-card { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; margin: 0; padding: 20px; border: 1px solid var(--gym-line); border-radius: var(--radius-md); background: var(--gym-surface); font: var(--gym-type-body); }
+.gym-share-link-card > p { margin: 0; }
+.gym-share-link-card > p:first-child { font: var(--gym-type-label); }
+.gym-share-link-card .gym-share-meta { font: var(--gym-type-body); }
+.gym-share-url { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; height: 44px; margin: 0; padding: 12px 0; border: 0; background: none; color: var(--gym-ink); font: inherit; text-overflow: ellipsis; }
+.gym-share-view { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: 44px; padding: 0 20px; border: 1px solid var(--gym-line-strong);
+  border-radius: var(--radius-lg); color: var(--gym-ink); font: var(--gym-type-subhead); text-decoration: none; }
+.gym-share-view:hover { background: var(--gym-raised); }
+.gym-share-revoke { min-height: 44px; margin: 0; padding: 0; border: 0; background: none; color: var(--alarm-ink); font: var(--gym-type-body); cursor: pointer; }
+
+/* The preview, the reader's page with the one Create link, and the page a reader opens. */
 .gym-share-preview { position: fixed; inset: 0; z-index: 100; width: 100vw; height: 100dvh; max-width: none; max-height: none; box-sizing: border-box; margin: 0; padding: 0; border: 0; color: var(--gym-ink); overflow: auto; background: var(--gym-canvas); outline: 0; }
 .gym-share-preview-content { max-width: calc(var(--gym-measure-log) + 32px); box-sizing: border-box; margin: 0 auto; padding: 48px 16px; }
-.gym-share-preview .gym-public-head .gym-back { margin-left: auto; min-height: 20px; padding: 0; }
-.gym-share-preview .gym-share-preview-actions > button { min-width: 180px; }
-.gym-share-link-card { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding: 20px; box-shadow: inset 0 0 0 1px var(--gym-line); border-radius: var(--radius-lg); background: var(--gym-surface); margin: 0; font: 400 14px/21px var(--font-text); }
-.gym-share-link-card > p { margin: 0; }
-.gym-share-link-card > p:first-child { font: 600 15px/22px var(--font-text); }
-.gym-share-link-card .gym-share-url { height: 45px; border: 0; background: none; padding: 12px 0; margin: 0; }
-.gym-share-view, .gym-share-link-card .gym-share-revoke { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: 44px; padding: 0 20px; border-radius: var(--radius-lg); color: var(--gym-ink); font: 700 16px/24px var(--font-text); }
-.gym-share-view { width: 180px; border: 1px solid var(--gym-line-strong); text-decoration: none; }
-.gym-share-link-card .gym-share-revoke { width: 140px; margin: 0; border: 0; background: var(--gym-canvas); }
-.gym-root .gym-log-share > button, .gym-root .gym-share-scope > button { align-self: flex-start; width: 180px; height: 44px; padding: 0 20px !important; }
-
-
 .gym-share-preview .gym-public-head { min-height: 20px; margin-bottom: 24px; }
-
+.gym-share-preview .gym-public-head .gym-back { margin-left: auto; min-height: 20px; padding: 0; }
+.gym-share-preview-actions { display: flex; align-items: center; justify-content: flex-start; gap: 24px; margin-top: 24px; }
+.gym-public-log { max-width: calc(var(--gym-measure-log) + 32px); box-sizing: border-box; margin: 0 auto; padding: 36px 16px; }
+.gym-public-head { display: flex; align-items: center; gap: 16px; margin-bottom: 40px; }
+.gym-public-head > span:first-child { font: var(--gym-type-label); }
+.gym-public-head > span:last-child, .gym-public-scope { color: var(--gym-ink-dim); font: var(--gym-type-body); }
+.gym-public-scope { margin: 0 0 32px; }
+.gym-read-only-log > .gym-title { margin-bottom: 16px; }
+.gym-public-private { margin: 16px 0 0; color: var(--gym-ink-faint); font: var(--gym-type-small); }
 
 @media (max-width: 799px) {
   .gym-public-log { padding-top: 24px; }
-  .gym-log-share:not(.is-link), .gym-share-scope { gap: 16px; }
-  .gym-share-choice button { min-width: 0; flex: 1 1 0; padding: 8px 12px; }
-  .gym-share-dates > label { flex: 1; }
-  .gym-root .gym-log-share > button, .gym-root .gym-share-scope > button { width: 100%; height: 54px; }
+  .gym-log-share:not(.is-link) { gap: 16px; padding-bottom: 72px; }
+  .gym-share-scope { gap: 16px; }
+  .gym-share-segments { align-self: stretch; display: flex; }
+  .gym-share-segments button { flex: 1 1 0; min-width: 0; }
+  .gym-share-dates > .gym-share-date { flex: 1; width: auto; }
+  .gym-share-commit { position: fixed; z-index: 5; right: 16px; bottom: calc(var(--gym-bottom-panel-height, 64px) + 16px); }
   .gym-share-preview-content { padding: 24px 16px 100px; }
   .gym-share-preview .gym-share-preview-actions { position: fixed; bottom: 0; left: 0; right: 0; margin: 0; padding: 16px 20px; background: var(--gym-canvas); }
   .gym-share-preview .gym-share-preview-actions > button { width: 100%; min-height: 54px; }

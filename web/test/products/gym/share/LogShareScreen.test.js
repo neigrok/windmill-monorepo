@@ -31,7 +31,7 @@ test('setup previews without mutation, requires a successful read, and retries c
   assert.equal(requests.length, 1);
   await button(screen.tree, 'Create link').props.onClick();
   assert.deepEqual(requests, [requests[0], requests[0]]);
-  assert.equal(textOf(findByClass(screen.tree, 'gym-title')[0]), 'Share log');
+  assert.equal(textOf(findByClass(screen.tree, 'gym-heading')[0]), 'Share log');
   assert.equal(textOf(findByClass(screen.tree, 'gym-share-subtitle')[0]), 'Link ready');
 });
 

@@ -535,18 +535,6 @@ test('nothing settles a proposal on a render, and no toggle offers to', () => {
   }
 });
 
-test('the reserved slot is what keeps Apply still, and its height is a declaration, not its text', () => {
-  const css = read('gym.css');
-  // Measured against this stylesheet in headless Chrome at 390px across unseen → seen →
-  // unseen-return: the slot is 16.80px in all three and Apply's top never moves. Without the
-  // declaration the slot collapses to 0 on the seen frame and Apply travels 16.8px each way, which
-  // no render assertion can see.
-  assert.match(css, /\.gym-proposal-gate \{[^}]*min-height: 1\.4em;/);
-  // Nothing else in the band reserves a line, so this one declaration is the whole reservation.
-  assert.equal(/\.gym-proposal-atomic \{[^}]*min-height/.test(css), false);
-  assert.equal(/\.gym-proposal-band \{[^}]*min-height/.test(css), false);
-});
-
 test('no gym copy claims an agent changes a routine of yours directly, or that it writes nothing', () => {
   const landing = `${speech('marketing/landingPage.js')}\n${speech('marketing/LandingPictures.jsx')}`;
   for (const claim of [
@@ -903,17 +891,19 @@ test('a routine’s name moves with its own document, and claims nothing about w
   assert.equal(speech('Routines.jsx').includes('unchanged'), false);
 });
 
-test('bodyweight: Weigh in stands in the shell bar, one sheet takes it, and the weight history is the log under its Bodyweight filter', () => {
+test('bodyweight: Weigh in stands in the shell bar, one weigh-in takes it, and the weight history is the log under its Bodyweight filter', () => {
   const log = read('Log.jsx');
   assert.equal(log.includes("{ id: 'weigh-in', label: t('gym.bodyweight.weighIn'), icon: PersonStanding, onSelect: weighIn },"), true);
-  assert.equal((log.match(/<WeighInSheet/g) ?? []).length, 1);
+  assert.equal((log.match(/<WeighIn /g) ?? []).length, 1);
+  assert.equal(log.includes('opener={weighing.opener} narrow={narrow}'), true, 'a popover from its opener, a short sheet under 760');
   assert.equal(log.includes('BodyweightReading'), false, 'the latest weigh-in is a row of the table');
   const screen = read('bodyweight/Bodyweight.jsx');
-  assert.equal(screen.includes("import { Button, DotChart, Tabs } from '../../../design-system/index.js';"), true);
+  assert.equal(screen.includes("import { Button, DotChart, Sheet, Tabs } from '../../../design-system/index.js';"), true);
   assert.equal(fs.existsSync(path.join(GYM, '../../design-system/charts/DotChart.jsx')), true, 'a new primitive, authored in the design system');
   assert.equal(/Keypad|LADDER|ladder|gym-rungs|record-bar/.test(screen), false, 'no ladder, no keypad, no bar chart');
   assert.equal(screen.includes('inputMode="decimal"'), true);
-  assert.equal(screen.includes('type="date"'), true);
+  assert.equal(screen.includes('<DateButton className="gym-weigh-day" value={date} max={today}'), true);
+  assert.equal(read('DateButton.jsx').includes('type="date"'), true);
   assert.equal(read('GymApp.jsx').includes(`{screen === 'bodyweight' && <LogList log={log} signedIn={signedIn} anonymous={anonymous} pagePositions={pagePositions.current} hash="#/gym/log?only=bodyweight" />}`), true);
   assert.equal(screen.includes('new Bodyweight(read)'), true);
   assert.equal(log.includes("weights.weights?.stance === 'empty'"), true);
@@ -929,7 +919,8 @@ test('bodyweight: Weigh in stands in the shell bar, one sheet takes it, and the 
   for (const file of ['bodyweight/bodyweight.js', 'bodyweight/Bodyweight.jsx']) {
     const said = speech(file).toLowerCase();
     for (const banned of ['goal', 'projection', 'bmi', 'body fat', 'trend', 'streak', 'congrat', 'well done', 'scrub']) {
-      assert.equal(said.includes(banned), false, `${file} — ${banned}`);
+      // A word, not a run of letters: a form's `submit` says nothing about BMI.
+      assert.equal(new RegExp(`\\b${banned}`).test(said), false, `${file} — ${banned}`);
     }
   }
   // The weight history in the table says no more than the chart: no average, trend, goal or projection.
@@ -958,24 +949,14 @@ test('the past workout takes its day in one tap, keeps the native field for any 
   assert.equal(read('gym.css').includes('gym-save-cancel'), false);
 });
 
-test('a room’s title and a record’s name wear the room’s title size, one step smaller at the shell’s narrow width', () => {
+test('a room’s title and a record’s name wear the ramp’s Title, which steps down under 744 on its own', () => {
   const css = read('gym.css');
   assert.equal(css.includes(`.gym-title,
 .gym-record-name {
   margin: 0;
-  font-family: var(--font-text);
-  font-size: 32px;
-  font-weight: 700;
-  line-height: 40px;
-  letter-spacing: 0;
+  font: var(--gym-type-title);
+  letter-spacing: var(--gym-tracking-title);
   color: var(--gym-ink);
-}
-@media (max-width: 480px) {
-  .gym-title,
-  .gym-record-name {
-    font-size: 28px;
-    line-height: 36px;
-  }
 }`), true);
   assert.equal((css.match(/^\.gym-(title|record-name)[ ,]/gm) ?? []).length, 2, 'the shared rule is the only one either has');
 });

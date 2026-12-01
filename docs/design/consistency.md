@@ -23,8 +23,10 @@ matching the container does not establish that its inherited text is current.
   - *Approved boards.* The Design System Type study (409:22) still calls the phones out of scope, and the Marketing
     Site redesign READ ME (274:2543) still names Baloo 2. Marketing's Product stories (234:1292, 171:39) show
     screenshots captured in the retired faces. Each needs the owner's call.
-- **F8 · Unused numeral tokens.** `gymTokens.css` declares `--weight-size`, `--weight-leading`
-  and `--reps-size`; no web rule consumes them. Remove them or give them a real consumer.
+- **Faint ink on native.** Web lifted every night tertiary and the family cream's to clear 4.5:1 (`#8B8984` family night,
+  `#77684E` family cream, `#898A8C` journal night, `#8A8F89` gym night). iOS still draws `roadmap/ink-faint` `#7E7C77` /
+  `#92805F`, `journal/ink-faint` `#737476` by night and `shell/ink-faint` `#7E7C77` / `#92805F` (`ios/ios-redesign.md`,
+  `ios/roadmap.md`, `Theme.xcassets`); gym's is D4 below.
 - **4j · Text scaling.** Check iOS layout reflow against the shared Dynamic Type ramp and
   web text resizing across the gym's pixel-sized type.
 - **Published clay tokens.** Reconcile Design System `surface/card` dark mode with web's
@@ -2421,6 +2423,26 @@ Android. It and the product differ in these places.
   - Under 1360 a Movement filter shows that movement's compact card in place of its chart, a state no frame draws.
 
   The old Record / Log boards and Start here's *02 · The log* paragraph describe the list-and-reader log the table replaced.
+- **Gym web type pass and the lighter shared parts (owner, 2026-12-01).** Web sets every gym word in the gym web type ramp
+  (`--gym-type-*`, `gymTokens.css`: Title, Heading, Subhead, Label, Body, Small, Head, Caption, Entry, at 400 and 500), and
+  the shared parts at 400 and 500: Button and Tag 500, a Toast's sentence 400 and its action 500, Tabs 400, SegmentedControl
+  13/18 at 400. Each ground's `--text-tertiary` clears 4.5:1 on canvas, card and raised: family cream `#77684E`, family
+  night `#8B8984`, journal night `#898A8C`, gym night `#8A8F89`; journal's and gym's days keep `#5E6979` and `#625C58`
+  (`guidelines/system-architecture.md`). Where the drawings differ:
+  - The Design System library carries the parts, the `Gym/Web/*` styles and the gym night tertiary, and waits for the
+    owner's Publish. Until then the product files draw Buttons at 700 (the Gym file's Button `2307:21735` says *Weight is
+    always 700*), Tabs at 700, the gym night tertiary at `#898E88`, and no lifted tertiary for roadmap or journal.
+  - Still bold in the library and in code, outside the owner's approval: the Dialog title, the Tooltip, the `Display/*` and
+    `Shell/*` styles, and the Input's field label, which the gym's movement form label (`.gym-name-label`) matches.
+  - WL.15 aligns the shell bar's Weigh in popover with the right edge of the room's actions; the build keeps a popover under
+    its opener and 16px inside the page, which puts it 40px further right at 1440.
+  - WL.4 draws the rail's window chips and Record ↗ at 500; the build sets the chips at Small 400, as the ramp's chips are,
+    and Record at Label.
+  - Share log draws Back with a chevron in secondary ink; the build's Back, the one every pushed page shares, keeps its
+    arrow in link ink. The frames name the History and Updates pairs a radiogroup; the build's are buttons that say
+    `aria-pressed`, as before.
+  - Share log's live-updates boards (`513:1886`, `513:2054`, `513:1938`, `513:2100`), its link and revoked boards and the
+    recipient boards still draw the old type; the build gives them the ramp.
 - **F59 · Web navigation.** The owner deferred navigation changes. Reconcile narrow Coach
   shortcuts, contextual rail, public-reader chrome, back glyphs, sheet scrims and the empty-filter
   Log footer. Preserve Rename, More movement facts and contextual Log/Workout actions where a

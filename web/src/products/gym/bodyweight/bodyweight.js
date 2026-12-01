@@ -7,7 +7,6 @@ import { inDisplayUnit, LB, weightUnit } from '../units.js';
 
 export const BODYWEIGHT_TITLE = t('gym.bodyweight.title');
 export const WEIGH_IN_VERB = t('gym.bodyweight.weighIn');
-export const DATE_LABEL = t('gym.bodyweight.date');
 export const SAVE_VERB = t('gym.bodyweight.save');
 export const NO_WEIGH_INS = t('gym.bodyweight.empty');
 export const NO_WEIGH_INS_LINE = t('gym.bodyweight.emptyLine');

@@ -45,7 +45,7 @@ export function FixSheet({ set, ordinal, movement, day, exercise = null, note = 
   return (
     <Sheet label={title} onClose={onClose} className="gym-fix-sheet">
       <form onSubmit={save}>
-        <header className="gym-fix-sheet-head">
+        <header className="gym-sheet-bar">
           <button type="button" onClick={onClose} disabled={busy}>{t('gym.common.cancel')}</button>
           <span><strong>{title}</strong><small>{t('gym.logbook.fixSubtitle', { ordinal, movement, day })}</small></span>
           <button type="submit" className="is-save" disabled={busy || Boolean(noteRefusal)}>{t('gym.common.save')}</button>

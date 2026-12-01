@@ -340,13 +340,13 @@ test('Chromium 1440: a weigh-in opened from the table and a refused weigh-in are
   const page = await tab('#/gym');
   await withBrowserErrors(page, async () => {
     await page.locator('.gym-day.is-weigh-in .gym-fact.is-door').click();
-    const sheet = page.getByRole('dialog', { name: 'Weigh in' });
-    await sheet.waitFor();
-    await sheet.getByRole('textbox').fill('1000');
-    await sheet.getByRole('button', { name: 'Save', exact: true }).click();
+    const popover = page.getByRole('dialog', { name: 'Fix weigh-in' });
+    await popover.waitFor();
+    await popover.getByRole('textbox').fill('1000');
+    await popover.getByRole('button', { name: 'Save', exact: true }).click();
     await page.locator('.gym-weigh-refusal').waitFor();
     assert.deepEqual(await steps(page, 'gym_action'), [{ screen: 'log', action: 'fix', item: 'weigh_in' }, { operation: 'bodyweight-save', outcome: 'refused', code: 'domain' }]);
-    await sheet.getByRole('button', { name: 'Close' }).click();
+    await popover.getByRole('button', { name: 'Cancel', exact: true }).click();
 
     await page.evaluate(() => { window.location.hash = '#/gym/session/ses_upper/set/set_gone_0001/edit'; });
     await page.locator('.gym-log-notice').filter({ hasText: 'That set isn’t in this workout any more.' }).waitFor();
@@ -429,6 +429,90 @@ test('Chromium 390: a movement line’s ⋯ adds a set in the sheet, prefilled f
       && [...document.querySelectorAll('[data-session="ses_upper"] .gym-move')][1]?.querySelectorAll('.gym-cell').length === 5);
     assert.deepEqual(await row.locator('.gym-cell').allTextContents(), ['70 × 8', '70 × 8', '70 × 8', '70 × 7', '70 × 7']);
     assert.deepEqual(await steps(page, 'gym_log_set'), [{ action: 'add', outcome: 'ok' }]);
+  });
+});
+
+// Today, as the browser's own date field writes it.
+const todayText = () => { const day = new Date(); return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`; };
+
+test('Chromium 1440: Weigh in is a popover under the shell bar’s Weigh in, typed and saved into the table, then fixed from its band and deleted with Undo', async (t) => {
+  const { tab } = await browserWith(t, { width: 1440, height: 900, rows: week(), colorScheme: 'dark' });
+  const page = await tab('#/gym');
+  await withBrowserErrors(page, async () => {
+    await page.locator('[data-session="ses_upper"]').waitFor();
+    const opener = page.locator('.wm-head-actions-wide').getByRole('button', { name: 'Weigh in', exact: true });
+    await opener.click();
+    const popover = page.getByRole('dialog', { name: 'Weigh in' });
+    await popover.waitFor();
+    await page.waitForFunction(() => document.activeElement?.classList.contains('gym-weigh-input'));
+    const [box, at] = [await popover.boundingBox(), await opener.boundingBox()];
+    assert.ok(Math.round(box.width) === 320 && box.y >= at.y + at.height && box.y <= at.y + at.height + 12 && box.x + box.width <= 1440 - 16, JSON.stringify({ box, at }));
+    assert.equal(await popover.evaluate((dialog) => dialog.matches(':popover-open') && !dialog.matches(':modal')), true, 'a popover the page stays live under');
+    assert.equal(await popover.locator('.gym-weigh-day button').getAttribute('aria-label'), 'Date: Today');
+    await page.keyboard.type('80.9');
+    assert.deepEqual(await popover.locator('.gym-weigh-input').evaluate((input) => [getComputedStyle(input).fontSize, getComputedStyle(input).fontWeight, getComputedStyle(input).borderBottomColor !== getComputedStyle(input).color]),
+      ['32px', '400', true], 'Entry at 400, underlined');
+    await shot(page, 'weigh-in-1440');
+    await page.keyboard.press('Enter');
+    await popover.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Weigh in', undefined, { timeout: 3000 });
+    const band = page.locator(`.gym-day.is-weigh-in[data-day="${todayText()}"]`);
+    await band.waitFor();
+    assert.equal((await band.locator('.gym-fact').textContent()).trim(), '80.9');
+
+    await band.locator('.gym-fact.is-door').click();
+    const fix = page.getByRole('dialog', { name: 'Fix weigh-in' });
+    await fix.waitFor();
+    assert.equal(await band.evaluate((day) => day.classList.contains('is-weighing')), true, 'the band takes the brand edge while its weigh-in is open');
+    assert.equal(await fix.getByRole('textbox').inputValue(), '80.9');
+    assert.deepEqual(await fix.locator('.gym-weigh-foot').evaluate((foot) => [...foot.children].map((each) => each.textContent)), ['Delete weigh-in', 'Cancel', 'Save']);
+    await shot(page, 'fix-weigh-in-1440');
+    await page.keyboard.press('Escape');
+    await fix.waitFor({ state: 'detached' });
+    assert.equal(await band.evaluate((day) => day.classList.contains('is-weighing')), false);
+
+    await band.locator('.gym-fact.is-door').click();
+    await fix.getByRole('button', { name: 'Delete weigh-in', exact: true }).click();
+    await page.getByRole('button', { name: 'Undo', exact: true }).waitFor();
+    await band.waitFor({ state: 'detached' });
+    assert.deepEqual(await steps(page, 'gym_action'), [
+      { screen: 'log', action: 'open', item: 'weigh_in' }, { operation: 'bodyweight-save', outcome: 'saved-local' },
+      { screen: 'log', action: 'fix', item: 'weigh_in' }, { screen: 'log', action: 'fix', item: 'weigh_in' }, { operation: 'delete', outcome: 'held' }]);
+  });
+});
+
+test('Chromium 390: Weigh in is a short sheet with Cancel | Weigh in | Save in its head, and Fix weigh-in puts Delete weigh-in last', async (t) => {
+  const { tab } = await browserWith(t, { width: 390, height: 844, rows: week(), colorScheme: 'dark' });
+  const page = await tab('#/gym');
+  await withBrowserErrors(page, async () => {
+    await page.locator('[data-session="ses_upper"]').waitFor();
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Weigh in', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Weigh in' });
+    await sheet.waitFor();
+    await page.waitForFunction(() => document.activeElement?.classList.contains('gym-weigh-input'));
+    assert.deepEqual(await sheet.locator('.gym-sheet-bar').evaluate((bar) => [...bar.children].map((each) => each.textContent)), ['Cancel', 'Weigh in', 'Save']);
+    const box = await sheet.boundingBox();
+    assert.ok(box.y > 844 / 2 && Math.round(box.y + box.height) === 844, `a short sheet, its head in the lower half (${JSON.stringify(box)})`);
+    assert.equal(await sheet.locator('.gym-weigh-input').evaluate((input) => getComputedStyle(input).fontSize), '28px');
+    await page.keyboard.type('81.2');
+    await shot(page, 'weigh-in-390');
+    await sheet.getByRole('button', { name: 'Save', exact: true }).click();
+    await sheet.waitFor({ state: 'detached' });
+    const band = page.locator(`.gym-day.is-weigh-in[data-day="${todayText()}"]`);
+    await band.waitFor();
+
+    await band.locator('.gym-fact.is-door').click();
+    const fix = page.getByRole('dialog', { name: 'Fix weigh-in' });
+    await fix.waitFor();
+    assert.equal(await fix.locator('form > :last-child').textContent(), 'Delete weigh-in');
+    await shot(page, 'fix-weigh-in-390');
+    await fix.getByRole('button', { name: 'Delete weigh-in', exact: true }).click();
+    await page.getByRole('button', { name: 'Undo', exact: true }).waitFor();
+    await band.waitFor({ state: 'detached' });
+    assert.deepEqual(await steps(page, 'gym_action'), [
+      { screen: 'log', action: 'open', item: 'weigh_in' }, { operation: 'bodyweight-save', outcome: 'saved-local' },
+      { screen: 'log', action: 'fix', item: 'weigh_in' }, { operation: 'delete', outcome: 'held' }]);
   });
 });
 

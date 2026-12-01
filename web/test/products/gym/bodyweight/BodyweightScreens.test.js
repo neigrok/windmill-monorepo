@@ -13,7 +13,7 @@ const weighIns = (entries) => entries.map(({ dateLocal, weightKg, recordedAt }) 
 
 const quietLog = () => roomLog();
 
-const sheetOf = (tree) => elementsOf(tree).find((each) => typeof each.type === 'function' && each.type.name === 'WeighInSheet');
+const sheetOf = (tree) => elementsOf(tree).find((each) => typeof each.type === 'function' && each.type.name === 'WeighIn');
 const chartOf = (tree) => elementsOf(tree).find((each) => typeof each.type === 'function' && each.type.name === 'DotChart');
 
 // The log drawn whole, and the rail's chart drawn from the same weigh-ins.
@@ -66,7 +66,7 @@ test('the shell bar’s Weigh in opens one sheet beside Add past workout, and th
   assert.equal(sheetOf(screen.tree), undefined, 'the sheet closes on a landed write');
   assert.deepEqual(weighInBands(screen.tree), [{ kind: 'weigh-in', day: TODAY, weightKg: 82.4, changeKg: null, sinceDays: null }]);
   getRoomActions().find((action) => action.id === 'weigh-in').onSelect();
-  assert.equal(elementsOf(screen.tree).filter((each) => each.type?.name === 'WeighInSheet').length, 1);
+  assert.equal(elementsOf(screen.tree).filter((each) => each.type?.name === 'WeighIn').length, 1);
   sheetOf(screen.tree).props.onClose();
   assert.equal(sheetOf(screen.tree), undefined);
   screen.unmount();
@@ -90,96 +90,114 @@ test('a refused save shows the log’s own sentence in the sheet and leaves it o
   assert.deepEqual(gym.owed(), []);
 });
 
-test('the sheet: a plain decimal field with no hint, a date defaulting to today, refusals one at a time on Save', async (t) => {
-  browserWith();
-  const { WeighInSheet } = await loadScreen('products/gym/bodyweight/Bodyweight.jsx');
-  const saved = [];
-  const screen = renderHook(t, () => WeighInSheet({ onSave: async (write) => { saved.push(write); return null; }, onClose: () => {} }));
+// The weigh-in's parts as the popover and the sheet hand them out: its field, its day, its form and what it says.
+const weighParts = (tree) => ({
+  input: findByClass(tree, 'gym-weigh-input')[0],
+  day: elementsOf(tree).find((each) => each.type?.name === 'DateButton') ?? null,
+  submit: () => elementsOf(tree).find((each) => each.type === 'form').props.onSubmit({ preventDefault() {} }),
+  refusal: findByClass(tree, 'gym-weigh-refusal').map(textOf)[0] ?? null,
+});
 
-  const input = findByClass(screen.tree, 'gym-weigh-input')[0];
-  assert.equal(input.props.inputMode, 'decimal');
-  assert.equal(input.props.type, 'text');
+test('Weigh in: a plain decimal field with no hint, a day defaulting to today, refusals one at a time on Save', async (t) => {
+  browserWith();
+  const { WeighIn } = await loadScreen('products/gym/bodyweight/Bodyweight.jsx');
+  const saved = [];
+  const screen = renderHook(t, () => WeighIn({ onSave: async (write) => { saved.push(write); return null; }, onClose: () => {} }));
+  const parts = () => weighParts(screen.tree);
+
+  assert.deepEqual({ type: parts().input.props.type, inputMode: parts().input.props.inputMode, autoFocus: parts().input.props.autoFocus },
+    { type: 'text', inputMode: 'decimal', autoFocus: true });
   assert.equal(findByClass(screen.tree, 'gym-weigh-hint').length, 0, 'both separators read; the field shows what was typed');
-  assert.equal(findByClass(screen.tree, 'gym-weigh-date-input')[0].props.type, 'date');
-  assert.equal(findByClass(screen.tree, 'gym-weigh-date-input')[0].props.value, TODAY);
-  assert.equal(findByClass(screen.tree, 'gym-weigh-date-input')[0].props.max, TODAY, 'the picker’s range ends today');
+  assert.deepEqual({ value: parts().day.props.value, max: parts().day.props.max, label: parts().day.props.label },
+    { value: TODAY, max: TODAY, label: 'Date: Today' }, 'the picker’s range ends today, and the day reads Today');
+  assert.equal(textOf(findByClass(screen.tree, 'gym-weigh-title')[0]), 'Weigh in');
   assert.equal(findByClass(screen.tree, 'gym-rungs').length, 0, 'no ladder');
   assert.equal(findByClass(screen.tree, 'gym-weigh-delete').length, 0, 'nothing to delete from a new weigh-in');
+  assert.deepEqual(elementsOf(screen.tree).filter((each) => each.type?.name === 'Button').map((button) => [button.props.variant ?? 'primary', button.props.size, button.props.type ?? 'button', button.props.children]),
+    [['ghost', 'sm', 'button', 'Cancel'], ['primary', 'sm', 'submit', 'Save']], 'Cancel and Save at the foot, no full-width button');
 
-  findByClass(screen.tree, 'gym-weigh-save')[0].props.onClick();
-  await settle();
-  assert.equal(textOf(findByClass(screen.tree, 'gym-weigh-refusal')[0]), 'That is not a number yet.');
+  await parts().submit();
+  assert.equal(parts().refusal, 'That is not a number yet.');
   assert.deepEqual(saved, []);
 
-  findByClass(screen.tree, 'gym-weigh-input')[0].props.onChange({ target: { value: '82,4,1' } });
-  assert.equal(findByClass(screen.tree, 'gym-weigh-refusal').length, 0, 'typing clears the refusal');
-  findByClass(screen.tree, 'gym-weigh-save')[0].props.onClick();
-  await settle();
-  assert.equal(textOf(findByClass(screen.tree, 'gym-weigh-refusal')[0]), 'One decimal point only.');
+  parts().input.props.onChange({ target: { value: '82,4,1' } });
+  assert.equal(parts().refusal, null, 'typing clears the refusal');
+  await parts().submit();
+  assert.equal(parts().refusal, 'One decimal point only.');
 
-  findByClass(screen.tree, 'gym-weigh-input')[0].props.onChange({ target: { value: '482' } });
-  findByClass(screen.tree, 'gym-weigh-save')[0].props.onClick();
-  await settle();
-  assert.equal(textOf(findByClass(screen.tree, 'gym-weigh-refusal')[0]), 'Between 20 and 400 kg — check the number.');
+  parts().input.props.onChange({ target: { value: '482' } });
+  await parts().submit();
+  assert.equal(parts().refusal, 'Between 20 and 400 kg — check the number.');
 
-  findByClass(screen.tree, 'gym-weigh-input')[0].props.onChange({ target: { value: '82,4' } });
+  parts().input.props.onChange({ target: { value: '82,4' } });
   const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
-  findByClass(screen.tree, 'gym-weigh-date-input')[0].props.onChange({ target: { value: gymMoment(tomorrow.getTime()).today.text } });
-  assert.equal(findByClass(screen.tree, 'gym-weigh-refusal').length, 0, 'changing the date clears the refusal');
-  findByClass(screen.tree, 'gym-weigh-save')[0].props.onClick();
-  await settle();
-  assert.equal(textOf(findByClass(screen.tree, 'gym-weigh-refusal')[0]), 'A weigh-in is not a forecast — today or earlier.');
+  parts().day.props.onChange(gymMoment(tomorrow.getTime()).today.text);
+  assert.equal(parts().refusal, null, 'changing the day clears the refusal');
+  await parts().submit();
+  assert.equal(parts().refusal, 'A weigh-in is not a forecast — today or earlier.');
   assert.deepEqual(saved, [], 'a forecast never reaches the log');
 
-  findByClass(screen.tree, 'gym-weigh-date-input')[0].props.onChange({ target: { value: '2026-08-20' } });
-  findByClass(screen.tree, 'gym-weigh-save')[0].props.onClick();
+  parts().day.props.onChange('2026-08-20');
+  assert.equal(parts().day.props.label, 'Date: Thu 20 Aug', 'another day reads as itself');
+  await parts().submit();
   await settle();
-  assert.equal(saved.length, 1);
-  assert.equal(saved[0].dateLocal, '2026-08-20');
-  assert.equal(saved[0].weightKg, 82.4);
-  assert.equal(saved[0].recordedAt, undefined, 'the commit supplies its own timestamp');
+  assert.deepEqual(saved.map(({ dateLocal, weightKg, recordedAt }) => ({ dateLocal, weightKg, recordedAt })),
+    [{ dateLocal: '2026-08-20', weightKg: 82.4, recordedAt: undefined }], 'the commit supplies its own timestamp');
 });
 
 test('a unit change converts an edited field without changing its kilogram amount on Save', async (t) => {
   browserWith();
-  const { WeighInSheet } = await loadScreen('products/gym/bodyweight/Bodyweight.jsx');
+  const { WeighIn } = await loadScreen('products/gym/bodyweight/Bodyweight.jsx');
   const saved = [];
   let unit = 'kg';
-  const screen = renderHook(t, () => WeighInSheet({ unit, fixedDate: '2026-08-20',
+  const screen = renderHook(t, () => WeighIn({ unit, fixedDate: '2026-08-20',
     onSave: async (write) => { saved.push(write); return null; }, onClose: () => {},
   }));
   const input = () => findByClass(screen.tree, 'gym-weigh-input')[0];
   input().props.onChange({ target: { value: '80' } });
   unit = 'lb';
   screen.redraw();
-  assert.equal(input().props.value, '176.4');
-  assert.equal(input().props['aria-label'], 'Bodyweight in lb');
-  await findByClass(screen.tree, 'gym-weigh-save')[0].props.onClick();
+  assert.deepEqual({ value: input().props.value, label: input().props['aria-label'], chars: input().props.style['--gym-weigh-chars'] },
+    { value: '176.4', label: 'Bodyweight in lb', chars: 5 }, 'the field is as wide as the number it holds');
+  await weighParts(screen.tree).submit();
   assert.deepEqual(saved, [{ dateLocal: '2026-08-20', weightKg: 80 }]);
 });
 
-test('the same sheet from a dot: the date fixed, the number prefilled, and a delete that is one press', async (t) => {
+test('Fix weigh-in: the day its own, the number prefilled, and a delete that is one press, at the foot’s left or last in the sheet', async (t) => {
   browserWith();
-  const { WeighInSheet } = await loadScreen('products/gym/bodyweight/Bodyweight.jsx');
+  const { WeighIn } = await loadScreen('products/gym/bodyweight/Bodyweight.jsx');
   const deleted = [];
-  const screen = renderHook(t, () => WeighInSheet({
+  let narrow = false;
+  const screen = renderHook(t, () => WeighIn({
     entry: { dateLocal: '2026-08-20', weightKg: 82.45, recordedAt: 1 },
     fixedDate: '2026-08-20',
+    narrow,
     onSave: async () => null,
     onDelete: (dateLocal) => { deleted.push(dateLocal); },
     onClose: () => {},
   }));
   assert.equal(findByClass(screen.tree, 'gym-weigh-input')[0].props.value, '82.45');
-  assert.equal(findByClass(screen.tree, 'gym-weigh-date-input').length, 0, 'the date is fixed to that day');
-  assert.equal(textOf(findByClass(screen.tree, 'gym-weigh-date-fixed')[0]), 'Thu 20 Aug');
-  assert.equal(textOf(findByClass(screen.tree, 'gym-weigh-delete')[0]), 'Delete weigh-in');
+  assert.equal(weighParts(screen.tree).day, null, 'the day is fixed to the weigh-in’s own');
+  assert.equal(textOf(findByClass(screen.tree, 'gym-weigh-day')[0]), 'Thu 20 Aug');
+  assert.equal(textOf(findByClass(screen.tree, 'gym-weigh-title')[0]), 'Fix weigh-in');
+  const foot = findByClass(screen.tree, 'gym-weigh-foot')[0];
+  assert.deepEqual(elementsOf(foot).slice(1).map((each) => each.props.className ?? each.props.children), ['gym-weigh-delete', 'Cancel', 'Save'], 'Delete on the foot’s left');
 
-  // No question in front of an act the window can take back, and Save never leaves to make room for one.
+  // No question in front of an act the window can take back.
   findByClass(screen.tree, 'gym-weigh-delete')[0].props.onClick();
   await settle();
   assert.deepEqual(deleted, ['2026-08-20']);
   assert.equal(findByClass(screen.tree, 'gym-confirm').length, 0);
-  assert.equal(findByClass(screen.tree, 'gym-weigh-save').length, 1);
+
+  narrow = true;
+  screen.redraw();
+  const sheet = elementsOf(screen.tree)[0];
+  assert.deepEqual({ type: sheet.type.name, label: sheet.props.label }, { type: 'Sheet', label: 'Fix weigh-in' });
+  const bar = findByClass(screen.tree, 'gym-sheet-bar')[0];
+  assert.deepEqual(elementsOf(bar).filter((each) => each.type === 'button').map((button) => [button.props.type, textOf(button)]),
+    [['button', 'Cancel'], ['submit', 'Save']], 'Cancel | Fix weigh-in | Save in the sheet’s head');
+  const form = elementsOf(screen.tree).find((each) => each.type === 'form');
+  assert.equal(form.props.children.filter(Boolean).at(-1).props.className, 'gym-weigh-delete', 'Delete weigh-in last');
 });
 
 test('the chart: a dot per weigh-in in the stated window, its caption and gap, and a dot opening its weigh-in', async (t) => {
