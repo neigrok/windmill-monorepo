@@ -26,7 +26,7 @@ struct CoachDraftsCard: View {
   }
   var card: some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text(String(localized: "\(routines.count) new routines", locale: .copy)).font(.footnote.weight(.semibold)).textCase(.uppercase)
+      Text(String(localized: "\(routines.count) new routines", locale: .app)).font(.footnote.weight(.semibold)).textCase(.uppercase)
         .foregroundStyle(GymPalette.accent).padding(.bottom, 12)
       ForEach(Array(routines.enumerated()), id: \.offset) { index, routine in
         Divider().overlay(GymPalette.line)

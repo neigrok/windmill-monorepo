@@ -95,12 +95,12 @@ extension ListedRoadmap {
 extension Counts {
   var progress: String {
     if total == 0 { return String(localized: "No steps yet") }
-    return String(localized: "\(done) of \(total) done", locale: .copy,
+    return String(localized: "\(done) of \(total) done", locale: .app,
                   comment: "How many are done, of how many: a roadmap's steps under its name, and the steps a step requires")
   }
 
   var tally: String {
     if total == 0 { return String(localized: "No steps yet") }
-    return String(localized: "\(done) of \(total)", locale: .copy, comment: "How many of a roadmap's steps are done, of how many, under its name in the title menu")
+    return String(localized: "\(done) of \(total)", locale: .app, comment: "How many of a roadmap's steps are done, of how many, under its name in the title menu")
   }
 }

@@ -103,7 +103,7 @@ struct DestructiveQuestion: ViewModifier {
 
   static func workoutMessage(sets: Int) -> String {
     if sets == 0 { return String(localized: "This deletes the workout. You can’t undo this.") }
-    return String(localized: "This deletes the workout and its \(sets) sets. You can’t undo this.", locale: .copy)
+    return String(localized: "This deletes the workout and its \(sets) sets. You can’t undo this.", locale: .app)
   }
 
   func body(content: Content) -> some View {

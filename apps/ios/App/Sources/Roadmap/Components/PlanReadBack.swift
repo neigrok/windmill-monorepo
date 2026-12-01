@@ -14,10 +14,10 @@ struct PlanCounts: View {
 
   var body: some View {
     Group {
-      LabeledContent("Steps", value: steps.formatted()).accessibilityIdentifier("roadmap-plan-steps")
-      if branches > 0 { LabeledContent("Branches", value: branches.formatted()).accessibilityIdentifier("roadmap-plan-branches") }
-      if done > 0 { LabeledContent("Already done", value: done.formatted()).accessibilityIdentifier("roadmap-plan-done") }
-      if notes > 0 { LabeledContent("Lines kept as notes", value: notes.formatted()).accessibilityIdentifier("roadmap-plan-notes") }
+      LabeledContent("Steps", value: steps.formatted(.number.locale(.app))).accessibilityIdentifier("roadmap-plan-steps")
+      if branches > 0 { LabeledContent("Branches", value: branches.formatted(.number.locale(.app))).accessibilityIdentifier("roadmap-plan-branches") }
+      if done > 0 { LabeledContent("Already done", value: done.formatted(.number.locale(.app))).accessibilityIdentifier("roadmap-plan-done") }
+      if notes > 0 { LabeledContent("Lines kept as notes", value: notes.formatted(.number.locale(.app))).accessibilityIdentifier("roadmap-plan-notes") }
     }.foregroundStyle(RoadmapPalette.ink).listRowBackground(RoadmapPalette.card)
   }
 }

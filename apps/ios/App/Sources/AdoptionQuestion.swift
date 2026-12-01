@@ -14,14 +14,14 @@ struct AdoptionQuestion: Equatable {
   ]
   // The kinds the question names, in the order it names them, each counted in its own words.
   static let named: [(type: String, counted: (Int) -> String)] = [
-    (Session.type, { String(localized: "\($0) workouts", locale: .copy) }),
-    (Routine.type, { String(localized: "\($0) routines", locale: .copy) }),
-    (WeighIn.type, { String(localized: "\($0) weigh-ins", locale: .copy) }),
-    (Exercise.type, { String(localized: "\($0) movements", locale: .copy) }),
-    (Note.type, { String(localized: "\($0) notes", locale: .copy) }),
-    (Page.type, { String(localized: "\($0) journal pages", locale: .copy) }),
-    (RoadmapEntry.type, { String(localized: "\($0) roadmaps", locale: .copy) }),
-    (RoadmapDomain.CoachThread.type, { String(localized: "\($0) conversations", locale: .copy) }),
+    (Session.type, { String(localized: "\($0) workouts", locale: .app) }),
+    (Routine.type, { String(localized: "\($0) routines", locale: .app) }),
+    (WeighIn.type, { String(localized: "\($0) weigh-ins", locale: .app) }),
+    (Exercise.type, { String(localized: "\($0) movements", locale: .app) }),
+    (Note.type, { String(localized: "\($0) notes", locale: .app) }),
+    (Page.type, { String(localized: "\($0) journal pages", locale: .app) }),
+    (RoadmapEntry.type, { String(localized: "\($0) roadmaps", locale: .app) }),
+    (RoadmapDomain.CoachThread.type, { String(localized: "\($0) conversations", locale: .app) }),
   ]
   let phrase: String
   let kinds: Int
@@ -33,7 +33,7 @@ struct AdoptionQuestion: Equatable {
     let parts = Self.rooms.compactMap { counts[$0.room] }.flatMap { room in
       let held = Self.named.compactMap { type, counted in room[type].flatMap { $0 > 0 ? ($0, counted($0)) : nil } }
       let changes = room.filter { $0.key != JournalState.type }.values.reduce(0, +)
-      return held.isEmpty ? [(changes, String(localized: "\(changes) changes", locale: .copy))] : held
+      return held.isEmpty ? [(changes, String(localized: "\(changes) changes", locale: .app))] : held
     }
     phrase = Self.joined(parts.map(\.1))
     kinds = parts.count

@@ -31,11 +31,12 @@ struct WorkoutControl: ControlWidget {
 
 // The ledger's current row outside the app: the Lock Screen card (04.7) and the expanded Island (04.6) each draw the
 // movement's rest target static under the since clock. The Island's fixed shape holds its regions at .xxLarge text and the
-// compact Island its clocks at .caption, its slots too narrow to scale. Neither says what is unsent; the room does.
+// compact Island its clocks at .caption, its slots too narrow to scale. Neither says what is unsent; the room does. Each
+// region, a view of its own, formats in the app's locale.
 struct WorkoutActivityWidget: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: WorkoutActivityAttributes.self) { context in
-      WorkoutLockScreenCard(state: context.state, isStale: context.isStale)
+      WorkoutLockScreenCard(state: context.state, isStale: context.isStale).environment(\.locale, .app)
         .activityBackgroundTint(GymPalette.card)
         .widgetURL(WorkoutActivityAttributes.workoutURL)
     } dynamicIsland: { context in
@@ -47,15 +48,15 @@ struct WorkoutActivityWidget: Widget {
             } else {
               Text(context.state.movement).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
               if let place = context.state.place {
-                Text(place.uppercased()).font(.caption2).monospacedDigit().tracking(0.7).foregroundStyle(.secondary).lineLimit(1)
+                Text(place.uppercased(with: .app)).font(.caption2).monospacedDigit().tracking(0.7).foregroundStyle(.secondary).lineLimit(1)
                   .minimumScaleFactor(0.7)
               }
             }
-          }.padding(.leading, 4).dynamicTypeSize(...DynamicTypeSize.xxLarge)
+          }.padding(.leading, 4).dynamicTypeSize(...DynamicTypeSize.xxLarge).environment(\.locale, .app)
         }
         DynamicIslandExpandedRegion(.trailing) {
           WorkoutRestClock(state: context.state, numeral: .title.weight(.heavy), target: .caption)
-            .frame(maxWidth: 120, alignment: .trailing).padding(.trailing, 4).dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .frame(maxWidth: 120, alignment: .trailing).padding(.trailing, 4).dynamicTypeSize(...DynamicTypeSize.xxLarge).environment(\.locale, .app)
         }
         DynamicIslandExpandedRegion(.bottom) {
           Group {
@@ -71,15 +72,16 @@ struct WorkoutActivityWidget: Widget {
               }.buttonStyle(.plain).accessibilityLabel("Log set").accessibilityValue(context.state.effort ?? "")
             }
           }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10).padding(.horizontal, 4).dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .environment(\.locale, .app)
         }
       } compactLeading: {
         HStack(spacing: 4) {
           Image(systemName: "dumbbell.fill").foregroundStyle(GymPalette.accent)
           WorkoutActivityClock(name: "Workout time", from: context.state.startedAt, until: context.state.staleAt).frame(maxWidth: 52)
-        }.font(.caption).dynamicTypeSize(.large)
+        }.font(.caption).dynamicTypeSize(.large).environment(\.locale, .app)
       } compactTrailing: {
         WorkoutActivityClock.rest(context.state)
-          .font(.caption).dynamicTypeSize(.large).frame(maxWidth: 52)
+          .font(.caption).dynamicTypeSize(.large).frame(maxWidth: 52).environment(\.locale, .app)
       } minimal: {
         Image(systemName: "dumbbell.fill").foregroundStyle(GymPalette.accent)
           .accessibilityLabel("Workout in progress")

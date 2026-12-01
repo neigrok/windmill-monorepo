@@ -75,7 +75,7 @@ struct RoadmapBoard: View {
                    identifier: "roadmap-branch") { roadmap.reading.clearBranch() }
         }
         if !shown.kinds.isEmpty {
-          narrowed(String(localized: "Showing \(shown.kinds.formatted(.list(type: .and)))", comment: "The Board's first row while a kind filter narrows it: the kinds shown"),
+          narrowed(String(localized: "Showing \(shown.kinds.formatted(.list(type: .and).locale(.app)))", comment: "The Board's first row while a kind filter narrows it: the kinds shown"),
                    identifier: "roadmap-showing") { roadmap.reading.clearKinds(from: .row) }
         }
         ForEach(shown.groups) { group in
@@ -139,7 +139,7 @@ struct RoadmapBoard: View {
       }
     } description: {
       if recovery != .search {
-        Text(String(localized: "Showing \(kinds.formatted(.list(type: .and)))", comment: "The Board's first row while a kind filter narrows it: the kinds shown"))
+        Text(String(localized: "Showing \(kinds.formatted(.list(type: .and).locale(.app)))", comment: "The Board's first row while a kind filter narrows it: the kinds shown"))
           .foregroundStyle(RoadmapPalette.inkDim)
       }
     } actions: {

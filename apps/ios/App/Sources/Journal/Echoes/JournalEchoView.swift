@@ -19,7 +19,7 @@ struct JournalEchoTab: View {
     if let page {
       let kindled = echoes.arrivalDay == day
       Button(action: toggle) {
-        Text(page.matches.count.formatted()).font(JournalType.date).monospacedDigit().foregroundStyle(JournalPalette.lamp)
+        Text(page.matches.count.formatted(.number.locale(.app))).font(JournalType.date).monospacedDigit().foregroundStyle(JournalPalette.lamp)
           .padding(.horizontal, 7).frame(minWidth: capsule, minHeight: capsule)
           .background(kindled ? JournalPalette.kindled : JournalPalette.lampSoft, in: Capsule())
           .animation(.easeOut(duration: reduceMotion ? 0.2 : 1.2), value: kindled)
@@ -42,7 +42,7 @@ struct JournalEchoTab: View {
     }
   }
 
-  static func label(_ count: Int) -> String { String(localized: "\(count) passages you wrote before", locale: .copy, comment: "A day's echo count, spoken") }
+  static func label(_ count: Int) -> String { String(localized: "\(count) passages you wrote before", locale: .app, comment: "A day's echo count, spoken") }
 }
 
 // One day's echoes in one stock sheet (Journal · iOS 02.3P–02.6P): passages at .medium, by year at .large, the way back lowered.
@@ -211,10 +211,10 @@ enum JournalEchoStamp {
     let months = monthsApart(older, newer)
     if months == 0 {
       let weeks = max(1, Int((Double(older.days(until: newer)) / 7).rounded()))
-      return String(localized: "\(weeks) WK", locale: .copy, comment: "How long before a passage was written, in weeks: 2 WK")
+      return String(localized: "\(weeks) WK", locale: .app, comment: "How long before a passage was written, in weeks: 2 WK")
     }
-    return months < 12 ? String(localized: "\(months) MO", locale: .copy, comment: "How long before a passage was written, in months: 4 MO")
-      : String(localized: "\(months / 12) YR", locale: .copy, comment: "How long before a passage was written, in years: 2 YR")
+    return months < 12 ? String(localized: "\(months) MO", locale: .app, comment: "How long before a passage was written, in months: 4 MO")
+      : String(localized: "\(months / 12) YR", locale: .app, comment: "How long before a passage was written, in years: 2 YR")
   }
 
   // Months between two days to the nearest month, rounded on the calendar and from zero, so 30 days is one month.
@@ -234,7 +234,7 @@ enum JournalEchoStamp {
     let calendar = Calendar(identifier: .gregorian)
     guard let date = calendar.date(from: DateComponents(timeZone: TimeZone(secondsFromGMT: 0), year: day.year, month: day.month, day: day.day)) else { return "" }
     let formatter = DateFormatter()
-    formatter.calendar = calendar; formatter.timeZone = TimeZone(secondsFromGMT: 0)
+    formatter.locale = .app; formatter.calendar = calendar; formatter.timeZone = TimeZone(secondsFromGMT: 0)
     formatter.dateStyle = .long
     return formatter.string(from: date)
   }

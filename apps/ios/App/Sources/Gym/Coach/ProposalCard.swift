@@ -253,7 +253,7 @@ struct ProposalChanges: View {
     if unchanged > 0 {
       Divider().overlay(GymPalette.line).padding(.leading, column)
       LabeledContent("No change", value: GymCount.of(unchanged, .movement)).padding(.leading, column).padding(.vertical, 12)
-        .accessibilityElement(children: .ignore).accessibilityLabel(String(localized: "No change: \(unchanged) movements", locale: .copy))
+        .accessibilityElement(children: .ignore).accessibilityLabel(String(localized: "No change: \(unchanged) movements", locale: .app))
     }
   }
 }

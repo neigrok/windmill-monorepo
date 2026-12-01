@@ -78,7 +78,7 @@ extension RoadmapModel {
           return String(localized: "\(step) is back · you edited it while it was removed elsewhere",
                         comment: "The band once a step the person changed is back after another device removed it: the step's name")
         }
-        return String(localized: "\(step) synced · it now follows \(followed.formatted(.list(type: .and)))",
+        return String(localized: "\(step) synced · it now follows \(followed.formatted(.list(type: .and).locale(.app)))",
                       comment: "The band once a step the person made or linked lands after a step it required was deleted elsewhere: the step's name, and the steps it follows now")
       }
 
@@ -86,14 +86,14 @@ extension RoadmapModel {
       // follows now; for a step brought back, the band's own sentence (10.4).
       var footer: String {
         guard rule == .follows else { return band }
-        let after = followed.formatted(.list(type: .and))
+        let after = followed.formatted(.list(type: .and).locale(.app))
         let deleted = removed.count == 1
           ? String(localized: "\(removed[0]) was deleted on another device before it synced, so this step now follows \(after).",
                    comment: "A step page's footer: the one step deleted elsewhere that this step was linked from, and the steps it follows now")
-          : String(localized: "\(removed.formatted(.list(type: .and))) were deleted on another device before it synced, so this step now follows \(after).",
+          : String(localized: "\(removed.formatted(.list(type: .and).locale(.app))) were deleted on another device before it synced, so this step now follows \(after).",
                    comment: "A step page's footer: the steps deleted elsewhere that this step was linked from, and the steps it follows now")
         guard let made else { return deleted }
-        let day = made.date.formatted(.dateTime.day().month(.abbreviated))
+        let day = made.date.formatted(.dateTime.day().month(.abbreviated).locale(.app))
         return String(localized: "Made on this phone on \(day). \(deleted)",
                       comment: "A step page's footer: the day this phone made the step, then what was deleted elsewhere and what it follows now")
       }

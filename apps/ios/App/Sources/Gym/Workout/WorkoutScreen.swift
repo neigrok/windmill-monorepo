@@ -95,7 +95,7 @@ struct WorkoutScreen: View {
         if let exercise = gym.catalogue.find(id) { RenameMovementSheet(gym: gym, exercise: exercise) }
       case .wheel:
         let movement = workout.selected.flatMap { gym.catalogue.find($0) }
-        RepsWheelSheet(title: String(localized: "Set \(String(workout.currentSets.count + 1))", locale: .copy, comment: "A set by its place: Set 3"),
+        RepsWheelSheet(title: String(localized: "Set \(String(workout.currentSets.count + 1))", locale: .app, comment: "A set by its place: Set 3"),
                        movement: movement?.name ?? String(localized: "Movement"),
                        reps: workout.reps) { reps in workout.adjustRack(weightKg: workout.weightKg, reps: reps) }
       case .coach:
@@ -275,6 +275,8 @@ struct WorkoutLedger: View {
           .frame(maxHeight: .infinity, alignment: .top)
       }.padding(.top, RoomSpace.related)
     }.background(GymPalette.canvas)
+      // The pager hosts each page in UIKit, outside the scene's environment, so a page takes the app's locale itself.
+      .environment(\.locale, .app)
   }
 
   // The movement's name is its menu (03.26, 03.27): a movement with nothing logged edits its sets or swaps; every movement
@@ -462,11 +464,11 @@ struct WorkoutLedgerRow: View {
     switch row.place {
     case .logged(let set):
       let load = Readout.weight(set.weightKg)
-      if unsent { return String(localized: "Set \(row.marker), logged, \(load) kilograms, \(set.reps) reps, on this phone", locale: .copy) }
-      return String(localized: "Set \(row.marker), logged, \(load) kilograms, \(set.reps) reps", locale: .copy)
+      if unsent { return String(localized: "Set \(row.marker), logged, \(load) kilograms, \(set.reps) reps, on this phone", locale: .app) }
+      return String(localized: "Set \(row.marker), logged, \(load) kilograms, \(set.reps) reps", locale: .app)
     case .current: return String(localized: "Set \(row.marker), current, \(row.target.map { Self.expected(row.load, by: $0) } ?? String(localized: "open target"))")
     case .planned: return String(localized: "Set \(row.marker), planned, \(row.target.map { Self.expected(row.load, by: $0) } ?? String(localized: "open target"))",
-                                 locale: .copy)
+                                 locale: .app)
     }
   }
 
@@ -550,7 +552,7 @@ struct WorkoutRack: View {
   // VoiceOver hears the numeral in its load basis, *Weight, 100 kg total*, and Log set with the set it logs.
   static func spokenWeight(_ weightKg: Double, basis: MovementEquipment) -> String { String(localized: "Weight, \(Readout.weight(weightKg)) \(basis.unit)") }
   static func spokenLog(_ weightKg: Double, reps: Int) -> String {
-    String(localized: "Log set, \(Readout.weight(weightKg)) kilograms, \(reps) reps", locale: .copy)
+    String(localized: "Log set, \(Readout.weight(weightKg)) kilograms, \(reps) reps", locale: .app)
   }
   var body: some View {
     let basis = MovementEquipment(workout.selected.flatMap { workout.gym.catalogue.find($0) })

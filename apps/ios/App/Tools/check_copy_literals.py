@@ -53,7 +53,7 @@ OPENS_LITERAL = {"=", "(", ",", ":", "[", "{", "?", "??", "return", "in", "case"
 # Tokens that close the statement a `case` pattern could stand in.
 STATEMENT_ENDS = {":", "{", "}", ";", "return", "let", "var", "func", "in", "else", "guard", "if"}
 
-SHORTCUT = "an App Shortcut phrase, which localizes through an AppShortcuts catalog that comes with a second language"
+SHORTCUT = "an App Shortcut phrase, which Siri hears in English only: phrases localize through an AppShortcuts catalog the app does not have"
 # Each entry is a source path, a literal as the check writes it, and why it may stay English no catalog holds.
 ALLOWED = [
     ("WorkoutActivityShared/WorkoutIntents.swift", "Log a set in %@", SHORTCUT),
@@ -152,7 +152,7 @@ def names(items, index):
 
 
 # Each literal a person could read that is no key, and each String(localized:) whose key counts an Int, alone or beside a
-# twin of the same shape, outside Locale.copy: (line, the literal as written, problem).
+# twin of the same shape, outside Locale.app: (line, the literal as written, problem).
 def violations(source, keys, integer_keys, skip=frozenset()):
     found = []
 
@@ -175,8 +175,8 @@ def violations(source, keys, integer_keys, skip=frozenset()):
                     arguments.append(token.value)
                     if depth == 0:
                         break
-                if not any(arguments[at:at + 4] == ["locale", ":", ".", "copy"] for at in range(len(arguments))):
-                    found.append((item.line, written, f"{written!r} interpolates an Int: resolve it with locale: .copy"))
+                if not any(arguments[at:at + 4] == ["locale", ":", ".", "app"] for at in range(len(arguments))):
+                    found.append((item.line, written, f"{written!r} interpolates an Int: resolve it with locale: .app"))
 
     scan(tokens(source))
     return found

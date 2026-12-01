@@ -1284,13 +1284,34 @@ xcodebuild); [iOS nightly](../../../.github/workflows/ios-nightly.yml) runs them
 
 ## Localization
 
-The app and its Live Activity extension read their copy from String Catalogs, with English the only language; the App
-Shortcut phrases alone stay in code, since phrases localize through an `AppShortcuts.xcstrings` that comes with a second
-language. Each bundle has two catalogs: `Resources/Localizable.xcstrings` and `Resources/InfoPlist.xcstrings` for the
-app, `WorkoutActivityWidget/Localizable.xcstrings` and `WorkoutActivityWidget/InfoPlist.xcstrings` for the extension.
-`WorkoutActivityShared/` and `Sources/Theme/` compile into both bundles, so their strings stand in both catalogs. A
-key is its English text. An `InfoPlist.xcstrings` entry is kept by hand under the Info.plist key it localizes: the name
-under the icon, `CFBundleDisplayName`, and any `…UsageDescription` the app adds.
+The app and its Live Activity extension speak English and seven more languages: German (`de`), Spanish (`es`), French
+(`fr`), Brazilian Portuguese (`pt-BR`), Russian (`ru`), Bengali (`bn`) and Indonesian (`id`). `CFBundleLocalizations` in
+`project.yml` declares the eight for both bundles, and iOS picks the app's language from them: the first of the person's
+languages the app ships, matched by language — `de-AT` reads German, `pt-PT` Brazilian Portuguese, `in` Indonesian —
+else English (`Tests/Theme/AppLocaleTests.swift`). Copy reads from String Catalogs, every string in all eight languages;
+the App Shortcut phrases alone stay in code and in English, since Siri's phrases localize through an
+`AppShortcuts.xcstrings`, which the app does not have. What the server sends and the display strings the domains produce
+stay as they come. Each bundle has two catalogs: `Resources/Localizable.xcstrings` and `Resources/InfoPlist.xcstrings`
+for the app, `WorkoutActivityWidget/Localizable.xcstrings` and `WorkoutActivityWidget/InfoPlist.xcstrings` for the
+extension. `WorkoutActivityShared/` and `Sources/Theme/` compile into both bundles, so their strings stand in both
+catalogs. A key is its English text. An `InfoPlist.xcstrings` entry is kept by hand under the Info.plist key it
+localizes: the name under the icon, `CFBundleDisplayName`, and any `…UsageDescription` the app adds.
+
+**The formatting locale.** `Locale.app` (`Sources/Theme/AppLocale.swift`) is the locale every number, date, time, list,
+duration and plural is written in: the app's language, with the phone's region, clock, first weekday, units and calendar
+when the person reads that language, and the language's own conventions when the app fell back to English. Its digits
+are Latin in every language, Bengali included. `Locale.current` is no stand-in: it keeps the phone's region and digits
+whatever language the app fell back to. The scene's root sets `Locale.app` as SwiftUI's `\.locale`, and so does each view
+that hosts itself outside the scene — a workout page in its pager, each Live Activity region — so a `Text` interpolation,
+a `DatePicker` and a chart format in it. Code that formats a value passes it: `.formatted(… .locale(.app))`,
+`Date.FormatStyle(locale: .app)`, a `DateFormatter`'s `locale`, a duration's `.time(pattern:)` or `.units(…)`, and
+`uppercased(with: .app)` for copy set in capitals. A clock, *2:14*, is a duration the locale writes, *2.14* in
+Indonesian, never joined by hand.
+
+**Number entry.** A field where a person types a number — a load, a weigh-in, a sign-in code — reads it with
+`TypedNumber` (`Sources/Theme/AppLocale.swift`): the decimal digits of any script, with the point, the comma, the Arabic
+separator or the locale's as the decimal mark, so *72,5* reads as 72.5 and never as 72. A field shows the number it holds
+in the locale's separator (`TypedNumber.typed`), *72,5* in German; the system's decimal pad shows the phone's.
 
 A new string follows these rules:
 
@@ -1302,11 +1323,10 @@ A new string follows these rules:
   and what the server sends are shown as they are, never looked up.
 - A message interpolates only a `String` or an `Int`. A `Double`, a `Date` or a measurement is formatted first with the
   formatter the screen already uses, and that `String` is interpolated: an interpolated `Double` renders through
-  `%lf`, *2.500000*. A `String(localized:)` that interpolates an `Int` resolves in `Locale.copy`
-  (`Sources/Theme/CopyLocale.swift`, `locale: .copy`), so its digits read as Swift writes them, *1000*, under any
-  region; the current locale would group them by the phone's region, *1,000* or *1.000*. A SwiftUI literal that
-  interpolates an `Int` — `Text("\(count)")`, `Section("Set \(index + 1)")`, an accessibility label — formats in the
-  view's locale, and every such count stays under 1000, where no region groups digits.
+  `%lf`, *2.500000*. A `String(localized:)` that interpolates an `Int` passes `locale: .app`: the locale writes the
+  number and picks its plural form, and the current one would pick the phone's, *1 sets* on a Japanese phone. A SwiftUI
+  literal that interpolates an `Int` — `Text("\(count)")`, `Section("Set \(index + 1)")`, an accessibility label —
+  formats in the view's locale, `Locale.app`.
 - A sentence is one message with placeholders, never joined from fragments. A word set in its own style is a `Text`
   interpolated into the whole message: `Text("\(Text("Build").fontWeight(.semibold)) — a program from a screenshot or
   your own words.")`. A count that changes its words is one `%lld` message with a plural variation in the catalog, and
@@ -1325,12 +1345,18 @@ A new string follows these rules:
   `Sources/Gym/Components/GymFormat.swift`, one plural message per noun. The sign-in question writes its counts out
   itself, with the same messages, so the catalog holds each once.
 
-Then regenerate the catalogs and commit them:
+Then regenerate the catalogs, give each new string its translation in every language, and commit them:
 
 ```sh
 python3 Tools/generate_project.py
 python3 Tools/string_catalogs.py
 ```
+
+A translation stands in the catalog under its language's code with `"state" : "translated"`, in Xcode's catalog editor
+or in the JSON. It keeps the English's placeholders, reordered only by position (`%1$@`, `%2$lld`). A plural gives every
+form its language picks — `de` and `bn` one and other; `es`, `fr` and `pt-BR` one, many and other; `ru` one, few, many and
+other; `id` other — each showing its number, except a *one* that only ever means 1, in German and Spanish. A
+substitution's forms do the same with `%arg`.
 
 The tool builds the app in Release for the simulator, in the DerivedData folder Xcode keeps for the project, where
 `SWIFT_EMIT_LOC_STRINGS` has the compiler record every localized string in a `.stringsdata` file. It syncs each
@@ -1340,9 +1366,12 @@ above. Before it builds, it holds the English kept by hand to its key: a value, 
 its key once its positions, numbered in order, are dropped and each substitution reads as its `other` form; every other
 form takes the key's placeholders; a substitution counts one of the key's `%lld`; and every plural has its `one` and
 `other` forms, each showing its number. An explicit key's value is its English and answers to no key. It fails when
-`xcstringstool` skips a file it could not read, and holds each `InfoPlist.xcstrings` to the built bundle's Info.plist.
-With `--derived-data <path>` it reads an existing Release simulator build instead of building; `--check` changes
-nothing and fails when a catalog differs, which [CI](../../../.github/workflows/ios.yml) runs on its Release build.
+`xcstringstool` skips a file it could not read, and holds each `InfoPlist.xcstrings` to the built bundle's Info.plist,
+whose `CFBundleLocalizations` must name English and the languages the tool's `LANGUAGES` lists. With
+`--derived-data <path>` it reads an existing Release simulator build instead of building; `--check` changes nothing and
+fails when a catalog differs, or when a string of any of the four catalogs, not marked off for translators, lacks a
+translation as above in any language, which [CI](../../../.github/workflows/ios.yml) runs on its Release build. A new
+string ships in all eight languages or not at all.
 
 `python3 Tools/check_copy_literals.py` fails on a literal a person could read that is no key of its bundle's catalog,
 matched with each interpolation as a placeholder, in `Sources/`, `WorkoutActivityShared/` and `WorkoutActivityWidget/`;
@@ -1353,7 +1382,7 @@ telemetry event or property, a log line (`print`, `NSLog`, `os_log`, a `logger`'
 format or template, a URL's query item, a keychain attribute — or set to such a property; and when it is a dictionary
 key, a subscript, a side of a comparison, a `switch` pattern or an enum's one-word raw value. A raw value with spaces
 between its words is copy. It also fails on a `String(localized:)` whose shape matches a key that counts an `Int`, even
-when a `%@` twin of that shape exists, outside `Locale.copy`. Its allowlist names each remaining literal by its text and
+when a `%@` twin of that shape exists, without `locale: .app`. Its allowlist names each remaining literal by its text and
 why, the check prints every allowed literal with its reason, and an entry that no longer matches fails the check. Both
 targets run it before they build, except the build `string_catalogs.py` makes, so a new string can reach its catalog;
 `python3 -m unittest discover -s Tools/tests -v` includes its cases and runs it over the shipped sources.

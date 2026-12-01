@@ -59,9 +59,11 @@ follow the domain kit's source rules: no import attributes, no access-modified i
 
 ## Localization
 
-The App reads its copy from String Catalogs, English the only language, its App Shortcut phrases aside;
-[its README](App/README.md#localization) holds the convention a new string follows, the command that regenerates the
-catalogs and the check that keeps English out of Swift. The Swift packages hold no catalog:
+The App reads its copy from String Catalogs in English and seven more languages, its App Shortcut phrases aside, and
+formats every number, date and plural in `Locale.app`, the app's language with Latin digits;
+[its README](App/README.md#localization) holds the languages, the formatting locale, number entry, the convention a new
+string follows, the command that regenerates the catalogs and the checks that keep English out of Swift and every string
+translated. The Swift packages hold no catalog:
 the display strings the domain kit and the product domains produce are English, pinned by the shared vectors every
 implementation reproduces, and the App shows them as they come.
 

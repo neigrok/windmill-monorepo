@@ -14,7 +14,7 @@ nonisolated struct CoachResult: Codable, Equatable, Identifiable, Sendable {
 }
 
 nonisolated enum CoachCopy {
-  static let noAnswer = String(localized: "Coach didn’t answer. Try again in a moment")
+  static let noAnswer = String(localized: "Coach didn’t answer. Try again in a moment.")
   static let offline = String(localized: "Coach needs a connection.")
   static let accountChanging = String(localized: "Your account is changing. Your question is kept here.")
   static let absent = String(localized: "This Windmill does not have Coach. You can still read your log.")
@@ -26,9 +26,9 @@ nonisolated enum CoachCopy {
     let minutes = Double(waitMs) / 60_000
     return switch minutes {
     case ..<1: String(localized: "You can ask again in a minute.")
-    case ..<9.5: String(localized: "You can ask again in about \(Int(minutes.rounded())) minutes.", locale: .copy)
-    case ..<52.5: String(localized: "You can ask again in about \(Int((minutes / 5).rounded()) * 5) minutes.", locale: .copy)
-    default: String(localized: "You can ask again in about \(Int((minutes / 60).rounded())) hours.", locale: .copy)
+    case ..<9.5: String(localized: "You can ask again in about \(Int(minutes.rounded())) minutes.", locale: .app)
+    case ..<52.5: String(localized: "You can ask again in about \(Int((minutes / 5).rounded()) * 5) minutes.", locale: .app)
+    default: String(localized: "You can ask again in about \(Int((minutes / 60).rounded())) hours.", locale: .app)
     }
   }
   static let confirmRetry = String(localized: "Couldn’t save the routine. Try again.")

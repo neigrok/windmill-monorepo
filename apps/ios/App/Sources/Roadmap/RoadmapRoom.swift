@@ -336,7 +336,7 @@ struct RoadmapTitle: ViewModifier {
   // second; and Delete Roadmap last.
   @ViewBuilder var menu: some View {
     if !roadmap.landed.setAside.groups.isEmpty {
-      Button(String(localized: "\(roadmap.landed.setAside.changes.count) Set Aside", locale: .copy, comment: "The title menu's first row while changes are set aside: how many"),
+      Button(String(localized: "\(roadmap.landed.setAside.changes.count) Set Aside", locale: .app, comment: "The title menu's first row while changes are set aside: how many"),
              systemImage: "tray.full") { roadmap.openSetAside() }.tint(RoadmapPalette.ink)
       Divider()
     }
@@ -380,7 +380,7 @@ struct RoadmapTitle: ViewModifier {
     let selection: BoardSelection
 
     var body: some View {
-      Color.clear.navigationTitle(String(localized: "\(selection.steps.count) Selected", locale: .copy,
+      Color.clear.navigationTitle(String(localized: "\(selection.steps.count) Selected", locale: .app,
                                          comment: "The bar while several steps are selected: how many"))
     }
   }

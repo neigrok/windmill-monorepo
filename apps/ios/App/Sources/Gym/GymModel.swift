@@ -104,7 +104,7 @@ final class GymModel {
   @ObservationIgnored var lostProposals: Set<ID<WorkoutProposal>> = []
   @ObservationIgnored var awaitedRecoveries: [ID<Session>: RecoveryAction] = [:]
 
-  init(runner: ActionRunner, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), locale: Locale = .autoupdatingCurrent, rest: GymRESTClient? = nil,
+  init(runner: ActionRunner, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), locale: Locale = .app, rest: GymRESTClient? = nil,
        phone: UserDefaults? = nil, waits: GymWaits = GymWaits(), coachWire: CoachTurnWire? = nil) {
     self.runner = runner; self.runtime = runtime; self.telemetry = telemetry; self.locale = locale; self.phone = phone; self.waits = waits
     self.rest = rest ?? GymRESTClient(runtime: runtime, telemetry: telemetry)
@@ -402,7 +402,7 @@ final class GymModel {
     case .stale: String(localized: "This changed elsewhere. Review the latest version.")
     case .gone: String(localized: "This is no longer available.")
     case .taken: String(localized: "This change already exists.")
-    case .full(_, let cap, _): String(localized: "There is room for \(cap). Remove one before adding another.", locale: .copy)
+    case .full(_, let cap, _): String(localized: "There is room for \(cap). Remove one before adding another.", locale: .app)
     case .future: String(localized: "Choose today or an earlier day.")
     case .sessionFinished: String(localized: "This workout has already finished.")
     case .sessionOpen: String(localized: "Finish the open workout first.")

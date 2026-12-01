@@ -43,7 +43,7 @@
 
     },
     "Owner" : {
-
+      "comment" : "A Live Activity action's parameter, which Shortcuts may name: the account the workout belongs to"
     },
     "Pick a movement in the app." : {
 

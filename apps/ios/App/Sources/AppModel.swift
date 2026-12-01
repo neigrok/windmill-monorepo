@@ -349,7 +349,7 @@ final class AppModel {
   // What each room keeps on this phone while signed out, one line for each room that holds something.
   var phoneHoldings: [(room: Room, summary: String)] {
     let pages = journal.room?.days.filter { $0.document.isWritten }.count ?? 0
-    let journalSummary = pages == 0 ? nil : String(localized: "\(pages) pages", locale: .copy, comment: "The written journal pages this phone holds, in You")
+    let journalSummary = pages == 0 ? nil : String(localized: "\(pages) pages", locale: .app, comment: "The written journal pages this phone holds, in You")
     return [(Room.journal, journalSummary), (Room.gym, gym.phoneSummary)].compactMap { room, summary in summary.map { (room, $0) } }
   }
   func openRoom(_ room: Room) {
@@ -1036,7 +1036,7 @@ final class AppModel {
   static func signOutMessage(unsent count: Int) -> String {
     if count == 0 { return String(localized: "Your pages and log stay in your account and leave this phone.") }
     return String(localized: "\(count) changes haven’t been confirmed by your account yet. Keep them on this phone until you sign in again, or discard them from this phone.",
-                  locale: .copy, comment: "Sign out's question when the account has not confirmed some changes")
+                  locale: .app, comment: "Sign out's question when the account has not confirmed some changes")
   }
 
   struct SavedAdoption: Codable {

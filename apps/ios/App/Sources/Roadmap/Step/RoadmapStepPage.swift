@@ -66,13 +66,13 @@ struct RoadmapStepPage: View {
       if !page.requires.isEmpty {
         let done = page.requires.count { $0.card.column == .done }
         related(page.requires, under: "Requires",
-                count: String(localized: "\(done) of \(page.requires.count) done", locale: .copy,
+                count: String(localized: "\(done) of \(page.requires.count) done", locale: .app,
                               comment: "How many are done, of how many: a roadmap's steps under its name, and the steps a step requires"),
                 identifier: "roadmap-step-requires")
       }
       if !page.opens.isEmpty {
         related(page.opens, under: "Opens",
-                count: String(localized: "\(page.opens.count) steps", locale: .copy,
+                count: String(localized: "\(page.opens.count) steps", locale: .app,
                               comment: "How many steps: beside Opens on a step's page, and Activity's row of the steps added within one minute"),
                 identifier: "roadmap-step-opens")
       }
@@ -227,7 +227,7 @@ struct RoadmapStepPage: View {
   static func detail(of page: RoadmapModel.OpenStep, in open: RoadmapModel.OpenRoadmap) -> String {
     let opened = page.row.card.column == .upNext ? page.row.opening?.upNext : nil
     let reason = page.relocks == 0 ? opened ?? open.reason(page.row.card)
-      : String(localized: "Reset returns \(page.relocks) steps to Locked", locale: .copy,
+      : String(localized: "Reset returns \(page.relocks) steps to Locked", locale: .app,
                comment: "A Done step's status line: how many steps Reset would lock again")
     return [page.row.colour, reason].compactMap { $0 }.joined(separator: " · ")
   }
@@ -238,7 +238,7 @@ struct RoadmapStepPage: View {
     case .done: nil
     case .upNext: card.column.title
     case .locked:
-      card.needs.map { String(localized: "Locked · \($0.toGo) to go", locale: .copy, comment: "A Locked step on another step's page: how many steps stand before it") }
+      card.needs.map { String(localized: "Locked · \($0.toGo) to go", locale: .app, comment: "A Locked step on another step's page: how many steps stand before it") }
         ?? card.column.title
     }
   }

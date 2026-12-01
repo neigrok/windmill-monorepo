@@ -26,14 +26,14 @@ enum CoachReceiptLine {
       default:
         let more = receipt.prerequisites.count - 1
         return cut([step, first]) {
-          String(localized: "Step added · \($0[0]) · needs \($0[1]) +\(more)", locale: .copy, comment: "A Coach receipt: the new step, the first step it follows, and how many more")
+          String(localized: "Step added · \($0[0]) · needs \($0[1]) +\(more)", locale: .app, comment: "A Coach receipt: the new step, the first step it follows, and how many more")
         }
       }
     case .changed:
       let (fields, items) = (receipt.fields, receipt.items)
       if fields.isEmpty && items.count == 1 { return cut([items[0]]) { String(localized: "Subtask added · \($0[0])", comment: "A Coach receipt: the subtask's words") } }
       if fields.isEmpty {
-        return cut([step]) { String(localized: "\(items.count) subtasks added · \($0[0])", locale: .copy, comment: "A Coach receipt: how many subtasks, and their step") }
+        return cut([step]) { String(localized: "\(items.count) subtasks added · \($0[0])", locale: .app, comment: "A Coach receipt: how many subtasks, and their step") }
       }
       guard fields.count == 1, items.isEmpty else { return cut([step]) { String(localized: "Step changed · \($0[0])", comment: "A Coach receipt: the step changed") } }
       switch fields[0] {
@@ -97,7 +97,7 @@ enum ProposalWords {
     return Section(line: line, subtitle: subtitle, details: details(row), footer: footer(row, after: after))
   }
 
-  static func names(_ steps: [ProposalReview.Named]) -> String { steps.map(\.label).formatted(.list(type: .and)) }
+  static func names(_ steps: [ProposalReview.Named]) -> String { steps.map(\.label).formatted(.list(type: .and).locale(.app)) }
 
   static func headline(_ row: ProposalReview.Row) -> (String, String) {
     let step = row.label
@@ -110,8 +110,8 @@ enum ProposalWords {
     }
     if row.added { return (String(localized: "Add \(step)", comment: "A proposal's change: a new step, by its name"), String(localized: "New step")) }
     if !row.parts.isEmpty {
-      return (String(localized: "Split \(step) into \(row.parts.count) steps", locale: .copy, comment: "A proposal's change: the step split, and into how many"),
-              String(localized: "Split into \(row.parts.count) steps", locale: .copy, comment: "A proposal's section: how many steps the step becomes"))
+      return (String(localized: "Split \(step) into \(row.parts.count) steps", locale: .app, comment: "A proposal's change: the step split, and into how many"),
+              String(localized: "Split into \(row.parts.count) steps", locale: .app, comment: "A proposal's section: how many steps the step becomes"))
     }
     if row.removed { return (String(localized: "Remove \(step)", comment: "A proposal's change: the step removed"), String(localized: "Remove step")) }
     if let merged = row.merged.first?.label {
@@ -126,12 +126,12 @@ enum ProposalWords {
       }
       if row.requires.count == 2 { return (String(localized: "\(step) follows both", comment: "A proposal's change: the step that comes to follow two steps"), subtitle) }
       if row.requires.count > 2 {
-        return (String(localized: "\(step) follows \(row.requires.count) steps", locale: .copy, comment: "A proposal's change: the step, and how many steps it comes to follow"), subtitle)
+        return (String(localized: "\(step) follows \(row.requires.count) steps", locale: .app, comment: "A proposal's change: the step, and how many steps it comes to follow"), subtitle)
       }
       if row.drops.count == 1, let drop = row.drops.first {
         return (String(localized: "\(step) no longer follows \(drop.label)", comment: "A proposal's change: the step, and the step it stops following"), subtitle)
       }
-      return (String(localized: "\(step) no longer follows \(row.drops.count) steps", locale: .copy, comment: "A proposal's change: the step, and how many steps it stops following"), subtitle)
+      return (String(localized: "\(step) no longer follows \(row.drops.count) steps", locale: .app, comment: "A proposal's change: the step, and how many steps it stops following"), subtitle)
     }
     if let from = row.renamed {
       return (String(localized: "Rename \(from) to \(step)", comment: "A proposal's change: a step's old name and its new one"), String(localized: "Renamed"))
@@ -181,7 +181,7 @@ enum ProposalWords {
   // What a row's section says under its facts: what removing a step leaves of the roadmap, or what removing a link costs.
   static func footer(_ row: ProposalReview.Row, after: (done: Int, total: Int)?) -> String? {
     if row.subject == .step, row.removed, row.cost != nil, let after {
-      return String(localized: "The roadmap would read \(after.done) of \(after.total) done.", locale: .copy, comment: "A removal's section: how far the roadmap would be once the step has gone")
+      return String(localized: "The roadmap would read \(after.done) of \(after.total) done.", locale: .app, comment: "A removal's section: how far the roadmap would be once the step has gone")
     }
     guard !row.drops.isEmpty else { return nil }
     let loses = row.drops.count == 1 ? String(localized: "Removing this link loses no progress.") : String(localized: "Removing these links loses no progress.")
@@ -189,7 +189,7 @@ enum ProposalWords {
     let after = switch unlocks {
     case 0: String(localized: "\(row.label) unlocks nothing.", comment: "A proposal's section: the step that leads to no step once its link goes")
     case 1: String(localized: "\(row.label) unlocks 1 step.", comment: "A proposal's section: the step that leads to one step")
-    default: String(localized: "\(row.label) unlocks \(unlocks) steps.", locale: .copy, comment: "A proposal's section: the step, and how many steps it leads to")
+    default: String(localized: "\(row.label) unlocks \(unlocks) steps.", locale: .app, comment: "A proposal's section: the step, and how many steps it leads to")
     }
     return loses + " " + after
   }
@@ -220,14 +220,14 @@ enum ProposalWords {
   }
 
   static func count(_ count: Int) -> String {
-    count == 1 ? String(localized: "1 suggested change") : String(localized: "\(count) suggested changes", locale: .copy, comment: "A proposal's title on its card and its review: how many changes it suggests")
+    count == 1 ? String(localized: "1 suggested change") : String(localized: "\(count) suggested changes", locale: .app, comment: "A proposal's title on its card and its review: how many changes it suggests")
   }
 
   static func more(_ count: Int) -> String {
-    String(localized: "and \(count) more", locale: .copy, comment: "A proposal's card: how many of its changes it lists no line of")
+    String(localized: "and \(count) more", locale: .app, comment: "A proposal's card: how many of its changes it lists no line of")
   }
 
   static func applied(_ count: Int) -> String {
-    count == 1 ? String(localized: "Applied · 1 change") : String(localized: "Applied · \(count) changes", locale: .copy, comment: "The band once a proposal is applied: how many changes it made")
+    count == 1 ? String(localized: "Applied · 1 change") : String(localized: "Applied · \(count) changes", locale: .app, comment: "The band once a proposal is applied: how many changes it made")
   }
 }

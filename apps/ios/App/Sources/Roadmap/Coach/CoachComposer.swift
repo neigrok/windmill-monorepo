@@ -221,7 +221,7 @@ struct CoachNoticeBand: View {
     case .allowanceUsed(let signedIn, let renews):
       if !signedIn { String(localized: "You have used all of your AI allowance. Sign in to continue.") }
       else if let renews {
-        String(localized: "You have used all of your AI allowance. It renews on \(Date(timeIntervalSince1970: Double(renews.ms) / 1_000).formatted(.dateTime.day().month(.wide))).",
+        String(localized: "You have used all of your AI allowance. It renews on \(Date(timeIntervalSince1970: Double(renews.ms) / 1_000).formatted(.dateTime.day().month(.wide).locale(.app))).",
                comment: "Coach's notice when the allowance is spent, signed in: the day it renews")
       } else { String(localized: "You have used all of your AI allowance.") }
     case .capacityUsed: String(localized: "Coach’s shared free AI capacity is unavailable for today. Signing in does not bypass this limit.")
@@ -229,7 +229,7 @@ struct CoachNoticeBand: View {
     case .signIn: String(localized: "This phone is linked to an account. Sign in to ask Coach.")
     case .update: String(localized: "This version can’t ask Coach any more. Update Windmill to continue.")
     case .switchedOff: String(localized: "This Windmill does not have Coach. You can still read your roadmap.")
-    case .didNotAnswer: String(localized: "Coach didn’t answer. Try again in a moment")
+    case .didNotAnswer: String(localized: "Coach didn’t answer. Try again in a moment.")
     case .photo: String(localized: "Choose a supported photo.")
     case .photoUnloaded: String(localized: "This photo couldn’t be loaded. Try again.", comment: "Coach's notice when the library, a file or the camera could not hand over a photo")
     }
