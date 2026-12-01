@@ -159,6 +159,46 @@ test('Coach docks in a window of 1160 or wider and the room lays out for the wid
   });
 });
 
+test('a room that lays out as a tablet beside Coach docked in a 1280 window keeps the desktop editor: Delete deletes, ⌘Z undoes and ⌘A selects every step on the Graph, and the tablet\'s touch editing stands down; a 1000 window without Coach has the tablet\'s', async (t) => {
+  const page = await room.ownersRoom(t, { ...DESK, viewport: { width: 1280, height: 900 } });
+  const editor = () => page.evaluate(() => ({
+    room: document.querySelector('.st-root').getBoundingClientRect().width,
+    coach: document.querySelector('.st-coach--docked') ? 'docked' : null,
+    selection: document.querySelector('.st-selection-count')?.textContent ?? null,
+    steps: window.scene.nodesById.size,
+    touch: typeof window.editTap === 'function',
+  }));
+  await page.locator('[data-roadmap-coach]').click();
+  await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Graph', exact: true }).click();
+  await page.locator('.st-canvas').focus();
+  await page.evaluate(() => window.scene.select('solo'));
+  await page.keyboard.press('Delete');
+  await page.waitForFunction(() => !window.scene.nodesById.has('solo'));
+  const deleted = await editor();
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.waitForFunction(() => window.scene.nodesById.has('solo'));
+  const undone = await editor();
+  await page.keyboard.press('ControlOrMeta+a');
+  const everyStep = await editor();
+
+  await page.locator('.st-coach-input').focus();
+  await page.keyboard.press('Escape');
+  await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await page.waitForFunction(() => document.querySelector('.st-root').getBoundingClientRect().width === 1000);
+  await page.locator('.st-canvas').focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  const tablet = await editor();
+  assert.deepEqual({ deleted, undone, everyStep, tablet, failures: page.failures }, {
+    deleted: { room: 864, coach: 'docked', selection: null, steps: 7, touch: false },
+    undone: { room: 864, coach: 'docked', selection: null, steps: 8, touch: false },
+    everyStep: { room: 864, coach: 'docked', selection: '8 selected', steps: 8, touch: false },
+    tablet: { room: 1000, coach: null, selection: null, steps: 8, touch: true },
+    failures: [],
+  });
+});
+
 test('an owner asks what to do next and reads the answer as it streams, with Stop while it runs, the line of what Coach read under it, and its step link opening the step in place beside the conversation', async (t) => {
   const page = await room.ownersRoom(t);
   await page.locator('[data-roadmap-coach]').click();

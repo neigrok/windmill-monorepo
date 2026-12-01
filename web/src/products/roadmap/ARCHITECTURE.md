@@ -61,6 +61,9 @@ What leaves the room's box follows the window: the layers on the document's body
 the guide's note, the phone's roadmap sheet, a draft's recovery and its discard question, Kept here), the draft notice
 in the Shell's notice slot, the pages that are not the room (Your roadmaps, the birth page, the quest shelf, Browse),
 and Coach's docking, which asks whether the window leaves the room 744px. A phone card's swipe reads the window's edge.
+The editor follows the window's band too (`editorOf`): a desktop window keeps the desktop editor (⌘A, ⌘Z and ⇧⌘Z,
+Delete, the Graph's letters, the selection bar, legend editing) while a docked Coach lays the room out as a tablet, and
+the owner's touch editing is a tablet window's; the room never offers both.
 A room in its phone band is as wide as its window, since Coach docks only where the room keeps a tablet's width.
 
 | Role | Who | Can |

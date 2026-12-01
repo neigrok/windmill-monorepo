@@ -81,7 +81,7 @@ import { KindLegend } from './graph/tree/KindLegend.jsx';
 import { useLegend } from './graph/tree/useLegend.js';
 import { useWorkspace } from './graph/tree/useWorkspace.js';
 import { useGraphGeometry } from './graph/useGraphGeometry.js';
-import { useViewMode } from './room/useViewMode.js';
+import { editorOf, useViewMode } from './room/useViewMode.js';
 import { frontierTarget } from './graph/viewport.js';
 
 const handle = () => ({ current: null });
@@ -101,7 +101,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const [room] = useState(roomHandles);
   const [anchors] = useState(chromeAnchors);
   const [framing] = useState(cameraFraming);
-  const { breakpoint, fullDesktop, shared } = useViewMode(anchors.rootRef);
+  const { breakpoint, fullDesktop, windowBand, shared } = useViewMode(anchors.rootRef);
   const { sceneRef, sessionRef, projectionRef, peersRef } = room;
   const { canvasRef, rootRef, identityRef, boardLayerRef, legendDockRef } = anchors;
   const activationRef = useRef(null);
@@ -164,8 +164,15 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   // A roadmap that loaded as someone else's reads as a share does, whichever address opened it.
   const knownReader = !loading && Boolean(tree) && !treeMine;
   knownReaderRef.current = knownReader;
-  const desktopEditor = placeKept && !demotion && !knownReader;
+
+  // Who this roadmap takes them for, and the editor their window gives them: the window's, not the room's layout's.
+  const owner = treeMine && !shared && !demo && !demotion;
+  const reader = Boolean(tree) && !demo && (!treeMine || Boolean(demotion));
+  const editor = editorOf(windowBand, { shared, demotion, knownReader, owner });
+  const desktopEditor = editor === 'desktop';
+  const tabletEditor = editor === 'tablet';
   desktopEditorRef.current = desktopEditor;
+  const who = { owner, reader, role: demo ? 'demo' : owner ? 'owner' : 'reader', demo, shared, phone, breakpoint, desktopEditor, tabletEditor };
   useEffect(() => { if (knownReader) sceneRef.current?.setReadOnly?.(); }, [knownReader, scene]);
   const states = useMemo(() => (tree ? domainReading(tree, progress).states : new Map()), [tree, progress]);
   useEffect(() => { sceneRef.current?.applyStates(states); }, [states]);
@@ -174,12 +181,6 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const selectedNode = selectedId ? nodesById.get(selectedId) ?? null : null;
   const selectedState = selectedId ? states.get(selectedId) ?? 'locked' : null;
   const bulkChoice = useMemo(() => bulkKindChoice(tree, [...selectedIds], legend), [tree, selectedIds, legend]);
-
-  // Who this roadmap takes them for.
-  const owner = treeMine && !shared && !demo && !demotion;
-  const reader = Boolean(tree) && !demo && (!treeMine || Boolean(demotion));
-  const tabletEditor = owner && breakpoint === 'tablet';
-  const who = { owner, reader, role: demo ? 'demo' : owner ? 'owner' : 'reader', demo, shared, phone, breakpoint, desktopEditor, tabletEditor };
   const { canTend, tendOpen, setTendOpen, tendDraft, setTendDraft, tendWorking, tendFailure, submitTend } = useRoomTend({ treeId, treeMine: treeMine && !COACH_ON, status, shared, demo, demotion, room, showToast });
   const tablet = useTabletEditing({ tabletEditor, scene, tree, nodesById, selectedNode, projectionRef, selection, editing, onActivate: activateGraphNode });
   const { stopEditing } = tablet;

@@ -32,7 +32,8 @@ function isShared() {
 
 // `rootRef` holds the room's root. The band is its width's: phone below 744px, tablet below 1024px, else desktop, which
 // stands in full (`fullDesktop`) from 1280px. Until the root is in the document the room takes the window's width, which
-// is its own while nothing stands beside it.
+// is its own while nothing stands beside it. `windowBand` is the window's own band, which says what the room is used
+// with whatever stands beside it: the editor follows it (`editorOf`).
 export function useViewMode(rootRef) {
   const [band, setBand] = useState(() => bandOf(typeof window === 'undefined' ? DESKTOP_MIN : window.innerWidth));
   const [shared, setShared] = useState(isShared);
@@ -51,7 +52,18 @@ export function useViewMode(rootRef) {
     return () => observer.disconnect();
   }, []);
   useEffect(() => subscribeNavigation(() => setShared(isShared())), []);
-  return { ...band, shared };
+  const windowBand = useWindowBand();
+  return { ...band, windowBand, shared };
+}
+
+// The editor the room offers, from the window's band and who is looking: a desktop window holds the keyboard and the
+// pointer, so its room keeps the desktop editor (the chords, Delete, the Graph's letters, the selection bar, legend
+// editing) at whatever width a docked Coach leaves it, and a tablet window takes the owner's touch editing. One editor
+// at a time, or none: `demotion` is a demoted owner's notice, `knownReader` a roadmap that loaded as someone else's.
+export function editorOf(windowBand, { shared, demotion, knownReader, owner }) {
+  if (windowBand === 'desktop') return shared || demotion || knownReader ? null : 'desktop';
+  if (windowBand === 'tablet' && owner) return 'tablet';
+  return null;
 }
 
 const windowBand = {
