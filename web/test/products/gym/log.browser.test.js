@@ -522,6 +522,8 @@ test('Chromium 1440: a weigh-in stays in view as the log scrolls, says why it re
     await fix.waitFor();
     await page.evaluate(() => document.querySelector('.gym-scroll').scrollBy(0, 2000));
     await page.waitForFunction(() => document.querySelector('.gym-scroll').scrollTop > 1000);
+    // The scroll is told on the next frame; the popover follows it there.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     assert.ok((await door.boundingBox()).y < 0, 'its band has scrolled out of view');
     const [box, view] = [await fix.boundingBox(), await page.locator('.gym-scroll').boundingBox()];
     assert.ok(box.y >= view.y && box.y + box.height <= view.y + view.height, `the popover stays in the scrolling view (${JSON.stringify({ box, view })})`);
