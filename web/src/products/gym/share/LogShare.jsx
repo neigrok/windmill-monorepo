@@ -114,12 +114,11 @@ export function LogShareScreen() {
     <span className="gym-share-segments">{options.map(([value, label]) => <button type="button" key={value} aria-pressed={chosen === value}
       onClick={() => change({ [field]: value })}>{label}</button>)}</span>
   </fieldset>;
-  // A range's end as quiet words over the browser's picker, named with what it holds.
-  const shownDay = (field) => (draft[field] ? shareDateLabel(new Date(`${draft[field]}T00:00:00`).getTime()) : t('gym.share.chooseDay'));
+  // A range's end as quiet words over the browser's picker, named with the day it holds.
   const day = (field, label, name) => {
-    const shown = shownDay(field);
+    const shown = draft[field] ? shareDateLabel(new Date(`${draft[field]}T00:00:00`).getTime()) : t('gym.share.chooseDay');
     return <span className="gym-share-date"><span aria-hidden="true">{label}</span>
-      <DateButton value={draft[field]} label={name} onChange={(value) => change({ [field]: value })}>
+      <DateButton value={draft[field]} label={name(shown)} onChange={(value) => change({ [field]: value })}>
         <span>{shown}</span><Calendar size={16} aria-hidden="true" />
       </DateButton>
     </span>;
@@ -131,8 +130,8 @@ export function LogShareScreen() {
       <div className="gym-share-group">
         {choice(t('gym.share.historyLegend'), [['all', t('gym.share.entireHistory')], ['range', t('gym.share.dateRange')]], draft.scope, 'scope')}
         {draft.scope === 'range' && <div className="gym-share-dates">
-          {day('from', t('gym.share.from'), t('gym.share.fromDay', { day: shownDay('from') }))}
-          {day('until', t('gym.share.through'), t('gym.share.throughDay', { day: shownDay('until') }))}
+          {day('from', t('gym.share.from'), (shown) => t('gym.share.fromDay', { day: shown }))}
+          {day('until', t('gym.share.through'), (shown) => t('gym.share.throughDay', { day: shown }))}
         </div>}
         {historyCount.data?.summary && <p className="gym-share-meta">{historyCount.data.sessions[0]
           ? t('gym.share.completedThrough', { count: historyCount.data.summary.sessions, day: shareDateLabel(historyCount.data.sessions[0].startedAt) })

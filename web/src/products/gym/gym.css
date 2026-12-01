@@ -319,6 +319,7 @@ button.gym-set:hover {
 .gym-picker-group {
   margin: 14px 0 0;
   font: var(--gym-type-head);
+  text-transform: uppercase;
   color: var(--gym-ink-faint);
 }
 /* A floor rather than a fixed height: the second line arrives only once its read has answered. */
@@ -345,6 +346,7 @@ button.gym-set:hover {
 }
 .gym-picker-tag {
   font: var(--gym-type-head);
+  text-transform: uppercase;
   color: var(--text-link);
 }
 /* Why this row matched, when the query hit an alias rather than the name. */
@@ -576,6 +578,7 @@ button.gym-set:hover {
 .gym-entry-yours {
   margin-left: 7px;
   font: var(--gym-type-head);
+  text-transform: uppercase;
   color: var(--text-link);
 }
 /* A span inside the row's one button, so it centres its own line: a flex item has no button's
@@ -633,6 +636,7 @@ button.gym-set:hover {
   gap: 10px;
   margin: 0 0 8px;
   font: var(--gym-type-head);
+  text-transform: uppercase;
   color: var(--gym-ink-faint);
 }
 .gym-sheet-section-title {
@@ -829,6 +833,7 @@ button.gym-set:hover {
 .gym-record-title {
   margin: 0;
   font: var(--gym-type-head);
+  text-transform: uppercase;
   color: var(--pr-ink);
 }
 .gym-record-line {
@@ -844,6 +849,7 @@ button.gym-set:hover {
 .gym-against-title {
   margin: 0 0 8px;
   font: var(--gym-type-head);
+  text-transform: uppercase;
   color: var(--gym-ink-dim);
 }
 .gym-against-rows {
@@ -1576,6 +1582,7 @@ button.gym-set:hover {
 .gym-record-tile-label {
   display: block;
   font: var(--gym-type-head);
+  text-transform: uppercase;
   color: var(--gym-ink-faint);
 }
 .gym-record-tile-value {
@@ -1602,6 +1609,7 @@ button.gym-set:hover {
 .gym-record-block-title {
   margin: 0;
   font: var(--gym-type-head);
+  text-transform: uppercase;
   color: var(--gym-ink-faint);
 }
 
@@ -1786,6 +1794,7 @@ button.gym-set:hover {
 .gym-share-title {
   margin: 0;
   font: var(--gym-type-head);
+  text-transform: uppercase;
   color: var(--gym-ink-dim);
 }
 .gym-share-line {
@@ -2061,6 +2070,7 @@ button.gym-set:hover {
 .gym-shared-kicker {
   margin: 0 0 10px;
   font: var(--gym-type-head);
+  text-transform: uppercase;
   color: var(--gym-ink-faint);
 }
 .gym-shared-absent {
@@ -2090,6 +2100,7 @@ button.gym-set:hover {
   gap: 8px;
   margin: 0;
   font: var(--gym-type-head);
+  text-transform: uppercase;
   color: var(--text-link);
 }
 /* The routine's own name, up to 60 code points a lifter typed: it truncates so the eyebrow stays
@@ -2167,7 +2178,7 @@ button.gym-set:hover {
 /* Derived from the server's reply, held for this visit only. */
 .gym-coach-receipt {
   margin: 0;
-  font: var(--gym-type-caption);
+  font: var(--gym-type-small);
   color: var(--gym-ink-dim);
 }
 

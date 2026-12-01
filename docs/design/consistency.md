@@ -2432,8 +2432,9 @@ Android. It and the product differ in these places.
   - The Design System library carries the parts, the `Gym/Web/*` styles and the gym night tertiary, and waits for the
     owner's Publish. Until then the product files draw Buttons at 700 (the Gym file's Button `2307:21735` says *Weight is
     always 700*), Tabs at 700, the gym night tertiary at `#898E88`, and no lifted tertiary for roadmap or journal.
-  - Still bold in the library and in code, outside the owner's approval: the Dialog title, the Tooltip, the `Display/*` and
-    `Shell/*` styles, and the Input's field label, which the gym's movement form label (`.gym-name-label`) matches.
+  - Still bold in the library, outside the owner's approval, and left as they are in code: the Dialog title, the Tooltip,
+    the `Display/*` and `Shell/*` styles. The Input's field label stays 700 too, and the gym's movement form label
+    (`.gym-name-label`) matches it.
   - WL.15 aligns the shell bar's Weigh in popover with the right edge of the room's actions; the build keeps a popover under
     its opener and 16px inside the page, which puts it 40px further right at 1440.
   - WL.4 draws the rail's window chips and Record ↗ at 500; the build sets the chips at Small 400, as the ramp's chips are,

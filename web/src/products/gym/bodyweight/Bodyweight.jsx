@@ -69,8 +69,9 @@ export function WeighIn({ entry = null, fixedDate = null, opener = null, narrow 
     if (typeof dialog.showPopover === 'function') dialog.showPopover();
     else if (typeof dialog.show === 'function') dialog.show();
     const place = () => {
-      const at = opener?.getBoundingClientRect();
-      if (!at) return;
+      const at = opener?.isConnected ? opener.getBoundingClientRect() : null;
+      // With no opener to hang from, the popover stands where a dialog would, in the middle of the page.
+      if (!at) { dialog.style.inset = '0'; dialog.style.margin = 'auto'; return; }
       dialog.style.top = `${at.bottom + 8}px`;
       dialog.style.left = `${Math.max(16, Math.min(at.left, window.innerWidth - dialog.offsetWidth - 16))}px`;
     };
