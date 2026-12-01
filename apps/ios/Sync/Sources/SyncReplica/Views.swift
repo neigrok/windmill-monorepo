@@ -41,38 +41,53 @@ public struct ScopeView: Sendable {
   public let mode: ViewMode
   let registry: Registry
   let coverage: Rows
+  // The types this view holds whole as an act's earlier segment left them (`ActViews`), beside what its load read.
+  let carriedTypes: Set<String>
   public private(set) var loaded: [RecordKey: ViewRecord]
 
-  public init(_ replica: LoadedReplica, _ scope: ScopeRef, _ mode: ViewMode, registry: Registry) throws {
+  // The view of what `replica` loaded; `carried`, a view of the same scope and mode that an act's earlier segment left
+  // with nothing written since, gives every record of each type it holds whole, so those types are neither loaded nor
+  // folded again.
+  public init(_ replica: LoadedReplica, _ scope: ScopeRef, _ mode: ViewMode, registry: Registry, carrying carried: ScopeView? = nil) throws {
+    precondition(carried.map { $0.scope == scope && $0.mode == mode } ?? true, "a view carries a view of its own scope and mode")
     self.scope = scope
     self.mode = mode
     self.registry = registry
     coverage = replica.rows(scope)
-    loaded = coverage.loaded.mapValues(ViewRecord.init)
+    let carriedTypes = carried?.wholeTypes ?? []
+    self.carriedTypes = carriedTypes
+    loaded = carried?.loaded.filter { carriedTypes.contains($0.key.type) } ?? [:]
+    for (key, row) in coverage.loaded where !carriedTypes.contains(key.type) { loaded[key] = ViewRecord(row) }
     for (entry, deltas) in replica.pendingDeltas(in: scope) where entry.state != .held || mode == .drawn {
-      for delta in deltas { try fold(delta) }
+      for delta in deltas where !carriedTypes.contains(delta.key.type) { try fold(delta) }
     }
   }
 
-  // Whether the load read `key`'s row and entries, so `record` can answer for it.
+  // Whether the load read `key`'s row and entries, or the view carries its type, so `record` can answer for it.
   public func covers(_ key: RecordKey) -> Bool {
-    coverage.covers(key)
+    coverage.covers(key) || carriedTypes.contains(key.type)
   }
 
-  // Whether the load read every record of `type`, so `records(ofType:)` can answer for it.
+  // Whether the view holds every record of `type`, so `records(ofType:)` can answer for it.
   public func covers(type: String) -> Bool {
-    coverage.covers(type: type)
+    coverage.covers(type: type) || carriedTypes.contains(type)
+  }
+
+  // The types the view holds whole by name, which a later segment of an act can carry; a load of every row names none.
+  var wholeTypes: Set<String> {
+    guard case .some(_, let types, _) = coverage.coverage else { return carriedTypes }
+    return carriedTypes.union(types)
   }
 
   // The folded record, visible or not; nil when no row, delta or prediction names it.
   public func record(_ key: RecordKey) -> ViewRecord? {
-    precondition(coverage.covers(key), "\(key) was viewed but its row was not loaded")
+    precondition(covers(key), "\(key) was viewed but its row was not loaded")
     return loaded[key]
   }
 
   // Every record of a type, visible or not, in record order.
   public func records(ofType type: String) -> [ViewRecord] {
-    precondition(coverage.covers(type: type), "the records of \(type) were viewed but not loaded")
+    precondition(covers(type: type), "the records of \(type) were viewed but not loaded")
     return loaded.values.filter { $0.key.type.utf8.elementsEqual(type.utf8) }.sorted { $0.key < $1.key }
   }
 
@@ -91,7 +106,7 @@ public struct ScopeView: Sendable {
 
   // capCount(t) over this view.
   public func visibleCount(_ type: String) -> Int {
-    precondition(coverage.covers(type: type), "the records of \(type) were viewed but not loaded")
+    precondition(covers(type: type), "the records of \(type) were viewed but not loaded")
     return loaded.values.count { $0.key.type.utf8.elementsEqual(type.utf8) && isVisible($0) }
   }
 
@@ -110,6 +125,43 @@ public struct ScopeView: Sendable {
     for (name, write) in delta.texts { next.texts[name] = write.text }
     for (name, value) in delta.serials { next.serials[name] = value }
     return next
+  }
+}
+
+// The views an act carries from one of its segments to the next inside its one transaction (§7.1, ordered local acts):
+// of each scope, the drawn and stored views its last segment there planned over, with that segment's entries folded in.
+// Nothing but the act's own segments writes between two of them, so a carried view holds each type it holds whole as a
+// fresh load and fold would, and the act's next segment there reads those types from it rather than loading and folding
+// them again: each segment of a large planting folds its own records, not those of every segment before it. A segment
+// that retires or supersedes leaves its scope nothing to carry, and one whose entries reach another scope takes that
+// scope's views away.
+public final class ActViews {
+  var carried: [ScopeRef: (drawn: ScopeView, stored: ScopeView)] = [:]
+
+  public init() {}
+
+  // The types the act's views hold whole in `scope`, which its next segment there does not load.
+  public func types(in scope: ScopeRef) -> Set<String> {
+    carried[scope]?.stored.wholeTypes ?? []
+  }
+
+  // A segment committed `entries` in `scope` over `drawn` and `stored`: they are carried with its deltas folded in, or,
+  // where it ended entries of the act's scope, nothing is.
+  func committed(_ entries: [OutboxEntry], in scope: ScopeRef, over drawn: ScopeView, _ stored: ScopeView, ended: Bool) throws {
+    for entry in entries { for other in entry.scopes where other != scope { carried[other] = nil } }
+    guard !ended else {
+      carried[scope] = nil
+      return
+    }
+    var (drawn, stored) = (drawn, stored)
+    let whole = drawn.wholeTypes
+    for entry in entries {
+      for delta in IndexedEntry(entry).activeDeltas(in: scope, of: .all) where whole.contains(delta.key.type) {
+        try drawn.fold(delta)
+        if entry.state != .held { try stored.fold(delta) }
+      }
+    }
+    carried[scope] = (drawn, stored)
   }
 }
 

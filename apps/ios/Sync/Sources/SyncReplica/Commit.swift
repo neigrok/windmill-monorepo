@@ -18,12 +18,13 @@ public struct CommitPlanner: Sendable {
   // `gestureIdTaken`: an outbox entry or a notice of any replica on the device carries the gesture's given id (§2.5).
   // `draws`: the ids an earlier plan of this commit drew before it stopped at `UnreadRows`, taken again first.
   // `capture`: an opted act segment's capture command, which joins the gesture when it writes a delta (§7.3).
+  // `views`: the views an act's segments carry, which this one reads through and leaves its own in.
   public func commit(_ gesture: Gesture, in scope: ScopeRef, to replica: inout LoadedReplica, as instance: Instance,
                      identities: IdentitySource, gestureIdTaken: Bool, draws: [Draw] = [],
-                     actOffset: Int? = nil, actFirstOrder: Int64? = nil, capture: String? = nil) throws -> CommitOutcome {
+                     actOffset: Int? = nil, actFirstOrder: Int64? = nil, capture: String? = nil, views: ActViews? = nil) throws -> CommitOutcome {
     try checkWritable(replica.meta)
     return try commitGesture(gesture, in: scope, to: &replica, as: instance, identities: identities, gestureIdTaken: gestureIdTaken,
-                             draws: draws, actOffset: actOffset, actFirstOrder: actFirstOrder, capture: capture)
+                             draws: draws, actOffset: actOffset, actFirstOrder: actFirstOrder, capture: capture, views: views)
   }
 
   // The rows a commit of `gesture` reads, for its Action to load first with the entries that touch them: the records its
@@ -91,7 +92,7 @@ public struct CommitPlanner: Sendable {
   // which the diff reads and which the replica becomes once the commit is accepted.
   func commitGesture(_ gesture: Gesture, in scope: ScopeRef, to replica: inout LoadedReplica, as instance: Instance,
                      identities: IdentitySource, gestureIdTaken: Bool, draws: [Draw], actOffset: Int?, actFirstOrder: Int64?,
-                     capture: String?) throws -> CommitOutcome {
+                     capture: String?, views: ActViews?) throws -> CommitOutcome {
     guard registry.scopeKind(of: scope) != nil else { throw CommitFailure.malformed("\(scope) is no scope of the registry") }
     let product = try product(of: scope)
     if let taken = gesture.gestureId, gestureIdTaken { throw CommitFailure.malformed("the gesture id \(taken) is taken") }
@@ -120,10 +121,11 @@ public struct CommitPlanner: Sendable {
     guard !fold.reachesUnreadEntries else { throw UnreadRows(everyEntry: true, draws: draws) }
     var retired = replica
     try fold.apply(to: &retired)
+    let carried = ending.isEmpty ? views?.carried[scope] : nil
     var builder = DeltaBuilder(
       registry: registry, replica: retired, scope: scope, stamp: stamp, physNow: physNow,
-      drawn: try ScopeView(retired, scope, .drawn, registry: registry),
-      stored: try ScopeView(retired, scope, .stored, registry: registry), identities: identities, draws: draws)
+      drawn: try ScopeView(retired, scope, .drawn, registry: registry, carrying: carried?.drawn),
+      stored: try ScopeView(retired, scope, .stored, registry: registry, carrying: carried?.stored), identities: identities, draws: draws)
     let deltas: [Delta]
     let predict: [Delta]
     do {
@@ -223,6 +225,7 @@ public struct CommitPlanner: Sendable {
         baseTexts: builder.baseTexts.filter { texts.contains($0.key) })
     }
     for entry in entries { replica.apply(.putEntry(entry)) }
+    try views?.committed(entries, in: scope, over: builder.drawn, builder.stored, ended: !ending.isEmpty)
 
     for row in gesture.local {
       if let value = row.value {

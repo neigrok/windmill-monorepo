@@ -1,6 +1,6 @@
 import SyncAPI
 import SyncCore
-import SyncReplica
+@testable import SyncReplica
 import SyncTesting
 import Testing
 
@@ -133,17 +133,49 @@ struct CommitTests {
     }
   }
 
-  // A commit as the store's Action plans it (`planOverReads`): over the rows its read set names, then again over each it
-  // finds unread.
+  // An act's segments read the types its views carry from the segment before rather than loading them: each plans as one
+  // over every row does, and the views it leaves hold each type they carry as a fresh fold of every row does, a held
+  // segment's records drawn and not stored.
+  @Test func aCommitThroughAnActsCarriedViewsDecidesAsOneOverEveryRow() throws {
+    var random = SeededRandom.fromEnvironment()
+    let planner = CommitPlanner(registry: Self.probe)
+    var whole = try Self.replica()
+    let views = ActViews()
+    var carriedSteps = 0
+    for step in 0..<200 {
+      var (scope, gesture) = Self.gesture(&random)
+      gesture.gestureId = "step\(step)"
+      gesture.hold = random.chance(0.3)
+      let instance = Self.instance(4000 + Int64(step))
+      let (partial, partialOutcome) = try Self.planOverReads(gesture, in: scope, over: whole, by: planner, as: instance, views: views)
+      let wholeOutcome = try planner.commit(gesture, in: scope, to: &whole, as: instance, identities: try QueuedIdentities([:]), gestureIdTaken: false)
+      #expect(partialOutcome == wholeOutcome, "seed \(random.seed), step \(step)")
+      #expect(partial.writes == Array(whole.writes.suffix(partial.writes.count)), "seed \(random.seed), step \(step)")
+      for (scope, carried) in views.carried {
+        for view in [carried.drawn, carried.stored] where !view.wholeTypes.isEmpty {
+          carriedSteps += 1
+          let fresh = try ScopeView(whole, scope, view.mode, registry: Self.probe)
+          for type in view.wholeTypes {
+            #expect(view.records(ofType: type) == fresh.records(ofType: type), "seed \(random.seed), step \(step), \(scope) \(view.mode) \(type)")
+          }
+        }
+      }
+    }
+    #expect(carriedSteps > 100, "seed \(random.seed)")
+  }
+
+  // A commit as the store's Action plans it (`planOverReads`): over the rows its read set names, less the types an act's
+  // `views` carry, then again over each it finds unread.
   static func planOverReads(_ gesture: Gesture, in scope: ScopeRef, over whole: LoadedReplica, by planner: CommitPlanner,
-                            as instance: Instance) throws -> (replica: LoadedReplica, outcome: CommitOutcome) {
+                            as instance: Instance, views: ActViews? = nil) throws -> (replica: LoadedReplica, outcome: CommitOutcome) {
     var reads = planner.reads(of: gesture, in: scope)
+    reads[scope]?.types.subtract(views?.types(in: scope) ?? [])
     var draws: [Draw] = []
     while true {
       var partial = try Self.partial(whole, reads: reads)
       do {
         let outcome = try planner.commit(gesture, in: scope, to: &partial, as: instance, identities: try QueuedIdentities([:]),
-                                         gestureIdTaken: false, draws: draws)
+                                         gestureIdTaken: false, draws: draws, views: views)
         return (partial, outcome)
       } catch let unread as UnreadRows {
         reads[scope, default: RowSelection()].keys.formUnion(unread.keys)
