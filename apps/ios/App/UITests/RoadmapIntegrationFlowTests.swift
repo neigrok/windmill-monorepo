@@ -39,7 +39,8 @@ import XCTest
     app.buttons["Share"].tap()
     XCTAssertTrue(toggle.waitForExistence(timeout: 10) && toggle.isEnabled)
     toggle.switches.firstMatch.tap()
-    XCTAssertTrue(footer.waitForLabel("Anyone with this link can view and fork this roadmap, and it can appear in the public gallery.", timeout: 10))
+    // The sentence says what public means once the change has reached the server.
+    XCTAssertTrue(footer.waitForLabel("Anyone with this link can view and fork this roadmap, and it can appear in the public gallery.", timeout: 30))
     app.buttons["roadmap-share-copy"].tap()
     app.buttons["roadmap-share-link"].tap()
     let shareSheetCopy = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy'")).firstMatch
