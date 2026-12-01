@@ -31,13 +31,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.launch
 import works.windmill.platform.R
 import works.windmill.platform.design.LocalWindmillDark
 import works.windmill.platform.design.LocalWindmillPalette
+import works.windmill.platform.i18n.Words
 import works.windmill.platform.i18n.pluralString
+import works.windmill.platform.i18n.text
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,7 +83,7 @@ fun DeleteAccount(store: AccountDeletionStore, onExit: (Boolean) -> Unit) {
                 DeletionFact(if (dark) R.drawable.account_delete_download else R.drawable.account_delete_download_light,
                     stringResource(R.string.platform_delete_fact_export))
                 if (store.count > 0) DeletionFact(if (dark) R.drawable.account_delete_cloud_off else R.drawable.account_delete_cloud_off_light,
-                    pluralString(R.plurals.platform_delete_unconfirmed_changes, store.count, store.count.toString()))
+                    pluralString(R.plurals.platform_delete_unconfirmed_changes, store.count, store.count))
             }
             Text(stringResource(R.string.platform_delete_type_email), style = WindmillType.detailLabel, color = palette.inkDim)
             Spacer(Modifier.height(10.dp))
@@ -114,8 +114,7 @@ fun DeleteAccount(store: AccountDeletionStore, onExit: (Boolean) -> Unit) {
                     color = palette.ink, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
                 store.deletedReceipt?.let { receipt ->
-                    val deadline = remember(receipt) { DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
-                        .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(receipt.closesMs)) }
+                    val deadline = Words.Date(Instant.ofEpochMilli(receipt.closesMs).atZone(ZoneId.systemDefault()).toLocalDate(), "MMMd").text()
                     Text(stringResource(R.string.platform_delete_sign_in_before, deadline), style = WindmillType.paragraphSmall,
                         color = palette.inkDim, textAlign = TextAlign.Center)
                 }

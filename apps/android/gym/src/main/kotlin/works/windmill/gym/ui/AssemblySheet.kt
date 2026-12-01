@@ -138,7 +138,7 @@ fun AssemblySheet(
         .padding(bottom = GymLayout.sheetBottom), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(stringResource(R.string.gym_logger_this_workout), style = GymType.sheetHeadline, color = colors.onSurface)
-            Text(rows.sumOf { it.sets.size }.let { logged -> Words.Counted(R.plurals.gym_logger_assembly_logged, logged, listOf(logged.toString(), routine?.let(Words::Plain) ?: Readout.freeWorkout)) }.text(),
+            Text(rows.sumOf { it.sets.size }.let { logged -> Words.Counted(R.plurals.gym_logger_assembly_logged, logged, listOf(logged, routine?.let(Words::Plain) ?: Readout.freeWorkout)) }.text(),
                 style = GymType.subtitle, color = colors.onSurfaceVariant)
         }
         LazyColumn(state = list, modifier = Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(max = 420.dp)) {

@@ -332,7 +332,7 @@ object SetNote {
     fun counter(note: String): Words? {
         val used = bytes(note)
         if (used < counterFrom) return null
-        return Words.Message(R.string.gym_fix_note_counter, listOf(used.toString(), maxBytes.toString()))
+        return Words.Message(R.string.gym_fix_note_counter, listOf(used, maxBytes))
     }
 
     // Past the bound the counter goes alarm, wherever a byte counter is drawn in this room.

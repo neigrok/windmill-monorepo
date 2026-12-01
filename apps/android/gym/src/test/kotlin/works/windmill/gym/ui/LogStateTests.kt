@@ -90,19 +90,19 @@ class LogStateTests {
             }
             compose.runOnIdle { room.now = day.plusDays(1).atTime(0, 1).atZone(zone).toInstant().toEpochMilli() }
             compose.onNodeWithContentDescription(string(R.string.gym_bodyweight_chip)).performClick()
-            compose.onNodeWithText(Bodyweight.fullDay(day.plusDays(1))).assertIsDisplayed()
+            compose.onNodeWithText(Bodyweight.fullDay(day.plusDays(1)).spelled()).assertIsDisplayed()
             compose.onNodeWithContentDescription(string(R.string.gym_bodyweight_weight_field)).performTextReplacement("82,4.5")
             compose.onNodeWithText(string(R.string.gym_bodyweight_save)).performClick()
             compose.onNodeWithText(Bodyweight.extraPoint.spelled()).assertIsDisplayed()
             compose.runOnIdle { room.now = day.plusDays(2).atTime(0, 1).atZone(zone).toInstant().toEpochMilli() }
             restored.emulateSavedInstanceStateRestore()
-            compose.onNodeWithText(Bodyweight.fullDay(day.plusDays(1))).assertIsDisplayed()
+            compose.onNodeWithText(Bodyweight.fullDay(day.plusDays(1)).spelled()).assertIsDisplayed()
             compose.onNodeWithText("82,4.5").assertIsDisplayed()
             compose.onNodeWithText(Bodyweight.extraPoint.spelled()).assertIsDisplayed()
-            compose.onNodeWithText(Bodyweight.fullDay(day.plusDays(1))).performClick()
+            compose.onNodeWithText(Bodyweight.fullDay(day.plusDays(1)).spelled()).performClick()
             compose.onNodeWithText("Tuesday, September 15, 2026").assertIsEnabled().performClick()
             compose.onNodeWithText("Use date").performClick()
-            compose.onNodeWithText(Bodyweight.fullDay(day.plusDays(2))).assertIsDisplayed()
+            compose.onNodeWithText(Bodyweight.fullDay(day.plusDays(2)).spelled()).assertIsDisplayed()
             compose.onNodeWithContentDescription(string(R.string.gym_bodyweight_weight_field)).performTextReplacement("82.45")
             val saving = compose.runOnIdle { room.now }
             compose.onNodeWithText(string(R.string.gym_bodyweight_save)).performClick()

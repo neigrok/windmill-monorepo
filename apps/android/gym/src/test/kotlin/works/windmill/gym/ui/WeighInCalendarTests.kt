@@ -17,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import works.windmill.gym.spelled
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -54,7 +55,7 @@ class WeighInCalendarTests {
         }
         if (restoration == null) compose.setContent(content) else restoration.setContent(content)
         compose.onNodeWithContentDescription(string(R.string.gym_bodyweight_weight_field)).performTextReplacement("82,45")
-        compose.onNodeWithContentDescription("Date, ${Bodyweight.fullDay(day)}").performClick()
+        compose.onNodeWithContentDescription("Date, ${Bodyweight.fullDay(day).spelled()}").performClick()
     }
 
     @Test fun stagedSelectionSurvivesRecreationCommitsOnlyWithUseDateAndReopensAtTheCommittedDay() {
@@ -66,7 +67,7 @@ class WeighInCalendarTests {
         compose.onNodeWithText("Thursday, October 15, 2026").assertIsSelected()
         compose.onNodeWithText("Use date").performClick()
         compose.onNodeWithText("82,45").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Date, ${Bodyweight.fullDay(day.minusDays(7))}").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Date, ${Bodyweight.fullDay(day.minusDays(7)).spelled()}").assertIsDisplayed().performClick()
         compose.onNodeWithText("Thursday, October 15, 2026").assertIsSelected()
         compose.onNodeWithText("Friday, October 23, 2026").assertIsNotEnabled()
         compose.onNodeWithText("Cancel").performClick()
@@ -92,7 +93,7 @@ class WeighInCalendarTests {
             }
         }
         compose.onNodeWithText("82,45").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Date, ${Bodyweight.fullDay(day)}").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Date, ${Bodyweight.fullDay(day).spelled()}").assertIsDisplayed().performClick()
         compose.onNodeWithText("Thursday, October 22, 2026").assertIsSelected()
         assertEquals(emptyList<Pair<String, Double>>(), saved)
         assertEquals(listOf("calendar_open", "calendar_cancel", "calendar_open"), events.map { it.getValue("action") })
@@ -126,7 +127,7 @@ class WeighInCalendarTests {
         compose.onNodeWithContentDescription("Switch to calendar input mode").assertIsDisplayed()
         assertEquals("10/15/2026", compose.onNode(dateInput).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text)
         compose.onNodeWithText("Use date").assertIsEnabled().performClick()
-        compose.onNodeWithContentDescription("Date, ${Bodyweight.fullDay(day.minusDays(7))}").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Date, ${Bodyweight.fullDay(day.minusDays(7)).spelled()}").assertIsDisplayed()
         compose.onNodeWithText("82,45").assertIsDisplayed()
         assertEquals(emptyList<Pair<String, Double>>(), saved)
     }
@@ -135,7 +136,7 @@ class WeighInCalendarTests {
     @Test fun theDateFieldIsAButtonThatOpensTheCalendar() {
         compose.setContent { GymMaterial { WeighInSheet(null, null, now, false, null,
             onSave = { date, kg -> saved += date to kg }, onDelete = null, onClose = {}) } }
-        val field = compose.onNodeWithContentDescription("Date, ${Bodyweight.fullDay(day)}")
+        val field = compose.onNodeWithContentDescription("Date, ${Bodyweight.fullDay(day).spelled()}")
         field.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
         assertEquals("Choose date", field.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
         field.performSemanticsAction(SemanticsActions.OnClick)

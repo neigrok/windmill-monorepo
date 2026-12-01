@@ -47,6 +47,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import works.windmill.gym.spelled
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -652,7 +653,7 @@ class LoggerScreenTests {
             }
             compose.waitUntil(10_000) { compose.runOnIdle { failed.isCompleted } }
             runBlocking { failed.await() }
-            compose.onNodeWithText("1 set is saved on this device only. They’ll sync when you’re online.").assertIsDisplayed()
+            compose.onNodeWithText("1 set is saved on this device only. It’ll sync when you’re online.").assertIsDisplayed()
             val answered = compose.runOnIdle {
                 scope.async { room.push(server); room.store.refreshEngine() }
             }
@@ -803,7 +804,7 @@ class LoggerScreenTests {
     fun theLadderLabelsComeFromTheGoldenAndThePillsAreEqual() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         try { logger(scope).use {
-            val atTheBar = Ladder.labels(20.0)
+            val atTheBar = Ladder.labels(20.0).map { it.spelled() }
             val widths = atTheBar.map { label ->
                 compose.onNode(hasText(label) and hasClickAction()).assertIsDisplayed().getBoundsInRoot().width
             }
@@ -811,7 +812,7 @@ class LoggerScreenTests {
 
             compose.onNode(hasText("+2.5") and hasClickAction()).performClick()
             compose.onNode((hasContentDescription("Load, kg total") and hasText("22.5"))).assertIsDisplayed()
-            Ladder.labels(22.5).forEach { label ->
+            Ladder.labels(22.5).map { it.spelled() }.forEach { label ->
                 compose.onNode(hasText(label) and hasClickAction()).assertIsDisplayed()
             }
         } } finally { scope.cancel() }

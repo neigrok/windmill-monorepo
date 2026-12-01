@@ -628,7 +628,7 @@ class ReviewSheetTests {
         propose(room, server, routine, changes)
         sheet(room.store, mutableListOf())
 
-        val promise = "All two or none. Nothing is applied until you tap."
+        val promise = "All 2 or none. Nothing is applied until you tap."
         compose.onNodeWithText(promise).assertIsDisplayed()
         val apply = compose.onNode(hasText("Apply") or hasText("Apply all", substring = true)).getUnclippedBoundsInRoot()
         val line = compose.onNodeWithText(promise).getUnclippedBoundsInRoot()

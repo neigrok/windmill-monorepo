@@ -70,7 +70,7 @@ class LogMomentTests {
             val opened = mutableListOf<Pair<String, String>>()
             val latestBest = hasTestTag("best:bench-press:${latest.id}")
             compose.setContent { GymMaterial { LogBinding(room.store).let { log -> LogScreen(log, log, "A", {}, {}, {}, {}, onOpenMovement = { exercise, session -> opened += exercise to session }, now = { now }) } } }
-            compose.onNodeWithText("Today · 24 Sep").assertIsDisplayed()
+            compose.onNodeWithText("Today · Sep 24").assertIsDisplayed()
             compose.onNode(latestBest).performClick()
             assertEquals(listOf("bench-press" to latest.id), opened)
             compose.onNodeWithTag("moment-plot:best:bench-press:${latest.id}").assertDoesNotExist()

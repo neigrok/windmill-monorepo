@@ -227,7 +227,7 @@ class DatedPlotTests {
         }
         val plot = compose.onNodeWithTag("plot")
         val bounds = plot.fetchSemanticsNode().boundsInRoot
-        val labels = compose.onAllNodes(hasText("20 Dec 25") or hasText("10 Jan 26") or hasText("82.4"))
+        val labels = compose.onAllNodes(hasText("Dec 20, 25") or hasText("Jan 10, 26") or hasText("82.4"))
         assertEquals(3, labels.fetchSemanticsNodes().size)
         labels.fetchSemanticsNodes().forEach { node ->
             assertTrue(node.boundsInRoot.left >= bounds.left)
@@ -238,8 +238,8 @@ class DatedPlotTests {
             assertFalse(layout.single().hasVisualOverflow)
         }
         val leftLabel = compose.onNodeWithText("82.4").fetchSemanticsNode().boundsInRoot
-        val dates = compose.onNodeWithText("20 Dec 25").fetchSemanticsNode().boundsInRoot
-        val rightDate = compose.onNodeWithText("10 Jan 26").fetchSemanticsNode().boundsInRoot
+        val dates = compose.onNodeWithText("Dec 20, 25").fetchSemanticsNode().boundsInRoot
+        val rightDate = compose.onNodeWithText("Jan 10, 26").fetchSemanticsNode().boundsInRoot
         val x = (dates.left + rightDate.right) / 2
         compose.onRoot().performTouchInput { click(Offset(x, leftLabel.center.y)) }
         compose.runOnIdle { assertEquals(listOf(point.id), selections) }

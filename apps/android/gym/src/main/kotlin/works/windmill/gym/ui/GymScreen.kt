@@ -50,6 +50,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import works.windmill.platform.R as PlatformR
 import works.windmill.gym.R
+import works.windmill.platform.i18n.formats
 import works.windmill.platform.LocalShellActions
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.filled.Close
@@ -226,7 +227,7 @@ fun YouSeat(initial: String) {
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(36.dp).clip(CircleShape).background(colors.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-            Text(initial.uppercase().ifEmpty { "•" }, style = GymType.accountInitial, color = colors.onSurface,
+            Text(initial.uppercase(formats().locale).ifEmpty { "•" }, style = GymType.accountInitial, color = colors.onSurface,
                 modifier = Modifier.clearAndSetSemantics {})
         }
     }

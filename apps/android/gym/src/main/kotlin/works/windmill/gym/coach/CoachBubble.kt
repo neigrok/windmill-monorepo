@@ -49,8 +49,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineStart
@@ -200,10 +198,9 @@ internal fun coachTimestamp(atMs: Long, nowMs: Long, clock24: Boolean, zone: Zon
     val day = when (at.toLocalDate()) {
         today -> Words.Message(R.string.gym_coach_today)
         today.minusDays(1) -> Words.Message(R.string.gym_coach_yesterday)
-        else -> Words.Plain(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()).format(at))
+        else -> Words.Date(at.toLocalDate(), "MMMd")
     }
-    val time = DateTimeFormatter.ofPattern(if (clock24) "H:mm" else "h:mm a", Locale.getDefault()).format(at)
-    return Words.Message(R.string.gym_coach_timestamp, listOf(day, time))
+    return Words.Message(R.string.gym_coach_timestamp, listOf(day, Words.Time(at.toLocalTime(), clock24)))
 }
 
 @Composable

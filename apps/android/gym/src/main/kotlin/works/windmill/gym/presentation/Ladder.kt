@@ -4,6 +4,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.sign
+import works.windmill.platform.i18n.Words
 import works.windmill.sync.core.Quantum
 
 // One of two copies of this rule (the other is web/.../logger/ladder.js), pinned by
@@ -47,16 +48,12 @@ object Ladder {
         return round(weight + direction * (if (big) step.large else step.small))
     }
 
-    fun labels(weight: Double): List<String> {
+    // Steps print bare and signed: "−5" and "+2.5", never "−5.0". The minus is U+2212, the plus ASCII.
+    fun labels(weight: Double): List<Words> {
         val down = steps(abs(weight), lightening = weight > 0)
         val up = steps(abs(weight), lightening = weight < 0)
-        return listOf("−${text(down.large)}", "−${text(down.small)}", "+${text(up.small)}", "+${text(up.large)}")
-    }
-
-    // Steps print bare: "−5" and "+10", never "−5.0". The minus is U+2212, the plus ASCII.
-    internal fun text(step: Double): String {
-        if (step == floor(step)) return step.toInt().toString()
-        return step.toString()
+        return listOf(Words.Number(-down.large, 1), Words.Number(-down.small, 1), Words.Number(up.small, 1, signed = true),
+            Words.Number(up.large, 1, signed = true))
     }
 
     // Reps floor at 1: the backend refuses reps < 1, and the clamp is INTO the range.

@@ -3,8 +3,6 @@ package works.windmill.gym.coach.turn
 import androidx.annotation.StringRes
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import works.windmill.agent.coach.AiFailure
 import works.windmill.gym.R
 import works.windmill.gym.coach.Ask
@@ -42,7 +40,7 @@ sealed interface CoachTurnRefusal {
     val words: Words get() = when (this) {
         Offline -> Words.Message(R.string.gym_coach_offline)
         LogArriving -> Words.Message(R.string.gym_coach_log_arriving)
-        is TooLong -> Words.Counted(R.plurals.gym_coach_too_long, overBytes, listOf(count(overBytes), count(Ask.maxQuestionBytes)))
+        is TooLong -> Words.Counted(R.plurals.gym_coach_too_long, overBytes, listOf(overBytes, Ask.maxQuestionBytes))
         is Shortfall -> when (shortfall) {
             AllowanceShortfall.spent -> Words.Message(R.string.gym_coach_allowance_spent)
             AllowanceShortfall.held -> Words.Message(R.string.gym_coach_allowance_held)
@@ -75,15 +73,14 @@ sealed interface CoachTurnRefusal {
 
     // The words the notice draws: the refusal, when what refused comes back where the server named it, in the phone's zone and clock, and the sign-in an allowance that refused the send offers. A reset brings back a spent allowance, never a request too large or what earlier requests hold.
     fun said(anonymous: Boolean, clock24: Boolean, zone: ZoneId = ZoneId.systemDefault()): Words {
-        val day = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
-        val time = DateTimeFormatter.ofPattern(if (clock24) "H:mm" else "h:mm a", Locale.getDefault())
-        fun moment(ms: Long, format: DateTimeFormatter) = format.format(Instant.ofEpochMilli(ms).atZone(zone))
+        fun day(ms: Long) = Words.Date(Instant.ofEpochMilli(ms).atZone(zone).toLocalDate(), "MMMd")
+        fun time(ms: Long) = Words.Time(Instant.ofEpochMilli(ms).atZone(zone).toLocalTime(), clock24)
         return when {
-            this is FreeMonthExhausted && resetsAtMs != null -> Words.Message(R.string.gym_coach_notice_comes_back, listOf(words, moment(resetsAtMs, day)))
+            this is FreeMonthExhausted && resetsAtMs != null -> Words.Message(R.string.gym_coach_notice_comes_back, listOf(words, day(resetsAtMs)))
             this is Allowance && allowance == "free_day_exhausted" && resetsAtMs != null -> Words.Message(R.string.gym_coach_notice_use_again,
-                listOf(words, moment(resetsAtMs, day), moment(resetsAtMs, time)))
+                listOf(words, day(resetsAtMs), time(resetsAtMs)))
             this is Shortfall && recovery(anonymous) == CoachRecovery.signIn -> Words.Message(R.string.gym_coach_notice_sign_in, listOf(words))
-            this is Shortfall && shortfall == AllowanceShortfall.spent && resetsAtMs != null -> Words.Message(R.string.gym_coach_notice_comes_back, listOf(words, moment(resetsAtMs, day)))
+            this is Shortfall && shortfall == AllowanceShortfall.spent && resetsAtMs != null -> Words.Message(R.string.gym_coach_notice_comes_back, listOf(words, day(resetsAtMs)))
             else -> words
         }
     }
@@ -131,8 +128,6 @@ sealed interface CoachTurnRefusal {
                 else -> Unanswered
             }
         }
-
-        private fun count(value: Int): String = "%,d".format(Locale.US, value)
     }
 }
 

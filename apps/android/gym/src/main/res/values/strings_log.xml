@@ -24,11 +24,14 @@
     <string name="gym_log_hours">%1$s h %2$s min</string>
     <string name="gym_log_moment_best">%1$s · new best</string>
     <string name="gym_log_moment_best_detail">%1$s kg est · up %2$s kg since %3$s</string>
-    <string name="gym_log_full_month">Trained %1$s of %1$s weeks</string>
+    <plurals name="gym_log_full_month">
+        <item quantity="one">Trained %1$s of %1$s weeks</item>
+        <item quantity="other">Trained %1$s of %1$s weeks</item>
+    </plurals>
     <string name="gym_log_full_month_detail">%1$s · full month</string>
     <string name="gym_log_weight_up">%1$s kg up since %2$s</string>
     <string name="gym_log_weight_down">%1$s kg down since %2$s</string>
-    <string name="gym_log_progress_no_answer">the log didn’t answer — Your progress could not be read.</string>
-    <string name="gym_log_weigh_in_no_answer">the log didn’t answer — That weigh-in could not be saved.</string>
+    <string name="gym_log_progress_no_answer">the log didn’t answer — your progress could not be read.</string>
+    <string name="gym_log_weigh_in_no_answer">the log didn’t answer — that weigh-in could not be saved.</string>
     <string name="gym_log_first_workout">First workout · %1$s</string>
 </resources>

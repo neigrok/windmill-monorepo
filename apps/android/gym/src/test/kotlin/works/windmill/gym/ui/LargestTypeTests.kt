@@ -220,7 +220,7 @@ class LargestTypeTests {
             assertTrue("the diff is $left at fontScale 2.0", left >= floor)
 
             val apply = compose.onNodeWithText("Apply all 8").fetchSemanticsNode()
-            val atomic = compose.onNodeWithText("All eight or none. Nothing is applied until you tap.")
+            val atomic = compose.onNodeWithText("All 8 or none. Nothing is applied until you tap.")
                 .fetchSemanticsNode()
             val turnDown = compose.onNodeWithText(string(R.string.gym_proposal_turn_down_verb)).fetchSemanticsNode()
             assertTrue("the whole band stands under the diff and none of it is cut off",
@@ -270,7 +270,7 @@ class LargestTypeTests {
             val log = compose.onNodeWithText("Log set").assertIsDisplayed().getBoundsInRoot()
             assertTrue("Log set ends at ${log.bottom} in a window ${window.bottom} tall",
                 log.height > 0.dp && log.bottom <= window.bottom)
-            Ladder.labels(60.0).forEach { label ->
+            Ladder.labels(60.0).map { it.spelled() }.forEach { label ->
                 // A label inside a bounded pill measures the pill's width whatever its glyphs need, so
                 // the claim is read off the text engine's own paragraph: one line, whose unbroken
                 // width fits inside the pill it sits in.

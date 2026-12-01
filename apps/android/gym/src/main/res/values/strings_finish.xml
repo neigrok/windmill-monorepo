@@ -12,7 +12,11 @@
     <string name="gym_finish_performed">Performed</string>
     <string name="gym_finish_record_e1rm">%1$s e1RM %2$s kg — past %3$s from %4$s.</string>
     <string name="gym_finish_record_heaviest">%1$s %2$s kg × %3$s — past %4$s from %5$s.</string>
-    <string name="gym_finish_record_reps_at_weight">%1$s %2$s reps at %3$s kg — past %4$s from %5$s.</string>
+    <!-- A record of reps at one load: the movement, the reps, the load, the earlier best and its day. The count is the reps. -->
+    <plurals name="gym_finish_record_reps_at_weight">
+        <item quantity="one">%1$s %2$s rep at %3$s kg — past %4$s from %5$s.</item>
+        <item quantity="other">%1$s %2$s reps at %3$s kg — past %4$s from %5$s.</item>
+    </plurals>
     <string name="gym_finish_source_plan">Plan</string>
     <string name="gym_finish_source_last_time">Last time</string>
     <string name="gym_finish_against_plan">Against plan</string>

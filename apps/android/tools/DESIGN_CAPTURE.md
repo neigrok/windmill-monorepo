@@ -18,7 +18,8 @@ boots an existing AVD read-only instead of a fresh API 36+ one, at that AVD's AP
 captures one appearance instead of both. `--system-locale ar-EG` runs on a phone set to that system language:
 the emulator must be a rootable `google_apis` image (a Play image is refused, so pair it with `--shared-avd`); the rig
 sets the language as root, boots again and checks the framework's configuration carries it before installing, and the
-manifest records it. Recipes keep their English selectors, since the app ships English only.
+manifest records it. Recipes select by English text, so they hold on a system language the app does not ship, such as
+ar-EG; under one it ships (de, es, fr, pt, ru, bn, id) the app speaks that language and the English selectors miss.
 Run from the monorepo root:
 
 ```sh

@@ -1,6 +1,8 @@
 package works.windmill.gym.ui.onboarding
 
 import works.windmill.platform.R as PlatformR
+import works.windmill.platform.i18n.text
+import works.windmill.platform.i18n.Words
 import works.windmill.gym.ui.overContainer
 import works.windmill.gym.ui.GymType
 import android.database.ContentObserver
@@ -210,7 +212,7 @@ fun OnboardingPager(replay: Boolean, onExit: () -> Unit, reducedMotion: Boolean?
                 }
             }
         }
-        val pageLabel = stringResource(R.string.onboarding_page, pager.settledPage + 1)
+        val pageLabel = Words.Message(R.string.onboarding_page, listOf(pager.settledPage + 1)).text()
         val previousLabel = stringResource(R.string.onboarding_previous_page)
         val nextLabel = stringResource(R.string.onboarding_next_page)
         Row(Modifier.align(Alignment.CenterHorizontally).height(44.dp).width(80.dp)

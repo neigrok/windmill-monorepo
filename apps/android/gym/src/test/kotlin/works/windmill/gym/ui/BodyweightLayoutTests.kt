@@ -63,7 +63,7 @@ class BodyweightLayoutTests {
         compose.onNodeWithText(string(R.string.gym_bodyweight_save)).assertIsDisplayed().performClick()
         compose.onNodeWithText(Bodyweight.outsideRange.spelled()).performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription(string(R.string.gym_bodyweight_weight_field)).performScrollTo().performTextReplacement("82,45")
-        compose.onNodeWithText(Bodyweight.fullDay(day)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(Bodyweight.fullDay(day).spelled()).performScrollTo().assertIsDisplayed()
         for (label in listOf(string(R.string.gym_bodyweight_save), string(R.string.gym_bodyweight_delete))) {
             val button = compose.onNodeWithText(label).assertIsDisplayed()
             assertTrue(button.getBoundsInRoot().height >= 56.dp)

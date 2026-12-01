@@ -555,7 +555,7 @@ class NotesScreenTests {
                 }
             } }
             compose.onNodeWithText("Notes unavailable").assertIsDisplayed()
-            compose.onNodeWithText("the log didn’t answer — Your notes could not be read.").assertIsDisplayed()
+            compose.onNodeWithText("the log didn’t answer — your notes could not be read.").assertIsDisplayed()
             compose.onNodeWithText("note 0").assertDoesNotExist()
             compose.runOnIdle {
                 assertEquals(listOf("gym.readNotes"), telemetry.failures)

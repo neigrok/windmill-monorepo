@@ -33,7 +33,6 @@ import works.windmill.gym.R
 import works.windmill.gym.presentation.Ladder
 import works.windmill.gym.presentation.LoggedSetLimits
 import works.windmill.gym.presentation.NumberEntry
-import works.windmill.gym.presentation.Readout
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import works.windmill.platform.i18n.Words
@@ -42,7 +41,7 @@ import works.windmill.platform.i18n.text
 internal class NumberDraft(val field: NumberEntry.Field, initial: Double, initialFloor: Double? = null) {
     var committed by mutableDoubleStateOf(initial)
         private set
-    var text by mutableStateOf(Readout.weight(initial))
+    var text by mutableStateOf(NumberEntry.text(initial))
         private set
     var refused by mutableStateOf<Words?>(null)
         private set
@@ -54,7 +53,7 @@ internal class NumberDraft(val field: NumberEntry.Field, initial: Double, initia
 
     val shownRefused: Words? get() = refused ?: reading.said.takeIf { reading.belowFloor }
 
-    val isEdited: Boolean get() = text != Readout.weight(committed)
+    val isEdited: Boolean get() = text != NumberEntry.text(committed)
 
     val canDecrease: Boolean get() = floor.let { it == null || standing > it }
 
@@ -93,7 +92,7 @@ internal class NumberDraft(val field: NumberEntry.Field, initial: Double, initia
     }
 
     fun cancel() {
-        text = Readout.weight(committed)
+        text = NumberEntry.text(committed)
         refused = null
     }
 }
@@ -120,7 +119,7 @@ internal fun rememberNumberDraft(key: String, field: NumberEntry.Field, value: D
 internal fun SetNumbers(
     load: NumberDraft,
     count: NumberDraft,
-    unit: String,
+    unit: Words,
     stepLoad: (NumberStep, Boolean) -> NumberEditResult,
     stepReps: (NumberStep) -> NumberEditResult,
     commit: (NumberDraft) -> NumberEditResult,
@@ -129,7 +128,7 @@ internal fun SetNumbers(
     onFocusChange: () -> Unit = {},
 ) {
     val loadFeedback = rememberNumberStepperFeedback()
-    NumberStepper(load.text, load::edit, stringResource(R.string.gym_logger_load), unit,
+    NumberStepper(load.text, load::edit, stringResource(R.string.gym_logger_load), unit.text(),
         onStep = { stepLoad(it, false) }, onCommit = { commit(load) },
         size = NumberStepperSize.Display, input = NumberStepperInput.SignedDecimal,
         refusal = loadRefused?.text(), enabled = enabled, decreaseEnabled = load.canDecrease, feedback = loadFeedback,
@@ -148,7 +147,7 @@ internal fun SetNumbers(
 private fun LadderRow(weightKg: Double, onDial: (NumberStep, Boolean) -> Unit, enabled: Boolean = true, decreaseEnabled: Boolean = true) {
     val colors = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer()
-    val labels = Ladder.labels(weightKg)
+    val labels = Ladder.labels(weightKg).map { it.text() }
     val style = WindmillType.label
     CompositionLocalProvider(LocalRippleConfiguration provides RippleConfiguration(color = colors.onSurface,
         rippleAlpha = RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0.12f, hoveredAlpha = 0.08f, pressedAlpha = 0.12f))) {
