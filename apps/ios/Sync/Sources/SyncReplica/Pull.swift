@@ -129,7 +129,7 @@ public struct PageApplier: Sendable {
   // by a delta or a prediction, since the server holds no such scope yet. It is pulled once that entry has its result.
   public func awaitsGoverningCreate(_ scope: ScopeRef, in replica: LoadedReplica) -> Bool {
     guard let governing = registry.governingRecord(of: scope) else { return false }
-    return replica.entries(touching: governing.key, in: governing.scope).contains { entry in
+    return replica.entries(touching: [RecordAddress(scope: governing.scope, key: governing.key)]).contains { entry in
       entry.state != .acked && entry.deltas(in: governing.scope).contains { $0.key == governing.key && $0.creates }
     }
   }

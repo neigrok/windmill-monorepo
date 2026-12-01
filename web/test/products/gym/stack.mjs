@@ -153,14 +153,14 @@ async function run() {
     await waitUntil(async () => { await pullToPhone(); return Boolean(await phoneGym.proposal('prop_fixture_settled')); }, { processes: [backend], label: 'phone pull' });
     await phoneGym.applyProposal('prop_fixture_settled');
     for (const [index, daysAgo, routineId, sets] of [
-      [1, 20, 'rt_fixture_main', [['back-squat', 40, 8, null], ['back-squat', 80, 5, 8.5], ['pull-up', -10, 8, 8.5]]],
-      [2, 12, 'rt_fixture_other', [['bench-press', 50, 8, 8.5], ['bench-press', 55, 8, 8.5], ['bench-press', 30, 12, null]]],
-      [3, 5, 'rt_fixture_main', [['back-squat', 85, 5, 8.5], ['back-squat', 82.5, 6, 8.5], ['ex_fixture_custom', 24, 10, 8.5]]],
+      [1, 20, 'rt_fixture_main', [['back-squat', 40, 8], ['back-squat', 80, 5], ['pull-up', -10, 8]]],
+      [2, 12, 'rt_fixture_other', [['bench-press', 50, 8], ['bench-press', 55, 8], ['bench-press', 30, 12]]],
+      [3, 5, 'rt_fixture_main', [['back-squat', 85, 5], ['back-squat', 82.5, 6], ['ex_fixture_custom', 24, 10]]],
     ]) {
       const startedAt = now - daysAgo * day;
       await phoneGym.importSession({ id: `ses_fixture_${index}`, routineId, startedAt, finishedAt: startedAt + 3600000,
-        sets: sets.map(([exerciseId, weightKg, reps, rpe], setIndex) => ({ id: `set_fixture_${index}_${setIndex}`, exerciseId, weightKg, reps,
-          rpe, note: 'Fixture set note', completedAt: startedAt + (setIndex + 1) * 600000 })) });
+        sets: sets.map(([exerciseId, weightKg, reps], setIndex) => ({ id: `set_fixture_${index}_${setIndex}`, exerciseId, weightKg, reps,
+          note: 'Fixture set note', completedAt: startedAt + (setIndex + 1) * 600000 })) });
     }
     await pushFromPhone();
     await waitUntil(async () => {
@@ -169,8 +169,8 @@ async function run() {
     }, { processes: [backend], label: 'imported set serial admission' });
     const corrected = await phoneGym.session('ses_fixture_3');
     await phoneGym.correctSession('ses_fixture_3', { requestId: 'fix_fixture_3', startedAt: corrected.session.startedAt, finishedAt: corrected.session.finishedAt,
-      routineName: 'Fixture corrected name', sets: corrected.sets.map(({ id, exerciseId, setNumber, weightKg, reps, rpe, note, completedAt }) =>
-        ({ id, exerciseId, setNumber, weightKg, reps, rpe: rpe ?? null, note, completedAt })) });
+      routineName: 'Fixture corrected name', sets: corrected.sets.map(({ id, exerciseId, setNumber, weightKg, reps, note, completedAt }) =>
+        ({ id, exerciseId, setNumber, weightKg, reps, note, completedAt })) });
     await pushFromPhone();
 
     const wireRows = [];
@@ -282,7 +282,7 @@ async function run() {
       assert.equal(await page.getByRole('button', { name: 'Start', exact: true }).count(), 0, 'no start beside the account’s open workout');
       await page.locator('.gym-live-bar').click();
       await phone.commit('self/gym', [{ op: 'create', t: 'set', id: 'set_fixture_phone', f: { sessionId: 'ses_fixture_phone', exerciseId: 'back-squat',
-        weightKg: 92.5, reps: 5, rpe: null, note: '', completedAt: Date.now() - 5000 } }]);
+        weightKg: 92.5, reps: 5, note: '', completedAt: Date.now() - 5000 } }]);
       await pushFromPhone();
       await page.locator('.gym-live-row.is-logged .gym-live-reading').filter({ hasText: '92.5 × 5' }).waitFor(); e2e++;
       const phoneFinish = Date.now() - 1000;
@@ -311,7 +311,7 @@ async function run() {
       await page.waitForURL(`**#/gym/session/${importedId}?from=*`);
 
       const recoveredSet = { id: 'set_fixture_recovery', exerciseId: 'bench-press', setNumber: 1,
-        weightKg: 20, reps: 8, completedAt: imported.session.startedAt + 1, rpe: 6, note: 'Recovered set' };
+        weightKg: 20, reps: 8, completedAt: imported.session.startedAt + 1, note: 'Recovered set' };
       await page.evaluate(async ({ id, startedAt, finishedAt, set }) => {
         const { syncSession } = await import('/src/platform/sync/session.js');
         const { createGymApi } = await import('/src/products/gym/gymRuntime.js');

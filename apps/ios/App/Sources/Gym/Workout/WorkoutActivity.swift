@@ -23,6 +23,18 @@ nonisolated struct WorkoutActivityRecord: Equatable, Sendable {
   static func snapshot(session: Session, sets: [TrainingSet]) -> JSON {
     .object(["session": .object(omittingNil: session.fields), "sets": .array(sets.sorted { $0.id < $1.id }.map { .object(omittingNil: $0.fields) })])
   }
+  // A stored baseline reads as the registry declares its records: a field an earlier build wrote that a session or a set no
+  // longer has is left out, so the baseline still names the same workout.
+  static func declared(_ baseline: JSON) -> JSON {
+    let kept = { (record: JSON, type: String) -> JSON in
+      guard case .object(let fields) = record, let definition = SyncSchema.registry.type(type) else { return record }
+      return .object(JSON.Object(uniqueKeysWithValues: fields.members.filter { definition.field($0.key) != nil }.map { ($0.key, $0.value) }))
+    }
+    guard case .object(var snapshot) = baseline else { return baseline }
+    if let session = snapshot["session"] { snapshot["session"] = kept(session, Gym.Types.session) }
+    if case .array(let sets)? = snapshot["sets"] { snapshot["sets"] = .array(sets.map { kept($0, Gym.Types.set) }) }
+    return .object(snapshot)
+  }
   init(sessionID: String, replica: String, anonymous: Bool) {
     self.sessionID = sessionID; self.replica = replica; self.anonymous = anonymous
     ownerID = replica + ":" + (anonymous ? "anon:" : "bound:") + sessionID
@@ -35,7 +47,7 @@ nonisolated struct WorkoutActivityRecord: Equatable, Sendable {
         movementID: try value.member("movementID").asString(), weightKg: try value.member("weightKg").asDouble(),
         reps: Int(try value.member("reps").asInteger()), setID: try value.member("setID").asString())
     }
-    baseline = json["baseline"]
+    baseline = json["baseline"].map(Self.declared)
     dismissed = try json["dismissed"]?.asBool() ?? false
     activityID = try json["activityID"].flatMap { $0.isNull ? nil : try $0.asString() }
   }

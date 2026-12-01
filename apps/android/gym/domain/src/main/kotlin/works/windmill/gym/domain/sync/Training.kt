@@ -46,23 +46,22 @@ class VolumePart(val id: String, weightKg: Double?, reps: Int?, loadCount: Int?)
 }
 
 data class TrainingSet(override val id: Id<TrainingSet>, val sessionId: Id<Session>, val exerciseId: Id<Exercise>,
-    val weightKg: Double, val reps: Int, val rpe: Double? = null, val note: String = "",
+    val weightKg: Double, val reps: Int, val note: String = "",
     val completedAt: Instant, val setNumber: Int? = null) : Writable<TrainingSet> {
     override fun fields(): Map<String, Json> = mapOf("sessionId" to sessionId.json, "exerciseId" to exerciseId.json, "weightKg" to Json.of(weightKg),
-        "reps" to Json.of(reps), "rpe" to (rpe?.let(Json::of) ?: Json.Null), "note" to Json.of(note), "completedAt" to Json.of(completedAt.ms))
+        "reps" to Json.of(reps), "note" to Json.of(note), "completedAt" to Json.of(completedAt.ms))
     val volumeKg: Double? get() = VolumePart(id.json.jcs, weightKg, reps, 1).kg
     fun volumeFor(exercise: Exercise?): Double? = VolumePart(id.json.jcs, weightKg, reps, exercise?.loadCount).kg
-    val e1rm: Double? get() = GymEstimate.value(weightKg, reps, rpe)
+    val e1rm: Double? get() = GymEstimate.value(weightKg, reps)
     companion object : WritableType<TrainingSet>, RemovableType<TrainingSet> {
         override val type = Gym.Types.set
         override val scope = ScopeRef(Gym.scope)
         override val heldRemoval = true
         override fun decode(f: Fields) = TrainingSet(Id(f.id, this), f.ref("sessionId", Session), f.ref("exerciseId", Exercise), f.double("weightKg"),
-            f.int("reps"), f.optionalDouble("rpe"), f.string("note", ""), f.instant("completedAt"), f.serial("setNumber") ?: f.optionalInt("setNumber"))
+            f.int("reps"), f.string("note", ""), f.instant("completedAt"), f.serial("setNumber") ?: f.optionalInt("setNumber"))
         override val checks = listOf(
             Check<TrainingSet>("weightKg") { value, _ -> value.copy(weightKg = SetRules.weightKg.apply(value.weightKg, Path("weightKg"))) },
             Check<TrainingSet>("reps") { value, _ -> value.copy(reps = SetRules.reps.apply(value.reps, Path("reps"))) },
-            Check<TrainingSet>("rpe") { value, _ -> value.copy(rpe = SetRules.rpe.applyOptional(value.rpe, Path("rpe"))) },
             Check<TrainingSet>("note") { value, _ -> value.copy(note = SetRules.note.apply(value.note, Path("note"))) },
             Check<TrainingSet>("completedAt") { value, _ -> SessionRules.instant(value.completedAt, "set.completedAt", Path("completedAt")); value },
         )
@@ -72,10 +71,9 @@ data class TrainingSet(override val id: Id<TrainingSet>, val sessionId: Id<Sessi
 object SetRules {
     val weightKg = NumberSpec("set.weightKg", quantum = 0.01)
     val reps = NumberSpec("set.reps", 1.0, 500.0, integer = true)
-    val rpe = NumberSpec("set.rpe", 1.0, 10.0, quantum = 0.1)
     val note = TextSpec("set.note", MeasureUnit.bytes, 0, 4000, trim = false, nfc = false)
     const val loadFloor = "set.loadFloor"
-    val rules = listOf(weightKg, reps, rpe, note).map(Rule::local) + Rule.local("set.completedAt", Gym.Types.set) + Rule.local(loadFloor, Gym.Types.set)
+    val rules = listOf(weightKg, reps, note).map(Rule::local) + Rule.local("set.completedAt", Gym.Types.set) + Rule.local(loadFloor, Gym.Types.set)
     // A load a person enters now meets its movement's floor. A set recorded with the same movement and load is a fact
     // the floor never refuses, and a movement the catalogue lacks is the log's to refuse.
     fun floored(entered: TrainingSet, recorded: List<TrainingSet>, catalogue: Catalogue, at: Path) {

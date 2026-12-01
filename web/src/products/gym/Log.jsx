@@ -85,8 +85,8 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId, pagePosit
   const firstPull = reads.phase === 'ready' && !complete;
   const bands = useMemo(() => logTable({
     sessions: bodyweightOnly ? reads.data?.trained ?? [] : sessions, next: history.data?.next ?? null, weighIns: weights.rows,
-    catalog: log.catalog, progress: log.progress?.data ?? null, filters, notes: new Set(notes.keys()), marksClosed: true, zone: deviceZone,
-  }), [history.data, weights.rows, log.catalog, log.progress?.data, hash, reads.data, hiddenSessions.size, held.data]);
+    catalog: log.catalog, filters, notes: new Set(notes.keys()), marksClosed: true, zone: deviceZone,
+  }), [history.data, weights.rows, log.catalog, hash, reads.data, hiddenSessions.size, held.data]);
   const filtered = Boolean(filters.year || filters.exercise || filters.routine || bodyweightOnly);
   const from = historyHref(filters);
 
@@ -258,7 +258,7 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId, pagePosit
     : summary && summary.sessions > 0 ? historyTotals(summary, unit)
     : t('gym.logbook.loadsIn', { unit });
   const foot = bodyweightOnly || !ready || !sessions.length ? null
-    : { state: history.data?.next ? ({ idle: 'more', loading: 'loading', failed: 'failed' }[history.more]) : complete ? 'end' : null, onLoad: history.load };
+    : { state: history.data?.next ? ({ idle: 'more', loading: 'loading', failed: 'failed' }[history.more]) : null, onLoad: history.load };
   // An old address of a set the workout no longer holds says so; one of a workout the log does not draw says why.
   const workout = sessionId ? sessions.find((session) => session.id === sessionId) : null;
   const notice = workout && fixSetId && !workout.sets.some((set) => set.id === fixSetId) ? t('gym.fix.setGone')
@@ -328,10 +328,14 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId, pagePosit
         onSave={async (write) => { const refused = await weights.save(write); if (!refused) setWeighing(null); return refused; }}
         onDelete={weighing.day ? (day) => { weights.remove(day); setWeighing(null); } : null}
         onClose={() => setWeighing(null)} />}
-      {sheet && <FixSheet key={sheet.cell.setId} set={sheet.cell} ordinal={sheet.index + 1} movement={sheet.row.name ?? t('gym.log.unknownMovement')}
+      {sheet && <FixSheet key={sheet.cell.setId ?? 'new'} set={sheet.cell} ordinal={sheet.index + 1} movement={sheet.row.name ?? t('gym.log.unknownMovement')}
         day={dayLabel(sheet.band.startedAt)} exercise={log.catalog.find((exercise) => exercise.id === sheet.row.exerciseId) ?? null}
         note={notes.get(sheet.cell.setId) ?? ''}
-        onSave={async (changes) => { const answer = await editor.fix(sheet.band, sheet.row, sheet.cell, changes); if (!answer) setSheet(null); return answer?.refusal ?? null; }}
+        onSave={async (changes) => {
+          const answer = sheet.cell.setId ? await editor.fix(sheet.band, sheet.row, sheet.cell, changes) : await editor.add(sheet.band, sheet.row, changes);
+          if (!answer?.refusal) setSheet(null);
+          return answer?.refusal ?? null;
+        }}
         onDelete={() => { editor.remove(sheet.band, sheet.row, sheet.cell); setSheet(null); }}
         onClose={() => { editor.cancelled(); setSheet(null); }} />}
     </section>

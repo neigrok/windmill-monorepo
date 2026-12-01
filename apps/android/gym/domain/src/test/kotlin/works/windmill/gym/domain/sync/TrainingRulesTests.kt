@@ -140,13 +140,11 @@ class TrainingRulesTests {
         assertNull(first.copy(weightKg = 0.0).e1rm)
         assertEquals(100.0, first.copy(reps = 1).e1rm!!, 0.0)
         assertNull(first.copy(reps = 11).e1rm)
-        assertNull(first.copy(rpe = 6.9).e1rm)
-        assertEquals(first.e1rm, first.copy(rpe = 7.0).e1rm)
     }
 
-    @Test fun setsNormalizeLoadRpeAndPreserveUntrimmedNotes() {
-        val value = trainingSet().copy(weightKg = -20.125, rpe = 7.25, note = "  e\u0301  ")
-        assertEquals(value.copy(weightKg = -20.13, rpe = 7.3), Valid(value, TrainingSet, at = testMoment).value)
+    @Test fun setsNormalizeLoadAndPreserveUntrimmedNotes() {
+        val value = trainingSet().copy(weightKg = -20.125, note = "  e\u0301  ")
+        assertEquals(value.copy(weightKg = -20.13), Valid(value, TrainingSet, at = testMoment).value)
         for (weight in listOf(-500.0, 0.0, 500.0))
             assertEquals(weight, Valid(value.copy(weightKg = weight), TrainingSet, at = testMoment).value.weightKg, 0.0)
         for (reps in listOf(1, 500)) assertEquals(reps, Valid(value.copy(reps = reps), TrainingSet, at = testMoment).value.reps)
@@ -157,8 +155,6 @@ class TrainingRulesTests {
         val cases = listOf(
             Triple(value.copy(reps = 0), "reps", Violation.Reason.Below(1.0)),
             Triple(value.copy(reps = 501), "reps", Violation.Reason.Above(500.0)),
-            Triple(value.copy(rpe = 0.9), "rpe", Violation.Reason.Below(1.0)),
-            Triple(value.copy(rpe = 10.1), "rpe", Violation.Reason.Above(10.0)),
             Triple(value.copy(note = "\u0000"), "note", Violation.Reason.Nul),
             Triple(value.copy(completedAt = Instant(0)), "completedAt", Violation.Reason.Below(1.0)),
             Triple(value.copy(completedAt = Instant(SessionRules.maxInstantMs + 1)), "completedAt", Violation.Reason.Above(SessionRules.maxInstantMs.toDouble())),
@@ -214,12 +210,12 @@ class TrainingRulesTests {
     }
 
     @Test fun correctSetChangesOnlyMutableFieldsAfterFinishAndDetectsEveryIdentityChange() {
-        val old = trainingSet(number = 3).copy(rpe = 8.0, note = "old")
+        val old = trainingSet(number = 3).copy(note = "old")
         val read = reader(listOf(row(session(testMoment.now, "finish")), setRow(old)))
         assertEquals(Decision.Unchanged(Unit), decide(CorrectSet(old), read))
-        val current = old.copy(weightKg = 82.125, reps = 6, rpe = 9.25, note = "new")
-        val normalized = current.copy(weightKg = 82.13, rpe = 9.3)
-        assertEquals(listOf(Change.update(TrainingSet.type, setId.record, normalized.fields().filterKeys { it in listOf("weightKg", "reps", "rpe", "note") })),
+        val current = old.copy(weightKg = 82.125, reps = 6, note = "new")
+        val normalized = current.copy(weightKg = 82.13)
+        assertEquals(listOf(Change.update(TrainingSet.type, setId.record, normalized.fields().filterKeys { it in listOf("weightKg", "reps", "note") })),
             writing(decide(CorrectSet(current), read)).plan.gesture(Session.scope, SyncSchema.registry).changes)
         for (changed in listOf(old.copy(sessionId = Id("session2", Session)), old.copy(exerciseId = bench),
             old.copy(completedAt = Instant(old.completedAt.ms + 1)), old.copy(setNumber = 4)))

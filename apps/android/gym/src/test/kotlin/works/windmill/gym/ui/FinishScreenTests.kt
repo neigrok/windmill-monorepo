@@ -307,7 +307,7 @@ class FinishedSessionTests {
             """"against":{"sessionId":"w0","routine":"Push A","startedAt":1799000000000,"movements":[{"exerciseId":"bench-press",""" +
             """"now":{"sets":4,"reps":5,"weightKg":110.0},"before":{"sets":4,"reps":5,"weightKg":100.0},"planned":{"sets":[{"reps":5,"weightKg":100.0}]}}]}}}"""
         assertEquals(FinishedSession(Session("w1", 1_799_500_000_000, 1_799_503_600_000, "routineA"),
-            listOf(TrainingSet("s1", "bench-press", 1, 110.0, 5, null, "", 1_799_500_060_000)),
+            listOf(TrainingSet("s1", "bench-press", 1, 110.0, 5, "", 1_799_500_060_000)),
             Review(PersonalRecord("e1rm", "bench-press", 128.3, 110.0, 5, 105.0, 1_799_000_060_000),
                 Against("w0", "Push A", 1_799_000_000_000, listOf(AgainstMovement("bench-press", Effort(4, 5, 110.0), Effort(4, 5, 100.0),
                     PlannedLine(listOf(SetTarget(5, 100.0)))))))),
@@ -315,7 +315,8 @@ class FinishedSessionTests {
     }
 
     // Saved state names no class, only fields: a receipt saved while these types lived in `works.windmill.gym.domain`
-    // restores whole, its frozen plan, a set's effort and note, and an unread review included.
+    // restores whole, its frozen plan, a set's note and an unread review included, and reads past a set field the log
+    // no longer keeps.
     @Test
     fun aReceiptSavedBeforeThePresentationPackageRestoresWhole() {
         val saved = """{"session":{"id":"w2","startedAt":1799500000000,"finishedAt":1799503600000,"routineId":"routineA",""" +
@@ -324,7 +325,7 @@ class FinishedSessionTests {
             """"review":null,"reviewRead":false,"suggestsKeep":true}"""
         assertEquals(FinishedSession(Session("w2", 1_799_500_000_000, 1_799_503_600_000, "routineA",
                 PlanSnapshot("Push A", listOf(PlanEntry("bench-press", listOf(SetTarget(5, 100.0), SetTarget()))))),
-            listOf(TrainingSet("s1", "bench-press", null, 102.5, 5, 8.5, "paused", 1_799_500_060_000)),
+            listOf(TrainingSet("s1", "bench-press", null, 102.5, 5, "paused", 1_799_500_060_000)),
             review = null, reviewRead = false, suggestsKeep = true),
             works.windmill.platform.net.WindmillJson.decodeFromString(FinishedSession.serializer(), saved))
     }

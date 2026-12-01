@@ -2,7 +2,7 @@
 
 The shared gym vectors follow [the domain kit](../../../../docs/foundation/domain-kit.md) §15.3.
 Swift `GymDomain`, Kotlin `:gym:domain` and the web's gym domain run every case over the shared
-v15/minimum-15 registry composition and reproduce each `expect` by JCS equality; every file runs in all three but two,
+v16/minimum-16 registry composition and reproduce each `expect` by JCS equality; every file runs in all three but two,
 which the web alone runs: `refused-start-actions.json`, while the phones' recovery of a start that lost a race waits on
 its design ([open problems](../../../../docs/foundation/local-first-open-problems.md) LP-6), and
 `rest-settings-actions.json`, while no phone sets the default rest or the rest sound.
@@ -134,9 +134,9 @@ frozen plan stays in its fields through closure and correction and cannot block 
 plan entry's `restSeconds`, else the preference's `restSeconds`, else none: `{seconds, reached}` or `null`. `reached`
 turns true the moment `sinceMs` comes to `seconds × 1000`, and stays true past it.
 
-`ImportedSet` carries `id,exerciseId,weightKg,reps,completedAt` and optional `rpe,note`.
+`ImportedSet` carries `id,exerciseId,weightKg,reps,completedAt` and optional `note`.
 `CorrectedSet` adds required `setNumber`. `CorrectSession` can preserve unnamed sets with `preserveOtherSets: true`.
-Command arguments retain their raw loads and omitted versus explicit null `rpe` for
+Command arguments retain their raw loads and an omitted versus a named `note` for
 receipt identity. Predictions use checked, rounded values and never invent serials.
 
 Optional read-only fields are `Routine.revision/createdEntries/createdDoor`,
@@ -268,7 +268,7 @@ an unread last time is null. `SessionReadout` provides duration, set
 and movement counts, volume and the session estimate. `StatsProgress` groups
 finished facts in total order, with full-precision estimate values. `MovementProgress`
 provides twelve-week/all windows, best, heaviest, most reps, record steps, sparse-chart eligibility
-and gaps; the twelve-week window starts 84 days before today (`windowStart`). All estimates use `GymEstimate`: positive load, 1–10 reps, supplied RPE ≥7;
+and gaps; the twelve-week window starts 84 days before today (`windowStart`). All estimates use `GymEstimate`: positive load, 1–10 reps;
 one rep is the load itself, otherwise Epley. Incomplete history does not assert a best or absence.
 Estimate ordering compares exact cent-load scores: load in cents multiplied by 30 for one rep or
 by `30 + reps` otherwise. Equal scores retain the earliest session, then lowest session identity;

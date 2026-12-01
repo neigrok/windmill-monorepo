@@ -40,6 +40,18 @@ matching the container does not establish that its inherited text is current.
   `backend/deploy/Caddyfile` answers every page and API path with a 503 and one plain-text sentence,
   "Windmill is down for a planned update and will be back shortly." No board draws it. Draw the page a
   person lands on during a pause, in the brand's voice and both themes, and say what an open tab shows.
+- **Corners off the radius scale.** The scale (`brand-foundations.md`, Corner radii) is drawn by web outside two rooms
+  and by the Design System library, whose iOS and Android components bind the `Scale` collection's `radius/pill`
+  (443:8), `radius/frame` (443:9), `radius/surface` (443:10) and `radius/mark` (443:11), with iOS cards on
+  `ios/radius/card` 22, continuous; Material 3's stock FAB and number field keep their stock shapes. Where it does not
+  hold yet:
+  - *Roadmap and gym on web.* `web/src/products/roadmap/` and `web/src/products/gym/` draw the legacy steps
+    (`--radius-sm` … `--radius-full`, `--look-radius-frame` and `--look-radius-inner`, gym's `--gym-card-radius`) and
+    raw values until each room's own pass moves them onto the roles. `web/test/styles/radius.test.js` holds each
+    folder's count of corners off the scale to a ceiling that may only fall (roadmap 298, gym 182); lower it as a pass
+    lands, and retire the legacy block of `web/src/styles/tokens/radius.css` with the last.
+  - *iOS and Android.* Both apps draw their own corners until their radius pass (dogfood node
+    `radius-scale-native`).
 
 ### Sync engine
 
@@ -361,8 +373,8 @@ and Android disagree.
   - The rack names its equipment as a symbol in the movement header (03.1, 03.10–03.12); the
     build's *Two dumbbells · 32 kg total* line is gone from the rack, while totals keep its model.
   - The rack's load is typed in place on the system `.decimalPad` and its reps turn on one wheel in a
-    compact sheet, and Fix set draws the same load field over the same wheel above Effort, Note and
-    Delete set, as the 10z boards draw them (03.23 `1708:14353`, 03.24 `1708:14490`, Fix set 03.25
+    compact sheet, and Fix set draws the same load field over the same wheel above Note and Delete
+    set, as the 10z boards draw them (03.23 `1708:14353`, 03.24 `1708:14490`, Fix set 03.25
     `1709:14337`); the ladder keys stay for one-tap nudges. The weigh-in (06.1 `1191:5884`) uses the
     system `.decimalPad` in a focused field.
 
@@ -1590,6 +1602,9 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 
 ## Gym
 
+- **The paper table's note on RPE.** The Gym file's WL note (`2280:44122`) says a fix sends load, reps and note
+  only, "so a stored RPE stays as it is". A set holds no RPE (owner, 2026-12-01), so the clause is false; the WL
+  board's owner drops it.
 - **Brand foundations on the open workout.** [Brand foundations](brand-foundations.md) says under Gym that the phone
   owns the open workout and the web never finishes a live session. The web now starts, logs and finishes a workout,
   signed in or signed out ([the web as a device](../foundation/web-device-parity.md) §4, `finishWorkout` in
@@ -1651,8 +1666,8 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
     profile, sessions and connected tools.*, which there reads as if the rest of Settings worked without signing in.
 ### Sets · product direction
 
-Sets have no type on any surface. Targets are references: actual weight/reps remain independent for every set, including extra or
-skipped sets and substituted movements.
+Sets have no type and no RPE on any surface (owner, 2026-12-01). Targets are references: actual weight/reps remain
+independent for every set, including extra or skipped sets and substituted movements.
 
 ### Open concepts
 
@@ -2416,8 +2431,8 @@ Android. It and the product differ in these places.
   and give a recovery; do not overwrite a useful server explanation.
 - **2v · Missing estimate.** Give an absent Top e1RM an understandable spoken state while
   preserving the finish readout's structure; a bare dash is insufficient for that decision.
-- **2q / 2x · Unowned strings.** Keep catalog-load refusal, set-note bounds, unrated labels and
-  delete outcomes in their feature contracts when changing their wording.
+- **2q / 2x · Unowned strings.** Keep catalog-load refusal, set-note bounds and delete outcomes in
+  their feature contracts when changing their wording.
 - **3j / 3l / 3u · Proposal cards.** A removal says removal, not a positive change count. Align
   native cards and conversation projections, avoid repeating the routine name, and decide whether
   every routines-home preview needs a separate counted phrase.

@@ -97,13 +97,13 @@ data class MovementSessionFact(
         fact.estimate?.let(::EstimatedFact), fact.bodyweightReps?.let(::PerformedFact), fact.estimatesComplete)
 }
 
-data class PerformedFact(val setId: String, val weightKg: Double, val reps: Int, val rpe: Double? = null) {
-    constructor(fact: DomainPerformedFact) : this(fact.setId.record.string!!, fact.weightKg, fact.reps, fact.rpe)
+data class PerformedFact(val setId: String, val weightKg: Double, val reps: Int) {
+    constructor(fact: DomainPerformedFact) : this(fact.setId.record.string!!, fact.weightKg, fact.reps)
 }
 
-data class EstimatedFact(val setId: String, val weightKg: Double, val reps: Int, val rpe: Double? = null, val e1rm: Double?) {
-    constructor(fact: DomainEstimatedFact) : this(fact.setId.record.string!!, fact.weightKg, fact.reps, fact.rpe, fact.e1rm)
-    val score: EstimateScore get() = GymEstimate.score(weightKg, reps, rpe = rpe) ?: EstimateScore.zero
+data class EstimatedFact(val setId: String, val weightKg: Double, val reps: Int, val e1rm: Double?) {
+    constructor(fact: DomainEstimatedFact) : this(fact.setId.record.string!!, fact.weightKg, fact.reps, fact.e1rm)
+    val score: EstimateScore get() = GymEstimate.score(weightKg, reps) ?: EstimateScore.zero
 }
 
 // One movement's series from the shared read: its standing best, heaviest and most reps answer nothing until the

@@ -28,14 +28,13 @@ Exercise chinUp() {
 ProgressSet ran(const std::string& session, std::uint64_t startedAtMs, const std::string& set, double weightKg,
                 int reps, const std::string& exercise = "back-squat") {
   return ProgressSet{SessionId{session}, startedAtMs, ExerciseId{exercise},
-                     PerformedFact{SetId{set}, weightKg, reps, std::nullopt}};
+                     PerformedFact{SetId{set}, weightKg, reps}};
 }
 
 double epley(double weightKg, int reps) { return weightKg * (1.0 + reps / 30.0); }
 
 Set squatSet(const std::string& id, double weightKg, int reps, std::uint64_t completedAtMs) {
-  return Set{SetId{id}, SessionId{"ses_00000001"}, ExerciseId{"back-squat"}, 1, weightKg, reps,
-             std::nullopt, "", completedAtMs};
+  return Set{SetId{id}, SessionId{"ses_00000001"}, ExerciseId{"back-squat"}, 1, weightKg, reps, "", completedAtMs};
 }
 }
 

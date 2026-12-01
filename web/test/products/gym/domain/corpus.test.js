@@ -163,11 +163,11 @@ function trainingReadsForm(vector, read) {
   const f = Fields.object(vector.input.input);
   const log = new TrainingLog(read);
   switch (vector.input.read) {
-    case 'GymEstimate': return GymEstimate.value(f.double('weightKg'), f.int('reps'), f.optionalDouble('rpe'));
+    case 'GymEstimate': return GymEstimate.value(f.double('weightKg'), f.int('reps'));
     case 'GymEstimateScore': {
       const left = Fields.object(vector.input.input.left), right = Fields.object(vector.input.input.right);
-      const a = GymEstimate.score(left.double('weightKg'), left.int('reps'), left.optionalDouble('rpe'));
-      const b = GymEstimate.score(right.double('weightKg'), right.int('reps'), right.optionalDouble('rpe'));
+      const a = GymEstimate.score(left.double('weightKg'), left.int('reps'));
+      const b = GymEstimate.score(right.double('weightKg'), right.int('reps'));
       return a === null || b === null ? null : a.compare(b);
     }
     case 'GymVolume': return GymVolume.total(vector.input.input.parts.map((/** @type {any} */ value) => {
@@ -357,8 +357,7 @@ const handlers = {
         const sets = input.sets.map((/** @type {any} */ raw) => {
           const s = Fields.object(raw);
           return new ImportedSet({ id: s.ref('id', TrainingSet), exerciseId: s.ref('exerciseId', Exercise), weightKg: s.double('weightKg'),
-            reps: s.int('reps'), completedAt: s.instant('completedAt'), rpe: s.optionalDouble('rpe'),
-            note: s.optionalString('note'), rpeNamed: Object.hasOwn(raw, 'rpe') });
+            reps: s.int('reps'), completedAt: s.instant('completedAt'), note: s.optionalString('note') });
         });
         return corpus.decision(door(ImportSession({ id: f.ref('id', Session), startedAt: f.instant('startedAt'), finishedAt: f.instant('finishedAt'),
           sets, routineId: f.optionalRef('routineId', Routine) })), vector, (id) => id.json, refusalForm);
@@ -367,8 +366,7 @@ const handlers = {
         const sets = input.sets.map((/** @type {any} */ raw) => {
           const s = Fields.object(raw);
           return new CorrectedSet({ id: s.ref('id', TrainingSet), exerciseId: s.ref('exerciseId', Exercise), setNumber: s.int('setNumber'),
-            weightKg: s.double('weightKg'), reps: s.int('reps'), completedAt: s.instant('completedAt'), rpe: s.optionalDouble('rpe'),
-            note: s.optionalString('note'), rpeNamed: Object.hasOwn(raw, 'rpe') });
+            weightKg: s.double('weightKg'), reps: s.int('reps'), completedAt: s.instant('completedAt'), note: s.optionalString('note') });
         });
         return corpus.decision(door(CorrectSession({ id: f.ref('sessionId', Session), requestId: f.string('requestId'), startedAt: f.instant('startedAt'),
           finishedAt: f.instant('finishedAt'), routineName: f.optionalString('routineName'), sets, preserveOtherSets: input.preserveOtherSets === true })),

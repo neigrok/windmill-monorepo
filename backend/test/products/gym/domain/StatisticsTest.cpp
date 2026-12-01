@@ -16,9 +16,9 @@ const std::uint64_t kDay = 86'400'000;
 
 // One set of a finished session; sessions are named by their start.
 ProgressSet set(const std::string& exercise, std::uint64_t startedAtMs, const std::string& id, double weightKg,
-                int reps, std::optional<double> rpe = std::nullopt) {
+                int reps) {
   return ProgressSet{SessionId{"ses_" + std::to_string(startedAtMs)}, startedAtMs, ExerciseId{exercise},
-                     PerformedFact{SetId{id}, weightKg, reps, rpe}};
+                     PerformedFact{SetId{id}, weightKg, reps}};
 }
 }
 
@@ -46,18 +46,18 @@ TEST(gym_statistics_names_the_best_estimate_and_the_heaviest_load_separately) {
   CHECK_EQ(answer.movements[0].heaviest, (Best{110, 2, kMonday, 110 * (1 + 2 / 30.0)}));
 }
 
-// The one e1RM rule: past ten reps, under RPE 7 and at no load, a set earns no estimate; the heaviest set still stands.
+// The one e1RM rule: past ten reps and at no load, a set earns no estimate; the heaviest set still stands.
 TEST(gym_statistics_leaves_a_set_the_rule_does_not_estimate_without_one) {
   const Statistics answer = statistics(TrainingLog{
       {set("chin-up", kMonday, "set_00000001", 0, 8), set("lateral-raise", kMonday, "set_00000002", 20.25, 12),
-       set("bench-press", kMonday, "set_00000003", 100, 5, 6.5), set("bench-press", kMonday, "set_00000004", 90, 5, 8)},
+       set("bench-press", kMonday, "set_00000003", 100, 12), set("bench-press", kMonday, "set_00000004", 90, 5)},
       {}});
 
   REQUIRE_EQ(answer.movements.size(), 3u);
   const MovementProgress& bench = answer.movements[0];
-  CHECK_EQ(bench.points, (std::vector<MovementPoint>{{kMonday, 100, 5, std::nullopt}}));
+  CHECK_EQ(bench.points, (std::vector<MovementPoint>{{kMonday, 100, 12, std::nullopt}}));
   CHECK_EQ(bench.bestE1rm, (Best{90, 5, kMonday, 90 * (1 + 5 / 30.0)}));
-  CHECK_EQ(bench.heaviest, (Best{100, 5, kMonday, std::nullopt}));
+  CHECK_EQ(bench.heaviest, (Best{100, 12, kMonday, std::nullopt}));
   for (const MovementProgress& line : {answer.movements[1], answer.movements[2]}) {
     CHECK_FALSE(line.points[0].e1rm);
     CHECK_FALSE(line.bestE1rm);

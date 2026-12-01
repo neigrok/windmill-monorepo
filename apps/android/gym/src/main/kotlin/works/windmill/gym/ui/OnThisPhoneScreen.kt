@@ -530,8 +530,7 @@ fun WorkoutFixScreen(state: RecoveryState, events: RecoveryEvents, currentOwner:
                     Performed.movements(draft.copy.sets, state.catalog).flatMap { it.rows }.first { it.id == set.id }.savedNumber,
                     draft.copy.session.plan?.routine,
                     onSave = { fix ->
-                        val changed = set.copy(weightKg = fix.weightKg ?: set.weightKg, reps = fix.reps ?: set.reps,
-                            note = fix.note ?: set.note, rpe = if (fix.rpeNamed) fix.rpe else set.rpe)
+                        val changed = fix.corrected(set)
                         change(draft.copy.copy(sets = draft.copy.sets.map { if (it.id == set.id) changed else it }))
                         telemetry.event("gym_import_recovery", mapOf("action" to "fix", "state" to "set_staged"))
                         FixOutcome.Corrected(changed)

@@ -33,7 +33,7 @@ class TrainingHistory(private val read: Reader) {
         val fact = if (estimate) value.fact.estimate!!.performed else value.fact.heaviest
         return Json.Obj(buildList {
             add("at" to Json.of(value.startedAt.ms)); add("weightKg" to Json.of(fact.weightKg)); add("reps" to Json.of(fact.reps))
-            val e1rm = if (estimate) value.fact.estimate!!.e1rm else GymEstimate.value(fact.weightKg, fact.reps, fact.rpe)
+            val e1rm = if (estimate) value.fact.estimate!!.e1rm else GymEstimate.value(fact.weightKg, fact.reps)
             e1rm?.let { add("e1rm" to Json.of(it)) }
         })
     }
@@ -86,7 +86,6 @@ class TrainingHistory(private val read: Reader) {
             value.setNumber?.let { add("setNumber" to Json.of(it)) }
             add("weightKg" to Json.of(value.weightKg)); add("reps" to Json.of(value.reps))
             add("note" to Json.of(value.note)); add("completedAt" to Json.of(value.completedAt.ms))
-            value.rpe?.let { add("rpe" to Json.of(it)) }
         })
     }
 }

@@ -17,7 +17,7 @@ names roadmap (A.1), whose rules the JS reference model server and the C++ bindi
 roadmap and withholds its scopes (§9.2) unless its deployment serves them, as production's does. Production's roadmaps
 were adopted by [Roadmap on the sync engine](roadmap-on-the-engine.md) §8.1.
 
-**Registry contract:** The composed source registry is version 15 with minimum version 15. Gym's
+**Registry contract:** The composed source registry is version 16 with minimum version 16. Gym's
 finite normalized loads have no fixed kg bounds; exact zero is a load and an absent target remains
 last time. Derived volume and estimates are explicit null when unavailable. Older clients must
 upgrade. The explicit `other` equipment value remains supported. All legacy
@@ -387,7 +387,9 @@ composition, and a type its product's registry, in the change that binds it on t
 composition's `version` rises with it (§9.1). `minVersion` MUST rise above every incompatible
 version when the envelope shape changes, a declared product or type is dropped, or a rule enforced
 by clients changes. Additive products, types and fields do not raise `minVersion`: clients retain
-and hash unknown fields and types harmlessly (§7.6). The correction arguments (v6) and the
+and hash unknown fields and types harmlessly (§7.6). A write a client queued under an older registry is sent
+without the names its registry now retires (`retired`, below; §7.4).
+The correction arguments (v6) and the
 `exerciseName` equipment and load-count registers (v7) are additive; clients use each only when the server advertises the version that
 declares it. The v7 registers are optional LWW fields: a writer leaves an unset register absent, and
 a null register is refused `invalid`. v7 keeps minimum v4, and the base `exercise.equipment` stays const.
@@ -405,18 +407,18 @@ version. Version 14, minimum 11, declares `values` on a restore that brings a ke
 client sends them only while the replica's latest hello served as its account advertised schema 14 or later, and
 otherwise the life alone, which every server admits. Version 15 narrows roadmap's `meta.visibility` and `meta.reach` to
 private and public, and `reach` opens at public alone (A.1): a rule enforced by clients changes, so version 15 requires
-minimum 15.
+minimum 15. Sets without an `rpe` field require version 16 / minimum 16.
 
 - **Types:** `scope` (`product:<name>`, `tree` or `overlay`), `identity`, `idSpace`, `idPattern` or `idDomain`,
   `key` (a keyed type's natural key: an id of another type, or a tuple of such ids, whose types, and
   the types their own keys name in turn, never lead back to the keyed type), `singletonId`,
   `derive.fallback` (D-26), `seeded` and `mint` (D-8), `life`, `wholePut`, `revivable`, `deadRows`,
-  `governs`, `origins`, `fields`, `cap`, `visibleWhen`, `primary` and `headline`.
+  `governs`, `origins`, `fields`, `retired`, `cap`, `visibleWhen`, `primary` and `headline`.
 - **Fields:** `kind` (D-9), `writer`, `ref`, `parent`, `unit`, `min`, `max`, `domain`, `default`,
   `serialNext`, `rank`, `opens` and `refPaths`.
 - **Domains** are structured: `string` (`enum`, `pattern`, `unit`, `min`, `max`), `number`
   (`integer`, `min`, `max`, `quantum`), `boolean`, `fracKey` (D-25), `stamp`, `id`, `json`, `array`
-  (`items`, `maxItems`) and `object` (`properties`, `required`), each `nullable` or not. Nested bounds
+  (`items`, `maxItems`) and `object` (`properties`, `required`, `retired`), each `nullable` or not. Nested bounds
   are domain bounds, checked at §6.1 step 2. A string domain's `min` or `max` states its `unit`, as a
   field's bound does (D-9).
 - **IDs:** a scalar type declares exactly one `idPattern` or `idDomain`; a ref or tuple key
@@ -522,6 +524,12 @@ The engine applies:
   field's domain, and the engine never stores or sends it.
 - `codes`: the refusal codes a product's `check` and commands answer beyond the engine's (§9.6). No
   code is an engine code, and no two products declare one.
+- `retired`, on a type or an object domain: the field and text names the type, or the property names the
+  domain, once declared and declares no longer. A name is declared or retired, never both: a registry that
+  does both is refused as it loads. Admission ignores the list, and refuses a name the registry does not
+  declare `invalid` as before (§6.1 step 2). A client's sender drops a retired name from a write queued
+  under a registry that declared it (§7.4); a name the registry neither declares nor retires stays, since a
+  newer registry may declare it.
 
 ### §2.5 Client: the local store
 
@@ -1824,8 +1832,9 @@ intent (§7.1 step 7), and the sender numbers ready entries in commit order, pas
 held-back entries (§7.4). An epoch change preserves those positions: old acknowledgements return
 ahead of later dependent edits and deletes, including entries already numbered before the change.
 Before its result, an entry changes only by a fold (§7.3, §7.7 step 3), a
-restamp or a write map (§7.7), or, while held or ready, by the capture command a later act's preimage joins
-to it (§7.3 Undo of an act, Capture), or ends before binding by a supersede (§7.1 step 4).
+restamp or a write map (§7.7), conformance as it is sent (§7.4), or, while held or ready, by the capture
+command a later act's preimage joins to it (§7.3 Undo of an act, Capture), or ends before binding by a
+supersede (§7.1 step 4).
 
 ### §7.3 Hold, release, undo
 
@@ -1999,7 +2008,14 @@ holds no field recipe. Asking again for the same act answers its existing reques
    prove skips the whole slot `history-changed`. `expectedEpoch` is the replica's epoch. The arguments bind
    atomically; a skipped or dropped operation's projection is withdrawn; a slot left with nothing to send
    ends `resolved` unnumbered. Numbered arguments never change: an epoch change replays the entry as it is,
-   and the server skips it.
+   and the server skips it. A restore names only what the replica's registry declares, whatever registry its
+   act, request or cancellation was kept under (§7.4): a `field` operation on a field or text its type does
+   not declare is dropped, at Reserve and again here, as one on a target no source owns is; a created
+   record's and a revival's `values` hold only declared fields and texts; and a product slot's evidence names
+   only declared owned fields. A restore an older build already bound, materialized whether sent or not, is
+   sent as it was bound, its arguments being an engine command's (§7.4): where admission refuses it `invalid`
+   for a field the registry no longer declares, its slot settles skipped `invalid` (step 5). No gym or journal
+   type has an engine restore command.
 5. **Results.** A slot's `ok` records its outcomes, withdraws a skipped operation's projection and notes
    whether its receipt changed a row; an `ok` whose outcomes the replica cannot read (§7.4), a refusal, or an
    entry that ends without a result, settles it skipped by `invalid` or that code. The request settles with
@@ -2038,6 +2054,8 @@ loop while state = bound ∧ ¬authPaused ∧ online:
       within PUSH_MAX_BYTES (the first entry of a request always goes), passing over held-back
       entries, and stopping after the first command entry, at a held-back command entry, or at an
       inverse slot still waiting once it is offered materialization (§7.3 Undo of an act):
+      first conform every sent entry, then each ready entry as it comes to be numbered (Conformance,
+          below): a changed entry is stored conformed, and an emptied one ends undone
       n := nextN++, digest, state := sent
           (no entry is numbered while a command entry is `sent`)
       an entry whose one-intent body, at that n and the current ackThrough, exceeds PUSH_MAX_BYTES
@@ -2081,6 +2099,35 @@ server-requested wait: a 503's or a retry's retryAfterMs, from the response's re
          starts before it ends: a kick wakes the sender no earlier, and a leave (§7.3) attempts no
          push during it
 ```
+
+**Conformance.** A push carries no name the replica's registry retires (§2.4). A write queued under an older
+registry, by a build since updated or by an older bundle's tab sharing the store (§7.8), may hold a field or
+property the registry has since retired, which admission refuses `invalid`; the person's write lands without
+it. A name the registry neither declares nor retires stays: a newer bundle's tab sharing the store may have
+written one its newer registry declares, and an older leader sends it as committed. In the numbering
+transaction the sender conforms every sent entry, and each ready entry as it comes to be numbered, by
+`conform(intent, registry)`, a pure and idempotent function:
+- a delta loses the fields and texts its type retires, and goes once it holds neither a life nor a field or
+  text;
+- a guard on a field its type retires goes;
+- inside a `json` command argument, at any depth through `items` and nested objects, an object loses the
+  properties its domain retires;
+- everything else stays as committed, for admission: a name the registry does not know, a type or command
+  it does not declare, and an engine command's fixed arguments (§6.4).
+
+A changed entry is stored conformed in that transaction, and a sent one takes its new intent's digest. An
+entry left with no delta and no command of its own ends `undone` with no notice, as a silent fold ends one
+(§7.3): what conformance drops creates no record and writes no life, so nothing depends on it. A sent one
+first gives its `n` back: `nextN :=` its `n`, and it and every later sent entry return to `ready`, the later
+ones numbered again in commit order. An intent a server admitted before its answer was lost, sent again
+conformed, no longer matches the digest the server stored: the server answers `replica-forked`, and the
+replica re-identifies with nothing lost (§7.11). Each entry of a gesture conforms on its own, and an emptied
+one ends alone. A held entry is conformed only once released and numbered, so Undo, offered only while every
+entry of its gesture is held, removes the entries as they were committed; an Undo or Redo after the hold
+restores only what the registry declares (§7.3 Undo of an act, Materialize). Confirmed rows keep what the
+registry does not declare (§7.6). An acknowledged entry is sent again only after an epoch change returns it
+to `ready`, and is then conformed as it is numbered. Views draw only a pending delta's declared fields and
+texts (§7.6).
 
 A round with nothing to push, no sent entry and no ready entry the sender would number before a held-back
 command entry or an inverse slot that cannot bind yet, asks the server nothing, not even a hello, and waits
@@ -2388,6 +2435,8 @@ capCount(t) = |{ id : visible(stored(t, id)) }|
   order. Entries without serials preserve them, and `stored` excludes held predictions.
 - Unknown fields, and rows of unknown types, are preserved and ignored: a row of an unknown type is
   never visible, and a record of a type with life is visible only while alive.
+- A pending delta draws only the fields and texts its type declares: one it does not declare, which a write
+  queued under another registry may hold, is never drawn, so it never meets the one a confirmed row keeps.
 - Appendix A may add a product view rule (A.2).
 
 **A product's notices.** A client reads one product's notices (D-17), observable and published again whenever a
@@ -2881,7 +2930,7 @@ doubt (§7.9), whether or not its id changed.
 | `held` | retired by a commit (§7.1 step 4): no command, and every delta removes a record the commit names | `undone` |
 | `ready` | numbered | `sent` |
 | `ready` | at numbering, its one-intent body over `PUSH_MAX_BYTES` (grown since commit, §7.4) | `refused` (`too-large`, a notice, or none for an orphan) |
-| `held`, `ready` | anonymous gesture superseded (§7.1 step 4), or emptied by the silent fold of an undo, retire or supersede (§7.3) | `undone` (no notice) |
+| `held`, `ready` | anonymous gesture superseded (§7.1 step 4), or emptied by the silent fold of an undo, retire or supersede (§7.3), or a `ready` entry emptied by conformance as it is numbered (§7.4) | `undone` (no notice) |
 | `held`, `ready` | folded as a dependent (§7.7) | `refused` (in the dependency's notice) |
 | `ready` | an inverse slot materialized with nothing left to restore (§7.3 Undo of an act) | `resolved` (vacated, never numbered) |
 | `held`, `ready` | a write map merges its delete target into an existing record (§7.7) | `refused` (`target-merged`, a notice) |
@@ -2891,6 +2940,7 @@ doubt (§7.9), whether or not its id changed.
 | `sent` | transport error, 401, 503, `retry`; a 400 or 413 on a several-intent request (halved, §7.4) | `sent` |
 | `sent` | re-identify (fork guard, `replica-forked`, `replica-foreign`, `gap`, epoch change) | `ready` |
 | `sent`, unprocessed | an earlier entry's `clock-skew` recovery (§7.7 step 1); a 400 or 413 on a one-intent request at a lower `n` (§7.4) | `ready` (restamped after a skew) |
+| `sent` | conformance empties it, or an earlier sent entry, as it is sent again (§7.4) | `ready`, its `n` given back; the emptied one then `undone` (no notice) |
 | `acked` | its scope's stored cursor covers it (`cleanSeq ≥ resultSeq` in the same epoch; a boot's end at `asOf`), settled by the transaction that stores the cursor, a settling slice after it, or the `ok` itself (§7.5 step 2); scope `gone` or `not-found`; the scope leaves the subscription set (§7.9); sign-out (§7.10) | `resolved` |
 | `acked` | epoch change, when `resultEpoch ≠ epoch` | `ready` |
 | any non-terminal | discarded by the person (§7.10) | `discarded` |
@@ -3318,7 +3368,7 @@ vectors assume.
 |---|---|
 | all | `constants.json`, `stamp/{order,codec}`, `hlc/{tick,observe}`, `jcs/values`, `join/{lww,ranked,fww,life,born,record}`, `derive/slug`, `identity/seeded`, `digest/{row,scope}`, `protocol/*.jsonl` (hello, push, pull, live, join, skew and whole transcripts) |
 | server | `identity/table` (every §4.3 cell), `admit/*`, `text/{tokens,script,diff3,merge}`, `envelope/credentials`, `push/serve`, `pull/{serve,hello}`, `live/death`, `machine/scope`, `gym/admit`, `journal/admit`, `journal/revisions` |
-| client | `hlc/{offset,jump}`, `fracindex/{between,drop}`, `view/{drawn,stored}`, `commit/*`, `hold/{release,undo}`, `refusal/{fold,restamp,base-unknown,transport}`, `write/map`, `lineage/{signin,signout,start}`, `pull/pages`, `machine/{intent,replica}`, `journal/client`, `journal/content-clock`, `undo/*` |
+| client | `hlc/{offset,jump}`, `fracindex/{between,drop}`, `view/{drawn,stored}`, `commit/*`, `hold/{release,undo}`, `refusal/{fold,restamp,base-unknown,transport}`, `write/map`, `lineage/{signin,signout,start}`, `pull/pages`, `push/conform`, `machine/{intent,replica}`, `journal/client`, `journal/content-clock`, `undo/*` |
 
 Runners assert exact equality, comparing values by `jcs`.
 
@@ -3541,7 +3591,7 @@ catalog outside every scope (§0): each seed id is `foreign` to every account, a
 | `exercise` | minted g | terminal, spent | lww: `name` 1–240 bytes; const: `pattern` ∈ {squat, hinge, press, pull, carry, core, isolation}, `equipment` ∈ {barbell, dumbbell, machine, cable, bodyweight, kettlebell, other}, `stepKg` 0.01–99.99 quantum 0.01; lww server: `aliases` (`maxItems` 5 of 1–240 bytes) | Never deleted (a delete is `invalid`). A create carries `stepKg` (`invalid` otherwise). A change of `name` writes `aliases :=` the name it replaced, then the aliases less that name and the new one, the first 5: newest first, so the name it holds is never an alias. |
 | `exerciseName` | keyed (`ref<exercise>`: a seed, or a custom movement of the account) | none | lww, each optional: `name` 1–240 bytes, `equipment` (the `exercise.equipment` enum), `loadCount` integer 1–2; lww server: `aliases` as an exercise's | The account's name and loading for a movement. Keyed by a seed: `name` unset reads as the seed's own name, a seed renamed back to it holds it, and a change of the displayed name writes `aliases` as an exercise's rename does. Keyed by a custom movement alive in the joined rows, stored or created in the same intent: only `equipment` and `loadCount`; a `name` → `invalid`, since a custom movement's name and aliases live on its `exercise`. Keyed by any other id → `invalid`. A null register → `invalid`. `loadCount` counts only for `dumbbell` equipment. |
 | `session` | minted g | terminal, spent | lww: `plan` {`routine` ≤240 bytes, `entries` as a routine's `entries`} or null; lww server: `routineId` `ref<routine>` or null, `startedAt` an epoch ms, `finishedAt` an epoch ms, `closedBy` ∈ {finish, stale}, `displayName` ≤240 bytes or null, `planRevision` 1–2 147 483 647 (unset reads 1); const server: `historyRoutineId` (the routine it started from, kept after that routine's death), `routineRevision` (that routine's `revision` when the start took its plan) | Created only by commands. At most one session with `finishedAt` unset per account. `closedBy` is unset while `finishedAt` is, and on a session finished before gym recorded who closed it (Appendix C), which every rule reads as `finish`. A delete of a session whose `finishedAt` is unset is refused `session-open`, unless its last activity is 4 h or more before `serverNow`. Delete kills its sets and its workout proposals. `plan` is the workout's plan: the routine's name and entries as the start took them, then as the lifter and applied workout proposals revise it (plan rules below). Editor save guards it. |
-| `set` | minted g | terminal, spent | `sessionId` const `ref<session>` parent; `exerciseId` const `ref<exercise>`; `setNumber` serial 1–2 147 483 647, next `[sessionId, exerciseId]`; lww: `weightKg` finite quantum 0.01, `reps` 1–500, `rpe` 1–10 or null quantum 0.1, `note` ≤4000 bytes, never null, `completedAt` an epoch ms | Set rules below. |
+| `set` | minted g | terminal, spent | `sessionId` const `ref<session>` parent; `exerciseId` const `ref<exercise>`; `setNumber` serial 1–2 147 483 647, next `[sessionId, exerciseId]`; lww: `weightKg` finite quantum 0.01, `reps` 1–500, `note` ≤4000 bytes, never null, `completedAt` an epoch ms | Set rules below. |
 | `note` | minted g | terminal, spent | lww: `title` 1–60 chars, `body` ≤500 bytes, `ord` (D-25); lww server: `updatedAt` epoch ms ≥0 | Cap 10. Editor save guards the fields it writes. Client-derived `position` is the dense rank from 0 of `(ord, id)` among alive notes. R118 `updatedAt` is its content admission time; reorder leaves it alone. |
 | `weighin` | keyed (local date `YYYY-MM-DD`) | yes, spent; `wholePut` | lww: `kg` 20–400 quantum 0.01, `recordedAt` an epoch ms | `check` refuses an alive put of a day later than the day after `serverNow`'s UTC date with `bad-instant`. A weigh-in is one fact (§2.4): each put writes `kg`, `recordedAt` and presence at one stamp, so the newest stamp wins whole, and a newer put than a delete, held or not, keeps the weigh-in. A replica writes `recordedAt` from the read-and-commit function's `now`. No server-origin door writes a weigh-in. |
 | `prefs` | singleton | — | lww, with registry `default`s (§2.4): `units` ∈ {kg, lb} (kg), `restSeconds` 15–900 or null (null), `restSound` (true), `confirmHaptic` (true), `confirmSound` (false) | Phones edit `units`, `confirmHaptic`, `confirmSound`; the web edits those it draws, `units`, and `restSeconds` and `restSound` (WD10). |
@@ -3698,7 +3748,7 @@ It is the only writer of `closedBy = stale`.
   drawn until its entry resolves (§7.5 step 2).
 - **`gym.importSession {id: ref<session>, routineId?, startedAt: instant, finishedAt: instant, sets}`.**
   Creates a finished session (`closedBy = finish`) and its sets, with no join. `sets` holds at most
-  200 sets, each `{id, exerciseId, weightKg, reps, rpe?, note?, completedAt}`, with a set's
+  200 sets, each `{id, exerciseId, weightKg, reps, note?, completedAt}`, with a set's
   bounds and quanta. A set's `completedAt` is an integer epoch ms inside a `json` argument, not an
   `instant`, so §6.1 step 2 does not bound it: the command's check does (`bad-instant`).
   - An import receipt for `id`: equal raw arguments → ok, its session alive or dead; different →
@@ -3715,7 +3765,7 @@ It is the only writer of `closedBy = stale`.
 
   Sets are numbered in argument order. Predicts the session and its sets.
 - **`gym.correctSession {sessionId: ref<session>, requestId, startedAt: instant, finishedAt: instant, routineName, sets, preserveOtherSets?}`.**
-  Each set is `{id, exerciseId, setNumber, weightKg, reps, rpe?, note?, completedAt}`, with a set's
+  Each set is `{id, exerciseId, setNumber, weightKg, reps, note?, completedAt}`, with a set's
   bounds and quanta, its `completedAt` bounded by the command's check as `gym.importSession`'s is. `requestId` matches the gym id pattern, and `routineName` is ≤240 bytes or
   null. It corrects a finished workout; `preserveOtherSets` is an optional boolean, default false:
   - The session is alive and the owner's; otherwise `unknown-record` or `record-dead`.
@@ -3725,8 +3775,8 @@ It is the only writer of `closedBy = stale`.
     `[startedAt, finishedAt]` and not in the future → otherwise `bad-instant` or `invalid`.
   - Crossing another finished session → `session-overlap`.
   - An existing set whose `exerciseId` changes → `invalid`. Set numbers are taken as given, and a
-    kept set takes its `completedAt`. Omitted `rpe`
-    and `note` keep their values. Unnamed prior sets die unless `preserveOtherSets` is true, which
+    kept set takes its `completedAt`. An omitted `note`
+    keeps its value. Unnamed prior sets die unless `preserveOtherSets` is true, which
     leaves those rows unchanged. Their numbers must not collide with named sets, and their times
     must remain within the interval; the 200-set limit applies only to the argument. A reused or spent set id → `id-taken` or
     `id-spent`.
