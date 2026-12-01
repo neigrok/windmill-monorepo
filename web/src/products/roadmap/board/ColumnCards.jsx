@@ -382,7 +382,8 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
     standOff(Math.abs(eased) < 1 ? 0 : eased);
   };
 
-  // The run's width and gap shape every estimate; a card's settled size replaces its estimate; the scroller's size sets the view.
+  // The scroller's size sets the view and the run's width and gap, which shape every estimate; a card's settled size replaces
+  // its estimate. The run itself goes unobserved: it sets its own least height as cards settle.
   useLayoutEffect(() => {
     const list = listRef.current;
     const scroller = list.closest('[data-board-scroller]');
@@ -391,8 +392,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
     observer.current = new ResizeObserver((entries) => {
       let changed = false;
       for (const { target, borderBoxSize } of entries) {
-        if (target === scroller) continue;
-        if (target === list) {
+        if (target === scroller) {
           const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
           setRun((current) => (current.gap === gap && current.width === list.clientWidth ? current : { gap, width: list.clientWidth }));
           continue;
@@ -413,7 +413,6 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
       }
     });
     observer.current.observe(scroller);
-    observer.current.observe(list);
     const scrolled = () => {
       setSwiped(null);
       easeBack();
