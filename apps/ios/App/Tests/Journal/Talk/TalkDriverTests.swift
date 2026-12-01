@@ -912,6 +912,16 @@ extension Contract {
     Self.same(doors, ["Bearer played-pass-1", "Bearer played-pass-2"], "the pass each door was opened with")
   }
 
+  // A press the take ends at once, by the day's end near or a page already full, opens no session: the room is not told
+  // a take began.
+  @Test(arguments: ["dayEnd", "pageFull"]) func aPressTheTakeEndsAtOnceTellsTheRoomNoTakeBegan(_ cause: String) async throws {
+    let rig = cause == "dayEnd" ? try rig(at: 1_790_899_190_000)
+      : try rig(page: PageDocument(body: String(repeating: "z", count: JournalRules.body.max - 1)))
+    await rig.driver.press()?.value
+    #expect(rig.driver.phase == .ended && rig.driver.ended?.opened == false && rig.driver.ended?.end.cause.rawValue == cause)
+    #expect(rig.room.handOvers == 1 && rig.room.takesBegun == 0 && rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0)
+  }
+
   @Test func aPressTheRoomDoesNotHandItsPageOverForOpensNothing() async throws {
     let rig = try rig()
     rig.room.handsOver = false

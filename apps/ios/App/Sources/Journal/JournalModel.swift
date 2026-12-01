@@ -140,12 +140,13 @@ final class JournalModel {
   }
 
   // The first keystroke, and the first press of Talk that begins a take, lift the first run's notes: the ink notes go for
-  // this install and the placeholder retires in the journal's state, which syncs; each later one moves neither again.
+  // this install and the placeholder retires in the journal's state, which syncs; each later one moves neither again. A
+  // retirement that fails is reported and shows no line, as nothing the person wrote failed; the next one tries again.
   func liftFirstRunNotes() {
     liftInk()
     guard room?.state.placeholder == "pending" else { return }
     do { _ = try runner.run(RetireJournalInvitation("placeholder")); room = try runner.read(Journal.scope, JournalRoom.init) }
-    catch { reportBoundary("journal_choice", error: error); self.error = String(localized: "Couldn't save on this phone. Your writing stays in the editor.") }
+    catch { reportBoundary("journal_choice", error: error) }
   }
 
   // The editor's page saved; `reporting` false tells nothing of a save that did not commit, on any path, which the caller
@@ -292,8 +293,8 @@ final class JournalModel {
     return true
   }
 
-  // A press began a take: it lifts the first run's notes as the first keystroke does. A press refused lifts nothing, as a
-  // keystroke the editor refuses lifts nothing.
+  // A press began a take that goes on to connect: it lifts the first run's notes as the first keystroke does. A press
+  // refused, or one the take ends at once, begins no take and retires no placeholder.
   func takeBegan() { liftFirstRunNotes() }
 
   // The account changes or signs out: the take's end is saved and Talk forgets it, and the room reads the page at once,

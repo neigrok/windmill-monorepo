@@ -772,7 +772,7 @@ import SyncCore
   @Test func theLiveTypesDescribeThemselvesWithoutWhatTheyCarry() {
     let end = AiLiveEnd(stop: .cut, code: "idle", text: "MARKER-WORD", seconds: 1, charged: "0.123456789", allowance: ["remaining": "MARKER-AMOUNT"])
     let failure = AiFailure(source: .text, code: "subject_exhausted", allowance: ["remaining": "MARKER-AMOUNT"])
-    let values: [Any] = [AiLiveMessage.text(turn: 1, delta: "MARKER-WORD"), AiLiveMessage.turn(turn: 1, text: "MARKER-WORD"), AiLiveMessage.end(end),
+    let values: [Any] = [AiLiveMessage.started(callId: "MARKER-CALL-ID-0123456", remainingSeconds: 7), AiLiveMessage.text(turn: 1, delta: "MARKER-WORD"), AiLiveMessage.turn(turn: 1, text: "MARKER-WORD"), AiLiveMessage.end(end),
                          end, AiLiveOpening.failed(end, callIdFree: true), AiLiveOpening.refused(failure), AiLiveOpening.dropped(.wire),
                          AiLiveResult.answered(end), failure,
                          AiSocketFrame.text("MARKER-WORD"), AiSocketFrame.binary([0xAB, 0xAB])]
@@ -783,6 +783,7 @@ import SyncCore
         #expect(!text.contains("MARKER") && !text.contains("0.123456789") && !text.contains("171"), "\(type(of: value))")
       }
     }
+    #expect("\(AiLiveMessage.started(callId: "MARKER-CALL-ID-0123456", remainingSeconds: 7))" == "started(7 s)")
     #expect("\(AiLiveMessage.text(turn: 2, delta: "MARKER-WORD"))" == "text(turn: 2, 11 bytes)")
     #expect("\(AiLiveResult.answered(end))" == "answered(cut, code: idle, 11 bytes, 1 s)")
     #expect("\(failure)" == "AiFailure(source: text, code: subject_exhausted, admission: none)")

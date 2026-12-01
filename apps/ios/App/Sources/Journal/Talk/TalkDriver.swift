@@ -15,7 +15,7 @@ import WindmillPlatform
 // press, its typing saved and the page held, false where that save failed; to save typing that waits unsaved before a
 // recovery's answer is stepped, with no hold taken and the keyboard left alone, false where that save did not commit;
 // to read the page into its editor at once, whatever the editor's focus, after a recovery's write committed; and told
-// that a press began a take, which a press refused never does.
+// that a press began a take that goes on to connect, which a press refused, or one the take ends at once, never does.
 @MainActor protocol TalkRoom: AnyObject {
   func handOverToTalk() -> Bool
   func takeBegan()
@@ -270,7 +270,7 @@ import WindmillPlatform
         return
       }
       undone = nil
-      room?.takeBegan()
+      if running { room?.takeBegan() }
     }
     pressing = Press(number: number, task: task)
     return task
