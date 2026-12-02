@@ -15,6 +15,9 @@ struct OnboardingGlimpse: View {
   @State var logged = 1.0
   @State var breathing = false
   @State var travelling = false
+  // Where the nearest of the room cards' pictures begins, the gym's numeral: a card's line stops a gap short of it and wraps,
+  // so a language's longer line never runs under the picture.
+  static let pictureEdge: CGFloat = 239
   var body: some View {
     // One picture scaled uniformly into the column between the gutters, centred in it.
     GeometryReader { geometry in
@@ -95,7 +98,8 @@ struct OnboardingGlimpse: View {
           ZStack(alignment: .topLeading) {
             Circle().fill(index == 0 ? OnboardingSpecimen.clayKind : index == 1 ? JournalPalette.lamp : GymPalette.accent).frame(width: 7, height: 7).offset(x: 20, y: 29)
             text(["Roadmap", "Journal", "Gym"][index], OnboardingSpecimenType.roomTitle, ink, x: 36, y: 22, width: 210)
-            text(["Map what you're learning", "Notice what happened", "Keep a training log"][index], OnboardingSpecimenType.roomLine, dim, x: 36, y: 50, width: 218)
+            text(["Map what you're learning", "Notice what happened", "Keep a training log"][index], OnboardingSpecimenType.roomLine, dim, x: 36, y: 50,
+                 width: Self.pictureEdge - 36 - RoomSpace.related)
             if index == 0 { miniatureTree }
             if index == 1 {
               ForEach(0..<3, id: \.self) { row in
@@ -104,7 +108,7 @@ struct OnboardingGlimpse: View {
               Rectangle().fill(JournalPalette.lamp).frame(width: 2, height: 14).offset(x: 320, y: 56)
             }
             if index == 2 {
-              text("100", OnboardingSpecimenType.miniWeight, ink, x: 239, y: 24, width: 65)
+              text("100", OnboardingSpecimenType.miniWeight, ink, x: Self.pictureEdge, y: 24, width: 65)
               text("kg × 5", OnboardingSpecimenType.miniUnit, dim, x: 240, y: 65, width: 65)
               Circle().fill(GymPalette.accent).frame(width: 22, height: 22).overlay(Text("✓").font(OnboardingSpecimenType.miniCheck).foregroundStyle(GymPalette.onAccent)).offset(x: 316, y: 39)
             }
