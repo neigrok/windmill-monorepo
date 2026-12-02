@@ -94,9 +94,26 @@
 
 .st-graph-camera--phone .st-graph-camera-action,
 .st-graph-camera--phone .st-graph-focus-more {
+  position: relative;
   height: 36px;
   font-size: 14px;
   line-height: 20px;
+}
+
+/* On a phone each drawn 36px control takes a finger across the whole 46px pill: its padding, its edge and half the gap
+   beside it are the control's too. */
+.st-graph-camera--phone button::before {
+  content: '';
+  position: absolute;
+  inset: -5px -1px;
+}
+
+.st-graph-camera--phone > .st-graph-focus > button:first-child::before {
+  left: -5px;
+}
+
+.st-graph-camera--phone > button:last-child::before {
+  right: -5px;
 }
 
 .st-graph-camera--phone .st-graph-camera-action {

@@ -241,6 +241,20 @@ test('Chromium: the phone dock\'s second row is Find a step, Display and a label
       }), { names: ['Find a step', 'Display', 'New step'], heights: [44, 44, 44], display: 44, gaps: [8, 8], left: 16, right: 374 });
       assert.deepEqual(await page.getByRole('button', { name: 'New step', exact: true }).evaluate((button) => [button.textContent, getComputedStyle(button).backgroundColor !== 'rgba(0, 0, 0, 0)']), ['New step', true]);
       assert.equal(await page.locator('.st-board-phone-segments').evaluate((tabs) => tabs.parentElement.className), 'st-board-phone-band');
+      // Each tab takes a finger across the whole 44px track, its padding and its border included.
+      assert.deepEqual(await page.locator('.st-board-phone-segments').evaluate((track) => {
+        const outer = track.getBoundingClientRect();
+        const tab = (x, y) => document.elementFromPoint(x, y)?.closest('[role="tab"]')?.getAttribute('aria-label') ?? null;
+        return {
+          height: outer.height,
+          rows: [...track.querySelectorAll('[role="tab"]')].map((each) => {
+            const box = each.getBoundingClientRect();
+            return [tab(box.left + box.width / 2, outer.top + 1), tab(box.left + box.width / 2, outer.bottom - 1)];
+          }),
+          ends: [tab(outer.left + 2, outer.top + outer.height / 2), tab(outer.right - 2, outer.top + outer.height / 2)],
+        };
+      }), { height: 44, rows: [['Locked, 3 steps', 'Locked, 3 steps'], ['Up next, 2 steps', 'Up next, 2 steps'], ['Done, 3 steps', 'Done, 3 steps']],
+        ends: ['Locked, 3 steps', 'Done, 3 steps'] });
       const opener = page.getByRole('button', { name: 'Display', exact: true });
       await opener.click();
       const sheet = page.getByRole('dialog', { name: 'Display' });

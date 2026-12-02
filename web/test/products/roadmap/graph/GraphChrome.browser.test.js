@@ -121,6 +121,16 @@ test('Chromium: on a phone the camera stands at the right thumb and Focus ⌄ op
         return { right: innerWidth - box.right, bottom: innerHeight - box.bottom, height: box.height,
           controls: [...camera.querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? button.textContent) };
       }), { right: 16, bottom: 28, height: 46, controls: ['Focus', 'Up next steps', 'All steps'] });
+      // Each control takes a finger anywhere across the pill's 44px and more, its 4px padding and its edge included.
+      assert.deepEqual(await page.locator('.st-graph-camera').evaluate((camera) => {
+        const pill = camera.getBoundingClientRect();
+        const named = (x, y) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label') ?? document.elementFromPoint(x, y)?.closest('button')?.textContent ?? null;
+        return [...camera.querySelectorAll('button')].map((button) => {
+          const box = button.getBoundingClientRect();
+          const x = box.left + box.width / 2;
+          return [named(x, pill.top + 1), named(x, pill.bottom - 1)];
+        }).concat([[named(pill.left + 2, pill.top + pill.height / 2), named(pill.right - 2, pill.top + pill.height / 2)]]);
+      }), [['Focus', 'Focus'], ['Up next steps', 'Up next steps'], ['All steps', 'All steps'], ['Focus', 'All steps']]);
       await more(page).click();
       const sheet = page.getByRole('dialog', { name: '2 up next' });
       await sheet.getByRole('menuitem', { name: /Read the wind/ }).click();

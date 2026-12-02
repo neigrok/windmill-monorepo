@@ -70,6 +70,7 @@
   border-radius: var(--radius-pill);
 }
 .st-board-phone-segment {
+  position: relative;
   flex: 1 1 0;
   min-width: max-content;
   display: flex;
@@ -82,6 +83,18 @@
   font: inherit;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+/* The drawn 36px pill takes a finger across the whole 44px track: its padding and its border are the tab's too. */
+.st-board-phone-segment::before {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+.st-board-phone-segment:first-child::before {
+  left: -4px;
+}
+.st-board-phone-segment:last-child::before {
+  right: -4px;
 }
 .st-board-phone-segment-surface {
   flex: 1;
@@ -137,6 +150,9 @@
   }
   .st-board-phone-segment {
     flex: 1 1 calc(50% - var(--space-1));
+  }
+  .st-board-phone-segment::before {
+    display: none;
   }
   .st-board-phone-segment:last-child {
     flex-basis: 100%;
