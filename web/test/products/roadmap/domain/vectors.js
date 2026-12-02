@@ -19,7 +19,8 @@ import { ClearPointer, Complete, Reset, SetPointer } from '../../../../src/produ
 import { AddStepLink, AddSubtask, ChangeStepLink, ChangeSubtask, DeleteStepLink, DeleteSubtask, MoveStepLink, MoveSubtask, SaveStepNote, StepNote, StepNoteValue } from '../../../../src/products/roadmap/domain/workspace.js';
 import { ClearLanding, cannotLand, landingOf } from '../../../../src/products/roadmap/domain/landing.js';
 import { RoadmapRefusals, RoadmapScopes, refusalForm } from '../../../../src/products/roadmap/domain/roadmapRules.js';
-import { Contract, VECTOR_REPLICA, savedForm, viewRecords } from '../../../platform/domain-kit/vectors.js';
+import { Contract, VECTOR_REPLICA, momentOf, savedForm, viewRecords } from '../../../platform/domain-kit/vectors.js';
+import { CarriedRoadmap, CarryRoadmap } from '../../../../src/products/roadmap/domain/carry.js';
 import { CoachMessage, CoachProposal, CoachThread, Conversation, EndTurn, MintProposal, OpenTurn, CoachPicture, SweepPictures, WithdrawTurn, pendingProposal } from '../../../../src/products/roadmap/domain/conversation.js';
 import { ApplyProposal, ProposalUndone, RejectProposal, ReviewProposal, SettleApplying } from '../../../../src/products/roadmap/domain/apply.js';
 import { ActDecision } from '../../../../src/platform/domain-kit/acts.js';
@@ -62,6 +63,7 @@ function actOf(input) {
   const { action, input: given } = input;
   switch (action) {
     case 'CreateRoadmap': return new CreateRoadmap(given.title, given.steps, given.kinds);
+    case 'CarryRoadmap': return new CarryRoadmap(given.tree, new CarriedRoadmap(given.tree, given.roadmap, roadmapRegistry, momentOf(input)));
     case 'DeleteRoadmap': return new DeleteRoadmap(given.tree);
     case 'SetVisibility': return new SetVisibility(given.tree, given.visibility);
     case 'CreateSubtree': return new CreateSubtree(given.tree, given.step);

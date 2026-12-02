@@ -173,8 +173,9 @@ export class CarriedRoadmap {
 }
 
 // §8.2 A roadmap made signed out, or one carried under a new id, becomes a creation that keeps its ids: the `tree`
-// record, then its tree scope with its words, its kinds, and its steps and links in chunks as an import's. A roadmap the
-// account already holds, or knows as spent, is not made again. The carry-over keeps no Undo of it.
+// record, then its tree scope with its words, its kinds, and its steps and links in chunks as an import's. The device
+// notes that it made the roadmap in its `made:<tree>` row, as `CreateRoadmap` does, so it reads as read while its scopes
+// boot. A roadmap the account already holds, or knows as spent, is not made again. The carry-over keeps no Undo of it.
 export class CarryRoadmap {
   /**
    * @param {string} tree the id the roadmap takes
@@ -203,6 +204,7 @@ export class CarryRoadmap {
     const { meta, kinds, units } = this.carried;
     const account = new Plan();
     account.create(new Valid(new RoadmapValue(this.id), moment));
+    account.device(RoadmapScopes.made(String(this.id.record)), {});
     const opening = new Plan();
     opening.create(meta, { fields: meta.value.guide === '' ? ['title'] : ['title', 'guide'] });
     for (const kind of kinds) opening.create(kind);

@@ -525,7 +525,7 @@ test('the ledger holds a person’s words, so a sign-out’s Keep keeps it with 
   }
 });
 
-test('a roadmap made here while an account was signed in waits for that account, and is carried once it signs in', async (t) => {
+test('a roadmap made here while an account was signed in waits for that account, and is carried once it signs in, noted as made on this device so it reads as read while its scopes boot', async (t) => {
   const disk = browser(t);
   const server = new Server();
   globalThis.window.wmDeviceConfirmation = { owner: 'A' };
@@ -540,7 +540,8 @@ test('a roadmap made here while an account was signed in waits for that account,
   engine.transport.account = 'A';
   assert.equal((await engine.signIn('A')).complete, true);
   await settled(carry, engine);
-  assert.deepEqual({ steps: holding(engine, id).steps, old: await oldStores() }, { steps: [['cast', 'Cast on']], old: NOTHING_OLD });
+  assert.deepEqual({ steps: holding(engine, id).steps, old: await oldStores(), made: Object.hasOwn(engine.readDeviceRows('roadmap'), RoadmapScopes.made(id)) },
+    { steps: [['cast', 'Cast on']], old: NOTHING_OLD, made: true });
 });
 
 test('with no connection a roadmap made signed out waits for the server’s answer, at once, its old stores whole, and is carried when the connection comes back', async (t) => {

@@ -9,6 +9,8 @@ claims, by JCS, in `apps/ios/Domain/Tests/RoadmapDomainTests/`, the reads' files
 `guides`, `landing`, `legend`, `pointers`, `progress`, `replica` and `search`), `rules.json`, `values.json`, and every
 `*-actions.json` (`roadmaps`, `steps`, `kinds`, `progress`, `workspace`, `landing`, `conversation`, `turn-records` and `apply`), each action case with its records
 reversed too, and the scenes of `undo.json` (`UndoTests.swift`). Its `CorpusTests.swift` fails on a file it does not claim.
+`carry-actions.json` is the web's alone: only a browser that ran roadmap's old bundle carries anything over
+(roadmap-on-the-engine.md §8.2), so Swift and the server name it and run none of it.
 The pure reads below take normalized domain records; the actions, `values.json`
 and `rules.json` follow [the domain kit](../../../../docs/foundation/domain-kit.md) §15.3 over engine
 rows and `../../sync/roadmap.registry.json` (see [Actions](#actions)). No operation reads storage,
@@ -189,6 +191,7 @@ the registry its caller composes). Files:
 |---|---|
 | `rules.json` | Entity facts and the rule book, compared by `RuleBookParity` |
 | `values.json` | Every LOCAL spec, and each writable entity's check order |
+| `carry-actions.json` | The carry-over's acts (`domain/carry.js`, §8.2): a roadmap the old bundle kept created under the id it takes, noted as made on the device, and not made again where the account's list holds it or knows it as spent |
 | `roadmaps-actions.json` | Create a roadmap (genesis kinds or a legend of its own, first steps, chunks), delete a root held, title and guide, a root's visibility, a subtree made with no connection |
 | `steps-actions.json` | Create a step with its links, change and reorder with the step's life, delete held, prerequisites added and retired through absent steps, loops, import in chunks |
 | `kinds-actions.json` | Create, change, reorder, delete; a worn hue; the cap; `roadmap.recolourKind` and its predictions |
@@ -212,7 +215,7 @@ has not yet settled. Its `expect` is `{decision}`:
 `{write: {segments: [{scope, gesture}], result}}` with each segment's gesture in the kit's form,
 `{unchanged: {result}}` or `{refuse: <refusal>}`. A read case replaces `action` with `read`.
 Scopes are `self/roadmap`, `tree/<T>` and `self/overlay/<T>`; the device rows are `made:<T>` (`{}`, the roadmap or
-subtree was made on this device) and `landing:<T>`, the note
+subtree was made on this device, or carried over into it by a creation) and `landing:<T>`, the note
 `{nodes, edges, revived, names}` (`names`: `[{id, name}]`, the name of each step a noted link comes from, as it was when
 the device made the link, kept only while that link is noted). A line is said (§6) of a noted link, or of a live link into
 a noted step, that is read through an absent step whose spent id's `seq` is below the `seq` of the link's `confirmed`
@@ -226,6 +229,7 @@ Before the tree scope's first pull completes nothing has landed.
 | Action | Input | Result |
 |---|---|---|
 | `CreateRoadmap` | `{title, steps?: {steps: [{key, label, icon?, color?, description?, links?}], links: [[fromKey, toKey]]}, kinds?: [{hue, label?, description?}]}` | `{tree, steps: {key: id}}`; the `tree` record, then its tree scope: the title, the genesis kinds at `a0`–`a2` or the legend `kinds` under minted ids at `a0`, `a1`, … in its order (a kind refused as one made is, or wearing a hue a kind before it wears, at `kinds.<n>`), and the steps, chunked; the device row `made:<tree>` in `self/roadmap` |
+| `CarryRoadmap` | `{tree, roadmap: {title, guide, kinds: [{id, hue, label, description}], steps: [{id, label, icon, color, description, links, order}], links: [[from, to]]}}` | `{tree}`; the `tree` record and the device row `made:<tree>` in `self/roadmap`, then its tree scope with every id the roadmap held: the title (and the guide where it has one), its kinds, its steps and the links among them, chunked as an import's; `unchanged` where the person's list holds the id or knows it as spent |
 | `DeleteRoadmap` | `{tree}` | `null`; held; with the root's record, each `coachThread` and each `coachProposal` the device draws about the root or a subtree under it, in id order, conversations first (their messages and write fates are the server's consequence, engine A.1; a Coach record the device cannot decode, or one that names no roadmap, is left out and stops nothing), and the device's rows of the root and of every subtree under it (`landing:<T>`, then `made:<T>`, tree by tree) and the `picture:<id>` rows of the pictures those conversations' messages kept on the device removed in the same segment, unheld; a subtree's record refuses `notARoot` |
 | `SetVisibility` | `{tree, visibility}` | `null`; a write of the root's `meta.visibility` under `roadmap.captureTree`, predicting the root's `reach` and the `reach` of every standing subtree of its branch (`scopedPredict`); the visibility the root holds writes nothing; a subtree refuses `notARoot` |
 | `CreateSubtree` | `{tree, step}` | `{subtree}`; `roadmap.createSubtree` in `self/roadmap`, predicting the subtree's record, its `meta` (`root`, `parent`, `depth`, `reach`) and genesis kinds, and the step's `branch`, with the device row `made:<subtree>`; a step the device knows as deleted (dead in `drawn`, or a spent id) is revived in a segment before it and noted; a step that owns a subtree answers it unchanged; a pointer refuses `stepOpensARoadmap`, a depth past eight `depthLimit` |

@@ -381,7 +381,7 @@ const std::set<std::string> kDevices{"board.json",             "landing.json",  
                                      "workspace-actions.json", "landing-actions.json",   "undo.json",
                                      "conversation-actions.json",                        "apply-actions.json",
                                      "turn-records-actions.json",                        "proposal-review.json",
-                                     "rules.json",             "values.json"};
+                                     "rules.json",             "values.json",            "carry-actions.json"};
 
 }
 
