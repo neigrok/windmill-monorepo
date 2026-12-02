@@ -16,8 +16,9 @@ import './workspace.css';
 
 const workspaceEvent = (action) => track('roadmap_board_workspace', { action });
 
-// `writable()` answers whether the owner may still write as a write is made; `onEditing(open)` says while the note's
-// source is open; `onEditNote` that it opened; `onChecked(item)` that a subtask was checked, with the item as it stood.
+// `writable()` answers whether the owner may still write as a write is made; `stepLinks` opens a `?step=` link in the note
+// as the description's do; `onEditing(open)` says while the note's source is open; `onEditNote` that it opened;
+// `onChecked(item)` that a subtask was checked, with the item as it stood.
 export function StepWorkspace({ nodeId, workspace, actions, writable, stepLinks, onEditing, onEditNote, onChecked }) {
   const subtasks = workspace?.subtasks ?? [];
   const note = workspace?.note ?? '';
