@@ -744,6 +744,12 @@ function. A report's `route` is a family (`#/app`, `#/settings`), never an addre
 | `auth-product-words` | A product's hook into an account-change question threw, tagged `question`: `adoption` (`adoptionAnswer`, the product's own answer to a sign-in question), `signin` (`signInWords`, `signInWork` or `adoptionCount`, the sign-in question's words or its count of the product's records), `signout` (`signOutWords`), `step` (the words' `onStep`, a step of the question told to the product), `begin` (`signOutBegins`, what the product does as a sign-out begins, before the engine sends what the device holds), `forget` (`signOutForgets`, the device rows the product's finished sign-out takes) or `notice` (`signOutNotice`, the product's line on what signing out discards from this tab). Stack frames only: never the product's words, a count or an account | The shell asks as it would of a product that says nothing: the person answers the sign-in question, in the shell's words with the engine's count, and the sign-out question in the next product's words or the shell's, without that product's line or its step event, so signing in and out go on |
 | `subscription.read` | The subscription read (`GET /v1/subscription`), kind `billing`, under the tag `reason`: `server` for a 5xx, `shape` for a 200 that is not a SubscriptionResponse. A request lost and a 4xx report nothing | The page reads as holding no Windmill One and Settings Plan shows *Plan unavailable* with Retry until the next read |
 | `allowance.read` | The AI allowance read (`GET /v1/ai/allowance`), kind `billing`, under the tag `reason`: `server` for a 5xx other than `503 ai_allowance_disabled`, `shape` for a 200 that does not match the allowance contract. `503 ai_allowance_disabled`, a request lost and a 4xx report nothing | Settings AI allowance hides on `ai_allowance_disabled` and shows *Allowance unavailable* with Retry on other failures, never `$0` |
+| `account-profile-save` | Profile's name save (`PATCH /v1/me`) answered a 5xx; kind `account`, tag `status`, as Account settings and Connect (below) says of each `account-*` | *Couldn't save just now — try again.* under the name, which stays as typed |
+| `account-key-mint` | An API key's mint (`POST /v1/mcp-keys`) answered a 5xx, on Settings or Connect, each under its own route | *Couldn't generate a key just now — try again.* under Generate key |
+| `account-key-revoke` | An API key's revoke (`DELETE /v1/mcp-keys/{id}`) answered a 5xx | The key stays, and the toast says *Couldn't revoke "{name}" just now.* |
+| `account-tool-disconnect` | A connected tool's disconnect (`DELETE /v1/oauth/grants/{clientId}`) answered a 5xx | The tool stays, and the toast says *Couldn't disconnect {name} just now.* |
+| `account-session-revoke` | Another device's session revoke (`DELETE /v1/sessions/{id}`) answered a 5xx | The row stays and says *Couldn't sign this device out just now.* |
+| `account-sign-out-everywhere` | Sign out everywhere (`DELETE /v1/sessions`) answered a 5xx | Nothing changes and the page says nothing: every row stays, and Sign out everywhere with them |
 
 Expected answers are not Issues: a null receipt, a not-ready session on create or delete, a capacity or missing-tree
 refusal, a refused clipboard, a browser refusing storage (one `[sync]` console warning per document, and writes still reach
@@ -811,3 +817,24 @@ independently. Both re-read on window focus. Unexpected read failures report to 
 | Apple Refunds external link clicked in Plan | `subscription_refund_help_opened` | `store: app_store` |
 | Retry pressed in Plan or AI allowance after a failed read | `plan_retry` | `section: plan/allowance` |
 | Close your account expands while a production subscription will keep charging and shows a store cancel link, once per store per expansion | `account_close_store_link_shown` | `store: app_store/play_store/paddle/none/other` |
+
+## Account settings and Connect
+
+Settings' account sections and Connect's API key tell each write a person makes through `track` (`POST /v1/events`):
+which act, on which page where two pages make it, and how it ended. No key, tool, device, name or email enters an
+event. A write the server fails with a 5xx also reports to Sentry through `shell/settings/reportWriteFailure.js`, once, under
+its static `account-*` operation in the technical failures table above: kind `account`, the page's route family and the tag
+`status`, with no stack and no exception text. A refusal (a 4xx: a name not taken, a session that has lapsed) and a request
+lost on the way report nothing; the server logs each write it answers as its own `write` line. Settings says what a write
+did in one toast for the page, the newer replacing the older. `test/shell/settings/observability.test.mjs` holds every event
+the settings and connect pages tell to a row below or in Plan and AI allowance's table, and every operation they report to
+its row in the failures table.
+
+| Step | Event | Allowlisted props |
+|---|---|---|
+| Profile's name saved: `refused` where the server would not take it (a 400), `failed` where the save did not land | `profile_save` | `outcome: saved/refused/failed` |
+| An API key generated in Settings' API keys or Connect's: `lapsed` where the session had ended, after which Settings reloads and Connect opens the sign-in door. Pressed signed out, Connect opens the door and tells nothing | `api_key_mint` | `outcome: minted/lapsed/failed`, `door: settings/connect` |
+| An API key's Revoke confirmed | `api_key_revoke` | `outcome: revoked/failed` |
+| A connected tool's Disconnect confirmed | `connected_tool_disconnect` | `outcome: disconnected/failed` |
+| A session's ×: another device's is `revoked` (a session already gone among them) or `failed`, which keeps its row and says so on it; this device's runs the sign-out, `signed_out`, or `kept` where the sign-out was cancelled or failed | `session_revoke` | `session: other/this_device`, `outcome: revoked/failed/signed_out/kept` |
+| Sign out everywhere, which ends every session but this one | `sign_out_everywhere` | `outcome: signed_out/failed` |

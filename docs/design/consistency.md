@@ -209,10 +209,8 @@ Apple sign-in is off in every build, so no surface draws it yet.
   one account.* Remove it in the change that ships 23a, never before: until then it is the only
   guard.
 - **8f · How you sign in, everywhere.** Boards 24a–24d (section 4b): every surface lists the
-  account's doors, which `GET /v1/me` returns as `signInMethods` and iOS You lists under **How you
-  sign in**. Web `ProfileSection.jsx` reads *Magic link to {email}* and *Continue with Google —
-  coming soon.* while `SignInDialog.jsx` already offers Continue with Google; Android `YouSheet.kt`
-  lists no doors.
+  account's doors, which `GET /v1/me` returns as `signInMethods` and iOS You and web Profile list
+  under **How you sign in**; Android `YouSheet.kt` lists no doors.
 - **8g · Web Google forks the same way.** On the web, a Google address that differs from the
   account's creates a second account with no question. Decide whether Continue with Google asks
   *Already on Windmill?* too.
