@@ -108,6 +108,27 @@ function signIns() {
         { op: 'signIn', account: 'A', holdsRecords: holds, decisions: { probe: 'add' }, counted: { probe: ['g1/0', 'g2/0', 'g3/0', 'g4/0', 'g5/0', 'g6/0', 'late/0'] }, deviceNow: 4003 },
       ],
     }),
+    stepsVector('cancelling an incomplete sign-in drops pendingSignIn, so nothing resumes, and owes its credential; the anon replica stays active with its work', {
+      device: device(ANON, anonWithWork()),
+      steps: [
+        { op: 'signIn', account: 'A', holdsRecords: holds, deviceNow: 4000 },
+        { op: 'cancelSignIn', account: 'A', deviceNow: 4001 },
+      ],
+    }),
+    stepsVector('a cancel naming another account owes that account\'s credential and leaves the pending sign-in as it was', {
+      device: device(ANON, anonWithWork()),
+      steps: [
+        { op: 'signIn', account: 'A', holdsRecords: holds, deviceNow: 4000 },
+        { op: 'cancelSignIn', account: 'B', deviceNow: 4001 },
+      ],
+    }),
+    stepsVector('a cancel after the sign-in completed refuses and changes nothing', {
+      device: device(ANON, anonWithWork()),
+      steps: [
+        { op: 'signIn', account: 'A', holdsRecords: none, deviceNow: 4000 },
+        { op: 'cancelSignIn', account: 'A', deviceNow: 4001 },
+      ],
+    }),
     stepsVector('anonCount counts, by type, the distinct records the product\'s entries create or change', {
       device: device(ANON, anonWithWork()),
       steps: [{ op: 'anonCount', replica: ANON, product: 'probe' }],

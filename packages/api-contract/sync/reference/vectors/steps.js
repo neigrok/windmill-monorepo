@@ -12,7 +12,7 @@ import { Cursor } from '../core/wire.js';
 import { commitAct } from '../client/acts.js';
 import { CommitError, commit } from '../client/commit.js';
 import { release, releaseAll, releaseDue, undo } from '../client/hold.js';
-import { anonCount, discardUnsent, engineStart, epochChange, reidentify, renewActor, signIn, signOut } from '../client/lifecycle.js';
+import { anonCount, cancelSignIn, discardUnsent, engineStart, epochChange, reidentify, renewActor, signIn, signOut } from '../client/lifecycle.js';
 import { onFrame, onPullResponse, pullRequest } from '../client/puller.js';
 import { dismiss } from '../client/refusal.js';
 import { Device } from '../client/replica.js';
@@ -231,6 +231,9 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
           break;
         case 'signIn':
           answer(signIn(device, ctx, { account: step.account, holdsRecords: step.holdsRecords, decisions: step.decisions, counted: step.counted }));
+          break;
+        case 'cancelSignIn':
+          answer(cancelSignIn(device, step.account));
           break;
         case 'signOut':
           answer(signOut(device, ctx, { choice: step.choice, counted: step.counted }));

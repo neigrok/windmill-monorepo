@@ -10,7 +10,7 @@ import { Cursor } from '../../../../../packages/api-contract/sync/reference/core
 import { CommitError, commit } from '../../../../../packages/api-contract/sync/reference/client/commit.js';
 import { commitAct } from '../../../../../packages/api-contract/sync/reference/client/acts.js';
 import { release, releaseAll, releaseDue, undo } from '../../../../../packages/api-contract/sync/reference/client/hold.js';
-import { anonCount, discardUnsent, engineStart, epochChange, reidentify, renewActor, signIn, signOut } from '../../../../../packages/api-contract/sync/reference/client/lifecycle.js';
+import { anonCount, cancelSignIn, discardUnsent, engineStart, epochChange, reidentify, renewActor, signIn, signOut } from '../../../../../packages/api-contract/sync/reference/client/lifecycle.js';
 import { onFrame, onPullResponse, pullRequest } from '../../../../../packages/api-contract/sync/reference/client/puller.js';
 import { dismiss } from '../../../../../packages/api-contract/sync/reference/client/refusal.js';
 import { readInverseResult, requestInverse } from '../../../../../packages/api-contract/sync/reference/client/inverse.js';
@@ -227,6 +227,9 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
           break;
         case 'signIn':
           answer(signIn(device, ctx, { account: step.account, holdsRecords: step.holdsRecords, decisions: step.decisions, counted: step.counted }));
+          break;
+        case 'cancelSignIn':
+          answer(cancelSignIn(device, step.account));
           break;
         case 'signOut':
           answer(signOut(device, ctx, { choice: step.choice, counted: step.counted }));

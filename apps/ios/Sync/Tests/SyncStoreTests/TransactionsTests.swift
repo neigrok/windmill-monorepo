@@ -1040,6 +1040,8 @@ struct StoredDevice: ClientDevice {
     take(try store.signIn(account: account, holdsRecords: holdsRecords, decisions: decisions, counted: counted, identities: identities))
   }
 
+  mutating func cancelSignIn(account: String) throws -> String { take(try store.cancelSignIn(account: account)) }
+
   mutating func signOut(choice: SignOutChoice?, counted: [String]?, identities: IdentitySource) throws -> SignOut {
     take(try store.signOut(choice: choice, counted: counted, identities: identities))
   }

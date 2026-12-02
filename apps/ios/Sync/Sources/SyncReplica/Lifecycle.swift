@@ -231,9 +231,15 @@ public struct ReplicaLifecycle: Sendable {
     device.setMeta(DeviceMeta(forkGuard: device.meta.forkGuard, pendingSignIn: account), active: device.active)
   }
 
-  // The pending sign-in given up: the device records none, and nothing resumes at the next engine start.
-  public func cancelSignIn(_ device: inout LoadedDevice) {
-    device.setMeta(DeviceMeta(forkGuard: device.meta.forkGuard), active: device.active)
+  // The sign-in as `account` given up: the device records none pending for it, another account's is left as it was, and
+  // nothing resumes at the next engine start. The credential the caller deletes, `account`'s. A completed sign-in leaves
+  // nothing to cancel, and refuses.
+  public func cancelSignIn(_ device: inout LoadedDevice, account: String) throws -> String {
+    guard device.activeReplica.meta.state == .anon else { throw TransitionError(description: "no sign-in is pending") }
+    if device.meta.pendingSignIn?.utf8.elementsEqual(account.utf8) == true {
+      device.setMeta(DeviceMeta(forkGuard: device.meta.forkGuard), active: device.active)
+    }
+    return account
   }
 
   // §7.10 after a hello as `account`: holds are released; a signed-out decision is due for each product in which the

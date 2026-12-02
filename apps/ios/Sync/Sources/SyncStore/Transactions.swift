@@ -404,8 +404,8 @@ extension Store {
     try onDevice(.signInBegin) { device in try planners.lifecycle.beginSignIn(&device, account: account) }
   }
 
-  public func cancelSignIn() throws -> Written<Void> {
-    try onDevice(.signInCancel) { device in planners.lifecycle.cancelSignIn(&device) }
+  public func cancelSignIn(account: String) throws -> Written<String> {
+    try onDevice(.signInCancel) { device in try planners.lifecycle.cancelSignIn(&device, account: account) }
   }
 
   // The corpus's sign-in step: complete when every due decision is answered, and each pin in `counted` still holds; else

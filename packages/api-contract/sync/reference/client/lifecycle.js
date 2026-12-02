@@ -2,7 +2,7 @@
 // and re-identify, §7.3's engine start, §7.5 step 1's epoch change, and §7.12's `activeReplicaChanged`,
 // which announces every change of `activeReplica()` in `ctx.events`.
 
-import { moveEntry, REPLICA_MACHINE, transition } from '../core/machines.js';
+import { moveEntry, REPLICA_MACHINE, transition, TransitionError } from '../core/machines.js';
 import { hashText } from '../core/encoding.js';
 import { jcs } from '../core/jcs.js';
 import { recordKey, stampsOf } from '../core/rows.js';
@@ -194,10 +194,12 @@ export function signIn(device, ctx, { account, holdsRecords, decisions = {}, cou
 }
 
 // Cancelling the incomplete sign-in as `account`: its record goes, the anon replica stays active with its work, and
-// nothing resumes at the next engine start. A sign-in that completed leaves nothing to cancel.
+// nothing resumes at the next engine start. It answers the credential the caller deletes, `account`'s, even when
+// another account's sign-in is the one pending. A sign-in that completed leaves nothing to cancel.
 export function cancelSignIn(device, account) {
-  if (device.activeReplica.meta.state !== 'anon') throw new Error('no sign-in is pending');
+  if (device.activeReplica.meta.state !== 'anon') throw new TransitionError('no sign-in is pending');
   if (device.meta.pendingSignIn?.account === account) delete device.meta.pendingSignIn;
+  return { credential: account };
 }
 
 // Sign-out after the caller's flush (at most SIGNOUT_FLUSH_MS). Without a finish (`choice` keep, the

@@ -201,6 +201,18 @@ fun Engine.signIn(account: String, holdsRecords: Map<String, Boolean>, decisions
     device.meta = device.meta.with("pendingSignIn" to null); decisionAsked = false; activate(previous, target)
     Json.objectOf("complete" to Json.of(true), "due" to Json.Arr(due))
 }
+// §7.10 the sign-in as `account` given up: the device records none pending for it, another account's is left as it was, and nothing
+// resumes at the next engine start. It answers the credential the caller deletes, `account`'s. A completed sign-in leaves nothing to cancel.
+fun Engine.cancelSignIn(account: String): Json = write(EngineOperation.lifecycle) { active ->
+    if (active.state != "anon") throw TransitionError()
+    dropPendingSignIn(account)
+    Json.objectOf("credential" to Json.of(account))
+}
+internal fun Engine.dropPendingSignIn(account: String) {
+    if (device.meta["pendingSignIn"]?.get("account") != Json.of(account)) return
+    device.meta = device.meta.with("pendingSignIn" to null)
+    decisionAsked = false
+}
 fun Engine.signOut(choice: String? = null, counted: List<String>? = null,
     pendingDeviceWork: PendingDeviceWork = this.pendingDeviceWork): Json = write(EngineOperation.lifecycle) { bound ->
     Machines.replica.transition(bound.state, "sign-out-keep", "dormant")

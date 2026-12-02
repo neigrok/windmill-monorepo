@@ -2759,12 +2759,13 @@ incomplete, `DeviceMeta.pendingSignIn` holds A.
   sign-in is not complete: the
   `anon` replica stays active, no replica changes and nothing is sent. Leaving an incomplete
   sign-in changes nothing more; it resumes, with a new hello and every decision still due, at the
-  next engine start. Cancelling it (Swift `SyncEngine.cancelSignIn()`, store transaction
-  `signInCancel`; Kotlin `SyncRuntime.abandonSignIn`, for the attempt whose credential is still A's;
-  the JS reference's `cancelSignIn(device, A)` and the browser engine's `cancelSignIn(A)`, which
-  record the credential's deletion in the same transaction) clears `pendingSignIn` and deletes A's
-  credential: the `anon` replica stays active and nothing resumes. Once a sign-in completed, there
-  is none to cancel.
+  next engine start. Cancelling it as A (the JS reference's `cancelSignIn(device, A)`; the browser
+  engine's `cancelSignIn(A)`, which records the credential's deletion in the same transaction; Swift
+  `SyncEngine.cancelSignIn()` for the pending account, store transaction `signInCancel`; Kotlin
+  `Engine.cancelSignIn(A)`, under `SyncRuntime.abandonSignIn` for the attempt whose credential is still
+  A's) clears `pendingSignIn` when it names A, leaves another account's as it was, and deletes A's
+  credential: the `anon` replica stays active and nothing resumes. Once a sign-in completed, there is
+  none to cancel, and a cancel refuses.
 - **Adoption boundary:** entries of another account's lineage are never adopted. A `dormant(B)`
   replica stays dormant.
 

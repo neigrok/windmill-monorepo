@@ -1206,6 +1206,7 @@ Expect: `{returns, device, ended, telemetry?, events?}`.
 | `frame` | `frame` | §7.5 step 3 | `applied`, `pull`, `gone`, `not-found`, `outside` (a frame for a scope outside the subscription set, as `pullResponse` defines it, which applies nothing), `ignored` (an unknown op, any end of a product scope, or a `not-found` for a tree or overlay scope waiting for its governing record's create or whose governing record is alive in `drawn` or in `stored`, a held delete's window included), or `paused` (a frame whose `as` is not the replica's account sets `authPaused` and applies nothing, §9.1) |
 | `reconcile` | `scopes?` | §7.9: unsubscribe scopes outside `scopes`, which is the subscription set from then on, with the scopes later `subscribe` steps add. Without `scopes`, the set is the replica's own: bound `self/probe` and, per `board` alive in `drawn` or in `stored`, its tree and overlay, plus explicit opens and each bound open tree's own overlay, less known scopes. Anonymous replicas resolve only explicitly open trees. Before any `reconcile`, every scope a vector pulls or a frame names is in the set unless the replica knows it | `null` |
 | `signIn` | `account, holdsRecords, decisions?, counted?` | §7.10 | `{complete, due: [{kind, product, count, counted}]}` |
+| `cancelSignIn` | `account` | §7.10: clears `pendingSignIn` when it names `account` and leaves another account's as it was; the anon replica stays active with its work. Throws while the active replica is not `anon`: a completed sign-in leaves nothing to cancel | `{credential: account}`, the credential the caller deletes, whichever sign-in is pending |
 | `signOut` | `choice?` (`keep` or `discard`), `counted?` | §7.10 | `{complete, unsent, ready, sent, counted}` |
 | `discardUnsent` | `replica` | §7.10 | `null` |
 | `reidentify` | — | §7.11 | `null`; the instance takes the next actor |
@@ -1597,6 +1598,9 @@ the governor mappings. A `creation` leaf is never renamed.
   without it answers the question as it stands.
 - A sign-in clears `authPaused` on the replica it binds. An incomplete one records
   `DeviceMeta.pendingSignIn`; the completing one clears it.
+- `cancelSignIn` gives up the incomplete sign-in it names, so `pendingSignIn` goes and nothing resumes, and answers
+  the credential the runner deletes, also when it names an account other than the pending one, whose sign-in it
+  leaves pending. Once the sign-in completed, it throws.
 - Sign-out runs after the runner's flush (bounded by `SIGNOUT_FLUSH_MS`, I/O outside the step). It
   releases holds and, until a `choice` finishes it, answers the question: the ready and sent entries,
   counted and listed in `counted` (acked entries are not unsent). A step without a `choice` never

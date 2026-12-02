@@ -190,7 +190,7 @@ struct LifecycleTests {
   // the engine asks again (`signInChanged`, `signOutChanged`) is answered as the engine's next session asks it. A commit
   // step commits through the engine, and a discard step discards the dormant replica it names. The engine's hello takes
   // an offset sample, which the corpus's step does not, so each replica's offset fields are compared apart; the rest of
-  // the store is compared whole. The anonCount vector reads a planner the engine only answers through a sign-in, so it
+  // the store is compared whole. A cancel step cancels the sign-in it names and checks its token went. The anonCount vector reads a planner the engine only answers through a sign-in, so it
   // runs on the planners and the store alone.
   @Test(arguments: try Self.lineageVectors())
   func aLineageVectorThroughTheEngine(_ vector: CorpusVector) async throws {
@@ -204,9 +204,10 @@ struct LifecycleTests {
     let clock = SimClock(wallMs: 0)
     let ended = EventLog()
     let connectivity = SwitchedConnectivity(online: false)
+    let tokens = InMemoryTokenStore(Dictionary(uniqueKeysWithValues: signedIn.map { ($0, SessionToken("token-\($0)")) }))
     let engine = try SyncEngine(
       config: EngineConfig(appVersion: "1", surface: .ios, drivesLoops: false), bindings: [], store: store, transport: transport,
-      tokens: InMemoryTokenStore(Dictionary(uniqueKeysWithValues: signedIn.map { ($0, SessionToken("token-\($0)")) })),
+      tokens: tokens,
       forkGuard: InMemoryForkGuardStore(forkGuard), clock: clock.engineClock, random: SeededRandomSource(seed: 1),
       identities: try QueuedIdentities(["ids": vector.input["ids"] ?? [], "actors": [.string(ClientSteps.actor)]]),
       connectivity: connectivity, tap: { ended.append($0) })
@@ -257,6 +258,16 @@ struct LifecycleTests {
           session = try await engine.signOut()
           signOut = session
           returns.append(ClientSteps.json(SignOut(complete: false, ready: session.ready, sent: session.sent, counted: session.counted)))
+        }
+      case "cancelSignIn":
+        let account = try step.member("account").asString()
+        tokens.save(SessionToken("t"), for: account)
+        do {
+          try engine.cancelSignIn(account: account)
+          #expect(tokens.token(for: account) == nil, "\(vector)")
+          returns.append(["credential": .string(account)])
+        } catch is TransitionError {
+          returns.append(["throws": true])
         }
       case "discardUnsent":
         let replica = try step.member("replica").asString()

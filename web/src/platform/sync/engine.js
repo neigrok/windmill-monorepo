@@ -1203,8 +1203,7 @@ export class BrowserSyncEngine {
   // account's credential, which `cleanupCredentials` runs. The anon replica stays active with its work.
   async cancelSignIn(account) {
     await this.write(null, (device) => {
-      cancelSignIn(device, account);
-      device.meta.clearCredential = account;
+      device.meta.clearCredential = cancelSignIn(device, account).credential;
     });
   }
 
