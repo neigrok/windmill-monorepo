@@ -9,7 +9,7 @@ import { ChevronRight } from 'lucide-react';
 import { SwipeGesture, SWIPE_REVEAL } from './gestures.js';
 import { HoldGesture, HOLD_MS } from '../input/HoldGesture.js';
 import { hueOf } from '../theme.js';
-import { markdownText } from '../markdown/markdown.js';
+import { useMarkdownText } from '../markdown/Markdown.jsx';
 import { OpeningBar, OpeningGlyph } from '../OpeningMarks.jsx';
 import { completeStepAction, openTreeAction, STEP_DETAIL, TREE, reasonLine, treeLine } from '../copy.js';
 import { t } from '../i18n/index.js';
@@ -24,7 +24,6 @@ export const StepCard = React.memo(function StepCard({ card, selected = false, a
     changed: t('roadmap.coach.proposal.changedStep'),
   }[mark];
   const reason = reasonLine(card);
-  const excerpt = markdownText(card.step.description ?? '');
   const kind = hueOf(card.step.color);
   const pill = card.opening && treeLine(card.opening, card.opening.titleBeside(card.step));
   const leads = Boolean(pill && openTree) && card.opening.leads;
@@ -57,7 +56,7 @@ export const StepCard = React.memo(function StepCard({ card, selected = false, a
             {leads && <span className="st-board-tree-pill-chevron"><ChevronRight size={12} strokeWidth={1.66667} absoluteStrokeWidth aria-hidden /></span>}
           </span>
         )}
-        {excerpt && <span className="st-board-card-excerpt">{excerpt}</span>}
+        <Excerpt description={card.step.description ?? ''} />
       </span>
     </button>
   );
@@ -71,6 +70,12 @@ export const StepCard = React.memo(function StepCard({ card, selected = false, a
   return <InteractiveCard card={card} onHold={onHold} selecting={selecting}
     reveal={swipe && card.column === 'upNext' ? reveal : null} open={open} onSwipe={onSwipe} tabIndex={tabIndex}>{cardButton}</InteractiveCard>;
 });
+
+// The description's Markdown as plain words, none where it holds no words.
+function Excerpt({ description }) {
+  const excerpt = useMarkdownText(description);
+  return excerpt ? <span className="st-board-card-excerpt">{excerpt}</span> : null;
+}
 
 function InteractiveCard({ card, onHold, selecting, reveal, open, onSwipe, tabIndex, children }) {
   const hold = useRef(null);

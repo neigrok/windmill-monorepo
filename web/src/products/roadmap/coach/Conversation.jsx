@@ -65,11 +65,13 @@ export function Conversation({ coach, snapshot, shown, about, title, titleOf, pr
   const withdrawn = snapshot.withdrawn;
   useEffect(() => { if (withdrawn?.picture) setPicture(withdrawn.picture); }, [withdrawn]);
 
-  // The newest words stay in sight.
+  // The answer streaming in, as it is drawn: its words change at every delta the stream brings, which can come faster than
+  // the screen draws, so they are taken, and read as Markdown, at most once a frame. The newest words stay in sight.
+  const live = useOncePerFrame(snapshot.live);
   const last = messages.at(-1);
   useLayoutEffect(() => {
     scroller.current.scrollTop = scroller.current.scrollHeight;
-  }, [messages.length, last?.text, last?.state, snapshot.live?.text, snapshot.refusal, snapshot.fault, snapshot.writes, photoFault]);
+  }, [messages.length, last?.text, last?.state, live?.text, snapshot.refusal, snapshot.fault, snapshot.writes, photoFault]);
 
   const ask = async (question, sent = picture) => {
     if ((question === '' && !sent) || elsewhere) return;
@@ -92,8 +94,8 @@ export function Conversation({ coach, snapshot, shown, about, title, titleOf, pr
         <ol className="st-coach-log" role="log" aria-live="polite" aria-busy={running}>
           {messages.length === 0 && !elsewhere && <Greeting coach={coach} title={title} stepId={stepOfChat} reader={reader} all={about.treeId === null} />}
           {messages.map((message) => (message.isCoach
-            ? <CoachMessage key={message.id.record} message={message} snapshot={snapshot} shown={shown} coach={coach} title={title} titleOf={titleOf} owner={here && coach.owner}
-              step={step} proposals={proposals} onRead={onRead} />
+            ? <CoachMessage key={message.id.record} message={message} snapshot={snapshot} live={live} shown={shown} coach={coach} title={title} titleOf={titleOf}
+              owner={here && coach.owner} step={step} proposals={proposals} onRead={onRead} />
             : <PersonMessage key={message.id.record} message={message} pictures={shown.pictures} />))}
         </ol>
         {messages.length === 0 && !elsewhere && (
@@ -153,12 +155,12 @@ function PersonMessage({ message, pictures }) {
   );
 }
 
-// Coach's answer: its words as they arrive, each block of them a bubble (board 07.1), the receipt of each direct write,
-// how its turn ended where it did not complete, the line of what Coach read, and the proposals it made, in their slot.
-function CoachMessage({ message, snapshot, shown, coach, title, titleOf, owner, step, proposals, onRead }) {
+// Coach's answer: its words as they arrive, each block of them a bubble (board 07.1) and a rule a hairline between them, the
+// receipt of each direct write, how its turn ended where it did not complete, the line of what Coach read, and the proposals
+// it made, in their slot.
+function CoachMessage({ message, snapshot, live, shown, coach, title, titleOf, owner, step, proposals, onRead }) {
   const mine = snapshot.turn?.coach.equals(message.id) === true;
-  const text = snapshot.live?.message.equals(message.id) ? snapshot.live.text : message.text;
-  const blocks = useMarkdownBlocks(text);
+  const blocks = useMarkdownBlocks(live?.message.equals(message.id) ? live.text : message.text);
   const running = message.state === 'running';
   // While its turn runs a message records no receipt yet: the page that runs it holds each write as it lands.
   const receipts = message.receipts ?? snapshot.writes.filter((write) => write.message.equals(message.id)).map((write) => write.facts.json);
@@ -167,7 +169,9 @@ function CoachMessage({ message, snapshot, shown, coach, title, titleOf, owner, 
   const read = readLine(message.calls, { title, owner, photo: questionHoldsPicture(shown.conversation, message) });
   return (
     <li className="st-coach-message st-coach-message--coach">
-      {blocks.map((block, index) => <MarkdownBlock key={index} block={block} step={step} className="st-coach-bubble st-coach-bubble--coach" />)}
+      {blocks.map((block, index) => (
+        <MarkdownBlock key={index} block={block} step={step} className={block.type === 'rule' ? 'st-coach-rule' : 'st-coach-bubble st-coach-bubble--coach'} />
+      ))}
       {receipts.map((receipt, index) => {
         const undone = fateOf(index) === 'undone';
         return (
@@ -187,6 +191,23 @@ function CoachMessage({ message, snapshot, shown, coach, title, titleOf, owner, 
       {proposals({ proposals: shown.conversation.proposals.filter((each) => each.proposal.messageId.equals(message.id)), titleOf })}
     </li>
   );
+}
+
+// A value as it stood at the last frame drawn: a change schedules one frame, which takes whatever the value is by then.
+function useOncePerFrame(value) {
+  const [drawn, setDrawn] = useState(value);
+  const latest = useRef(value);
+  const frame = useRef(0);
+  useEffect(() => {
+    latest.current = value;
+    if (frame.current !== 0) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      setDrawn(latest.current);
+    });
+  }, [value]);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  return drawn;
 }
 
 // Whether the question an answer answers carried a picture: the person's message said before it.

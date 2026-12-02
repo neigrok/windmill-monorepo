@@ -206,9 +206,20 @@
   background: var(--surface-card);
   color: var(--text-primary);
 }
-/* A rule has no width of its own: its bubble takes the column's. */
-.st-coach-bubble:has(> hr) {
-  width: 100%;
+/* Inside a bubble, already a card, code sits on the sunken surface; a link to a step keeps board 07.1's brand ink with no
+   underline, at the ramp's heaviest weight. A rule is a bare hairline across the bubbles' column. */
+.st-coach-bubble.md code,
+.st-coach-bubble.md pre {
+  background: var(--surface-sunken);
+}
+.st-coach-bubble.md .md-step-link {
+  color: var(--color-brand);
+  text-decoration: none;
+  font-weight: 500;
+}
+.st-coach-rule {
+  align-self: stretch;
+  max-width: calc(100% - 32px);
 }
 .st-coach-bubble--names strong {
   font-weight: 700;

@@ -53,8 +53,11 @@ test('StepPanel — the editor offers six named choices with Manage kinds beside
   ].join(''));
 });
 
-test('NodeAnnotation — About draws the description\'s Markdown inside its six-line clamp', () => {
-  assert.equal(renderToStaticMarkup(React.createElement(NodeAnnotation, { description: '## Tides\nPlan **the passage**.\n- Rocks\n\n[x](javascript:alert(1))' })),
-    '<div class="st-step-annotation"><div><div class="st-step-heading">About</div><div class="st-annotation-body st-annotation-body--clamped"><div class="md">'
-    + '<h3>Tides</h3><p>Plan <strong>the passage</strong>.</p><ul><li>Rocks</li></ul><p>x</p></div></div></div></div>');
+test('NodeAnnotation — About shows the description\'s Markdown as plain words in its six-line clamp, and nothing where it holds only marks', () => {
+  const about = (description) => renderToStaticMarkup(React.createElement(NodeAnnotation, { description }));
+  assert.deepEqual([about('## Tides\nPlan **the passage**.\n- Rocks\n\n[x](javascript:alert(1))'), about('---\n\n***')], [
+    '<div class="st-step-annotation"><div><div class="st-step-heading">About</div><div class="st-annotation-body st-annotation-body--clamped">'
+      + 'Tides Plan the passage. Rocks x</div></div></div>',
+    '',
+  ]);
 });
