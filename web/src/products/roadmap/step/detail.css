@@ -16,7 +16,7 @@
   background: var(--surface-canvas);
   color: var(--text-primary);
 }
-.st-step-scroll {
+.st-step-page-scroll {
   position: absolute;
   inset: 0;
   display: flex;
@@ -208,11 +208,11 @@
 .st-step-meta-dot {
   color: var(--text-tertiary);
 }
-.st-step-kind-anchor {
+.st-step-meta-kind-anchor {
   position: relative;
   display: inline-flex;
 }
-.st-step-kind,
+.st-step-meta-kind,
 .st-step-count {
   display: inline-flex;
   align-items: center;
@@ -220,7 +220,7 @@
   min-height: 24px;
   color: var(--text-secondary);
 }
-button.st-step-kind,
+button.st-step-meta-kind,
 button.st-step-count {
   padding: 0;
   border: 0;
@@ -229,11 +229,11 @@ button.st-step-count {
   font: inherit;
   cursor: pointer;
 }
-button.st-step-kind:hover,
+button.st-step-meta-kind:hover,
 button.st-step-count:hover {
   color: var(--text-primary);
 }
-.st-step-kind-dot {
+.st-step-meta-kind-dot {
   flex: none;
   width: 8px;
   height: 8px;
@@ -645,7 +645,7 @@ button.st-step-count:hover {
 }
 
 /* ---- Delete's question: anchored to ⋯, a bottom sheet on a phone with Cancel the widest. ---- */
-.st-step-delete {
+.st-step-confirm {
   position: absolute;
   z-index: 4;
   top: calc(100% + 4px);
@@ -658,18 +658,18 @@ button.st-step-count:hover {
   background: var(--surface-card);
   box-shadow: var(--shadow-lg);
 }
-.st-step-delete h3 {
+.st-step-confirm h3 {
   margin: 0;
   overflow-wrap: anywhere;
   font: 500 16px/24px var(--font-text);
   color: var(--text-primary);
 }
-.st-step-delete p {
+.st-step-confirm p {
   margin: 2px 0 16px;
   font: 400 14px/20px var(--font-text);
   color: var(--text-secondary);
 }
-.st-step-delete-buttons {
+.st-step-confirm-buttons {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -697,13 +697,13 @@ button.st-step-count:hover {
   background: var(--color-danger);
   color: var(--text-on-accent);
 }
-.st-step-delete-overlay {
+.st-step-confirm-overlay {
   position: fixed;
   z-index: 5;
   inset: 0;
   background: var(--surface-overlay);
 }
-.st-step-delete--phone {
+.st-step-confirm--phone {
   top: auto;
   right: 0;
   bottom: 0;
@@ -713,18 +713,18 @@ button.st-step-count:hover {
   border: 0;
   border-radius: var(--radius-frame) var(--radius-frame) 0 0;
 }
-.st-step-delete--phone .st-step-delete-buttons {
+.st-step-confirm--phone .st-step-confirm-buttons {
   gap: 12px;
 }
-.st-step-delete--phone .st-step-button {
+.st-step-confirm--phone .st-step-button {
   min-height: 54px;
   font-size: 18px;
   line-height: 24px;
 }
-.st-step-delete--phone .st-step-button:first-child {
+.st-step-confirm--phone .st-step-button:first-child {
   flex: 1 1 auto;
 }
-.st-step-delete--phone .st-step-button--danger {
+.st-step-confirm--phone .st-step-button--danger {
   flex: none;
   padding: 0 32px;
 }

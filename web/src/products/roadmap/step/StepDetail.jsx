@@ -486,7 +486,7 @@ export function StepDetail({
     <DetailFocusContext.Provider value={detailFocus}>
       <div ref={layerRef} style={viewport.style} className={`st-board-step-layer st-step-page${phone ? ' is-phone' : ''}`} onClickCapture={swallowSecondPress} onKeyDown={onKeyDown}
         onPointerDownCapture={preserveInteractionFocus} onKeyDownCapture={preserveInteractionFocus} onFocusCapture={preserveInteractionFocus}>
-        <div ref={scrollRef} className="st-step-scroll" onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}>
+        <div ref={scrollRef} className="st-step-page-scroll" onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}>
           <nav className={`st-step-bar${scrolled ? ' is-scrolled' : ''}`} aria-label={t('roadmap.step.bar')}>
             <button type="button" className="st-step-back" aria-label={backTo({ screen: backLabel })} onClick={onBack}>
               <ArrowLeft size={16} aria-hidden /><span>{backLabel}</span>
@@ -552,14 +552,14 @@ export function StepDetail({
                 <div className="st-step-meta">
                   <StepState facts={facts} />
                   <span className="st-step-meta-dot" aria-hidden>·</span>
-                  <span className="st-step-kind-anchor">
+                  <span className="st-step-meta-kind-anchor">
                     {editing ? (
-                      <button ref={kindRef} type="button" className="st-step-kind" data-step-field="color" aria-haspopup="menu" aria-expanded={activeField === 'color'}
+                      <button ref={kindRef} type="button" className="st-step-meta-kind" data-step-field="color" aria-haspopup="menu" aria-expanded={activeField === 'color'}
                         aria-label={t('roadmap.step.kindLabel', { kind: kindLabel || facts.step.color })}
                         onClick={(event) => (activeField === 'color' ? fieldEditor.host.cancel() : start('color')(event))}>
-                        <i className="st-step-kind-dot" style={{ background: hueOf(facts.step.color).base }} aria-hidden />{kindLabel || facts.step.color}
+                        <i className="st-step-meta-kind-dot" style={{ background: hueOf(facts.step.color).base }} aria-hidden />{kindLabel || facts.step.color}
                       </button>
-                    ) : <span className="st-step-kind"><i className="st-step-kind-dot" style={{ background: hueOf(facts.step.color).base }} aria-hidden />{kindLabel || facts.step.color}</span>}
+                    ) : <span className="st-step-meta-kind"><i className="st-step-meta-kind-dot" style={{ background: hueOf(facts.step.color).base }} aria-hidden />{kindLabel || facts.step.color}</span>}
                     {activeField === 'color' && <InlineField editor={fieldEditor} field="color" anchor={kindRef} />}
                   </span>
                   <StepCount facts={facts} workspace={editable ? workspace : null} requiresId={regionId('requires')} requiresOpen={relations.has('requires')}
@@ -807,8 +807,8 @@ function DeleteConfirmation({ confirm, phone = false }) {
     };
   }, []);
   return (
-    <div className={phone ? 'st-step-delete-overlay' : undefined}>
-      <div ref={ref} className={`st-step-delete${phone ? ' st-step-delete--phone' : ''}`} role="alertdialog" aria-modal="true" aria-labelledby={title} aria-describedby={description}
+    <div className={phone ? 'st-step-confirm-overlay' : undefined}>
+      <div ref={ref} className={`st-step-confirm${phone ? ' st-step-confirm--phone' : ''}`} role="alertdialog" aria-modal="true" aria-labelledby={title} aria-describedby={description}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault();
@@ -820,7 +820,7 @@ function DeleteConfirmation({ confirm, phone = false }) {
         }}>
         <h3 id={title}>{confirm.title}</h3>
         <p id={description}>{confirm.cost}</p>
-        <div className="st-step-delete-buttons">
+        <div className="st-step-confirm-buttons">
           <button type="button" className="st-step-button" onClick={confirm.cancel}>{DELETE_CONFIRM.cancel}</button>
           <button type="button" className="st-step-button st-step-button--danger" onClick={confirm.remove}>{DELETE_CONFIRM.delete}</button>
         </div>

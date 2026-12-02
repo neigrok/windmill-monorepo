@@ -199,7 +199,7 @@ export function InlineField({ editor, field, anchor = null }) {
             setChosen(kind.hue);
             editor.change(kind.hue);
           }}>
-          <i className="st-step-kind-dot" style={{ background: hueOf(kind.hue).base }} aria-hidden />
+          <i className="st-step-meta-kind-dot" style={{ background: hueOf(kind.hue).base }} aria-hidden />
           <span>{kind.label}</span>
           {draft.draftValue === kind.hue && <Check size={16} aria-hidden />}
         </button>)}

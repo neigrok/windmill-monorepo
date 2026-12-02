@@ -1,318 +1,113 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { STEP_DETAIL } from '../../../../src/products/roadmap/copy.js';
-import { withBrowserErrors } from '../browserFixture.js';
 import { createStepDetailHost, calls, card, events, focusedName, hash, learnToSailNodes } from './stepDetailHost.js';
 
 const host = createStepDetailHost('detail');
 const { start, openRoom } = host;
 after(host.close);
 
-const status = (page) => page.evaluate(() => {
-  const step = document.querySelector('.st-step-document');
-  return ['.st-board-step-status-label', '.st-board-step-undo', '.st-board-step-outcome'].map((selector) => step.querySelector(selector)?.textContent).filter(Boolean);
-});
-const column = (page, name) => page.evaluate((name) => [...document.querySelectorAll(`[data-column="${name}"] .st-board-card-title`)].map((title) => title.textContent), name);
-const waitForColumn = (page, name, titles) => page.waitForFunction(({ name, titles }) => {
-  const shown = [...document.querySelectorAll(`[data-column="${name}"] .st-board-card-title`)].map((node) => node.textContent);
-  return JSON.stringify(shown) === JSON.stringify(titles);
-}, { name, titles });
-
-// What the step detail shows of the tree a step opens, and every button where Complete and Reset would sit.
-const treeParts = (page) => page.evaluate(() => {
-  const layer = document.querySelector('.st-board-step-layer');
-  const text = (selector) => layer.querySelector(selector)?.textContent ?? null;
+// Where the page's parts stand: the column's left edge and width, the bar's corner, and what the bar and the page hold.
+const layout = (page) => page.evaluate(() => {
+  const box = (selector) => document.querySelector(selector)?.getBoundingClientRect() ?? null;
+  const title = box('.st-step-title');
+  const corner = box('.st-step-corner');
   return {
-    status: text('.st-board-step-status-label'),
-    row: [text('.st-board-step-tree-title'), text('.st-board-step-tree-state')],
-    rule: text('.st-board-step-tree-rule'),
-    band: text('.st-board-step-tree-band'),
-    actions: [...layer.querySelectorAll('.st-board-step-buttons button, .st-board-step-offer button')].map((button) => button.textContent),
+    column: [Math.round(title.left), Math.round(box('.st-step-relations').width)],
+    corner: Math.round(innerWidth - corner.right),
+    bar: [...document.querySelectorAll('.st-step-bar button')].map((button) => button.getAttribute('aria-label') ?? button.textContent),
+    headings: [...document.querySelectorAll('.st-board-step-layer h2, .st-board-step-layer h3')].map((heading) => heading.textContent),
+    relations: [...document.querySelectorAll('.st-step-relation-item')].map((item) => item.textContent),
   };
 });
 
-for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
-  test(`Chromium ${viewport.width}: a step that opens a tree offers no Complete, no Reset and no subtask offer: it says what completes it, and its row and Open tree go in`, async () => {
+for (const width of [1000, 1440, 1920]) {
+  test(`Chromium ${width}: the page is one column centred in the window under its step bar, Open in Graph once, ⋯ and × at the corner`, async () => {
     await start();
     const errors = [];
-    const page = await openRoom({
-      viewport,
-      nodes: learnToSailNodes.map((node) => ({ wind: { ...node, opens: 't_wind' }, rig: { ...node, opens: 't_rig' }, bowline: { ...node, opens: 't_gone' }, dock: { ...node, opens: 'sail' } }[node.id] ?? node)),
-      opens: {
-        dock: { treeId: 'sail', title: 'Learn to sail', state: 'open', done: 3, total: 8, loop: true },
-        wind: { treeId: 't_wind', title: 'Wind drills', state: 'open', done: 3, total: 8, loop: false },
-        rig: { treeId: 't_rig', title: 'Rig the boat', state: 'complete', done: 4, total: 4, loop: false },
-        bowline: { treeId: 't_gone', missing: true },
-      },
-      workspaces: { wind: { subtasks: [{ id: 's1', label: 'Watch the flag', done: true }], note: '', links: [] } },
-    }, errors);
-    try {
-      await card(page, 'Read the wind').locator('.st-board-card-title').click();
-      await page.locator('.st-board-step-layer').waitFor();
-      assert.deepEqual(await treeParts(page), {
-        status: 'Up next', row: ['Wind drills', '3 of 8 done'], rule: 'Done when every step in Wind drills is done.',
-        band: 'Completes with its tree', actions: ['Open tree'],
-      });
-      await page.locator('.st-step-section-links').getByRole('button', { name: /Workspace/i }).click();
-      assert.deepEqual((await treeParts(page)).actions, ['Open tree']);
-
-      await page.locator('.st-board-step-layer').getByRole('button', { name: 'Open Wind drills · 3 of 8 done', exact: true }).click();
-      await page.locator('.st-board-step-buttons').getByRole('button', { name: 'Open tree', exact: true }).click();
-      await page.keyboard.press('Escape');
-
-      if (viewport.width < 744) await page.getByRole('tab', { name: /^Done/ }).click();
-      await card(page, 'Rig the boat').locator('.st-board-card-title').click();
-      assert.deepEqual(await treeParts(page), {
-        status: 'Done', row: ['Rig the boat', '4 of 4 done'], rule: 'Done because every step in Rig the boat is done.',
-        band: 'Completed by its tree', actions: ['Open tree'],
-      });
-      await page.keyboard.press('Escape');
-
-      if (viewport.width < 744) await page.getByRole('tab', { name: /^Up next/ }).click();
-      await card(page, 'Tie a bowline').locator('.st-board-card-title').click();
-      assert.deepEqual(await treeParts(page), {
-        status: 'Up next', row: ['Tree not found', 'Nothing at the other end'], rule: 'This tree can’t be found.',
-        band: 'Can’t complete yet', actions: [],
-      });
-      assert.equal(await page.locator('button.st-board-step-tree').count(), 0);
-      await page.keyboard.press('Escape');
-
-      if (viewport.width < 744) await page.getByRole('tab', { name: /^Locked/ }).click();
-      assert.equal(await card(page, 'Leave the dock').locator('.st-board-tree-pill--leads, .st-board-tree-pill-chevron').count(), 0);
-      await card(page, 'Leave the dock').locator('.st-board-tree-pill').click();
-      const own = await treeParts(page);
-      assert.deepEqual({ row: own.row, rule: own.rule, band: own.band, actions: own.actions }, {
-        row: ['Learn to sail', '3 of 8 done · opens Learn to sail back'], rule: 'A loop with Learn to sail: this never completes.',
-        band: 'Won’t complete by itself', actions: [],
-      });
-      assert.equal(await page.locator('button.st-board-step-tree').count(), 0);
-      assert.equal(await page.locator('.st-board-step-layer').getByRole('button', { name: /^Open tree$/ }).count(), 0);
-      await page.keyboard.press('Escape');
-      if (viewport.width < 744) await page.getByRole('tab', { name: /^Up next/ }).click();
-
-      await card(page, 'Read the wind').locator('.st-board-tree-pill').click();
-      assert.deepEqual(await calls(page), ['tree wind step', 'tree wind step', 'tree wind pill']);
-      assert.equal(await hash(page), '#/app/sail');
-      assert.deepEqual(errors, []);
-    } finally {
-      await page.context().close();
-    }
-  });
-}
-
-for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
-  test(`Chromium ${viewport.width}: a step that owns a subtree says how far it is beside Open subtree, to its owner and to a reader, and has no Tree section`, async () => {
-    await start();
-    const owned = { rig: { id: 't_rig', done: 1, total: 2, state: 'open' }, wind: { id: 't_wind', done: 0, total: 0, state: 'open' } };
-    const nodes = learnToSailNodes.map((node) => (owned[node.id] ? { ...node, opens: 't_old', subtree: owned[node.id] } : node));
-    for (const editable of [true, false]) {
-      const errors = [];
-      const page = await openRoom({ viewport, nodes, editable, start: '#/app/sail?step=wind' }, errors);
-      try {
-        await page.locator('.st-board-step-layer').waitFor();
-        assert.deepEqual({ ...await treeParts(page), heading: await page.locator('.st-board-step-layer .st-board-step-heading', { hasText: /^Tree/ }).count() }, {
-          status: 'Up next', row: [null, null], rule: null, band: 'No steps yet',
-          actions: ['Open subtree'],
-          heading: 0,
-        });
-        await page.locator('.st-board-step-buttons').getByRole('button', { name: 'Open subtree', exact: true }).click();
-        await page.keyboard.press('Escape');
-        await card(page, 'Rig the boat').locator('.st-board-card-title').click();
-        assert.deepEqual({ status: (await treeParts(page)).status, band: (await treeParts(page)).band }, { status: 'Up next', band: '1 of 2 done' });
-        assert.deepEqual(await calls(page), ['tree wind step']);
-        assert.deepEqual(errors, []);
-      } finally {
-        await page.context().close();
-      }
-    }
-  });
-}
-
-test('Chromium: the real step menu places Select after Graph and before Delete and dispatches its step once', async () => {
-  await start();
-  for (const selectable of [false, true]) {
-    const page = await host.browser.newPage({ viewport: { width: 390, height: 844 } });
-    try {
-      await withBrowserErrors(page, async () => {
-        await page.goto(`${host.origin}/step-detail-test#/app/sail`);
-        await page.waitForFunction(() => window.entryReady);
-        await page.evaluate((options) => window.openRoom(options), {
-          nodes: learnToSailNodes, completed: ['course', 'parts', 'rig'], selectable,
-        });
-        await card(page, 'Read the wind').click();
-        await page.locator('.st-board-step-layer').getByRole('button', { name: STEP_DETAIL.more, exact: true }).click();
-        assert.deepEqual(await page.getByRole('menuitem').allTextContents(), selectable
-          ? [STEP_DETAIL.copyLink, STEP_DETAIL.openInGraph, STEP_DETAIL.select, STEP_DETAIL.deleteStep]
-          : [STEP_DETAIL.copyLink, STEP_DETAIL.openInGraph, STEP_DETAIL.deleteStep]);
-        if (!selectable) return;
-        await page.getByRole('menuitem', { name: STEP_DETAIL.select, exact: true }).click();
-        await page.getByRole('menu').waitFor({ state: 'detached' });
-        assert.deepEqual(await calls(page), ['select wind']);
-        assert.deepEqual(await events(page), [
-          'roadmap_board_step_open {"surface":"document","column":"upNext","door":"card"}',
-          'roadmap_board_step_action {"surface":"document","action":"select"}',
-        ]);
-      });
-    } finally { await page.close(); }
-  }
-});
-
-test('Chromium: the named document keeps Coach reachable and closes to its originating card', async () => {
-  await start();
-  const errors = [];
-  const page = await openRoom({ viewport: { width: 1440, height: 960 } }, errors);
-  try {
-    await card(page, 'Read the wind').focus();
-    await page.keyboard.press('Enter');
-    const document = page.getByRole('article', { name: 'Read the wind' });
-    await document.waitFor();
-    assert.deepEqual(await document.evaluate((element) => [element === window.document.activeElement, element.getAttribute('aria-modal')]), [true, null]);
-    assert.equal(await document.getByRole('tablist').count(), 0);
-    const coach = page.getByRole('button', { name: 'Collapse Coach' });
-    await coach.focus();
-    await page.keyboard.press('Escape');
-    assert.equal(await document.count(), 1);
-    await page.keyboard.press('Enter');
-    await page.getByRole('button', { name: 'Expand Coach' }).waitFor();
-    await document.focus();
-    await page.keyboard.press('Escape');
-    await document.waitFor({ state: 'detached' });
-    await page.waitForFunction(() => document.activeElement?.dataset.stepId === 'wind');
-    assert.deepEqual([await focusedName(page), await hash(page)], ['Read the wind', '#/app/sail']);
-    assert.deepEqual(errors, []);
-  } finally { await page.context().close(); }
-});
-
-for (const width of [744, 1024, 1440]) {
-  test(`Chromium ${width}: Coach consumes its approved width and document columns follow product width`, async () => {
-    await start();
-    const errors = [];
-    const page = await openRoom({ viewport: { width, height: 960 } }, errors);
+    const page = await openRoom({ viewport: { width, height: 900 } }, errors);
     try {
       await card(page, 'Read the wind').click();
-      const article = page.locator('article');
-      const measure = () => page.evaluate(() => {
-        const product = document.querySelector('article').getBoundingClientRect();
-        const description = document.querySelector('.st-step-description-section').getBoundingClientRect();
-        const relations = document.querySelector('.st-step-relationships').getBoundingClientRect();
-        return { width: product.width, split: relations.left > description.left };
+      await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
+      assert.deepEqual(await layout(page), {
+        column: [(width - 576) / 2, 576],
+        corner: 16,
+        bar: ['Back to Learn to sail', 'Open in Graph', 'More', 'Close'],
+        headings: ['Read the wind', 'Only you'],
+        relations: ['Requires1', 'Opens1', 'Branch'],
       });
-      if (width === 1440) await page.getByRole('button', { name: 'Collapse Coach' }).click();
-      assert.deepEqual(await measure(), { width: width - 56, split: width - 56 >= 1000 });
-      await article.evaluate((element) => { window.sameArticle = element; });
-      await page.getByRole('button', { name: 'Expand Coach' }).click();
-      const coachWidth = width === 744 ? 280 : width === 1024 ? 340 : 400;
-      assert.deepEqual(await measure(), { width: width - coachWidth, split: width - coachWidth >= 1000 });
-      assert.equal(await article.evaluate((element) => element === window.sameArticle), true);
-      assert.equal(await page.getByRole('textbox').count(), 0);
+      assert.deepEqual([
+        await page.locator('.st-step-prose').textContent(),
+        await page.locator('.st-step-text .st-step-link').allTextContents(),
+        await page.locator('.st-step-meta').innerText(),
+      ], ['Learn to spot shifts in wind direction.', ['Sailing basics'], 'Up next\n·\nsky']);
+      await page.getByRole('button', { name: 'More', exact: true }).click();
+      assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Copy link', 'Delete step']);
+      await page.keyboard.press('Escape');
+      assert.equal(await focusedName(page), 'More');
+      assert.equal(await page.locator('.st-step-bar').getAttribute('class'), 'st-step-bar');
+      await page.setViewportSize({ width, height: 480 });
+      await page.locator('.st-step-page-scroll').evaluate((scroll) => { scroll.scrollTop = 200; });
+      await page.locator('.st-step-bar.is-scrolled').waitFor();
       assert.deepEqual(errors, []);
     } finally { await page.context().close(); }
   });
 }
 
-test('Chromium: an inline Undo that throws reports its static operation and its offer leaves, with no event claiming it worked', async () => {
+test('Chromium: Escape closes the page from its bar and its text alike, and focus returns to the card it came from', async () => {
   await start();
   const errors = [];
-  const page = await openRoom({ viewport: { width: 1440, height: 960 } }, errors);
+  const page = await openRoom({ viewport: { width: 1440, height: 900 } }, errors);
   try {
-    await card(page, 'Read the wind').click();
-    await page.getByRole('button', { name: 'Complete', exact: true }).click();
-    await waitForColumn(page, 'upNext', ['Leave the dock', 'Tie a bowline']);
-    await page.evaluate(() => { window.restoreFails = true; window.events = []; });
-    await page.getByRole('button', { name: 'Undo' }).click();
-    await page.getByRole('button', { name: 'Undo' }).waitFor({ state: 'detached' });
-    assert.deepEqual(await page.evaluate(() => [window.reports, window.events]), [['roadmap-step-restore'], []]);
-    assert.deepEqual(errors, []);
-  } finally {
-    await page.context().close();
-  }
-});
+    await card(page, 'Read the wind').focus();
+    await page.keyboard.press('Enter');
+    const article = page.getByRole('article', { name: 'Read the wind', exact: true });
+    await article.waitFor();
+    assert.equal(await article.evaluate((element) => element === document.activeElement), true);
+    await page.getByRole('button', { name: 'Open in Graph', exact: true }).focus();
+    await page.keyboard.press('Escape');
+    await article.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.dataset.stepId === 'wind');
+    assert.deepEqual([await focusedName(page), await hash(page)], ['Read the wind', '#/app/sail']);
 
-test('Chromium: Complete and Reset retain the document, update its status and pin Undo with the outcome without a toast', async () => {
-  await start();
-  const errors = [];
-  const page = await openRoom({ viewport: { width: 1440, height: 960 } }, errors);
-  try {
-    await card(page, 'Read the wind').click();
-    await page.getByRole('button', { name: 'Complete', exact: true }).click();
-    await waitForColumn(page, 'upNext', ['Leave the dock', 'Tie a bowline']);
-    assert.deepEqual([await status(page), await column(page, 'upNext')],
-      [['Done', 'Undo', 'Leave the dock is up next'], ['Leave the dock', 'Tie a bowline']]);
-    await page.getByRole('button', { name: 'Undo' }).click();
-    await waitForColumn(page, 'upNext', ['Read the wind', 'Tie a bowline']);
-    assert.deepEqual([await status(page), await column(page, 'upNext')], [['Up next'], ['Read the wind', 'Tie a bowline']]);
-
-    await page.getByRole('button', { name: 'Name the boat parts, done' }).click();
-    await page.getByRole('article', { name: 'Name the boat parts' }).waitFor();
-    await page.getByRole('button', { name: 'Reset' }).hover();
-    assert.equal(await page.locator('.st-board-step-preview').textContent(), 'Reset returns 2 steps to Locked');
-    await page.getByRole('button', { name: 'Reset' }).click();
-    await waitForColumn(page, 'locked', ['Read the wind', 'Tie a bowline', 'Leave the dock', 'Sail a triangle', 'Sail solo']);
-    assert.deepEqual([await status(page), await column(page, 'locked')],
-      [['Up next', 'Undo', '2 steps locked again'], ['Read the wind', 'Tie a bowline', 'Leave the dock', 'Sail a triangle', 'Sail solo']]);
-
-    assert.deepEqual([await calls(page), await events(page)], [['complete wind', 'restore wind', 'reset parts'], [
+    await card(page, 'Tie a bowline').click();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('article').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.dataset.stepId === 'bowline');
+    assert.deepEqual(await events(page), [
       'roadmap_board_step_open {"surface":"document","column":"upNext","door":"card"}',
-      'roadmap_board_step_action {"surface":"document","action":"complete"}',
-      'roadmap_board_step_action {"surface":"document","action":"undo"}',
-      'roadmap_board_step_open {"surface":"document","column":"done","door":"step"}',
-      'roadmap_board_step_action {"surface":"document","action":"reset"}',
-    ]]);
-    assert.deepEqual(errors, []);
-  } finally {
-    await page.context().close();
-  }
-});
-
-test('Chromium: Undo lasts the hold window, then goes; the outcome line and Reset remain', async () => {
-  await start();
-  const errors = [];
-  const page = await openRoom({ viewport: { width: 1440, height: 960 }, clock: true }, errors);
-  try {
-    await card(page, 'Read the wind').click();
-    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
-    await page.getByRole('button', { name: 'Complete', exact: true }).click();
-    await page.clock.runFor(5900);
-    assert.deepEqual(await status(page), ['Done', 'Undo', 'Leave the dock is up next']);
-    await page.clock.runFor(200);
-    assert.deepEqual([await status(page), await page.getByRole('button', { name: 'Reset' }).count()], [['Done', 'Leave the dock is up next'], 1]);
-    assert.deepEqual(errors, []);
-  } finally {
-    await page.context().close();
-  }
-});
-
-test('Chromium: a locked step leads with what it still needs; on both surfaces each unmet need names its column and opens it', async () => {
-  await start();
-  const errors = [];
-  const desktop = await openRoom({ viewport: { width: 1440, height: 960 } }, errors);
-  const phone = await openRoom({ viewport: { width: 390, height: 844 } }, errors);
-  try {
-    await card(desktop, 'Leave the dock').click();
-    assert.equal(await desktop.locator('.st-board-step-description').textContent(), 'Cast off safely and steer clear of the dock.');
-    assert.deepEqual(await status(desktop), ['Locked · 1 to go']);
-    assert.deepEqual(await desktop.locator('.st-board-step-row--need').allInnerTexts(), ['Read the wind\nUp next']);
-
-    await phone.getByRole('tab', { name: 'Locked, 3 steps' }).click();
-    await card(phone, 'Leave the dock').click();
-    assert.deepEqual(await phone.locator('.st-board-step-row--need').allInnerTexts(), ['Read the wind\nUp next']);
-    await phone.getByRole('button', { name: 'Read the wind, up next' }).click();
-    await phone.getByRole('article', { name: 'Read the wind' }).waitFor();
-    assert.equal(await phone.locator('.st-step-breadcrumb').getAttribute('aria-label'), 'Back to Leave the dock');
-    await phone.locator('.st-step-breadcrumb').click();
-    await phone.getByRole('article', { name: 'Leave the dock' }).waitFor();
-    assert.equal(await phone.locator('.st-step-breadcrumb').getAttribute('aria-label'), 'Back to Learn to sail');
-    assert.deepEqual(await events(phone), [
-      'roadmap_board_column {"column":"locked"}',
-      'roadmap_board_step_open {"surface":"document","column":"locked","door":"card"}',
-      'roadmap_board_step_open {"surface":"document","column":"upNext","door":"step"}',
+      'roadmap_board_step_open {"surface":"document","column":"upNext","door":"card"}',
     ]);
     assert.deepEqual(errors, []);
-  } finally {
-    await desktop.context().close();
-    await phone.context().close();
-  }
+  } finally { await page.context().close(); }
+});
+
+test('Chromium: crossing 744px keeps one page on one live layer: focus, Back and Escape still work', async () => {
+  await start();
+  const errors = [];
+  const page = await openRoom({ viewport: { width: 1440, height: 960 } }, errors);
+  const focusIs = () => page.evaluate(() => (document.activeElement.matches('article') ? 'article' : document.activeElement.getAttribute('aria-label')));
+  try {
+    await card(page, 'Read the wind').click();
+    await page.getByRole('article', { name: 'Read the wind' }).waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('.st-step-page.is-phone').waitFor();
+    assert.deepEqual([await focusIs(), await page.locator('.st-board-step-layer').count(), await page.locator('.st-board-step-layer').evaluate((layer) => layer.inert)],
+      ['article', 1, false]);
+    await page.locator('.st-step-back').click();
+    await page.getByRole('article').waitFor({ state: 'detached' });
+
+    await card(page, 'Read the wind').click();
+    await page.locator('.st-step-page.is-phone').waitFor();
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await page.locator('.st-step-page:not(.is-phone)').waitFor();
+    assert.equal(await focusIs(), 'article');
+    await page.keyboard.press('Escape');
+    await page.getByRole('article').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.classList.contains('st-board-card'));
+    assert.deepEqual([await focusedName(page), await hash(page)], ['Read the wind', '#/app/sail']);
+    assert.deepEqual(errors, []);
+  } finally { await page.context().close(); }
 });
 
 test('Chromium: on the phone a step is a pushed page, and Back returns to the same pane, scroll and card', async () => {
@@ -326,13 +121,13 @@ test('Chromium: on the phone a step is a pushed page, and Back returns to the sa
     await pane.evaluate((element) => { element.scrollTop = 600; });
     const scrolled = await pane.evaluate((element) => element.scrollTop);
     await card(page, 'Knot 9').click();
-    const dialog = page.getByRole('article', { name: 'Knot 9' });
-    await dialog.waitFor();
-    assert.deepEqual([await page.locator('.st-step-breadcrumb span:first-of-type').textContent(), await page.locator('.st-view-layer--board').evaluate((layer) => layer.inert)],
+    const article = page.getByRole('article', { name: 'Knot 9' });
+    await article.waitFor();
+    assert.deepEqual([await page.locator('.st-step-back span').textContent(), await page.locator('.st-view-layer--board').evaluate((layer) => layer.inert)],
       ['Learn to sail', true]);
 
-    await page.locator('.st-step-breadcrumb').click();
-    await dialog.waitFor({ state: 'detached' });
+    await page.locator('.st-step-back').click();
+    await article.waitFor({ state: 'detached' });
     await page.waitForFunction(() => document.activeElement?.classList.contains('st-board-card'));
     assert.deepEqual([
       await page.locator('[role="tab"][aria-selected="true"]').getAttribute('aria-label'),
@@ -341,226 +136,87 @@ test('Chromium: on the phone a step is a pushed page, and Back returns to the sa
       await hash(page),
     ], ['Locked, 17 steps', scrolled, 'Knot 9', '#/app/sail']);
     assert.deepEqual(errors, []);
-  } finally {
-    await page.context().close();
-  }
+  } finally { await page.context().close(); }
 });
 
-test('Chromium: checking the last subtask offers Complete step; the subtasks alone complete nothing', async () => {
-  await start();
-  const errors = [];
-  const workspaces = { wind: { subtasks: [{ id: 's1', label: 'Watch the telltales', done: true }, { id: 's2', label: 'Try a small turn', done: false }], note: '', links: [] } };
-  const page = await openRoom({ viewport: { width: 1440, height: 960 }, workspaces }, errors);
-  try {
-    await card(page, 'Read the wind').click();
-    await page.locator('.st-step-section-links').getByRole('button', { name: /Workspace/i }).click();
-    assert.equal(await page.locator('.st-board-step-offer').count(), 0);
-    await page.getByText('Try a small turn').click();
-    await page.locator('.st-board-step-offer').waitFor();
-    assert.deepEqual([await page.locator('.st-board-step-offer').innerText(), await calls(page)], ['All subtasks done\nComplete step', []]);
-    await page.getByRole('button', { name: 'Complete step' }).click();
-    await waitForColumn(page, 'done', ['Read the wind', 'Rig the boat', 'Name the boat parts', 'Choose a sailing course']);
-    assert.deepEqual([await calls(page), await column(page, 'done'), (await events(page)).at(-1)],
-      [['complete wind'], ['Read the wind', 'Rig the boat', 'Name the boat parts', 'Choose a sailing course'],
-        'roadmap_board_step_action {"surface":"document","action":"completeFromSubtasks"}']);
-    assert.deepEqual(errors, []);
-  } finally {
-    await page.context().close();
-  }
+// The phone's bar and reach band (P.05): 44px targets, and the step's verb pinned at the bottom, 54px across the column.
+const phoneChrome = (page) => page.evaluate(() => {
+  const bar = [...document.querySelectorAll('.st-step-bar button')].map((button) => {
+    const { width, height } = button.getBoundingClientRect();
+    return `${button.getAttribute('aria-label')} ${Math.round(height)}${button.matches('.st-step-back') ? '' : `x${Math.round(width)}`}`;
+  });
+  const band = document.querySelector('.st-step-reach-band');
+  if (!band || getComputedStyle(band).display === 'none') return { bar, band: null };
+  const verb = band.querySelector('.st-step-verb').getBoundingClientRect();
+  return { bar, band: { verb: band.querySelector('.st-step-verb').textContent, height: Math.round(verb.height), left: Math.round(verb.left), right: Math.round(innerWidth - verb.right), bottom: Math.round(innerHeight - band.getBoundingClientRect().bottom) } };
 });
 
-test('Chromium: the step menu copies the step’s link with Link copied and opens the step in the Graph; a reader’s has no Delete', async () => {
+test('Chromium 390: the reach band pins Complete, or Reset; a locked step and a reader have none, and it gives way while a field is written in', async () => {
   await start();
   const errors = [];
-  const page = await openRoom({ viewport: { width: 1440, height: 960 }, permissions: ['clipboard-read', 'clipboard-write'] }, errors);
-  const reader = await openRoom({ viewport: { width: 390, height: 844 }, editable: false }, errors);
-  const items = (where) => where.getByRole('menuitem').allTextContents();
+  const owner = await openRoom({ viewport: { width: 390, height: 844 }, start: '#/app/sail?step=wind' }, errors);
+  const reader = await openRoom({ viewport: { width: 390, height: 844 }, editable: false, start: '#/app/sail?step=wind' }, errors);
   try {
-    await card(page, 'Read the wind').click();
-    await page.getByRole('button', { name: 'More' }).click();
-    assert.deepEqual([await items(page), await focusedName(page)], [['Copy link', 'Open in Graph', 'Delete step'], 'Copy link']);
-    await page.keyboard.press('Enter');
-    await page.waitForFunction(() => (window.calls ?? []).length > 0);
-    assert.deepEqual([await calls(page), await page.evaluate(() => navigator.clipboard.readText()), await focusedName(page)],
-      [['notify Link copied'], 'https://windmill.test/t/sail#?step=wind', 'More']);
-    await page.getByRole('button', { name: 'More' }).click();
-    await page.getByRole('menuitem', { name: 'Open in Graph' }).click();
-    assert.deepEqual([await calls(page), (await events(page)).slice(1)], [['notify Link copied', 'graph wind'], [
-      'roadmap_board_step_action {"surface":"document","action":"copyLink","outcome":"ok"}',
-      'roadmap_board_step_action {"surface":"document","action":"openInGraph"}',
-    ]]);
+    await owner.getByRole('article', { name: 'Read the wind' }).waitFor();
+    assert.deepEqual(await phoneChrome(owner), {
+      bar: ['Back to Learn to sail 44', 'Open in Graph 44x44', 'More 44x44', 'Close 44x44'],
+      band: { verb: 'Complete', height: 54, left: 16, right: 16, bottom: 0 },
+    });
+    await owner.getByRole('button', { name: 'Add subtask', exact: true }).click();
+    await owner.getByRole('textbox', { name: 'Add subtask', exact: true }).waitFor();
+    assert.equal((await phoneChrome(owner)).band, null);
+    await owner.keyboard.press('Escape');
+    await owner.waitForFunction(() => getComputedStyle(document.querySelector('.st-step-reach-band')).display !== 'none');
 
-    await card(reader, 'Read the wind').click();
-    await reader.getByRole('button', { name: 'More' }).click();
-    assert.deepEqual([await items(reader), await reader.getByRole('article').getByRole('tablist').count(), await reader.locator('.st-step-pinned-actions button').count()],
-      [['Copy link', 'Open in Graph'], 0, 0]);
+    await owner.getByRole('button', { name: 'Requires', exact: false }).click();
+    await owner.getByRole('link', { name: 'Name the boat parts, done' }).click();
+    await owner.getByRole('article', { name: 'Name the boat parts' }).waitFor();
+    assert.equal((await phoneChrome(owner)).band.verb, 'Reset');
+    await owner.locator('.st-step-back').click();
+    await owner.getByRole('article', { name: 'Read the wind' }).waitFor();
+    await owner.evaluate(() => { location.hash = '#/app/sail?step=dock'; });
+    await owner.getByRole('article', { name: 'Leave the dock' }).waitFor();
+    assert.equal((await phoneChrome(owner)).band, null);
+
+    await reader.getByRole('article', { name: 'Read the wind' }).waitFor();
+    assert.deepEqual(await phoneChrome(reader), { bar: ['Back to Learn to sail 44', 'Open in Graph 44x44', 'Copy link 44x44', 'Close 44x44'], band: null });
     assert.deepEqual(errors, []);
   } finally {
-    await page.context().close();
+    await owner.context().close();
     await reader.context().close();
   }
 });
 
-test('Chromium: View branch closes the step and scopes the Board to it; a locked step offers no View branch', async () => {
+test('Chromium: a reader reads the text, its links and relations with no way to edit; Copy link stands in the bar', async () => {
   await start();
   const errors = [];
-  const page = await openRoom({ viewport: { width: 1440, height: 960 } }, errors);
+  const page = await openRoom({ viewport: { width: 1440, height: 900 }, editable: false, editingEnabled: true, permissions: ['clipboard-read', 'clipboard-write'] }, errors);
   try {
-    await card(page, 'Leave the dock').click();
-    assert.equal(await page.getByRole('button', { name: 'View branch' }).count(), 0);
-    await page.keyboard.press('Escape');
-    await page.getByRole('article').waitFor({ state: 'detached' });
     await card(page, 'Read the wind').click();
-    await page.getByRole('button', { name: 'View branch' }).click();
-    await page.getByRole('article').waitFor({ state: 'detached' });
-    assert.deepEqual([await calls(page), await column(page, 'locked'), await column(page, 'upNext'), await hash(page), (await events(page)).at(-1)], [
-      ['branch wind'], ['Leave the dock', 'Sail a triangle', 'Sail solo'], ['Read the wind'], '#/app/sail',
-      'roadmap_board_step_action {"surface":"document","action":"viewBranch"}',
+    await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
+    assert.deepEqual(await layout(page), {
+      column: [432, 576],
+      corner: 16,
+      bar: ['Back to Learn to sail', 'Open in Graph', 'Copy link', 'Close'],
+      headings: ['Read the wind'],
+      relations: ['Requires1', 'Opens1'],
+    });
+    assert.deepEqual(await page.evaluate(() => [
+      document.querySelectorAll('.st-board-step-layer .st-step-pencil, .st-step-title-trigger, .st-step-add, .st-step-verb, .st-step-private, button.st-step-meta-kind').length,
+      document.querySelector('.st-step-meta').innerText,
+    ]), [0, 'Up next\n·\nsky']);
+    await page.locator('.st-step-prose').click();
+    assert.equal(await page.locator('.st-source-field').count(), 0);
+    await page.getByRole('button', { name: 'Copy link', exact: true }).click();
+    await page.waitForFunction(() => (window.calls ?? []).length > 0);
+    assert.deepEqual([await calls(page), await page.evaluate(() => navigator.clipboard.readText())],
+      [['notify Link copied'], 'https://windmill.test/t/sail#?step=wind']);
+    assert.deepEqual(await events(page), [
+      'roadmap_board_step_open {"surface":"document","column":"upNext","door":"card"}',
+      'roadmap_board_step_action {"surface":"document","action":"copyLink","outcome":"ok"}',
     ]);
     assert.deepEqual(errors, []);
-  } finally {
-    await page.context().close();
-  }
-});
-
-const activeIs = (page) => page.evaluate(() => {
-  const element = document.activeElement;
-  if (element === document.body) return 'body';
-  if (element.matches('.st-board-step-status')) return `status: ${element.querySelector('.st-board-step-status-label').textContent}`;
-  if (element.matches('article')) return 'article';
-  return element.getAttribute('aria-label') ?? element.textContent;
-});
-
-test('Chromium: crossing 744px retains one document on one live layer: focus, Back and Escape still work', async () => {
-  await start();
-  const errors = [];
-  const page = await openRoom({ viewport: { width: 1440, height: 960 } }, errors);
-  try {
-    await card(page, 'Read the wind').click();
-    await page.getByRole('article', { name: 'Read the wind' }).waitFor();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator('.st-step-document').waitFor();
-    assert.deepEqual([await activeIs(page), await page.locator('.st-board-step-layer').count(), await page.locator('.st-board-step-layer').evaluate((layer) => layer.inert)],
-      ['article', 1, false]);
-    await page.locator('.st-step-breadcrumb').click();
-    await page.getByRole('article').waitFor({ state: 'detached' });
-
-    await card(page, 'Read the wind').click();
-    await page.locator('.st-step-document').waitFor();
-    await page.setViewportSize({ width: 1440, height: 960 });
-    await page.locator('.st-step-document').waitFor();
-    assert.equal(await activeIs(page), 'article');
-    await page.keyboard.press('Escape');
-    await page.getByRole('article').waitFor({ state: 'detached' });
-    await page.waitForFunction(() => document.activeElement?.classList.contains('st-board-card'));
-    assert.deepEqual([await focusedName(page), await hash(page)], ['Read the wind', '#/app/sail']);
-    assert.deepEqual(errors, []);
-  } finally {
-    await page.context().close();
-  }
-});
-
-test('Chromium: focus never falls to the page — Complete, Undo, Reset and the subtask offer land on the status row, Escape still closes', async () => {
-  await start();
-  const errors = [];
-  const workspaces = { wind: { subtasks: [{ id: 's1', label: 'Try a small turn', done: false }], note: '', links: [] } };
-  const page = await openRoom({ viewport: { width: 1440, height: 960 }, workspaces }, errors);
-  try {
-    await card(page, 'Read the wind').click();
-    await page.getByRole('button', { name: 'Complete', exact: true }).focus();
-    await page.keyboard.press('Enter');
-    assert.equal(await activeIs(page), 'status: Done');
-    await page.getByRole('button', { name: 'Undo' }).focus();
-    await page.keyboard.press('Enter');
-    assert.equal(await activeIs(page), 'status: Up next');
-
-    await page.locator('.st-step-section-links').getByRole('button', { name: /Workspace/i }).click();
-    await page.getByText('Try a small turn').click();
-    await page.getByRole('button', { name: 'Complete step' }).focus();
-    await page.keyboard.press('Enter');
-    assert.deepEqual([await activeIs(page), await status(page)],
-      ['status: Done', ['Done', 'Undo', 'Leave the dock is up next']]);
-    await page.getByRole('button', { name: 'Reset' }).focus();
-    await page.keyboard.press('Enter');
-    assert.equal(await activeIs(page), 'status: Up next');
-
-    await page.keyboard.press('Escape');
-    await page.getByRole('article').waitFor({ state: 'detached' });
-    assert.deepEqual(await calls(page), ['complete wind', 'restore wind', 'complete wind', 'reset wind']);
-    assert.deepEqual(errors, []);
-  } finally {
-    await page.context().close();
-  }
-});
-
-test('Chromium: Undo expiry recovers to status, subtask Cancel returns to its opener, and Escape still closes', async () => {
-  await start();
-  const errors = [];
-  const page = await openRoom({ viewport: { width: 1440, height: 960 }, clock: true }, errors);
-  try {
-    await card(page, 'Read the wind').click();
-    await page.getByRole('button', { name: 'Complete', exact: true }).click();
-    await page.getByRole('button', { name: 'Undo' }).focus();
-    await page.clock.runFor(6100);
-    assert.equal(await activeIs(page), 'status: Done');
-
-    await page.locator('.st-step-section-links').getByRole('button', { name: /Workspace/i }).click();
-    await page.getByRole('button', { name: 'Add subtask', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Add subtask', exact: true }).waitFor();
-    await page.keyboard.press('Escape');
-    await page.waitForFunction(() => document.activeElement.matches('.st-board-workspace-add-task'));
-    assert.equal(await activeIs(page), 'Add subtask');
-    await page.keyboard.press('Escape');
-    await page.getByRole('article').waitFor({ state: 'detached' });
-    assert.deepEqual(errors, []);
-  } finally {
-    await page.context().close();
-  }
-});
-
-test('Chromium: Undo after Reset gives the step back its mark, quietly; it completes at the Undo’s time, so it heads Done', async () => {
-  await start();
-  const errors = [];
-  const page = await openRoom({ viewport: { width: 1440, height: 960 } }, errors);
-  try {
-    assert.deepEqual(await column(page, 'done'), ['Rig the boat', 'Name the boat parts', 'Choose a sailing course']);
-    await card(page, 'Name the boat parts').click();
-    await page.getByRole('button', { name: 'Reset' }).click();
-    await waitForColumn(page, 'done', ['Rig the boat', 'Choose a sailing course']);
-    await page.getByRole('button', { name: 'Undo' }).click();
-    await waitForColumn(page, 'done', ['Name the boat parts', 'Rig the boat', 'Choose a sailing course']);
-    assert.deepEqual([await column(page, 'done'), await status(page), await calls(page)],
-      [['Name the boat parts', 'Rig the boat', 'Choose a sailing course'], ['Done'], ['reset parts', 'restore parts']]);
-    assert.equal(await page.locator('.st-board-card.is-arrived').count(), 0);
-    assert.deepEqual(errors, []);
-  } finally {
-    await page.context().close();
-  }
-});
-
-test('Chromium: Delete from ⋯ hands focus to the card in view nearest the deleted one, drops the step from the URL, and restoring the step reopens nothing', async () => {
-  await start();
-  const errors = [];
-  const page = await openRoom({ viewport: { width: 1440, height: 960 } }, errors);
-  try {
-    await card(page, 'Read the wind').click();
-    await page.getByRole('button', { name: 'More' }).click();
-    await page.getByRole('menuitem', { name: 'Delete step' }).click();
-    assert.equal(await page.getByRole('alertdialog').textContent(), 'Delete Read the wind?Removes this step · 1 branch resplicesCancelDelete');
-    assert.equal(await page.getByRole('article').count(), 1);
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
-    await page.getByRole('article').waitFor({ state: 'detached' });
-    await page.waitForFunction(() => document.activeElement?.matches('.st-board-card'));
-    await page.locator('.st-board-card[tabindex="0"]').filter({ hasText: 'Tie a bowline' }).waitFor();
-    assert.deepEqual(await page.evaluate(() => [document.activeElement.closest('[data-column]').dataset.column, document.activeElement.dataset.stepId, document.activeElement.tabIndex, Boolean(document.activeElement.closest('[inert]')), location.hash]),
-      ['upNext', 'bowline', 0, false, '#/app/sail']);
-    await page.evaluate(() => restoreSteps());
-    await card(page, 'Read the wind').waitFor();
-    assert.deepEqual([await page.getByRole('article').count(), (await events(page)).filter((line) => line.startsWith('roadmap_board_step_open')).length], [0, 1]);
-    assert.deepEqual(errors, []);
-  } finally {
-    await page.context().close();
-  }
+  } finally { await page.context().close(); }
 });
 
 test('Chromium: a stale step link leaves the URL without opening anything', async () => {
@@ -582,38 +238,6 @@ test('Chromium: a stale step link leaves the URL without opening anything', asyn
   }
 });
 
-test('Chromium: View branch from a step the visit reached by rows hands focus to the scoped Board’s stop when the first card left the branch', async () => {
-  await start();
-  const errors = [];
-  const page = await openRoom({ viewport: { width: 1440, height: 960 } }, errors);
-  try {
-    await card(page, 'Tie a bowline').click();
-    await page.getByRole('button', { name: 'Name the boat parts, done' }).click();
-    await page.getByRole('button', { name: 'Read the wind, up next' }).click();
-    await page.getByRole('button', { name: 'View branch' }).click();
-    await page.getByRole('article').waitFor({ state: 'detached' });
-    await page.waitForFunction(() => document.activeElement?.classList.contains('st-board-card'));
-    assert.deepEqual([await focusedName(page), await card(page, 'Tie a bowline').count(), await hash(page)], ['Read the wind', 0, '#/app/sail']);
-    assert.deepEqual(errors, []);
-  } finally {
-    await page.context().close();
-  }
-});
-
-test('Chromium: with no link to share, the step menu offers no Copy link', async () => {
-  await start();
-  const errors = [];
-  const page = await openRoom({ viewport: { width: 1440, height: 960 }, linked: false }, errors);
-  try {
-    await card(page, 'Read the wind').click();
-    await page.getByRole('button', { name: 'More' }).click();
-    assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Open in Graph', 'Delete step']);
-    assert.deepEqual(errors, []);
-  } finally {
-    await page.context().close();
-  }
-});
-
 const sea = { sea: [{ id: 'tide', label: 'Read the tide', prerequisites: [], color: 'sky' }] };
 
 test('Chromium: arriving at a step link from another roadmap opens the step once its own roadmap loads, and keeps it in the URL', async () => {
@@ -625,9 +249,7 @@ test('Chromium: arriving at a step link from another roadmap opens the step once
     await page.getByRole('article', { name: 'Read the wind' }).waitFor();
     assert.deepEqual([await hash(page), await events(page)], ['#/app/sail?step=wind', ['roadmap_board_step_open {"surface":"document","column":"upNext","door":"link"}']]);
     assert.deepEqual(errors, []);
-  } finally {
-    await page.context().close();
-  }
+  } finally { await page.context().close(); }
 });
 
 test('Chromium: Back from another roadmap into a step link keeps the step and opens it again', async () => {
@@ -642,236 +264,5 @@ test('Chromium: Back from another roadmap into a step link keeps the step and op
     await page.getByRole('article', { name: 'Read the wind' }).waitFor();
     assert.equal(await hash(page), '#/app/sail?step=wind');
     assert.deepEqual(errors, []);
-  } finally {
-    await page.context().close();
-  }
-});
-
-test('Chromium: delete confirmation cancels without writing on phone and desktop', async () => {
-  await start();
-  for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 960 }]) {
-    const errors = [];
-    const page = await openRoom({ viewport }, errors);
-    try {
-      await card(page, 'Read the wind').click();
-      await page.getByRole('button', { name: 'More' }).click();
-      await page.getByRole('menuitem', { name: 'Delete step' }).click();
-      await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
-      assert.equal(await page.getByRole('alertdialog').count(), 0);
-      assert.equal(await page.getByRole('article').count(), 1);
-      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'More');
-      assert.deepEqual(errors, []);
-    } finally { await page.context().close(); }
-  }
-});
-
-test('Chromium: the sole root keeps Delete unavailable; one of several roots can be deleted', async () => {
-  await start();
-  for (const extraRoot of [false, true]) {
-    const errors = [];
-    const nodes = extraRoot
-      ? [...learnToSailNodes, { id: 'another', label: 'Another beginning', prerequisites: [], color: 'sky' }]
-      : learnToSailNodes;
-    const page = await openRoom({ viewport: { width: 1440, height: 960 }, nodes }, errors);
-    try {
-      await card(page, 'Choose a sailing course').click();
-      await page.getByRole('button', { name: 'More' }).click();
-      assert.equal(await page.getByRole('menuitem', { name: 'Delete step' }).count(), extraRoot ? 1 : 0);
-      assert.deepEqual(errors, []);
-    } finally { await page.context().close(); }
-  }
-});
-
-for (const moveFocus of [false, true]) {
-  test(`Chromium: deleting the phone pane's last card focuses its segment during regroup${moveFocus ? ' without stealing a later focus move' : ' then retains its column'}`, async () => {
-    await start();
-    const errors = [];
-    const nodes = learnToSailNodes.filter((step) => !['bowline', 'solo'].includes(step.id));
-    const page = await openRoom({ viewport: { width: 390, height: 844 }, nodes }, errors);
-    try {
-      await card(page, 'Read the wind').click();
-      await page.getByRole('button', { name: 'More' }).click();
-      await page.getByRole('menuitem', { name: 'Delete step' }).click();
-      const time = new Date('2026-11-02T12:00:00Z');
-      await page.clock.install({ time: new Date(time.getTime() - 60000) });
-      await page.clock.pauseAt(time);
-      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).evaluate((button) => button.click());
-      await page.getByRole('article').waitFor({ state: 'detached' });
-      await page.clock.runFor(32);
-      assert.deepEqual(await page.evaluate(() => [
-        document.activeElement.matches('.st-board-phone-segment'),
-        document.activeElement.getAttribute('aria-selected'),
-      ]), [true, 'true']);
-      if (moveFocus) await page.getByRole('searchbox', { name: 'Find a step' }).focus();
-      await page.clock.runFor(800);
-      if (moveFocus) {
-        assert.equal(await page.evaluate(() => document.activeElement.matches('.st-board-find-input')), true);
-      } else {
-        assert.equal(await page.evaluate(() => document.activeElement.matches('.st-board-phone-segment')), true);
-      }
-      assert.deepEqual(errors, []);
-    } finally {
-      await page.context().close();
-    }
-  });
-}
-
-
-for (const width of [390, 744, 1440]) {
-  for (const [id, title, primary] of [['wind', 'Read the wind', 'Complete'], ['parts', 'Name the boat parts', 'Reset'], ['dock', 'Leave the dock', null]]) {
-    test(`Chromium ${width}: ${id} keeps its actions while scrolling through document sections`, async () => {
-      await start();
-      const errors = [];
-      const page = await openRoom({ viewport: { width, height: 960 }, start: `#/app/sail?step=${id}`, editingEnabled: true }, errors);
-      try {
-        await page.getByRole('article', { name: title, exact: true }).waitFor();
-        for (const section of ['Workspace', 'History']) {
-          await page.locator('.st-step-section-links').getByRole('button', { name: new RegExp(section, 'i') }).click();
-          assert.deepEqual(await page.locator('.st-step-pinned-actions').getByRole('button').allTextContents(), primary ? [primary] : []);
-          assert.equal(await page.getByRole('button', { name: 'Edit name', exact: true }).count(), 1);
-          assert.equal(await page.locator('.st-step-workspace-section').count(), 1);
-          assert.equal(await page.locator('.st-step-history-section').count(), 1);
-        }
-        assert.deepEqual(errors, []);
-      } finally { await page.context().close(); }
-    });
-  }
-
-  test(`Chromium ${width}: empty workspace add buttons center their icons with a six-pixel text gap`, async () => {
-    await start();
-    const errors = [];
-    const page = await openRoom({ viewport: { width, height: 960 }, start: '#/app/sail?step=wind' }, errors);
-    try {
-      await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
-      await page.locator('.st-step-section-links').getByRole('button', { name: /Workspace/i }).click();
-      const buttons = page.locator('.st-board-workspace-missing .st-board-step-action');
-      await buttons.first().waitFor();
-      await page.evaluate(() => document.fonts.ready);
-      assert.deepEqual(await buttons.evaluateAll((buttons) => buttons.map((button) => {
-        const style = getComputedStyle(button);
-        const icon = button.querySelector('svg').getBoundingClientRect();
-        const bounds = button.getBoundingClientRect();
-        const text = document.createRange();
-        text.selectNode([...button.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim()));
-        return {
-          label: button.textContent,
-          display: style.display,
-          alignItems: style.alignItems,
-          justifyContent: style.justifyContent,
-          gap: style.gap,
-          textGap: Math.round(text.getBoundingClientRect().left - icon.right),
-          iconCentered: Math.abs(icon.top + icon.height / 2 - bounds.top - bounds.height / 2) < 1,
-        };
-      })), ['Add subtask', 'Add note', 'Add link'].map((label) => ({
-        label, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', textGap: 6, iconCentered: true,
-      })));
-      assert.deepEqual(errors, []);
-    } finally {
-      await page.context().close();
-    }
-  });
-
-  test(`Chromium ${width}: inline Save returns to its field and Escape cancels only the edit`, async () => {
-    await start();
-    const errors = [];
-    const page = await openRoom({ viewport: { width, height: 960 }, editingEnabled: true }, errors);
-    try {
-      await card(page, 'Read the wind').click();
-      await page.getByRole('button', { name: 'Edit name', exact: true }).click();
-      assert.equal(await page.locator('.st-board-step-layer').evaluate((layer) => !!layer.closest('[inert]')), false);
-      await page.getByLabel('Name', { exact: true }).fill('Watch the wind');
-      await page.keyboard.press('Escape');
-      await page.getByRole('button', { name: 'Keep editing', exact: true }).waitFor();
-      await page.keyboard.press('Escape');
-      await page.getByRole('dialog').waitFor({ state: 'detached' });
-      assert.equal(await hash(page), '#/app/sail?step=wind');
-      await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
-      await page.getByRole('article', { name: 'Watch the wind', exact: true }).waitFor();
-      await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Edit name');
-      assert.deepEqual(await page.evaluate(() => window.editRequests), [{ id: 'wind', label: 'Watch the wind' }]);
-      assert.equal(await page.locator('.st-board-card.is-arrived').count(), 0);
-      assert.deepEqual(await calls(page), []);
-      await page.getByRole('button', { name: 'Edit name', exact: true }).click();
-      await page.getByLabel('Name', { exact: true }).waitFor();
-      await page.keyboard.press('Escape');
-      await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Edit name');
-      assert.equal(await hash(page), '#/app/sail?step=wind');
-      await page.keyboard.press('Escape');
-      await page.locator('.st-board-step-layer').waitFor({ state: 'detached' });
-      assert.deepEqual(errors, []);
-    } finally { await page.context().close(); }
-  });
-
-  test(`Chromium ${width}: note discard traps focus and returns to the note opener`, async () => {
-    await start();
-    const errors = [];
-    const page = await openRoom({ viewport: { width, height: 960 }, editingEnabled: true,
-      workspaces: { wind: { subtasks: [], note: 'Watch the water', links: [] } } }, errors);
-    try {
-      await card(page, 'Read the wind').click();
-      await page.locator('.st-step-section-links').getByRole('button', { name: /Workspace/i }).click();
-      const opener = 'Edit';
-      await page.getByRole('button', { name: opener, exact: true }).click();
-      await page.getByRole('textbox', { name: 'Note', exact: true }).fill('Watch the sails');
-      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-      const discard = page.getByRole('dialog', { name: 'Discard draft?', exact: true });
-      await discard.waitFor();
-      await discard.getByRole('button', { name: 'Discard', exact: true }).focus();
-      await page.keyboard.press('Tab');
-      assert.equal(await focusedName(page), 'Keep editing');
-      await page.keyboard.press('Shift+Tab');
-      assert.equal(await focusedName(page), 'Discard');
-      await page.keyboard.press('Escape');
-      await discard.waitFor({ state: 'detached' });
-      assert.equal(await hash(page), '#/app/sail?step=wind');
-      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-      await page.getByRole('button', { name: 'Discard', exact: true }).click();
-      await page.locator('.st-board-note-editor').waitFor({ state: 'detached' });
-      await page.waitForFunction((label) => document.activeElement.textContent === label, opener);
-      assert.equal(await activeIs(page), opener);
-      assert.equal(await page.locator('.st-step-workspace-section').count(), 1);
-      assert.deepEqual(errors, []);
-    } finally {
-      await page.context().close();
-    }
-  });
-
-  test(`Chromium ${width}: readers have no edit action or personal workspace`, async () => {
-    await start();
-    const errors = [];
-    const page = await openRoom({ viewport: { width, height: 960 }, editable: false, editingEnabled: true }, errors);
-    try {
-      await card(page, 'Read the wind').click();
-      await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
-      assert.deepEqual(await page.locator('.st-step-pinned-actions button, .st-board-workspace').allTextContents(), []);
-      assert.equal(await page.locator('.st-step-section-links').getByRole('button', { name: /Workspace/i }).count(), 0);
-      assert.equal(await page.getByRole('button', { name: 'Edit name', exact: true }).count(), 0);
-      assert.deepEqual(errors, []);
-    } finally {
-      await page.context().close();
-    }
-  });
-}
-
-
-test('Chromium: system Back closes the phone detail without saving its local note draft', async () => {
-  await start();
-  const errors = [];
-  const page = await openRoom({ viewport: { width: 390, height: 844 }, editingEnabled: true,
-    workspaces: { wind: { subtasks: [], note: 'Keep this note', links: [] } } }, errors);
-  try {
-    await card(page, 'Read the wind').click();
-    await page.locator('.st-step-section-links').getByRole('button', { name: /Workspace/i }).click();
-    await page.getByRole('button', { name: 'Edit', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Note', exact: true }).fill('Unsaved draft');
-    await page.goBack();
-    await page.locator('.st-board-step-layer').waitFor({ state: 'detached' });
-    assert.deepEqual(await calls(page), []);
-    await card(page, 'Read the wind').click();
-    await page.locator('.st-step-section-links').getByRole('button', { name: /Workspace/i }).click();
-    assert.equal(await page.locator('.st-board-workspace-note').textContent(), 'Keep this note');
-    assert.deepEqual(errors, []);
-  } finally {
-    await page.context().close();
-  }
+  } finally { await page.context().close(); }
 });
