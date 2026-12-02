@@ -1,46 +1,37 @@
-// The shared step document; nested editors and pickers own their own dialogs.
+// The step's page (P.01–P.09): one reading column centred in the room, under a step bar that sticks beneath the head,
+// the whole page scrolling as one. Nested editors and pickers own their own dialogs.
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Clock, Crosshair, Lock, MessagesSquare, PanelRightClose, PanelRightOpen, Undo2, Users } from 'lucide-react';
+import { ArrowLeft, Check, Crosshair, Ellipsis, Link, Network, Pencil, Plus, Sparkle, SquareCheck, Trash2, Unlink, X } from 'lucide-react';
 import './detail.css';
 import { track } from '../../../telemetry/beacon.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
 import { hueOf } from '../theme.js';
 import { SAFE_URL } from '../domain/roadmapRules.js';
-import { StepWorkspace, StepHistory } from './StepWorkspace.jsx';
 import { readEffects } from '../model/domainReads.js';
-import { StepFacts, offersCompletion, titleOf } from './StepFacts.js';
-import { Sheet, handleMenuKey } from '../board/BoardControls.jsx';
-import { StepIcons } from './StepIcons.jsx';
-import { TreePicker } from './TreePicker.jsx';
-import { OpeningBar, OpeningGlyph } from '../OpeningMarks.jsx';
-import { useTreeDoor } from '../room/useTreeVisit.js';
-import { roomWidth } from '../room/useViewMode.js';
-import { DetailFocusContext, useComposerViewport } from './composerFocus.js';
-import { wrapTab } from '../../../design-system/feedback/dialogFocus.js';
+import { handleMenuKey } from '../board/BoardControls.jsx';
 import { boardFocusTarget } from '../board/traversal.js';
 import { RefusedSync } from '../sync/SyncNotices.jsx';
-import './read.css';
-import { InlineField, InlineFieldTrigger, InlineFieldActions } from './InlineStepEditor.jsx';
-import {
-  COLUMN_TITLES, LABELS, deleteCostLine, LINK_COPIED, STATE_WORDS, STEP_DETAIL, TREE, checkedToast,
-  DELETE_CONFIRM, deleteConfirm, backTo, completedOutcome, formatCount, lockedStatus, resetOutcome, resetPreview,
-  openTreeLabel, openTreeStated, treeBand, treeState, treeTitle,
-} from '../copy.js';
+import { useTreeDoor } from '../room/useTreeVisit.js';
+import { wrapTab } from '../../../design-system/feedback/dialogFocus.js';
 import { t } from '../i18n/index.js';
+import {
+  COLUMN_TITLES, LABELS, LINK_COPIED, STEP_DETAIL, DELETE_CONFIRM, deleteConfirm, deleteCostLine, backTo, checkedToast,
+  completedOutcome, completedToast, formatCount, openTreeLabel, resetOutcome, resetPreview, treeState,
+} from '../copy.js';
+import { StepFacts, offersCompletion, titleOf } from './StepFacts.js';
+import { StepWorkspace, LinkRow, AddRow } from './StepWorkspace.jsx';
+import { StepRelations, STATE_GLYPHS } from './StepRelations.jsx';
+import { TreePicker } from './TreePicker.jsx';
+import { DetailFocusContext, useComposerViewport } from './composerFocus.js';
+import { InlineField } from './InlineStepEditor.jsx';
 
-const UNDO_HOLD_MS = 6000;
 // The second press of a double press on Attach comes within this; it lands where Attach was, on the step beneath.
 const DOUBLE_PRESS_MS = 500;
-const ROW_GLYPHS = { done: StepIcons.rowDone, upNext: StepIcons.rowUpNext, locked: StepIcons.rowLocked };
-const STATUS_GLYPHS = { done: StepIcons.statusDone, upNext: StepIcons.statusUpNext, locked: StepIcons.statusLocked };
-const CoachGlyph = () => <MessagesSquare size={20} strokeWidth={1.5} aria-hidden />;
 
-// Only the owner receives a workspace and write actions. Readers share the description, relationships and history.
-// `onAskCoach(id, opener)` is the room's Coach asked about this step, first in the ⋯ menu; where the room has one, the
-// document draws no Coach rail of its own. `cameFrom` names the page a visit began on, which its first Back returns to
-// in the roadmap's place.
+// Only the owner receives the private layer and write actions; readers share the text, its relations and its history.
+// `onAskCoach(id, opener)` is the room's Coach asked about this step, where Coach is on. `cameFrom` names the page a visit
+// began on, which its first Back returns to in the roadmap's place.
 export function StepDetail({
   tree,
   completed,
@@ -83,8 +74,12 @@ export function StepDetail({
   const surface = 'document';
   const facts = useMemo(() => new StepFacts(tree, { completed, completedAt }, id), [tree, completed, completedAt, id]);
   const openTree = useTreeDoor(facts.step, 'step');
+  const fieldEditor = inlineEditor?.draft?.stepId === id ? inlineEditor : null;
+  const activeField = fieldEditor?.draft?.field;
+  const [noteEditing, setNoteEditing] = useState(false);
   const layerRef = useRef(null);
-  const viewport = useComposerViewport(phone && Boolean(inlineEditor?.active), layerRef);
+  const scrollRef = useRef(null);
+  const viewport = useComposerViewport(phone && (['label', 'description', 'prerequisites'].includes(activeField) || noteEditing), layerRef);
   const refusalRef = useRef(null);
   const refusalFocus = useRef(null);
   const originRef = useRef(null);
@@ -93,9 +88,7 @@ export function StepDetail({
   const deletedRef = useRef(null);
   const selectingRef = useRef(false);
   const leaveRef = useRef(null);
-  const workspaceRef = useRef(null);
-  const scrollRef = useRef(null);
-  const sectionScroll = useRef(null);
+  const kindRef = useRef(null);
   // Returning to the same address starts a new lifetime; an old clipboard request cannot re-enter it.
   const copyScope = useMemo(() => ({ id, link: stepLink }), [id, stepLink]);
   const currentCopyScope = useRef(copyScope);
@@ -106,29 +99,33 @@ export function StepDetail({
   const copyField = useRef(null);
   const currentStep = useRef(id);
   currentStep.current = id;
-  const editableRef = useRef(editable);
-  editableRef.current = editable;
+  const authority = useRef({ editable, progressBlocked });
+  authority.current = { editable, progressBlocked };
   const editingRef = useRef(false);
   const treeControl = useRef(null);
   const closeTreePicker = useRef(null);
-  const treeChanged = useRef(false);
   const attachedAt = useRef(-Infinity);
   const titleId = useId();
   const pickerTitleId = useId();
-  const sectionsId = useId();
+  const relationsId = useId();
   const copyTitleId = useId();
   const copyFieldId = useId();
+  const regionId = (name) => `${relationsId}-${name}`;
   const [stepShown, setStepShown] = useState(id);
-  const [coachOpen, setCoachOpen] = useState(() => typeof window !== 'undefined' && roomWidth() >= 1440);
-  const [compactNotice, setCompactNotice] = useState(phone);
   const [discardNotice, setDiscardNotice] = useState(null);
-  const [outcome, setOutcome] = useState(null);
   const [deleting, setDeleting] = useState(false);
-  const [noteEditing, setNoteEditing] = useState(false);
-  const [checked, setChecked] = useState(null);
   const [treePicker, setTreePicker] = useState(false);
   const [copyRecovery, setCopyRecovery] = useState(null);
   const [copyBusy, setCopyBusy] = useState(false);
+  const [relations, setRelations] = useState(() => new Set());
+  const [scrolled, setScrolled] = useState(false);
+  // The description cross-fades back from its source once it has been edited, and only then.
+  const [described, setDescribed] = useState(false);
+  const shownField = useRef(activeField);
+  useEffect(() => {
+    if (shownField.current === 'description' && activeField !== 'description') setDescribed(true);
+    shownField.current = activeField;
+  }, [activeField]);
   originRef.current = trail[0];
   leaveRef.current = onClose;
   editingRef.current = editable && noteEditing;
@@ -137,27 +134,18 @@ export function StepDetail({
 
   if (stepShown !== id) {
     setStepShown(id);
-    setOutcome(null);
     setDeleting(false);
     setNoteEditing(false);
-    setChecked(null);
     setTreePicker(false);
-    treeChanged.current = false;
+    setRelations(new Set());
+    setDescribed(false);
     attachedAt.current = -Infinity;
   }
 
   if (!editable) {
-    if (outcome) setOutcome(null);
     if (deleting) setDeleting(false);
     if (noteEditing) setNoteEditing(false);
-    if (checked) setChecked(null);
     if (treePicker) setTreePicker(false);
-  }
-
-  if (outcome && facts.marked !== (outcome.kind === 'complete')) setOutcome(null);
-
-  if (checked && !workspace?.subtasks?.some((item) => item.id === checked.id && item.done)) {
-    setChecked(null);
   }
 
   const restoreDetailFocus = useCallback((openerRef) => {
@@ -167,7 +155,7 @@ export function StepDetail({
       const layer = layerRef.current;
       if (!layer || layer.closest('[inert]')) return;
       const active = document.activeElement;
-      if (active !== document.body && active?.isConnected && !layer.querySelector('article')?.contains(active) && !active.closest('[inert]')) return;
+      if (active !== document.body && active?.isConnected && !layer.contains(active) && !active.closest('[inert]')) return;
       const opener = openerRef?.current;
       if (opener?.isConnected && !opener.closest('[inert]') && opener.getClientRects().length > 0) {
         opener.focus({ preventScroll: true });
@@ -187,23 +175,6 @@ export function StepDetail({
     currentCopyScope.current = copyScope;
     return () => { currentCopyScope.current = null; };
   }, [copyScope]);
-
-  useLayoutEffect(() => {
-    const article = layerRef.current.querySelector('article');
-    const measure = () => {
-      setCompactNotice(article.clientWidth < 600);
-      const available = scrollRef.current.clientHeight;
-      // Preserve a full 44px control and its surrounding border in a short read region.
-      const inset = Math.min(12, Math.max(0, (available - 46) / 2));
-      article.style.setProperty('--st-step-copy-inset', `${inset}px`);
-      article.style.setProperty('--st-step-copy-height', `${Math.max(0, available - inset * 2)}px`);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(article);
-    observer.observe(scrollRef.current);
-    return () => observer.disconnect();
-  }, []);
 
   const notice = editable ? discardNotice ?? refusal : null;
   const refusalShown = Boolean(notice);
@@ -234,8 +205,7 @@ export function StepDetail({
     if (!editable || layer.closest('[inert]')) return;
     const active = document.activeElement;
     if (active !== document.body && active?.isConnected && active !== previousFocus) return;
-    const target = layer.querySelector('.st-board-step-undo:not(:disabled)') ?? layer.querySelector('.st-board-step-identity-title');
-    target?.focus();
+    layer.querySelector('.st-board-step-status')?.focus();
   }, [refusalShown, editable]);
 
   // Where the card the page opened from stood on the Board, so closing can land beside it once the card has moved away.
@@ -249,7 +219,6 @@ export function StepDetail({
     const root = layerRef.current?.closest('.st-root');
     return () => {
       currentStep.current = null;
-      cancelAnimationFrame(sectionScroll.current);
       const returnTo = originRef.current;
       requestAnimationFrame(() => {
         if (selectingRef.current || (root && !root.isConnected)) return;
@@ -277,67 +246,56 @@ export function StepDetail({
   }, [copyRecovery]);
 
   useEffect(() => {
-    cancelAnimationFrame(sectionScroll.current);
     const layer = layerRef.current;
     if (layer.closest('[inert]') || editingRef.current) return;
     layer.querySelector('article').focus({ preventScroll: true });
-    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    scrollRef.current.scrollTop = 0;
   }, [id]);
 
   useEffect(() => {
     if (door !== 'back') track('roadmap_board_step_open', { surface, column: facts.column, door });
   }, [id, door]);
 
-  useEffect(() => { restoreDetailFocus(null); }, [facts.column, outcome?.undoable, restoreDetailFocus]);
-
-  // A tree attached or detached here keeps its section in view while it settles: the row arrives once the room has read the tree.
-  const treeFace = facts.opening?.face ?? null;
-  useEffect(() => {
-    if (!treeChanged.current || treePicker) return;
-    if (treeFace !== 'unread') treeChanged.current = false;
-    treeControl.current?.closest('section').scrollIntoView({ block: 'nearest' });
-  }, [treeFace, treePicker]);
-
-  useEffect(() => {
-    if (!outcome?.undoable) return undefined;
-    const settle = setTimeout(() => setOutcome((current) => current && { ...current, undoable: false }), UNDO_HOLD_MS);
-    return () => clearTimeout(settle);
-  }, [outcome?.undoable, outcome?.kind]);
-
-  useEffect(() => {
-    if (!checked) return undefined;
-    const timer = setTimeout(() => setChecked(null), UNDO_HOLD_MS);
-    return () => clearTimeout(timer);
-  }, [checked]);
+  useEffect(() => { restoreDetailFocus(null); }, [facts.column, restoreDetailFocus]);
 
   const act = (action, extra = {}) => track('roadmap_board_step_action', { surface, action, ...extra });
 
-  // Completion and Undo retain this document and report their outcome beside its pinned actions.
-  const complete = (action) => {
-    if (!editableRef.current || progressBlocked || currentStep.current !== id) return;
-    const before = { completed, completedAt };
-    if (onComplete(id) === false) return;
-    setOutcome({ kind: 'complete', line: completedOutcome({ unlocked: facts.opens.map(titleOf) }), undoable: true, before });
-    act(action);
+  // Complete and Reset change the step in place and keep focus on its state; the room's toast says what moved and holds
+  // its Undo for six seconds.
+  const offerUndo = (line, before) => {
+    const stepId = id;
+    onNotify(line, { act: 'complete', focusTarget: layerRef.current?.querySelector('.st-board-step-status'), action: { label: LABELS.undo, run: () => {
+      if (!authority.current.editable || authority.current.progressBlocked) return;
+      try {
+        if (onRestore(stepId, before) === false) return;
+        act('undo');
+      } catch (error) {
+        reportRoadmapFailure('roadmap-step-restore', error);
+      }
+    } } });
   };
-
+  const complete = () => {
+    if (!authority.current.editable || progressBlocked || currentStep.current !== id) return;
+    const before = { completed, completedAt };
+    const fromSubtasks = offersCompletion(workspace ?? { subtasks: [] }, facts);
+    if (onComplete(id) === false) return;
+    act(fromSubtasks ? 'completeFromSubtasks' : 'complete');
+    offerUndo(completedOutcome({ unlocked: facts.opens.map(titleOf) }) ?? completedToast({ step: titleOf(facts.step) }), before);
+  };
   const reset = () => {
-    if (!editableRef.current || progressBlocked || currentStep.current !== id) return;
+    if (!authority.current.editable || progressBlocked || currentStep.current !== id) return;
     const before = { completed, completedAt };
     if (onReset(id) === false) return;
-    setOutcome({ kind: 'reset', line: resetOutcome({ relocked: facts.relocks }), undoable: true, before });
     act('reset');
+    offerUndo(resetOutcome({ relocked: facts.relocks }) ?? t('roadmap.step.resetToast', { step: titleOf(facts.step) }), before);
   };
-
-  const undo = () => {
-    if (!editableRef.current || progressBlocked || currentStep.current !== id || !outcome?.undoable) return;
-    try {
-      if (onRestore(id, outcome.before) === false) return;
-      act('undo');
-    } catch (error) {
-      reportRoadmapFailure('roadmap-step-restore', error);
-    }
-    setOutcome(null);
+  // A phone's check of a subtask is said in the toast with its Undo, which unchecks it again.
+  const checked = (item) => {
+    if (!phone || item.done) return;
+    onNotify(checkedToast({ item: item.label }), { act: 'complete', action: { label: LABELS.undo, run: () => {
+      workspaceActions.onToggleSubtask(id, item.id);
+      track('roadmap_board_workspace', { action: 'undo' });
+    } } });
   };
 
   const restoreCopyFocus = () => {
@@ -360,19 +318,19 @@ export function StepDetail({
     setCopyBusy(true);
     if (control) copyOrigin.current = { control, menu };
     if (copyRecovery) act('copyLinkRecovery', { step: 'retry' });
-    let copied = false;
+    let copiedLink = false;
     try {
       await navigator.clipboard.writeText(copyScope.link);
-      copied = true;
+      copiedLink = true;
     } catch (error) {
       if (error?.name !== 'NotAllowedError' && error?.name !== 'SecurityError') reportRoadmapFailure('roadmap-step-copy', error);
     }
     copyAttempt.current = null;
-    act('copyLink', { outcome: copied ? 'ok' : 'failed' });
+    act('copyLink', { outcome: copiedLink ? 'ok' : 'failed' });
     if (!currentCopyScope.current) return;
     setCopyBusy(false);
     if (currentCopyScope.current !== attempt.scope || attempt.dismissed) return;
-    if (copied) {
+    if (copiedLink) {
       if (copyCard.current?.contains(document.activeElement)) restoreCopyFocus();
       setCopyRecovery(null);
       onNotify(LINK_COPIED);
@@ -383,11 +341,11 @@ export function StepDetail({
     act('copyLinkRecovery', { step: 'shown' });
   };
 
-  // The Tree section's control takes focus back once its picker, menu or sheet has gone: the + or the ⋯, whichever stands.
+  // The ⋯ takes focus back once the tree's picker has gone, or a tree was detached from it.
   const returnToTree = () => requestAnimationFrame(() => {
     if (currentStep.current !== id) return;
     const active = document.activeElement;
-    if (active !== document.body && active?.isConnected && !layerRef.current?.querySelector('article')?.contains(active)) return;
+    if (active !== document.body && active?.isConnected && !layerRef.current?.contains(active)) return;
     treeControl.current?.focus({ preventScroll: true });
   });
   const closePicker = () => {
@@ -395,32 +353,20 @@ export function StepDetail({
     returnToTree();
   };
   // `chosen` is the picker's row of the tree to open, or null to open none.
-  const setTree = (chosen) => {
-    const set = treeActs.set(id, chosen);
-    treeChanged.current = set.ok;
-    return set;
-  };
+  const setTree = (chosen) => treeActs.set(id, chosen);
   const swallowSecondPress = (event) => {
     if (event.detail < 2 || performance.now() - attachedAt.current > DOUBLE_PRESS_MS) return;
     event.preventDefault();
     event.stopPropagation();
   };
   // A step that owns a subtree opens it for good: no pointer is attached to it, changed or detached.
-  const treeLink = editable && treeActs && !facts.opening?.owned ? {
-    control: treeControl,
-    phone,
-    layer: layerRef,
-    choose: () => {
-      track('roadmap_tree_attach', { step: 'open', band: breakpoint, view: treeActs.view, place: treeActs.trees.place });
-      setTreePicker(true);
-    },
-    detach: () => {
-      setTree(null);
-      returnToTree();
-    },
-  } : null;
-  closeTreePicker.current = treePicker && treeLink ? closePicker : null;
-  const picker = treePicker && treeLink ? (
+  const treeVerbs = editable && treeActs && !facts.opening?.owned;
+  const chooseTree = () => {
+    track('roadmap_tree_attach', { step: 'open', band: breakpoint, view: treeActs.view, place: treeActs.trees.place });
+    setTreePicker(true);
+  };
+  closeTreePicker.current = treePicker && treeVerbs ? closePicker : null;
+  const picker = treePicker && treeVerbs ? (
     <TreePicker
       step={titleOf(facts.step)}
       treeId={tree.treeId}
@@ -447,57 +393,55 @@ export function StepDetail({
     act('openInGraph');
     onOpenInGraph(id);
   };
+  const askCoach = onAskCoach ? (door, opener) => {
+    act('askCoach', { door });
+    onAskCoach(id, opener);
+  } : null;
 
-  const menuItems = [
-    onAskCoach && { label: t('roadmap.coach.askAboutStep'), icon: CoachGlyph, run: (item, opener) => onAskCoach(id, opener) },
-    editable && onAddStep && { label: t('roadmap.tablet.addStep'), icon: StepIcons.add, run: () => { act('addStep'); onAddStep(id); } },
-    editable && onConnect && { label: t('roadmap.tablet.connect'), icon: StepIcons.graph, run: () => { act('connect'); onConnect(id); } },
-    stepLink && { label: STEP_DETAIL.copyLink, icon: StepIcons.copyLink, disabled: copyBusy, run: copyLink },
-    onOpenInGraph && { label: STEP_DETAIL.openInGraph, icon: StepIcons.graph, run: openInGraph },
+  // ⋯ by role and width (P.08): the tablet band's Add step and Connect first, then Copy link, Select on a phone, the
+  // tree's verbs and Delete step. A reader has no ⋯: Copy link stands in the bar.
+  const menuItems = editable ? [
+    onAddStep && { label: t('roadmap.tablet.addStep'), icon: Plus, run: () => { act('addStep'); onAddStep(id); } },
+    onConnect && { label: t('roadmap.tablet.connect'), icon: Network, run: () => { act('connect'); onConnect(id); } },
+    stepLink && { label: STEP_DETAIL.copyLink, icon: Link, disabled: copyBusy, run: copyLink },
     onSelect && {
-      label: STEP_DETAIL.select, icon: StepIcons.select,
+      label: STEP_DETAIL.select, icon: SquareCheck,
       run: () => {
         selectingRef.current = true;
         act('select');
         onSelect(id);
       },
     },
-    editable && deletable && {
-      label: STEP_DETAIL.deleteStep, icon: StepIcons.trash, danger: true,
+    treeVerbs && !facts.opening && { label: t('roadmap.treePicker.title'), icon: Network, run: chooseTree },
+    treeVerbs && facts.opening && { label: t('roadmap.tree.menu.change'), icon: Network, run: chooseTree },
+    treeVerbs && facts.opening && {
+      label: t('roadmap.tree.menu.detach'), icon: Unlink,
+      run: () => {
+        setTree(null);
+        returnToTree();
+      },
+    },
+    deletable && {
+      label: STEP_DETAIL.deleteStep, icon: Trash2, danger: true,
       run: () => {
         act('delete');
         setDeleting(true);
       },
     },
-  ].filter(Boolean);
+  ].filter(Boolean) : [];
 
   const onKeyDown = (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.currentTarget.closest('[inert]')) return;
     event.preventDefault();
     event.stopPropagation();
     if (closeTreePicker.current) { closeTreePicker.current(); return; }
-    if (editingRef.current) { workspaceRef.current?.close(); return; }
-    if (inlineEditor?.active) { inlineEditor.host.cancel(); return; }
+    if (fieldEditor?.active) {
+      if (activeField === 'description') fieldEditor.save();
+      else fieldEditor.host.cancel();
+      return;
+    }
     if (copyRecovery) { dismissCopyRecovery(); return; }
     leaveRef.current();
-  };
-  const jumpTo = (section) => {
-    const scroll = scrollRef.current;
-    const target = layerRef.current.querySelector(`#${CSS.escape(sectionsId + '-' + section)}`);
-    if (!scroll || !target) return;
-    act('section', { section });
-    cancelAnimationFrame(sectionScroll.current);
-    const start = scroll.scrollTop;
-    const end = Math.max(0, Math.min(scroll.scrollHeight - scroll.clientHeight,
-      target.getBoundingClientRect().top - scroll.getBoundingClientRect().top + start));
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { scroll.scrollTop = end; return; }
-    const began = performance.now();
-    const advance = (now) => {
-      const portion = Math.min(1, (now - began) / 180);
-      scroll.scrollTop = start + (end - start) * (1 - Math.pow(1 - portion, 3));
-      if (portion < 1) sectionScroll.current = requestAnimationFrame(advance);
-    };
-    sectionScroll.current = requestAnimationFrame(advance);
   };
   const cancelDelete = () => { setDeleting(false); onDeletePrompt?.('cancel'); };
   const confirm = deleting ? {
@@ -511,27 +455,26 @@ export function StepDetail({
       onDelete(id);
     },
   } : null;
-  const fieldEditor = inlineEditor?.draft?.stepId === id ? inlineEditor : null;
-  const activeField = fieldEditor?.draft?.field;
-  useLayoutEffect(() => {
-    const scroll = scrollRef.current;
-    if (!viewport.keyboardVisible || !activeField || !scroll) return;
-    scroll.style.setProperty('--st-inline-text-height', `${scroll.clientHeight}px`);
-    const control = inlineEditor.host.input.current;
-    if (scroll.contains(control)) {
-      const bounds = scroll.getBoundingClientRect();
-      const field = control.getBoundingClientRect();
-      if (field.top < bounds.top || field.bottom > bounds.bottom) scroll.scrollTop += field.top - bounds.top;
-    }
-    return () => scroll.style.removeProperty('--st-inline-text-height');
-  }, [activeField, viewport.keyboardVisible, viewport.style?.top, viewport.style?.bottom, refusalShown]);
-  const fieldTrigger = (field, children, className = '') => <InlineFieldTrigger editor={editable ? inlineEditor : null} step={facts.step} field={field} className={className}>{children}</InlineFieldTrigger>;
+  const toggleRelation = (name, how = 'line') => {
+    const opening = !relations.has(name) || how === 'count';
+    if (opening) act('relation', { relation: name, door: how });
+    setRelations((shown) => {
+      const next = new Set(shown);
+      if (opening) next.add(name);
+      else next.delete(name);
+      return next;
+    });
+    if (how === 'count') requestAnimationFrame(() => document.getElementById(regionId(name))?.scrollIntoView({ block: 'nearest' }));
+  };
+
+  const start = (field) => (event) => inlineEditor.start(facts.step, field, event.currentTarget);
   const previous = trail.length > 1 ? tree.nodesById.get(trail[trail.length - 2]) : null;
   const backLabel = previous ? titleOf(previous) : cameFrom ?? roadmapTitle;
-  const liveChecked = checked && phone && workspace?.subtasks?.some((item) => item.id === checked.id && item.done);
   const description = facts.step.description?.trim() ?? '';
   const links = (facts.step.links ?? []).filter((link) => SAFE_URL.test(link.url));
-  const kind = hueOf(facts.step.color);
+  const editing = editable && inlineEditor;
+  const verb = <StepVerb facts={facts} editable={editable} phone={phone} progressBlocked={progressBlocked} onComplete={complete} onReset={reset} onOpenTree={openTree} />;
+  const hasVerb = stepVerbOf(facts, editable, openTree) !== null;
   const discard = async () => {
     if (discardNotice) return;
     setDiscardNotice(notice);
@@ -541,76 +484,23 @@ export function StepDetail({
   const preserveInteractionFocus = () => { if (copyAttempt.current) copyAttempt.current.focusOnFailure = false; };
   return (
     <DetailFocusContext.Provider value={detailFocus}>
-      <div ref={layerRef} style={viewport.style} className={`st-board-step-layer st-step-read-shell${phone ? ' is-phone' : ''}`} onClickCapture={swallowSecondPress} onKeyDown={copyRecovery ? onKeyDown : undefined}
+      <div ref={layerRef} style={viewport.style} className={`st-board-step-layer st-step-page${phone ? ' is-phone' : ''}`} onClickCapture={swallowSecondPress} onKeyDown={onKeyDown}
         onPointerDownCapture={preserveInteractionFocus} onKeyDownCapture={preserveInteractionFocus} onFocusCapture={preserveInteractionFocus}>
-        <article className={`st-step-document${activeField ? ' has-inline-editor' : ''}`} data-step-document-id={id} aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown}>
-          <header className="st-step-toolbar">
-            <button type="button" className="st-step-breadcrumb" aria-label={backTo({ screen: backLabel })} onClick={onBack}>
-              {phone || previous ? <StepIcons.back /> : <StepIcons.graph />}
-              <span>{backLabel}</span>
-              {!phone && !previous && <><StepIcons.chevron /><span>{t('roadmap.step.readStep')}</span></>}
+        <div ref={scrollRef} className="st-step-scroll" onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}>
+          <nav className={`st-step-bar${scrolled ? ' is-scrolled' : ''}`} aria-label={t('roadmap.step.bar')}>
+            <button type="button" className="st-step-back" aria-label={backTo({ screen: backLabel })} onClick={onBack}>
+              <ArrowLeft size={16} aria-hidden /><span>{backLabel}</span>
             </button>
-            {onOpenInGraph && <button type="button" className="st-step-graph-link" aria-label={STEP_DETAIL.openInGraph} onClick={openInGraph}>
-              <Crosshair size={16} aria-hidden /><span>{STEP_DETAIL.openInGraph}</span>
-            </button>}
-            {menuItems.length > 0 && <StepMenu items={menuItems} confirm={!phone ? confirm : null} />}
-            <button type="button" className="st-board-step-icon-button" aria-label={STEP_DETAIL.close} onClick={onClose}><StepIcons.close /></button>
-          </header>
-          {refusalShown && <div ref={refusalRef} className="st-step-refusal" onClickCapture={() => { refusalFocus.current = document.activeElement; }}>
-            <RefusedSync band={compactNotice ? 'phone' : breakpoint} {...notice} onDiscard={discard} disabled={Boolean(discardNotice)} />
-          </div>}
-          {landed && <p className="st-step-landed">{landed}</p>}
-          <div ref={scrollRef} className="st-step-document-scroll" onWheel={() => cancelAnimationFrame(sectionScroll.current)} onTouchStart={() => cancelAnimationFrame(sectionScroll.current)}>
-            <div className="st-step-read-heading">
-              <div className="st-step-read-tags">
-                {activeField === 'color' ? <InlineField editor={fieldEditor} field="color" /> : fieldTrigger('color', <><i style={{ background: kind.base }} />{kindLabel || facts.step.color}</>, 'st-step-kind-label')}
-                {activeField !== 'color' && <StatusRow facts={facts} />}
-              </div>
-              <div className="st-step-read-title">
-                {activeField === 'label' ? <><span id={titleId} className="st-step-announcement">{titleOf(facts.step)}</span><InlineField editor={fieldEditor} field="label" /></> : <h2 id={titleId} aria-label={titleOf(facts.step)} className="st-board-step-identity-title" tabIndex={-1}>{fieldTrigger('label', titleOf(facts.step))}</h2>}
-              </div>
+            <div className="st-step-corner">
+              {onOpenInGraph && <button type="button" className="st-step-graph" aria-label={phone ? STEP_DETAIL.openInGraph : undefined} onClick={openInGraph}>
+                <Crosshair size={16} aria-hidden />{!phone && <span>{STEP_DETAIL.openInGraph}</span>}
+              </button>}
+              {menuItems.length > 0 && <StepMenu items={menuItems} phone={phone} confirm={!phone ? confirm : null} control={treeControl} />}
+              {!editable && stepLink && <button type="button" className="st-step-icon" aria-label={STEP_DETAIL.copyLink} aria-disabled={copyBusy || undefined}
+                onClick={(event) => { if (!copyBusy) copyLink(event.currentTarget); }}><Link size={16} aria-hidden /></button>}
+              <button type="button" className="st-step-icon" aria-label={STEP_DETAIL.close} onClick={onClose}><X size={16} aria-hidden /></button>
             </div>
-            <div className="st-step-document-grid">
-              <section className="st-step-description-section">
-                <h3 className="st-step-section-title">{t('roadmap.step.description')}</h3>
-                {activeField === 'description' ? <InlineField editor={fieldEditor} field="description" /> : editable && inlineEditor
-                  ? fieldTrigger('description', <span className="st-board-step-description">{description || t('roadmap.inline.noDescription')}</span>, 'st-inline-description-trigger')
-                  : description && <p className="st-board-step-description">{description}</p>}
-                {links.length > 0 && <div className="st-board-step-links">{links.map((link, index) => (
-                  <a key={`${index}-${link.url}`} className="st-board-step-link" href={link.url} target="_blank" rel="noopener noreferrer">
-                    <StepIcons.copyLink /><span className="st-board-step-link-label">{link.label || link.url}</span><StepIcons.external />
-                  </a>
-                ))}</div>}
-              </section>
-              <aside className="st-step-relationships">
-                <Relationships facts={facts} onOpenStep={onOpenStep} onOpenTree={openTree} treeLink={treeLink}
-                  prerequisiteEditor={activeField === 'prerequisites' ? <InlineField editor={fieldEditor} field="prerequisites" /> : null}
-                  prerequisiteTrigger={editable && inlineEditor ? fieldTrigger('prerequisites', null, 'st-board-step-icon-button') : null}
-                  onViewBranch={editable && facts.column !== 'locked' ? () => { act('viewBranch'); onViewBranch(id); } : null} />
-                <nav className="st-step-section-links" aria-label={t('roadmap.step.sectionsLabel')}>
-                  {editable && <button type="button" onClick={() => jumpTo('workspace')}><Lock size={16} aria-hidden /><strong>{t('roadmap.step.myWorkspace')}</strong><span>{t('roadmap.step.private')}</span><StepIcons.chevron /></button>}
-                  <button type="button" onClick={() => jumpTo('history')}><Clock size={16} aria-hidden /><strong>{STEP_DETAIL.sections.history}</strong><StepIcons.chevron /></button>
-                </nav>
-              </aside>
-              {editable && <section id={`${sectionsId}-workspace`} className="st-step-workspace-section">
-                <h3 className="st-step-section-title"><Lock size={16} aria-hidden />{t('roadmap.step.myWorkspace')}<span>{t('roadmap.step.onlyYou')}</span></h3>
-                <StepWorkspace key={id} ref={workspaceRef} nodeId={id} title={titleOf(facts.step)} workspace={workspace}
-                  actions={workspaceActions} phone={phone} onEditing={setNoteEditing} onEditNote={() => act('editNote')}
-                  onChecked={(item) => { if (phone) setChecked(item.done ? null : { id: item.id, label: item.label }); }} />
-                {offersCompletion(workspace, facts) && <SubtaskOffer disabled={progressBlocked} onComplete={() => complete('completeFromSubtasks')} />}
-              </section>}
-              <section id={`${sectionsId}-history`} className="st-step-history-section">
-                <h3 className="st-step-section-title"><Clock size={16} aria-hidden />{STEP_DETAIL.sections.history}</h3>
-                <StepHistory history={history} nodeId={id} />
-              </section>
-            </div>
-          </div>
-          <span className="st-step-announcement st-board-step-checked-announcement" role="status" aria-live="polite" aria-atomic="true">{liveChecked && !noteEditing ? checkedToast({ item: checked.label }) : ''}</span>
-          {liveChecked && !noteEditing && <div className="st-board-step-checked"><StepIcons.statusDone /><span>{checkedToast({ item: checked.label })}</span>
-            <button type="button" onClick={() => { workspaceActions.onToggleSubtask(id, checked.id); setChecked(null); track('roadmap_board_workspace', { action: 'undo' }); }}>{LABELS.undo}</button>
-          </div>}
-          <div className="st-step-copy-anchor">
-            <span className="st-step-announcement st-step-copy-announcement" role="status" aria-live="polite" aria-atomic="true">{copyRecovery ? t('roadmap.step.copyFailed') : ''}</span>
+            <span className="st-step-announcement" role="status" aria-live="polite" aria-atomic="true">{copyRecovery ? t('roadmap.step.copyFailed') : ''}</span>
             {copyRecovery && <section ref={copyCard} className="st-step-copy-recovery" aria-labelledby={copyTitleId}
               onKeyDown={(event) => {
                 if (event.key !== 'Escape' || event.defaultPrevented) return;
@@ -620,7 +510,7 @@ export function StepDetail({
               }}>
               <header>
                 <h3 id={copyTitleId}>{t('roadmap.step.copyFailed')}</h3>
-                <button type="button" className="st-board-step-icon-button" aria-label={t('roadmap.common.close')} onClick={dismissCopyRecovery}><StepIcons.close /></button>
+                <button type="button" className="st-step-icon" aria-label={t('roadmap.common.close')} onClick={dismissCopyRecovery}><X size={16} aria-hidden /></button>
               </header>
               <p>{copyRecovery.revealed ? t('roadmap.step.copyManually') : t('roadmap.step.copyRecovery')}</p>
               {copyRecovery.revealed && <>
@@ -628,11 +518,11 @@ export function StepDetail({
                 <input ref={copyField} id={copyFieldId} type="text" readOnly value={copyScope.link} spellCheck={false} />
               </>}
               <div className="st-step-copy-actions">
-                <button ref={copyRetry} type="button" className="st-board-step-action st-board-step-action--secondary" aria-disabled={copyBusy} onClick={(event) => {
+                <button ref={copyRetry} type="button" className="st-step-button" aria-disabled={copyBusy} onClick={(event) => {
                   event.currentTarget.focus({ preventScroll: true });
                   copyLink();
                 }}>{t('roadmap.common.tryAgain')}</button>
-                <button type="button" className="st-board-step-action st-board-step-action--secondary" onClick={() => {
+                <button type="button" className="st-step-button" onClick={() => {
                   if (copyRecovery.revealed) {
                     copyField.current.focus();
                     copyField.current.select();
@@ -644,328 +534,177 @@ export function StepDetail({
                 }}>{copyRecovery.revealed ? t('roadmap.step.selectLink') : t('roadmap.step.showLink')}</button>
               </div>
             </section>}
-          </div>
-          {activeField && <InlineFieldActions editor={fieldEditor} />}
-          <footer className="st-step-pinned-actions">
-            {!(phone && outcome) && <span className="st-step-shared-label"><Users size={14} aria-hidden />{t('roadmap.step.sharedStep')}</span>}
-            <p className="st-board-step-outcome" role="status">{outcome?.line ?? ''}</p>
-            {editable && outcome?.undoable && <button type="button" className="st-board-step-undo st-board-step-action st-board-step-action--secondary" disabled={progressBlocked} onClick={undo}><Undo2 size={18} aria-hidden />{LABELS.undo}</button>}
-            {editable && !noteEditing && <StepActions facts={facts} phone={phone} progressBlocked={progressBlocked} onComplete={() => complete('complete')} onReset={reset} onOpenTree={openTree} />}
-            {!editable && facts.opening?.owned && openTree && <div className="st-board-step-buttons"><TreeBand facts={facts} onOpenTree={openTree} /></div>}
-          </footer>
-          {phone && <div className="st-step-phone-coach" aria-hidden />}
-          {phone && confirm && <DeleteConfirmation confirm={confirm} phone />}
-          {picker && <div className="st-step-picker-host" onPointerDown={(event) => { if (event.target === event.currentTarget) { event.preventDefault(); closePicker(); } }}>{picker}</div>}
-        </article>
-        {!phone && !onAskCoach && <aside className={`st-step-coach${coachOpen ? ' is-expanded' : ''}`} aria-label={t('roadmap.step.coach')}>
-          <header>
-            {coachOpen && <h2>{t('roadmap.step.coach')}</h2>}
-            <button type="button" aria-label={coachOpen ? t('roadmap.step.collapseCoach') : t('roadmap.step.expandCoach')} aria-expanded={coachOpen}
-              onClick={() => { act(coachOpen ? 'collapseCoach' : 'expandCoach'); setCoachOpen(!coachOpen); }}>
-              {coachOpen ? <PanelRightClose size={20} aria-hidden /> : <><PanelRightOpen size={20} aria-hidden /><span>{t('roadmap.step.coach')}</span></>}
-            </button>
-          </header>
-        </aside>}
+          </nav>
+          <article className={`st-step-article${activeField ? ' has-inline-editor' : ''}`} data-step-document-id={id} aria-labelledby={titleId} tabIndex={-1}>
+            {refusalShown && <div ref={refusalRef} className="st-step-refusal" onClickCapture={() => { refusalFocus.current = document.activeElement; }}>
+              <RefusedSync band={phone ? 'phone' : breakpoint} {...notice} onDiscard={discard} disabled={Boolean(discardNotice)} />
+            </div>}
+            {landed && <p className="st-step-landed">{landed}</p>}
+            <header className="st-step-head">
+              {activeField === 'label'
+                ? <><span id={titleId} className="st-step-announcement">{titleOf(facts.step)}</span><InlineField editor={fieldEditor} field="label" /></>
+                : <h2 id={titleId} aria-label={titleOf(facts.step)} className="st-step-title" tabIndex={-1}>
+                  {editing ? <button type="button" className="st-step-title-trigger" data-step-field="label" aria-label={t('roadmap.inline.editName')} onClick={start('label')}>
+                    {titleOf(facts.step)}<Pencil size={16} aria-hidden />
+                  </button> : titleOf(facts.step)}
+                </h2>}
+              <div className="st-step-meta-row">
+                <div className="st-step-meta">
+                  <StepState facts={facts} />
+                  <span className="st-step-meta-dot" aria-hidden>·</span>
+                  <span className="st-step-kind-anchor">
+                    {editing ? (
+                      <button ref={kindRef} type="button" className="st-step-kind" data-step-field="color" aria-haspopup="menu" aria-expanded={activeField === 'color'}
+                        aria-label={t('roadmap.step.kindLabel', { kind: kindLabel || facts.step.color })}
+                        onClick={(event) => (activeField === 'color' ? fieldEditor.host.cancel() : start('color')(event))}>
+                        <i className="st-step-kind-dot" style={{ background: hueOf(facts.step.color).base }} aria-hidden />{kindLabel || facts.step.color}
+                      </button>
+                    ) : <span className="st-step-kind"><i className="st-step-kind-dot" style={{ background: hueOf(facts.step.color).base }} aria-hidden />{kindLabel || facts.step.color}</span>}
+                    {activeField === 'color' && <InlineField editor={fieldEditor} field="color" anchor={kindRef} />}
+                  </span>
+                  <StepCount facts={facts} workspace={editable ? workspace : null} requiresId={regionId('requires')} requiresOpen={relations.has('requires')}
+                    onOpenRequires={() => toggleRelation('requires', 'count')} />
+                </div>
+                {!phone && verb}
+              </div>
+            </header>
+
+            <div className="st-step-text">
+              {activeField === 'description' ? <InlineField editor={fieldEditor} field="description" />
+                : description ? (
+                  <div className={`st-step-description${editing ? ' st-step-editable' : ''}${described ? ' st-step-fade' : ''}`} onClick={editing ? (event) => {
+                    if (event.target.closest('a, button') || !window.getSelection()?.isCollapsed) return;
+                    inlineEditor.start(facts.step, 'description', event.currentTarget.querySelector('[data-step-field="description"]'));
+                  } : undefined}>
+                    <div className="st-step-prose">{description}</div>
+                    {editing && <button type="button" className="st-step-pencil" data-step-field="description" aria-label={t('roadmap.inline.editDescription')} onClick={start('description')}>
+                      <Pencil size={16} aria-hidden />
+                    </button>}
+                  </div>
+                ) : editing && <AddRow label={t('roadmap.inline.noDescription')} field="description" onClick={start('description')} />}
+              {links.length > 0 && <ul className="st-step-links" aria-label={t('roadmap.step.stepLinks')}>{links.map((link, index) => (
+                <li key={`${index}-${link.url}`} className="st-step-link-row"><LinkRow url={link.url} label={link.label} /></li>
+              ))}</ul>}
+            </div>
+
+            {editable && <StepWorkspace key={id} nodeId={id} workspace={workspace} actions={workspaceActions} editable={editable}
+              onEditing={setNoteEditing} onEditNote={() => act('editNote')} onChecked={checked} />}
+
+            <StepRelations facts={facts} history={history} open={relations} regionId={regionId} onToggle={toggleRelation} onOpenStep={onOpenStep}
+              requirements={editing ? {
+                editor: activeField === 'prerequisites' ? <InlineField editor={fieldEditor} field="prerequisites" /> : null,
+                trigger: <AddRow label={t('roadmap.inline.editPrerequisites')} icon={Pencil} field="prerequisites" onClick={start('prerequisites')} />,
+              } : null}
+              onShowOnBoard={editable && facts.column !== 'locked' ? () => { act('viewBranch'); onViewBranch(id); } : null}
+              onAskCoach={askCoach && ((opener) => askCoach('line', opener))} />
+          </article>
+          {phone && hasVerb && (
+            <div className="st-step-reach-band">
+              {askCoach && <button type="button" className="st-step-band-coach" aria-label={t('roadmap.step.askCoachAbout')} onClick={(event) => askCoach('band', event.currentTarget)}>
+                <Sparkle size={20} aria-hidden />
+              </button>}
+              {verb}
+            </div>
+          )}
+        </div>
+        {phone && confirm && <DeleteConfirmation confirm={confirm} phone />}
+        {picker && <div className="st-step-picker-host" onPointerDown={(event) => { if (event.target === event.currentTarget) { event.preventDefault(); closePicker(); } }}>{picker}</div>}
       </div>
     </DetailFocusContext.Provider>
   );
 }
 
-function Relationships({ facts, onOpenStep, onOpenTree, treeLink, onViewBranch, prerequisiteEditor, prerequisiteTrigger }) {
-  const needing = facts.column === 'locked';
+// The step's state as the meta line opens with it, in ink: the focus target after Complete, Reset and their Undo.
+function StepState({ facts }) {
+  const Glyph = STATE_GLYPHS[facts.column];
   return (
-    <>
-      {(facts.prerequisites.length > 0 || prerequisiteTrigger || prerequisiteEditor) && (
-        <section className="st-board-step-relations">
-          <h3 className="st-board-step-heading">
-            <span>{t('roadmap.step.requires')}</span>
-            <span className="st-board-step-heading-count">{t('roadmap.step.requiresDone', { done: formatCount(facts.prerequisitesDone), total: formatCount(facts.prerequisites.length) })}</span>
-            {!prerequisiteEditor && prerequisiteTrigger}
-          </h3>
-          {prerequisiteEditor || facts.prerequisites.map((related) => (
-            <RelationRow key={related.id} related={related} need={needing && related.column !== 'done'} onOpen={onOpenStep} />
-          ))}
-        </section>
-      )}
-      {facts.unlocks.length > 0 && (
-        <section className="st-board-step-relations">
-          <h3 className="st-board-step-heading">
-            <span>{t('roadmap.step.opens')}</span>
-            <span className="st-board-step-heading-count">{t('roadmap.step.opensCount', { count: facts.unlocks.length })}</span>
-          </h3>
-          {facts.unlocks.map((related) => <RelationRow key={related.id} related={related} onOpen={onOpenStep} />)}
-        </section>
-      )}
-      {!facts.opening?.owned && (facts.opening?.read || treeLink) && <TreeSection facts={facts} onOpen={onOpenTree} link={treeLink} />}
-      {onViewBranch && (
-        <div className="st-board-step-explore">
-          <button type="button" className="st-board-step-view-branch" onClick={onViewBranch}>{STEP_DETAIL.viewBranch}</button>
-        </div>
-      )}
-    </>
+    <span className={`st-board-step-status st-board-step-status--${facts.column}`} tabIndex={-1}>
+      <Glyph size={16} aria-hidden /><strong>{COLUMN_TITLES[facts.column]}</strong>
+    </span>
   );
 }
 
-// The step's derived column with its leading glyph.
-function StatusRow({ facts }) {
-  const Glyph = STATUS_GLYPHS[facts.column];
-  const label = facts.column === 'locked' ? lockedStatus({ toGo: facts.toGo }) : COLUMN_TITLES[facts.column];
-  return (
-    <div className={`st-board-step-status st-board-step-status--${facts.column}`} tabIndex={-1}>
-      <div className="st-board-step-status-row">
-        <span className="st-board-step-status-glyph"><Glyph /></span>
-        <span className="st-board-step-status-label">{label}</span>
-      </div>
-    </div>
-  );
+// The meta line's count (P.09): what a locked step still owes, which opens Requires; how far the tree a step opens is;
+// else, to its owner, the subtasks still to go.
+function StepCount({ facts, workspace, requiresId, requiresOpen, onOpenRequires }) {
+  const dot = <span className="st-step-meta-dot" aria-hidden>·</span>;
+  if (facts.column === 'locked') {
+    return <>{dot}<button type="button" className="st-step-count st-step-count--needs" aria-controls={requiresId} aria-expanded={requiresOpen}
+      aria-label={t('roadmap.step.stepsLeft', { count: facts.toGo, shown: formatCount(facts.toGo) })} onClick={onOpenRequires}>
+      {t('roadmap.step.toGo', { count: facts.toGo, shown: formatCount(facts.toGo) })}
+    </button></>;
+  }
+  const state = facts.opening ? treeState(facts.opening, facts.roadmap) : null;
+  if (state) return <>{dot}<span className="st-step-count"><Network size={16} aria-hidden />{state}</span></>;
+  const subtasks = workspace?.subtasks ?? [];
+  if (facts.column !== 'upNext' || subtasks.length === 0) return null;
+  const left = subtasks.filter((item) => !item.done).length;
+  if (left === 0) return <>{dot}<span className="st-step-count"><SquareCheck size={16} aria-hidden />{STEP_DETAIL.subtaskOffer.body}</span></>;
+  return <>{dot}<span className="st-step-count" aria-label={t('roadmap.step.subtasksLeft', { count: left, shown: formatCount(left) })}>
+    <SquareCheck size={16} aria-hidden /><span aria-hidden>{t('roadmap.step.toGo', { count: left, shown: formatCount(left) })}</span>
+  </span></>;
 }
 
-// A step this one needs or opens; a locked step's unmet needs carry their own column, since they are the way through.
-function RelationRow({ related, need = false, onOpen }) {
-  const Glyph = ROW_GLYPHS[related.column];
-  return (
-    <button
-      type="button"
-      className={`st-board-step-row${need ? ' st-board-step-row--need' : ''}`}
-      aria-label={t('roadmap.step.relatedLabel', { step: titleOf(related.step), state: STATE_WORDS[related.column] })}
-      onClick={() => onOpen(related.id)}
-    >
-      <span className={`st-board-step-row-glyph st-board-step-row-glyph--${related.column}`}><Glyph /></span>
-      <span className="st-board-step-row-label">{titleOf(related.step)}</span>
-      <span className="st-board-step-row-state">{COLUMN_TITLES[related.column]}</span>
-      <span className="st-board-step-row-chevron"><StepIcons.chevron /></span>
-    </button>
-  );
+// The step's one verb: the way into the tree it opens, Complete on a step up next, Reset on a done one; a locked step has
+// none, and a reader only the way into a subtree the step owns.
+function stepVerbOf(facts, editable, openTree) {
+  if (!facts.takesMark) return openTree && (editable || facts.opening?.owned) ? 'tree' : null;
+  if (!editable) return null;
+  return { upNext: 'complete', done: 'reset', locked: null }[facts.column];
 }
 
-// The tree a step opens, after what it needs and unlocks: the row goes into the tree, and one line says what completes
-// the step. A tree nothing was read of shows no row, as every line of it would be a guess. `link` is the holder's way to
-// attach, change and detach: with it the section stands on a step that opens no tree, as None and a +.
-function TreeSection({ facts, onOpen, link }) {
-  const { opening } = facts;
-  const Row = onOpen ? 'button' : 'div';
-  return (
-    <section className="st-board-step-relations st-board-step-relations--tree">
-      {link ? <TreeHeading facts={facts} link={link} /> : <h3 className="st-board-step-heading"><span>{TREE.heading}</span></h3>}
-      {opening?.read && (
-        <>
-          <Row className={`st-board-step-tree st-board-step-tree--${opening.face}`} {...(onOpen ? { type: 'button', onClick: onOpen, 'aria-label': openTreeStated(opening, facts.roadmap) } : {})}>
-            <span className="st-board-step-tree-glyph"><OpeningGlyph face={opening.face} size={16} check /></span>
-            <span className="st-board-step-tree-facts">
-              <span className="st-board-step-tree-title">{treeTitle(opening)}</span>
-              <span className="st-board-step-tree-state">{treeState(opening, facts.roadmap)}</span>
-              {opening.total > 0 && <OpeningBar opening={opening} />}
-            </span>
-            {onOpen && <span className="st-board-step-tree-chevron"><StepIcons.chevron /></span>}
-          </Row>
-          <p className="st-board-step-tree-rule">{treeRule(facts, Boolean(link))}</p>
-        </>
-      )}
-    </section>
-  );
-}
-
-// The Tree heading with the holder's control (28.54, 28.57): None and the + that attaches a tree, or the ⋯ over Change
-// tree and Detach tree. The footnote's mark clause stands only where a mark was set aside.
-function TreeHeading({ facts, link }) {
-  const { opening, marked } = facts;
-  if (!opening) {
+function StepVerb({ facts, editable, phone, progressBlocked, onComplete, onReset, onOpenTree }) {
+  const [previewing, setPreviewing] = useState(false);
+  const previewId = useId();
+  const verb = stepVerbOf(facts, editable, onOpenTree);
+  if (verb === 'tree') {
+    const forward = facts.opening.workable && facts.column === 'upNext';
     return (
-      <div className="st-board-step-tree-heading">
-        <h3 className="st-board-step-heading">
-          <span>{TREE.heading}</span>
-          <span className="st-board-step-heading-count">{t('roadmap.tree.none')}</span>
-        </h3>
-        <button ref={link.control} type="button" className="st-board-step-icon-button" aria-label={t('roadmap.treePicker.title')} onClick={link.choose}>
-          <StepIcons.add />
-        </button>
-      </div>
+      <button key="tree" type="button" className={`st-step-verb${forward ? ' st-step-verb--ink' : ''}`} onClick={onOpenTree}>
+        <Network size={16} aria-hidden />{openTreeLabel(facts.opening)}
+      </button>
     );
   }
-  const named = marked ? t('roadmap.tree.menu.footnoteMark', { tree: opening.title }) : t('roadmap.tree.menu.footnote', { tree: opening.title });
-  const unnamed = marked ? t('roadmap.tree.menu.footnoteUnnamedMark') : t('roadmap.tree.menu.footnoteUnnamed');
-  return (
-    <div className="st-board-step-tree-heading">
-      <h3 className="st-board-step-heading"><span>{TREE.heading}</span></h3>
-      <TreeMenu link={link} title={opening.title} footnote={opening.title ? named : unnamed} />
-    </div>
-  );
-}
-
-// The Tree heading's ⋯ (28.58, 28.65). From 744px a menu under the heading, standing in the step's layer so the
-// scrolling step does not clip it, and gone once that scrolls; on phones a sheet over the whole screen with both rows
-// in the reach band. Detaching destroys nothing, so no row is danger-toned and none asks.
-function TreeMenu({ link, title, footnote }) {
-  const [place, setPlace] = useState(null);
-  const box = useRef(null);
-  const noteId = useId();
-  const open = place !== null;
-  const rows = [
-    { label: t('roadmap.tree.menu.change'), icon: StepIcons.graph, run: link.choose },
-    { label: t('roadmap.tree.menu.detach'), icon: StepIcons.close, run: link.detach },
-  ];
-  const close = () => {
-    setPlace(null);
-    link.control.current?.focus();
-  };
-
-  useEffect(() => {
-    if (!open || link.phone) return undefined;
-    box.current.querySelector('[role="menuitem"]').focus();
-    const away = (event) => {
-      if (!box.current?.contains(event.target) && !link.control.current?.contains(event.target)) setPlace(null);
-    };
-    const moved = () => setPlace(null);
-    window.addEventListener('pointerdown', away);
-    window.addEventListener('resize', moved);
-    window.addEventListener('scroll', moved, true);
-    return () => {
-      window.removeEventListener('pointerdown', away);
-      window.removeEventListener('resize', moved);
-      window.removeEventListener('scroll', moved, true);
-    };
-  }, [open, link.phone]);
-
-  const items = (className, role) => rows.map((row) => (
-    <button key={row.label} type="button" role={role} className={className} onClick={() => {
-      close();
-      row.run();
-    }}>
-      <row.icon />
-      {row.label}
-    </button>
-  ));
-
-  return (
-    <>
-      <button
-        ref={link.control}
-        type="button"
-        className="st-board-step-icon-button"
-        aria-label={t('roadmap.tree.menu.actions')}
-        aria-haspopup={link.phone ? 'dialog' : 'menu'}
-        aria-expanded={open}
-        onClick={() => {
-          const under = link.control.current.getBoundingClientRect();
-          const layer = link.layer.current.getBoundingClientRect();
-          setPlace(open ? null : { top: under.bottom + 4 - layer.top, right: layer.right - under.right });
-        }}
-      >
-        <StepIcons.more />
+  if (verb === 'complete') {
+    return (
+      <button key="complete" type="button" className="st-step-verb st-step-verb--ink" disabled={progressBlocked} onClick={onComplete}>
+        <Check size={16} aria-hidden />{STEP_DETAIL.complete}
       </button>
-      {open && !link.phone && createPortal(
-        <div ref={box} className="st-board-step-tree-menu" style={place}
-          onKeyDown={(event) => handleMenuKey(event, { root: box.current, onEscape: close, onTab: () => setPlace(null) })}>
-          <div role="menu" aria-describedby={noteId}>{items('st-board-step-menu-item', 'menuitem')}</div>
-          <p id={noteId} className="st-board-step-tree-footnote">{footnote}</p>
-        </div>,
-        link.layer.current,
-      )}
-      {open && link.phone && (
-        <Sheet host={document.body} variant="tree" title={title || TREE.heading} onClose={close}
-          headingStart={title ? <span className="st-board-tree-sheet-eyebrow">{TREE.heading}</span> : null}>
-          {items('st-board-tree-sheet-row')}
-          <p className="st-board-tree-sheet-footnote">{footnote}</p>
-        </Sheet>
-      )}
-    </>
-  );
-}
-
-// What completes a step that opens a tree: the one thing in the way first, then what it still needs, then its tree.
-// Where the person can detach, a loop and a missing tree say the way out.
-function treeRule({ opening, column, needs, roadmap }, detachable) {
-  const tree = opening.title;
-  if (opening.face === 'missing') return detachable ? t('roadmap.tree.rule.missingChoose') : t('roadmap.tree.rule.missing');
-  if (opening.face === 'complete') return t('roadmap.tree.rule.complete', { tree });
-  if (opening.face === 'loop') return detachable ? t('roadmap.tree.rule.loopDetach', { roadmap }) : t('roadmap.tree.rule.loop', { roadmap });
-  if (opening.face === 'empty') return t('roadmap.tree.rule.empty');
-  if (column !== 'locked') return t('roadmap.tree.rule.open', { tree });
-  if (needs.length === 1) return t('roadmap.tree.rule.locked', { step: titleOf(needs[0]), tree });
-  return t('roadmap.tree.rule.lockedMore', { step: titleOf(needs[0]), extra: formatCount(needs.length - 1), tree });
-}
-
-// Up next offers Complete; Done offers Reset, secondary, previewing what it returns to Locked. A step that opens a tree
-// offers neither: where they sat it says what completes it, beside the way into the tree.
-function StepActions({ facts, phone, progressBlocked, onComplete, onReset, onOpenTree }) {
-  const [previewing, setPreviewing] = useState(false);
-  const preview = previewing && facts.takesMark && facts.column === 'done' ? resetPreview({ relocked: facts.relocks }) : null;
-  if (facts.takesMark && facts.column === 'locked') return null;
-  return (
-    <>
-      {preview && <p className="st-board-step-preview">{preview}</p>}
-      <div className="st-board-step-buttons">
-        {!facts.takesMark && <TreeBand facts={facts} onOpenTree={onOpenTree} />}
-        {facts.takesMark && facts.column === 'upNext' && (
-          <button type="button" className="st-board-step-action st-board-step-action--primary" disabled={progressBlocked} onClick={onComplete}>
-            {STEP_DETAIL.complete}
-          </button>
-        )}
-        {facts.takesMark && facts.column === 'done' && (
-          <button
-            type="button"
-            className="st-board-step-action st-board-step-action--secondary"
-            disabled={progressBlocked}
-            onClick={onReset}
-            onPointerEnter={phone ? undefined : () => setPreviewing(true)}
-            onPointerLeave={() => setPreviewing(false)}
-            onFocus={() => setPreviewing(true)}
-            onBlur={() => setPreviewing(false)}
-          >
-            {STEP_DETAIL.reset}
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
-
-// Going in is primary only while it is the way forward: the step up next, and nothing in its tree's way.
-function TreeBand({ facts, onOpenTree }) {
-  const { opening, column, toGo } = facts;
-  const words = opening.owned ? treeState(opening, facts.roadmap) : treeBand(opening, { column, toGo });
-  const forward = opening.workable && column === 'upNext';
-  const waiting = opening.workable && column === 'locked';
-  return (
-    <>
-      {words && (
-        <span className={`st-board-step-tree-band st-board-step-tree-band--${opening.face}`}>
-          {waiting ? <StepIcons.statusLocked /> : <OpeningGlyph face={opening.face} size={14} />}
-          {words}
-        </span>
-      )}
-      {onOpenTree && (
-        <button type="button" className={`st-board-step-action st-board-step-action--tree st-board-step-action--${forward ? 'primary' : 'secondary'}`} onClick={onOpenTree}>
-          {openTreeLabel(opening)}
+    );
+  }
+  if (verb === 'reset') {
+    const preview = previewing ? resetPreview({ relocked: facts.relocks }) : null;
+    return (
+      <span key="reset" className="st-step-verb-anchor">
+        <button type="button" className="st-step-verb" disabled={progressBlocked} onClick={onReset} aria-describedby={preview ? previewId : undefined}
+          onPointerEnter={phone ? undefined : () => setPreviewing(true)} onPointerLeave={() => setPreviewing(false)}
+          onFocus={() => setPreviewing(true)} onBlur={() => setPreviewing(false)}>
+          {STEP_DETAIL.reset}
         </button>
-      )}
-    </>
-  );
+        {preview && <span id={previewId} role="tooltip" className="st-step-tooltip">{preview}</span>}
+      </span>
+    );
+  }
+  return null;
 }
 
-function SubtaskOffer({ onComplete, disabled }) {
-  return (
-    <div className="st-board-step-offer">
-      <span className="st-board-step-offer-glyph"><StepIcons.offer /></span>
-      <span className="st-board-step-offer-body">{STEP_DETAIL.subtaskOffer.body}</span>
-      <button type="button" className="st-board-step-offer-action" disabled={disabled} onClick={onComplete}>{STEP_DETAIL.subtaskOffer.action}</button>
-    </div>
-  );
-}
-
-// The ⋯ popover: it closes on a choice, on Escape (focus back on ⋯), on a pointer landing outside it and on focus landing
-// apart from it, as when a key of the room opens Coach.
-function StepMenu({ items, confirm }) {
+// ⋯: a popover under it from 744px, a bottom sheet on a phone. It closes on a choice, on Escape (focus back on ⋯), on a
+// press outside it and on focus landing apart from it, as when a key of the room opens Coach.
+function StepMenu({ items, phone, confirm, control }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
+  const list = useRef(null);
   const opener = useRef(null);
 
   useEffect(() => {
     if (!open) return undefined;
-    box.current.querySelector('[role="menuitem"]')?.focus();
-    const away = (event) => { if (!box.current?.contains(event.target)) setOpen(false); };
+    list.current.querySelector('[role="menuitem"]')?.focus();
+    const away = (event) => { if (!box.current?.contains(event.target) && !list.current?.contains(event.target)) setOpen(false); };
     // WebKit moves focus to what holds the menu as an item is pressed, which is no leaving.
-    const apart = (event) => { if (!box.current?.contains(event.target) && !event.target.contains?.(box.current)) setOpen(false); };
+    const apart = (event) => {
+      const inside = box.current?.contains(event.target) || list.current?.contains(event.target);
+      if (!inside && !event.target.contains?.(list.current)) setOpen(false);
+    };
     window.addEventListener('pointerdown', away);
     window.addEventListener('focusin', apart);
     return () => {
@@ -974,55 +713,69 @@ function StepMenu({ items, confirm }) {
     };
   }, [open]);
 
-  const onKeyDown = (event) => handleMenuKey(event, {
-    root: box.current,
-    onEscape: () => {
-      setOpen(false);
-      opener.current.focus();
-    },
-    onTab: () => setOpen(false),
-  });
+  const close = () => {
+    setOpen(false);
+    opener.current.focus();
+  };
+  const onKeyDown = (event) => {
+    if (phone && event.key === 'Tab') {
+      wrapTab(event, list.current);
+      return;
+    }
+    handleMenuKey(event, { root: list.current, onEscape: close, onTab: () => setOpen(false) });
+  };
+  const rows = items.map((item) => (
+    <button
+      key={item.label}
+      type="button"
+      role="menuitem"
+      aria-disabled={item.disabled || undefined}
+      className={`st-step-menu-item${item.danger ? ' st-step-menu-item--danger' : ''}`}
+      onClick={(event) => {
+        if (item.disabled) return;
+        setOpen(false);
+        opener.current.focus();
+        item.run(event.currentTarget, opener.current);
+      }}
+    >
+      <item.icon size={16} aria-hidden />
+      {item.label}
+    </button>
+  ));
 
   return (
-    <div className="st-board-step-menu" ref={box}>
+    <div className="st-step-menu" ref={box}>
       <button
-        ref={opener}
+        ref={(element) => {
+          opener.current = element;
+          control.current = element;
+        }}
         type="button"
-        className="st-board-step-icon-button"
+        className="st-step-icon"
         aria-label={STEP_DETAIL.more}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((shown) => !shown)}
       >
-        <StepIcons.more />
+        <Ellipsis size={16} aria-hidden />
       </button>
       {confirm && <DeleteConfirmation confirm={confirm} />}
-      {open && (
-        <div className="st-board-step-menu-list" role="menu" onKeyDown={onKeyDown}>
-          {items.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              aria-disabled={item.disabled || undefined}
-              className={`st-board-step-menu-item${item.danger ? ' st-board-step-menu-item--danger' : ''}`}
-              onClick={(event) => {
-                if (item.disabled) return;
-                setOpen(false);
-                opener.current.focus();
-                item.run(event.currentTarget, opener.current);
-              }}
-            >
-              <item.icon />
-              {item.label}
-            </button>
-          ))}
+      {open && !phone && <div ref={list} className="st-step-menu-list" role="menu" onKeyDown={onKeyDown}>{rows}</div>}
+      {open && phone && (
+        <div className="st-step-sheet-layer">
+          <div className="st-step-sheet-scrim" aria-hidden onClick={() => setOpen(false)} />
+          <div ref={list} className="st-step-sheet" role="menu" aria-label={STEP_DETAIL.more} onKeyDown={onKeyDown}>
+            <span className="st-step-sheet-grabber" aria-hidden />
+            {rows}
+          </div>
         </div>
       )}
     </div>
   );
 }
 
+// Delete's question: anchored to ⋯ from 744px, a bottom sheet over a scrim on a phone, where Cancel is the widest target
+// and Delete the secondary slot. Everything else is inert while it asks; Escape cancels.
 function DeleteConfirmation({ confirm, phone = false }) {
   const ref = useRef(null);
   const title = useId();
@@ -1054,8 +807,8 @@ function DeleteConfirmation({ confirm, phone = false }) {
     };
   }, []);
   return (
-    <div className={phone ? 'st-board-delete-overlay' : undefined}>
-      <div ref={ref} className={`st-board-delete${phone ? ' st-board-delete--phone' : ''}`} role="alertdialog" aria-modal="true" aria-labelledby={title} aria-describedby={description}
+    <div className={phone ? 'st-step-delete-overlay' : undefined}>
+      <div ref={ref} className={`st-step-delete${phone ? ' st-step-delete--phone' : ''}`} role="alertdialog" aria-modal="true" aria-labelledby={title} aria-describedby={description}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault();
@@ -1067,9 +820,9 @@ function DeleteConfirmation({ confirm, phone = false }) {
         }}>
         <h3 id={title}>{confirm.title}</h3>
         <p id={description}>{confirm.cost}</p>
-        <div className="st-board-delete-buttons">
-          <button type="button" onClick={confirm.cancel}>{DELETE_CONFIRM.cancel}</button>
-          <button type="button" className="st-board-delete-danger" onClick={confirm.remove}>{DELETE_CONFIRM.delete}</button>
+        <div className="st-step-delete-buttons">
+          <button type="button" className="st-step-button" onClick={confirm.cancel}>{DELETE_CONFIRM.cancel}</button>
+          <button type="button" className="st-step-button st-step-button--danger" onClick={confirm.remove}>{DELETE_CONFIRM.delete}</button>
         </div>
       </div>
     </div>

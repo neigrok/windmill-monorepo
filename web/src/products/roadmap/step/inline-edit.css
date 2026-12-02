@@ -1,39 +1,208 @@
-.st-inline-trigger { display: inline-flex; align-items: center; gap: 8px; min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.st-inline-trigger:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; border-radius: var(--radius-mark); }
-.st-inline-trigger svg { flex-shrink: 0; color: var(--text-secondary); }
-.st-inline-description-trigger { display: block; width: 100%; }
-.st-inline-description-trigger .st-board-step-description { display: block; white-space: pre-wrap; }
-.st-inline-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; width: 100%; }
-.st-inline-label, .st-draft-meta { font: 700 12px/18px var(--font-text); color: var(--text-secondary); }
-.st-inline-field > input, .st-inline-field > textarea, .st-draft-recovery textarea, .st-unavailable-draft textarea { box-sizing: border-box; width: 100%; border: 1px solid var(--border-default); border-radius: var(--radius-surface); padding: 16px; color: var(--text-secondary); background: var(--surface-card); font: 400 16px/24px var(--font-text); }
-.st-inline-field > input { min-height: 60px; }
-.st-inline-field > textarea { height: 184px; resize: vertical; min-height: 88px; max-height: var(--st-inline-text-height, none); }
-.st-inline-field > input:focus, .st-inline-field > textarea:focus { outline: 2px solid var(--text-primary); outline-offset: -2px; }
-.st-inline-field p { margin: 0; }
-.st-inline-field--color [role="radiogroup"] { display: flex; flex-wrap: wrap; gap: 8px; }
-.st-inline-notice { padding: 16px; border-radius: var(--radius-surface); background: var(--surface-sunken); font: 400 16px/24px var(--font-text); }
-.st-inline-notice > strong { font: 700 12px/18px var(--font-text); color: var(--text-secondary); }
-.st-inline-notice > p { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.st-inline-notice > button { margin-top: 4px; }
-.st-inline-actions { display: flex; justify-content: space-between; align-items: center; flex: none; gap: 12px; }
-.st-inline-actions--inline { display: none; margin-top: 8px; }
-.st-inline-actions--pinned { min-height: 72px; padding: 8px 24px; box-sizing: border-box; background: var(--st-step-paper); }
-.has-inline-editor > .st-step-pinned-actions { display: none; }
-.st-inline-prerequisite-list { display: flex; flex-direction: column; gap: 12px; max-height: 360px; overflow: auto; }
-.st-inline-prerequisite { display: flex; gap: 10px; align-items: center; padding: 10px 12px; min-height: 58px; text-align: left; border: 1px solid var(--border-default); border-radius: var(--radius-surface); background: var(--st-step-paper); color: var(--text-primary); cursor: pointer; }
-.st-inline-prerequisite > span:last-child { display: flex; flex-direction: column; min-width: 0; }
-.st-inline-prerequisite strong { font: 700 15px/20px var(--font-text); overflow-wrap: anywhere; }
-.st-inline-prerequisite small { font: 400 12px/16px var(--font-text); color: var(--text-secondary); }
-.st-inline-check { width: 16px; min-width: 16px; height: 16px; border: 1px solid var(--border-default); border-radius: var(--radius-mark); display: flex; align-items: center; justify-content: center; }
-.st-inline-prerequisite[aria-checked="true"] .st-inline-check { border-color: transparent; }
-.st-inline-prerequisite-intro { font: 400 19px/25px var(--font-text); }
-@container step-document (min-width: 1000px) {
-  .st-inline-actions--inline { display: flex; }
-  .st-inline-actions--pinned { display: none; }
-  .has-inline-editor > .st-step-pinned-actions { display: flex; }
+/* A shared field edited where it reads (P.02). The frame stands 16px outside the column so the words do not move: a card
+   ground, radius/surface and a 1.5px brand edge. */
+.st-source-field {
+  margin: -16px;
+  padding: 14.5px 14.5px 10px;
+  border: 1.5px solid var(--color-brand);
+  border-radius: var(--radius-surface);
+  background: var(--surface-card);
+  animation: st-step-fade 150ms var(--ease-standard);
 }
-.is-phone .st-inline-actions--pinned { min-height: 52px; padding: 4px 22px; }
-.is-phone .has-inline-editor > .st-step-phone-coach { height: calc(78px + env(safe-area-inset-bottom, 0px)); }
+.st-source-field-text {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: 400 17px/28px var(--font-text);
+  letter-spacing: -0.013em;
+}
+.st-source-field-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+.st-source-field-hint {
+  font: 400 14px/20px var(--font-text);
+  color: var(--text-secondary);
+}
+.is-phone .st-source-field-text {
+  font-size: 16px;
+  line-height: 26px;
+}
+/* On a phone the footer with Done rides the keyboard. */
+.is-phone .st-source-field-foot {
+  position: sticky;
+  bottom: 0;
+  padding: 8px 0;
+  background: var(--surface-card);
+}
+.st-inline-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.st-inline-field p {
+  margin: 0;
+}
+.st-inline-field--label form {
+  margin: -8px -16px;
+}
+.st-inline-title {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6.5px 14.5px;
+  border: 1.5px solid var(--color-brand);
+  border-radius: var(--radius-surface);
+  outline: none;
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font: 500 32px/40px var(--font-text);
+  letter-spacing: -0.022em;
+}
+.is-phone .st-inline-title {
+  font-size: 28px;
+  line-height: 36px;
+}
+.st-inline-field--label .st-inline-problem,
+.st-inline-field--label .st-inline-notice {
+  margin-top: 16px;
+}
+.st-inline-field--description {
+  gap: 0;
+}
+.st-source-field .st-inline-problem,
+.st-source-field .st-inline-notice {
+  margin-top: 12px;
+}
+.st-inline-problem {
+  font: 400 14px/20px var(--font-text);
+  color: var(--color-danger);
+}
+.st-inline-field--color {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 6px);
+  left: -10px;
+  box-sizing: border-box;
+  width: 248px;
+  padding: 6px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-surface);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-lg);
+  font: 400 14px/20px var(--font-text);
+  color: var(--text-primary);
+}
+.st-inline-field--color [role="menu"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.st-inline-field--color .st-step-menu-item > svg {
+  margin-left: auto;
+  color: var(--text-primary);
+}
+.st-inline-notice {
+  padding: 12px 16px;
+  border-radius: var(--radius-surface);
+  background: var(--surface-sunken);
+  font: 400 14px/20px var(--font-text);
+}
+.st-inline-notice > strong {
+  font-weight: 500;
+}
+.st-inline-notice > p {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.st-inline-notice-actions,
+.st-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.st-inline-notice-actions {
+  margin-top: 8px;
+}
+.st-inline-prerequisite-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow: auto;
+}
+.st-inline-prerequisite {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-surface);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+.st-inline-prerequisite > span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.st-inline-prerequisite strong {
+  overflow-wrap: anywhere;
+  font: 500 15px/20px var(--font-text);
+}
+.st-inline-prerequisite small {
+  font: 400 13px/18px var(--font-text);
+  color: var(--text-secondary);
+}
+.st-inline-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--text-secondary);
+  border-radius: var(--radius-mark);
+}
+.st-inline-prerequisite[aria-checked="true"] .st-inline-check {
+  border-color: transparent;
+  background: var(--color-brand);
+  color: var(--surface-canvas);
+}
+.st-inline-prerequisite-intro {
+  font: 400 14px/20px var(--font-text);
+  color: var(--text-secondary);
+}
+.st-draft-meta {
+  font: 700 12px/18px var(--font-text);
+  color: var(--text-secondary);
+}
+.st-draft-recovery textarea,
+.st-unavailable-draft textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 16px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-surface);
+  background: var(--surface-card);
+  color: var(--text-secondary);
+  font: 400 16px/24px var(--font-text);
+}
 .st-draft-notice { display: flex; flex: none; align-items: center; gap: 16px; height: 64px; padding: 0 24px; box-sizing: border-box; color: var(--text-primary); background: var(--surface-sunken); font-family: var(--font-text); }
 .st-draft-notice > div { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
 .st-draft-notice strong { font-size: 14px; line-height: 20px; }

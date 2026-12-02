@@ -1,4 +1,5 @@
-/* Shared step content, actions and nested menus. */
+/* The step's page (P.01–P.09): the step bar, one centred reading column, the meta line and its verb, the relation line,
+   the phone's reach band, ⋯ and Delete's question. Type is the Inter ramp at 400 and 500; colour and corners are tokens. */
 
 .st-board-step-layer {
   position: absolute;
@@ -6,678 +7,938 @@
   z-index: 45; /* over the Board, the row and the Graph's chrome; under the z-50 toast, which still speaks from here */
   font-family: var(--font-text);
 }
-
-.st-board-step-layer [role="dialog"]:focus,
-.st-board-step-status:focus {
-  outline: none;
-}
 .st-board-step-layer button:focus-visible,
 .st-board-step-layer a:focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
 }
-
-.st-board-step-icon-button {
-  flex-shrink: 0;
-  width: 44px;
-  height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.st-board-step-icon-button:hover,
-.st-board-step-icon-button[aria-expanded="true"] {
-  background: var(--color-brand-soft);
-}
-
-.st-board-step-identity-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
-  font-family: var(--font-text);
-  font-weight: 700;
-  font-size: 32px;
-  line-height: 40px;
+.st-step-page {
+  background: var(--surface-canvas);
   color: var(--text-primary);
 }
-
-.st-board-step-panel {
+.st-step-scroll {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-.st-board-step-description {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--text-secondary);
-}
-
-/* Status and completion feedback. */
-.st-board-step-status-row {
+/* ---- The step bar: Back at the left, the window's corner at the right; its hairline only once the page scrolls. ---- */
+.st-step-bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 16px;
+  background: var(--surface-canvas);
+  box-shadow: inset 0 -1px 0 transparent;
+  transition: box-shadow var(--duration-fast) var(--ease-standard);
+}
+.st-step-bar.is-scrolled {
+  box-shadow: inset 0 -1px 0 var(--border-subtle);
+}
+.st-step-back {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
-}
-.st-board-step-status-glyph {
-  display: inline-flex;
-  color: var(--text-primary);
-}
-.st-board-step-status--locked .st-board-step-status-glyph,
-.st-board-step-status--locked .st-board-step-status-label {
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-mark);
+  background: none;
   color: var(--text-secondary);
-}
-.st-board-step-status--locked .st-board-step-status-row {
-  min-height: 24px;
-}
-.st-board-step-status-label {
-  font-weight: 800;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--text-primary);
-}
-.st-board-step-status--locked .st-board-step-status-label {
-  font-weight: 700;
-  line-height: 24px;
-}
-.st-board-step-undo {
-  min-height: 44px;
-  padding: 0 4px;
-  border: none;
-  background: transparent;
-  font-family: var(--font-text);
-  font-weight: 800;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--color-brand);
+  font: 500 14px/20px var(--font-text);
   cursor: pointer;
 }
-.st-board-step-outcome {
-  margin: 0;
-  font-weight: 600;
-  font-size: 13.5px;
-  line-height: 19px;
-  color: var(--text-secondary);
-}
-.st-board-step-outcome:empty {
-  display: none;
-}
-
-/* ---- Step links, prerequisites and unlocks. ---- */
-.st-board-step-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-weight: 700;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--text-primary);
-}
-.st-board-step-heading > span:first-child {
-  flex: 1;
-}
-.st-board-step-heading-count {
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-.st-board-step-relations .st-board-step-heading {
-  line-height: 24px;
-}
-.st-board-step-links {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.st-board-step-link {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  text-decoration: none;
-  color: var(--color-brand);
-}
-.st-board-step-link-label {
-  flex: 1;
-  min-width: 0;
+.st-step-back span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 700;
-  font-size: 14px;
-  line-height: 20px;
 }
-.st-board-step-relations {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-default);
+.st-step-back svg {
+  flex: none;
 }
-.st-board-step-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 52px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-mark);
-  background: transparent;
-  font-family: var(--font-text);
-  text-align: left;
-  color: var(--text-primary);
-  cursor: pointer;
-}
-.st-board-step-row-glyph {
-  display: inline-flex;
-  flex-shrink: 0;
-  color: var(--text-secondary);
-}
-.st-board-step-row-glyph--done {
-  color: var(--color-success);
-}
-.st-board-step-row-glyph--upNext {
+.st-step-back:hover {
+  background: var(--surface-hover);
   color: var(--text-primary);
 }
-.st-board-step-row-label {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-weight: 600;
-  font-size: 15px;
-  line-height: 24px;
-}
-.st-board-step-row-state {
-  flex-shrink: 0;
-  font-weight: 600;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--text-secondary);
-}
-.st-board-step-row-chevron {
-  display: inline-flex;
-  flex-shrink: 0;
-  color: var(--text-secondary);
-}
-/* The tree a step opens: a card row with its glyph tile, title, done of total and bar; the whole row goes in. */
-.st-board-step-tree {
+.st-step-corner {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 11px;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 9px 11px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-surface);
-  background: var(--surface-card);
-  font-family: var(--font-text);
-  text-align: left;
-  color: var(--text-primary);
+  gap: 4px;
 }
-button.st-board-step-tree {
-  cursor: pointer;
-}
-.st-board-step-tree-glyph {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius-mark);
-  background: var(--surface-sunken);
-  color: var(--text-secondary);
-}
-.st-board-step-tree--empty .st-board-step-tree-glyph {
-  color: var(--text-tertiary);
-}
-.st-board-step-tree--complete .st-board-step-tree-glyph {
-  background: var(--kind-olive-soft);
-  color: var(--text-primary);
-}
-.st-board-step-tree--missing .st-board-step-tree-glyph {
-  color: var(--color-danger);
-}
-.st-board-step-tree-facts {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.st-board-step-tree-title {
-  overflow-wrap: anywhere;
-  font-weight: 700;
-  font-size: 15px;
-  line-height: 20px;
-}
-.st-board-step-tree-state {
-  font-weight: 600;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--text-secondary);
-}
-.st-board-step-tree-facts .st-tree-bar {
-  margin-top: 5px;
-}
-.st-board-step-tree-chevron {
-  display: inline-flex;
-  flex-shrink: 0;
-  color: var(--text-secondary);
-}
-.st-board-step-tree-rule {
-  margin: 0;
-  font-weight: 400;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--text-secondary);
-}
-/* The Tree heading with the holder's control (28.54, 28.57): None and +, or the ⋯ over Change tree and Detach tree. */
-.st-board-step-tree-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-}
-.st-board-step-tree-heading .st-board-step-heading {
-  flex: 1;
-  min-width: 0;
-}
-.st-board-step-tree-heading .st-board-step-icon-button:hover,
-.st-board-step-tree-heading .st-board-step-icon-button[aria-expanded="true"] {
-  background: var(--surface-sunken);
-}
-.st-board-step-tree-menu {
-  position: absolute;
-  z-index: 2;
-  width: 266px;
-  box-sizing: border-box;
-  padding: 8px 8px 10px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-surface);
-  background: var(--surface-card);
-  box-shadow: var(--shadow-lg);
-}
-.st-board-step-tree-menu [role="menu"] {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.st-board-step-tree-menu .st-board-step-menu-item {
-  border-radius: calc(var(--radius-surface) - 8px); /* its rows sit 8px inside the menu */
-}
-.st-board-step-tree-footnote {
-  margin: 0;
-  padding: 4px 12px 0;
-  font-weight: 400;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--text-secondary);
-}
-
-/* The same two rows on phones (28.65): the sheet shell with the tree's name under its eyebrow. */
-.st-board-sheet--tree {
-  gap: 2px;
-  padding: 8px 8px calc(28px + env(safe-area-inset-bottom, 0px));
-}
-.st-board-sheet--tree .st-board-sheet-grabber {
-  height: 4px;
-  border-radius: var(--radius-pill);
-}
-.st-board-sheet--tree .st-board-sheet-heading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
-  align-items: center;
-  gap: 0;
-  padding: 10px 0 6px 12px;
-}
-.st-board-tree-sheet-eyebrow {
-  grid-column: 1;
-  font-weight: 800;
-  font-size: 10px;
-  line-height: 13px;
-  text-transform: uppercase;
-  color: var(--text-secondary);
-}
-.st-board-sheet--tree .st-board-sheet-title {
-  grid-column: 1;
-  overflow-wrap: anywhere;
-  font-family: var(--font-text);
-  font-weight: 700;
-  font-size: 20px;
-  line-height: 26px;
-}
-.st-board-sheet--tree .st-board-sheet-close {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-}
-.st-board-tree-sheet-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 52px;
-  padding: 0 12px;
-  border: none;
-  border-radius: calc(var(--radius-frame) - 8px); /* a row 8px inside the sheet */
-  background: transparent;
-  font-family: var(--font-text);
-  font-weight: 600;
-  font-size: 14px;
-  line-height: 20px;
-  text-align: left;
-  color: var(--text-primary);
-  cursor: pointer;
-}
-.st-board-sheet--tree button:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: -2px;
-}
-.st-board-tree-sheet-row svg {
-  flex-shrink: 0;
-  color: var(--text-secondary);
-}
-.st-board-tree-sheet-footnote {
-  margin: 0;
-  padding: 6px 12px 0;
-  font-weight: 400;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--text-secondary);
-}
-
-/* Where Complete sat: what completes the step, beside the way into its tree. */
-.st-board-step-tree-band {
+.st-step-graph {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
-  font-weight: 700;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--text-secondary);
-}
-.st-board-step-tree-band > svg {
-  flex-shrink: 0;
-  width: 14px;
-  height: 14px;
-}
-.st-board-step-tree-band--missing > svg {
-  color: var(--color-danger);
-}
-
-.st-board-step-row--need {
+  height: 32px;
   padding: 0 12px;
-  background: var(--surface-sunken);
-}
-.st-board-step-row--need .st-board-step-row-glyph {
-  color: var(--text-primary);
-}
-
-/* ---- Pinned step actions. ---- */
-.st-board-step-buttons {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-}
-.st-board-step-action {
-  min-height: 52px;
-  padding: 0 20px;
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-family: var(--font-text);
-  font-weight: 700;
-  font-size: 16px;
-  line-height: 24px;
+  background: transparent;
+  color: var(--text-primary);
+  font: 500 14px/20px var(--font-text);
   cursor: pointer;
 }
-.st-board-step-action--primary {
-  border: 1px solid transparent;
-  background: var(--color-brand);
-  color: var(--text-on-accent);
-  box-shadow: var(--shadow-sm);
+.st-step-graph svg {
+  color: var(--text-secondary);
 }
-.st-board-step-action--primary:hover {
-  background: var(--color-brand-hover);
-}
-.st-board-step-action--secondary {
-  border: 1px solid var(--border-default);
-  background: var(--surface-card);
-  color: var(--text-primary);
-  box-shadow: var(--shadow-xs);
-}
-.st-board-step-action--secondary:hover {
+.st-step-graph:hover {
   background: var(--surface-hover);
 }
-.st-board-step-preview {
-  margin: 0;
-  text-align: right;
-  font-weight: 600;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--text-secondary);
-}
-
-/* ---- All subtasks done: one tap away from Complete, never automatic. ---- */
-.st-board-step-offer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 0 4px 0 12px;
-  border-radius: var(--radius-surface);
-  background: var(--color-brand-soft);
-}
-.st-board-step-offer-glyph {
+.st-step-icon {
   display: inline-flex;
-  color: var(--color-success);
-}
-.st-board-step-offer-body {
-  flex: 1;
-  min-width: 0;
-  font-weight: 700;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--text-primary);
-}
-.st-board-step-offer-action {
-  min-height: 44px;
-  padding: 0 12px;
-  border: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
   background: transparent;
-  font-family: var(--font-text);
-  font-weight: 800;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--color-brand);
+  color: var(--text-secondary);
   cursor: pointer;
 }
-
-/* ---- The ⋯ popover. ---- */
-.st-board-step-menu {
-  position: relative;
-  flex-shrink: 0;
+.st-step-icon:hover,
+.st-step-icon[aria-expanded="true"] {
+  background: var(--surface-hover);
+  color: var(--text-primary);
 }
-.st-board-step-menu-list {
+.st-step-icon[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+/* ---- The column: 36rem centred in the window, or in what an open Coach leaves of it. ---- */
+.st-step-article {
+  flex: 1 0 auto;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(36rem + 48px);
+  margin: 0 auto;
+  padding: 48px 24px 120px;
+  outline: none;
+}
+.st-step-refusal {
+  margin-bottom: 24px;
+}
+.st-step-landed {
+  margin: 0 0 24px;
+  font: 400 14px/20px var(--font-text);
+  color: var(--text-secondary);
+  overflow-wrap: break-word;
+}
+.st-step-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: 500 32px/40px var(--font-text);
+  letter-spacing: -0.022em;
+  color: var(--text-primary);
+}
+.st-step-title:focus {
+  outline: none;
+}
+.st-step-title-trigger {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: text;
+}
+.st-step-title-trigger svg {
+  margin-left: 8px;
+  vertical-align: middle;
+  color: var(--text-secondary);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.st-step-title-trigger:hover svg,
+.st-step-title-trigger:focus-visible svg {
+  opacity: 1;
+}
+
+/* ---- The meta line: the state in ink, the kind's dot as the line's one colour, then the count; the verb at its end. ---- */
+.st-step-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 12px;
+}
+.st-step-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  font: 400 14px/20px var(--font-text);
+  color: var(--text-secondary);
+}
+.st-board-step-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+}
+.st-board-step-status strong {
+  font-weight: 500;
+}
+.st-board-step-status:focus {
+  outline: none;
+}
+.st-board-step-status:focus-visible {
+  border-radius: var(--radius-mark);
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+.st-step-meta-dot {
+  color: var(--text-tertiary);
+}
+.st-step-kind-anchor {
+  position: relative;
+  display: inline-flex;
+}
+.st-step-kind,
+.st-step-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  color: var(--text-secondary);
+}
+button.st-step-kind,
+button.st-step-count {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-mark);
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+button.st-step-kind:hover,
+button.st-step-count:hover {
+  color: var(--text-primary);
+}
+.st-step-kind-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+/* The step's one verb: 36px at the meta row's end, 54px across the phone's reach band. Ink is the way forward. */
+.st-step-verb {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-primary);
+  font: 500 14px/20px var(--font-text);
+  cursor: pointer;
+}
+.st-step-verb:hover {
+  background: var(--surface-hover);
+}
+.st-step-verb--ink,
+.st-step-verb--ink:hover {
+  border-color: transparent;
+  background: var(--text-primary);
+  color: var(--surface-canvas);
+}
+.st-step-verb:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.st-step-verb-anchor {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.st-step-tooltip {
   position: absolute;
+  z-index: 2;
+  top: calc(100% + 8px);
+  right: 0;
+  width: max-content;
+  max-width: 280px;
+  padding: 6px 10px;
+  border-radius: var(--radius-mark);
+  background: var(--text-primary);
+  color: var(--surface-canvas);
+  font: 400 14px/20px var(--font-text);
+  pointer-events: none;
+}
+
+/* ---- The text: rendered at rest, its source in place for the owner (P.02); the shared links follow it. ---- */
+.st-step-text {
+  margin-top: 40px;
+}
+.st-step-description,
+.st-step-note {
+  position: relative;
+}
+.st-step-fade {
+  animation: st-step-fade 150ms var(--ease-standard);
+}
+.st-step-editable {
+  cursor: text;
+}
+.st-step-prose,
+.st-step-note-text {
+  overflow-wrap: anywhere;
+  font: 400 17px/28px var(--font-text);
+  letter-spacing: -0.013em;
+  color: var(--text-primary);
+}
+.st-step-prose {
+  white-space: pre-wrap;
+}
+.st-step-pencil {
+  position: absolute;
+  top: -2px;
+  left: calc(100% + 8px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.st-step-editable:hover .st-step-pencil,
+.st-step-pencil:focus-visible {
+  opacity: 1;
+}
+.st-step-links {
+  display: flex;
+  flex-direction: column;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.st-step-link-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.st-step-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 0;
+  color: var(--text-link);
+  font: 400 16px/24px var(--font-text);
+  text-decoration: none;
+}
+.st-step-link svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+.st-step-link-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-step-link:hover .st-step-link-label {
+  text-decoration: underline;
+}
+.st-step-add {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  min-height: 36px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: 400 14px/20px var(--font-text);
+  cursor: pointer;
+}
+.st-step-add:hover {
+  color: var(--text-primary);
+}
+
+/* ---- The relation line and what each item opens beneath it (P.03). ---- */
+.st-step-relations {
+  margin-top: 64px;
+}
+.st-step-relation-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 20px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+.st-step-relation-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 20px;
+}
+.st-step-relation-item,
+.st-step-ask-coach {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 400 14px/20px var(--font-text);
+  cursor: pointer;
+}
+.st-step-relation-item {
+  color: var(--text-secondary);
+}
+.st-step-relation-item strong {
+  font-weight: 500;
+}
+.st-step-relation-item svg {
+  transition: transform 200ms var(--ease-soft);
+}
+.st-step-relation-item:hover,
+.st-step-relation-item[aria-expanded="true"] {
+  color: var(--text-primary);
+}
+.st-step-relation-item[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.st-step-ask-coach {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.st-step-relation {
+  display: flex;
+  flex-direction: column;
+  margin-top: 16px;
+}
+.st-step-relation-heading {
+  margin: 0 0 8px;
+  font: 400 14px/20px var(--font-text);
+  color: var(--text-secondary);
+}
+.st-step-relation-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 6px;
+  border-radius: var(--radius-mark);
+  color: var(--text-primary);
+  font: 400 16px/24px var(--font-text);
+  text-decoration: none;
+}
+.st-step-relation-row:hover {
+  background: var(--surface-hover);
+}
+.st-step-relation-row.is-need {
+  background: var(--surface-sunken);
+}
+.st-step-relation-row > svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+.st-step-relation-row-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.st-step-relation-row-state {
+  flex: none;
+  font: 400 14px/20px var(--font-text);
+  color: var(--text-secondary);
+}
+.st-step-relation .st-step-add {
+  padding-left: 6px;
+}
+.st-step-relation-note {
+  margin: 8px 6px 0;
+  font: 400 14px/20px var(--font-text);
+  color: var(--text-secondary);
+}
+.st-step-branch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-left: 6px;
+}
+.st-step-branch p {
+  margin: 0;
+  font: 400 16px/24px var(--font-text);
+}
+.st-step-history-day h5 {
+  margin: 8px 6px 4px;
+  font: 400 14px/20px var(--font-text);
+  color: var(--text-secondary);
+}
+.st-step-history-day ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.st-step-history-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 6px;
+  font: 400 14px/20px var(--font-text);
+  color: var(--text-secondary);
+}
+.st-step-history-sentence {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.st-step-history-times::before {
+  content: ' ';
+}
+.st-step-history-row .st-event-obj--dead {
+  color: inherit;
+  font-weight: inherit;
+  text-decoration: none;
+}
+.st-step-history-row time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- ⋯: a popover under it, a bottom sheet on a phone (P.08). ---- */
+.st-step-menu {
+  position: relative;
+  flex: none;
+}
+.st-step-menu-list {
+  position: absolute;
+  z-index: 4;
   top: calc(100% + 4px);
   right: 0;
-  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  width: 262px;
   box-sizing: border-box;
+  width: 248px;
   padding: 6px;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-surface);
   background: var(--surface-card);
   box-shadow: var(--shadow-lg);
 }
-.st-board-step-menu-item {
+.st-step-menu-item {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 44px;
-  padding: 0 12px;
-  border: none;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
   border-radius: var(--radius-mark);
   background: transparent;
-  font-family: var(--font-text);
-  font-weight: 600;
-  font-size: 14px;
-  line-height: 20px;
-  text-align: left;
   color: var(--text-primary);
+  font: 400 14px/20px var(--font-text);
+  text-align: left;
   cursor: pointer;
 }
-.st-board-step-menu-item svg {
-  flex-shrink: 0;
+.st-step-menu-item svg {
+  flex: none;
   color: var(--text-secondary);
 }
-.st-board-step-menu-item:hover,
-.st-board-step-menu-item:focus-visible {
+.st-step-menu-item > svg:last-child:not(:first-child) {
+  margin-left: auto;
+}
+.st-step-menu-item:hover,
+.st-step-menu-item:focus-visible {
   background: var(--surface-hover);
 }
-.st-board-step-menu-item--danger,
-.st-board-step-menu-item--danger svg {
+.st-board-step-layer .st-step-menu-item:focus-visible {
+  outline: none;
+}
+.st-step-menu-item[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: progress;
+}
+.st-step-menu-item--danger,
+.st-step-menu-item--danger svg {
   color: var(--color-danger);
 }
-
-/* ---- View branch: the Board scoped to this step, its ancestors and descendants. ---- */
-.st-board-step-explore {
-  display: flex;
-  justify-content: flex-end;
+.st-step-menu-list .st-step-menu-item--danger:not(:first-child) {
+  position: relative;
+  margin-top: 9px;
 }
-.st-board-step-view-branch {
-  min-height: 44px;
-  padding: 8px 14px;
-  border: none;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  font-family: var(--font-text);
-  font-weight: 700;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--text-primary);
-  cursor: pointer;
-}
-.st-board-step-view-branch:hover {
-  background: var(--surface-hover);
-}
-
-.st-board-delete {
+.st-step-menu-list .st-step-menu-item--danger:not(:first-child)::before {
+  content: '';
   position: absolute;
-  z-index: 3;
-  top: calc(100% + var(--space-1));
+  top: -6px;
+  right: -6px;
+  left: -6px;
+  height: 1px;
+  background: var(--border-subtle);
+}
+.st-step-sheet-layer {
+  position: fixed;
+  z-index: 6;
+  inset: 0;
+}
+.st-step-sheet-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--surface-overlay);
+}
+.st-step-sheet {
+  position: absolute;
   right: 0;
-  width: 320px;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 8px calc(24px + env(safe-area-inset-bottom, 0px));
+  border-radius: var(--radius-frame) var(--radius-frame) 0 0;
+  background: var(--surface-card);
+  box-shadow: var(--shadow-lg);
+}
+.st-step-sheet-grabber {
+  align-self: center;
+  width: 36px;
+  height: 4px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+}
+.st-step-sheet .st-step-menu-item {
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 16px;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+/* ---- Delete's question: anchored to ⋯, a bottom sheet on a phone with Cancel the widest. ---- */
+.st-step-delete {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 4px);
+  right: 0;
   box-sizing: border-box;
-  padding: var(--space-4) var(--space-4) var(--space-3);
-  border: 1px solid var(--border-subtle);
+  width: 320px;
+  padding: 16px;
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-surface);
   background: var(--surface-card);
   box-shadow: var(--shadow-lg);
 }
-.st-board-delete h3 {
+.st-step-delete h3 {
   margin: 0;
+  overflow-wrap: anywhere;
+  font: 500 16px/24px var(--font-text);
   color: var(--text-primary);
-  font-family: var(--font-text);
-  font-weight: var(--font-weight-bold);
-  font-size: var(--text-base);
-  line-height: var(--leading-base);
 }
-.st-board-delete p {
-  margin: 6px 0 var(--space-4);
+.st-step-delete p {
+  margin: 2px 0 16px;
+  font: 400 14px/20px var(--font-text);
   color: var(--text-secondary);
-  font-family: var(--font-text);
-  font-weight: var(--font-weight-regular);
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
 }
-.st-board-delete-buttons {
+.st-step-delete-buttons {
   display: flex;
   justify-content: flex-end;
-  gap: var(--space-3);
+  gap: 8px;
 }
-.st-board-delete-buttons button {
-  min-height: 46px;
-  padding: 0 var(--space-5);
+.st-step-button {
+  min-height: 36px;
+  padding: 0 14px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
   background: var(--surface-card);
   color: var(--text-primary);
-  font-family: var(--font-text);
-  font-weight: var(--font-weight-bold);
-  font-size: var(--text-base);
-  line-height: var(--leading-base);
+  font: 500 14px/20px var(--font-text);
   cursor: pointer;
 }
-.st-board-delete-buttons .st-board-delete-danger {
+.st-step-button:hover {
+  background: var(--surface-hover);
+}
+.st-step-button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: progress;
+}
+.st-step-button--danger,
+.st-step-button--danger:hover {
   border-color: transparent;
   background: var(--color-danger);
   color: var(--text-on-accent);
 }
-.st-board-delete-overlay {
+.st-step-delete-overlay {
   position: fixed;
   z-index: 5;
   inset: 0;
   background: var(--surface-overlay);
 }
-.st-board-delete--phone {
+.st-step-delete--phone {
   top: auto;
+  right: 0;
   bottom: 0;
   left: 0;
-  right: 0;
   width: 100%;
-  padding: var(--space-6) var(--space-4);
+  padding: 24px 16px calc(24px + env(safe-area-inset-bottom, 0px));
   border: 0;
   border-radius: var(--radius-frame) var(--radius-frame) 0 0;
-  text-align: center;
 }
-.st-board-delete--phone h3 {
-  font-family: var(--font-text);
-  font-weight: var(--font-weight-extrabold);
-  font-size: var(--text-xl);
-  line-height: var(--leading-xl);
+.st-step-delete--phone .st-step-delete-buttons {
+  gap: 12px;
 }
-.st-board-delete--phone .st-board-delete-buttons {
-  gap: var(--space-2);
+.st-step-delete--phone .st-step-button {
+  min-height: 54px;
+  font-size: 18px;
+  line-height: 24px;
 }
-.st-board-delete--phone .st-board-delete-buttons button {
-  flex: 1;
-  min-height: 56px;
-  font-size: var(--text-lg);
+.st-step-delete--phone .st-step-button:first-child {
+  flex: 1 1 auto;
+}
+.st-step-delete--phone .st-step-button--danger {
+  flex: none;
+  padding: 0 32px;
 }
 
-.st-board-step-panel--editing {
-  height: 100%;
+/* ---- A failed copy's recovery card, under the bar's corner. ---- */
+.st-step-copy-recovery {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 4px);
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 360px;
+  max-width: calc(100% - 32px);
+  padding: 16px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-surface);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+}
+.st-step-copy-recovery header {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.st-step-copy-recovery h3 {
+  flex: 1;
+  margin: 0;
+  font: 500 16px/24px var(--font-text);
+}
+.st-step-copy-recovery p,
+.st-step-copy-recovery label {
+  margin: 0;
+  font: 400 14px/20px var(--font-text);
+}
+.st-step-copy-recovery label {
+  color: var(--text-secondary);
+}
+.st-step-copy-recovery input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-surface);
+  background: var(--surface-card);
+  color: var(--text-secondary);
+  font: 400 14px/20px var(--font-text);
+}
+.st-step-copy-recovery input:focus {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
+}
+.st-step-copy-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* ---- The tree picker over the page. ---- */
+.st-step-picker-host {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--surface-overlay);
+}
+.st-step-picker-host > .st-board-picker {
+  box-sizing: border-box;
+  width: min(760px, 100%);
+  height: min(800px, 100%);
+  padding: 20px;
+  border-radius: var(--radius-frame);
+  background: var(--surface-card);
 }
 
 .st-step-announcement {
   position: absolute;
   width: 1px;
   height: 1px;
-  padding: 0;
   margin: -1px;
+  padding: 0;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
 }
 
-.st-board-step-checked > svg {
-  flex-shrink: 0;
+/* ---- The phone (P.05, P.06): 16px gutters, 44px targets in the bar, and the verb pinned in the reach band. ---- */
+.is-phone .st-step-bar {
+  min-height: 52px;
+  padding: 0 4px;
+}
+.is-phone .st-step-back {
+  min-height: 44px;
+  padding: 0 12px;
+}
+.is-phone .st-step-graph {
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+}
+.is-phone .st-step-icon {
+  width: 44px;
+  height: 44px;
+}
+.is-phone .st-step-article {
+  padding: 24px 16px 120px;
+}
+.is-phone .st-step-title {
+  font-size: 28px;
+  line-height: 36px;
+}
+.is-phone .st-step-meta-row {
+  margin-top: 6px;
+}
+.is-phone .st-step-text {
+  margin-top: 24px;
+}
+.is-phone .st-step-prose,
+.is-phone .st-step-note-text {
+  font-size: 16px;
+  line-height: 26px;
+}
+.is-phone .st-step-pencil {
+  top: -4px;
+  right: 0;
+  left: auto;
+  background: var(--surface-canvas);
+}
+.is-phone .st-step-link,
+.is-phone .st-step-add {
+  min-height: 44px;
+  padding: 0;
+}
+.is-phone .st-step-relations {
+  margin-top: 48px;
+}
+.is-phone .st-step-relation-line,
+.is-phone .st-step-relation-items {
+  column-gap: 8px;
+}
+.st-step-reach-band {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  display: flex;
+  flex: none;
+  gap: 12px;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-canvas);
+}
+.st-step-reach-band .st-step-verb,
+.st-step-reach-band .st-step-verb-anchor {
+  flex: 1;
+}
+.st-step-reach-band .st-step-verb {
+  height: 54px;
+  font-size: 16px;
+  line-height: 24px;
+}
+.st-step-reach-band .st-step-verb-anchor .st-step-verb {
+  width: 100%;
+}
+.st-step-reach-band .st-step-tooltip {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+.st-step-band-coach {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+/* The keyboard is up while a field of the page is being written in: the band gives it the room. */
+.st-step-page:has(.st-step-article :is(input:not([type="checkbox"]), textarea):focus) .st-step-reach-band {
+  display: none;
+}
+/* The room's toast speaks above the band. */
+.st-root:has(.st-step-page.is-phone) > .st-graph-toast {
+  --graph-toast-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+.st-root:has(.st-step-reach-band) > .st-graph-toast {
+  --graph-toast-bottom: calc(98px + env(safe-area-inset-bottom, 0px));
+}
+
+@keyframes st-step-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-step-fade,
+  .st-source-field {
+    animation: none;
+  }
+  .st-step-relation-item svg {
+    transition: none;
+  }
 }

@@ -32,7 +32,7 @@ const without = (steps, id) => steps.filter((step) => step.id !== id).map((step)
 
 // Like the shell: the route follows the URL in a transition, and each roadmap is its own view, keyed by its id, that
 // loads its tree a beat after it mounts.
-window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds = [], linked = true, others = {}, editingEnabled = false, selectable = false, opens = {} }) => {
+window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds = [], kindNames = {}, linked = true, others = {}, editingEnabled = false, selectable = false, opens = {}, history = [] }) => {
   const trees = { sail: nodes, ...others };
   const routeTree = () => window.location.hash.split('?')[0].replace('#/app/', '');
   function App() {
@@ -94,7 +94,7 @@ window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds =
         workspace: spaces[address.id] ?? { subtasks: [], note: '', links: [] },
         workspaceActions: { onToggleSubtask: (nodeId, subtaskId) => setSpaces((current) => ({ ...current, [nodeId]: toggleSubtask(current[nodeId], subtaskId) })),
           onAddSubtask: noop, onEditSubtask: noop, onDeleteSubtask: noop, onSetNote: (nodeId) => call('note ' + nodeId), onAddLink: noop, onDeleteLink: noop },
-        history: [],
+        history, kindLabel: kindNames[tree.nodesById.get(address.id).color],
         inlineEditor: editingEnabled ? inlineEditor : null,
         onOpenStep: (id) => address.open(id, 'step'),
         onBack: address.back,
@@ -174,7 +174,7 @@ export function createStepDetailHost(name) {
     return ready;
   }
 
-  async function openRoom({ viewport, nodes = learnToSailNodes, editable = true, workspaces = {}, kinds = [], linked = true, others = {}, start = '#/app/sail', clock = false, permissions = [], editingEnabled = false, opens = {}, engine = 'Chromium' }, errors) {
+  async function openRoom({ viewport, nodes = learnToSailNodes, editable = true, workspaces = {}, kinds = [], kindNames = {}, linked = true, others = {}, start = '#/app/sail', clock = false, permissions = [], editingEnabled = false, opens = {}, history = [], engine = 'Chromium' }, errors) {
     if (engine === 'WebKit') webkitBrowser ??= await webkit.launch({ headless: true });
     const context = await (engine === 'WebKit' ? webkitBrowser : browser).newContext({ viewport, permissions });
     const page = await context.newPage();
@@ -182,7 +182,7 @@ export function createStepDetailHost(name) {
     if (clock) await page.clock.install();
     await page.goto(`${origin}/step-detail-test${start}`);
     await page.waitForFunction(() => window.entryReady);
-    await page.evaluate((options) => openRoom(options), { nodes, completed: ['course', 'parts', 'rig'], editable, workspaces, kinds, linked, others, editingEnabled, opens });
+    await page.evaluate((options) => openRoom(options), { nodes, completed: ['course', 'parts', 'rig'], editable, workspaces, kinds, kindNames, linked, others, editingEnabled, opens, history });
     await page.locator('.st-board').waitFor({ state: 'attached' });
     return page;
   }
