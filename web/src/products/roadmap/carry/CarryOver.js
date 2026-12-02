@@ -466,10 +466,10 @@ export class CarryOver {
         carrying = carrying.slice(0, -1);
         continue;
       }
-      const notices = carrying[outcome.kind === 'refused' ? outcome.part - standing.length : -1];
-      if (notices !== undefined) {
-        this.report('roadmap-carry-write', new Error('what a refused creation’s notice holds was refused'), { stage: notices.stage, refusal: outcome.refusal.kind });
-        carrying = carrying.filter((each) => each !== notices);
+      const refusedNoticed = carrying[outcome.kind === 'refused' ? outcome.part - standing.length : -1];
+      if (refusedNoticed !== undefined) {
+        this.report('roadmap-carry-write', new Error('what a refused creation’s notice holds was refused'), { stage: refusedNoticed.stage, refusal: outcome.refusal.kind });
+        carrying = carrying.filter((each) => each !== refusedNoticed);
         continue;
       }
       if (outcome.kind === 'refused') {
@@ -483,8 +483,9 @@ export class CarryOver {
       for (const { stage, error } of thrown) this.report('roadmap-carry-write', error, { stage, ...failureTags(error) });
       if (outcome.kind === 'committed' && engine.activeBinding() === binding) await this.settle(engine, runner, outcome.receipt);
       const written = (stage) => {
-        const result = outcome.kind === 'committed' || outcome.kind === 'unchanged' ? outcome.results[standing.length + carrying.findIndex((each) => each.stage === stage)] : 0;
-        return carrying.some((each) => each.stage === stage) && typeof result === 'number' ? result : 0;
+        const at = carrying.findIndex((each) => each.stage === stage);
+        const result = at < 0 ? 0 : outcome.results[standing.length + at];
+        return typeof result === 'number' ? result : 0;
       };
       return { counted: [...standing.map((each) => each.counted), ...Array.from({ length: written('edits') }, () => 'change')], kept: setAside.length,
         conversations: written('coach') };
