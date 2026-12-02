@@ -537,50 +537,24 @@ test('Chromium: on the phone Roadmap complete takes the Up next pane without its
   }
 });
 
-test('Chromium: Board loading shows the still filter placeholders above the columns from 744px', async () => {
+test('Chromium: from 744px the loading Board draws no filter strip, as the row holds Find and Display; its columns stand where the loaded Board\'s do', async () => {
   await ready;
   const errors = [];
-  for (const [width, breakpoint] of [[1440, 'desktop'], [744, 'tablet'], [390, 'phone']]) {
-    const page = await openStatePage({ width, height: 900 }, { nodes: null, loading: true, breakpoint, topInset: 116 }, errors);
-    try {
-      const layout = await page.evaluate(() => {
-        const strip = document.querySelector('.st-board-skeleton-filter');
-        if (!strip) return null;
-        const chips = [...strip.children];
-        const box = strip.getBoundingClientRect();
-        const columns = document.querySelector('.st-board-columns').getBoundingClientRect();
-        return {
-          hidden: strip.getAttribute('aria-hidden'),
-          focusable: strip.querySelectorAll('button, a, input, [tabindex]').length,
-          dimensions: chips.map((chip) => [chip.getBoundingClientRect().width, chip.getBoundingClientRect().height]),
-          gaps: chips.slice(1).map((chip, index) => chip.getBoundingClientRect().left - chips[index].getBoundingClientRect().right),
-          left: box.left,
-          top: box.top,
-          gap: columns.top - box.bottom,
-          still: chips.every((chip) => getComputedStyle(chip).animationName === 'none'),
-          colors: chips.map((chip) => getComputedStyle(chip).backgroundColor),
-          sunken: getComputedStyle(document.querySelector('.st-board-skeleton-line')).backgroundColor,
-        };
-      });
-      if (breakpoint === 'phone') {
-        assert.equal(layout, null);
-      } else {
-        assert.notEqual(layout, null, 'the loading filter strip is present');
-        assert.deepEqual(layout, {
-          hidden: 'true', focusable: 0,
-          dimensions: [[62, 36], [71, 36], [73, 36], [97, 36], [61, 36]],
-          gaps: [6, 6, 6, 6], left: 24, top: 120, gap: 16, still: true,
-          colors: Array(5).fill(layout.sunken), sunken: layout.sunken,
-        });
-        await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
-        assert.deepEqual(await page.evaluate(() => {
-          const color = getComputedStyle(document.querySelector('.st-board-skeleton-line')).backgroundColor;
-          return [...document.querySelector('.st-board-skeleton-filter').children].map((chip) => getComputedStyle(chip).backgroundColor === color);
-        }), [true, true, true, true, true]);
+  for (const [width, breakpoint] of [[1440, 'desktop'], [744, 'tablet']]) {
+    const columnsTop = async (state) => {
+      const page = await openStatePage({ width, height: 900 }, { breakpoint, topInset: 116, ...state }, errors);
+      try {
+        return await page.evaluate(() => ({
+          strip: document.querySelectorAll('.st-board-skeleton-filter').length,
+          top: document.querySelector('.st-board-columns').getBoundingClientRect().top,
+        }));
+      } finally {
+        await page.close();
       }
-    } finally {
-      await page.close();
-    }
+    };
+    const loading = await columnsTop({ nodes: null, loading: true });
+    const loaded = await columnsTop({ nodes: learnToSailNodes });
+    assert.deepEqual(loading, { strip: 0, top: loaded.top }, `${breakpoint}: the skeleton's columns stand where the Board's will`);
   }
   assert.deepEqual(errors, []);
 });

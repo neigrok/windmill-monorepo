@@ -47,36 +47,31 @@ export function BoardSkeleton({ band }) {
     );
   }
   return (
-    <>
-      <div className="st-board-skeleton-filter" aria-hidden>
-        {Array.from({ length: 5 }, (_, index) => <span key={index} />)}
-      </div>
-      <div className="st-board-columns" aria-busy="true" tabIndex={-1}>
-        {COLUMNS.map((column) => {
-          if (band === 'tablet' && column === 'done') return (
-            <section key={column} className="st-board-columns-rail st-board-columns-rail--done">
-              <h2 className="st-board-columns-heading"><span className="st-board-columns-title">{COLUMN_TITLES.done}</span></h2>
-              <div className="st-board-columns-deck st-board-skeleton-deck" aria-hidden>
-                {[2, 1, 0].map((behind) => (
-                  <span key={behind} className={`st-board-columns-deck-layer st-board-columns-deck-layer--behind-${behind}`}>
-                    <span className="st-board-columns-deck-card"><span className="st-board-columns-deck-dot" /></span>
-                  </span>
-                ))}
-              </div>
-            </section>
-          );
-          return (
-            <section key={column} className={`st-board-columns-column st-board-columns-column--${column}`}>
-              <h2 className={`st-board-columns-heading st-board-columns-heading--${column}`}>
-                {column === 'upNext' && <span className="st-board-columns-accent" aria-hidden />}
-                <span className="st-board-columns-title">{COLUMN_TITLES[column]}</span>
-              </h2>
-              {Array.from({ length: SKELETON_CARDS[column] }, (_, index) => <SkeletonCard key={index} size="plain" />)}
-            </section>
-          );
-        })}
-      </div>
-    </>
+    <div className="st-board-columns" aria-busy="true" tabIndex={-1}>
+      {COLUMNS.map((column) => {
+        if (band === 'tablet' && column === 'done') return (
+          <section key={column} className="st-board-columns-rail st-board-columns-rail--done">
+            <h2 className="st-board-columns-heading"><span className="st-board-columns-title">{COLUMN_TITLES.done}</span></h2>
+            <div className="st-board-columns-deck st-board-skeleton-deck" aria-hidden>
+              {[2, 1, 0].map((behind) => (
+                <span key={behind} className={`st-board-columns-deck-layer st-board-columns-deck-layer--behind-${behind}`}>
+                  <span className="st-board-columns-deck-card"><span className="st-board-columns-deck-dot" /></span>
+                </span>
+              ))}
+            </div>
+          </section>
+        );
+        return (
+          <section key={column} className={`st-board-columns-column st-board-columns-column--${column}`}>
+            <h2 className={`st-board-columns-heading st-board-columns-heading--${column}`}>
+              {column === 'upNext' && <span className="st-board-columns-accent" aria-hidden />}
+              <span className="st-board-columns-title">{COLUMN_TITLES[column]}</span>
+            </h2>
+            {Array.from({ length: SKELETON_CARDS[column] }, (_, index) => <SkeletonCard key={index} size="plain" />)}
+          </section>
+        );
+      })}
+    </div>
   );
 }
 
