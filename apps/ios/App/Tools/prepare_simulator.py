@@ -19,8 +19,8 @@ STATUS_BAR = ("--time", "9:41", "--dataNetwork", "wifi", "--wifiMode", "active",
 # and the image's iOS 27.2 runtime needs Xcode 27.2.
 DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
-# A first boot takes 2 to 6 minutes on a runner, and a fresh runner's first create or delete starts CoreSimulator and the
-# runtime, which can take minutes. A device that fails or outlasts a limit is deleted and a fresh one made once more, under
+# A first boot takes 2 to 6 minutes on a runner, and a fresh runner's first simctl call, the cache key's or a create or
+# delete, starts CoreSimulator and the runtime, which can take minutes. A device that fails or outlasts a limit is deleted and a fresh one made once more, under
 # a new name when the failed one could not be deleted. An attempt lasts at most its create and delete, its boot and the
 # boot's wait, and the writes and reads that share one limit; unpacking a settled device has a limit of its own, and the
 # workflow's step limit holds every attempt.
@@ -31,15 +31,18 @@ SETTINGS_SECONDS = 4 * 60
 UNPACK_SECONDS = 2 * 60
 ATTEMPTS = 2
 ATTEMPT_SECONDS = 2 * DEVICE_SECONDS + SIMCTL_SECONDS + BOOT_SECONDS + SETTINGS_SECONDS
-# After its first boot a device spends some 20 minutes of a runner's cores on work no test needs: snapshots of every
-# poster and widget, Spotlight and Screen Time extraction. Main keeps a device that finished that work, and a device made
-# from it boots without it. A device has settled once its own processes, each a child of its launchd_sim, used less than
-# a fifth of a core in each of three straight minutes.
+# A first boot keeps a runner's cores busy for some 20 minutes with work no test needs: widget snapshots, Spotlight and
+# Screen Time extraction, Siri and Shortcuts setup. Main keeps a device that finished that work, and a copy of it boots as
+# any second boot does, its posters drawn again and quiet within minutes. A device has settled once its own processes,
+# each a child of its launchd_sim, used under a fifth of a core in each of three straight minutes; one still busy after 40
+# minutes is kept as it is. The archive leaves out the models mobileassetd downloads, some 1.2 GB that a copy fetches
+# again in its first minutes, and the unified log.
 SAMPLE_SECONDS = 5
 QUIET_CPU_SECONDS = 12
 QUIET_MINUTES = 3
 SETTLE_SECONDS = 40 * 60
 ARCHIVE_SECONDS = 10 * 60
+LEFT_OUT = ("data/private/var/MobileAsset/AssetsV2", "data/var/db/uuidtext", "data/var/db/diagnostics")
 
 
 def first_boot_preferences(now):
@@ -166,7 +169,8 @@ def settle(device):
     seen, quiet, minute = device_processes(device), 0, 0
     while quiet < QUIET_MINUTES:
         if time.monotonic() > deadline:
-            raise SystemExit(f"{device} did not settle in {SETTLE_SECONDS // 60} minutes.")
+            print(f"{device} is still busy after {SETTLE_SECONDS // 60} minutes and is kept as it is.", file=sys.stderr)
+            return
         used = 0.0
         for _ in range(60 // SAMPLE_SECONDS):
             time.sleep(SAMPLE_SECONDS)
@@ -184,8 +188,9 @@ def keep(name, devices, settled):
         settle(device)
         simctl("shutdown", device, timeout=DEVICE_SECONDS)
         settled.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["tar", "--zstd", "-cf", str(settled), "-C", str(devices), device], check=True, capture_output=True,
-                       timeout=ARCHIVE_SECONDS)
+        left_out = [option for path in LEFT_OUT for option in ("--exclude", f"{device}/{path}")]
+        subprocess.run(["tar", "--zstd", "-cf", str(settled), *left_out, "-C", str(devices), device], check=True,
+                       capture_output=True, timeout=ARCHIVE_SECONDS)
     finally:
         deleted(device)
     print(f"Kept {device} in {settled}: {settled.stat().st_size // 2**20} MB", file=sys.stderr)
@@ -194,7 +199,7 @@ def keep(name, devices, settled):
 def cache_key():
     xcode = re.search(r"Build version (\S+)", subprocess.run(["xcodebuild", "-version"], check=True, capture_output=True,
                                                              text=True, timeout=SIMCTL_SECONDS).stdout)[1]
-    runtimes = json.loads(simctl("list", "runtimes", "--json"))["runtimes"]
+    runtimes = json.loads(simctl("list", "runtimes", "--json", timeout=DEVICE_SECONDS))["runtimes"]
     runtime = next(runtime["buildversion"] for runtime in runtimes if runtime["identifier"] == RUNTIME)
     preparation = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
     return f"ios-simulator-{xcode}-{runtime}-{preparation}"

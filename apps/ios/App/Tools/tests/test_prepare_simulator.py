@@ -223,19 +223,21 @@ class PrepareSimulatorTests(unittest.TestCase):
         self.assertEqual([self.verb(call) for call in calls].count("ps"), 1 + 12 * 8)
         self.assertEqual(calls[-3:], [
             self.simctl + ["shutdown", "SIM"],
-            ["tar", "--zstd", "-cf", str(self.devices / "kept/settled.tar.zst"), "-C", str(self.devices), "SIM"],
+            ["tar", "--zstd", "-cf", str(self.devices / "kept/settled.tar.zst"),
+             "--exclude", "SIM/data/private/var/MobileAsset/AssetsV2", "--exclude", "SIM/data/var/db/uuidtext",
+             "--exclude", "SIM/data/var/db/diagnostics", "-C", str(self.devices), "SIM"],
             self.simctl + ["delete", "SIM"],
         ])
 
-    def test_a_device_that_does_not_settle_in_time_is_deleted_and_nothing_is_archived(self):
+    def test_a_device_still_busy_at_its_limit_is_kept_as_it_is(self):
         clock = itertools.count(0, 600)
         calls, patches = self.keeping([300] * 5, clock=lambda: next(clock))
-        with patches[0], patches[1], patches[2], patches[3], self.assertRaises(SystemExit) as failure:
+        with patches[0], patches[1], patches[2], patches[3] as printed:
             prepare_simulator.keep("Windmill CI settled", self.devices, self.devices / "settled.tar.zst")
-        self.assertEqual(str(failure.exception), "SIM did not settle in 40 minutes.")
-        self.assertEqual(calls[-1], self.simctl + ["delete", "SIM"])
-        self.assertNotIn("shutdown", [self.verb(call) for call in calls])
-        self.assertFalse((self.devices / "settled.tar.zst").exists())
+        self.assertEqual([call.args[0] for call in printed.call_args_list][-2:], [
+            "SIM is still busy after 40 minutes and is kept as it is.", f"Kept SIM in {self.devices / 'settled.tar.zst'}: 1 MB",
+        ])
+        self.assertEqual([self.verb(call) for call in calls][-4:], ["ps", "shutdown", "tar", "delete"])
 
     def test_the_cache_key_names_the_xcode_build_the_runtime_build_and_this_preparation(self):
         runtimes = {"runtimes": [{"identifier": "com.apple.CoreSimulator.SimRuntime.iOS-26-5", "buildversion": "23F77"},

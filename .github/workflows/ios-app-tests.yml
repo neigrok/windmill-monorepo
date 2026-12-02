@@ -145,7 +145,7 @@ jobs:
   # A first boot spends some 20 minutes of a runner's cores on work no test needs, so main keeps a device that finished it,
   # one for each Xcode build, runtime build and version of App/Tools/prepare_simulator.py, and every lane boots a copy.
   simulator:
-    if: github.ref == 'refs/heads/main'
+    if: inputs.run == 'main' && github.ref == 'refs/heads/main'
     runs-on: xcode-27
     timeout-minutes: 120
     permissions:

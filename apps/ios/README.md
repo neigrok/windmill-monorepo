@@ -194,8 +194,8 @@ each; `App/Tools/ci_lanes.py` says what each lane runs:
 | iOS nightly | main's two lanes, and `nightly`: `NightlyFlowTests` and `GymNightlyFlowTests` with `WM_NIGHTLY_UI=1` |
 
 A pull request's lanes each build the App's tests. On main and nightly one job builds them and hands the products and
-their `.xctestrun` to every lane, which runs them with `test-without-building`. A pull request's run and main's hold at
-most three macOS runners at once; nightly's replay fuzz can overlap its three lanes, four at once for a few minutes. A
+their `.xctestrun` to every lane, which runs them with `test-without-building`. A pull request's run holds at most three
+macOS runners at once and main's four, its settled simulator's job among them; nightly's replay fuzz can overlap its three lanes, four at once for a few minutes. A
 newer push cancels a pull request's run; on main a running full suite finishes, and the newest push waits in its place.
 Nothing gates a merge on the full suite, so whoever merged fixes a red main lane forward or reverts it: a red run on main
 or a branch comments its failing jobs on the pull requests its commit belongs to, and a red nightly on the one open issue
@@ -205,16 +205,24 @@ main's lanes, every smoke method in its class, and the opt-in classes behind the
 `NightlyFlowTests` and `GymNightlyFlowTests`, which [iOS nightly](../../.github/workflows/ios-nightly.yml) runs once a
 day, beside a replay fuzz of 128 seeds that starts each day where the day before ended.
 
-Each lane makes its own iPhone 17 on iOS 27.0, the newest runtime Xcode 27.1 runs that carries one (its own iOS 27.1
+Each lane boots its own iPhone 17 on iOS 27.0, the newest runtime Xcode 27.1 runs that carries one (its own iOS 27.1
 runtime carries only the iPhone Duo; the image's iOS 27.2 runtime carries one too, but needs Xcode 27.2), with
-`App/Tools/prepare_simulator.py <name>`, which makes and prepares a local simulator the same way and prints its UDID: it
-seeds English/US preferences, Live Activity consent and completed Apple Intelligence notification state before boot,
-waits for boot completion, then sets and checks accessibility automation, UTC, a fixed status bar and the software
-keyboard, with autocorrection and predictions off. A device that fails to be made, aborts its boot or outlasts seven
-minutes of it is deleted and a fresh one made once more, under a new name when the failed one cannot be deleted; a create
-or delete may take five minutes on a fresh runner and any other simctl call two, and both attempts fit the step's 48
-minutes. The lane turns off Spotlight indexing on the runner and logs the runner's load every 15
-seconds. The unit tests run first, with the app as their host on the fresh device; the UI tests then start from a new
+`App/Tools/prepare_simulator.py create <name>`, which makes and prepares a local simulator the same way and prints its
+UDID: it seeds English/US preferences, Live Activity consent and completed Apple Intelligence notification state before
+boot, waits for boot completion, then sets and checks accessibility automation, UTC, a fixed status bar and the software
+keyboard, with autocorrection and predictions off. A first boot then keeps a runner's cores busy for some 20 minutes with
+widget snapshots, Spotlight and Screen Time extraction and Siri and Shortcuts setup, so on main the `simulator` job keeps
+a device that finished that work: `prepare_simulator.py keep` makes one, waits until its own processes used under a fifth
+of a core in each of three straight minutes, at most 40, and archives it, some 250 MB without the models mobileassetd
+downloads and the unified log, in the Actions cache under `prepare_simulator.py key`: the Xcode build, the runtime build
+and a hash of the tool. Main then deletes the family's older entries. A lane restores that archive, and `create
+--settled` unpacks it into a device set of its own and clones it into the default set under the lane's name; the copy
+boots as a second boot does, drawing its posters again but repeating none of the first boot's other work. A lane that
+misses the cache makes a fresh device. A device that fails to be made, aborts its boot or outlasts seven minutes of it is
+deleted and a fresh one made once more, a fresh device in place of a copy and under a new name when the failed one cannot
+be deleted; unpacking may take two minutes, a create or delete five on a fresh runner and any other simctl call two, and
+every attempt fits the step's 48 minutes. The lane turns off Spotlight indexing on the runner and logs the runner's load every 15
+seconds. The unit tests run first, with the app as their host on the newly booted device; the UI tests then start from a new
 install and run serially on that UUID, and a result check requires every selected UI test, each smoke method included,
 to run exactly once and pass, or skip for its one reason in `App/Tools/check_ui_results.py`'s `EXPECTED_SKIPS`, a
 fixture the lane does not run. A lane's budget is 60 minutes on a pull request and 110 on main; inside it the unit tests
