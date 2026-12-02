@@ -631,7 +631,7 @@ test('Chromium: 5,000 steps render a window per column; End and Home rove past u
     await withBrowserErrors(page, async () => {
       const rendered = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-column]')]
         .map((column) => [column.dataset.column, column.querySelectorAll('.st-board-card').length])));
-      assert.deepEqual(await rendered(), { locked: 18, upNext: 20, done: 12 });
+      assert.deepEqual(await rendered(), { locked: 16, upNext: 19, done: 12 });
 
       await page.getByRole('button', { name: 'Show all 3,200' }).click();
       assert.equal(await focused(page), 'Done 3187');

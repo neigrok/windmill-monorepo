@@ -12,8 +12,8 @@ import { Landed } from '../room/useRoomLanding.js';
 import { TreeDoor } from '../room/useTreeVisit.js';
 
 export const WAKE_MS = 2400; // the Arrived edge settles over two 1200ms pulses
-const OVERSCAN = 10;
-const FIRST_PAINT = { first: 0, last: 15 };
+const REACH = 600; // the least the window reaches past the view on each side, in px
+const FIRST_PAINT = { first: 0, last: 25 };
 const FIRST_RUN = { gap: 4, width: 360 };
 const NOTHING_ARRIVED = new Set();
 
@@ -70,10 +70,10 @@ export class CardStack {
     return { first, last };
   }
 
-  // What the column renders, in order: the range widened by the overscan, each pinned index, and one spacer per skipped stretch.
-  window({ first, last }, overscan, pinned = []) {
+  // What the column renders, in order: the range, each pinned index, and one spacer per skipped stretch.
+  window({ first, last }, pinned = []) {
     const shown = new Set(pinned.filter((index) => index >= 0 && index < this.count));
-    for (let index = Math.max(0, first - overscan); index <= Math.min(this.count - 1, last + overscan); index += 1) shown.add(index);
+    for (let index = Math.max(0, first); index <= Math.min(this.count - 1, last); index += 1) shown.add(index);
     const items = [];
     let next = 0;
     for (const index of [...shown].sort((a, b) => a - b)) {
@@ -295,9 +295,14 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
     }), run.gap),
     [cards, measured, run, landed.lines],
   );
-  // The window is the cards in the view it was last laid out for, in the run as it now stands, so a settle never needs an
-  // effect to move it.
-  const range = useMemo(() => (view === null ? FIRST_PAINT : stack.rangeIn(view.top, view.bottom)), [stack, view]);
+  // The window is the cards within reach of the view it was last laid out for, in the run as it now stands, so a settle never
+  // needs an effect to move it. It reaches a view's height past each side, never less than REACH: a fast notch of the wheel
+  // moves the view that far in one frame, before the window is laid out again.
+  const range = useMemo(() => {
+    if (view === null) return FIRST_PAINT;
+    const reach = Math.max(REACH, view.bottom - view.top);
+    return stack.rangeIn(view.top - reach, view.bottom + reach);
+  }, [stack, view]);
   // While the column holds the cards it was laid out with, the card held still renders, and the view's worth of cards after
   // it: a change of the run's width re-estimates every card above the view, which can carry the window far past what is in
   // view, and the run is held still around that card with the view still filled until the window is laid out again. Once the
@@ -308,7 +313,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
     const held = cards === laidOut.current && anchor.current?.id ? cards.findIndex((card) => card.id === anchor.current.id) : -1;
     const below = held === -1 ? null : stack.rangeIn(stack.offsets[held], stack.offsets[held] + (scrollerRef.current?.clientHeight ?? 0));
     const inView = below === null ? [] : Array.from({ length: below.last - below.first + 1 }, (_, step) => below.first + step);
-    return stack.window(range, OVERSCAN, [...cards.flatMap((card, index) => (pins.has(card.id) ? [index] : [])), ...inView]);
+    return stack.window(range, [...cards.flatMap((card, index) => (pins.has(card.id) ? [index] : [])), ...inView]);
   }, [stack, range, stopId, pendingId, selectedId, pinned]);
   latest.current = stack;
 

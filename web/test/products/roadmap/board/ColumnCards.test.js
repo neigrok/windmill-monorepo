@@ -55,13 +55,13 @@ test('CardStack — the range holds every card any part of which lies in view, t
   assert.deepEqual(new CardStack([], 10).rangeIn(0, 500), { first: 0, last: -1 });
 });
 
-test('CardStack — the window widens the range by the overscan, keeps each pinned card and spans every skipped stretch with one spacer', () => {
+test('CardStack — the window keeps the range and each pinned card, and spans every skipped stretch with one spacer', () => {
   const stack = new CardStack(Array.from({ length: 40 }, () => 80), 8);
-  assert.deepEqual(stack.window({ first: 20, last: 22 }, 2, [0, 39]), [
+  assert.deepEqual(stack.window({ first: 18, last: 24 }, [0, 39]), [
     0, { spacer: 17 * 88 - 8, from: 1 }, 18, 19, 20, 21, 22, 23, 24, { spacer: 14 * 88 - 8, from: 25 }, 39,
   ]);
-  assert.deepEqual(stack.window({ first: 0, last: 3 }, 10, []), [...Array.from({ length: 14 }, (_, index) => index), { spacer: 26 * 88 - 8, from: 14 }]);
-  assert.deepEqual(stack.window({ first: 0, last: 1 }, 1, [7, -1, 40]), [0, 1, 2, { spacer: 4 * 88 - 8, from: 3 }, 7, { spacer: 32 * 88 - 8, from: 8 }]);
+  assert.deepEqual(stack.window({ first: 0, last: 13 }, []), [...Array.from({ length: 14 }, (_, index) => index), { spacer: 26 * 88 - 8, from: 14 }]);
+  assert.deepEqual(stack.window({ first: 0, last: 2 }, [7, -1, 40]), [0, 1, 2, { spacer: 4 * 88 - 8, from: 3 }, 7, { spacer: 32 * 88 - 8, from: 8 }]);
 });
 
 function knotsDone(count) {

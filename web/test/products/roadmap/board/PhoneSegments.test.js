@@ -239,7 +239,7 @@ test('Chromium: tapping a tab shows its column, and each column keeps its own sc
   const errors = [];
   const page = await openCoast({ width: 390, height: 844 }, errors);
   try {
-    assert.deepEqual(await shown(page), { tab: 'Up next, 30 steps', panes: ['Up next · 23 cards · 0'] });
+    assert.deepEqual(await shown(page), { tab: 'Up next, 30 steps', panes: ['Up next · 27 cards · 0'] });
     await scrollShown(page, 600);
 
     await page.getByRole('tab', { name: 'Locked, 1,770 steps' }).click();

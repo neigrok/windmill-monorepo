@@ -185,8 +185,9 @@ This must be true for a roadmap at its cap of 10,000 steps:
 - The Board scrolls as one: from 744px one scroller holds the three columns, no column scrolls on its own, each
   heading stays pinned to the top and shows a divider once the Board scrolls, and the frames run to the tallest
   column's length (owner, 2026-12-01). On a phone the shown column is the one scroll.
-- Render the visible window plus 10 cards of overscan per column. Card height is measured, not
-  assumed (72–122px). A card settling above the view moves no card in view, in any column.
+- Render the visible window plus a view's height either side per column, never less than 600px. Card
+  height is measured, not assumed (46px for a title alone, up to 178px). A card settling above the view
+  moves no card in view, in any column.
 - Counts come from the model, never from rendered rows. Search and kind filters run on the model
   before the window.
 - The Board keeps its scroll offset across Board ⇄ Graph, the shared document and regroup ceremonies.

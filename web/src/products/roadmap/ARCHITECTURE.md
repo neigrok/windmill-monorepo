@@ -915,7 +915,8 @@ as the others scroll, Done first; Show swaps which one, a rail offers Show only 
 pane the one scroll (`PhoneSegments.jsx`). Shown with a step selected, the Board opens that step's column (its tab, past the Done
 fold, or out of the rail) and scrolls its card into view.
 
-Each column renders only the cards in the scroller's view plus ten either side (`ColumnCards.jsx`), estimating
+Each column renders only the cards within a view's height of the scroller's view on either side, never less than
+600px, so a fast notch of the wheel lands among cards already drawn (`ColumnCards.jsx`), estimating
 an unmeasured card's height from its text and the column's width, measuring each card as it renders and
 standing a spacer in for every stretch it skips. As cards above the view settle, it keeps the first card in view
 still by standing its own run off by as much, counted net of any scroll the browser has not yet announced (WebKit
