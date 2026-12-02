@@ -408,6 +408,32 @@ function tabLayout(page) {
 }
 
 
+test('Chromium: the swipe\'s Complete reads at 4.5:1 or more on its fill, by day and by night', async () => {
+  await start();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  try {
+    await page.goto(`${origin}/phone-segments-test`);
+    await page.waitForFunction(() => window.entryReady);
+    await page.evaluate(() => openBoard([{ id: 'one', label: 'First step', prerequisites: [] }], []));
+    await page.waitForFunction(() => window.setActions);
+    await page.evaluate(() => setActions(true));
+    await page.locator('.st-board-swipe-complete').waitFor({ state: 'attached' });
+    const ratios = await page.evaluate(() => Object.fromEntries(['light', 'dark'].map((theme) => {
+      document.documentElement.dataset.theme = theme;
+      const style = getComputedStyle(document.querySelector('.st-board-swipe-complete'));
+      const luminance = (colour) => colour.match(/[\d.]+/g).slice(0, 3).map((channel) => channel / 255)
+        .map((channel) => (channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
+        .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+      const [light, dark] = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => b - a);
+      return [theme, Math.round(((light + 0.05) / (dark + 0.05)) * 100) / 100];
+    })));
+    assert.deepEqual({ day: ratios.light >= 4.5, night: ratios.dark >= 4.5 }, { day: true, night: true }, JSON.stringify(ratios));
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 test('Chromium: Tab reveals Complete, Escape closes it, and only pressing its button completes', async () => {
   await start();
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

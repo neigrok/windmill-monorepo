@@ -438,7 +438,7 @@
   gap: var(--space-1);
   border: 0;
   border-radius: var(--radius-surface); /* the card's own corners: the reveal is its underside */
-  background: var(--color-brand);
+  background: var(--text-link); /* the brand's step that holds its words at 4.5:1: one deeper by day (5.65), the brand by night (6.50) */
   color: var(--text-on-accent);
   font-family: var(--font-text);
   font-weight: var(--font-weight-medium);
