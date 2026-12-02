@@ -102,6 +102,7 @@
 .st-board-columns-rail {
   flex: 0 0 clamp(136px, calc((100% - 2 * var(--space-4)) * 0.205), 168px);
   min-width: 0;
+  overflow: clip; /* its frame's corners round off the sticky face, as a column's round off its heading */
   display: flex;
   flex-direction: column;
   padding: 0 4px 4px;
