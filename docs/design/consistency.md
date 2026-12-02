@@ -2035,10 +2035,11 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
   needs a newer app, Android's workout draws no band (`store/EngineTraining.kt` `deliveryBlocker`
   names no blocker); only the app-wide *Update required* dialog says why
   (`app/MainActivity.kt` `EngineAccountDecision`). `store/WriteOutcomes.kt` `SaveState.line` words
-  each state, but no screen draws it. iOS says it at Finish: *Finish needs the update — keep
-  logging, or hide the workout.* (PARITY row 51). A 4xx refusal other than 401 and 426 likewise
-  names no blocker. Under the owner's 2026-11-03 ruling (11z, D1) the update state belongs to the
-  You row and the screen it opens, never to the workout.
+  each state, but no screen draws it. iOS's workout draws no band either, and its Finish ends the
+  workout on the phone all the same (PARITY rows 51, 57); the app-wide *Update required* alert
+  (`UpdateRequiredAlert`) and You's *Syncing paused · update Windmill* say why. A 4xx refusal
+  other than 401 and 426 likewise names no blocker. Under the owner's 2026-11-03 ruling (11z, D1)
+  the update state belongs to the You row and the screen it opens, never to the workout.
 - **11z · Review wave D1–D7 (owner rulings 2026-11-03).** The 2026-11-02 external review of the
   Android app raised seven visible items. Boards, links and rulings are in
   `androidgym_tasks/design-brief-review-wave.md`; the iOS mirror's tasks are in

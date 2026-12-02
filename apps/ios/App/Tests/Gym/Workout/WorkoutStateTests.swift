@@ -237,214 +237,217 @@ import SyncTesting
     #expect(gym.refusal != nil && gym.error == "Finish the open workout first." && gym.sessions.map(\.id) == [id])
   }
 
-  @Test func realPushFailureShowsOnlyStrandedSetsAndKeepsServerWorkoutOpenUntilRecovery() async throws {
+  // A push the server answers with a failure holds back only the sets it carried, and Finish ends the workout on this
+  // phone all the same; once pushes land, the server holds every set and the finish.
+  @Test func realPushFailureMarksOnlyStrandedSetsAndFinishStillEndsTheWorkoutOnThisPhone() async throws {
     let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.engine
     let identity = fault.model.identity(email: "stranded-workout@example.com")
     #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let pushFailed = { engine.status.failedPushes[Gym.scope]?.isEmpty == false }
     #expect(gym.run(CreateExercise(Exercise(id: first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
     await engine.flushOnLeave(); gym.refresh()
-    let workout = try begin(gym)
+    let workout = try begin(gym), id = try #require(workout.sessionId)
     await engine.flushOnLeave(); gym.refresh(); workout.reconcile()
-    #expect(try runtime.runner.read(Gym.scope) { try $0.confirmed(Session.self, try #require(workout.sessionId)) } == nil)
+    #expect(try runtime.runner.read(Gym.scope) { try $0.confirmed(Session.self, id) } == nil)
     #expect(try runtime.runner.read(Gym.scope) { try $0.commands().contains { $0.command.name == Gym.Commands.start && $0.isAdmitted } })
     workout.logSet()
     let pending = try #require(workout.sets.first)
     #expect(gym.unsentSets(gym.workout.sets).isEmpty)
     fault.failure.withLock { $0 = 503 }
     await engine.flushOnLeave()
-    for _ in 0..<100 where !workout.syncFailed { try await Task.sleep(for: .milliseconds(2)) }
+    for _ in 0..<100 where !pushFailed() { try await Task.sleep(for: .milliseconds(2)) }
     gym.refresh(); workout.reconcile()
-    #expect(workout.syncFailed && gym.unsentSets(gym.workout.sets) == [pending.id])
+    #expect(pushFailed() && gym.unsentSets(gym.workout.sets) == [pending.id])
     #expect(workout.logSet())
     let retained = workout.sets
     #expect(retained.count == 2 && gym.unconfirmedSets(retained) == Set(retained.map(\.id)))
     #expect(gym.unsentSets(gym.workout.sets) == [pending.id])
-    await workout.finish()
-    #expect(workout.session?.isOpen == true && workout.receipt == nil && workout.isPresented)
-    #expect(workout.sets == retained && workout.message == "Finish needs a connection — keep logging, or hide the workout.")
-    #expect(workout.canLog && gym.hideWorkout() && !workout.isPresented)
-    #expect(gym.restoreWorkout())
+    workout.finish()
+    let receipt = try #require(workout.receipt)
+    #expect(receipt.session.id == id && receipt.session.closedBy == "finish" && receipt.sets == retained)
+    #expect(workout.session?.isOpen == false && gym.openSession == nil && workout.isPresented && workout.message == nil)
     fault.failure.withLock { $0 = nil }
     await engine.flushOnLeave()
     await engine.start()
     #expect(await Self.until {
       gym.refresh(); workout.reconcile()
-      return !workout.syncFailed && gym.unconfirmedSets(workout.sets).isEmpty
+      return !pushFailed() && gym.unconfirmedSets(workout.sets).isEmpty && (try? runtime.runner.read(Gym.scope) { try $0.commands().isEmpty }) == true
     })
-    #expect(!workout.syncFailed && gym.unsentSets(gym.workout.sets).isEmpty && gym.unconfirmedSets(workout.sets).isEmpty)
-    await workout.finish()
-    #expect(workout.session?.isOpen == false && workout.receipt != nil && workout.isPresented)
+    #expect(gym.notices.isEmpty && gym.unsentSets(workout.sets).isEmpty && workout.sets.map(\.fields) == retained.map(\.fields))
+    #expect(workout.session?.closedBy == "finish" && workout.message == nil)
     workout.closeReceipt()
     workout.reconcile()
-    #expect(!workout.isPresented && workout.handoff == .detail(workout.sessionId))
+    #expect(!workout.isPresented && workout.handoff == .detail(id))
   }
 
-  @Test func finishConfirmsReceiptWithoutLockingControlsWhenLiveIsUnavailable() async throws {
-    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true)
-    let identity = fault.model.identity(email: "finish-without-live@example.com")
-    #expect(try await runtime.engine.signIn(account: identity.account, token: identity.token).isComplete)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime)
-    #expect(gym.run(CreateExercise(Exercise(id: first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
-    await runtime.engine.flushOnLeave()
-    let workout = try begin(gym)
-    workout.logSet()
-    #expect(gym.unconfirmedSets(workout.sets).count == 1)
-    await runtime.engine.start()
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
-    #expect(await Self.until { gym.refresh(); workout.reconcile(); return gym.unconfirmedSets(workout.sets).isEmpty })
-    let finishing = Task { await workout.finish() }
-    #expect(await Self.until { workout.finishQueued || workout.receipt != nil })
-    #expect(!workout.finishing)
-    await finishing.value
-    let receipt = try #require(workout.receipt)
-    #expect(!receipt.session.isOpen && receipt.sets.count == 1 && workout.isPresented && !workout.finishing)
-    #expect(gym.unconfirmedSets(receipt.sets).isEmpty && workout.message == nil)
-    #expect(try runtime.runner.read(Gym.scope) { try $0.commands().isEmpty })
-  }
-
-  @Test func anOnlineFinishSaysNothingWhileTheLogConfirmsIt() async throws {
-    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true)
-    let identity = fault.model.identity(email: "finish-quiet@example.com")
-    #expect(try await runtime.engine.signIn(account: identity.account, token: identity.token).isComplete)
+  // A workout the server holds finishes on this phone while its pushes go unanswered: the receipt shows at once and says
+  // nothing more, and once pushes land the server holds the set and the finished workout, refusing nothing.
+  @Test func aServerHeldWorkoutFinishesOnThisPhoneWhileItsPushesGoUnanswered() async throws {
+    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.engine
+    let identity = fault.model.identity(email: "finish-unanswered@example.com")
+    #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
     let recorder = TelemetryRecorder(), gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: recorder)
-    _ = try #require(gym.startWorkout(following: ID("back-squat")))
-    let workout = gym.workout, id = try #require(workout.sessionId)
+    let id = try #require(gym.startWorkout(following: ID("back-squat"))), workout = gym.workout
+    await engine.flushOnLeave(); gym.refresh(); workout.reconcile()
+    #expect(try runtime.runner.read(Gym.scope) { try $0.commands().contains { $0.command.name == Gym.Commands.start && $0.isAdmitted } })
+    fault.failure.withLock { $0 = 0 }
+    #expect(workout.logSet())
+    let started = try #require(workout.session), logged = try #require(workout.sets.first)
+    await engine.flushOnLeave(); gym.refresh(); workout.reconcile()
+    #expect(gym.unconfirmedSets(workout.sets) == [logged.id])
+    workout.finish()
+    let receipt = try #require(workout.receipt), finishedAt = try #require(receipt.session.finishedAt)
+    var finished = started; finished.finishedAt = finishedAt; finished.closedBy = "finish"
+    #expect(receipt.session == finished && receipt.sets == [logged] && finishedAt.ms >= logged.completedAt.ms)
+    #expect(workout.session == finished && gym.openSession == nil && workout.isPresented && !workout.canLog)
+    #expect(workout.message == nil && gym.error == nil && gym.refusal == nil)
+    #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_session_finished" }.map(\.properties) } == [["screen": "workout", "outcome": "ok"]])
+    fault.failure.withLock { $0 = nil }
+    await engine.flushOnLeave()
+    await engine.start()
+    #expect(await Self.until {
+      gym.refresh(); workout.reconcile()
+      return (try? runtime.runner.read(Gym.scope) { try $0.commands().isEmpty && $0.confirmed(Session.self, id) != nil }) == true
+    })
+    let held = try runtime.runner.read(Gym.scope) { read in
+      (try read.confirmed(Session.self, id).map { try Session(Fields($0)) }, try read.confirmed(TrainingSet.self, logged.id).map { try TrainingSet(Fields($0)) })
+    }
+    #expect(held.0?.fields == finished.fields && held.1?.fields == logged.fields)
+    #expect(gym.notices.isEmpty && gym.recoveryNotices.isEmpty && gym.unconfirmedSets(workout.sets).isEmpty)
+    #expect(workout.receipt?.session == finished && workout.message == nil)
+    #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_session_finished" }.count } == 1)
+  }
+
+  // The engine sends in commit order, so a set still unsent when Finish is taken is numbered, and admitted, before the
+  // finish that follows it.
+  @Test func anUnsentSetIsNumberedAndAdmittedBeforeTheFinishThatFollowsIt() async throws {
+    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.engine
+    let identity = fault.model.identity(email: "finish-after-set@example.com")
+    #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
+    let gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let id = try #require(gym.startWorkout(following: ID("back-squat"))), workout = gym.workout
+    await engine.flushOnLeave(); gym.refresh(); workout.reconcile()
+    #expect(workout.logSet())
+    let logged = try #require(workout.sets.first)
+    workout.finish()
+    #expect(workout.receipt?.sets == [logged] && workout.session?.closedBy == "finish")
+    fault.failure.withLock { $0 = 0 }
+    await engine.flushOnLeave()
+    let unanswered = try runtime.store.read { try $0.device().activeReplica.outbox }
+      .filter { $0.scope == Gym.scope && $0.state != .acked }.sorted { $0.commitOrder < $1.commitOrder }
+    #expect(unanswered.map { $0.intent.command?.name ?? $0.intent.deltas.map(\.key.type).joined(separator: " ") } == [TrainingSet.type, Gym.Commands.finish])
+    #expect(unanswered.map(\.state) == [.sent, .sent])
+    let numbers = unanswered.compactMap(\.n)
+    #expect(numbers.count == 2 && numbers[0] < numbers[1])
+    fault.failure.withLock { $0 = nil }
+    await engine.flushOnLeave()
+    await engine.start()
+    #expect(await Self.until {
+      gym.refresh(); workout.reconcile()
+      return (try? runtime.runner.read(Gym.scope) { try $0.commands().isEmpty && $0.confirmed(TrainingSet.self, logged.id) != nil }) == true
+    })
+    let held = try runtime.runner.read(Gym.scope) { read in
+      (try read.confirmed(Session.self, id).map { try Session(Fields($0)) }, try read.confirmed(TrainingSet.self, logged.id).map { try TrainingSet(Fields($0)) })
+    }
+    #expect(held.0?.closedBy == "finish" && held.0?.finishedAt == workout.receipt?.session.finishedAt && held.1?.fields == logged.fields)
+    #expect(gym.notices.isEmpty && gym.recoveryNotices.isEmpty)
+  }
+
+  // Finish needs no flush: its commit wakes the sender, so the finish reaches the server by itself, and the receipt it
+  // showed at once is reported once, its confirmation adding nothing.
+  @Test func aFinishReachesTheServerByItsOwnCommitAndIsReportedOnce() async throws {
+    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.engine
+    let identity = fault.model.identity(email: "finish-quiet@example.com")
+    #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
+    let recorder = TelemetryRecorder(), gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: recorder)
+    let id = try #require(gym.startWorkout(following: ID("back-squat"))), workout = gym.workout
     workout.logSet()
-    await runtime.engine.start()
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await engine.start()
+    await engine.flushOnLeave(); engine.foreground()
     #expect(await Self.until { gym.refresh(); workout.reconcile(); return gym.unconfirmedSets(workout.sets).isEmpty })
-    fault.pullDelay.withLock { $0 = .milliseconds(500) }
-    let finishing = Task { await workout.finish() }
-    #expect(await Self.until { workout.finishQueued && !workout.finishing })
-    #expect(workout.receipt == nil && workout.message == nil)
-    await finishing.value
-    #expect(workout.receipt?.session.id == id && workout.message == nil)
+    let logged = workout.sets
+    workout.finish()
+    let receipt = try #require(workout.receipt)
+    #expect(receipt.session.id == id && receipt.session.closedBy == "finish" && receipt.sets == logged && workout.message == nil)
+    let scope = ScopeKey(.product(account: identity.account, name: "gym")), key = RecordKey(Session.type, id.record)
+    #expect(await Self.until { fault.model.state.withLock { $0.server.state.rows[scope]?[key]?.lattice.fields["closedBy"]?.value } == .string("finish") })
+    engine.foreground()
+    #expect(await Self.until {
+      gym.refresh(); workout.reconcile()
+      return (try? runtime.runner.read(Gym.scope) { try $0.commands().isEmpty }) == true
+    })
+    #expect(workout.receipt?.session == receipt.session && workout.message == nil && gym.openSession == nil)
     #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_session_finished" }.map(\.properties) } == [["screen": "workout", "outcome": "ok"]])
   }
 
-  @Test func finishWaitsOnlineForTheConfirmationOfASetTheLogJustAccepted() async throws {
-    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true)
+  // A set corrected a moment before Finish finishes with the workout as corrected, and the correction reaches the server
+  // with the finish.
+  @Test func aCorrectionTheLogHasNotConfirmedFinishesWithTheWorkout() async throws {
+    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.engine
     let identity = fault.model.identity(email: "finish-after-fix@example.com")
-    #expect(try await runtime.engine.signIn(account: identity.account, token: identity.token).isComplete)
+    #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
-    _ = try #require(gym.startWorkout(following: ID("back-squat")))
-    let workout = gym.workout, id = try #require(workout.sessionId)
+    let id = try #require(gym.startWorkout(following: ID("back-squat"))), workout = gym.workout
     workout.logSet()
-    await runtime.engine.start()
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await engine.start()
+    await engine.flushOnLeave(); engine.foreground()
     #expect(await Self.until { gym.refresh(); workout.reconcile(); return gym.unconfirmedSets(workout.sets).isEmpty })
     let original = try #require(workout.sets.first)
     var fixed = original; fixed.weightKg += 2.5
     fault.pullFailure.withLock { $0 = 503 }
     #expect(gym.run(CorrectSet(fixed, original: original))?.refusal == nil)
-    await runtime.engine.flushOnLeave()
-    let accepted = try runtime.runner.read(Gym.scope) { read in
-      let loaded = try FinishWorkout(id: id).load(read)
-      return try loaded.serverHeld && loaded.stranded && read.commands().isEmpty
-    }
-    #expect(accepted)
-    fault.pullFailure.withLock { $0 = nil }
-    await workout.finish()
+    await engine.flushOnLeave()
+    #expect(try runtime.runner.read(Gym.scope) { try $0.confirmed(TrainingSet.self, original.id).map { try TrainingSet(Fields($0)) } } == original)
+    workout.finish()
     let receipt = try #require(workout.receipt)
-    #expect(!receipt.session.isOpen && receipt.sets.map(\.weightKg) == [fixed.weightKg] && workout.message == nil)
+    #expect(receipt.session.id == id && receipt.session.closedBy == "finish" && receipt.sets == [fixed] && workout.message == nil)
+    fault.pullFailure.withLock { $0 = nil }
+    engine.foreground()
+    #expect(await Self.until {
+      gym.refresh(); workout.reconcile()
+      return (try? runtime.runner.read(Gym.scope) { try $0.commands().isEmpty && $0.confirmed(Session.self, id)?.values["closedBy"] == .string("finish") }) == true
+    })
+    let held = try runtime.runner.read(Gym.scope) { read in
+      (try read.confirmed(Session.self, id).map { try Session(Fields($0)) }, try read.confirmed(TrainingSet.self, original.id).map { try TrainingSet(Fields($0)) })
+    }
+    #expect(held.0?.fields == receipt.session.fields && held.1 == fixed && gym.notices.isEmpty)
   }
 
-  enum ConfirmationWait: CaseIterable { case stalledServer, cancelledWait, offline }
+  enum Network: CaseIterable { case stalledServer, offline }
 
-  @Test(arguments: ConfirmationWait.allCases)
-  func finishOnASetTheLogHasNotConfirmedDecidesWithinItsWait(_ wait: ConfirmationWait) async throws {
-    let fault = WorkoutFaultTransport(), network = SwitchedConnectivity()
-    let runtime = try Self.faultRuntime(fault, connectivity: network, drivesLoops: true)
+  // Finish never waits on the network: a set the log has not confirmed finishes at once, whether the server's pulls stall
+  // or the phone is offline, and nothing is reported as failed.
+  @Test(arguments: Network.allCases)
+  func finishOnASetTheLogHasNotConfirmedEndsTheWorkoutAtOnce(_ network: Network) async throws {
+    let fault = WorkoutFaultTransport(), connectivity = SwitchedConnectivity()
+    let runtime = try Self.faultRuntime(fault, connectivity: connectivity, drivesLoops: true), engine = runtime.engine
     let identity = fault.model.identity(email: "finish-unconfirmed@example.com")
-    #expect(try await runtime.engine.signIn(account: identity.account, token: identity.token).isComplete)
-    let recorder = TelemetryRecorder(), waits = GymWaits(confirmation: .milliseconds(300))
-    let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: recorder, waits: waits)
-    _ = try #require(gym.startWorkout(following: ID("back-squat")))
-    let workout = gym.workout, id = try #require(workout.sessionId)
+    #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
+    let recorder = TelemetryRecorder(), gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: recorder)
+    let id = try #require(gym.startWorkout(following: ID("back-squat"))), workout = gym.workout
     workout.logSet()
-    await runtime.engine.start()
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await engine.start()
+    await engine.flushOnLeave(); engine.foreground()
     #expect(await Self.until { gym.refresh(); workout.reconcile(); return gym.unconfirmedSets(workout.sets).isEmpty })
     let original = try #require(workout.sets.first)
     var fixed = original; fixed.weightKg += 2.5
     fault.pullFailure.withLock { $0 = 503 }
     #expect(gym.run(CorrectSet(fixed, original: original))?.refusal == nil)
-    await runtime.engine.flushOnLeave()
-    #expect(try runtime.runner.read(Gym.scope) { read in
-      let loaded = try FinishWorkout(id: id).load(read)
-      return try loaded.serverHeld && loaded.stranded && read.commands().isEmpty
-    })
+    await engine.flushOnLeave()
     fault.pullFailure.withLock { $0 = nil }
-    fault.pullDelay.withLock { $0 = .seconds(30) }
-    if wait == .offline { network.set(online: false) }
-    let requests = fault.pullRequests.withLock { $0 }, tapped = ContinuousClock.now
-    let finishing = Task { await workout.finish() }
-    if wait == .cancelledWait {
-      #expect(await Self.until { workout.finishing && fault.pullRequests.withLock { $0 } > requests })
-      finishing.cancel()
+    switch network {
+    case .stalledServer: fault.pullDelay.withLock { $0 = .seconds(30) }; engine.foreground()
+    case .offline: connectivity.set(online: false)
     }
-    await finishing.value
-    let decided = tapped.duration(to: .now)
-    switch wait {
-    case .stalledServer: #expect(decided >= waits.confirmation && decided < waits.confirmation + .seconds(2))
-    case .cancelledWait, .offline: #expect(decided < .seconds(1))
-    }
-    #expect(!workout.finishing && !workout.finishQueued && workout.session?.isOpen == true && workout.receipt == nil && workout.canLog)
-    #expect(workout.message == "Finish needs a connection — keep logging, or hide the workout.")
-    #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_session_finished" }.map(\.properties) } == [["screen": "workout", "outcome": "refused"]])
+    let tapped = ContinuousClock.now
+    workout.finish()
+    #expect(tapped.duration(to: .now) < .seconds(1))
+    let receipt = try #require(workout.receipt)
+    #expect(receipt.session.id == id && receipt.session.closedBy == "finish" && receipt.sets == [fixed])
+    #expect(workout.session?.isOpen == false && workout.finishQueued && !workout.canLog && workout.message == nil)
+    #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_session_finished" }.map(\.properties) } == [["screen": "workout", "outcome": "ok"]])
     #expect(recorder.entries.withLock { $0.filter { $0.name == "client_error" }.isEmpty })
-  }
-
-  @Test func aFinishConfirmedAfterItsWaitStillEndsInItsReceipt() async throws {
-    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true)
-    let identity = fault.model.identity(email: "finish-confirmed-late@example.com")
-    #expect(try await runtime.engine.signIn(account: identity.account, token: identity.token).isComplete)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime, waits: GymWaits(finish: .milliseconds(300)))
-    _ = try #require(gym.startWorkout(following: ID("back-squat")))
-    let workout = gym.workout, id = try #require(workout.sessionId)
-    workout.logSet()
-    await runtime.engine.start()
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
-    #expect(await Self.until { gym.refresh(); workout.reconcile(); return gym.unconfirmedSets(workout.sets).isEmpty })
-    fault.pullFailure.withLock { $0 = 503 }
-    await workout.finish()
-    #expect(workout.receipt == nil && workout.finishQueued && gym.openSession?.id == id)
-    #expect(workout.message == "Finish is saved on this phone. It will be confirmed when a connection is available.")
-    fault.pullFailure.withLock { $0 = nil }
-    runtime.engine.foreground()
-    #expect(await Self.until { (try? runtime.runner.read(Gym.scope) { try $0.commands().isEmpty }) == true })
-    workout.reconcile()
-    gym.refresh(); workout.reconcile()
-    #expect(gym.openSession == nil && workout.receipt?.session.id == id && workout.message == nil)
-  }
-
-  @Test(arguments: [true, false])
-  func confirmationWaitStopsForCancellationOrAccountTransition(cancel: Bool) async throws {
-    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true)
-    let identity = fault.model.identity(email: "confirmation-interrupted@example.com")
-    #expect(try await runtime.engine.signIn(account: identity.account, token: identity.token).isComplete)
-    let recorder = TelemetryRecorder(), gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: recorder)
-    _ = try #require(gym.startWorkout(following: ID("back-squat")))
-    let workout = gym.workout
-    workout.logSet()
-    await runtime.engine.start()
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
-    #expect(await Self.until { gym.refresh(); workout.reconcile(); return gym.unconfirmedSets(workout.sets).isEmpty })
-    let retained = workout.sets
-    let requests = fault.pullRequests.withLock { $0 }
-    fault.pullFailure.withLock { $0 = 503 }
-    let finishing = Task { await workout.finish() }
-    #expect(await Self.until { workout.finishQueued && !workout.finishing && fault.pullRequests.withLock { $0 > requests } })
-    #expect(gym.hideWorkout() && !workout.isPresented)
-    let interrupted = ContinuousClock.now
-    if cancel { finishing.cancel() } else { gym.accountChanging = true }
-    await finishing.value
-    #expect(interrupted.duration(to: .now) < .seconds(1))
-    #expect(!workout.finishing && workout.session?.isOpen == true && workout.receipt == nil && workout.sets == retained)
-    #expect(workout.message == "Finish is saved on this phone. It will be confirmed when a connection is available.")
-    #expect(recorder.entries.withLock { $0.filter { $0.name == "client_error" }.isEmpty })
-    #expect(try runtime.runner.read(Gym.scope) { try $0.commands().contains { $0.command.name == Gym.Commands.finish } })
   }
 
   @Test func clockAheadStartAndSetsStayOnDeviceAfterRefusalAndReplayWithTheSameIdentities() async throws {
@@ -483,13 +486,13 @@ import SyncTesting
     let workout = gym.workout
     workout.logSet()
     fault.failure.withLock { $0 = 503 }
-    await workout.finish()
+    workout.finish()
     #expect(workout.receipt != nil && workout.session?.isOpen == false && workout.isPresented)
     #expect(try runtime.runner.read(Gym.scope) { try $0.commands().contains { $0.command.name == Gym.Commands.start && !$0.isAdmitted } })
     #expect(gym.unconfirmedSets(workout.sets) == Set(workout.sets.map(\.id)))
   }
 
-  @Test func localFinishDoesNotWaitForAStalledPush() async throws {
+  @Test func aPushInFlightDoesNotHoldFinishBack() async throws {
     let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault)
     let identity = fault.model.identity(email: "stalled-workout@example.com")
     #expect(try await runtime.engine.signIn(account: identity.account, token: identity.token).isComplete)
@@ -497,12 +500,13 @@ import SyncTesting
     _ = try #require(gym.startWorkout(following: ID("back-squat")))
     let workout = gym.workout
     #expect(workout.logSet())
-    let retained = workout.sets
+    let retained = workout.sets, pushes = fault.pushRequests.withLock { $0 }
     fault.pushDelay.withLock { $0 = .seconds(10) }
-    let finishing = Task { await workout.finish() }
-    try await Task.sleep(for: .milliseconds(100))
-    #expect(!workout.finishing && workout.receipt?.sets == retained && workout.session?.isOpen == false)
-    finishing.cancel(); await finishing.value
+    let pushing = Task { await runtime.engine.flushOnLeave() }
+    #expect(await Self.until { fault.pushRequests.withLock { $0 } > pushes })
+    workout.finish()
+    #expect(workout.receipt?.sets == retained && workout.session?.isOpen == false && workout.message == nil)
+    pushing.cancel(); await pushing.value
     #expect(workout.sets == retained)
   }
 
@@ -514,7 +518,7 @@ import SyncTesting
     let started = try #require(workout.session), retained = workout.sets
     let last = try #require(retained.map(\.completedAt).max())
     harness.clock.skew(ms: -60_000)
-    await workout.finish()
+    workout.finish()
     let receipt = try #require(workout.receipt)
     #expect(receipt.session.id == started.id && receipt.session.finishedAt == last && receipt.sets == retained)
     #expect(workout.message == nil && gym.refusal == nil)
@@ -525,7 +529,7 @@ import SyncTesting
     let old = try #require(workout.activityOffer()), previousID = try #require(workout.sessionId)
     #expect(workout.logActivityOffer(old))
     let retained = workout.sets
-    await workout.finish()
+    workout.finish()
     #expect(workout.receipt?.sets == retained && workout.finishQueued)
     #expect(try gym.runner.read(Gym.scope) { try $0.commands().contains {
       $0.command.name == Gym.Commands.finish && $0.command.args["sessionId"] == previousID.json
@@ -706,7 +710,7 @@ import SyncTesting
     #expect(workout.sets.map(\.weightKg) == [60, 80, 70, 90, 50])
     #expect(workout.sets.map(\.completedAt.ms) == (0..<5).map { start.ms + Int64($0) })
     #expect(LogWorkoutSet.completedAt(Instant(ms: start.ms + 60_000), after: workout.sets) == Instant(ms: start.ms + 60_000))
-    await workout.finish()
+    workout.finish()
     #expect(try #require(workout.receipt).sets.map(\.weightKg) == [60, 80, 70, 90, 50])
   }
 
@@ -929,7 +933,7 @@ import SyncTesting
     #expect(workout.add(third))
     workout.select(first)
     #expect(workout.logSet())
-    await workout.finish()
+    workout.finish()
     let receipt = try #require(workout.receipt)
     #expect(receipt.performed.map(\.exerciseId) == [first, second, third] && receipt.performed.map(\.reading) == ["1 × 5 · 40", "not started", "not started"])
   }
@@ -1420,7 +1424,7 @@ import SyncTesting
     #expect(workout.logSet())
     workout.select(first)
     #expect(workout.selected == first && workout.message == nil)
-    harness.advance(ms: 1_000); await workout.finish()
+    harness.advance(ms: 1_000); workout.finish()
     #expect(workout.receipt != nil && workout.message == nil)
     harness.sync(); gym.refresh()
     #expect(gym.routines.first { $0.id == plan.id } == plan)
@@ -1449,6 +1453,17 @@ import SyncTesting
             == .object(["order": .array([first.json, second.json]), "selected": first.json, "hidden": .bool(false)]))
   }
 
+  // A `gym.finish` queued without its prediction: the workout stays open on this phone until the log answers it.
+  struct UnpredictedFinish: Action {
+    let id: ID<Session>
+    var scope: ScopeRef { Gym.scope }
+    func load(_ read: Reader) throws -> TrainingState { try TrainingState(read) }
+    func decide(_ loaded: TrainingState, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+      guard let session = loaded.session(id) else { return .refuse(.gone(id.ref, .predicted)) }
+      return .write(try Plan(running: FinishSessionCommand(id: id, finishedAt: SessionRules.finishAt(session, sets: loaded.sets, now: loaded.moment.now))))
+    }
+  }
+
   struct StoredWalk: Action {
     let plan: Plan
     var scope: ScopeRef { Gym.scope }
@@ -1459,10 +1474,10 @@ import SyncTesting
   @Test func failedFinishKeepsWorkoutOpenAndRetryCreatesReceipt() async throws {
     let (harness, gym) = try fixture(), workout = try begin(gym)
     workout.logSet(); harness.advance(ms: 5_000); harness.failNextCommit()
-    await workout.finish()
-    #expect(workout.receipt == nil && workout.session?.isOpen == true && !workout.finishing)
+    workout.finish()
+    #expect(workout.receipt == nil && workout.session?.isOpen == true)
     #expect(workout.message == "Gym could not save this change. Try again.")
-    await workout.finish()
+    workout.finish()
     let receipt = try #require(workout.receipt)
     #expect(!receipt.session.isOpen && receipt.session.closedBy == "finish" && receipt.sets == workout.sets)
     #expect(gym.openSession == nil && workout.message == nil && SessionReadout(session: receipt.session, sets: receipt.sets, catalogue: gym.catalogue).durationMs == 5_000)
@@ -1475,12 +1490,12 @@ import SyncTesting
     defer { phone.removePersistentDomain(forName: suite) }
     let (harness, gym) = try fixture(phone: phone)
     var workout = try begin(gym)
-    workout.logSet(); harness.advance(ms: 5_000); await workout.finish()
+    workout.logSet(); harness.advance(ms: 5_000); workout.finish()
     let first = try #require(workout.receipt)
     #expect(first.suggestsKeep && GymModel(runner: harness.runner, phone: phone).suggestsKeep(first.session.id))
     workout.closeReceipt()
     workout = try begin(gym)
-    workout.logSet(); harness.advance(ms: 5_000); await workout.finish()
+    workout.logSet(); harness.advance(ms: 5_000); workout.finish()
     #expect(workout.receipt?.suggestsKeep == false)
     let signedInSuite = "gym-keep-receipt-tests.\(UUID())", signedInPhone = try #require(UserDefaults(suiteName: signedInSuite))
     defer { signedInPhone.removePersistentDomain(forName: signedInSuite) }
@@ -1489,7 +1504,7 @@ import SyncTesting
     #expect(!signedIn.isAnonymous && signedIn.workout.receipt?.suggestsKeep == false && signedInPhone.string(forKey: GymModel.keepReceipt) == nil)
   }
 
-  @Test func confirmedFinishQueuesCommandWithoutPredictingClosedSession() throws {
+  @Test func theFinishOfAWorkoutTheServerHoldsIsPredictedAndQueued() throws {
     let (harness, gym) = try fixture(anonymous: false), workout = try begin(gym)
     #expect(workout.canLog)
     workout.logSet()
@@ -1498,61 +1513,63 @@ import SyncTesting
     let notices = try harness.notices(GymRefusal.self)
     #expect(notices.isEmpty, "Admission refusals: \(notices.map(\.refusal)); refused fields: \(notices.map { $0.values(of: appended.id.ref) })")
     let session = try #require(workout.session)
-    #expect(gym.run(FinishWorkout(id: session.id))?.receipt != nil)
-    #expect(workout.session == session && gym.openSession?.id == session.id)
+    workout.finish()
+    let receipt = try #require(workout.receipt), finishedAt = try #require(receipt.session.finishedAt)
+    var finished = session; finished.finishedAt = finishedAt; finished.closedBy = "finish"
+    #expect(receipt.session == finished && workout.session == finished && gym.openSession == nil)
     let commands = try harness.runner.read(Gym.scope) { try $0.commands() }
-    #expect(commands.count == 1 && commands[0].command.name == Gym.Commands.finish)
-    #expect(commands[0].command.args["sessionId"] == session.id.json)
-    harness.sync(); gym.refresh()
-    #expect(workout.session?.isOpen == false && gym.openSession == nil)
-  }
-
-  @Test func pendingCorrectionBlocksFinishAndImmediateDeletionQueuesBeforeFinish() throws {
-    let (harness, gym) = try fixture(anonymous: false), workout = try begin(gym)
-    #expect(workout.canLog)
-    workout.logSet()
-    let appended = try #require(workout.sets.first, "Logging failed: \(workout.message ?? "no message")")
+    #expect(commands.map(\.command) == [Command(name: Gym.Commands.finish, args: ["sessionId": session.id.json, "finishedAt": .of(finishedAt)])])
     harness.sync(); gym.refresh(); workout.reconcile()
-    let notices = try harness.notices(GymRefusal.self)
-    #expect(notices.isEmpty, "Admission refusals: \(notices.map(\.refusal)); refused fields: \(notices.map { $0.values(of: appended.id.ref) })")
-    #expect(try harness.drawn(TrainingSet.self).map(\.id) == [appended.id])
-    let session = try #require(workout.session)
-    var corrected = try #require(workout.sets.first); corrected.weightKg = 25
-    #expect(gym.run(CorrectSet(corrected))?.receipt != nil)
-    #expect(gym.run(FinishWorkout(id: session.id))?.refusal != nil && workout.session?.isOpen == true)
+    #expect(try harness.notices(GymRefusal.self).isEmpty && workout.session?.fields == finished.fields && gym.openSession == nil)
     #expect(try harness.runner.read(Gym.scope) { try $0.commands().isEmpty })
-    harness.sync(); gym.refresh()
-    let removal = try #require(gym.run(DeleteSet(corrected.id))?.receipt)
-    #expect(workout.sets.isEmpty && removal.releaseAt == nil)
-    #expect(gym.run(FinishWorkout(id: session.id))?.receipt != nil && workout.session?.isOpen == true)
-    harness.sync(); gym.refresh()
-    #expect(workout.session?.isOpen == false && workout.sets.isEmpty)
   }
 
-  @Test func unsyncedAppendPreventConfirmedFinishUntilAdmission() throws {
+  @Test func aCorrectionAndARemovalMadeJustBeforeFinishLandWithIt() throws {
     let (harness, gym) = try fixture(anonymous: false), workout = try begin(gym)
-    harness.sync(); gym.refresh(); workout.reconcile(); workout.logSet()
-    #expect(gym.run(FinishWorkout(id: try #require(workout.sessionId)))?.refusal != nil)
-    #expect(workout.session?.isOpen == true)
-    harness.sync(); gym.refresh()
-    #expect(gym.run(FinishWorkout(id: try #require(workout.sessionId)))?.receipt != nil)
+    #expect(workout.logSet() && workout.logSet())
+    harness.sync(); gym.refresh(); workout.reconcile()
+    #expect(try harness.notices(GymRefusal.self).isEmpty)
+    let logged = workout.sets
+    #expect(Set(try harness.drawn(TrainingSet.self).map(\.id)) == Set(logged.map(\.id)))
+    var corrected = logged[0]; corrected.weightKg = 25
+    #expect(gym.run(CorrectSet(corrected))?.receipt != nil)
+    let removal = try #require(gym.run(DeleteSet(logged[1].id))?.receipt)
+    #expect(workout.sets == [corrected] && removal.releaseAt == nil)
+    workout.finish()
+    #expect(workout.receipt?.sets == [corrected] && workout.session?.closedBy == "finish")
+    harness.sync(); gym.refresh(); workout.reconcile()
+    #expect(try harness.notices(GymRefusal.self).isEmpty)
+    #expect(workout.session?.closedBy == "finish" && workout.sets == [corrected])
+    #expect(try harness.runner.read(Gym.scope) { try $0.commands().isEmpty })
   }
 
-  @Test func queuedFinishLocksLoggingAndRetryUntilServerResolvesIt() async throws {
-    let (harness, gym) = try fixture(anonymous: false), workout = try begin(gym)
+  // A `gym.finish` queued without its prediction holds the workout open with its logging locked, and Finish queues no
+  // second one, until the log answers it: a confirmed finish brings the receipt, a refused one gives the workout back.
+  @Test(arguments: [true, false])
+  func aFinishQueuedWithoutItsPredictionLocksLoggingUntilTheLogAnswersIt(confirmed: Bool) throws {
+    let recorder = TelemetryRecorder(), (harness, gym) = try fixture(anonymous: false, telemetry: recorder), workout = try begin(gym)
     workout.logSet(); harness.sync(); gym.refresh(); workout.reconcile()
-    let retained = workout.sets
-    await workout.finish()
-    #expect(workout.session?.isOpen == true && workout.receipt == nil && !workout.finishing)
-    #expect(!workout.canLog)
+    let session = try #require(workout.session), retained = workout.sets
+    #expect(gym.run(UnpredictedFinish(id: session.id))?.receipt != nil)
+    workout.reconcile()
+    #expect(workout.session == session && workout.receipt == nil && workout.finishQueued && !workout.canLog)
     workout.weightKg = 100; workout.logSet()
     #expect(workout.sets == retained)
-    await workout.finish()
+    workout.finish()
+    #expect(workout.session == session && workout.receipt == nil && workout.message == nil)
     let commands = try harness.runner.read(Gym.scope) { try $0.commands() }
-    #expect(commands.count == 1 && commands[0].command.name == Gym.Commands.finish)
-    harness.server.refuse(code: Gym.Codes.sessionOpen); harness.sync(); gym.refresh(); workout.reconcile()
-    #expect(workout.session?.isOpen == true && workout.canLog)
-    #expect(try harness.runner.read(Gym.scope) { try $0.commands().isEmpty })
+    #expect(commands.count == 1 && commands[0].command.name == Gym.Commands.finish && commands[0].command.args["sessionId"] == session.id.json)
+    if !confirmed { harness.server.refuse(code: Gym.Codes.sessionOpen) }
+    harness.sync(); gym.refresh(); workout.reconcile()
+    #expect(try harness.runner.read(Gym.scope) { try $0.commands().isEmpty } && !workout.finishQueued)
+    let finished = recorder.entries.withLock { $0.filter { $0.name == "gym_session_finished" }.map(\.properties) }
+    if confirmed {
+      let receipt = try #require(workout.receipt)
+      #expect(receipt.session.id == session.id && receipt.session.closedBy == "finish" && receipt.sets == retained)
+      #expect(gym.openSession == nil && workout.message == nil && finished == [["screen": "workout", "outcome": "ok"]])
+      return
+    }
+    #expect(workout.session?.isOpen == true && workout.receipt == nil && workout.canLog && finished.isEmpty)
     workout.logSet()
     #expect(workout.sets.count == retained.count + 1)
   }
@@ -1578,18 +1595,19 @@ import SyncTesting
     #expect(gym.account == other.account && gym.sessions.isEmpty && gym.sets.isEmpty)
     #expect(workout.sessionId == nil && workout.session == nil && workout.walk == WorkoutWalk())
     #expect(workout.receipt == nil && workout.handoff == nil && workout.message == nil && workout.drafts.isEmpty)
-    #expect(workout.offerSession == nil && workout.offerSets.isEmpty && !workout.paging && !workout.finishing)
+    #expect(workout.offerSession == nil && workout.offerSets.isEmpty && !workout.paging)
     #expect(workout.weightKg == Prefill.emptyBarKg && workout.reps == Prefill.emptyBarReps)
     #expect(!workout.canLog && !workout.isPresented)
   }
 
-  @Test func serverFinishRefusalKeepsConfirmedWorkoutOpen() throws {
+  @Test func aFinishTheServerRefusesGivesTheWorkoutBack() throws {
     let (harness, gym) = try fixture(anonymous: false), workout = try begin(gym)
     harness.sync(); gym.refresh()
     harness.server.refuse(code: Gym.Codes.sessionOpen)
-    #expect(gym.run(FinishWorkout(id: try #require(workout.sessionId)))?.receipt != nil)
-    harness.sync(); gym.refresh()
-    #expect(workout.session?.isOpen == true && workout.receipt == nil)
+    #expect(gym.run(FinishSession(id: try #require(workout.sessionId)))?.receipt != nil)
+    #expect(workout.session?.closedBy == "finish" && gym.openSession == nil)
+    harness.sync(); gym.refresh(); workout.reconcile()
+    #expect(workout.session?.isOpen == true && workout.receipt == nil && workout.canLog)
     #expect(try harness.notices(GymRefusal.self).count == 1)
   }
 
@@ -1786,7 +1804,7 @@ import SyncTesting
     let draft = SetFixDraft(try #require(workout.sets.first), account: gym.account); draft.note = "Private content that must stay local"
     #expect(draft.save(gym))
     workout.select(second)
-    harness.advance(ms: 1_000); await workout.finish()
+    harness.advance(ms: 1_000); workout.finish()
     let entries = recorder.entries.withLock { $0 }
     #expect(entries.filter { $0.name == "gym_session_started" }.map(\.properties) == [["screen": "workout", "outcome": "ok"]])
     #expect(entries.filter { $0.name == "gym_set_logged" }.map(\.properties) == [["screen": "workout", "outcome": "ok"]])
@@ -1796,106 +1814,15 @@ import SyncTesting
     #expect(entries.allSatisfy { $0.properties.values.allSatisfy { ["workout", "gym", "weight", "ok", "refused", "failed"].contains($0) } })
   }
 
-  @Test func drainReturnsSuccessAndCancelsTimeoutChild() async {
-    let started = ContinuousClock.now
-    #expect(await WorkoutState.drain(timeout: .seconds(2), operation: {}))
-    #expect(started.duration(to: .now) < .seconds(1))
-  }
-
-  @Test func finishDrainTimeoutReportsOneBoundedFailureAndRetainsWorkout() async throws {
-    let recorder = TelemetryRecorder(), (_, gym) = try fixture(telemetry: recorder), workout = try begin(gym)
-    workout.logSet()
-    let session = try #require(workout.session), retained = workout.sets, started = ContinuousClock.now
-    let cancelled = Mutex(false)
-    let completed = await workout.drainForFinish(timeout: .milliseconds(30)) {
-      do { try await Task.sleep(for: .seconds(10)) }
-      catch { cancelled.withLock { $0 = true } }
-    }
-    #expect(!completed && started.duration(to: .now) < .seconds(1))
-    #expect(await Self.until { cancelled.withLock { $0 } })
-    #expect(workout.session == session && workout.sets == retained && workout.receipt == nil && workout.canLog)
-    let failures = recorder.entries.withLock { $0.filter { $0.name == "client_error" } }
-    #expect(failures.map(\.properties) == [["operation": "gym_flush", "failure_kind": "timeout"]])
-    #expect(await workout.drainForFinish(timeout: .seconds(1), operation: {}))
-    #expect(recorder.entries.withLock { $0.filter { $0.name == "client_error" }.count } == 1)
-  }
-
-  @Test func cancelledFinishDrainReportsNoTimeoutAndRetainsWorkout() async throws {
-    let recorder = TelemetryRecorder(), (_, gym) = try fixture(telemetry: recorder), workout = try begin(gym)
-    workout.logSet()
-    let session = try #require(workout.session), retained = workout.sets
-    let entered = Mutex(false), cancelled = Mutex(false), started = ContinuousClock.now
-    let drain = Task {
-      await workout.drainForFinish(timeout: .seconds(10)) {
-        entered.withLock { $0 = true }
-        do { try await Task.sleep(for: .seconds(10)) }
-        catch { cancelled.withLock { $0 = true } }
-      }
-    }
-    for _ in 0..<100 where !entered.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(2)) }
-    #expect(entered.withLock { $0 }); drain.cancel()
-    #expect(await drain.value == false && started.duration(to: .now) < .seconds(1))
-    #expect(await Self.until { cancelled.withLock { $0 } })
-    #expect(workout.session == session && workout.sets == retained && workout.receipt == nil && workout.canLog)
-    #expect(recorder.entries.withLock { $0.filter { $0.name == "client_error" }.isEmpty })
-    #expect(await workout.drainForFinish(timeout: .milliseconds(30)) {
-      await MainActor.run { gym.accountChanging = true }
-      try? await Task.sleep(for: .seconds(10))
-    } == false)
-    #expect(recorder.entries.withLock { $0.filter { $0.name == "client_error" }.isEmpty })
-  }
-
-  @Test func drainTimeoutCancelsStalledOperationWithinBound() async {
-    let cancelled = Mutex(false), started = ContinuousClock.now
-    let result = await WorkoutState.drain(timeout: .milliseconds(30)) {
-      do { try await Task.sleep(for: .seconds(10)) }
-      catch { cancelled.withLock { $0 = true } }
-    }
-    #expect(!result)
-    #expect(await Self.until { cancelled.withLock { $0 } })
-    #expect(started.duration(to: .now) < .seconds(1))
-  }
-
-  @Test func drainParentCancellationStopsOperationAndReportsNoSuccess() async throws {
-    let entered = Mutex(false), cancelled = Mutex(false), started = ContinuousClock.now
-    let drain = Task {
-      await WorkoutState.drain(timeout: .seconds(10)) {
-        entered.withLock { $0 = true }
-        do { try await Task.sleep(for: .seconds(10)) }
-        catch { cancelled.withLock { $0 = true } }
-      }
-    }
-    for _ in 0..<100 where !entered.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(2)) }
-    #expect(entered.withLock { $0 }); drain.cancel()
-    #expect(await drain.value == false)
-    #expect(await Self.until { cancelled.withLock { $0 } })
-    #expect(started.duration(to: .now) < .seconds(1))
-  }
-
-  @Test(arguments: [false, true])
-  func drainDoesNotJoinAnOperationThatIgnoresCancellation(cancel: Bool) async throws {
-    let pending = Mutex<CheckedContinuation<Void, Never>?>(nil)
-    let started = ContinuousClock.now
-    let drain = Task {
-      await WorkoutState.drain(timeout: cancel ? .seconds(10) : .milliseconds(30)) {
-        await withCheckedContinuation { continuation in pending.withLock { $0 = continuation } }
-      }
-    }
-    #expect(await Self.until { pending.withLock { $0 != nil } })
-    if cancel { drain.cancel() }
-    #expect(await drain.value == false && started.duration(to: .now) < .seconds(1))
-    pending.withLock { $0?.resume(); $0 = nil }
-  }
-
   // A push the server will not take — stopped for good by the update it requires, or refused by a status the sender
   // retries — holds its sets back: the ledger, the log, the workout and the lock screen all read them as unsent, and
-  // Finish names what holds it.
+  // Finish ends the workout on this phone all the same.
   @Test(arguments: [426, 403])
-  func aPushTheServerWillNotTakeMarksItsSetsUnsent(status: Int) async throws {
+  func aPushTheServerWillNotTakeMarksItsSetsUnsentAndFinishStillEndsTheWorkout(status: Int) async throws {
     let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.engine
     let identity = fault.model.identity(email: "unsent-\(status)@example.com")
     #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
-    let gym = GymModel(runner: runtime.runner, runtime: runtime)
+    let recorder = TelemetryRecorder(), gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: recorder)
     #expect(gym.run(CreateExercise(Exercise(id: first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
     await engine.flushOnLeave(); gym.refresh()
     let workout = try begin(gym)
@@ -1907,11 +1834,14 @@ import SyncTesting
     gym.refresh(); workout.reconcile()
     let unconfirmed = gym.unconfirmedSets(workout.sets)
     #expect(unconfirmed.count == 1 && gym.unsentSets(workout.sets) == unconfirmed)
-    #expect(gym.sessionIsUnsent(try #require(workout.sessionId)))
-    if status == 426 {
-      await workout.finish()
-      #expect(workout.message == "Finish needs the update — keep logging, or hide the workout.")
-    }
+    let id = try #require(workout.sessionId), logged = workout.sets
+    #expect(gym.sessionIsUnsent(id))
+    workout.finish()
+    let receipt = try #require(workout.receipt)
+    #expect(receipt.session.id == id && receipt.session.closedBy == "finish" && receipt.sets == logged)
+    #expect(workout.session?.isOpen == false && gym.openSession == nil && workout.message == nil && gym.error == nil)
+    #expect(gym.unsentSets(receipt.sets) == unconfirmed && engine.status.upgradeRequired == (status == 426))
+    #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_session_finished" }.map(\.properties) } == [["screen": "workout", "outcome": "ok"]])
     gym.stop()
   }
 }
@@ -1921,11 +1851,13 @@ nonisolated final class WorkoutFaultTransport: SyncTransport {
   let model = JournalModelTransport()
   let failure = Mutex<Int?>(nil)
   let pushDelay = Mutex<Duration?>(nil)
+  let pushRequests = Mutex(0)
   let pullFailure = Mutex<Int?>(nil)
   let pullDelay = Mutex<Duration?>(nil)
   let pullRequests = Mutex(0)
   func hello(token: SessionToken?) async -> Reply<HelloResponse> { await model.hello(token: token) }
   func push(_ request: PushRequest, token: SessionToken) async -> Reply<PushResponse> {
+    pushRequests.withLock { $0 += 1 }
     if let delay = pushDelay.withLock({ $0 }) {
       do { try await Task.sleep(for: delay) } catch { return .unreachable }
     }

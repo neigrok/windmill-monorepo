@@ -230,35 +230,6 @@ struct LogWorkoutSet: Action {
   }
 }
 
-struct FinishWorkout: Action {
-  struct Loaded: Sendable { let training: TrainingState; let serverHeld: Bool; let stranded: Bool }
-  let id: ID<Session>
-  var scope: ScopeRef { Gym.scope }
-  func load(_ read: Reader) throws -> Loaded {
-    let training = try TrainingState(read)
-    let held = try read.confirmed(Session.self, id) != nil || read.commands().contains {
-      $0.isAdmitted && $0.command.name == Gym.Commands.start && $0.command.args["id"] == id.json
-    }
-    var stranded = false
-    if held {
-      for set in training.sets where set.sessionId == id {
-        guard training.drawnSets.contains(where: { $0.id == set.id }) else { stranded = true; break }
-        guard let confirmed = try read.confirmed(TrainingSet.self, set.id), confirmed.isVisible,
-              try TrainingSet(Fields(confirmed)) == set else { stranded = true; break }
-      }
-    }
-    return Loaded(training: training, serverHeld: held, stranded: stranded)
-  }
-  func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
-    guard !loaded.stranded else { return .refuse(.sessionOpen(Refused(Gym.Codes.sessionOpen, subject: id.ref, path: .predicted))) }
-    let action = FinishSession(id: id)
-    let decision = try action.decide(loaded.training, ids: ids)
-    guard loaded.serverHeld, case .write = decision, let session = loaded.training.session(id) else { return decision }
-    let at = SessionRules.finishAt(session, sets: loaded.training.sets, now: loaded.training.moment.now)
-    return .write(try Plan(running: FinishSessionCommand(id: id, finishedAt: at)))
-  }
-}
-
 @Observable @MainActor final class WorkoutState {
   nonisolated deinit {}
   unowned let gym: GymModel
@@ -304,10 +275,10 @@ struct FinishWorkout: Action {
   var paging = false { didSet { if oldValue != paging { activityChanged() } } }
   var message: String?
   private var messageCause: MessageCause? { MessageCause(message) }
-  var finishing = false { didSet { if oldValue != finishing { activityChanged() } } }
   var finishQueued = false { didSet { if oldValue != finishQueued { activityChanged() } } }
   var receipt: WorkoutReceiptData?
-  // Finish was taken: its receipt is owed until the log shows the finish, however late the confirmation lands.
+  // Finish was taken: its receipt is owed until the log shows the finish, at once for the finish this phone predicts and
+  // at the server's confirmation for one queued without its prediction.
   @ObservationIgnored var receiptOwed = false
   var handoff: WorkoutHandoff?
   // The rack is being edited while the reps wheel is up or the load is typed in: the Live Activity's offer is revoked for
@@ -321,7 +292,6 @@ struct FinishWorkout: Action {
     activityChanged()
   }
   var coachAvailable = false
-  var syncFailed: Bool { gym.runtime?.engine.status.failedPushes[Gym.scope]?.isEmpty == false }
   @ObservationIgnored var offerSession: Session?
   @ObservationIgnored var offerSets: [TrainingSet] = []
   @ObservationIgnored var drafts: [ID<Exercise>: Prefill] = [:]
@@ -433,8 +403,8 @@ struct FinishWorkout: Action {
     let now = (try? gym.runner.moment().now) ?? Instant(Date.now)
     return WorkoutClocks(session: session, sets: sets, now: now)
   }
-  var isPresented: Bool { (!gym.workoutHidden && gym.openSession != nil) || finishing || receipt != nil }
-  var canLog: Bool { session?.isOpen == true && selected != nil && !paging && !finishing && !finishQueued && !gym.accountTransition && !gym.readFailed }
+  var isPresented: Bool { (!gym.workoutHidden && gym.openSession != nil) || receipt != nil }
+  var canLog: Bool { session?.isOpen == true && selected != nil && !paging && !finishQueued && !gym.accountTransition && !gym.readFailed }
 
   func restore() {
     if gym.readFailed { gym.refresh(); guard !gym.readFailed else { finishQueued = true; return } }
@@ -460,7 +430,7 @@ struct FinishWorkout: Action {
     if gym.readFailed { gym.refresh(); guard !gym.readFailed else { finishQueued = true; return } }
     if let open = gym.openSession, open.id != sessionId { restore() }
     guard !gym.readFailed, let session else { return }
-    let awaitingReceipt = finishing || finishQueued || receiptOwed, previousSelected = selected
+    let awaitingReceipt = finishQueued || receiptOwed, previousSelected = selected
     do {
       (walk, finishQueued) = try gym.runner.read(Gym.scope) { read in
         (try WorkoutWalk(read.device(WorkoutWalk.key(session.id))),
@@ -512,7 +482,7 @@ struct FinishWorkout: Action {
     walk = next; activityChanged(); return true
   }
   func select(_ id: ID<Exercise>) {
-    guard walk.order.contains(id), id != selected, !finishing else { return }
+    guard walk.order.contains(id), id != selected else { return }
     guard flushRack() else { return }
     if let selected { drafts[selected] = Prefill(weightKg: weightKg, reps: reps) }
     var next = walk; next.selected = id
@@ -522,7 +492,7 @@ struct FinishWorkout: Action {
   }
   @discardableResult func add(_ id: ID<Exercise>) -> Bool {
     guard session?.isOpen == true, !walk.order.contains(id), gym.catalogue.find(id) != nil,
-          !finishing, !finishQueued, !paging, !gym.accountTransition, !gym.readFailed else { return false }
+          !finishQueued, !paging, !gym.accountTransition, !gym.readFailed else { return false }
     guard flushRack() else { return false }
     var next = walk; next.order.append(id); next.selected = id
     let prior = selected, draft = Prefill(weightKg: weightKg, reps: reps)
@@ -571,7 +541,7 @@ struct FinishWorkout: Action {
       }
     }
     guard !operations.isEmpty else { return true }
-    guard flushRack(), let session, session.isOpen, !finishing, !finishQueued, !paging, !gym.accountTransition, !gym.readFailed else {
+    guard flushRack(), let session, session.isOpen, !finishQueued, !paging, !gym.accountTransition, !gym.readFailed else {
       report("refused"); return false
     }
     let revision = ReviseWorkoutPlan(sessionId: session.id, base: base, operations: operations)
@@ -611,76 +581,31 @@ struct FinishWorkout: Action {
   }
 
   static let orderUnread = String(localized: "The workout is saved. Its movement order could not be read. Try again.")
-  static let finishUnconfirmed = String(localized: "Finish is saved on this phone. It will be confirmed when a connection is available.")
   // What a plan editor says as it closes under a set the movement just took.
   static func loggedNow(_ movement: String) -> String { String(localized: "\(movement) has a logged set now. Nothing changed.") }
 
-  // A tapped Finish always ends in a queued finish or a refusal, even when its task is cancelled while it waits.
-  func finish() async {
+  // Finish ends the workout on this phone at once, whatever the network: the finish is predicted and saved here, the
+  // receipt shows, and the engine sends `gym.finish` after every set logged before it.
+  func finish() {
     guard flushRack() else { return }
-    guard !finishing, !paging, let session, session.isOpen, !gym.readFailed, !gym.accountTransition else { return }
-    let account = gym.account
-    finishing = true; message = nil
-    defer { finishing = false }
-    let unconfirmed = try? gym.runner.read(Gym.scope) { read in
-      let loaded = try FinishWorkout(id: session.id).load(read)
-      return loaded.serverHeld && loaded.stranded
-    }
-    if unconfirmed == true, let runtime = gym.runtime, !gym.isAnonymous, runtime.engine.status.online, !syncFailed {
-      _ = await Self.drain(timeout: gym.waits.confirmation) { await self.flushAndConfirm(session.id, finished: false) }
-      guard gym.account == account, sessionId == session.id, !gym.accountTransition else { return }
-    }
+    guard !paging, let session, session.isOpen, !gym.readFailed, !gym.accountTransition else { return }
+    message = nil
     let pending: Bool
     do {
       pending = try gym.runner.read(Gym.scope) { read in
         try read.commands().contains { $0.command.name == Gym.Commands.finish && $0.command.args["sessionId"] == session.id.json }
       }
     } catch { message = String(localized: "The workout could not be read. Try Finish again."); gym.report("gym_read", error); return }
+    // A finish already queued stands, and its receipt shows once the log shows it.
     if !pending {
-      guard let result = gym.run(FinishWorkout(id: session.id)), result.refusal == nil else {
-        // What holds the finish back is named: the update the server requires, else the connection.
-        if case .sessionOpen = gym.refusal, gym.runtime?.engine.status.upgradeRequired == true { message = String(localized: "Finish needs the update — keep logging, or hide the workout.") }
-        else if case .sessionOpen = gym.refusal { message = String(localized: "Finish needs a connection — keep logging, or hide the workout.") }
-        else { message = gym.error }
+      guard let result = gym.run(FinishSession(id: session.id)), result.refusal == nil else {
+        message = gym.error
         gym.telemetry.event("gym_session_finished", properties: ["screen": "workout", "outcome": "refused"])
         return
       }
     }
     receiptOwed = true
     reconcile()
-    finishing = false
-    // The queued finish says nothing while the log confirms it; a way out without its receipt says it is saved on this phone.
-    defer { if receipt == nil, message == nil, gym.account == account, sessionId == session.id { message = Self.finishUnconfirmed } }
-    if gym.runtime != nil, !gym.isAnonymous {
-      guard await drainForFinish(timeout: gym.waits.finish, operation: { await self.flushAndConfirm(session.id, finished: true) }) else { return }
-      gym.refresh()
-    }
-    guard !Task.isCancelled, gym.account == account, sessionId == session.id, !gym.accountTransition else { return }
-    guard let finished = gym.sessions.first(where: { $0.id == session.id }), !finished.isOpen else { message = gym.error; return }
-    completeFinish(finished)
-  }
-  // A successful push may precede its live hint: pull until the sets (before Finish) or the finish (after it) are confirmed.
-  func flushAndConfirm(_ id: ID<Session>, finished: Bool) async {
-    guard let runtime = gym.runtime else { return }
-    let account = gym.account
-    await runtime.engine.flushOnLeave()
-    guard !Task.isCancelled, gym.account == account, sessionId == id, !gym.accountTransition else { return }
-    runtime.engine.foreground()
-    while !Task.isCancelled {
-      if runtime.engine.lastChange != gym.readThrough { gym.refresh() }
-      guard gym.account == account, sessionId == id, !gym.accountTransition, !gym.isAnonymous, !gym.authPaused,
-            runtime.engine.status.online, !syncFailed, !gym.readFailed else { return }
-      do {
-        let waiting = try gym.runner.read(Gym.scope) { read in
-          let loaded = try FinishWorkout(id: id).load(read)
-          if !finished { return loaded.serverHeld && loaded.stranded }
-          guard loaded.training.drawn.first(where: { $0.id == id })?.isOpen == true else { return false }
-          return try read.commands().contains { $0.command.name == Gym.Commands.finish && $0.command.args["sessionId"] == id.json }
-        }
-        if !waiting { return }
-      } catch { gym.report("gym_read", error); return }
-      do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
-    }
   }
   func completeFinish(_ session: Session) {
     receiptOwed = false
@@ -689,29 +614,6 @@ struct FinishWorkout: Action {
                                  routine: gym.routines.first { $0.id == session.routineId })
     message = nil
     gym.telemetry.event("gym_session_finished", properties: ["screen": "workout", "outcome": "ok"])
-  }
-  func drainForFinish(timeout: Duration, operation: @escaping @Sendable () async -> Void) async -> Bool {
-    let account = gym.account, id = sessionId
-    let completed = await Self.drain(timeout: timeout, operation: operation)
-    if !completed && !Task.isCancelled && gym.account == account && sessionId == id && !gym.accountTransition {
-      gym.telemetry.failure("gym_flush", kind: "timeout")
-    }
-    return completed
-  }
-  static func drain(timeout: Duration, operation: @escaping @Sendable () async -> Void) async -> Bool {
-    let (results, continuation) = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingNewest(1))
-    let work = Task { await operation(); continuation.yield(!Task.isCancelled); continuation.finish() }
-    let timer = Task {
-      do { try await Task.sleep(for: timeout) } catch { return }
-      continuation.yield(false); continuation.finish()
-    }
-    defer { work.cancel(); timer.cancel(); continuation.finish() }
-    return await withTaskCancellationHandler {
-      for await completed in results { return completed && !Task.isCancelled }
-      return false
-    } onCancel: {
-      work.cancel(); timer.cancel(); continuation.finish()
-    }
   }
   func closeReceipt() { receipt = nil; if handoff == nil { handoff = .detail(sessionId) }; message = nil }
   func accountChanged() {
@@ -775,7 +677,7 @@ extension GymModel {
     return id
   }
   @discardableResult func hideWorkout() -> Bool {
-    guard openSession != nil, !workout.finishing, workout.receipt == nil, workout.flushRack() else { return false }
+    guard openSession != nil, workout.receipt == nil, workout.flushRack() else { return false }
     var next = workout.walk; next.hidden = true
     guard workout.keep(next) else { return false }
     telemetry.event("gym_hidden_workout", properties: ["action": "hide"])

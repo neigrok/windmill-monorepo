@@ -158,7 +158,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
       let set = try XCTUnwrap(gym.workout.sets.last)
       try await capture(SetEditor(gym: gym, set: set, identifier: "workout-fix"), name: "fix-" + name, appearance: appearance)
       let (_, free) = try fixture(planned: false, count: 5)
-      await free.workout.finish()
+      free.workout.finish()
       let receipt = try XCTUnwrap(free.workout.receipt)
       receipt.reviewFailed = true
       try await capture(WorkoutReceipt(gym: free, receipt: receipt), name: "receipt-" + name, appearance: appearance)
@@ -167,7 +167,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
       try await capture(WorkoutReceipt(gym: free, receipt: receipt), name: "receipt-review-" + name, appearance: appearance)
       try await capture(WorkoutReceipt(gym: free, receipt: receipt), name: "receipt-coach-" + name, appearance: appearance, bottom: true)
       let (_, slight) = try fixture(planned: false, count: 1)
-      await slight.workout.finish()
+      slight.workout.finish()
       try await capture(WorkoutReceipt(gym: slight, receipt: try XCTUnwrap(slight.workout.receipt)), name: "early-receipt-" + name, appearance: appearance)
       let (_, empty) = try fixture(planned: false, count: 0)
       empty.workout.remove(ID("back-squat"))
@@ -242,8 +242,9 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
       failed.workout.logSet()
       fault.failure.withLock { $0 = 503 }
       await failedRuntime.engine.flushOnLeave()
-      for _ in 0..<100 where !failed.workout.syncFailed { try await Task.sleep(for: .milliseconds(2)) }
-      XCTAssertTrue(failed.workout.syncFailed)
+      let pushFailed = { failedRuntime.engine.status.failedPushes[Gym.scope]?.isEmpty == false }
+      for _ in 0..<100 where !pushFailed() { try await Task.sleep(for: .milliseconds(2)) }
+      XCTAssertTrue(pushFailed())
       try await capture(WorkoutScreen(gym: failed), name: "server-behind-" + name, appearance: appearance)
     }
   }
@@ -462,9 +463,9 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     }
   }
 
-  func testConnectionWarningLeadsTheRackAtLargestText() async throws {
+  func testWorkoutWarningLeadsTheRackAtLargestText() async throws {
     let (_, gym) = try fixture()
-    gym.workout.message = "Finish needs a connection — keep logging, or hide the workout."
+    gym.workout.message = "The workout could not be read. Try Finish again."
     let window = try host(WorkoutScreen(gym: gym).environment(\.dynamicTypeSize, .accessibility5), appearance: .light)
     defer { window.isHidden = true; window.rootViewController = nil }
     try await Task.sleep(for: .milliseconds(450))
@@ -472,14 +473,14 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     var captures = 0
     func visibleText() throws -> String {
       defer { captures += 1 }
-      return try recognizedWords(in: window, attachment: "connection-warning-AX5-\(captures)").map(\.text).joined(separator: " ").lowercased()
+      return try recognizedWords(in: window, attachment: "workout-warning-AX5-\(captures)").map(\.text).joined(separator: " ").lowercased()
         .split(separator: " ").filter { $0 != "x" }.joined(separator: " ")
     }
     func scrolls(_ view: UIView) -> [UIScrollView] {
       (view as? UIScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls)
     }
     let unscrolled = try visibleText()
-    for phrase in ["needs a connection", "log set"] {
+    for phrase in ["could not be read", "log set"] {
       XCTAssertTrue(unscrolled.contains(phrase), "The warning hid ‘\(phrase)’ before any scroll: \(unscrolled)")
     }
     var rendered = unscrolled
@@ -491,7 +492,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
         rendered += " " + (try visibleText())
       }
     }
-    for phrase in ["keep logging", "or hide"] {
+    for phrase in ["try finish again"] {
       XCTAssertTrue(rendered.contains(phrase), "The warning never showed ‘\(phrase)’: \(rendered)")
     }
   }

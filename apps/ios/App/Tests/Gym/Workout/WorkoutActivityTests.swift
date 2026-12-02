@@ -93,7 +93,7 @@ import SyncTesting
     let retained = workout.sets
     #expect(retained.count == 3 && Set(retained.map(\.id)) == Set(seeded.map(\.id) + [ID<TrainingSet>(RecordID(offer.setID))]))
     #expect((retained.first { $0.id.description == offer.setID }?.completedAt.ms ?? 0) >= started.startedAt.ms)
-    await workout.finish()
+    workout.finish()
     #expect(workout.sets == retained)
     let receipt = try #require(workout.receipt)
     #expect(receipt.session.id == started.id && receipt.session.closedBy == "finish" && receipt.sets == retained)
@@ -739,19 +739,11 @@ import SyncTesting
     #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_activity_offer_refused" }.map(\.properties) } == [["surface": "activity", "outcome": "refused"]])
   }
 
-  @Test func finishInFlightHasNoOfferedAction() throws {
-    let recorder = TelemetryRecorder(), (_, gym) = try fixtures.fixture(telemetry: recorder)
-    let workout = try fixtures.begin(gym), offer = try #require(workout.activityOffer())
-    workout.finishing = true
-    #expect(workout.activityOffer() == nil && !workout.logActivityOffer(offer) && workout.sets.isEmpty)
-    #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_activity_offer_refused" }.map(\.properties) } == [["surface": "activity", "outcome": "refused"]])
-  }
-
   @Test func queuedFinishHasNoOfferedAction() throws {
     let (harness, gym) = try fixtures.fixture(anonymous: false), workout = try fixtures.begin(gym)
     harness.sync(); gym.refresh(); workout.reconcile()
     let offer = try #require(workout.activityOffer()), session = try #require(workout.session)
-    #expect(gym.run(FinishWorkout(id: session.id))?.receipt != nil)
+    #expect(gym.run(WorkoutStateTests.UnpredictedFinish(id: session.id))?.receipt != nil)
     workout.reconcile()
     #expect(workout.finishQueued && workout.session?.isOpen == true)
     #expect(workout.activityOffer() == nil && !workout.logActivityOffer(offer) && workout.sets.isEmpty)
@@ -761,7 +753,7 @@ import SyncTesting
     let (_, gym) = try fixtures.fixture(), workout = try fixtures.begin(gym)
     let offer = try #require(workout.activityOffer())
     #expect(workout.logSet())
-    await workout.finish()
+    workout.finish()
     #expect(workout.receipt != nil && gym.openSession == nil)
     workout.closeReceipt(); workout.handoff = nil
     workout.finishQueued = true
