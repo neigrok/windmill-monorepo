@@ -9,13 +9,8 @@ import SyncEngine
 import SyncSchema
 import SyncStore
 
-// How long the room waits on the log and on Coach before it says so or asks again.
+// How long the room waits on Coach before it asks again.
 nonisolated struct GymWaits {
-  // A set the log accepted a moment ago is confirmed by the next pull. Online, a finish gives that pull this long; a
-  // server that answers nothing in time leaves the decision to what this phone holds.
-  var confirmation = Duration.seconds(3)
-  // A finish waits this long for the log to take it, then says it is saved on this phone.
-  var finish = Duration.seconds(15)
   // The unit Coach paces itself in: a poll backs off from one beat to sixteen, a dropped stream reconnects after two,
   // four, then eight, and a signed-out question is checked every beat.
   var coachBeat = Duration.seconds(1)
@@ -51,7 +46,6 @@ final class GymModel {
   // The locale its dates are drawn in: the app's, read anew each time, unless a test fixes one.
   var locale: Locale { fixedLocale ?? .app }
   let fixedLocale: Locale?
-  let waits: GymWaits
   // What this phone remembers under any account or none.
   let phone: UserDefaults?
   var log: TrainingLog? { didSet { logRecordsRead = nil } }
@@ -66,6 +60,8 @@ final class GymModel {
   var proposals: [Proposal] = []
   var personalCounts: [String: Int] = [:]
   var workoutHidden = false
+  // The workouts whose `gym.finish` the log holds unanswered.
+  var queuedFinishes: Set<ID<Session>> = []
   var coachUnavailable = false
   var isAnonymous = true
   var account: String?
@@ -108,7 +104,7 @@ final class GymModel {
 
   init(runner: ActionRunner, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), locale: Locale? = nil, rest: GymRESTClient? = nil,
        phone: UserDefaults? = nil, waits: GymWaits = GymWaits(), coachWire: CoachTurnWire? = nil) {
-    self.runner = runner; self.runtime = runtime; self.telemetry = telemetry; self.fixedLocale = locale; self.phone = phone; self.waits = waits
+    self.runner = runner; self.runtime = runtime; self.telemetry = telemetry; self.fixedLocale = locale; self.phone = phone
     self.rest = rest ?? GymRESTClient(runtime: runtime, telemetry: telemetry)
     coachTurns = runtime.map { CoachTurnDriver(runner: runner, runtime: $0, wire: coachWire ?? CoachFixture.turnWire($0), telemetry: telemetry, beat: waits.coachBeat) }
     runtime?.gymBinding.gym = self
@@ -261,7 +257,7 @@ final class GymModel {
                       GymPreferences.type: try read.repository(GymPreferences.self).all(in: .stored).count]
         let training = try TrainingLog(read)
         let hidden = try training.open.map { try WorkoutWalk(read.device(WorkoutWalk.key($0.id))).hidden } ?? false
-        return (log: training, catalogue: try Catalogue(read),
+        return (log: training, queuedFinishes: try read.queuedFinishes(), catalogue: try Catalogue(read),
                 routines: Routine.ordered(try read.repository(Routine.self).all(in: .drawn)),
                 notes: try read.repository(Note.self).all(in: .drawn), bodyweight: try Bodyweight(read),
                 preferences: try read.repository(GymPreferences.self).find(ID("prefs"), in: .drawn) ?? GymPreferences(),
@@ -274,6 +270,7 @@ final class GymModel {
       publish(\.bodyweight, snapshot.bodyweight); publish(\.preferences, snapshot.preferences)
       publish(\.restSettings, snapshot.restSettings)
       publish(\.isAnonymous, snapshot.anonymous); publish(\.personalCounts, snapshot.counts); publish(\.workoutHidden, snapshot.hidden)
+      publish(\.queuedFinishes, snapshot.queuedFinishes)
       if snapshot.planUnreadable { report("gym_read", UnreadablePlan()) }
       updateCoachProposals(snapshot.coach)
       if let runtime {

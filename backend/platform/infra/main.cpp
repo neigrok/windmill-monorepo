@@ -297,7 +297,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto systemClock = std::make_shared<SystemClock>();
   auto ownerProgress = std::make_shared<OwnerProgress>(*progress, *trees, *systemClock);
 
-  // Built before AuthService, which holds a reference to it for account close.
+  // Built before PgAuthRepository, which revokes an account's tools and keys through them when it closes.
   const char* apiUrlEnv = std::getenv("WINDMILL_API_URL");
   std::string apiBaseUrl = apiUrlEnv ? apiUrlEnv : "http://localhost:8088";
   auto oauthRepo = std::make_shared<PgOAuthRepository>(pool);
@@ -413,11 +413,11 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                 "unbind sweep is off while SUBSCRIPTIONS_INTERNAL_URL and SUBSCRIPTIONS_INTERNAL_TOKEN are unset";
   });
   auto authRepo = std::make_shared<PgAuthRepository>(
-      pool, accountFootprint, std::vector<AccountErasure>{roadmapErasure, subscriptionErasure}, oauthRepo);
+      pool, accountFootprint, std::vector<AccountErasure>{roadmapErasure, subscriptionErasure}, oauthRepo, mcpKeyRepo);
   // The sessions live sync sockets hold: every session AuthService revokes closes its sockets at once.
   auto liveSessions = std::make_shared<LiveSessions>();
-  auto authService = std::make_shared<AuthService>(*authRepo, *emailSender, *tokens, *systemClock,
-                                                   *oauthService, *accountFootprint, *liveSessions, appBaseUrl);
+  auto authService = std::make_shared<AuthService>(*authRepo, *emailSender, *tokens, *systemClock, *accountFootprint,
+                                                   *liveSessions, appBaseUrl);
   auto forkService = std::make_shared<ForkService>(*registry, *trees, *tokens, *systemClock);
   // Empty client id/secret leaves configured() false and the routes bounce to the app. The redirect
   // URI must be registered verbatim in the Google Cloud console.

@@ -69,10 +69,9 @@ public:
   std::optional<ToolCaller> resolveAccessToken(const std::string& accessToken,
                                                const std::string& serverResource);
 
-  // disconnect drops one tool's tokens, codes and grant; disconnectAll does it for every tool.
+  // disconnect drops one tool's tokens, codes and grant; an account's close drops every tool's (AuthRepository).
   std::vector<GrantView> listGrants(const UserId& user);
   void disconnect(const UserId& user, const std::string& clientId);
-  void disconnectAll(const UserId& user);
 
 private:
   // Shared by exchangeCode and refresh: mint and persist a fresh access/refresh pair.

@@ -758,7 +758,6 @@
   "roadmap.verb.export": "Exporter",
   "roadmap.verb.fork": "Dupliquer",
   "roadmap.verb.keyboardShortcuts": "Raccourcis clavier",
-  "roadmap.verb.roadmapSettings": "Paramètres du parcours",
   "roadmap.verb.shareRoadmap": "Partager le parcours",
   "roadmap.viewSwitch.board": "Tableau",
   "roadmap.viewSwitch.graph": "Graphe",
@@ -886,5 +885,6 @@
   "roadmap.step.sourceHint": "Markdown · Échap ou {keys} pour terminer",
   "roadmap.step.stepsLeft": "{count, plural, one {encore {shown} étape} many {encore {shown} d’étapes} other {encore {shown} étapes}}",
   "roadmap.step.subtasksLeft": "{count, plural, one {encore {shown} sous-tâche} many {encore {shown} de sous-tâches} other {encore {shown} sous-tâches}}",
-  "roadmap.step.toGo": "{count, plural, one {encore {shown}} many {encore {shown}} other {encore {shown}}}"
+  "roadmap.step.toGo": "{count, plural, one {encore {shown}} many {encore {shown}} other {encore {shown}}}",
+  "roadmap.verb.settings": "Paramètres"
 }

@@ -46,11 +46,9 @@ TEST(sync_live_upgrade_reports_a_credential_it_cannot_resolve_and_answers_503) {
   FakeTokens tokens;
   FakeClock clock;
   clock.now = 1'792'281'600'000;
-  FakeOAuthRepository oauthRepo;
-  OAuthService oauth{oauthRepo, tokens, clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
-  AuthService auth{accounts, email, tokens, clock, oauth, footprint, revocations, "https://windmill.works"};
+  AuthService auth{accounts, email, tokens, clock, footprint, revocations, "https://windmill.works"};
   const User account{UserId{"44444444-4444-4444-4444-444444444444"}, Email{"test@example.test"}, "Test", {}};
   accounts.usersById[account.id.str()] = account;
   accounts.insertSession("digest-valid", account.id, clock.now + 1'000'000, "", "", clock.now);
@@ -101,11 +99,9 @@ TEST(sync_live_upgrade_gate_refuses_with_one_warn_line_and_leaves_its_caller_for
   FakeEmail email;
   FakeTokens tokens;
   auto clock = std::make_shared<FakeClock>();
-  FakeOAuthRepository oauthRepo;
-  OAuthService oauth{oauthRepo, tokens, *clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
-  auto auth = std::make_shared<AuthService>(accounts, email, tokens, *clock, oauth, footprint, revocations, "https://windmill.works");
+  auto auth = std::make_shared<AuthService>(accounts, email, tokens, *clock, footprint, revocations, "https://windmill.works");
   const User ann = accounts.createUser(Email{"ann@example.com"}, "Ann");
   const User bob = accounts.createUser(Email{"bob@example.com"}, "Bob");
   accounts.insertSession(tokens.digestOf("s-ann"), ann.id, clock->now + 1'000'000, "", "", clock->now);

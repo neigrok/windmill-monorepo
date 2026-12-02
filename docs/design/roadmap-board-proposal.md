@@ -257,7 +257,7 @@ never sits above eight-step columns.
 
 ## Data prerequisites
 
-- **Created sort** reads `createdMs` on each step (`sync/lattice.js`): the step's first addition to
+- **Created sort** reads `createdMs` on each step (`carry/oldFormat/lattice.js`): the step's first addition to
   this roadmap. Create, import and fork stamp it; rename, edit, completion and reset never touch it.
   Restore re-stamps it, because a restored step's add-life must beat its removal; keeping the first
   addition through restore needs a first-addition register on the wire (dogfood node

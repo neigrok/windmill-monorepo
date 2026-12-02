@@ -6,12 +6,11 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
-// The signed-in settings page in Chromium, as the shell draws it: the real Shell, whose room contains its layout and paint, the
-// real page and its own sections at their own address, every `/v1` request answered by the test. The account (`auth`), the
+// The signed-in settings page in Chromium, as the shell draws it: the real Shell, whose room contains its layout and paint
+// and scrolls, the real page and its own sections, every `/v1` request answered by the test. The account (`auth`), the
 // sign-in door and the telemetry are stand-ins: events gather in `window.events` and Sentry reports, whole, in
-// `window.issues`. The products' sections are one block as tall as theirs, so the page scrolls as production's does.
-// `WM_SETTINGS_SHOTS` names a folder for screenshots of the confirms at 1440, 390 and 320, of the toast at 1440, light and
-// dark, and of a session's row the server would not revoke.
+// `window.issues`. The products are one stand-in section as tall as theirs, so the page scrolls as production's does.
+// `WM_SETTINGS_SHOTS` names a folder for screenshots of the confirms, the shown-once key and the jump menu.
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const shellProducts = fileURLToPath(new URL('../../../src/shell/products.js', import.meta.url));
@@ -24,14 +23,19 @@ import { Shell } from '/src/shell/chrome/Shell.jsx';
 import { SettingsPage } from '/src/shell/settings/SettingsPage.jsx';
 import '/src/styles/global.css';
 window.mount = () => createRoot(document.getElementById('root')).render(React.createElement(EntitlementsProvider, null,
-  React.createElement(Shell, { location: { pathname: '/app/settings', hash: '', search: '' }, neutral: { Component: SettingsPage, props: { inShell: true } } })));
+  React.createElement(Shell, { location: { pathname: '/app/settings', hash: '', search: '' }, neutral: { Component: SettingsPage } })));
 window.entryReady = true;
 `;
 const auth = `
 const auth = {
   status: 'signed-in', user: { id: 'account-A', name: 'Sam Tester', email: 'sam@example.com' }, roomChanging: false,
-  refresh: async () => {}, closeAccount: async () => {},
-  signOut: async () => { (window.signOuts ??= []).push('this device'); return window.signOutAnswer; },
+  refresh: async () => {},
+  // A close fails as the provider's does when the test sets window.closeStatus: with that status on the error it throws.
+  closeAccount: async () => {
+    if (window.closeStatus) throw Object.assign(new Error('Request failed'), { status: window.closeStatus });
+    (window.closes ??= []).push('closed');
+  },
+  signOut: async () => true,
 };
 export function useAuth() { return auth; }
 export default function AuthProvider({ children }) { return children; }
@@ -39,14 +43,17 @@ export default function AuthProvider({ children }) { return children; }
 const telemetry = `
 export const SESSION_KEY_STORAGE = 'windmill:beacon:key';
 export const DEV_OPT_IN_STORAGE = 'windmill:beacon:dev';
-export function track(name, props) { (window.events ??= []).push({ name, props }); }
+export function track(name, props) { (window.events ??= []).push(props === undefined ? { name } : { name, props }); }
 export function reportError(error) { (window.reportedErrors ??= []).push(String(error)); }
 export function routeFamily({ pathname }) { return pathname; }
 `;
 const products = `
 import React from 'react';
-const ProductSections = () => React.createElement('section', { style: { height: 900 } });
-export const PRODUCTS = [{ id: 'stand-in', label: 'Stand-in', settingsSections: { main: [ProductSections] } }];
+import { Route } from 'lucide-react';
+import { Group, Row, Section } from '/src/shell/settings/Section.jsx';
+const rows = Array.from({ length: 14 }, (_, index) => React.createElement(Row, { key: index, label: 'Stand-in row ' + index }));
+const StandIn = ({ id, title }) => React.createElement(Section, { id, title, purpose: 'A product stand-in.' }, React.createElement(Group, null, rows));
+export const PRODUCTS = [{ id: 'stand-in', label: 'Stand-in', settingsSections: { section: StandIn, icon: Route, exports: true, signedOut: true } }];
 export function joinLabels(labels) { return labels.join(' and '); }
 export function activeProduct() { return PRODUCTS[0]; }
 export function homeHash() { return '#/'; }
@@ -97,20 +104,22 @@ const MINUTE = 60_000;
 const FREE = { windmillOne: false, environment: 'production', allowlisted: false, plan: null, accessUntil: null, governing: null,
   others: [], manage: null, purchasable: [], offer: null };
 
-// The account's server: two connected tools, two keys and three sessions, this one first. `fails` names the writes it
-// answers 500 to and `refuses` those it answers 400; `lapsed` writes answer 401. `methods` is what `/v1/me` says of how the
-// account signs in. Each write it takes is in `writes`.
-function account({ fails = [], refuses = [], lapsed = [], methods = [{ kind: 'email', email: 'sam@example.com' }] } = {}) {
+// The account's server: two connected tools, two keys and three sessions, this one first, and an allowance of $0.32 left of
+// $0.50. `fails` names the writes it answers 500 to and `refuses` those it answers 400; `lapsed` writes answer 401.
+// `unread` names the lists it answers 500 to until the test takes them out (`keys`). `slow` holds every account read that
+// many milliseconds, so the sections draw late. `methods` is what `/v1/me` says of how the account signs in. Each write it
+// takes is in `writes`.
+function account({ fails = [], refuses = [], lapsed = [], unread = [], slow = 0, methods = [{ kind: 'email', email: 'sam@example.com' }] } = {}) {
   const now = Date.now();
   const state = {
     writes: [],
     grants: [
-      { clientId: 'client-cursor', name: 'Cursor', scope: '', grantedMs: now - 3 * MINUTE, lastUsedMs: now - 9 * MINUTE },
-      { clientId: 'client-claude', name: 'Claude', scope: 'roadmap:read roadmap:write gym:read', grantedMs: now - 3 * MINUTE, lastUsedMs: now - 9 * MINUTE },
+      { clientId: 'client-claude', name: 'Claude', scope: 'roadmap:read roadmap:write gym:read', grantedMs: now - 3 * MINUTE, lastUsedMs: now - 120 * MINUTE },
+      { clientId: 'client-cursor', name: 'Cursor', scope: '', grantedMs: now - 3 * MINUTE, lastUsedMs: now - 3 * 1440 * MINUTE },
     ],
     keys: [
-      { id: 'key-codex', name: 'Codex on my laptop', createdMs: now - 3 * MINUTE, lastUsedMs: now - 8 * MINUTE },
-      { id: 'key-build', name: 'Build server', createdMs: now - 3 * MINUTE, lastUsedMs: null },
+      { id: 'key-codex', name: 'Codex on my laptop', createdMs: now - 3 * 1440 * MINUTE, lastUsedMs: now - 60 * MINUTE },
+      { id: 'key-build', name: 'Build server', createdMs: now - 5 * 1440 * MINUTE, lastUsedMs: null },
     ],
     sessions: [
       { id: 'session-here', userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', lastSeenMs: now, createdMs: now, current: true },
@@ -126,30 +135,39 @@ function account({ fails = [], refuses = [], lapsed = [], methods = [{ kind: 'em
     if (lapsed.includes(name)) return answer(route, 401, {});
     return done();
   };
-  const handle = (route) => {
+  const handle = async (route) => {
     const request = route.request();
     const { pathname } = new URL(request.url());
     const read = `${request.method()} ${pathname}`;
+    if (slow && request.method() === 'GET' && pathname !== '/v1/me') await new Promise((done) => setTimeout(done, slow));
     if (read === 'GET /v1/me') return answer(route, 200, { user: { id: 'account-A', name: 'Sam Tester', email: 'sam@example.com' }, signInMethods: methods, syncReplica: null });
     if (read === 'GET /v1/subscription') return answer(route, 200, FREE);
-    if (read === 'GET /v1/ai/allowance') return answer(route, 503, { code: 'ai_allowance_disabled' });
+    if (read === 'GET /v1/ai/allowance') {
+      return answer(route, 200, { tier: 'logged_in', period: 'calendar_month_utc', configured: true, currency: 'USD', remaining: '0.32', limit: '0.50', resetsAtMs: Date.UTC(2027, 0, 1) });
+    }
     if (read === 'GET /v1/oauth/grants') return answer(route, 200, { grants: state.grants });
-    if (read === 'GET /v1/mcp-keys') return answer(route, 200, { keys: state.keys });
+    if (read === 'GET /v1/mcp-keys') return unread.includes('keys') ? answer(route, 500, { error: 'Request failed' }) : answer(route, 200, { keys: state.keys });
     if (read === 'GET /v1/sessions') return answer(route, 200, { sessions: state.sessions });
     if (read === 'PATCH /v1/me') return write(route, 'profile', () => answer(route, 200, { user: { id: 'account-A', ...request.postDataJSON(), email: 'sam@example.com' } }));
-    if (read === 'POST /v1/mcp-keys') return write(route, 'mint', () => answer(route, 201, { id: 'key-new', name: request.postDataJSON().name, token: 'wm_test_token', createdMs: Date.now() }));
+    if (read === 'POST /v1/mcp-keys') {
+      return write(route, 'mint', () => {
+        const key = { id: 'key-new', name: request.postDataJSON().name, createdMs: Date.now(), lastUsedMs: null };
+        state.keys = [key, ...state.keys];
+        return answer(route, 201, { ...key, token: 'wm_test_token' });
+      });
+    }
     if (request.method() === 'DELETE' && pathname.startsWith('/v1/mcp-keys/')) return write(route, 'revoke', () => route.fulfill({ status: 204 }));
     if (request.method() === 'DELETE' && pathname.startsWith('/v1/oauth/grants/')) return write(route, 'disconnect', () => route.fulfill({ status: 204 }));
     if (request.method() === 'DELETE' && pathname.startsWith('/v1/sessions/')) return write(route, 'session', () => route.fulfill({ status: 204 }));
     if (read === 'DELETE /v1/sessions') return write(route, 'everywhere', () => route.fulfill({ status: 204 }));
     return answer(route, 404, { error: `the test serves no ${read}` });
   };
-  return { state, handle };
+  return { state, handle, unread };
 }
 
-// The page at `width`×`height` in the system's `colorScheme`, signed in over `server`, drawn to its sessions. `signOutAnswer`
-// is what this device's sign-out resolves to.
-async function settings(t, server, { width = 1440, height = 900, colorScheme = 'light', signOutAnswer = true } = {}) {
+// The page at `width`×`height` in the system's `colorScheme`, signed in over `server`, opened at `hash`, drawn to its keys;
+// `settled` false hands it back as soon as the rail stands, with the account's lists still on their way.
+async function settings(t, server, { width = 1440, height = 900, colorScheme = 'light', hash = '', settled = true } = {}) {
   await ready;
   const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' });
   context.setDefaultTimeout(20000);
@@ -159,282 +177,429 @@ async function settings(t, server, { width = 1440, height = 900, colorScheme = '
   page.on('pageerror', (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
   await page.route('**/v1/**', server.handle);
-  await page.goto(`${origin}/app/settings`);
+  await page.goto(`${origin}/app/settings${hash}`);
   await page.waitForFunction(() => window.entryReady === true);
-  await page.evaluate((answer) => { window.signOutAnswer = answer; window.mount(); }, signOutAnswer);
-  await page.getByText('Firefox on Windows', { exact: true }).waitFor();
-  // Plan tells what it read as it settles; the writes a test makes are told after.
+  await page.evaluate(() => window.mount());
+  if (!settled) {
+    await page.locator('.wm-settings-rail a[href="#danger"]').waitFor();
+    return page;
+  }
+  await page.getByText('Build server', { exact: true }).waitFor();
+  // Plan tells what it read as it settles; the steps a test takes are told after.
   await page.waitForFunction(() => (window.events ?? []).some((event) => event.name === 'plan_viewed'));
   await page.evaluate(() => { window.events = []; });
   return page;
 }
 
 const events = (page) => page.evaluate(() => window.events ?? []);
-const rowOf = (page, name) => page.getByText(name, { exact: true }).locator('xpath=ancestor::div[contains(@style, "border-bottom")][1]');
+const rowOf = (page, name) => page.locator('.wm-settings-row').filter({ has: page.getByText(name, { exact: true }) });
+const confirmOf = (page, title) => page.getByRole('alertdialog', { name: title });
+// Laid-out text, one line per line, the blank lines between blocks left out.
+const lines = (text) => text.split('\n').filter(Boolean).join('\n');
+const scrolled = (page) => page.evaluate(() => Math.round(document.querySelector('.wm-room').scrollTop));
+// The focused element: its accessible name or text, and whether it stands in an open confirm.
+const focused = (page) => page.evaluate(() => {
+  const active = document.activeElement;
+  return { name: (active.getAttribute('aria-label') || active.innerText).replace(/\s+/g, ' ').trim(), inConfirm: Boolean(active.closest('[role="alertdialog"]')) };
+});
+const marked = (page) => page.locator('.wm-settings-rail [aria-current="true"]').innerText();
+// A confirm's box against the screen's width: whether its left and right edges and its act stand on the screen.
+const onScreen = (dialog) => dialog.evaluate((card) => {
+  const box = card.getBoundingClientRect();
+  const act = [...card.querySelectorAll('button')].at(-1).getBoundingClientRect();
+  const width = document.documentElement.clientWidth;
+  return { left: box.left >= 0, right: box.right <= width, act: act.left >= 0 && act.right <= width };
+});
 
-// Where a toast stands in the viewport once it has arrived: its box, the viewport's, and its ground beside the settings
-// card's.
-async function toastPlace(page, words) {
-  const toast = page.getByText(words, { exact: true }).locator('xpath=ancestor::div[contains(@style, "border-left")][1]');
-  await toast.waitFor();
-  return toast.evaluate(async (card) => {
-    await Promise.all(card.getAnimations().map((animation) => animation.finished));
-    const box = card.getBoundingClientRect();
-    const settingsCard = document.querySelector('.wm-account-back').parentElement.parentElement;
-    return { top: Math.round(box.top), bottom: Math.round(box.bottom), centre: Math.round(box.left + box.width / 2),
-      viewport: { width: innerWidth, height: innerHeight },
-      ground: { toast: getComputedStyle(card).backgroundColor, card: getComputedStyle(settingsCard).backgroundColor } };
-  });
-}
-
-// A toast stands in view, centred, 24px above the screen's bottom, wherever the page is scrolled, on the page's own card ground.
-function assertDocked(place) {
-  assert.deepEqual({ inView: place.top >= 0 && place.bottom <= place.viewport.height, bottom: place.bottom, centre: place.centre, ground: place.ground.toast },
-    { inView: true, bottom: place.viewport.height - 24, centre: place.viewport.width / 2, ground: place.ground.card });
-}
-
-for (const colorScheme of ['light', 'dark']) {
-  test(`${colorScheme}: a revoked key's toast stands in view at the foot of the screen, though the page is scrolled to its section`, async (t) => {
-    const server = account();
-    const page = await settings(t, server, { colorScheme });
-    const row = rowOf(page, 'Codex on my laptop');
-    await row.scrollIntoViewIfNeeded();
-    await row.getByRole('button', { name: 'Revoke' }).click();
-    await row.getByRole('button', { name: 'Revoke' }).click();
-    const place = await toastPlace(page, '"Codex on my laptop" revoked.');
-    if (shots) {
-      mkdirSync(shots, { recursive: true });
-      await page.screenshot({ path: `${shots}/toast-after-revoke-1440-${colorScheme}.png` });
-    }
-    assertDocked(place);
-    assert.equal(await page.evaluate(() => document.querySelector('.wm-room').scrollTop > 400), true, 'the page stands scrolled');
-    assert.deepEqual(server.state.writes, ['revoke']);
-  });
-}
-
-test('a disconnected tool\'s toast stands in view at the foot of the screen too', async (t) => {
+test('the page reads top to bottom as the boards draw it: the rail\'s sections in order, each with its title and purpose', async (t) => {
   const page = await settings(t, account());
-  const row = rowOf(page, 'Cursor');
-  await row.scrollIntoViewIfNeeded();
-  await row.getByRole('button', { name: 'Disconnect' }).click();
-  await row.getByRole('button', { name: 'Disconnect' }).click();
-  assertDocked(await toastPlace(page, 'Cursor disconnected.'));
+  const rail = page.getByRole('navigation', { name: 'Settings sections' });
+  assert.deepEqual(await rail.getByRole('link').allInnerTexts(), ['Back\nEsc', 'Account', 'Stand-in', 'AI & connections', 'Danger']);
+  assert.deepEqual((await page.locator('.wm-settings-section-head').allInnerTexts()).map(lines), [
+    'Account\nWho you are here and how you sign in.',
+    'Stand-in\nA product stand-in.',
+    'AI & connections\nYour AI allowance and the tools that reach your account.',
+    'Danger\nClosing your account. Export what you want first.',
+  ]);
+  assert.deepEqual(await page.locator('#account .wm-settings-row').allInnerTexts(), [
+    'Name\nSave', 'Email\nsam@example.com', 'Sign in with\nEmail link', 'Appearance\nLight\nDark\nSystem', 'Plan\nFree',
+    'Sessions\nThis browser and 2 others',
+  ]);
+  assert.equal(await page.getByRole('meter', { name: 'AI allowance' }).getAttribute('aria-valuetext'), '$0.32 left of $0.50');
+  assert.deepEqual(await page.locator('#ai h3').allInnerTexts(), ['Connected tools\n2', 'API keys\n2']);
+  assert.deepEqual(await rowOf(page, 'Claude').innerText(), 'Claude\nroadmaps: read, write · training log: read · Used 2h ago\nRevoke');
+  assert.deepEqual(await rowOf(page, 'Build server').locator('.wm-settings-description').innerText(), 'Roadmaps and training log, through MCP · Created '
+    + await page.evaluate(() => new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short' }).format(Date.now() - 5 * 86400000)) + ' · Never used');
+  assert.equal(await page.locator('[role="status"]:has-text("revoked")').count(), 0, 'no toast');
 });
 
-// Each line of the element's text, as the browser laid it out.
-const linesOf = (locator) => locator.evaluate((element) => {
-  const range = document.createRange();
-  range.selectNodeContents(element);
-  return new Set([...range.getClientRects()].map((line) => Math.round(line.top))).size;
-});
-
-async function confirming(t, width, { name, act }) {
-  const page = await settings(t, account(), { width, height: 844 });
-  const row = rowOf(page, name);
-  await row.scrollIntoViewIfNeeded();
-  await row.getByRole('button', { name: act }).click();
-  await row.getByRole('button', { name: 'Cancel' }).waitFor();
-  await row.scrollIntoViewIfNeeded();
-  const title = page.getByText(name, { exact: true });
-  const shown = await title.evaluate((element) => ({ width: Math.round(element.getBoundingClientRect().width), whole: element.scrollWidth <= element.clientWidth }));
-  const details = await Promise.all((await row.locator('div[style*="text-tertiary"]').all()).map(linesOf));
-  return { page, row, shown, lines: await linesOf(title), details };
-}
-
-for (const width of [1440, 390, 320]) {
-  test(`${width}px: asking to revoke a key keeps its name whole on one line and its details readable`, async (t) => {
-    const { page, row, shown, lines, details } = await confirming(t, width, { name: 'Codex on my laptop', act: 'Revoke' });
-    if (shots) await row.screenshot({ path: `${shots}/apikey-revoke-confirm-${width}.png` });
-    assert.deepEqual({ whole: shown.whole, visible: shown.width > 100, lines, details: details.map((count) => count <= (width === 320 ? 2 : 1)) },
-      { whole: true, visible: true, lines: 1, details: [true] });
-    await row.getByRole('button', { name: 'Cancel' }).click();
-    assert.equal(await page.getByText('This key will stop working now.').count(), 0);
-  });
-
-  test(`${width}px: asking to disconnect a tool keeps its name whole on one line and its details readable`, async (t) => {
-    const { row, shown, lines, details } = await confirming(t, width, { name: 'Cursor', act: 'Disconnect' });
-    if (shots) await row.screenshot({ path: `${shots}/tool-disconnect-confirm-${width}.png` });
-    assert.deepEqual({ whole: shown.whole, visible: shown.width > 40, lines, details: details.map((count) => count <= (width === 320 ? 2 : 1)) },
-      { whole: true, visible: true, lines: 1, details: [true, true] });
-  });
-}
-
-// What Profile says under How you sign in.
-async function signInLines(page) {
-  const block = page.getByText('How you sign in', { exact: true }).locator('xpath=..');
-  await block.getByText('Magic link to sam@example.com', { exact: true }).waitFor();
-  return (await block.innerText()).split('\n').filter(Boolean);
-}
-
-test('Profile says how the account signs in as the server reports it: its email link alone, with nothing promised', async (t) => {
+test('the rail marks the section in view as the person scrolls, and a pressed section scrolls to it and says so', async (t) => {
   const page = await settings(t, account());
-  assert.deepEqual(await signInLines(page), ['HOW YOU SIGN IN', 'Magic link to sam@example.com']);
+  const current = () => page.locator('.wm-settings-rail [aria-current="true"]').innerText();
+  assert.equal(await current(), 'Account');
+  await page.getByRole('link', { name: 'AI & connections' }).click();
+  await page.waitForFunction(() => document.querySelector('.wm-settings-rail [aria-current="true"]')?.textContent === 'AI & connections');
+  assert.deepEqual({ top: await page.locator('#ai').evaluate((section) => Math.round(section.getBoundingClientRect().top)), address: new URL(page.url()).hash },
+    { top: 24 + await page.locator('.wm-room').evaluate((room) => Math.round(room.getBoundingClientRect().top)), address: '' });
+  await page.locator('.wm-room').hover();
+  await page.mouse.wheel(0, 20000);
+  await page.waitForFunction(() => document.querySelector('.wm-settings-rail [aria-current="true"]')?.textContent === 'Danger');
+  await page.mouse.wheel(0, -20000);
+  await page.waitForFunction(() => document.querySelector('.wm-settings-rail [aria-current="true"]')?.textContent === 'Account');
+  assert.deepEqual(await events(page), [{ name: 'settings_jump', props: { section: 'ai', door: 'rail' } }]);
 });
 
-test('Profile lists every door the server reports the account holds: Google, and Apple by its relay or its address', async (t) => {
-  const relayed = await settings(t, account({ methods: [{ kind: 'email', email: 'sam@example.com' },
-    { kind: 'apple', email: 'x7@privaterelay.appleid.com', relay: true }, { kind: 'google', email: 'sam.tester@mail.example' }] }));
-  await relayed.getByText('Google · sam.tester@mail.example', { exact: true }).waitFor();
-  assert.deepEqual(await signInLines(relayed),
-    ['HOW YOU SIGN IN', 'Magic link to sam@example.com', 'Apple · Hide My Email', 'Google · sam.tester@mail.example']);
-
-  const addressed = await settings(t, account({ methods: [{ kind: 'email', email: 'sam@example.com' },
-    { kind: 'apple', email: 'sam@icloud.example', relay: false }, { kind: 'passkey', email: '' }] }));
-  await addressed.getByText('Apple · sam@icloud.example', { exact: true }).waitFor();
-  assert.deepEqual(await signInLines(addressed), ['HOW YOU SIGN IN', 'Magic link to sam@example.com', 'Apple · sam@icloud.example']);
+test('a section chosen from the rail stays marked though the page cannot bring it to the top, until the person scrolls by hand', async (t) => {
+  const page = await settings(t, account(), { width: 1920, height: 1600 });
+  await page.getByRole('link', { name: 'AI & connections' }).click();
+  await page.waitForFunction(() => { const room = document.querySelector('.wm-room'); return room.scrollTop + room.clientHeight >= room.scrollHeight - 2; });
+  await page.waitForTimeout(300);
+  const top = await page.locator('#ai').evaluate((section) => Math.round(section.getBoundingClientRect().top - section.closest('.wm-room').getBoundingClientRect().top));
+  assert.ok(top > 24, `the page cannot bring AI & connections to the top: ${top}`);
+  assert.equal(await marked(page), 'AI & connections');
+  await page.locator('.wm-room').hover();
+  await page.mouse.wheel(0, -1);
+  await page.mouse.wheel(0, 1);
+  await page.waitForFunction(() => document.querySelector('.wm-settings-rail [aria-current="true"]')?.textContent === 'Danger');
 });
 
-test('saving the name tells profile_save as saved, refused or failed, and nothing of the name', async (t) => {
+test('a rail press while the page lands on its address takes over: the landing does not pull the page back', async (t) => {
+  const page = await settings(t, account({ slow: 600 }), { hash: '#stand-in', settled: false });
+  await page.getByRole('link', { name: 'Danger' }).click();
+  await page.waitForTimeout(2600);
+  const top = await page.locator('#danger').evaluate((section) => Math.round(section.getBoundingClientRect().top - section.closest('.wm-room').getBoundingClientRect().top));
+  const end = await page.locator('.wm-room').evaluate((room) => room.scrollTop + room.clientHeight >= room.scrollHeight - 2);
+  assert.ok(top === 24 || (end && top > 24), `Danger stands at the top of the room, or the room is scrolled to its end: ${top}`);
+  assert.equal(await marked(page), 'Danger');
+});
+
+for (const hash of ['#stand-in', '#ai', '#danger']) {
+  test(`opened at ${hash}, the page lands on that section once it has drawn, and stays there`, async (t) => {
+    const page = await settings(t, account(), { hash });
+    const id = hash.slice(1);
+    await page.waitForFunction((id) => document.querySelector('.wm-settings-rail [aria-current="true"]')?.getAttribute('href') === `#${id}`, id);
+    const top = await page.locator(`#${id}`).evaluate((section) => Math.round(section.getBoundingClientRect().top - section.closest('.wm-room').getBoundingClientRect().top));
+    const end = await page.locator('.wm-room').evaluate((room) => room.scrollTop + room.clientHeight >= room.scrollHeight - 2);
+    assert.ok(top === 24 || (end && top > 24), `${hash} stands at the top of the room, or the room is scrolled to its end: ${top}`);
+  });
+}
+
+test('Escape goes back from the page, but not from a field nor from an open confirm', async (t) => {
+  const page = await settings(t, account());
+  await page.getByPlaceholder('Your name').press('Escape');
+  assert.equal(new URL(page.url()).pathname, '/app/settings');
+  await rowOf(page, 'Build server').getByRole('button').click();
+  await confirmOf(page, 'Revoke Build server?').waitFor();
+  await page.keyboard.press('Escape');
+  await confirmOf(page, 'Revoke Build server?').waitFor({ state: 'detached' });
+  assert.equal(new URL(page.url()).pathname, '/app/settings');
+  await page.locator('body').press('Escape');
+  await page.waitForFunction(() => location.pathname === '/app');
+});
+
+test('saving the name says Saved in its row, or why not, and tells profile_save, never the name', async (t) => {
   for (const [server, outcome, line] of [
-    [account(), 'saved', 'Saved.'],
+    [account(), 'saved', 'Saved'],
     [account({ refuses: ['profile'] }), 'refused', 'That name was not accepted.'],
+    [account({ lapsed: ['profile'] }), 'lapsed', 'Your session has ended — sign in again to make this change.'],
     [account({ fails: ['profile'] }), 'failed', 'Couldn\'t save just now — try again.'],
   ]) {
     const page = await settings(t, server);
     await page.getByPlaceholder('Your name').fill('Sam Gold');
     await page.getByRole('button', { name: 'Save' }).click();
-    await page.getByText(line, { exact: true }).waitFor();
+    await rowOf(page, 'Name').getByText(line, { exact: true }).waitFor();
     assert.deepEqual({ writes: server.state.writes, events: await events(page) }, { writes: ['profile'], events: [{ name: 'profile_save', props: { outcome } }] });
   }
 });
 
-test('a key generated in Settings tells api_key_mint from settings, and a revoke tells api_key_revoke, neither naming the key', async (t) => {
+test('Appearance sets the device\'s look from its row, the account menu\'s store, and tells which', async (t) => {
+  const page = await settings(t, account());
+  await rowOf(page, 'Appearance').getByRole('radio', { name: 'Dark' }).click();
+  assert.deepEqual({ theme: await page.evaluate(() => document.documentElement.dataset.theme), stored: await page.evaluate(() => localStorage.getItem('windmill:appearance')),
+    events: await events(page) }, { theme: 'dark', stored: 'dark', events: [{ name: 'settings_appearance', props: { choice: 'dark' } }] });
+});
+
+test('Account lists every door the server reports the account holds, by its name alone', async (t) => {
+  const page = await settings(t, account({ methods: [{ kind: 'email', email: 'sam@example.com' },
+    { kind: 'apple', email: 'x7@privaterelay.appleid.com', relay: true }, { kind: 'google', email: 'sam.tester@mail.example' }, { kind: 'passkey', email: '' }] }));
+  await rowOf(page, 'Sign in with').getByText('Email link · Apple · Google', { exact: true }).waitFor();
+});
+
+test('a key is created in place and shown once above the keys, the new one listed first, and Done clears it and hands the focus back', async (t) => {
   const server = account();
   const page = await settings(t, server);
-  await page.getByRole('button', { name: '+ Create a key' }).click();
-  await page.getByLabel('Name this key').fill('Laptop');
-  await page.getByRole('button', { name: 'Generate key' }).click();
-  await page.getByText('Authorization: Bearer wm_test_token', { exact: true }).waitFor();
-  const row = rowOf(page, 'Build server');
-  await row.getByRole('button', { name: 'Revoke' }).click();
-  await row.getByRole('button', { name: 'Revoke' }).click();
-  await page.getByText('"Build server" revoked.', { exact: true }).waitFor();
-  assert.deepEqual({ writes: server.state.writes, events: await events(page) }, { writes: ['mint', 'revoke'], events: [
+  await page.getByRole('button', { name: 'Create a key' }).click();
+  const name = page.getByLabel('Name it for where you will use it.');
+  assert.equal(await name.evaluate((field) => field === document.activeElement), true, 'the name takes the focus');
+  await page.getByText('A key reaches your roadmaps and training log through MCP, deleting included, until you revoke it.', { exact: true }).waitFor();
+  await name.fill('Home server');
+  await page.getByRole('button', { name: 'Create key' }).click();
+  const once = page.getByRole('region', { name: 'Copy your key now. It is shown once.' });
+  await once.waitFor();
+  assert.equal(await once.evaluate((region) => region === document.activeElement), true, 'the shown key takes the focus from the form');
+  assert.deepEqual(await once.locator('figure').innerText(), 'Authorization header · Home server\nCopy\nAuthorization: Bearer wm_test_token');
+  assert.deepEqual(await page.locator('#ai .wm-settings-group').last().locator('.wm-settings-row .wm-settings-label').allInnerTexts(),
+    ['Home server', 'Codex on my laptop', 'Build server']);
+  assert.equal(await rowOf(page, 'Home server').locator('.wm-settings-description').innerText(), 'Roadmaps and training log, through MCP · Created just now · Never used');
+  if (shots) { mkdirSync(shots, { recursive: true }); await page.locator('#ai').screenshot({ path: `${shots}/key-shown-once-1440.png` }); }
+  await once.getByRole('button', { name: 'Done' }).click();
+  await once.waitFor({ state: 'detached' });
+  assert.equal(await page.getByText('wm_test_token').count(), 0, 'the token leaves the page');
+  await page.getByRole('button', { name: 'Create a key' }).waitFor();
+  assert.deepEqual(await focused(page), { name: 'Create a key', inConfirm: false });
+  await page.getByRole('button', { name: 'Create a key' }).click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  assert.deepEqual(await focused(page), { name: 'Create a key', inConfirm: false });
+  assert.deepEqual({ writes: server.state.writes, events: await events(page) }, { writes: ['mint'], events: [
+    { name: 'settings_opened', props: { what: 'key_form' } },
     { name: 'api_key_mint', props: { outcome: 'minted', door: 'settings' } },
-    { name: 'api_key_revoke', props: { outcome: 'revoked' } },
+    { name: 'settings_opened', props: { what: 'key_form' } },
   ] });
 });
 
-test('a mint or a revoke the server fails tells its failure', async (t) => {
-  const server = account({ fails: ['mint', 'revoke'] });
-  const page = await settings(t, server);
-  await page.getByRole('button', { name: '+ Create a key' }).click();
-  await page.getByRole('button', { name: 'Generate key' }).click();
-  await page.getByText('Couldn\'t generate a key just now — try again.', { exact: true }).waitFor();
-  const row = rowOf(page, 'Codex on my laptop');
-  await row.getByRole('button', { name: 'Revoke' }).click();
-  await row.getByRole('button', { name: 'Revoke' }).click();
-  await page.getByText('Couldn\'t revoke "Codex on my laptop" just now.', { exact: true }).waitFor();
-  assert.deepEqual({ writes: server.state.writes, events: await events(page) }, { writes: ['mint', 'revoke'], events: [
-    { name: 'api_key_mint', props: { outcome: 'failed', door: 'settings' } },
-    { name: 'api_key_revoke', props: { outcome: 'failed' } },
-  ] });
+test('a key created after the list failed to load reads the list again, so every key shows with the new one', async (t) => {
+  const server = account({ unread: ['keys'] });
+  const page = await settings(t, server, { settled: false });
+  await page.locator('#ai').getByText('Couldn\'t load your API keys just now.').first().waitFor();
+  server.unread.length = 0;
+  await page.getByRole('button', { name: 'Create a key' }).click();
+  await page.getByLabel('Name it for where you will use it.').fill('After the failure');
+  await page.getByRole('button', { name: 'Create key' }).click();
+  await page.getByRole('region', { name: 'Copy your key now. It is shown once.' }).getByRole('button', { name: 'Done' }).click();
+  await page.getByText('Build server', { exact: true }).waitFor();
+  assert.deepEqual({ count: await page.locator('#ai h3').last().innerText(),
+    keys: await page.locator('#ai .wm-settings-group').last().locator('.wm-settings-row .wm-settings-label').allInnerTexts() },
+  { count: 'API keys\n3', keys: ['After the failure', 'Codex on my laptop', 'Build server'] });
 });
 
-test('a mint whose session has lapsed tells api_key_mint as lapsed, and reports nothing, before Settings reloads', async (t) => {
-  const server = account({ lapsed: ['mint'] });
-  const page = await settings(t, server);
-  await page.getByRole('button', { name: '+ Create a key' }).click();
-  await page.evaluate(() => addEventListener('pagehide', () => sessionStorage.setItem('told', JSON.stringify({ events: window.events ?? [], issues: window.issues ?? [] }))));
-  const reloaded = page.waitForEvent('load');
-  await page.getByRole('button', { name: 'Generate key' }).click();
+test('a key the server will not create says so under the form, the focus staying on Create key, and a session that lapsed reloads the page', async (t) => {
+  const failing = await settings(t, account({ fails: ['mint'] }));
+  await failing.getByRole('button', { name: 'Create a key' }).click();
+  await failing.getByRole('button', { name: 'Create key' }).click();
+  await failing.getByText('Couldn\'t create a key just now — try again.', { exact: true }).waitFor();
+  assert.deepEqual(await focused(failing), { name: 'Create key', inConfirm: false });
+  assert.deepEqual((await events(failing)).at(-1), { name: 'api_key_mint', props: { outcome: 'failed', door: 'settings' } });
+
+  const lapsed = await settings(t, account({ lapsed: ['mint'] }));
+  await lapsed.getByRole('button', { name: 'Create a key' }).click();
+  await lapsed.evaluate(() => addEventListener('pagehide', () => sessionStorage.setItem('told', JSON.stringify({ events: window.events ?? [], issues: window.issues ?? [] }))));
+  const reloaded = lapsed.waitForEvent('load');
+  await lapsed.getByRole('button', { name: 'Create key' }).click();
   await reloaded;
-  assert.deepEqual({ writes: server.state.writes, told: await page.evaluate(() => JSON.parse(sessionStorage.getItem('told'))) },
-    { writes: ['mint'], told: { events: [{ name: 'api_key_mint', props: { outcome: 'lapsed', door: 'settings' } }], issues: [] } });
+  assert.deepEqual(await lapsed.evaluate(() => JSON.parse(sessionStorage.getItem('told'))), { events: [
+    { name: 'settings_opened', props: { what: 'key_form' } }, { name: 'api_key_mint', props: { outcome: 'lapsed', door: 'settings' } },
+  ], issues: [] });
 });
 
-test('disconnecting a tool tells connected_tool_disconnect as disconnected or failed, never which tool', async (t) => {
-  const page = await settings(t, account());
-  for (const name of ['Cursor', 'Claude']) {
-    const row = rowOf(page, name);
-    await row.getByRole('button', { name: 'Disconnect' }).click();
-    await row.getByRole('button', { name: 'Disconnect' }).click();
-    await page.getByText(`${name} disconnected.`, { exact: true }).waitFor();
-  }
-  const failing = account({ fails: ['disconnect'] });
-  const second = await settings(t, failing);
-  const row = rowOf(second, 'Claude');
-  await row.getByRole('button', { name: 'Disconnect' }).click();
-  await row.getByRole('button', { name: 'Disconnect' }).click();
-  await second.getByText('Couldn\'t disconnect Claude just now.', { exact: true }).waitFor();
-  assert.deepEqual({ first: await events(page), second: await events(second) }, {
-    first: [{ name: 'connected_tool_disconnect', props: { outcome: 'disconnected' } }, { name: 'connected_tool_disconnect', props: { outcome: 'disconnected' } }],
-    second: [{ name: 'connected_tool_disconnect', props: { outcome: 'failed' } }],
+for (const width of [1440, 390, 320]) {
+  test(`${width}px: Revoke asks in one alertdialog on the screen, Cancel first; a failure keeps it open with the reason and the focus, a retry that lands takes the key and hands the focus to the next`, async (t) => {
+    const fails = ['revoke'];
+    const server = account({ fails });
+    const page = await settings(t, server, { width, height: 844 });
+    const row = rowOf(page, 'Codex on my laptop');
+    await row.scrollIntoViewIfNeeded();
+    const before = await scrolled(page);
+    await row.getByRole('button', { name: 'Revoke Codex on my laptop' }).click();
+    const dialog = confirmOf(page, 'Revoke Codex on my laptop?');
+    await dialog.waitFor();
+    assert.deepEqual({ focus: await page.evaluate(() => document.activeElement.textContent), scrolled: await scrolled(page),
+      inView: await dialog.evaluate((card) => { const box = card.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; }),
+      across: await onScreen(dialog), text: lines(await dialog.innerText()) },
+    { focus: 'Cancel', scrolled: before, inView: true, across: { left: true, right: true, act: true },
+      text: 'Revoke Codex on my laptop?\nAnything using this key stops working now. This can’t be undone.\nCancel\nRevoke key' });
+    if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: `${shots}/revoke-confirm-${width}.png` }); }
+    await dialog.getByRole('button', { name: 'Revoke key' }).focus();
+    await page.keyboard.press('Enter');
+    await dialog.getByText('Couldn\'t revoke Codex on my laptop just now. Try again.', { exact: true }).waitFor();
+    const afterFailure = await focused(page);
+    await page.keyboard.press('Tab');
+    assert.deepEqual({ afterFailure, tabbed: await focused(page) },
+      { afterFailure: { name: 'Revoke key', inConfirm: true }, tabbed: { name: 'Cancel', inConfirm: true } });
+    fails.pop();
+    await dialog.getByRole('button', { name: 'Revoke key' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await row.waitFor({ state: 'detached' });
+    assert.deepEqual(await focused(page), { name: 'Revoke Build server', inConfirm: false });
+    assert.deepEqual({ writes: server.state.writes, count: await page.locator('#ai h3').last().innerText(), events: await events(page),
+      issues: await page.evaluate(() => (window.issues ?? []).map((issue) => issue.message)) }, {
+      writes: ['revoke', 'revoke'], count: 'API keys\n1', issues: ['account-key-revoke'], events: [
+        { name: 'settings_confirm', props: { act: 'key_revoke', step: 'opened' } },
+        { name: 'api_key_revoke', props: { outcome: 'failed' } },
+        { name: 'api_key_revoke', props: { outcome: 'revoked' } },
+      ] });
   });
+}
+
+test('a tool is revoked behind the same confirm, which Cancel closes and says so, and Connect a tool goes to /app/connect', async (t) => {
+  const server = account();
+  const page = await settings(t, server);
+  await rowOf(page, 'Cursor').getByRole('button', { name: 'Revoke Cursor' }).click();
+  await confirmOf(page, 'Revoke Cursor?').getByText('Cursor loses access now. Connect it again any time.', { exact: true }).waitFor();
+  await confirmOf(page, 'Revoke Cursor?').getByRole('button', { name: 'Cancel' }).click();
+  await rowOf(page, 'Claude').getByRole('button', { name: 'Revoke Claude' }).click();
+  await confirmOf(page, 'Revoke Claude?').getByRole('button', { name: 'Revoke', exact: true }).click();
+  await rowOf(page, 'Claude').waitFor({ state: 'detached' });
+  assert.deepEqual(await focused(page), { name: 'Revoke Cursor', inConfirm: false });
+  assert.equal(await page.getByRole('link', { name: 'Connect a tool' }).getAttribute('href'), '/app/connect');
+  assert.deepEqual({ writes: server.state.writes, events: await events(page) }, { writes: ['disconnect'], events: [
+    { name: 'settings_confirm', props: { act: 'tool_revoke', step: 'opened' } },
+    { name: 'settings_confirm', props: { act: 'tool_revoke', step: 'cancelled' } },
+    { name: 'settings_confirm', props: { act: 'tool_revoke', step: 'opened' } },
+    { name: 'connected_tool_disconnect', props: { outcome: 'disconnected' } },
+  ] });
 });
 
-test('ending sessions tells session_revoke for another device and this one, and sign_out_everywhere, each by its outcome', async (t) => {
-  const server = account({ fails: ['everywhere'] });
-  const page = await settings(t, server, { signOutAnswer: false });
-  await page.getByRole('button', { name: 'Revoke Safari on iOS' }).click();
-  await page.getByText('Safari on iOS', { exact: true }).waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: 'Sign out everywhere' }).click();
-  await page.waitForFunction(() => (window.events ?? []).length === 2);
-  await page.getByRole('button', { name: 'Revoke Chrome on macOS' }).click();
-  await page.waitForFunction(() => (window.events ?? []).length === 3);
-  assert.deepEqual({ writes: server.state.writes, signOuts: await page.evaluate(() => window.signOuts), events: await events(page) }, {
-    writes: ['session', 'everywhere'], signOuts: ['this device'], events: [
-      { name: 'session_revoke', props: { session: 'other', outcome: 'revoked' } },
-      { name: 'sign_out_everywhere', props: { outcome: 'failed' } },
-      { name: 'session_revoke', props: { session: 'this_device', outcome: 'kept' } },
-    ] });
-
-  const failing = account({ fails: ['session'] });
-  const second = await settings(t, failing, { signOutAnswer: true });
-  await second.getByRole('button', { name: 'Revoke Firefox on Windows' }).click();
-  await second.waitForFunction(() => (window.events ?? []).length === 1);
-  await second.getByRole('button', { name: 'Sign out everywhere' }).click();
-  await second.getByRole('button', { name: 'Sign out everywhere' }).waitFor({ state: 'detached' });
-  await second.getByRole('button', { name: 'Revoke Chrome on macOS' }).click();
-  await second.waitForFunction(() => (window.events ?? []).length === 3);
-  assert.deepEqual({ writes: failing.state.writes, events: await events(second) }, {
-    writes: ['session', 'everywhere'], events: [
-      { name: 'session_revoke', props: { session: 'other', outcome: 'failed' } },
-      { name: 'sign_out_everywhere', props: { outcome: 'signed_out' } },
-      { name: 'session_revoke', props: { session: 'this_device', outcome: 'signed_out' } },
-    ] });
-});
-
-test('a session the server would not revoke keeps its row and says so on it, until a try that lands takes it', async (t) => {
+test('Sessions open in place: this browser first, then the others, each signed out on its own or all together, every one asked first', async (t) => {
   const fails = ['session'];
   const server = account({ fails });
   const page = await settings(t, server);
-  const row = rowOf(page, 'Firefox on Windows');
-  await page.getByRole('button', { name: 'Revoke Firefox on Windows' }).click();
-  await row.getByText('Couldn\'t sign this device out just now.', { exact: true }).waitFor();
-  if (shots) {
-    mkdirSync(shots, { recursive: true });
-    await row.screenshot({ path: `${shots}/session-revoke-failed-1440.png` });
-  }
-  assert.deepEqual((await row.innerText()).split('\n'), ['Firefox on Windows', '3d ago', 'Couldn\'t sign this device out just now.', '×']);
+  await page.getByRole('button', { name: 'Sessions This browser and 2 others' }).click();
+  assert.deepEqual(await page.locator('#account .wm-settings-group > *').allInnerTexts().then((rows) => rows.slice(5)), [
+    'Sessions\nThis browser and 2 others',
+    'Chrome on macOS\nActive now\nThis browser',
+    'Other sessions\n2\nSign out everywhere',
+    'Safari on iOS\n2h ago\nSign out',
+    'Firefox on Windows\n3d ago\nSign out',
+  ]);
+  if (shots) { mkdirSync(shots, { recursive: true }); await page.locator('#account').screenshot({ path: `${shots}/sessions-open-1440.png` }); }
+  await page.getByRole('button', { name: 'Sign out Safari on iOS' }).click();
+  const one = confirmOf(page, 'Sign out Safari on iOS?');
+  assert.equal(await one.locator('p').first().innerText(), 'That browser signs out now. Anything it hasn’t sent stays on it until you sign in there again.');
+  await one.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await one.getByText('Couldn\'t sign this device out just now.', { exact: true }).waitFor();
+  await one.getByRole('button', { name: 'Cancel' }).click();
+  await rowOf(page, 'Safari on iOS').getByText('Couldn\'t sign this device out just now.', { exact: true }).waitFor();
   fails.pop();
-  await page.getByRole('button', { name: 'Revoke Firefox on Windows' }).click();
+  await page.getByRole('button', { name: 'Sign out everywhere' }).click();
+  const all = confirmOf(page, 'Sign out 2 other sessions?');
+  assert.equal(await all.locator('p').first().innerText(), 'Safari on iOS and Firefox on Windows sign out now. This browser stays signed in.');
+  await all.getByRole('button', { name: 'Sign out 2' }).click();
+  await all.waitFor({ state: 'detached' });
   await page.getByText('Firefox on Windows', { exact: true }).waitFor({ state: 'detached' });
-  assert.deepEqual({ writes: server.state.writes, events: await events(page) }, { writes: ['session', 'session'], events: [
-    { name: 'session_revoke', props: { session: 'other', outcome: 'failed' } },
-    { name: 'session_revoke', props: { session: 'other', outcome: 'revoked' } },
-  ] });
+  assert.deepEqual(await focused(page), { name: 'Sessions This browser', inConfirm: false });
+  assert.deepEqual({ writes: server.state.writes, summary: await rowOf(page, 'Sessions').innerText(), events: await events(page) }, {
+    writes: ['session', 'everywhere'], summary: 'Sessions\nThis browser', events: [
+      { name: 'settings_opened', props: { what: 'sessions' } },
+      { name: 'settings_confirm', props: { act: 'session_sign_out', step: 'opened' } },
+      { name: 'session_revoke', props: { session: 'other', outcome: 'failed' } },
+      { name: 'settings_confirm', props: { act: 'session_sign_out', step: 'cancelled' } },
+      { name: 'settings_confirm', props: { act: 'sign_out_everywhere', step: 'opened' } },
+      { name: 'sign_out_everywhere', props: { outcome: 'signed_out' } },
+    ] });
 });
 
-// Each account write the page makes, once, as a person would; `told` is how many events the page has told once it is done.
+test('Close account asks in a dialog that names what happens and arms only on the account\'s own email', async (t) => {
+  const page = await settings(t, account());
+  await page.getByRole('button', { name: 'Close account' }).click();
+  const dialog = confirmOf(page, 'Close your account?');
+  assert.deepEqual(lines(await dialog.locator('.wm-confirm-body').innerText()), [
+    'On the server',
+    'Every session ends, and every connected tool and API key stops working, now.',
+    'Stand-in close together.',
+    'Kept for 30 days: signing in within them brings back your roadmaps, journal and training log, and your tools and keys need connecting again. Then deleted for good.',
+    'On your devices',
+    'This browser removes the account’s copy, changes not yet sent included.',
+    'Every other device signs out now.',
+    'Export first: Stand-in has an export above.',
+    'Type sam@example.com to confirm',
+  ].join('\n'));
+  if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: `${shots}/close-account-1440.png` }); }
+  const act = dialog.getByRole('button', { name: 'Close account' });
+  assert.equal(await act.isDisabled(), true);
+  await dialog.getByLabel('Type sam@example.com to confirm').fill('someone@example.com');
+  assert.equal(await act.isDisabled(), true);
+  await dialog.getByLabel('Type sam@example.com to confirm').fill('Sam@Example.com');
+  for (const [status, line] of [[500, 'Couldn’t finish closing your account on this device. Try again.'],
+    [401, 'Your session has ended — sign in again to make this change.']]) {
+    await page.evaluate((status) => { window.closeStatus = status; }, status);
+    await act.click();
+    await dialog.getByText(line, { exact: true }).waitFor();
+    assert.deepEqual(await focused(page), { name: 'Close account', inConfirm: true });
+  }
+  await page.evaluate(() => { window.closeStatus = 0; });
+  await act.click();
+  await page.waitForFunction(() => (window.closes ?? []).length === 1 && location.hash === '#/');
+  assert.deepEqual({ events: await events(page), issues: await page.evaluate(() => window.issues ?? []) }, { events: [
+    { name: 'settings_confirm', props: { act: 'close_account', step: 'opened' } },
+    { name: 'account_close', props: { outcome: 'failed' } },
+    { name: 'account_close', props: { outcome: 'lapsed' } },
+    { name: 'account_close', props: { outcome: 'closed' } },
+  ], issues: [] });
+});
+
+for (const width of [390, 320]) {
+  test(`${width}px: Close account's dialog stands on the screen, its edges and its act in view`, async (t) => {
+    const page = await settings(t, account(), { width, height: 844 });
+    await page.getByRole('button', { name: 'Close account' }).click();
+    const dialog = confirmOf(page, 'Close your account?');
+    await dialog.waitFor();
+    assert.deepEqual(await onScreen(dialog), { left: true, right: true, act: true });
+    if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: `${shots}/close-account-${width}.png` }); }
+  });
+}
+
+test('Send feedback is the page\'s verb in the head: its dialog stands in view over a scrolled page and asks for no email', async (t) => {
+  const page = await settings(t, account());
+  await page.getByRole('link', { name: 'Danger' }).click();
+  await page.waitForFunction(() => document.querySelector('.wm-room').scrollTop > 400);
+  const before = await scrolled(page);
+  await page.getByRole('button', { name: 'Send feedback' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Send feedback' });
+  await dialog.waitFor();
+  assert.deepEqual({ scrolled: await scrolled(page), fields: await dialog.locator('input, textarea').count(),
+    pressed: await page.getByRole('button', { name: 'Send feedback' }).getAttribute('aria-expanded') },
+  { scrolled: before, fields: 1, pressed: 'true' });
+  assert.deepEqual((await events(page)).at(-1), { name: 'settings_opened', props: { what: 'feedback' } });
+});
+
+test('390px: the jump menu names the section in view at the thumb, opens upward on it, and moves to what it is told', async (t) => {
+  const page = await settings(t, account(), { width: 390, height: 844 });
+  const dock = page.locator('.wm-settings-jump > button');
+  assert.deepEqual({ rail: await page.locator('.wm-settings-rail').isVisible(), label: await dock.innerText(),
+    box: await dock.evaluate((button) => { const box = button.getBoundingClientRect(); return { right: innerWidth - Math.round(box.right), bottom: innerHeight - Math.round(box.bottom), height: Math.round(box.height) }; }) },
+  { rail: false, label: 'Account', box: { right: 16, bottom: 24, height: 44 } });
+  await dock.click();
+  const menu = page.getByRole('menu', { name: 'Settings sections' });
+  assert.deepEqual({ rows: await menu.getByRole('menuitem').allInnerTexts(), current: await menu.locator('[aria-current="true"]').innerText(),
+    focus: await page.evaluate(() => document.activeElement.textContent) },
+  { rows: ['Back\nEsc', 'Account', 'Stand-in', 'AI & connections', 'Danger'], current: 'Account', focus: 'Account' });
+  if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: `${shots}/jump-menu-open-390.png` }); }
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(new URL(page.url()).pathname, '/app/settings', 'Escape closes the menu, not the page');
+  await dock.click();
+  await menu.getByRole('menuitem', { name: 'AI & connections' }).click();
+  await page.waitForFunction(() => document.querySelector('.wm-settings-jump > button').textContent === 'AI & connections');
+  assert.deepEqual(await events(page), [{ name: 'settings_jump', props: { section: 'ai', door: 'menu' } }]);
+});
+
+// Each account write the page makes, once, as a person would: the name, a key, a key's and a tool's revoke, a session's
+// sign-out and Sign out everywhere, each asked and answered.
 async function writeEach(page) {
+  const confirm = async (open, title, act) => {
+    await open.click();
+    const dialog = confirmOf(page, title);
+    await dialog.getByRole('button', { name: act, exact: true }).click();
+    await dialog.locator('.wm-confirm-failed').or(dialog).last().waitFor();
+    if (await dialog.count()) await dialog.getByRole('button', { name: 'Cancel' }).click();
+  };
   await page.getByPlaceholder('Your name').fill('Sam Gold');
   await page.getByRole('button', { name: 'Save' }).click();
-  await page.waitForFunction(() => (window.events ?? []).length === 1);
-  await page.getByRole('button', { name: '+ Create a key' }).click();
-  await page.getByLabel('Name this key').fill('Laptop');
-  await page.getByRole('button', { name: 'Generate key' }).click();
-  await page.waitForFunction(() => (window.events ?? []).length === 2);
-  for (const [name, act, told] of [['Codex on my laptop', 'Revoke', 3], ['Claude', 'Disconnect', 4]]) {
-    const row = rowOf(page, name);
-    await row.getByRole('button', { name: act }).click();
-    await row.getByRole('button', { name: act }).click();
-    await page.waitForFunction((count) => (window.events ?? []).length === count, told);
-  }
-  await page.getByRole('button', { name: 'Revoke Safari on iOS' }).click();
-  await page.waitForFunction(() => (window.events ?? []).length === 5);
-  await page.getByRole('button', { name: 'Sign out everywhere' }).click();
-  await page.waitForFunction(() => (window.events ?? []).length === 6);
+  await page.waitForFunction(() => (window.events ?? []).some((event) => event.name === 'profile_save'));
+  await page.getByRole('button', { name: 'Create a key' }).click();
+  await page.getByRole('button', { name: 'Create key' }).click();
+  await page.waitForFunction(() => (window.events ?? []).some((event) => event.name === 'api_key_mint'));
+  await confirm(page.getByRole('button', { name: 'Revoke Codex on my laptop' }), 'Revoke Codex on my laptop?', 'Revoke key');
+  await page.waitForFunction(() => (window.events ?? []).some((event) => event.name === 'api_key_revoke'));
+  await confirm(page.getByRole('button', { name: 'Revoke Claude' }), 'Revoke Claude?', 'Revoke');
+  await page.waitForFunction(() => (window.events ?? []).some((event) => event.name === 'connected_tool_disconnect'));
+  await page.getByRole('button', { name: 'Sessions This browser and 2 others' }).click();
+  await confirm(page.getByRole('button', { name: 'Sign out Safari on iOS' }), 'Sign out Safari on iOS?', 'Sign out');
+  await page.waitForFunction(() => (window.events ?? []).some((event) => event.name === 'session_revoke'));
+  const others = await page.locator('#account h3').innerText();
+  await confirm(page.getByRole('button', { name: 'Sign out everywhere' }), others.endsWith('2') ? 'Sign out 2 other sessions?' : 'Sign out 1 other session?',
+    others.endsWith('2') ? 'Sign out 2' : 'Sign out 1');
+  await page.waitForFunction(() => (window.events ?? []).some((event) => event.name === 'sign_out_everywhere'));
 }
 
 test('each write the server fails reports once to Sentry, under its own static operation and with nothing a person wrote', async (t) => {
@@ -449,37 +614,18 @@ test('each write the server fails reports once to Sentry, under its own static o
   });
 });
 
-// A key minted on a lapsed session reloads Settings, so the lapsed mint's own test holds that it reports nothing.
-test('a refusal the person can act on reports nothing to Sentry: a name not taken, a session that has lapsed', async (t) => {
+test('a refusal the person can act on reports nothing to Sentry: a name not taken, a session that has lapsed, which each act tells and says as one', async (t) => {
   const server = account({ refuses: ['profile'], lapsed: ['revoke', 'disconnect', 'session', 'everywhere'] });
   const page = await settings(t, server);
-  await writeEach(page);
-  assert.deepEqual({ outcomes: (await events(page)).map((event) => event.props.outcome), issues: await page.evaluate(() => window.issues ?? []) },
-    { outcomes: ['refused', 'minted', 'failed', 'failed', 'failed', 'failed'], issues: [] });
-});
-
-test('one toast at a time: a disconnect inside a revoke\'s hold replaces its toast and stands its own whole hold', async (t) => {
-  const page = await settings(t, account());
   await page.evaluate(() => {
-    const shown = () => [...document.body.querySelectorAll(':scope > div:not(#root)')].map((dock) => dock.innerText);
-    window.docks = [];
-    window.shownToasts = shown;
-    new MutationObserver(() => window.docks.push({ at: performance.now(), shown: shown() }))
-      .observe(document.body, { childList: true, subtree: true, characterData: true });
+    window.said = [];
+    new MutationObserver(() => {
+      for (const line of document.querySelectorAll('.wm-confirm-failed')) if (!window.said.includes(line.textContent)) window.said.push(line.textContent);
+    }).observe(document.body, { childList: true, subtree: true });
   });
-  for (const [name, act, said] of [['Codex on my laptop', 'Revoke', '"Codex on my laptop" revoked.'], ['Cursor', 'Disconnect', 'Cursor disconnected.']]) {
-    const row = rowOf(page, name);
-    await row.getByRole('button', { name: act }).click();
-    await row.getByRole('button', { name: act }).click();
-    await page.getByText(said, { exact: true }).waitFor();
-  }
-  const together = await page.evaluate(() => window.shownToasts());
-  await page.waitForFunction(() => window.shownToasts().length === 0, null, { timeout: 10000 });
-  const docks = await page.evaluate(() => window.docks);
-  const first = (words) => docks.find((dock) => dock.shown.includes(words)).at;
-  const gone = docks.findLast((dock) => dock.shown.length > 0);
-  const left = docks.find((dock) => dock.at > gone.at && dock.shown.length === 0).at;
-  assert.deepEqual({ together, newerAfterOlder: first('Cursor disconnected.') > first('"Codex on my laptop" revoked.'),
-    newerHeldWhole: left - first('Cursor disconnected.') >= 2500 },
-  { together: ['Cursor disconnected.'], newerAfterOlder: true, newerHeldWhole: true });
+  await writeEach(page);
+  const told = (await events(page)).filter((event) => !event.name.startsWith('settings_'));
+  assert.deepEqual({ outcomes: told.map((event) => event.props.outcome), said: await page.evaluate(() => window.said),
+    issues: await page.evaluate(() => window.issues ?? []) },
+  { outcomes: ['refused', 'minted', 'lapsed', 'lapsed', 'lapsed', 'lapsed'], said: ['Your session has ended — sign in again to make this change.'], issues: [] });
 });

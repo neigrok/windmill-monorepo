@@ -37,12 +37,10 @@ struct Harness {
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  FakeOAuthRepository oauthRepo;
-  OAuthService oauth{oauthRepo, tokens, clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth =
-      std::make_shared<AuthService>(authRepo, email, tokens, clock, oauth, footprint, revocations, "https://windmill.works");
+      std::make_shared<AuthService>(authRepo, email, tokens, clock, footprint, revocations, "https://windmill.works");
   FakeGym repo;
   ReadOnlyDoor door;
   std::shared_ptr<TrainingService> trainingService =
@@ -84,12 +82,10 @@ struct Harness {
 struct DoorApis : doortest::Harness {
   FakeAuthRepository authRepo;
   FakeEmail email;
-  FakeOAuthRepository oauthRepo;
-  OAuthService oauth{oauthRepo, tokens, clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth =
-      std::make_shared<AuthService>(authRepo, email, tokens, clock, oauth, footprint, revocations, "https://windmill.works");
+      std::make_shared<AuthService>(authRepo, email, tokens, clock, footprint, revocations, "https://windmill.works");
   TrainingApi trainingApi{doortest::borrowed(training), doortest::borrowed(door), auth, "https://windmill.works"};
   ProgramApi programApi{doortest::borrowed(repo.program), auth};
   ThreadsApi threadsApi{doortest::borrowed(threads), auth};

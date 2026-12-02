@@ -1,7 +1,6 @@
 #pragma once
 
 #include "platform/application/AuthService.h"
-#include "platform/application/OAuthService.h"
 #include "platform/application/WorkerPool.h"
 #include "platform/application/sync/Admission.h"
 #include "platform/application/sync/SyncLive.h"
@@ -225,11 +224,9 @@ inline Json::Value credentialsVector(AuthRepository& repo, const Json::Value& in
   HexDigestTokens tokens;
   wm::fake::FakeClock clock;
   wm::fake::FakeEmail email;
-  wm::fake::FakeOAuthRepository oauthRepo;
-  OAuthService oauth{oauthRepo, tokens, clock};
   wm::fake::FakeAccountFootprint footprint;
   wm::fake::FakeSessionRevocations revocations;
-  AuthService auth(repo, email, tokens, clock, oauth, footprint, revocations, "https://windmill.works");
+  AuthService auth(repo, email, tokens, clock, footprint, revocations, "https://windmill.works");
   std::map<std::string, std::string> aliases;
   for (const std::string& token : input["sessions"].getMemberNames()) {
     const std::string alias = input["sessions"][token].asString();

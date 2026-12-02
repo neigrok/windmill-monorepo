@@ -77,11 +77,9 @@ TEST(ai_installation_headers_never_downgrade_invalid_accounts_or_mint_over_exist
   OpenSslTokenGenerator installationTokens;
   FakeClock clock;
   clock.now = 1'792'281'600'000;
-  FakeOAuthRepository oauthRepo;
-  OAuthService oauth{oauthRepo, authTokens, clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
-  auto auth = std::make_shared<AuthService>(accounts, email, authTokens, clock, oauth, footprint,
+  auto auth = std::make_shared<AuthService>(accounts, email, authTokens, clock, footprint,
                                            revocations, "https://windmill.works");
   const User account{UserId{"44444444-4444-4444-4444-444444444444"}, Email{"test@example.test"}, "Test", {}};
   accounts.usersById[account.id.str()] = account;
@@ -159,11 +157,9 @@ TEST(ai_installation_binding_survives_disabled_anonymous_admission_without_a_net
   OpenSslTokenGenerator installationTokens;
   FakeClock clock;
   clock.now = 1'792'281'600'000;
-  FakeOAuthRepository oauthRepo;
-  OAuthService oauth{oauthRepo, authTokens, clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
-  auto auth = std::make_shared<AuthService>(accounts, email, authTokens, clock, oauth, footprint,
+  auto auth = std::make_shared<AuthService>(accounts, email, authTokens, clock, footprint,
                                            revocations, "https://windmill.works");
   const User account{UserId{"44444444-4444-4444-4444-444444444444"}, Email{"test@example.test"}, "Test", {}};
   accounts.usersById[account.id.str()] = account;
@@ -235,11 +231,9 @@ TEST(ai_installation_issue_completes_once_under_its_route) {
   OpenSslTokenGenerator installationTokens;
   FakeClock clock;
   clock.now = 1'792'281'600'000;
-  FakeOAuthRepository oauthRepo;
-  OAuthService oauth{oauthRepo, authTokens, clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
-  auto auth = std::make_shared<AuthService>(accounts, email, authTokens, clock, oauth, footprint,
+  auto auth = std::make_shared<AuthService>(accounts, email, authTokens, clock, footprint,
                                            revocations, "https://windmill.works");
   FakeAiBudgetRepository budgetRows;
   const AiBudgetLimits limits;

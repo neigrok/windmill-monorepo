@@ -331,7 +331,7 @@ class Device {
     return trees;
   }
 
-  // The old bundle's stores (`oldBundle`) written into this browser before the app loads.
+  // The old bundle's stores, as a fixture holds them, written into this browser before the app loads.
   async holdOld({ records, storage }) {
     await this.page.goto(outsideApp);
     await this.page.evaluate(async ({ records, storage }) => {
@@ -702,7 +702,7 @@ async function scenarios(mode, browser, { secret, second, session, intake, empty
         assert.ok(await a.storeUntil((store) => [sail, knot, row].every((tree) => rowsOf(store, 'confirmed', `tree/${tree}`).some((each) => each.t === 'node'))),
           'the device holds every roadmap of the account');
         await a.page.goto(`${origin}/app/settings`);
-        const exportAll = a.page.getByRole('button', { name: 'Export my trees', exact: true });
+        const exportAll = a.page.getByRole('button', { name: 'Export trees', exact: true });
         await exportAll.waitFor();
         await a.offline();
         const [download] = await Promise.all([a.page.waitForEvent('download'), exportAll.click()]);
@@ -1382,67 +1382,9 @@ async function yourRoadmaps(mode, browser, { session, lister }, check, devices) 
   });
 }
 
-// What the last old bundle wrote in a browser (roadmap-on-the-engine.md §8.2): its own code, run here over a stand-in
-// browser's storage, offline, and read back as the browser keeps it: the sync database's records and the storage's keys.
-async function oldBundle(write) {
-  const { IDBFactory } = await import('fake-indexeddb');
-  const storage = {};
-  Object.defineProperties(storage, {
-    getItem: { value: (key) => (Object.hasOwn(storage, key) ? storage[key] : null) },
-    setItem: { value: (key, value) => { storage[key] = String(value); } },
-    removeItem: { value: (key) => { delete storage[key]; } },
-    key: { value: (index) => Object.keys(storage)[index] ?? null },
-    length: { get: () => Object.keys(storage).length },
-  });
-  const listening = { addEventListener() {}, removeEventListener() {} };
-  const stand = { indexedDB: new IDBFactory(), localStorage: storage, window: { localStorage: storage, ...listening }, document: { visibilityState: 'visible', ...listening },
-    WebSocket: class { constructor() { this.readyState = 0; } addEventListener() {} send() {} close() {} },
-    fetch: async () => { throw new TypeError('the old bundle runs offline'); } };
-  const prior = Object.fromEntries(Object.keys(stand).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
-  for (const [key, value] of Object.entries(stand)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-  try {
-    const old = { ...await source('src/products/roadmap/sync/localTrees.js'), ...await source('src/products/roadmap/sync/SyncSession.js'),
-      ...await source('src/products/roadmap/persistence/WorkspaceStore.js'), ...await source('src/products/roadmap/model/NodeWorkspace.js'),
-      ...await source('src/products/roadmap/model/Legend.js') };
-    const id = await write(old);
-    const database = await new Promise((done, fail) => {
-      const request = indexedDB.open('windmill-sync');
-      request.onsuccess = () => done(request.result);
-      request.onerror = () => fail(request.error);
-    });
-    const all = (method) => new Promise((done, fail) => {
-      const request = database.transaction('trees').objectStore('trees')[method]();
-      request.onsuccess = () => done(request.result);
-      request.onerror = () => fail(request.error);
-    });
-    const [keys, values] = [await all('getAllKeys'), await all('getAll')];
-    database.close();
-    return { id, records: keys.map((key, index) => [key, values[index]]), storage: { ...storage } };
-  } finally {
-    for (const [key, descriptor] of Object.entries(prior)) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else delete globalThis[key];
-    }
-  }
-}
-
-// A roadmap the old bundle planted with nobody signed in, its first step marked in its room, a workspace on it and a mark
-// left undrained on the second.
-const plantedSignedOut = () => oldBundle(async ({ bearImportedTree, SyncSession, WorkspaceStore, DEFAULT_KINDS, addSubtask, emptyWorkspace, setNote }) => {
-  globalThis.window.wmDeviceConfirmation = { owner: null };
-  const id = await bearImportedTree({ title: 'Learn to swim', kinds: DEFAULT_KINDS, nodes: [
-    { id: 'float', label: 'Float on your back', color: 'olive', prerequisites: [] },
-    { id: 'kick', label: 'Kick from the hips', color: 'terracotta', prerequisites: ['float'] },
-  ] });
-  const room = new SyncSession({ treeId: id, title: 'Learn to swim' });
-  await room.start();
-  room.markProgress(['float'], 'complete');
-  await room.persistNow();
-  room.close();
-  new WorkspaceStore().save(id, { float: setNote(addSubtask(emptyWorkspace(), 'Relax the neck'), 'Breathe out through the nose.') });
-  globalThis.window.localStorage.setItem(`windmill:progress:${id}`, JSON.stringify({ completed: ['kick'], completedAt: { kick: 1_700_000_000_000 } }));
-  return id;
-});
+// What the last old bundle wrote in a browser (roadmap-on-the-engine.md §8.2), captured from its own code: a roadmap
+// planted with nobody signed in, its first step marked in its room, a workspace on it and a mark left undrained on the second.
+const plantedSignedOut = async () => (await source('test/products/roadmap/carry/oldStoresFixture.js')).oldStoresOf('e2e-swim-made-signed-out');
 
 const NOTHING_OLD = { records: 0, rows: 0, keys: 0 };
 
@@ -1500,26 +1442,10 @@ async function carryScenario(mode, browser, { session, carrier }, account, check
       await owner.engine.start();
       await owner.sent();
       const { tree, steps } = planted.result;
-      const unsent = await oldBundle(async ({ SyncSession, WorkspaceStore, DEFAULT_KINDS, addSubtask, emptyWorkspace }) => {
-        globalThis.window.wmDeviceConfirmation = { owner: account };
-        const at = '1700000000000:0:server';
-        const room = new SyncSession({ treeId: tree, title: 'Learn to dive' });
-        await room.start();
-        room.receiveState({ t: 'subgraph', intent: 'graft', seq: 3, reach: 'writer', title: { v: 'Learn to dive', at },
-          nodes: [{ id: steps.breathe, createdAt: at, label: 'Breathe in', labelAt: at, order: 'a0', orderAt: at },
-            { id: steps.sink, createdAt: at, label: 'Sink down', labelAt: at, order: 'a0', orderAt: at }],
-          edges: [{ from: steps.breathe, to: steps.sink, addedAt: at }],
-          kinds: DEFAULT_KINDS.map((kind, rank) => ({ id: kind.id, createdAt: at, hue: kind.hue, hueAt: at, label: kind.label, labelAt: at,
-            description: kind.description, descriptionAt: at, rank, rankAt: at })) });
-        room.receiveProgressGraft({ marks: [] });
-        room.dispatch({ kind: 'RenameNode', id: steps.breathe, label: 'Breathe in slowly' });
-        room.dispatch({ kind: 'CreateNode', id: 'hold', label: 'Hold your breath', prerequisites: [steps.breathe] });
-        room.markProgress([steps.breathe], 'complete');
-        await room.persistNow();
-        room.close();
-        new WorkspaceStore().save(tree, { [steps.breathe]: addSubtask(emptyWorkspace(), 'Count to four') });
-        return tree;
-      });
+      // The old bundle's room on the roadmap, signed in, its graft as the old server sent it, then changes made offline and
+      // never sent: a rename, a new step and a mark, and a subtask.
+      const unsent = (await source('test/products/roadmap/carry/oldStoresFixture.js')).oldStoresOf('e2e-dive-edited-offline',
+        { t_00000000000fd001: tree, 'breathe-step': steps.breathe, 'sink-step': steps.sink, 'account-of-the-diver': account });
       const d = await Device.open(browser, session(account));
       devices.push(d);
       await d.holdOld(unsent);

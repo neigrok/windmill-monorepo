@@ -1,0 +1,102 @@
+/* The AI-tool parts both account pages draw (Copy.jsx, KeyCreate.jsx): the Copy pill, the code block it copies from, and
+   the key's form and its one showing. Every value is a token, but the library's Small (13/18). */
+
+.wm-copy {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  box-sizing: border-box;
+  padding: 0 14px 0 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font-family: var(--font-text);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wm-copy > svg { color: var(--text-secondary); }
+.wm-copy.is-copied > svg { color: var(--color-success); }
+.wm-copy:hover { background: var(--surface-hover); }
+.wm-copy:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.wm-copy-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.wm-code {
+  margin: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-surface);
+  background: var(--surface-sunken);
+}
+.wm-code-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-family: var(--font-text);
+  font-size: 13px;
+  line-height: 18px;
+}
+.wm-code-head > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wm-code-body {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px 14px;
+  color: var(--text-primary);
+  font-family: var(--font-code);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wm-code-prompt { flex: none; color: var(--text-tertiary); user-select: none; }
+.wm-code-refused {
+  margin: 0;
+  padding: 0 14px 12px;
+  color: var(--color-danger);
+  font-family: var(--font-text);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* The form and the shown key sit flush with the text around them; a settings group insets them as it does its rows. */
+.wm-key-form,
+.wm-key-shown {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 0;
+  font-family: var(--font-text);
+}
+.wm-key-form > label,
+.wm-key-once {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.wm-key-form-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.wm-key-form-field { flex: 1 1 220px; min-width: 0; }
+.wm-key-line,
+.wm-key-failed {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.wm-key-failed { color: var(--color-danger); }

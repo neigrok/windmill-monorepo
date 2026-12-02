@@ -758,7 +758,6 @@
   "roadmap.verb.export": "Ekspor",
   "roadmap.verb.fork": "Salin",
   "roadmap.verb.keyboardShortcuts": "Pintasan keyboard",
-  "roadmap.verb.roadmapSettings": "Pengaturan roadmap",
   "roadmap.verb.shareRoadmap": "Bagikan roadmap",
   "roadmap.viewSwitch.board": "Papan",
   "roadmap.viewSwitch.graph": "Grafik",
@@ -886,5 +885,6 @@
   "roadmap.step.sourceHint": "Markdown · Esc atau {keys} untuk selesai",
   "roadmap.step.stepsLeft": "{count, plural, other {{shown} langkah lagi}}",
   "roadmap.step.subtasksLeft": "{count, plural, other {{shown} subtugas lagi}}",
-  "roadmap.step.toGo": "{count, plural, other {{shown} lagi}}"
+  "roadmap.step.toGo": "{count, plural, other {{shown} lagi}}",
+  "roadmap.verb.settings": "Pengaturan"
 }

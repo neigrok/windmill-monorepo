@@ -24,14 +24,14 @@ point for the component showcase.
 | `graph/`, `graph/tree/`, `graph/tablet/` | Canvas chrome, docks, writes, selection and what a changed lattice does to the picture; the desktop step panel; the tablet's panel |
 | `layout/` | Deterministic layout engines behind `index.js`, and the arithmetic the Graph's picture is computed with |
 | `scene/` | WebGL batches, camera and its framing rules, DOM overlays, picking and pointer tools |
-| `sync/` | Shared structure and private progress lattices, gesture materialization, socket and IndexedDB, and what signing out takes from the device |
+| `sync/` | Roadmap's own sync, the room with the switch off: its session and socket, gesture materialization, the claim of device trees and what signing out takes from the device. The lattice's read side and the old stores' format are `carry/oldFormat/`; the owner's marks as the progress route answers them, and the stamps they carry, are `model/ProgressMarks.js` |
 | `persistence/` | HTTP repository, account tree registry and device preferences and ledgers |
 | `shortcuts/`, `input/` | The room's keys and the pure hold recognizer |
 | `activity/`, `ceremony/`, `presence/` | Activity presentation, animation sequencing and remote cursors |
 | `paste/`, `quests/`, `demo/` | Import grammar and composition, the starter quests' shelf, read from the shared roster (`packages/api-contract/roadmap/quests/`), and the playable demo |
 | `share/`, `browse/` | Publishing, Fork, portraits and the public gallery |
 | `kept/` | The one list of what cannot land (§6, flow 49), where the room reads the device's copy: roadmap's notices in every scope read by the domain, but the refusals the carry-over settles (`CarriedRefusals`), and the records the carry-over set aside, each a kept change in the list's words, offered from the shell's account menu and shown as a dialog or as pages; `RoadmapSession.jsx` mounts it beside every room |
-| `carry/` | The carry-over (§8.2), where the room reads the device's copy: what the old bundle's stores hold (`OldStores.js`, the stores read through their own classes, what each roadmap's entries come to as the domain's acts, and `CarryNotes`, what the carry-over remembers in this browser from load to load), and the run (`CarryOver.js`) that moves each roadmap only into the replica it started on and that the roadmap belongs to, under a browser lock with its ledger, and deletes each entry once carried and, for a roadmap it created, once the server took it. A roadmap whose creation the server refused is placed again in the account that added it once that refusal has settled, as changes where the account's list holds its id and under a fresh id otherwise, in an act that also writes, over its old stores, the roadmap's own records its notice holds, the edits made to it signed out among them (`domain/carry.js`'s `RefusedRoadmap` and `CarryRefusedRoadmap`), and what the device lost of the Coach records the notice holds about it (`CarriedConversations` and `CarryConversations`, over the notice's fold `NoticeRecords`), and the notice goes once they all are; `RoadmapSession.jsx` starts it on every load, again as another replica becomes active or the active one is bound to another account, and again as the connection returns to a run that left a roadmap waiting. An account's sign-out Discard takes the old roadmaps its question named (`sync/accountChange.js`) |
+| `carry/` | The carry-over (§8.2), where the room reads the device's copy: what the old bundle's stores hold (`OldStores.js`, the stores read through their own classes and the old format, `oldFormat/`, what each roadmap's entries come to as the domain's acts, and `CarryNotes`, what the carry-over remembers in this browser from load to load), and the run (`CarryOver.js`) that moves each roadmap only into the replica it started on and that the roadmap belongs to, under a browser lock with its ledger, and deletes each entry once carried and, for a roadmap it created, once the server took it. A roadmap whose creation the server refused is placed again in the account that added it once that refusal has settled, as changes where the account's list holds its id and under a fresh id otherwise, in an act that also writes, over its old stores, the roadmap's own records its notice holds, the edits made to it signed out among them (`domain/carry.js`'s `RefusedRoadmap` and `CarryRefusedRoadmap`), and what the device lost of the Coach records the notice holds about it (`CarriedConversations` and `CarryConversations`, over the notice's fold `NoticeRecords`), and the notice goes once they all are; `RoadmapSession.jsx` starts it on every load, again as another replica becomes active or the active one is bound to another account, and again as the connection returns to a run that left a roadmap waiting. An account's sign-out Discard takes the old roadmaps its question named (`carry/accountChange.js`) |
 | `tending/`, `reminders/`, `settings/` | Ask AI, reminder preferences and account data export |
 | `marketing/` | Product landing, metadata and self-playing scenes |
 
@@ -106,11 +106,11 @@ tabs that do not fit beside the head's ends scroll, the current room's in view.
 **The head's verbs.** `room/useHeadVerbs.js` publishes the room's verbs through the Shell's room-actions lease
 (`shell/roomActions.jsx`) once the room stands on a roadmap it has read, and releases the lease as the room leaves. An
 owner gets Share (an icon), ✦ (an icon, Coach where its switch has it, else Ask AI, its tooltip naming ⌘K) and the
-labelled New step, with Activity (A), Export, Roadmap settings and Keyboard shortcuts behind the head's ⋯, Keyboard
+labelled New step, with Activity (A), Export, Settings and Keyboard shortcuts behind the head's ⋯, Keyboard
 shortcuts only while a fine pointer may be present. A visitor gets Share and the labelled Fork, after Coach's ✦ where
 its switch has Coach. Under 760px the head's ⋯ holds them all. An owner's Share hangs `ShareDialog` from the icon that chose it; from a row of the ⋯, which is gone
-as it runs, it stands as the dialog. A visitor's Share copies the link and says so. Roadmap settings opens the settings
-page on the roadmap's sections (`/app/settings#roadmap`). New step's composer, Ask AI and Coach return focus to the
+as it runs, it stands as the dialog. A visitor's Share copies the link and says so. Settings opens the settings
+page on the roadmap's section (`/app/settings#roadmap`). New step's composer, Ask AI and Coach return focus to the
 head's control that opened them, or the ⋯ that held it; Activity closes back to the ⋯ (`focusRoomAction`). Share says it
 opens a dialog, and Share, ✦ and Activity say whether what they opened stands open (the lease's `popup` and
 `expanded`): Share and ✦ are pressed while theirs stands, and the ⋯ while Activity, which it holds, is open.
@@ -187,7 +187,7 @@ have no Board presentation and are absent; their undrawn states are in the
 
 [Roadmap on the sync engine](../../../../docs/foundation/roadmap-on-the-engine.md) §8.4 moves the room onto the replica.
 A build that sets `VITE_ROADMAP_REPLICA_ROOM=on`, read in one place (`replicaRoom.js`), has the route table hand the room
-`replica`, and Settings' export reads the device's copy too (`settings/YourDataSection.jsx`). Only roadmap's cutover
+`replica`, and Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.jsx`). Only roadmap's cutover
 and Web Deploy set it: Web Deploy builds the room on exactly when the running server serves roadmap's scopes, as
 production's does, so production's room reads the device's copy (`test/products/roadmap/routes.test.js` holds every
 other workflow to building it off). Built off, the room and export read as above.
@@ -254,7 +254,7 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   note lets go of what has landed and says nothing (`readNote`), `DeleteRoadmap` takes the notes of the roadmap and its
   subtrees, and a room that finds its roadmap gone as it opens, or sees the person's own roadmap leave their list,
   writes `ClearLanding`, which lets the whole note go where the domain reads the roadmap gone from the list.
-- **Status.** The Saving, Saved and Offline line is the room's own (`sync/useRoomSyncNotices.js`), read from the engine:
+- **Status.** The Saving, Saved and Offline line is the room's own (`room/useRoomSaving.js`), read from the engine:
   `ReplicaReading` answers `subscribeStatus` and `statusSnapshot` in the shape `SyncSession` does, from the engine's
   `connection` and its auth and upgrade stops (Offline while the browser reports no network, and after the grace while
   the server goes unanswered), and the `outbox` counts of `tree/T` and its overlay the server has not taken, ready or
@@ -278,7 +278,7 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   longer held, closes the change quietly.
 - **Sign-in and sign-out (flow 50).** The engine's lineage rule adds the roadmaps made signed out to an account that
   holds none without asking. Where it holds some, the shell asks *Add your roadmaps?* in roadmap's words
-  (`sync/accountChange.js`, through the route table's `sync` group): every roadmap the signed-out work changes, as its
+  (`carry/accountChange.js`, through the route table's `sync` group): every roadmap the signed-out work changes, as its
   Discard takes all of it, in the order the browser first changed them, a subtree's work its root's: the browser's own by
   name, and another's, such as one whose step the person marked as a reader, as "{roadmap} · N changes", named as the
   anon replica holds it and never from another replica. A roadmap made and deleted signed out goes unnamed; work that
@@ -1505,7 +1505,7 @@ copy (Reading the device's copy, above), and this sync goes with the Roadmap on 
 `m5-delete-roadmaps-own-sync`. The [graph synchronization contract](../../../../docs/GRAPH_SYNC_DESIGN.md) defines
 the wire format, coverage, acknowledgements and durability limits.
 
-**Registers.** A node's last-writer-wins registers are one list (`NODE_REGISTERS` in `sync/lattice.js`) that the join's
+**Registers.** A node's last-writer-wins registers are one list (`NODE_REGISTERS` in `carry/oldFormat/lattice.js`) that the join's
 clock, the frontier, the frame and Undo all read. `opens`, the tree a step opens, is one of them: joined by its stamp,
 stored, owed to the server until confirmed and restored by Undo like the rest. A step that owns a subtree takes none: the
 session takes a pointer out of any write on it before the write is made, Undo and Redo included
@@ -1561,7 +1561,7 @@ clears the count, including a refusal, so a signed-out device tree stays quiet.
 
 **Status.** `SyncSession.subscribeStatus` delivers immutable snapshots of both lanes' unconfirmed user writes,
 pending gestures, unconfirmed in-flight frames, socket phase, browser connectivity and the current refusal.
-`sync/pendingWrites.js` owns unconfirmed-register comparisons and pending-gesture accounting for the session,
+`carry/oldFormat/pendingWrites.js` owns unconfirmed-register comparisons and pending-gesture accounting for the session,
 stored lanes and device-tree renames and guides. Status and transport share the per-register outbox rule against confirmed baselines, independently of
 the subscription's actor coverage; transport excludes identical stamps already in flight. A full structure graft
 replaces its confirmed baseline; a lower room sequence triggers an empty-vector resubscribe for that full state.
@@ -1579,7 +1579,7 @@ drain path clears refusals whose lane has no pending writes. `subscribeRefusals`
 independently of status snapshots; the host attaches one reporting callback per session, deduplicating bounded
 codes without React state updates.
 
-`sync/status.js` derives Offline after a three-second socket grace (immediately when the browser is offline),
+`room/useRoomSaving.js` derives Offline after a three-second socket grace (immediately when the browser is offline),
 Saving after 300ms pending, and Saved for two seconds after a live drain. Refusals suppress Saving and Saved.
 Discard rebaselines do not count as user writes or produce a Saved announcement, and an online rebaseline does
 not claim Offline. The host supplies the clock and publishes through the product-neutral

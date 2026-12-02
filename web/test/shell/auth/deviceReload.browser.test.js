@@ -49,7 +49,7 @@ const ready = (async () => {
         import { HttpTreeRepository } from '/src/products/roadmap/persistence/HttpTreeRepository.js';
         import { LocalTreeRegistry } from '/src/products/roadmap/persistence/LocalTreeRegistry.js';
         import { SyncSession } from '/src/products/roadmap/sync/SyncSession.js';
-        import { SyncStore } from '/src/products/roadmap/sync/SyncStore.js';
+        import { SyncStore } from '/src/products/roadmap/carry/oldFormat/SyncStore.js';
         import { syncSession } from '/src/platform/sync/session.js';
         import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
         import { Registry } from '/@fs${reference}core/registry.js';

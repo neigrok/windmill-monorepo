@@ -10,9 +10,11 @@ account-only deletion retains its response shape and 30-day grace.
 
 Account closure and its immutable receipt commit in one Postgres transaction. `AuthService` hashes
 the proof and session; the repository pins the account, rechecks its session, writes the receipt,
-revokes sessions and OAuth grants, and stamps the existing grace deadline. OAuth table mutations
-stay in `PgOAuthRepository` through its transaction overload. Session notifications run after the
-commit; their failure leaves a recoverable receipt.
+revokes its sessions, OAuth grants and API keys, and stamps the existing grace deadline. A legacy
+close pins the account and takes the same revocations in one transaction of its own. OAuth table
+mutations stay in `PgOAuthRepository` and key deletions in `PgMcpKeyRepository`, each through its
+transaction overload. Session notifications run after the commit; their failure leaves a
+recoverable receipt.
 
 Both close paths preserve the first active deadline. Receipt replay after restoration returns the
 historical result without closing the account again or touching the restored session. A new close

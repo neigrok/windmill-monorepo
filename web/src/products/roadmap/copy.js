@@ -41,7 +41,7 @@ export const ROADMAP_VERBS = {
   askAI: t('roadmap.verb.askAI'),
   shareRoadmap: t('roadmap.verb.shareRoadmap'),
   export: t('roadmap.verb.export'),
-  roadmapSettings: t('roadmap.verb.roadmapSettings'),
+  settings: t('roadmap.verb.settings'),
   keyboardShortcuts: t('roadmap.verb.keyboardShortcuts'),
   fork: t('roadmap.verb.fork'),
   activity: t('roadmap.verb.activity'),

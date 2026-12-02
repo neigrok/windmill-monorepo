@@ -1,6 +1,6 @@
-// The carry-over (roadmap-on-the-engine.md §8.2), tested from stores the last old bundle wrote: each fixture is written by
-// the old bundle's own code (`bearImportedTree`, `SyncSession`, `WorkspaceStore` and the model it edits), and the new
-// bundle's engine runs live over roadmap's binding of the reference model server.
+// The carry-over (roadmap-on-the-engine.md §8.2), tested from stores the last old bundle wrote: each fixture was captured
+// from the old bundle's own code (`fixtures/oldStores.json`), and the new bundle's engine runs live over roadmap's binding
+// of the reference model server.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,13 +26,12 @@ import { StepLink, StepNote, Subtask } from '../../../../src/products/roadmap/do
 import { CarryOver } from '../../../../src/products/roadmap/carry/CarryOver.js';
 import { OldStores } from '../../../../src/products/roadmap/carry/OldStores.js';
 import { DEFAULT_KINDS } from '../../../../src/products/roadmap/model/Legend.js';
-import { addLink, addSubtask, emptyWorkspace, setNote, toggleSubtask } from '../../../../src/products/roadmap/model/NodeWorkspace.js';
+import { addSubtask, emptyWorkspace } from '../../../../src/products/roadmap/model/NodeWorkspace.js';
 import { LocalTreeRegistry } from '../../../../src/products/roadmap/persistence/LocalTreeRegistry.js';
 import { ProgressStore } from '../../../../src/products/roadmap/persistence/ProgressStore.js';
 import { WorkspaceStore } from '../../../../src/products/roadmap/persistence/WorkspaceStore.js';
-import { bearImportedTree } from '../../../../src/products/roadmap/sync/localTrees.js';
-import { SyncSession } from '../../../../src/products/roadmap/sync/SyncSession.js';
-import { SyncStore } from '../../../../src/products/roadmap/sync/SyncStore.js';
+import { SyncStore } from '../../../../src/products/roadmap/carry/oldFormat/SyncStore.js';
+import { oldStoresOf, plantOldStores } from './oldStoresFixture.js';
 
 // Roadmap's binding of the reference model server, one state every browser and device of a test reaches.
 class Server {
@@ -173,27 +172,11 @@ const NOTHING_OLD = { sync: [], index: [], workspaces: [], marks: [] };
 // The engine's queued entries of every scope, as many as there are.
 const queued = (engine) => engine.device.activeReplica.outbox.filter((entry) => entry.state !== 'acked').length;
 
-// The old bundle plants a roadmap with nobody signed in, as its new-roadmap door does from a paste, and marks a step in
-// its room; it keeps a workspace on two steps, and a mark left undrained from before roadmap's own sync.
-async function plantedSignedOut(owner = null) {
+// The old bundle plants a roadmap with nobody signed in (or under `owner`), as its new-roadmap door does from a paste, and
+// marks a step in its room; it keeps a workspace on two steps, and a mark left undrained from before roadmap's own sync.
+function plantedSignedOut(owner = null) {
   globalThis.window.wmDeviceConfirmation = { owner };
-  const id = await bearImportedTree({ title: 'Learn to sail', kinds: DEFAULT_KINDS, nodes: [
-    { id: 'wind', label: 'Read the wind', color: 'olive', prerequisites: [] },
-    { id: 'dock', label: 'Leave the dock', color: 'terracotta', prerequisites: ['wind'], description: 'Quietly, at slack water' },
-    { id: 'solo', label: 'Sail solo', color: 'gold', prerequisites: ['dock'] },
-  ] });
-  const room = new SyncSession({ treeId: id, title: 'Learn to sail' });
-  await room.start();
-  room.markProgress(['wind'], 'complete');
-  await room.persistNow();
-  room.close();
-  const workspaces = new WorkspaceStore();
-  let wind = addSubtask(addSubtask(emptyWorkspace(), 'Check the forecast'), 'Watch the flags');
-  wind = toggleSubtask(wind, wind.subtasks[0].id);
-  wind = setNote(addLink(wind, 'www.example.org/wind'), 'Gusts come in from the left.');
-  workspaces.save(id, { wind, solo: addSubtask(emptyWorkspace(), 'x'.repeat(300)) });
-  globalThis.window.localStorage.setItem(`windmill:progress:${id}`, JSON.stringify({ completed: ['dock'], completedAt: { dock: 1_700_000_000_000 } }));
-  return id;
+  return plantOldStores(owner === 'A' ? 'sail-of-A' : 'sail');
 }
 
 // The roadmap `plantedSignedOut` plants, as the replica holds it once carried: the 300-character subtask on `solo` is past
@@ -261,23 +244,7 @@ async function plantedOnServer(t, server) {
 // changes made offline and never sent: a rename, a new step after the second, a deleted step, a mark and a subtask.
 async function editedOffline(tree, steps) {
   globalThis.window.wmDeviceConfirmation = { owner: 'A' };
-  const at = '1700000000000:0:server';
-  const labels = { grip: 'Grip the oars', stroke: 'Pull a stroke', turn: 'Turn the boat' };
-  const room = new SyncSession({ treeId: tree, title: 'Learn to row' });
-  await room.start();
-  room.receiveState({ t: 'subgraph', intent: 'graft', seq: 4, reach: 'writer', title: { v: 'Learn to row', at },
-    nodes: Object.entries(steps).map(([key, id], index) => ({ id, createdAt: at, label: labels[key], labelAt: at, order: `a${index}`, orderAt: at })),
-    edges: [{ from: steps.grip, to: steps.stroke, addedAt: at }],
-    kinds: DEFAULT_KINDS.map((kind, rank) => ({ id: kind.id, createdAt: at, hue: kind.hue, hueAt: at, label: kind.label, labelAt: at, description: kind.description,
-      descriptionAt: at, rank, rankAt: at })) });
-  room.receiveProgressGraft({ marks: [] });
-  room.dispatch({ kind: 'RenameNode', id: steps.grip, label: 'Grip the oars lightly' });
-  room.dispatch({ kind: 'CreateNode', id: 'mile', label: 'Row a mile', prerequisites: [steps.stroke] });
-  room.dispatch({ kind: 'DeleteNode', id: steps.turn });
-  room.markProgress([steps.stroke], 'complete');
-  await room.persistNow();
-  room.close();
-  new WorkspaceStore().save(tree, { [steps.grip]: addSubtask(emptyWorkspace(), 'Loosen the wrists') });
+  await plantOldStores('row-edited-offline-by-A', { as: { t_00000000000fa001: tree, 'grip-step': steps.grip, 'stroke-step': steps.stroke, 'turn-step': steps.turn } });
 }
 
 test('changes a signed-in browser had not sent are carried as new gestures after the roadmap’s first pull, and reach the server', async (t) => {
@@ -327,29 +294,18 @@ test('a claim cut short, a roadmap made signed out that the server already holds
   assert.deepEqual(reported, []);
 });
 
-// The old bundle plants a second roadmap with nobody signed in, one step of which opens the first.
+// The old bundle plants a second roadmap with nobody signed in, one step of which opens the first, `sail`.
 async function pointingAt(sail) {
   globalThis.window.wmDeviceConfirmation = { owner: null };
-  const row = await bearImportedTree({ title: 'Learn to row', kinds: DEFAULT_KINDS, nodes: [{ id: 'sea', label: 'Row out to sea', color: 'olive', prerequisites: [] }] });
-  const room = new SyncSession({ treeId: row, title: 'Learn to row' });
-  await room.start();
-  room.dispatch({ kind: 'SetNodeTree', id: 'sea', opens: sail });
-  await room.persistNow();
-  room.close();
+  const { id, row } = oldStoresOf('sail-and-row-pointing-at-it');
+  await plantOldStores('sail-and-row-pointing-at-it', { as: { [id]: sail } });
   return row;
 }
 
 // The old bundle's claim of a roadmap made signed out, cut short once the server had answered it: its session took the
 // server's graft of the roadmap the claim created, its title and genesis legend, and sent nothing the server confirmed.
 async function claimAnswered(id) {
-  const at = '1700000000000:0:server';
-  const claim = new SyncSession({ treeId: id, title: 'Learn to sail' });
-  await claim.start();
-  claim.receiveState({ t: 'subgraph', intent: 'graft', seq: 1, reach: 'writer', title: { v: 'Learn to sail', at }, nodes: [], edges: [],
-    kinds: DEFAULT_KINDS.map((kind, rank) => ({ id: kind.id, createdAt: at, hue: kind.hue, hueAt: at, label: kind.label, labelAt: at,
-      description: kind.description, descriptionAt: at, rank, rankAt: at })) });
-  await claim.persistNow();
-  claim.close();
+  await plantOldStores('sail-claim-answered', { as: { [oldStoresOf('sail-claim-answered').id]: id } });
 }
 
 // A roadmap the server keeps under `id` for `account`, titled `title`, planted on that account's other device.
@@ -456,14 +412,12 @@ test('a tab that never reloaded keeps writing the old store after the carry: the
   const disk = browser(t);
   const server = new Server();
   const id = await plantedSignedOut();
-  const old = new SyncSession({ treeId: id, title: 'Learn to sail' });
-  await old.start();
+  // The old tab opens the roadmap: its session takes the mark left undrained into its memory, and clears it.
+  globalThis.window.localStorage.removeItem(`windmill:progress:${id}`);
   const engine = await tab(t, disk, server);
   await carryOver(disk).carry.run(engine);
   assert.equal((await runner(engine).runAct(new ChangeStep(id, 'wind', { label: 'Read the wind well' }))).kind, 'committed');
-  old.dispatch({ kind: 'RenameNode', id: 'solo', label: 'Sail alone' });
-  await old.persistNow();
-  old.close();
+  await plantOldStores('sail-renamed-by-an-old-tab', { only: 'records' });
   const { carry, tracked } = carryOver(disk);
   await carry.run(engine);
   assert.deepEqual(holding(engine, id).steps, [['dock', 'Leave the dock'], ['solo', 'Sail alone'], ['wind', 'Read the wind well']]);
@@ -529,7 +483,7 @@ test('a roadmap made here while an account was signed in waits for that account,
   const disk = browser(t);
   const server = new Server();
   globalThis.window.wmDeviceConfirmation = { owner: 'A' };
-  const id = await bearImportedTree({ title: 'Learn to knit', kinds: DEFAULT_KINDS, nodes: [{ id: 'cast', label: 'Cast on', color: 'olive', prerequisites: [] }] });
+  const id = await plantOldStores('knit-made-while-A-was-signed-in');
   const engine = await tab(t, disk, server);
   const { carry, tracked } = carryOver(disk, { session: { getSnapshot: () => ({ engine, ready: true }), subscribe: () => () => {} } });
   carry.start();
@@ -782,10 +736,7 @@ test('signed out, Coach answered about a roadmap the account already holds: in a
   // A roadmap with no marks and no workspace, so its carry holds no command the push stops after.
   const bare = () => {
     globalThis.window.wmDeviceConfirmation = { owner: null };
-    return bearImportedTree({ title: 'Learn to sail', kinds: DEFAULT_KINDS, nodes: [
-      { id: 'wind', label: 'Read the wind', color: 'olive', prerequisites: [] },
-      { id: 'dock', label: 'Leave the dock', color: 'terracotta', prerequisites: ['wind'] },
-    ] });
+    return plantOldStores('sail-bare');
   };
   const { server, engine, id, carry, reported, tracked } = await refusedAtSignIn(t, { before: answered, plant: bare });
   await signedInAdding(engine, carry);
@@ -1091,8 +1042,7 @@ test('a roadmap with many steps and many workspace items past their bound is car
   const disk = browser(t);
   const server = new Server();
   globalThis.window.wmDeviceConfirmation = { owner: null };
-  const nodes = Array.from({ length: 300 }, (_, index) => ({ id: `s${index}`, label: `Step ${index}`, color: 'olive', prerequisites: index ? [`s${index - 1}`] : [] }));
-  const id = await bearImportedTree({ title: 'Big', kinds: DEFAULT_KINDS, nodes });
+  const id = await plantOldStores('big');
   let workspace = emptyWorkspace();
   for (let index = 0; index < 200; index += 1) workspace = addSubtask(workspace, `${'x'.repeat(250)}${index}`);
   new WorkspaceStore().save(id, { s0: addSubtask(workspace, 'Count the steps') });
@@ -1130,9 +1080,7 @@ test('an index row whose record the old bundle has not written yet waits a load;
   const disk = browser(t);
   const server = new Server();
   const id = await plantedSignedOut();
-  const store = new SyncStore();
-  const record = await store.load(id);
-  await store.clear(id, { durable: true });
+  await new SyncStore().clear(id, { durable: true });
   globalThis.window.wmDeviceConfirmation = { owner: null };
   new LocalTreeRegistry().record('t_00000000000000b2', 'Never written');
   const engine = await tab(t, disk, server);
@@ -1140,7 +1088,7 @@ test('an index row whose record the old bundle has not written yet waits a load;
   await first.carry.run(engine);
   assert.deepEqual({ listed: holding(engine, id).listed, index: (await oldStores()).index, stages: first.tracked.map(({ stage }) => stage) },
     { listed: false, index: [id, 't_00000000000000b2'].sort(), stages: ['found', 'waiting'] }, 'the first load forgets neither');
-  assert.equal((await store.save(id, record)).status, 'saved');
+  await plantOldStores('sail', { only: 'records' });
   const second = carryOver(disk);
   await second.carry.run(engine);
   assert.deepEqual({ held: holding(engine, id), index: (await oldStores()).index, stages: second.tracked.map(({ stage }) => stage) },

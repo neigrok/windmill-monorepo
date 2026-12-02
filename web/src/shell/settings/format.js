@@ -1,3 +1,4 @@
+import { Laptop, Monitor, Smartphone } from 'lucide-react';
 import { t } from '../i18n/settings/index.js';
 import { FORMAT_LOCALE } from '../../platform/i18n/index.js';
 
@@ -20,6 +21,13 @@ function browserOf(ua) {
   if (/Chrome\/|CriOS\//.test(ua)) return 'Chrome';
   if (/Safari\//.test(ua)) return 'Safari';
   return '';
+}
+
+// A session's mark comes from its OS alone: a phone, a laptop or a desk. Never a place or an address.
+const MARKS = { iOS: Smartphone, iPadOS: Smartphone, Android: Smartphone, macOS: Laptop, ChromeOS: Laptop };
+
+export function deviceMark(userAgent) {
+  return MARKS[osOf(String(userAgent ?? ''))] ?? Monitor;
 }
 
 function osOf(ua) {
@@ -77,7 +85,10 @@ export function storeDisplayName(store) {
   return typeof store === 'string' ? store : '';
 }
 
+// A key says what it reaches, the roadmaps and training log through MCP alone, and when it was made and last used.
 export function mcpKeyMeta(key) {
-  if (!key.lastUsedMs) return t('shell.keys.metaNeverUsed', { created: shortDate(key.createdMs) });
-  return t('shell.keys.metaUsed', { created: shortDate(key.createdMs), used: relativeTime(key.lastUsedMs) });
+  const reach = t('shell.keys.reach');
+  const created = Date.now() - key.createdMs < 45_000 ? t('shell.time.justNow') : shortDayMonth(key.createdMs);
+  if (!key.lastUsedMs) return t('shell.keys.metaNeverUsed', { reach, created });
+  return t('shell.keys.metaUsed', { reach, created, used: relativeTime(key.lastUsedMs) });
 }

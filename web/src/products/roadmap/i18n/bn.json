@@ -758,7 +758,6 @@
   "roadmap.verb.export": "এক্সপোর্ট",
   "roadmap.verb.fork": "কপি নিন",
   "roadmap.verb.keyboardShortcuts": "কিবোর্ড শর্টকাট",
-  "roadmap.verb.roadmapSettings": "রোডম্যাপ সেটিংস",
   "roadmap.verb.shareRoadmap": "রোডম্যাপ শেয়ার করুন",
   "roadmap.viewSwitch.board": "বোর্ড",
   "roadmap.viewSwitch.graph": "গ্রাফ",
@@ -886,5 +885,6 @@
   "roadmap.step.sourceHint": "Markdown · শেষ করতে Esc বা {keys}",
   "roadmap.step.stepsLeft": "{count, plural, one {আর {shown}টি ধাপ বাকি} other {আর {shown}টি ধাপ বাকি}}",
   "roadmap.step.subtasksLeft": "{count, plural, one {আর {shown}টি সাবটাস্ক বাকি} other {আর {shown}টি সাবটাস্ক বাকি}}",
-  "roadmap.step.toGo": "{count, plural, one {আর {shown}টি বাকি} other {আর {shown}টি বাকি}}"
+  "roadmap.step.toGo": "{count, plural, one {আর {shown}টি বাকি} other {আর {shown}টি বাকি}}",
+  "roadmap.verb.settings": "সেটিংস"
 }

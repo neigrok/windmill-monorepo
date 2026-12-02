@@ -758,7 +758,6 @@
   "roadmap.verb.export": "Export",
   "roadmap.verb.fork": "Fork",
   "roadmap.verb.keyboardShortcuts": "Keyboard shortcuts",
-  "roadmap.verb.roadmapSettings": "Roadmap settings",
   "roadmap.verb.shareRoadmap": "Share roadmap",
   "roadmap.viewSwitch.board": "Board",
   "roadmap.viewSwitch.graph": "Graph",
@@ -886,5 +885,6 @@
   "roadmap.step.sourceHint": "Markdown · Esc or {keys} finishes",
   "roadmap.step.stepsLeft": "{count, plural, one {{shown} step to go} other {{shown} steps to go}}",
   "roadmap.step.subtasksLeft": "{count, plural, one {{shown} subtask to go} other {{shown} subtasks to go}}",
-  "roadmap.step.toGo": "{count, plural, one {{shown} to go} other {{shown} to go}}"
+  "roadmap.step.toGo": "{count, plural, one {{shown} to go} other {{shown} to go}}",
+  "roadmap.verb.settings": "Settings"
 }

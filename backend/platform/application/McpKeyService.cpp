@@ -21,12 +21,13 @@ std::string storedName(const std::string& raw) {
 McpKeyService::McpKeyService(McpKeyRepository& repo, TokenGenerator& tokens, Clock& clock)
     : repo_(repo), tokens_(tokens), clock_(clock) {}
 
-MintedKey McpKeyService::mint(const UserId& user, const std::string& name) {
+std::optional<MintedKey> McpKeyService::mint(const UserId& user, const std::string& sessionDigest, const std::string& name) {
   const long long now = static_cast<long long>(clock_.nowMs());
   const std::string keyName = storedName(name);
   const MintedToken minted = tokens_.mint();
-  const std::string id = repo_.insert(minted.digest, user, keyName, now);
-  return MintedKey{id, keyName, minted.secret, now};
+  const std::optional<std::string> id = repo_.insert(minted.digest, user, keyName, now, sessionDigest);
+  if (!id) return std::nullopt;
+  return MintedKey{*id, keyName, minted.secret, now};
 }
 
 std::vector<McpKeyView> McpKeyService::list(const UserId& user) {

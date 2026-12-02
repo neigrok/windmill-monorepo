@@ -3,9 +3,9 @@
 
 import { listAllTrees } from '../persistence/TreeRegistry.js';
 import { HttpTreeRepository } from '../persistence/HttpTreeRepository.js';
-import { ProgressLattice } from '../sync/progressLattice.js';
-import { SyncStore } from '../sync/SyncStore.js';
-import { TreeLattice } from '../sync/lattice.js';
+import { ProgressLattice } from '../model/ProgressMarks.js';
+import { SyncStore } from '../carry/oldFormat/SyncStore.js';
+import { TreeLattice } from '../carry/oldFormat/lattice.js';
 import { serializePlan } from '../paste/planGrammar.js';
 import { reportInvalidProgressMark, reportRoadmapFailure } from '../reportFailure.js';
 

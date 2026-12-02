@@ -23,7 +23,7 @@ hostTest('Chromium: Graph Find hands off without replacing the row or losing inp
   } finally { await page.close(); }
 });
 
-hostTest('Chromium: the head\'s Share, Ask AI and ⋯ return focus; Export downloads and Roadmap settings opens the roadmap\'s sections', async () => {
+hostTest('Chromium: the head\'s Share, Ask AI and ⋯ return focus; Export downloads and Settings opens the page on the roadmap\'s section', async () => {
   const { page, errors } = await openHost({ shell: true });
   const focused = (name) => page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, name);
   try {
@@ -46,7 +46,7 @@ hostTest('Chromium: the head\'s Share, Ask AI and ⋯ return focus; Export downl
     assert.equal((await download).suggestedFilename(), 'learn-to-sail-sail.md');
     await focused('More actions');
     assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_export')), [{ name: 'roadmap_export', props: { outcome: 'done', door: 'more' } }]);
-    await chooseInHead(page, 'Roadmap settings');
+    await chooseInHead(page, 'Settings');
     await page.waitForFunction(() => location.pathname === '/app/settings' && location.hash === '#roadmap');
     assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_verb')), [
       ['share', 'head'], ['askAI', 'head'], ['more', 'head'], ['shortcuts', 'more'], ['more', 'head'], ['export', 'more'], ['more', 'head'], ['settings', 'more'],

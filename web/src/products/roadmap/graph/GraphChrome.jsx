@@ -9,7 +9,7 @@ import { countBucket } from '../../../telemetry/countBucket.js';
 import { KIND_CSS } from '../theme.js';
 import { DOCK_WIDTH, TABLET_PANEL_WIDTH } from './viewport.js';
 import { useCoveredLayer } from '../step/composerFocus.js';
-import { DeviceLine } from '../sync/SyncNotices.jsx';
+import { DeviceLine } from '../room/DeviceLine.jsx';
 import { COLUMN_TITLES, DISPLAY, FORK_OFFER, OPEN_STEP, RECOLOR, formatCount, openTreeLabel, reasonLine, treeLine, upNextCount } from '../copy.js';
 import { OpeningGlyph } from '../OpeningMarks.jsx';
 import { useTreeDoor } from '../room/useTreeVisit.js';

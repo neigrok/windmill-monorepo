@@ -167,7 +167,9 @@ and the name it was minted under; both empty for the shared token and the unauth
    granting account within the grant the human approved.
 2. **A personal MCP API key** — `McpKeyService::resolveKey`, the fallback for clients that cannot
    do OAuth. Minted in settings, stored as a digest, resolvable to its owner until revoked or the
-   account closes. Only `windmill_server` wires this one. `mcp_keys.scope` is honoured, but the
+   account closes, which revokes it for good: an account a sign-in restores holds no key, and a
+   mint that meets the close stores nothing and answers `401`. Only `windmill_server` wires this
+   one. `mcp_keys.scope` is honoured, but the
    mint endpoint asks for none, so every key is account-wide.
 3. **`WINDMILL_MCP_TOKEN`** — one shared secret, compared in constant time, acting as
    `WINDMILL_MCP_USER` with `McpAuth::fallbackScope`. For CI and an agent on the box; leave it

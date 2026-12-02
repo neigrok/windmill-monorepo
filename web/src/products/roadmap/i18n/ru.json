@@ -758,7 +758,6 @@
   "roadmap.verb.export": "Экспорт",
   "roadmap.verb.fork": "Скопировать",
   "roadmap.verb.keyboardShortcuts": "Сочетания клавиш",
-  "roadmap.verb.roadmapSettings": "Настройки карты",
   "roadmap.verb.shareRoadmap": "Поделиться картой",
   "roadmap.viewSwitch.board": "Доска",
   "roadmap.viewSwitch.graph": "Граф",
@@ -886,5 +885,6 @@
   "roadmap.step.sourceHint": "Markdown · Esc или {keys}, чтобы закончить",
   "roadmap.step.stepsLeft": "{count, plural, one {остался {shown} шаг} few {осталось {shown} шага} many {осталось {shown} шагов} other {осталось {shown} шага}}",
   "roadmap.step.subtasksLeft": "{count, plural, one {осталась {shown} подзадача} few {осталось {shown} подзадачи} many {осталось {shown} подзадач} other {осталось {shown} подзадачи}}",
-  "roadmap.step.toGo": "{count, plural, one {остался {shown}} few {осталось {shown}} many {осталось {shown}} other {осталось {shown}}}"
+  "roadmap.step.toGo": "{count, plural, one {остался {shown}} few {осталось {shown}} many {осталось {shown}} other {осталось {shown}}}",
+  "roadmap.verb.settings": "Настройки"
 }

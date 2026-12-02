@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SyncSession } from '../../../../src/products/roadmap/sync/SyncSession.js';
-import { TreeLattice, VersionVector, parseHlc } from '../../../../src/products/roadmap/sync/lattice.js';
-import { ProgressLattice } from '../../../../src/products/roadmap/sync/progressLattice.js';
-import { frameWrites, pendingGestures, pendingRecordCount, unconfirmedStamps, writeStamps } from '../../../../src/products/roadmap/sync/pendingWrites.js';
+import { TreeLattice } from '../../../../src/products/roadmap/carry/oldFormat/lattice.js';
+import { ProgressLattice, VersionVector, parseHlc } from '../../../../src/products/roadmap/model/ProgressMarks.js';
+import { frameWrites, pendingGestures, pendingRecordCount, unconfirmedStamps, writeStamps } from '../../../../src/products/roadmap/carry/oldFormat/pendingWrites.js';
 
 function mulberry32(seed) {
   return () => {

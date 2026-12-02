@@ -310,7 +310,7 @@ struct FinishAheadOfSets: Action {
     let finished = try #require(local.gym.startWorkout(following: ID("bench-press")))
     let finishedOffer = try #require(local.gym.workout.activityOffer())
     #expect(local.gym.workout.logActivityOffer(finishedOffer))
-    await local.gym.workout.finish()
+    local.gym.workout.finish()
     #expect(local.gym.sessions.first { $0.id == finished }?.isOpen == false)
     let open = try #require(local.gym.startWorkout(following: ID("bench-press")))
     let openOffer = try #require(local.gym.workout.activityOffer())

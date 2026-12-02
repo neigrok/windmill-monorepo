@@ -1,16 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
-import { ANONYMOUS_OWNER, LAPSED_SESSION, REFUSED_SYNC, REFUSED_CAPACITY, refusedSyncBody, discardChanges } from '../../../../src/products/roadmap/copy.js';
+import { REFUSED_SYNC, REFUSED_CAPACITY, refusedSyncBody, discardChanges } from '../../../../src/products/roadmap/copy.js';
 
 register('../../../jsxLoader.mjs', import.meta.url);
 const React = (await import('react')).default;
 const { renderToStaticMarkup } = await import('react-dom/server');
 const { Button } = await import('../../../../src/design-system/core/Button.jsx');
-const { RefusedSync, DeviceLine } = await import('../../../../src/products/roadmap/sync/SyncNotices.jsx');
+const { RefusedSync } = await import('../../../../src/products/roadmap/sync/SyncNotices.jsx');
 
 const alertIcon = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-alert board-refused-sync-icon" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" x2="12" y1="8" y2="12"></line><line x1="12" x2="12.01" y1="16" y2="16"></line></svg>';
-const chevron = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>';
 const buttonMarkup = (text, variant, size) => renderToStaticMarkup(React.createElement(Button, { variant, size }, text));
 
 function buttonsIn(element) {
@@ -59,16 +58,5 @@ for (const band of ['phone', 'tablet', 'desktop']) {
     const element = RefusedSync({ band, code: 'server-error', count, onRetry: () => {}, onDiscard: () => {} });
     assert.equal(renderToStaticMarkup(element), noticeMarkup(band, `<strong>${refusedSyncBody({ count })}</strong>`,
       buttonMarkup(discardChanges({ count }), 'ghost', size) + buttonMarkup(REFUSED_SYNC.retry, phone ? 'primary' : 'secondary', size)));
-  });
-}
-
-for (const [line, text] of [['anonymous', ANONYMOUS_OWNER], ['lapsed', LAPSED_SESSION]]) {
-  test(`DeviceLine — the ${line} button has its complete name, a decorative chevron, and a sign-in action`, () => {
-    const calls = [];
-    const element = DeviceLine({ text, onSignIn: () => calls.push('sign-in') });
-    assert.equal(renderToStaticMarkup(element), `<button type="button" class="board-device-line"><span>${text}</span>${chevron}</button>`);
-    assert.deepEqual(calls, []);
-    element.props.onClick();
-    assert.deepEqual(calls, ['sign-in']);
   });
 }

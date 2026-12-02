@@ -60,7 +60,7 @@
   "shell.oauth.notYou": "Not you?",
   "shell.oauth.nothing": "Nothing — this request names no part of your account",
   "shell.oauth.preparing": "Preparing your connection…",
-  "shell.oauth.redirectNote": "Allowing sends you back to {host}. Only grant access to tools you trust — disconnect anytime in account settings.",
+  "shell.oauth.redirectNote": "Allowing sends you back to {host}. Only grant access to tools you trust — revoke it anytime in Settings.",
   "shell.oauth.returning": "Returning to {client}…",
   "shell.oauth.review": "Review the access this tool is requesting.",
   "shell.oauth.takingBack": "Taking you back…",

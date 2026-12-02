@@ -2,6 +2,7 @@
 // except on an entry an in-canvas hop stamped, which opens on today (openPosition.js).
 
 import { createElement, lazy } from 'react';
+import { BookOpen } from 'lucide-react';
 import { journalLandingHead } from './marketing/landingHead.js';
 import { CarryOver, forgetClosedAccount, forgetUnclaimedPages, settleSeat } from './carry.js';
 import { adoptDeviceRows, isWritten, onSyncResult, pagesOf, pendingClaimWork, recoveredDrafts, watchClaims } from './pages.js';
@@ -18,7 +19,7 @@ const HomeCard = lazy(() => import('./HomeCard.jsx').then((m) => ({ default: m.H
 const CanvasGhost = lazy(() => import('./CanvasGhost.jsx').then((m) => ({ default: m.CanvasGhost })));
 
 // Registered here so the neutral settings page composes it without naming the journal.
-const YourJournalSection = lazy(() => import('./settings/YourJournalSection.jsx').then((m) => ({ default: m.YourJournalSection })));
+const JournalSettingsSection = lazy(() => import('./settings/JournalSettingsSection.jsx').then((m) => ({ default: m.JournalSettingsSection })));
 
 function home() {
   return '#/journal';
@@ -70,11 +71,9 @@ export const journalRoutes = {
       many: t('journal.signedOutWork.many'),
     },
   },
-  // The export reads the replica, the browser's own pages signed out.
-  settingsSections: {
-    data: [YourJournalSection],
-    signedOut: [YourJournalSection],
-  },
+  // The journal's one section of Settings, its rail mark and its export, which reads the replica: the browser's own pages
+  // signed out.
+  settingsSections: { section: JournalSettingsSection, icon: BookOpen, exports: true, signedOut: true },
   signOutNotice,
   // An account change forgets what Talk held for the last account: a recording never crosses accounts. The old pages no
   // account can be shown to own leave this browser at every sign-out, and a closed account's old pages leave with it

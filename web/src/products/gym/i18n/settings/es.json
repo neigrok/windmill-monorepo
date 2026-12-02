@@ -1,5 +1,4 @@
 {
-  "gym.settings.title": "Tu registro de entrenamiento",
   "gym.settings.typedInKg": "Un entrenamiento pasado, una corrección, un objetivo de rutina: se escriben en kg.",
   "gym.settings.units": "Unidades",
   "gym.settings.unitsLabel": "Unidades de peso",
@@ -10,5 +9,7 @@
   "gym.settings.restDefaultFollowed": "Para los ejercicios en Predeterminado · {workout} lo sigue",
   "gym.settings.restSound": "Sonido de descanso",
   "gym.settings.restSoundMeta": "Un tono y una vibración cuando termina el descanso",
-  "gym.settings.saved": "Guardado."
+  "gym.settings.saved": "Guardado",
+  "gym.settings.purpose": "Las unidades y los descansos de tu registro de entrenamiento.",
+  "gym.settings.open": "Abrir"
 }

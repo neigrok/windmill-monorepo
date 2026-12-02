@@ -191,6 +191,11 @@ void WriteObservation::metadata(std::span<const WriteMetadataField> schema,
   }
 }
 
+void WriteObservation::countBucket(const std::string& key, std::uint64_t count) {
+  const std::string label = count == 0 ? "0" : count == 1 ? "1" : count <= 5 ? "2-5" : count <= 20 ? "6-20" : "over-20";
+  if (validMetadata(key, label)) completion_.metadata[key] = label;
+}
+
 void WriteObservation::skip() {
   if (failed_) {
     finish("failed");

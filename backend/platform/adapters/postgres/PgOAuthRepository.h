@@ -31,7 +31,7 @@ public:
                       UnixMs minIntervalMs) override;
   std::vector<GrantView> listGrants(const UserId& user) override;
   void revokeGrant(const UserId& user, const std::string& clientId) override;
-  void revokeAllGrants(const UserId& user) override;
+  // Every grant of the account with its codes and tokens, in the caller's transaction: an account close's.
   void revokeAllGrants(pqxx::work& transaction, const UserId& user);
 
 private:

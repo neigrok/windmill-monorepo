@@ -354,7 +354,6 @@
   "gym.coach.moreOptions": "Другие действия Coach",
   "gym.coach.notes": "Заметки",
   "gym.coach.connectedLog": "Подключённый журнал",
-  "gym.coach.account": "Аккаунт",
   "gym.coach.newChat": "Новый чат",
   "gym.coach.subtitle": "Читает твой журнал · помогает планировать тренировки",
   "gym.coach.stopping": "Останавливаем…",
@@ -764,5 +763,6 @@
   "gym.logbook.repsCell": "{movement}, подход {ordinal}, повторения",
   "gym.logbook.setNotAddedPlain": "Подход не добавлен.",
   "gym.logbook.noWeighInsIn": "Нет взвешиваний: {date}.",
-  "gym.finish.backToLog": "Журнал"
+  "gym.finish.backToLog": "Журнал",
+  "gym.coach.settings": "Настройки"
 }

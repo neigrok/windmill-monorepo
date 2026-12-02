@@ -28,7 +28,6 @@ struct WorkoutScreen: View {
   @State var activeSheet: Sheet?
   @FocusState var loadFocused: Bool
   @State var nextSheet: Sheet?
-  @State var finishTask: Task<Void, Never>?
 
   init(gym: GymModel, coach: CoachConversation? = nil) {
     self.gym = gym; workout = gym.workout
@@ -64,9 +63,8 @@ struct WorkoutScreen: View {
               .accessibilityIdentifier("workout-coach")
           }
           ToolbarItem(placement: .confirmationAction) {
-            Button(workout.finishing ? "Finishing…" : "Finish") {
-              finishTask = Task { await workout.finish(); updateAwake() }
-            }.disabled(workout.finishing || workout.paging || gym.accountTransition || gym.readFailed)
+            Button("Finish") { workout.finish(); updateAwake() }
+              .disabled(workout.paging || workout.finishQueued || gym.accountTransition || gym.readFailed)
               .accessibilityIdentifier("workout-finish").tint(GymPalette.accent)
           }
         }
@@ -126,6 +124,7 @@ struct WorkoutScreen: View {
     .onChange(of: gym.openSession?.plan) { (_: SessionPlan?, _: SessionPlan?) in workout.reconcile() }
     .onChange(of: gym.openSession?.id) { (_: ID<Session>?, _: ID<Session>?) in workout.reconcile(); updateAwake() }
     .onChange(of: gym.notices.map(\.id)) { (_: [String], _: [String]) in workout.reconcile() }
+    .onChange(of: gym.queuedFinishes) { (_: Set<ID<Session>>, _: Set<ID<Session>>) in workout.reconcile() }
     .onChange(of: workout.message ?? gym.workoutNotice ?? gym.error) { (_: String?, message: String?) in
       if let message { UIAccessibility.post(notification: .announcement, argument: message) }
     }
@@ -136,13 +135,13 @@ struct WorkoutScreen: View {
     observedWorkout
     .onAppear(perform: appear)
     .onChange(of: gym.account) { _, _ in
-      nextSheet = nil; activeSheet = nil; finishTask?.cancel(); workout.accountChanged(); updateAwake()
+      nextSheet = nil; activeSheet = nil; workout.accountChanged(); updateAwake()
     }
     .onChange(of: gym.accountTransition) { _, changing in
-      if changing { nextSheet = nil; activeSheet = nil; loadFocused = false; finishTask?.cancel() }
+      if changing { nextSheet = nil; activeSheet = nil; loadFocused = false }
     }
     .onChange(of: scenePhase) { _, phase in
-      if phase == .background { workout.flushRack(); finishTask?.cancel() }
+      if phase == .background { workout.flushRack() }
       updateAwake()
     }
     .onDisappear(perform: disappear)
@@ -185,7 +184,6 @@ struct WorkoutScreen: View {
   func disappear() {
     workout.flushRack()
     workout.typingLoad = false; workout.wheelOpen = false
-    finishTask?.cancel()
     ScreenAwake.app.keep(false, for: .workout)
   }
 
@@ -262,7 +260,7 @@ struct WorkoutLedger: View {
   var body: some View {
     let ledger = workout.ledger(exerciseId)
     let unsent = gym.unsentSets(workout.sets)
-    let fixable = !(workout.paging || workout.finishing || workout.finishQueued || gym.accountTransition)
+    let fixable = !(workout.paging || workout.finishQueued || gym.accountTransition)
     let movement = gym.catalogue.find(exerciseId)
     let editable = fixable && workout.canEditPlan(exerciseId)
     Color.clear.overlay(alignment: .top) {
@@ -403,7 +401,7 @@ struct WorkoutPageControl: UIViewRepresentable {
     let order = workout.walk.order
     control.numberOfPages = order.count
     control.currentPage = order.firstIndex(of: exerciseId) ?? 0
-    control.isEnabled = !(workout.paging || workout.finishing || workout.finishQueued || workout.gym.accountTransition)
+    control.isEnabled = !(workout.paging || workout.finishQueued || workout.gym.accountTransition)
   }
   final class Coordinator: NSObject {
     let workout: WorkoutState
@@ -581,7 +579,7 @@ struct WorkoutRack: View {
         .accessibilityLabel(Self.spokenLog(workout.weightKg, reps: workout.reps))
         .accessibilityIdentifier("workout-log")
     }.frame(maxWidth: .infinity).dynamicTypeSize(...DynamicTypeSize.accessibility1)
-      .disabled(workout.paging || workout.finishing || workout.finishQueued || workout.gym.accountTransition)
+      .disabled(workout.paging || workout.finishQueued || workout.gym.accountTransition)
       .sensoryFeedback(.selection, trigger: workout.adjustments)
       .toolbar {
         ToolbarItemGroup(placement: .keyboard) {
@@ -676,8 +674,7 @@ struct WorkoutPager: UIViewControllerRepresentable {
       if pager.viewControllers?.first !== current { pager.setViewControllers([current], direction: .forward, animated: false) }
     }
     func neighbor(_ view: UIViewController, direction: Int) -> UIViewController? {
-      guard !parent.workout.finishing,
-            let id = identity(view), let position = parent.workout.walk.order.firstIndex(of: id),
+      guard let id = identity(view), let position = parent.workout.walk.order.firstIndex(of: id),
             parent.workout.walk.order.indices.contains(position + direction) else { return nil }
       return page(parent.workout.walk.order[position + direction])
     }

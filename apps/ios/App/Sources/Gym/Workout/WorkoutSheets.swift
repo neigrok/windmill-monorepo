@@ -24,13 +24,12 @@ struct WorkoutAssembly: View {
                 GymRow(title: exercise?.name ?? String(localized: "Movement"), meta: ledger.tally, trailing: ledger.complete ? .check : nil)
                   .tint(GymPalette.done)
               }.accessibilityAddTraits(workout.selected == id ? .isSelected : [])
-                .moveDisabled(workout.finishing)
             }.onMove { workout.move(from: $0, to: $1) }
             Button("Add movement", systemImage: "plus.circle.fill", action: add).accessibilityIdentifier("workout-assembly-add")
           }
           Section {
             Button("Hide workout") { if workout.gym.hideWorkout() { dismiss() } }
-              .disabled(workout.finishing || workout.gym.accountTransition).accessibilityIdentifier("workout-hide")
+              .disabled(workout.gym.accountTransition).accessibilityIdentifier("workout-hide")
           }
         }.listRowBackground(GymPalette.card)
       }.modifier(GymPage()).navigationTitle("This workout").navigationBarTitleDisplayMode(.inline)
@@ -50,7 +49,7 @@ struct WorkoutAssembly: View {
 
   func move(_ index: Int, by offset: Int) {
     let target = index + offset
-    guard workout.walk.order.indices.contains(target), !workout.finishing else { return }
+    guard workout.walk.order.indices.contains(target) else { return }
     workout.move(from: IndexSet(integer: index), to: offset > 0 ? target + 1 : target)
   }
 }

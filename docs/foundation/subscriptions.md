@@ -521,7 +521,8 @@ so the follower never waits on that service (its INV-15):
 
 ### §6.4 Account erasure
 
-`DELETE /v1/me` closes an account with a 30-day grace in which a sign-in brings it back whole; from
+`DELETE /v1/me` closes an account with a 30-day grace in which a sign-in brings it back, all but the
+connected tools and API keys the close revoked; from
 `closesMs` the close is final, and the account is erased by the first sign-in that meets it or by
 `ClosedAccountSweep` ([accounts](../../backend/AUTH.md)). Until then its subscriptions stay bound, so
 an account that comes back finds them as it left them. Every account the backend deletes owes the service

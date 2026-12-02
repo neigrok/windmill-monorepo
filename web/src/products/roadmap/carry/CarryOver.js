@@ -49,7 +49,7 @@ import { HeldRecord, RoadmapScopes } from '../domain/roadmapRules.js';
 import { Roadmap } from '../domain/roadmaps.js';
 import { RoadmapStep } from '../domain/steps.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
-import { failureTags } from '../sync/SyncStore.js';
+import { failureTags } from './oldFormat/SyncStore.js';
 import { CARRY_LOCK, CarryNotes, OldStores } from './OldStores.js';
 
 // How long the carry-over waits for the server: a first pull, the answer to whether an id exists, or to a creation.
@@ -140,7 +140,7 @@ export class CarryOver {
   async carry(engine) {
     const binding = engine.activeBinding();
     if (this.notes.discarded !== null) {
-      await (await import('../sync/accountChange.js')).finishSignInDiscard(engine, { stores: this.stores, notes: this.notes, track: this.track, report: this.report });
+      await (await import('./accountChange.js')).finishSignInDiscard(engine, { stores: this.stores, notes: this.notes, track: this.track, report: this.report });
     }
     const { roadmaps, unread } = await this.stores.read();
     for (const { store, error } of this.notes.unreported(unread)) this.report('roadmap-carry-read', error, { store, ...failureTags(error) });

@@ -67,7 +67,7 @@ import { ShareDialog, treeShareUrl } from './share/ShareDialog.jsx';
 import { ShareStats } from './share/ShareStats.js';
 import { ShortcutsDialog } from './shortcuts/ShortcutsDialog.jsx';
 import { useRoadmapKeys } from './shortcuts/useRoadmapKeys.js';
-import { useRoomSyncNotices } from './sync/useRoomSyncNotices.js';
+import { useRoomSaving } from './room/useRoomSaving.js';
 import { TendBar } from './tending/TendBar.jsx';
 import { TendToast } from './tending/TendToast.jsx';
 import { useRoomTend } from './tending/useTend.js';
@@ -251,7 +251,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const boardSelectionOpen = phone && boardActive && owner;
   const [boardOverall, setBoardOverall] = useState(null);
   useEffect(() => { setBoardComposer(null); setBoardOverall(null); setBoardReveal(null); setBoardSelect(null); }, [treeId, load.reloadKey]);
-  const { syncSnapshot, deviceLine, refusal } = useRoomSyncNotices({ treeId, syncSession, owner, status, lapsed: sessionLapsed || lapsed, phone, openSignInDoor, setBoardQuiet });
+  const { syncSnapshot, deviceLine, refusal } = useRoomSaving({ treeId, syncSession, owner, status, lapsed: sessionLapsed || lapsed, phone, openSignInDoor, setBoardQuiet });
   const guide = useRoomGuide({ treeId, tree, who, holder, deviceLine, sessionRef, replica, held: load.guides });
   // The guide's door: an owner's title menu from 744px and roadmap sheet on a phone; a visitor's icon by the title from 744px
   // and row below the head on a phone.

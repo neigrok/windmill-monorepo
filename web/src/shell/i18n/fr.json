@@ -60,7 +60,7 @@
   "shell.oauth.notYou": "Ce n’est pas toi ?",
   "shell.oauth.nothing": "Rien — cette demande ne vise aucune partie de ton compte",
   "shell.oauth.preparing": "Préparation de ta connexion…",
-  "shell.oauth.redirectNote": "Autoriser te renvoie vers {host}. N’accorde l’accès qu’à des outils de confiance — tu peux les déconnecter à tout moment dans les paramètres du compte.",
+  "shell.oauth.redirectNote": "Autoriser te renvoie vers {host}. N’accorde l’accès qu’à des outils de confiance — tu peux le révoquer à tout moment dans Paramètres.",
   "shell.oauth.returning": "Retour vers {client}…",
   "shell.oauth.review": "Examine l’accès que demande cet outil.",
   "shell.oauth.takingBack": "Retour en cours…",

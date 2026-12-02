@@ -23,6 +23,7 @@ import { flushSync } from 'react-dom';
 import '/src/styles/global.css';
 import '/src/products/roadmap/skilltree.css';
 import '/src/products/roadmap/board/board.css';
+import '/src/products/roadmap/room/device-line.css';
 import '/src/products/roadmap/sync/sync-notices.css';
 import { RoadmapIdentity } from '/src/products/roadmap/identity/RoadmapIdentity.jsx';
 import { TreeSwitcher } from '/src/products/roadmap/identity/TreeSwitcher.jsx';

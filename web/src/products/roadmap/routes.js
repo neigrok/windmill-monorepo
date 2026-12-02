@@ -1,4 +1,5 @@
 import { createElement, lazy } from 'react';
+import { Route } from 'lucide-react';
 import { invalidateStepDraftSession } from './step/StepDraftSession.js';
 import { readNavigation, replaceLocation } from '../../shell/navigation.js';
 import { PlaceStore } from './persistence/PlaceStore.js';
@@ -18,7 +19,7 @@ const StepDraftNotice = lazy(() => import('./step/StepDraftProvider.jsx').then((
 const RoadmapSession = lazy(() => import('./RoadmapSession.jsx').then((m) => ({ default: m.RoadmapSession })));
 
 // Roadmap's part in a sign-in, a sign-out and an account change, loaded when one comes.
-const accountChange = () => import('./sync/accountChange.js');
+const accountChange = () => import('./carry/accountChange.js');
 
 const importSkillTreeApp = () => import('./index.js').then((m) => ({ default: m.SkillTreeApp }));
 const SkillTreeApp = lazy(importSkillTreeApp);
@@ -26,9 +27,7 @@ const BrowsePage = lazy(() => import('./browse/BrowsePage.jsx').then((m) => ({ d
 const YourRoadmaps = lazy(() => import('./identity/YourRoadmaps.jsx').then((m) => ({ default: m.YourRoadmaps })));
 const HomeCard = lazy(() => import('./HomeCard.jsx').then((m) => ({ default: m.HomeCard })));
 
-const ReminderSection = lazy(() => import('./settings/ReminderSection.jsx').then((m) => ({ default: m.ReminderSection })));
-const TendingSection = lazy(() => import('./settings/TendingSection.jsx').then((m) => ({ default: m.TendingSection })));
-const YourDataSection = lazy(() => import('./settings/YourDataSection.jsx').then((m) => ({ default: m.YourDataSection })));
+const RoadmapSettingsSection = lazy(() => import('./settings/RoadmapSettingsSection.jsx').then((m) => ({ default: m.RoadmapSettingsSection })));
 
 function home() {
   const place = new PlaceStore().load();
@@ -126,12 +125,9 @@ export const roadmapRoutes = {
   render,
   forgetDevice,
   preloadApp: importSkillTreeApp,
-  // The reminder and the tending are the account's; the export reads the device's trees, so signed out shows it too.
-  settingsSections: {
-    main: [ReminderSection, TendingSection],
-    data: [YourDataSection],
-    signedOut: [YourDataSection],
-  },
+  // Roadmap's one section of Settings, its rail mark and its export. The reminder and the AI requests are the account's;
+  // the export reads the device's trees, so the section runs signed out too.
+  settingsSections: { section: RoadmapSettingsSection, icon: Route, exports: true, signedOut: true },
   landing: {
     head: roadmapLandingHead,
     href: '/roadmap',

@@ -625,9 +625,9 @@ test('discarding a session is withheld and undoable, so it is not confirmed and 
   }
 });
 
-test('the settings section carries the Notes door under the line the Notes screen heads itself with', () => {
+test('the settings section carries the Notes door, by its /app path, under the line the Notes screen heads itself with', () => {
   const source = read('settings/GymSettingsSection.jsx');
-  assert.equal(source.includes('href={NOTES_HREF}'), true);
+  assert.equal(source.includes("const NOTES = '/app/gym#/gym/notes';") && source.includes('href={NOTES}'), true);
   assert.equal(source.includes('{HEAD_LINE}'), true);
   assert.equal(speech('notes/notes.js').includes('SETTINGS_LINE'), false);
   assert.equal(source.includes('SETTINGS_LINE'), false);

@@ -226,6 +226,11 @@ drogon::HttpResponsePtr closureResponse(const ClosureReceipt& receipt) {
   response->addHeader("Cache-Control", "private, no-store");
   return response;
 }
+
+// A close's line counts the API keys it revoked, a bucket and never a key: a replayed or refused close revoked none.
+void lineRevokedKeys(const drogon::HttpRequestPtr& req, const RevokedCredentials& revoked) {
+  if (const auto observation = beginWriteRequest(req)) observation->countBucket("revoked_keys", revoked.keys);
+}
 }
 
 AuthApi::AuthApi(std::shared_ptr<AuthService> auth, std::shared_ptr<SignupFork> signupFork, bool secureCookies,
@@ -661,8 +666,9 @@ void AuthApi::deleteMe(const drogon::HttpRequestPtr& req, HttpCallback&& callbac
       }
       const auto result = auth_->closeAccount(caller.user->id, request->operationId, request->proof, request->requestedAt,
                                               *caller.credential.session());
+      lineRevokedKeys(req, result.revoked);
       auto response = closureResponse(result.receipt);
-      if (!result.revokedSessions.empty()) clearSessionCookie(response, secureCookies_, cookieScopes_);
+      if (!result.revoked.sessions.empty()) clearSessionCookie(response, secureCookies_, cookieScopes_);
       callback(response);
     } catch (const std::exception& failure) {
       writeHttpFailure(req, failure);
@@ -673,7 +679,7 @@ void AuthApi::deleteMe(const drogon::HttpRequestPtr& req, HttpCallback&& callbac
     }
     return;
   }
-  // Soft-close with a 30-day grace; every session and grant is signed out.
+  // Soft-close with a 30-day grace; every session, connected tool and API key is revoked with it.
   const std::optional<User> caller = SentCaller::of(req, *auth_, contextOf(req)).user;
   if (!caller) {
     callback(error(drogon::k401Unauthorized, "sign in to close your account"));
@@ -688,11 +694,12 @@ void AuthApi::deleteMe(const drogon::HttpRequestPtr& req, HttpCallback&& callbac
     callback(error(drogon::k409Conflict, "the signed-in account changed; no account was closed", "account-mismatch"));
     return;
   }
-  const UnixMs closesMs = auth_->closeAccount(caller->id);
+  const LegacyCloseResult closed = auth_->closeAccount(caller->id);
+  lineRevokedKeys(req, closed.revoked);
 
   Json::Value body(Json::objectValue);
-  body["closesMs"] = static_cast<Json::Int64>(closesMs);
-  body["closingOn"] = isoUtc(closesMs);
+  body["closesMs"] = static_cast<Json::Int64>(closed.closesAt);
+  body["closingOn"] = isoUtc(closed.closesAt);
   auto response = jsonResponse(body);
   clearSessionCookie(response, secureCookies_, cookieScopes_);  // this device's session is gone too
   callback(response);

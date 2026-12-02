@@ -89,7 +89,7 @@ TEST(pg_an_erased_accounts_live_room_is_retired_so_its_tree_is_neither_served_no
   AccountErasure roadmap = roadmapAccountErasure();
   roadmap.committed = [&registry](const std::vector<std::string>& erased) { registry.retireErased(erased); };
   PgAuthRepository accounts{pgTestPool(), nullptr, {roadmap}};
-  accounts.markUserDeleted(kSam, 1, 2);
+  accounts.closeAccount(kSam, 1, 2);
   REQUIRE(accounts.eraseAccount(kSam, 2));
 
   CHECK_FALSE(registry.isOpen(kTree));
@@ -1971,7 +1971,7 @@ TEST(pg_an_account_erasure_racing_a_subtree_create_takes_the_child_with_the_acco
   Forest forest;
   forest.plant(kParent, kAda, {{"rig", nullptr}});
   PgAuthRepository accounts{pgTestPool(), nullptr, {roadmapAccountErasure()}};
-  accounts.markUserDeleted(kAda, 1, 2);
+  accounts.closeAccount(kAda, 1, 2);
   pauseOn("UPDATE OF head_seq", "new.id = '" + kParent.str() + "' AND new.head_seq <> old.head_seq");
   std::future<SubtreeAnswer> creating =
       std::async(std::launch::async, [&forest] { return forest.create(kParent, "rig", kChild); });
