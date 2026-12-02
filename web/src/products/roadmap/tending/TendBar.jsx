@@ -114,7 +114,7 @@ const shell = {
   display: 'flex', alignItems: 'center', gap: 8, width: '100%',
   height: 52, padding: '0 8px 0 14px', boxSizing: 'border-box',
   background: 'var(--surface-card)', border: '1px solid var(--border-subtle)',
-  borderRadius: 'var(--radius-full)', boxShadow: 'var(--shadow-lg)',
+  borderRadius: 'var(--radius-pill)', boxShadow: 'var(--shadow-lg)',
 };
 const mark = { flex: 'none', display: 'inline-flex', color: 'var(--color-brand)' };
 const field = {
@@ -126,12 +126,12 @@ const thinking = {
   fontFamily: 'var(--font-text)', fontSize: 'var(--text-base)', fontWeight: 600, color: 'var(--text-secondary)',
 };
 const dot = {
-  width: 9, height: 9, borderRadius: 'var(--radius-full)', background: 'var(--kind-gold, #C99A2E)',
+  width: 9, height: 9, borderRadius: '50%', background: 'var(--kind-gold, #C99A2E)',
   boxShadow: '0 0 0 0 rgba(201,154,46,.5)', animation: 'wmTendBreathe 1400ms var(--ease-soft, ease-in-out) infinite',
 };
 const send = {
   flex: 'none', width: 38, height: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-  border: 'none', borderRadius: 'var(--radius-full)', background: 'var(--color-brand)', color: 'var(--text-on-accent)',
+  border: 'none', borderRadius: 'var(--radius-pill)', background: 'var(--color-brand)', color: 'var(--text-on-accent)',
   cursor: 'pointer', transition: 'opacity var(--duration-fast) var(--ease-standard)',
 };
 const scrim = {
@@ -145,7 +145,7 @@ const formStyles = {
 const exampleRow = { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 };
 const exampleChip = {
   display: 'inline-flex', alignItems: 'center', height: 30, padding: '0 12px',
-  border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-full)',
+  border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-pill)',
   background: 'var(--surface-card)', boxShadow: 'var(--shadow-sm)',
   fontFamily: 'var(--font-text)', fontSize: 'var(--text-sm)', fontWeight: 600,
   color: 'var(--text-secondary)', cursor: 'pointer', whiteSpace: 'nowrap',

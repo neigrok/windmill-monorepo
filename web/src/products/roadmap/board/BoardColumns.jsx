@@ -6,7 +6,7 @@ import React, { useContext, useId, useLayoutEffect, useMemo, useRef, useState } 
 import './columns.css';
 import { track } from '../../../telemetry/beacon.js';
 import { hueOf } from '../theme.js';
-import { Chevron, ColumnCards } from './ColumnCards.jsx';
+import { ColumnCards } from './ColumnCards.jsx';
 import { UpNextRest } from './BoardStates.jsx';
 import { ColumnEmpty } from './BoardControls.jsx';
 import { BoardQuery } from './Board.js';
@@ -161,8 +161,8 @@ function ColumnRail({ column, tabIndex, onShow }) {
               const kind = hueOf(card.step.color);
               return (
                 <span key={card.id} className={`st-board-columns-deck-layer st-board-columns-deck-layer--behind-${behind}`}>
-                  <span className="st-board-columns-deck-card" style={{ '--st-board-rail': kind.base }}>
-                    <span className="st-board-columns-deck-rail" />
+                  <span className="st-board-columns-deck-card" style={{ '--st-board-kind': kind.base }}>
+                    <span className="st-board-columns-deck-dot" />
                     {behind === 0 && <span className="st-board-columns-deck-title">{card.step.label}</span>}
                   </span>
                 </span>
@@ -172,7 +172,9 @@ function ColumnRail({ column, tabIndex, onShow }) {
         )}
         {column.count > 0 && (
           <button type="button" className="st-board-columns-show" tabIndex={tabIndex} onClick={onShow}>
-            <Chevron size={20} />
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M6 9l6 6 6-6" />
+            </svg>
             <span aria-hidden>{LABELS.show}</span>
             <span className="st-board-spoken">{showColumn({ column: column.name })}</span>
           </button>

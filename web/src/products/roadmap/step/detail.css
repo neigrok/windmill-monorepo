@@ -26,7 +26,7 @@
   justify-content: center;
   padding: 0;
   border: none;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
@@ -174,7 +174,7 @@
   min-height: 52px;
   padding: 0;
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-mark);
   background: transparent;
   font-family: var(--font-text);
   text-align: left;
@@ -221,7 +221,7 @@
   box-sizing: border-box;
   padding: 9px 11px;
   border: 1px solid var(--border-default);
-  border-radius: 10px;
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
   font-family: var(--font-text);
   text-align: left;
@@ -237,7 +237,7 @@ button.st-board-step-tree {
   justify-content: center;
   width: 30px;
   height: 30px;
-  border-radius: 9px;
+  border-radius: var(--radius-mark);
   background: var(--surface-sunken);
   color: var(--text-secondary);
 }
@@ -307,7 +307,7 @@ button.st-board-step-tree {
   box-sizing: border-box;
   padding: 8px 8px 10px;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
   box-shadow: var(--shadow-lg);
 }
@@ -315,6 +315,9 @@ button.st-board-step-tree {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+.st-board-step-tree-menu .st-board-step-menu-item {
+  border-radius: calc(var(--radius-surface) - 8px); /* its rows sit 8px inside the menu */
 }
 .st-board-step-tree-footnote {
   margin: 0;
@@ -332,7 +335,7 @@ button.st-board-step-tree {
 }
 .st-board-sheet--tree .st-board-sheet-grabber {
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-pill);
 }
 .st-board-sheet--tree .st-board-sheet-heading {
   display: grid;
@@ -369,7 +372,7 @@ button.st-board-step-tree {
   min-height: 52px;
   padding: 0 12px;
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: calc(var(--radius-frame) - 8px); /* a row 8px inside the sheet */
   background: transparent;
   font-family: var(--font-text);
   font-weight: 600;
@@ -433,7 +436,7 @@ button.st-board-step-tree {
 .st-board-step-action {
   min-height: 52px;
   padding: 0 20px;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-pill);
   font-family: var(--font-text);
   font-weight: 700;
   font-size: 16px;
@@ -474,7 +477,7 @@ button.st-board-step-tree {
   gap: 8px;
   min-height: 48px;
   padding: 0 4px 0 12px;
-  border-radius: 14px;
+  border-radius: var(--radius-surface);
   background: var(--color-brand-soft);
 }
 .st-board-step-offer-glyph {
@@ -519,7 +522,7 @@ button.st-board-step-tree {
   box-sizing: border-box;
   padding: 6px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
   box-shadow: var(--shadow-lg);
 }
@@ -530,7 +533,7 @@ button.st-board-step-tree {
   min-height: 44px;
   padding: 0 12px;
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-mark);
   background: transparent;
   font-family: var(--font-text);
   font-weight: 600;
@@ -562,7 +565,7 @@ button.st-board-step-tree {
   min-height: 44px;
   padding: 8px 14px;
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   background: transparent;
   font-family: var(--font-text);
   font-weight: 700;
@@ -584,7 +587,7 @@ button.st-board-step-tree {
   box-sizing: border-box;
   padding: var(--space-4) var(--space-4) var(--space-3);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
   box-shadow: var(--shadow-lg);
 }
@@ -613,7 +616,7 @@ button.st-board-step-tree {
   min-height: 46px;
   padding: 0 var(--space-5);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-pill);
   background: var(--surface-card);
   color: var(--text-primary);
   font-family: var(--font-text);
@@ -641,7 +644,7 @@ button.st-board-step-tree {
   width: 100%;
   padding: var(--space-6) var(--space-4);
   border: 0;
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  border-radius: var(--radius-frame) var(--radius-frame) 0 0;
   text-align: center;
 }
 .st-board-delete--phone h3 {

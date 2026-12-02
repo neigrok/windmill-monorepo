@@ -615,7 +615,7 @@ test('Chromium: tablet loading folds Done to a still, inert rail', async () => {
   assert.deepEqual(errors, []);
 });
 
-test('Chromium: skeleton cards hold still on every band (02.09): from 744 radius 20, height 72, lines 180×14 and up to 240×10; the phone keeps its card', async () => {
+test('Chromium: skeleton cards hold still on every band in the card\'s look: radius 12, height 66, lines 180×14 and up to 240×10', async () => {
   await ready;
   const errors = [];
   const measure = async (viewport, breakpoint, { reducedMotion } = {}) => {
@@ -641,11 +641,11 @@ test('Chromium: skeleton cards hold still on every band (02.09): from 744 radius
       await page.close();
     }
   };
-  const desktop = { cards: 8, moving: 0, radius: '20px', height: 72, border: '1px', title: [180, 14], detail: [240, 10] };
+  const desktop = { cards: 8, moving: 0, radius: '12px', height: 66, border: '1px', title: [180, 14], detail: [240, 10] };
   assert.deepEqual(await measure({ width: 1440, height: 900 }, 'desktop'), desktop);
   assert.deepEqual(await measure({ width: 1440, height: 900 }, 'desktop', { reducedMotion: 'reduce' }), desktop);
-  assert.deepEqual(await measure({ width: 744, height: 900 }, 'tablet'), { cards: 5, moving: 0, radius: '20px', height: 72, border: '1px', title: [180, 14], detail: [202, 10] });
-  assert.deepEqual(await measure({ width: 390, height: 844 }, 'phone'), { cards: 3, moving: 0, radius: '16px', height: 72, border: '1px', title: [180, 14], detail: [240, 10] });
+  assert.deepEqual(await measure({ width: 744, height: 900 }, 'tablet'), { cards: 5, moving: 0, radius: '12px', height: 66, border: '1px', title: [180, 14], detail: [208, 10] });
+  assert.deepEqual(await measure({ width: 390, height: 844 }, 'phone'), { cards: 3, moving: 0, radius: '12px', height: 66, border: '1px', title: [180, 14], detail: [240, 10] });
   assert.deepEqual(errors, []);
 });
 

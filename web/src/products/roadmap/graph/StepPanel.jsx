@@ -332,7 +332,7 @@ function ReadOnlyStep({ node, state, prerequisites = [], unlocks = [], completed
       <NodeAnnotation description={node.description} links={node.links} />
 
       {state === 'locked' && blocker && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-3)', borderRadius: 'var(--radius-md)', background: 'var(--surface-sunken)', fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-3)', borderRadius: 'var(--radius-surface)', background: 'var(--surface-sunken)', fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)' }}>
           <Icon name="lock" size={13} color="var(--text-tertiary)" />
           <span>{t('roadmap.step.finishToUnlock', { step: <strong style={{ color: 'var(--text-secondary)' }}>{blocker}</strong> })}</span>
         </div>
@@ -346,7 +346,7 @@ function ReadOnlyStep({ node, state, prerequisites = [], unlocks = [], completed
 }
 
 export function ReadOnlyStateChip({ state, hue, completedAt }) {
-  const base = { display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', padding: '4px 11px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-sm)', fontWeight: 700, whiteSpace: 'nowrap' };
+  const base = { display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', padding: '4px 11px', borderRadius: 'var(--radius-pill)', fontSize: 'var(--text-sm)', fontWeight: 700, whiteSpace: 'nowrap' };
   if (state === 'complete') {
     return (
       <span style={{ ...base, background: hue.base, border: `1px solid ${hue.ring}`, color: 'var(--text-on-accent)' }}>
@@ -397,7 +397,7 @@ export function SheetStateFruit({ state, hue }) {
 
 const SHEET_CHIP = {
   display: 'inline-flex', alignItems: 'center', gap: 7, minHeight: 34, maxWidth: '100%',
-  padding: '0 12px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-full)',
+  padding: '0 12px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-pill)',
   background: 'var(--surface-card)', color: 'var(--text-primary)', fontFamily: 'var(--font-text)',
   fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
 };

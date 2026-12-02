@@ -1,5 +1,5 @@
 // A column's run of step cards: only the cards in the Board scroller's view render, each measured as it paints, with a spacer
-// standing in for every stretch skipped. A folded Done ends with the Show all row. Steps that arrive while the Board is
+// standing in for every stretch skipped. A folded Done ends with Show all. Steps that arrive while the Board is
 // mounted wake once. A step the room has a landing line for (§6) carries it under its card, and says when the line is in view.
 
 import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -12,29 +12,21 @@ import { Landed } from '../room/useRoomLanding.js';
 import { TreeDoor } from '../room/useTreeVisit.js';
 
 export const WAKE_MS = 2400; // the Arrived edge settles over two 1200ms pulses
-const OVERSCAN = 10;
-const FIRST_PAINT = { first: 0, last: 15 };
-const FIRST_RUN = { gap: 8, width: 360 };
+const REACH = 600; // the least the window reaches past the view on each side, in px
+const FIRST_PAINT = { first: 0, last: 25 };
+const FIRST_RUN = { gap: 4, width: 360 };
 const NOTHING_ARRIVED = new Set();
 
-// A card's frame (padding and border above and below its text), the width its sides take (padding, border, the kind rail
-// and its gap), a tree pill's height, and each clamped line's height with an Inter glyph's average advance at its size and weight.
-const CARD = { frame: 26, sides: 46, gap: 4, pill: 26 };
+// A card's frame (padding and border above and below its text), the width its sides take (padding, border, the kind dot
+// and its gap), a tree pill's height with its margins, and each clamped line's height with an Inter glyph's average advance
+// at its size and weight.
+const CARD = { frame: 26, sides: 46, gap: 2, pill: 30 };
 const LINES = {
-  title: { height: 24, advance: 7.6 },
-  reason: { height: 18, advance: 5.7 },
+  title: { height: 20, advance: 6.5 },
+  reason: { height: 18, advance: 6.1 },
   excerpt: { height: 20, advance: 6.0 },
-  landed: { height: 20, advance: 6.4 },
+  landed: { height: 20, advance: 6.0 },
 };
-
-// Lucide's chevron-down on the 24 grid: 2px strokes, so 1.5px at 18 and 1.67px at 20, as the Board icons draw it.
-export function Chevron({ size }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M6 9l6 6 6-6" />
-    </svg>
-  );
-}
 
 // An unmeasured card's height in a run `width` wide: each of its texts wraps to one or two lines by its length.
 export function estimatedHeight(card, width) {
@@ -78,10 +70,10 @@ export class CardStack {
     return { first, last };
   }
 
-  // What the column renders, in order: the range widened by the overscan, each pinned index, and one spacer per skipped stretch.
-  window({ first, last }, overscan, pinned = []) {
+  // What the column renders, in order: the range, each pinned index, and one spacer per skipped stretch.
+  window({ first, last }, pinned = []) {
     const shown = new Set(pinned.filter((index) => index >= 0 && index < this.count));
-    for (let index = Math.max(0, first - overscan); index <= Math.min(this.count - 1, last + overscan); index += 1) shown.add(index);
+    for (let index = Math.max(0, first); index <= Math.min(this.count - 1, last); index += 1) shown.add(index);
     const items = [];
     let next = 0;
     for (const index of [...shown].sort((a, b) => a - b)) {
@@ -210,7 +202,7 @@ export function useRegroup(board, { quiet = 0, phone = false, root } = {}) {
           { opacity: 1, height: `${box.height}px` },
           {
             opacity: 0, height: '0px', minHeight: '0px', paddingTop: '0px', paddingBottom: '0px',
-            borderTopWidth: '0px', borderBottomWidth: '0px', marginBottom: '-8px',
+            borderTopWidth: '0px', borderBottomWidth: '0px', marginBottom: `-${getComputedStyle(element.closest('.st-board-cards')).rowGap}`,
           },
         ];
         return element.animate(frames, {
@@ -281,6 +273,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   const lineHeights = useRef(new Map());
   const latest = useRef(null);
   const anchor = useRef(null);
+  const laidOut = useRef(null); // the cards the window was last laid out with
   const shift = useRef(0);
   const depthSeen = useRef(0);
   const observer = useRef(null);
@@ -302,12 +295,25 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
     }), run.gap),
     [cards, measured, run, landed.lines],
   );
-  // The window is the cards in the view it was last laid out for, in the run as it now stands, so a settle never needs an
-  // effect to move it.
-  const range = useMemo(() => (view === null ? FIRST_PAINT : stack.rangeIn(view.top, view.bottom)), [stack, view]);
+  // The window is the cards within reach of the view it was last laid out for, in the run as it now stands, so a settle never
+  // needs an effect to move it. It reaches a view's height past each side, never less than REACH: a fast notch of the wheel
+  // moves the view that far in one frame, before the window is laid out again.
+  const range = useMemo(() => {
+    if (view === null) return FIRST_PAINT;
+    const reach = Math.max(REACH, view.bottom - view.top);
+    return stack.rangeIn(view.top - reach, view.bottom + reach);
+  }, [stack, view]);
+  // While the column holds the cards it was laid out with, the card held still renders, and the view's worth of cards after
+  // it: a change of the run's width re-estimates every card above the view, which can carry the window far past what is in
+  // view, and the run is held still around that card with the view still filled until the window is laid out again. Once the
+  // cards themselves change (a filter, a sort, a regroup), the held card can stand anywhere in the new run, and holding it
+  // would stand the run off by that whole distance: the window follows the view as it stands.
   const items = useMemo(() => {
     const pins = new Set([stopId, pendingId, selectedId, ...pinned].filter((id) => typeof id === 'string'));
-    return stack.window(range, OVERSCAN, cards.flatMap((card, index) => (pins.has(card.id) ? [index] : [])));
+    const held = cards === laidOut.current && anchor.current?.id ? cards.findIndex((card) => card.id === anchor.current.id) : -1;
+    const below = held === -1 ? null : stack.rangeIn(stack.offsets[held], stack.offsets[held] + (scrollerRef.current?.clientHeight ?? 0));
+    const inView = below === null ? [] : Array.from({ length: below.last - below.first + 1 }, (_, step) => below.first + step);
+    return stack.window(range, [...cards.flatMap((card, index) => (pins.has(card.id) ? [index] : [])), ...inView]);
   }, [stack, range, stopId, pendingId, selectedId, pinned]);
   latest.current = stack;
 
@@ -357,10 +363,12 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   };
 
   // The first card in view and where it stands, as of the Board's last scroll; none when no card stands in the view, since a
-  // card above or below it holds nothing a person sees still.
+  // card above or below it holds nothing a person sees still. The view begins below the sticky heading, where the scroller's
+  // scroll padding ends: a card hidden under the heading holds nothing a person sees either.
   const markAnchor = () => {
     const { places, height } = placesInView();
-    const first = places.find((place) => place.bottom > 0 && place.top < height);
+    const clear = parseFloat(getComputedStyle(scrollerRef.current).scrollPaddingTop) || 0;
+    const first = places.find((place) => place.bottom > clear && place.top < height);
     anchor.current = { id: first?.id ?? null, offset: first?.top ?? 0, scrollTop: scrollerRef.current.scrollTop };
   };
 
@@ -438,6 +446,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   // Before the window paints: hold the view still, then watch only the cards it newly rendered and let go of the dropped.
   useLayoutEffect(() => {
     keepAnchor();
+    laidOut.current = cards;
     const rendered = new Set(listRef.current.querySelectorAll(':scope > .st-board-card, :scope > .st-board-swipe, :scope > .st-board-landed'));
     for (const element of observed.current) if (!rendered.has(element)) observer.current.unobserve(element);
     for (const element of rendered) if (!observed.current.has(element)) observer.current.observe(element);
@@ -504,7 +513,6 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
       {folded && (
         <button type="button" tabIndex={stopId === SHOW_ALL ? 0 : -1} className="st-board-show-all" onClick={expand}>
           {showAllDone({ total })}
-          <Chevron size={18} />
         </button>
       )}
     </>

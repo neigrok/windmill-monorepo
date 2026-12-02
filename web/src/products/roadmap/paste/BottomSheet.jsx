@@ -123,8 +123,8 @@ export function BottomSheet({ open, onDismiss, children }) {
         display: 'flex',
         flexDirection: 'column',
         background: 'var(--surface-card)',
-        borderTopLeftRadius: 'var(--radius-xl)',
-        borderTopRightRadius: 'var(--radius-xl)',
+        borderTopLeftRadius: 'var(--radius-frame)',
+        borderTopRightRadius: 'var(--radius-frame)',
         boxShadow: 'var(--shadow-lg)',
         zIndex: 40,
         transform,
@@ -152,7 +152,7 @@ export function BottomSheet({ open, onDismiss, children }) {
           style={{
             width: 40,
             height: 5,
-            borderRadius: 'var(--radius-full)',
+            borderRadius: 'var(--radius-pill)',
             background: 'var(--border-default)',
           }}
         />

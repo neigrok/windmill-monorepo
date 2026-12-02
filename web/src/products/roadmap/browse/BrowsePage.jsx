@@ -212,7 +212,7 @@ const CSS = `
                   display:flex; width:max-content; align-items:center; gap:var(--space-2);
                   padding:calc(var(--space-2) - 1px) calc(var(--space-3) - 1px); text-decoration:none; color:inherit;
                   background:color-mix(in srgb, var(--surface-card) 88%, transparent);
-                  border:1px solid var(--border-subtle); border-radius:var(--radius-full);
+                  border:1px solid var(--border-subtle); border-radius:var(--radius-pill);
                   box-shadow:var(--shadow-sm); }
   .wm-br-glyph { display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px;
                  border-radius:50%; background:var(--color-brand-soft); color:var(--color-brand-hover); }
@@ -244,7 +244,7 @@ const CSS = `
                            transition:opacity ${ARRIVAL_MS}ms linear; }
 
   .wm-br-bare { display:flex; flex-direction:column; align-items:center;
-                border:1px dashed var(--border-default); border-radius:var(--radius-xl);
+                border:1px dashed var(--border-default); border-radius:var(--radius-frame);
                 padding:calc(var(--space-8) - 1px) calc(var(--space-6) - 1px); text-align:center; }
   .wm-br-bare h2 { font-family:var(--font-text); font-weight:700; font-size:var(--text-xl); line-height:25px; margin:0; }
   .wm-br-bare p { max-width:430px; margin:10px 0 0; font-size:var(--text-sm); line-height:23px; color:var(--text-secondary); }
@@ -254,7 +254,7 @@ const CSS = `
   .wm-br-quiet { display:flex; align-items:center; justify-content:center; gap:12px; margin-top:var(--space-6); }
   .wm-br-quiet p { margin:0; font-size:var(--text-sm); color:var(--text-tertiary); }
   .wm-br-more { font-family:var(--font-text); font-size:var(--text-sm); font-weight:800; color:var(--text-primary);
-                background:var(--surface-card); border:1px solid var(--border-default); border-radius:var(--radius-full);
+                background:var(--surface-card); border:1px solid var(--border-default); border-radius:var(--radius-pill);
                 padding:9px 20px; cursor:pointer; transition:background 150ms var(--ease-standard); }
   .wm-br-more:hover { background:var(--surface-hover); }
   .wm-br-more:disabled { color:var(--text-tertiary); cursor:default; }

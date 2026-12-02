@@ -25,8 +25,8 @@ prerequisites and ledger drift below are build work.
 1. **Column names: Locked · Up next · Done.** One word per state in every toast, empty state, the
    Graph status line and MCP responses: *locked*, *up next*, *done*.
 2. **Step, not node,** in every control and string.
-3. **Kind colour is a 4px rail on the card's leading edge**, the element the step identity already
-   uses (306:4743). Borders are neutral; the locked tier is dimmed.
+3. **Kind colour is a dot before the card's title**; borders are neutral hairlines, and Locked cards are outlines
+   while Up next and Done are filled (the Instrument boards the owner approved on 2026-12-01, Roadmap file `1755:5287`).
 4. **The Activity overlay is dropped.** The step's History tab covers the owner case; Activity opens from More and the
    roadmap sheet. Workspace stays; it is a shipped feature.
 5. **Where the phone's control band lives on native** stays open (below).
@@ -64,12 +64,12 @@ prerequisites and ledger drift below are build work.
 | Desktop never drew the core loop | Complete, Undo, Reset preview and outcome in the modal; keyboard C with toast; save failure, discard, loading, load error, sync states, regroup motion | Desktop 02.01–02.16 |
 | Desktop existed only signed in | Visitor on Graph, shared reader Board and step, Fork signed out and in, saved on this device, lapsed session | Desktop 04.01–04.07 |
 | Nothing between 390 and 1440 | 1024 three columns; 900 and 744 two columns plus a rail; 744 modal and composer/picker pages; chrome named per band | Desktop 05.01–05.06; 744 09.02–09.04 |
-| Density past eight cards undefined | Counts on headings and segments, per-column scroll, Done collapse, virtualization requirement, 5,000-step fixture | Desktop 06.01–06.02 and dev note 379:9604; phone 18.01–18.05 |
+| Density past eight cards undefined | Counts on headings and segments, one Board scroll (owner, 2026-12-01), Done collapse, virtualization to the 10,000-step cap | Desktop 06.01–06.02 and dev note 379:9604; phone 18.01–18.05 |
 | The desktop picker was a phone sheet | Desktop anchored panel keeps the draft visible; at 744–1023 the picker is a page inside the 600px composer dialog with back navigation, search, chips, results, Cancel and Apply | Desktop 09.04–09.07, 09.10; 744 09.02–09.04 |
 | No distance or reason on the card | *Needs X · N to go* and *Unlocks X*; Roadmap order | Phone 01.01–01.02; desktop 01.01 |
 | Creation hidden in a one-item More | Visible New step: plus in the phone band, button in the desktop row | Phone 01.01; desktop 01.01, 09.02 |
 | Colour swatches had no names | Kind labels on chips, the filter and the editor | Desktop 07.01, 09.05; phone 05.01, 09.03; Kind choice 306:4848 |
-| Kind hue on the border, locked not dimmed, no card states | 4px rail, neutral border, dimmed Locked; card state sheets light and dark | 353:5571, 353:5686 |
+| Kind hue on the border, locked not dimmed, no card states | Kind dot, neutral hairline, outlined Locked (Instrument, 2026-12-01); card state sheets light and dark | 353:5571, 353:5686 |
 | Trailing glyph repeated the column | No trailing glyph on cards; status glyph leads on step rows | Phone 01.01, 01.04 |
 | Picker over-built for small roadmaps | No keyboard for eight steps; chip strip replaces Review; *after …* context, no IDs | Phone 02.03, 10.02 |
 | Save failure offered Cancel as the only exit | **Retry** · **Keep editing**; **Discard draft?** once | Phone 03.05, 03.07; desktop 02.07–02.08 |

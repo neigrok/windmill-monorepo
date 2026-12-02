@@ -47,8 +47,8 @@ function tab(name, title, count, spoken, selected) {
 }
 
 function card(column, kind, id, title, { reason = null, excerpt = null, selected = false, stop = false } = {}) {
-  return `<button type="button" class="st-board-card st-board-card--${column}" style="--st-board-rail:var(--kind-${kind})" data-step-id="${id}" tabindex="${stop ? 0 : -1}"${selected ? ' aria-current="true"' : ''}>`
-    + '<span class="st-board-card-rail" aria-hidden="true"></span><span class="st-board-card-content">'
+  return `<button type="button" class="st-board-card st-board-card--${column}" style="--st-board-kind:var(--kind-${kind})" data-step-id="${id}" tabindex="${stop ? 0 : -1}"${selected ? ' aria-current="true"' : ''}>`
+    + '<span class="st-board-card-dot" aria-hidden="true"></span><span class="st-board-card-content">'
     + `<span class="st-board-card-title">${title}</span>`
     + (reason ? `<span class="st-board-card-reason">${reason}</span>` : '')
     + (excerpt ? `<span class="st-board-card-excerpt">${excerpt}</span>` : '')
@@ -238,11 +238,11 @@ test('Chromium: tapping a tab shows its column, and each column keeps its own sc
   const errors = [];
   const page = await openCoast({ width: 390, height: 844 }, errors);
   try {
-    assert.deepEqual(await shown(page), { tab: 'Up next, 30 steps', panes: ['Up next · 21 cards · 0'] });
+    assert.deepEqual(await shown(page), { tab: 'Up next, 30 steps', panes: ['Up next · 27 cards · 0'] });
     await scrollShown(page, 600);
 
     await page.getByRole('tab', { name: 'Locked, 1,770 steps' }).click();
-    assert.deepEqual(await shown(page), { tab: 'Locked, 1,770 steps', panes: ['Locked · 18 cards · 0'] });
+    assert.deepEqual(await shown(page), { tab: 'Locked, 1,770 steps', panes: ['Locked · 20 cards · 0'] });
     await scrollShown(page, 9000);
 
     await page.getByRole('tab', { name: 'Up next, 30 steps' }).click();
@@ -256,7 +256,7 @@ test('Chromium: tapping a tab shows its column, and each column keeps its own sc
     assert.deepEqual(await shown(page), { tab: 'Up next, 30 steps', panes: ['Up next · 30 cards · 600'] });
 
     await page.getByRole('tab', { name: 'Locked, 1,770 steps' }).click();
-    assert.deepEqual(await shown(page), { tab: 'Locked, 1,770 steps', panes: ['Locked · 31 cards · 9000'] });
+    assert.deepEqual(await shown(page), { tab: 'Locked, 1,770 steps', panes: ['Locked · 32 cards · 9000'] });
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
@@ -277,10 +277,10 @@ test('Chromium: arrow keys, Home and End move between tabs, choosing and focusin
     }
     assert.deepEqual(visits, [
       'ArrowRight → Done, 3,200 steps · 0 · Done · 12 cards · 0',
-      'ArrowRight → Locked, 1,770 steps · 0 · Locked · 18 cards · 0',
+      'ArrowRight → Locked, 1,770 steps · 0 · Locked · 20 cards · 0',
       'ArrowLeft → Done, 3,200 steps · 0 · Done · 12 cards · 0',
       'End → Done, 3,200 steps · 0 · Done · 12 cards · 0',
-      'Home → Locked, 1,770 steps · 0 · Locked · 18 cards · 0',
+      'Home → Locked, 1,770 steps · 0 · Locked · 20 cards · 0',
     ]);
     assert.deepEqual(errors, []);
   } finally {
@@ -288,7 +288,7 @@ test('Chromium: arrow keys, Home and End move between tabs, choosing and focusin
   }
 });
 
-test('Chromium: Done shows its twelve newest and the drawn Show all row; End reaches it, Enter unfolds the rest into its place', async () => {
+test('Chromium: Done shows its twelve newest and the drawn Show all; End reaches it, Enter unfolds the rest into its place', async () => {
   await start();
   const errors = [];
   const page = await openCoast({ width: 390, height: 844 }, errors);
@@ -296,16 +296,16 @@ test('Chromium: Done shows its twelve newest and the drawn Show all row; End rea
     await page.getByRole('tab', { name: 'Done, 3,200 steps' }).click();
     assert.deepEqual(await shown(page), { tab: 'Done, 3,200 steps', panes: ['Done · 12 cards · 0'] });
     assert.equal(await page.locator('.st-board-phone-pane.is-shown .st-board-card-title').first().textContent(), 'Done 3199');
-    assert.deepEqual(await page.locator('.st-board-show-all').evaluate((row) => {
-      const style = getComputedStyle(row);
-      const sunken = getComputedStyle(document.documentElement).getPropertyValue('--surface-sunken').trim();
-      const probe = document.createElement('i');
-      probe.style.color = sunken;
-      document.body.append(probe);
-      const expected = getComputedStyle(probe).color;
-      probe.remove();
-      return { height: row.offsetHeight, fillsPane: row.offsetWidth === row.parentElement.clientWidth - 32, sunken: style.backgroundColor === expected, chevron: row.querySelector('svg').getAttribute('width') };
-    }), { height: 48, fillsPane: true, sunken: true, chevron: '18' });
+    assert.deepEqual(await page.locator('.st-board-show-all').evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const pane = button.parentElement.getBoundingClientRect();
+      return {
+        height: button.offsetHeight,
+        centred: Math.abs((box.left + box.right) / 2 - (pane.left + pane.right) / 2) < 1,
+        fill: getComputedStyle(button).backgroundColor,
+        glyph: button.querySelector('svg'),
+      };
+    }), { height: 44, centred: true, fill: 'rgba(0, 0, 0, 0)', glyph: null });
 
     await page.locator('.st-board-phone-pane.is-shown .st-board-card[tabindex="0"]').focus();
     await page.keyboard.press('End');
@@ -406,6 +406,32 @@ function tabLayout(page) {
   });
 }
 
+
+test('Chromium: the swipe\'s Complete reads at 4.5:1 or more on its fill, by day and by night', async () => {
+  await start();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  try {
+    await page.goto(`${origin}/phone-segments-test`);
+    await page.waitForFunction(() => window.entryReady);
+    await page.evaluate(() => openBoard([{ id: 'one', label: 'First step', prerequisites: [] }], []));
+    await page.waitForFunction(() => window.setActions);
+    await page.evaluate(() => setActions(true));
+    await page.locator('.st-board-swipe-complete').waitFor({ state: 'attached' });
+    const ratios = await page.evaluate(() => Object.fromEntries(['light', 'dark'].map((theme) => {
+      document.documentElement.dataset.theme = theme;
+      const style = getComputedStyle(document.querySelector('.st-board-swipe-complete'));
+      const luminance = (colour) => colour.match(/[\d.]+/g).slice(0, 3).map((channel) => channel / 255)
+        .map((channel) => (channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
+        .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+      const [light, dark] = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => b - a);
+      return [theme, Math.round(((light + 0.05) / (dark + 0.05)) * 100) / 100];
+    })));
+    assert.deepEqual({ day: ratios.light >= 4.5, night: ratios.dark >= 4.5 }, { day: true, night: true }, JSON.stringify(ratios));
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
 
 test('Chromium: Tab reveals Complete, Escape closes it, and only pressing its button completes', async () => {
   await start();

@@ -59,7 +59,7 @@ export function BoardSkeleton({ band }) {
               <div className="st-board-columns-deck st-board-skeleton-deck" aria-hidden>
                 {[2, 1, 0].map((behind) => (
                   <span key={behind} className={`st-board-columns-deck-layer st-board-columns-deck-layer--behind-${behind}`}>
-                    <span className="st-board-columns-deck-card"><span className="st-board-columns-deck-rail" /></span>
+                    <span className="st-board-columns-deck-card"><span className="st-board-columns-deck-dot" /></span>
                   </span>
                 ))}
               </div>
@@ -83,7 +83,7 @@ export function BoardSkeleton({ band }) {
 function SkeletonCard({ size }) {
   return (
     <span className={`st-board-skeleton-card st-board-skeleton-card--${size}`} aria-hidden>
-      <span className="st-board-skeleton-rail" />
+      <span className="st-board-skeleton-dot" />
       <span className="st-board-skeleton-lines">
         <span className="st-board-skeleton-line" />
         <span className="st-board-skeleton-line" />
