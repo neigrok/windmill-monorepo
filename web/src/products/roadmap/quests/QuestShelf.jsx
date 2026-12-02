@@ -185,7 +185,7 @@ const CSS = `
                         display:inline-flex; align-items:center; gap:var(--space-2);
                         padding:var(--space-2) var(--space-3);
                         background:color-mix(in srgb, var(--surface-card) 88%, transparent);
-                        border:1px solid var(--border-subtle); border-radius:var(--radius-full);
+                        border:1px solid var(--border-subtle); border-radius:var(--radius-pill);
                         box-shadow:var(--shadow-sm); }
   .quest-shelf-glyph { display:inline-flex; align-items:center; justify-content:center;
                        width:26px; height:26px; border-radius:50%;
@@ -204,14 +204,14 @@ const CSS = `
   .quest-card { position:relative; display:flex; flex-direction:column; align-items:stretch; gap:6px;
                 padding:0; text-align:left; cursor:pointer; font-family:inherit;
                 background:var(--surface-card); border:1px solid var(--border-subtle);
-                border-radius:var(--radius-xl); box-shadow:var(--shadow-sm); opacity:.82;
+                border-radius:var(--radius-frame); box-shadow:var(--shadow-sm); opacity:.82;
                 transition:opacity 150ms var(--ease-standard),
                            transform var(--duration-base) var(--ease-soft),
                            box-shadow var(--duration-base) var(--ease-soft),
                            background 150ms var(--ease-standard),
                            border-color 150ms var(--ease-standard); }
   .quest-card:hover { opacity:1; transform:translateY(-2px); box-shadow:var(--shadow-md); }
-  .quest-card-rule { height:3px; border-radius:var(--radius-xl) var(--radius-xl) 0 0; }
+  .quest-card-rule { height:3px; border-radius:calc(var(--radius-frame) - 1px) calc(var(--radius-frame) - 1px) 0 0; }
   .quest-thumb-wrap { display:block; height:148px; margin:8px 14px 0; }
   .quest-thumb { display:block; width:100%; height:100%; }
   .quest-card-title { font-family:var(--font-text); font-weight:700; font-size:var(--text-base);
@@ -247,7 +247,7 @@ const CSS = `
   .quest-ghost-door { display:inline-flex; align-items:center; justify-content:center;
                       min-height:44px; border:none; background:none; padding:10px 16px; cursor:pointer;
                       font-family:var(--font-text); font-weight:700; font-size:var(--text-base);
-                      color:var(--text-secondary); border-radius:var(--radius-md);
+                      color:var(--text-secondary); border-radius:var(--radius-pill);
                       transition:color 150ms var(--ease-standard), background 150ms var(--ease-standard); }
   .quest-ghost-door:hover { color:var(--text-primary); }
 

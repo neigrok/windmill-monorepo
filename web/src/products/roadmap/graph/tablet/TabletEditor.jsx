@@ -17,7 +17,7 @@ const verbBase = {
   flex: 1,
   minHeight: 44,
   padding: '0 var(--space-3)',
-  borderRadius: 'var(--radius-md)',
+  borderRadius: 'var(--radius-pill)',
   fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-sm)',
   fontWeight: 700,
@@ -112,7 +112,7 @@ export function TabletEditor({ node, state, prerequisites = [], unlocks = [], co
       <NodeAnnotation description={node.description} links={node.links} />
 
       {blocker && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-3)', borderRadius: 'var(--radius-md)', background: 'var(--surface-sunken)', fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-3)', borderRadius: 'var(--radius-surface)', background: 'var(--surface-sunken)', fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)' }}>
           <Icon name="lock" size={13} color="var(--text-tertiary)" />
           <span>{t('roadmap.step.finishToUnlock', { step: <strong style={{ color: 'var(--text-secondary)' }}>{blocker}</strong> })}</span>
         </div>
@@ -161,7 +161,7 @@ export function TabletEditor({ node, state, prerequisites = [], unlocks = [], co
       {deletable && (
         <button
           type="button"
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-2)', width: '100%', minHeight: 44, padding: '0 var(--space-3)', border: 0, borderRadius: 'var(--radius-md)', background: 'none', fontFamily: 'var(--font-text)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--color-bark)', cursor: 'pointer' }}
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-2)', width: '100%', minHeight: 44, padding: '0 var(--space-3)', border: 0, borderRadius: 'var(--radius-pill)', background: 'none', fontFamily: 'var(--font-text)', fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--color-bark)', cursor: 'pointer' }}
           onClick={() => onDelete(node.id)}
         >
           <Icon name="trash-2" size={16} color="var(--color-bark)" />

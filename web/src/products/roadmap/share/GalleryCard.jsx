@@ -41,7 +41,7 @@ export function GalleryCard({
       className={`wm-gc ${className}`.trim()}
       style={{
         position: 'relative', width, background: surface, border: `1px solid ${border}`,
-        borderRadius: 'var(--radius-xl)', overflow: 'hidden', boxShadow: shadow,
+        borderRadius: 'var(--radius-frame)', overflow: 'hidden', boxShadow: shadow,
       }}
     >
       <div style={{ position: 'relative', ...thumbBox, background: loading ? 'transparent' : pal.panel, borderBottom: `1px solid ${border}`, overflow: 'hidden' }}>
@@ -60,7 +60,7 @@ export function GalleryCard({
 
       <div style={{ padding: '13px 15px 14px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, height: TITLE_LINE }}>
-          <span style={{ width: 9, height: 9, borderRadius: '999px', background: rule, boxShadow: loading ? 'none' : `0 0 6px rgba(${hue.rgb},.55)`, flexShrink: 0 }} />
+          <span style={{ width: 9, height: 9, borderRadius: '50%', background: rule, boxShadow: loading ? 'none' : `0 0 6px rgba(${hue.rgb},.55)`, flexShrink: 0 }} />
           {loading ? (
             <span className="wm-gc-block" style={{ height: 13, width: '62%' }} />
           ) : (
@@ -76,8 +76,8 @@ export function GalleryCard({
               <span style={{ fontFamily: 'var(--font-text)', fontVariantNumeric: 'tabular-nums', fontSize: 11, fontWeight: 600, color: textSecondary, flexShrink: 0 }}>
                 {stats.done}/{stats.total}
               </span>
-              <div style={{ flex: 1, height: 6, borderRadius: '999px', background: pal.track, overflow: 'hidden' }}>
-                <div style={{ width: `${stats.percent}%`, height: '100%', borderRadius: '999px', background: `linear-gradient(90deg, ${pal.gradA}, ${pal.gradB})` }} />
+              <div style={{ flex: 1, height: 6, borderRadius: 'var(--radius-pill)', background: pal.track, overflow: 'hidden' }}>
+                <div style={{ width: `${stats.percent}%`, height: '100%', borderRadius: 'var(--radius-pill)', background: `linear-gradient(90deg, ${pal.gradA}, ${pal.gradB})` }} />
               </div>
               <span style={{ fontSize: 10.5, fontWeight: 600, color: textSecondary, flexShrink: 0 }}>{stats.percent}%</span>
             </>
@@ -88,7 +88,7 @@ export function GalleryCard({
           {loading && <span className="wm-gc-block" style={{ height: 10, width: '45%' }} />}
           {!loading && author && (
             <>
-              <span style={{ width: 20, height: 20, borderRadius: '999px', background: hue.soft, color: textPrimary, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-text)', fontWeight: 700, fontSize: 10, flexShrink: 0 }}>
+              <span style={{ width: 20, height: 20, borderRadius: '50%', background: hue.soft, color: textPrimary, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-text)', fontWeight: 700, fontSize: 10, flexShrink: 0 }}>
                 {author.trim()[0].toUpperCase()}
               </span>
               <span style={{ fontSize: 11, fontWeight: 600, color: textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -120,9 +120,9 @@ export const GALLERY_CARD_CSS = `
   .wm-gc-shot { display:block; width:100%; height:100%; object-fit:cover; }
   .wm-gc-open { text-decoration:none; }
   .wm-gc-open::after { content:''; position:absolute; inset:0; }
-  .wm-gc-badge { position:absolute; right:8px; bottom:8px; padding:3px 9px; border-radius:var(--radius-full);
+  .wm-gc-badge { position:absolute; right:8px; bottom:8px; padding:3px 9px; border-radius:var(--radius-pill);
                  font-family:var(--font-text); font-size:10px; font-weight:800; white-space:nowrap; }
-  .wm-gc-block { display:block; border-radius:var(--radius-sm);
+  .wm-gc-block { display:block; border-radius:var(--radius-pill);
                  background:linear-gradient(90deg, var(--neutral-100) 0%, var(--neutral-200) 50%, var(--neutral-100) 100%);
                  background-size:200% 100%; animation:wm-gc-sweep 2s linear infinite; }
   @keyframes wm-gc-sweep { from { background-position:100% 0; } to { background-position:-100% 0; } }

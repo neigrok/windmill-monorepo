@@ -10,7 +10,7 @@
 .rmHero[data-stage="wide"] .plq { left: 98px; top: 20px; }
 .rmHero[data-stage="narrow"] .plq { left: 8px; top: 20px; }
 .rmHero-toast { position: absolute; left: 50%; top: 486px; transform: translateX(-50%); z-index: 10; padding: 9px 18px;
-                border-radius: var(--radius-full); background: var(--surface-inverse); color: var(--neutral-50);
+                border-radius: var(--radius-surface); background: var(--surface-inverse); color: var(--neutral-50);
                 font-size: 13px; font-weight: 600; line-height: 18px; white-space: nowrap; }
 [data-theme="dark"] .rmHero-toast { border: 1px solid var(--border-strong); background: var(--surface-card); color: var(--text-primary); }
 
@@ -30,7 +30,7 @@
 /* ---- the ready paths, as cards of the room's shelf ---- */
 .rmPaths { display: flex; align-items: center; justify-content: center; gap: 20px; padding: 48px 20px; }
 .rmPaths-card { position: relative; display: flex; flex-direction: column; flex: none; width: 273px; height: 201px; overflow: hidden;
-                border: 1px solid var(--border-subtle); border-radius: var(--look-radius-inner); background: var(--surface-card); }
+                border: 1px solid var(--border-subtle); border-radius: var(--radius-surface); background: var(--surface-card); }
 .rmPaths-rule { flex: none; height: 3px; }
 .rmPaths-thumb { display: block; flex: 1; min-height: 0; padding: 8px 14px 0; background: var(--surface-canvas); border-bottom: 1px solid var(--border-subtle); }
 .rmPaths-thumb .quest-thumb { display: block; width: 100%; height: 100%; }
@@ -52,7 +52,7 @@
 /* ---- a step's page: its state, what it requires and opens, and the workspace that is only the owner's ---- */
 .rmStep { display: flex; align-items: center; justify-content: center; padding: 48px 16px; }
 .rmStep-panel { display: flex; flex-direction: column; box-sizing: border-box; width: 268px; padding: 24px 23px;
-                border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--surface-card); color: var(--text-primary); }
+                border: 1px solid var(--border-subtle); border-radius: var(--radius-frame); background: var(--surface-card); color: var(--text-primary); }
 .rmStep-state { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; line-height: 14px; color: var(--accent-terracotta-600); }
 .rmStep-state i { width: 8px; height: 8px; border-radius: 50%; background: var(--kind-terracotta); }
 .rmStep-name { margin-top: 12px; font-family: var(--font-text); font-weight: 700; font-size: 26px; line-height: 32px; }
@@ -64,20 +64,20 @@
 .rmStep-workspace { display: flex; justify-content: space-between; margin-top: 16px; font-size: 12px; font-weight: 700; line-height: 16px; color: var(--text-secondary); }
 .rmStep-workspace span { font-weight: 600; color: var(--text-tertiary); }
 .rmStep-subtasks { display: flex; flex-direction: column; gap: 14px; margin-top: 10px; padding: 14px 16px; list-style: none;
-                   border-radius: 12px; background: var(--surface-canvas); font-size: 12px; line-height: 16px; font-weight: 700; }
+                   border-radius: var(--radius-surface); background: var(--surface-canvas); font-size: 12px; line-height: 16px; font-weight: 700; }
 .rmStep-subtasks li { position: relative; z-index: 0; display: flex; align-items: center; gap: 10px; }
-.rmStep-subtasks li::before { content: ""; position: absolute; inset: -7px -8px; z-index: -1; border-radius: 8px; background: var(--surface-hover);
+.rmStep-subtasks li::before { content: ""; position: absolute; inset: -7px -8px; z-index: -1; border-radius: var(--radius-mark); background: var(--surface-hover);
                               opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
 [data-pointed] .rmStep-subtasks li:hover::before { opacity: 1; }
 .rmStep-subtasks li.is-done { font-weight: 600; color: var(--text-secondary); }
 .rmStep-box { display: flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px; box-sizing: border-box;
-              border: 1.5px solid var(--border-strong); border-radius: 4px; background: var(--surface-card); color: var(--text-on-accent); }
+              border: 1.5px solid var(--border-strong); border-radius: var(--radius-mark); background: var(--surface-card); color: var(--text-on-accent); }
 .is-done .rmStep-box { border-color: var(--accent-terracotta-600); background: var(--accent-terracotta-600); }
 .rmStep-tally { margin-top: 8px; font-family: var(--font-text); font-variant-numeric: tabular-nums; font-size: 11px; line-height: 14px; color: var(--text-tertiary); }
-.rmStep-note { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--surface-hover); font-size: 12px; line-height: 16px; }
+.rmStep-note { margin-top: 12px; padding: 12px; border-radius: var(--radius-surface); background: var(--surface-hover); font-size: 12px; line-height: 16px; }
 .rmStep-note b { font-size: 11px; font-weight: 700; color: var(--text-secondary); }
 .rmStep-note p { margin-top: 6px; }
-.rmStep-complete { display: flex; align-items: center; justify-content: center; height: 44px; margin-top: 14px; border-radius: var(--radius-full);
+.rmStep-complete { display: flex; align-items: center; justify-content: center; height: 44px; margin-top: 14px; border-radius: var(--radius-pill);
                    background: var(--accent-terracotta-600); color: var(--text-on-accent); font-weight: 700; font-size: 15px; }
 /* The step page has no night drawing: its night colours are the boards' hand mapping. */
 [data-theme="dark"] .rmStep-panel { border-color: #2E2E32; background: #171719; color: #F2F0EB; }
@@ -93,7 +93,7 @@
 .rmFork { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px; padding: 48px 16px; }
 .rmFork-tree { width: 780px; height: 300px; }
 .rmFork-tree .rmTree { transform: scale(1.5); transform-origin: 0 0; }
-.rmFork-pill { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 22px; border-radius: var(--radius-full);
+.rmFork-pill { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 22px; border-radius: var(--radius-pill);
                background: var(--color-brand); color: var(--text-on-accent); font-weight: 800; font-size: 14px; }
 .rmFork[data-stage="narrow"] { gap: 24px; padding: 24px 16px; }
 .rmFork[data-stage="narrow"] .rmFork-tree { width: 326px; height: 200px; }
