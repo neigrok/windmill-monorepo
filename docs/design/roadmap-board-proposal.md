@@ -47,23 +47,24 @@ shape and distance. Both read one roadmap and one model.
 
 | Band | Board | Verbs | Filter | Step | Prerequisites picker |
 |---|---|---|---|---|---|
-| Phone, below 744 | One column; identity top, controls in the bottom band | Title-tap roadmap sheet | Display sheet | Shared document | Full screen |
-| Tablet, 744–1023 | Two columns plus a rail | Compact icon row | Display ⌄ on the row | Shared document | Page |
-| Desktop, 1024 and up | Three columns | Full row | Display ⌄ on the row | Shared document | Page below 1440; anchored panel from 1440 |
+| Phone, below 744 | One column; identity top, controls in the bottom band | The shell head's ⋯ | Display sheet | Shared document | Full screen |
+| Tablet, 744–1023 | Two columns plus a rail | The shell head | Display ⌄ on the row | Shared document | Page |
+| Desktop, 1024 and up | Three columns | The shell head | Display ⌄ on the row | Shared document | Page below 1440; anchored panel from 1440 |
 
 **Phone.** Identity: roadmap title, progress, Board/Graph switch. The bottom band holds the
 segments with counts (*Locked 3 · Up next 2 · Done 3*), then *Find a step*, Display (Sort and Filter by kind
 in one sheet) and a 44px labelled New step at the right thumb. Tapping a segment changes column; there is no column swipe, because the card swipe owns
-horizontal drags. Tapping the title opens the roadmap sheet: Ask AI, Share, Export, Settings. Owners
-land on Board, visitors on Graph.
+horizontal drags. The shell head's ⋯ holds every verb: New step, Ask AI or Coach, Share, Activity, Export and
+Roadmap settings. Tapping the title opens the roadmap sheet: the guide, your roadmaps, New roadmap and Planted in public.
+Owners land on Board, visitors on Graph.
 
 **Tablet.** Locked and Up next take the columns; Done folds into a rail of stacked cards with
 *Show*. Showing a rail swaps which column folds (05.02, 05.03).
 
 **Desktop.** Columns run in flow order, **Locked · Up next · Done**. Up next is weighted: a tinted
-column, an accent dot and a filled count. Each heading carries its count. The verbs row holds
-*Find a step* (`/`), *Ask AI* (⌘K), Share, **New step** and More (Export, Settings, Keyboard
-shortcuts). **Display ⌄** beside *Find a step* holds Sort and Filter by kind; each kind filtered shows as one
+column, an accent dot and a filled count. Each heading carries its count. The room row holds the title ⌄, the progress,
+Board | Graph and *Find a step* (`/` in its tooltip); the verbs live in the shell head: Share, ✦ (Ask AI or Coach, ⌘K),
+**New step** and ⋯ (Activity, Export, Roadmap settings, Keyboard shortcuts). **Display ⌄** beside *Find a step* holds Sort and Filter by kind; each kind filtered shows as one
 removable chip between them. On the Graph, Display highlights a kind and turns the legend and the minimap on, and the
 camera's **Focus ⌄** lists the up-next steps; on the Board the Up next column is its answer.
 
