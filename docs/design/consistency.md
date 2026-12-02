@@ -42,19 +42,18 @@ matching the container does not establish that its inherited text is current.
   `backend/deploy/Caddyfile` answers every page and API path with a 503 and one plain-text sentence,
   "Windmill is down for a planned update and will be back shortly." No board draws it. Draw the page a
   person lands on during a pause, in the brand's voice and both themes, and say what an open tab shows.
-- **Corners off the radius scale.** The scale (`brand-foundations.md`, Corner radii) is drawn by web outside two rooms
+- **Corners off the radius scale.** The scale (`brand-foundations.md`, Corner radii) is drawn by web outside the gym room
   and by the Design System library, whose iOS and Android components bind the `Scale` collection's `radius/pill`
   (443:8), `radius/frame` (443:9), `radius/surface` (443:10) and `radius/mark` (443:11), with iOS cards on
   `ios/radius/card` 22, continuous; Material 3's stock FAB and number field keep their stock shapes. Where it does not
   hold yet:
-  - *Roadmap and gym on web.* `web/src/products/roadmap/` and `web/src/products/gym/` draw the legacy steps
-    (`--radius-sm` … `--radius-full`, `--look-radius-frame` and `--look-radius-inner`, gym's `--gym-card-radius`) and
-    raw values until each room's own pass moves them onto the roles. `web/test/styles/radius.test.js` holds each
-    folder's count of corners off the scale to a ceiling that may only fall (roadmap 283, gym 158); lower it as a pass
-    lands, and retire the legacy block of `web/src/styles/tokens/radius.css` with the last. Roadmap Coach's panel,
-    sheet, page and proposal review (`roadmap/coach/coach.css`, `coach/proposal/proposal.css`) already draw the roles;
-    their boards on the Roadmap Coach page draw the corners from before the scale. For the designer: redraw them on the
-    roles.
+  - *Gym on web.* Roadmap web is on the scale. `web/src/products/gym/` draws the legacy steps (`--radius-sm` …
+    `--radius-full`, its own `--gym-card-radius`) and raw values until its pass moves them onto the roles.
+    `web/test/styles/radius.test.js` holds every other folder, roadmap's included, to no corner off the scale and the
+    gym folder to a ceiling that may only fall (158); lower it as the pass lands, and retire the legacy block of
+    `web/src/styles/tokens/radius.css` with it. The roadmap room draws the roles in Roadmap Coach's panel, sheet, page
+    and proposal review too, while their boards on the Roadmap Coach page draw the corners from before the scale. For
+    the designer: redraw those boards on the roles.
   - *iOS and Android.* Both apps draw their own corners until their radius pass (dogfood node
     `radius-scale-native`).
 - **The roadmap Board and step page against the Instrument boards.** The web differs from I.01, I.02 and I.13 (Roadmap

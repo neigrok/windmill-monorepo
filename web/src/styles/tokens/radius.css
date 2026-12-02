@@ -6,7 +6,7 @@
   --radius-mark: 6px;
 }
 
-/* The legacy scale: read only by products/roadmap and products/gym until their own pass moves them onto the roles. */
+/* The legacy scale: read only by products/gym until its own pass moves it onto the roles. */
 :root {
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -14,6 +14,4 @@
   --radius-xl: 24px;
   --radius-2xl: 32px;
   --radius-full: 999px;
-  --look-radius-frame: var(--radius-frame);
-  --look-radius-inner: var(--radius-surface);
 }
