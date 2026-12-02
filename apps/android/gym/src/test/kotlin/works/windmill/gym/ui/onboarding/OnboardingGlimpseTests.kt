@@ -1,6 +1,7 @@
 package works.windmill.gym.ui.onboarding
 
 import works.windmill.gym.ui.GymMaterial
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.provider.Settings
@@ -17,6 +18,12 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.activity.ComponentActivity
 import org.junit.Assert.assertEquals
@@ -31,6 +38,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import works.windmill.gym.ui.GymSkin
 import works.windmill.platform.design.LocalWindmillDark
+import works.windmill.platform.i18n.AppLanguage
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xhdpi")
@@ -96,6 +104,20 @@ class OnboardingGlimpseTests {
                 assertEquals(palette.setDone.toArgb(), picturePixel("gym_picture", 317f, 138f))
             }
         }
+    }
+
+    @Test
+    fun everyShippedLanguageKeepsTheRoomsWordsInTheirColumnAndTheCard() {
+        val measurer = TextMeasurer(createFontFamilyResolver(compose.activity), Density(1f, 1f), LayoutDirection.Ltr)
+        val overflowing = AppLanguage.shipped.flatMap { locale ->
+            val resources = compose.activity.createConfigurationContext(
+                Configuration(compose.activity.resources.configuration).apply { setLocale(locale) }).resources
+            ROOM_TITLES.map { Triple(resources.getString(it), roomTitleStyle, 1) } + ROOM_LINES.map { Triple(resources.getString(it), roomLineStyle, 2) }
+        }.mapNotNull { (words, style, lines) ->
+            val layout = measurer.measure(AnnotatedString(words), style, constraints = Constraints(maxWidth = ROOM_WORDS_WIDTH))
+            "$words: ${layout.lineCount} lines, ${layout.size.width} wide".takeIf { layout.lineCount > lines || layout.size.width > ROOM_WORDS_WIDTH }
+        }
+        assertEquals(emptyList<String>(), overflowing)
     }
 
     @Test

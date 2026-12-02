@@ -63,6 +63,21 @@ import works.windmill.platform.design.WindmillMotion
 private val easeStandard = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
 private val easeGlow = CubicBezierEasing(0.45f, 0f, 0.15f, 1f)
 
+// The three rooms' card: its words stand from x 36 and wrap 8 short of x 240, where each room's picture starts, so a
+// language with longer words takes a second line instead of running under the picture. The 100-high card holds a title
+// line and two lines of a room's line.
+internal const val ROOM_WORDS_LEFT = 36f
+internal const val ROOM_WORDS_WIDTH = 196
+internal val ROOM_TITLES = listOf(R.string.onboarding_glimpse_roadmap, R.string.onboarding_glimpse_journal, R.string.onboarding_glimpse_gym)
+internal val ROOM_LINES = listOf(R.string.onboarding_glimpse_roadmap_line, R.string.onboarding_glimpse_journal_line, R.string.onboarding_glimpse_gym_line)
+internal val roomTitleStyle = glimpseStyle(18, FontWeight.ExtraBold, lineHeight = 22)
+internal val roomLineStyle = glimpseStyle(13, FontWeight.Normal, lineHeight = 18)
+
+internal fun glimpseStyle(size: Int, weight: FontWeight, lineHeight: Int, tracking: Float = 0f) = TextStyle(
+    fontFamily = FontFamily.Default, fontWeight = weight, fontFeatureSettings = "tnum", fontSize = size.sp, lineHeight = lineHeight.sp,
+    letterSpacing = tracking.sp, platformStyle = PlatformTextStyle(includeFontPadding = false),
+)
+
 @Composable
 fun OnboardingGlimpse(page: Int, active: Boolean, reducedMotion: Boolean, modifier: Modifier = Modifier) {
     val dark = LocalWindmillDark.current
@@ -204,15 +219,10 @@ private class GlimpsePainter(
         weight: FontWeight = FontWeight.Normal,
         width: Int = 354, lineHeight: Int = size + 4, tracking: Float = 0f,
         centered: Boolean = false, right: Boolean = false,
-    ) {
-        val layout = measurer.measure(
-            AnnotatedString(content),
-            TextStyle(
-                fontFamily = FontFamily.Default, fontWeight = weight, fontFeatureSettings = "tnum", fontSize = size.sp, lineHeight = lineHeight.sp,
-                letterSpacing = tracking.sp, platformStyle = PlatformTextStyle(includeFontPadding = false),
-            ),
-            constraints = Constraints(maxWidth = width),
-        )
+    ) = text(content, x, y, glimpseStyle(size, weight, lineHeight, tracking), color, width, centered, right)
+
+    fun text(content: String, x: Float, y: Float, style: TextStyle, color: Color, width: Int = 354, centered: Boolean = false, right: Boolean = false) {
+        val layout = measurer.measure(AnnotatedString(content), style, constraints = Constraints(maxWidth = width))
         val left = when {
             centered -> x - layout.size.width / 2f
             right -> x - layout.size.width
@@ -390,10 +400,8 @@ private class GlimpsePainter(
                 card(100f, palette.canvas, palette.line, 20f) {
                     val dot = when (index) { 0 -> terracotta; 1 -> lamp; else -> accent }
                     draw.drawCircle(dot, 3.5f, Offset(24f, 33f))
-                    text(resources.getString(listOf(R.string.onboarding_glimpse_roadmap, R.string.onboarding_glimpse_journal, R.string.onboarding_glimpse_gym)[index]), 36f, 22f, 18, palette.ink,
-                        FontWeight.ExtraBold, lineHeight = 22)
-                    text(resources.getString(listOf(R.string.onboarding_glimpse_roadmap_line, R.string.onboarding_glimpse_journal_line, R.string.onboarding_glimpse_gym_line)[index]),
-                        36f, 50f, 13, palette.dim, lineHeight = 18)
+                    text(resources.getString(ROOM_TITLES[index]), ROOM_WORDS_LEFT, 22f, roomTitleStyle, palette.ink, ROOM_WORDS_WIDTH)
+                    text(resources.getString(ROOM_LINES[index]), ROOM_WORDS_LEFT, 50f, roomLineStyle, palette.dim, ROOM_WORDS_WIDTH)
                     when (index) {
                         0 -> {
                             val root = Offset(258f, 50f)

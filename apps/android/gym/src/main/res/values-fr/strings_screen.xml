@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="gym_screen_back_to">Retour à %1$s</string>
+    <string name="gym_screen_back_to">Retour : %1$s</string>
     <string name="gym_screen_open_account">ouvrir ton compte</string>
     <string name="gym_screen_your_account">Ton compte</string>
 </resources>
