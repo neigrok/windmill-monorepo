@@ -8,7 +8,7 @@ import sys
 # What each iOS CI run tests, one lane per simulator. A pull request runs the App's unit tests in one lane and the smoke methods
 # with SyncProbe's own tests in another; main and iOS nightly run every standard UI class exactly once across two lanes balanced
 # on measured class times, the unit tests in one and SyncProbe's tests in the other, and iOS nightly adds the nightly classes in
-# a third.
+# a third. A pull request that changes only the App's own files skips iOS CI's packages job.
 
 SMOKE = {
     "OnboardingFlowTests": ["testFirstLaunchFourScreensThenWhereToStart"],
@@ -78,6 +78,15 @@ def lanes(run):
     raise SystemExit(f"Unknown run {run!r}: pull-request, main or nightly.")
 
 
+# The packages job reads three kinds of App file: the layering test judges the App's project, the domain kit's tests run the
+# App's tools, and the SyncProbe build compiles the App folders SyncProbe's project names. A list shorter than the pull
+# request's count of changed files is cut off, so it runs the job.
+def needs_packages(changed, expected, probe_project):
+    probe = [f"apps/ios/App/{folder}/" for folder in re.findall(r"path: \.\./App/(\S+)", probe_project)]
+    read = ("apps/ios/App/project.yml", "apps/ios/App/Tools/", *probe)
+    return len(changed) != expected or any(not path.startswith("apps/ios/App/") or path.startswith(read) for path in changed)
+
+
 def differences(expected, actual):
     missing, extra = sorted(set(expected) - set(actual)), sorted(set(actual) - set(expected))
     twice = sorted(name for name, count in Counter(actual).items() if count > 1)
@@ -110,10 +119,16 @@ def main():
     commands.add_parser("check", help="Every standard UI class runs once on main, the opt-in ones keep their guards, every smoke method exists.")
     listing = commands.add_parser("lanes", help="The run's lanes as JSON, for a workflow matrix.")
     listing.add_argument("run", choices=["pull-request", "main", "nightly"])
+    packages = commands.add_parser("packages", help="Whether a pull request needs the packages job: true or false.")
+    packages.add_argument("--changed-files", type=int, required=True, help="The pull request's count of changed files.")
     arguments = parser.parse_args()
     if arguments.command == "check":
         check(Path(__file__).resolve().parents[1] / "UITests")
         print(f"UI lanes: {sum(map(len, FULL.values()))} classes run once on main, {sum(map(len, SMOKE.values()))} smoke methods exist.")
+    elif arguments.command == "packages":
+        probe_project = (Path(__file__).resolve().parents[2] / "SyncProbe/project.yml").read_text()
+        changed = [line.strip() for line in sys.stdin if line.strip()]
+        print("true" if needs_packages(changed, arguments.changed_files, probe_project) else "false")
     else:
         json.dump(lanes(arguments.run), sys.stdout)
         print()
