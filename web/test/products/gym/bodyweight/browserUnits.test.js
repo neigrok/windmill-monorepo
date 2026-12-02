@@ -44,7 +44,7 @@ window.openRoom = async ({ response, now, seed, settings }) => {
   syncSession.publish({ engine, ready: true, signedIn: true, online: false, error: false });
   function Room() { return React.createElement(LogList, { log: useTrainingLog(), hash: '#/gym/log?only=bodyweight' }); }
   window.reactRoot = createRoot(document.getElementById('root'));
-  reactRoot.render(React.createElement(settings ? GymSettingsSection : Room));
+  reactRoot.render(settings ? React.createElement(GymSettingsSection, { id: 'gym', title: 'Gym' }) : React.createElement(Room));
 };
 window.incomingUnits = (units) => engine.write(null, (device) => {
   device.activeReplica.putConfirmed('self/gym', { t: 'prefs', id: 'prefs', seq: 3, f: { units: [units, '2:0:srv'] } });
@@ -89,7 +89,7 @@ async function open(context, errors, { seed = true, settings = false } = {}) {
   await page.goto(`${origin}/bodyweight-units-test`);
   await page.waitForFunction(() => window.entryReady);
   await page.evaluate((options) => openRoom(options), { response, now, seed, settings });
-  if (settings) await page.getByRole('group', { name: 'Weight units' }).waitFor();
+  if (settings) await page.getByRole('radiogroup', { name: 'Weight units' }).waitFor();
   else {
     await page.getByRole('button', { name: '80 kg · 15 Jan', exact: true }).click();
     assert.equal(await page.getByRole('textbox', { name: 'Bodyweight in kg', exact: true }).inputValue(), '80');
@@ -131,14 +131,14 @@ test('Chromium: offline settings in another tab update the chart and open correc
     const chart = await open(context, errors);
     const settings = await open(context, errors, { seed: false, settings: true });
     await context.setOffline(true);
-    await settings.getByRole('button', { name: 'lb', exact: true }).click();
+    await settings.getByRole('radio', { name: 'lb', exact: true }).click();
     await chart.waitForFunction(() => engine.observe('self/gym').getSnapshot().drawn
       .find((row) => row.t === 'prefs').f.units[0] === 'lb');
     assert.deepEqual(await Promise.all([chart, settings].map((page) => page.evaluate(() => ({
       browserOnline: navigator.onLine, engineOnline: engine.online,
     })))), [{ browserOnline: false, engineOnline: false }, { browserOnline: false, engineOnline: false }]);
     await assertPounds(chart);
-    assert.equal(await settings.getByRole('button', { name: 'lb', exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await settings.getByRole('radio', { name: 'lb', exact: true }).getAttribute('aria-checked'), 'true');
     await chart.getByRole('textbox', { name: 'Bodyweight in lb', exact: true }).fill('200');
     await chart.getByRole('button', { name: 'Save', exact: true }).click();
     await chart.getByRole('dialog', { name: 'Fix weigh-in', exact: true }).waitFor({ state: 'hidden' });

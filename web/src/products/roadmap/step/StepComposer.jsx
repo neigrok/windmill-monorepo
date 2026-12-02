@@ -9,9 +9,23 @@ import { PrerequisitePicker } from './PrerequisitePicker.jsx';
 import { KindChoice } from '../board/BoardControls.jsx';
 import { coverBeneath, useComposerFocus, useComposerViewport } from './composerFocus.js';
 import { DiscardDraft } from './DiscardDraft.jsx';
-import { StepIcons } from './StepIcons.jsx';
 import { COLUMN_TITLES, COMPOSER, SAVE_FAILURE, STEP_DETAIL, prerequisiteNames } from '../copy.js';
 import './composer.css';
+
+// The column a new step will land in, drawn in Lucide's geometry in currentColor.
+const placementGlyph = (children) => () => (
+  <svg width={18} height={18} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth={1.35} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    {children}
+  </svg>
+);
+const PLACEMENT_GLYPHS = {
+  done: placementGlyph(<path d="M15 4.5L6.75 12.75L3 9" />),
+  upNext: placementGlyph(<circle cx="9" cy="9" r="6" strokeWidth={1.5} />),
+  locked: placementGlyph(<>
+    <path d="M3.75 8.25H14.25C15.0784 8.25 15.75 8.92157 15.75 9.75V15C15.75 15.8284 15.0784 16.5 14.25 16.5H3.75C2.92157 16.5 2.25 15.8284 2.25 15V9.75C2.25 8.92157 2.92157 8.25 3.75 8.25Z" />
+    <path d="M5.25 8.25V5.25C5.25 4.25544 5.64509 3.30161 6.34835 2.59835C7.05161 1.89509 8.00544 1.5 9 1.5C9.99456 1.5 10.9484 1.89509 11.6517 2.59835C12.3549 3.30161 12.75 4.25544 12.75 5.25V8.25" />
+  </>),
+};
 
 export function StepComposer({ tree, completed, legend, band, onCreate, onClose, savingBlocked = false }) {
   const phone = band === 'phone';
@@ -43,7 +57,7 @@ export function StepComposer({ tree, completed, legend, band, onCreate, onClose,
   const pickerLayout = phone ? 'phone' : widePickerLayout;
   const pickerPage = pickerOpen && pickerLayout !== 'panel';
   const placement = draft.placement(tree, completed);
-  const PlacementIcon = { locked: StepIcons.rowLocked, upNext: StepIcons.rowUpNext, done: StepIcons.rowDone }[placement.column] ?? StepIcons.rowUpNext;
+  const PlacementIcon = PLACEMENT_GLYPHS[placement.column] ?? PLACEMENT_GLYPHS.upNext;
   const kinds = kindChoices(legend);
   const prerequisiteLabels = draft.prerequisites.map((id) => {
     const label = tree.nodesById.get(id).label;

@@ -42,10 +42,11 @@ for (const width of phones) {
     try {
       assert.deepEqual(await page.evaluate(() => [window.longPress, window.editTap]), [null, null]);
       await page.evaluate(() => window.scene.activate('dock'));
-      await page.getByRole('button', { name: 'Edit prerequisites', exact: true }).click();
+      await page.getByRole('button', { name: /^Requires/ }).click();
+      await page.getByRole('button', { name: 'Edit requirements', exact: true }).click();
       await page.getByRole('checkbox', { name: /^Read the wind/ }).click();
       await page.getByRole('checkbox', { name: /^Choose a course/ }).click();
-      await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
       await page.getByRole('article', { name: 'Leave the dock', exact: true }).waitFor();
       await landed(page, () => window.session.treeData().nodes.find(({ id }) => id === 'dock').prerequisites, ['course']);
       assert.deepEqual(errors, []);

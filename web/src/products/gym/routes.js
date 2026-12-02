@@ -2,6 +2,7 @@
 // hash grammar.
 
 import { createElement, lazy } from 'react';
+import { Dumbbell } from 'lucide-react';
 import { gymLandingHead } from './marketing/landingHead.js';
 import { sharedLogTokenOf, sharedTokenOf } from './log.js';
 import { adoptGymDeviceRows, createGymApi, gymCommandResult, gymDeviceWork, gymLiveHint, signInWork, watchBrowserCopies } from './gymRuntime.js';
@@ -78,12 +79,9 @@ export const gymRoutes = {
     // As the sign-out is decided, the rows Coach keeps that its finish takes: the mark, and the pictures no unsent question names.
     signOutForgets: (engine) => coachKeeps(engine, (key) => key === 'runningTurn' || key === 'runningRound' || key.startsWith('picture:'))
       ? import('./coach/coachTurns.js').then((coach) => coach.coachRowsToForget(engine)) : null },
-  // `main`: the product zone, with gym's own dials and its Notes door — not `data`, which sits
-  // beside the account's close. They run on the browser's own copy, so signed out shows them too.
-  settingsSections: {
-    main: [GymSettingsSection],
-    signedOut: [GymSettingsSection],
-  },
+  // Gym's one section of Settings and its rail mark: its own dials and its Notes door. The dials run on the browser's own
+  // copy, so the section runs signed out too. The gym has no export.
+  settingsSections: { section: GymSettingsSection, icon: Dumbbell, signedOut: true },
   landing: {
     head: gymLandingHead,
     href: '/gym',

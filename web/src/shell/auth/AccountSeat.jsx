@@ -182,7 +182,7 @@ export function AccountSeat({ user, status, size = 36, onSignIn, onSignOut, onSe
                 {mine && <MenuRow label={mine.label} detail={mine.count != null ? String(mine.count) : null} onSelect={() => choose(mine.onSelect)} />}
                 {offered.map((row, index) => <OfferedRow key={index} row={row} onSelect={() => hand(row.onSelect)} />)}
                 {onConnect && <MenuRow label={t('shell.connect.title')} onSelect={() => choose(onConnect)} />}
-                <MenuRow label={t('shell.settings.title')} onSelect={() => choose(onSettings)} />
+                <MenuRow label={t('shell.account.settings')} onSelect={() => choose(onSettings)} />
                 <MenuRow label={t('shell.auth.signOut')} onSelect={() => choose(onSignOut)} />
               </div>
               {footer && (

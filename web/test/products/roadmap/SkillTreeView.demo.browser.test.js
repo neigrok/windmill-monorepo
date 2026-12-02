@@ -287,7 +287,7 @@ async function visitDemo({ account = null } = {}) {
 }
 
 // What the demo's coached step page says, and what the visit tells, the same signed in or out.
-const STEP = 'Learn to sail\nStep\nOpen in Graph\nPractice\nDone\nRig the boat yourself\nDescription\nRequires\n1 of 1 done\nFirst time on board\nDone\nOpens\n2 steps\nJibing\nUp next\nTacking\nUp next\nHistory\nHistory\nToday\nY\nYou completed Rig the boat yourself\nnow\nShared step';
+const STEP = 'Rig the boat yourself\nDone\n·\nPractice\nRelated\nRequires\n1\nOpens\n2\nHistory\n1';
 const EVENTS = [
   `demo_open {"treeId":"${DEMO_TREE_ID}"}`,
   'roadmap_view_open {"view":"graph","band":"desktop","role":"demo","door":"default"}',

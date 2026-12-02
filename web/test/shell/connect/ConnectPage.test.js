@@ -99,10 +99,10 @@ test('API key fallback remains reachable with sign-in requirements and a named d
   summary().props.onClick();
   assert.equal(summary().props['aria-expanded'], true);
   assert.equal(body().props.hidden, false);
-  const panel = elementsOf(body()).find((item) => item.type?.name === 'McpKeyPanel');
-  assert.equal(panel.props.signedIn, false);
-  assert.equal(panel.props.onRequireSignIn, open);
-  assert.equal(elementsOf(body()).find((item) => item.type === 'a').props.href, '#/settings');
+  const panel = elementsOf(body()).find((item) => item.type?.name === 'KeyCreate');
+  assert.deepEqual({ door: panel.props.door, signedIn: panel.props.signedIn, opensTheSignInDoor: panel.props.onRequireSignIn === open },
+    { door: 'connect', signedIn: false, opensTheSignInDoor: true });
+  assert.equal(elementsOf(body()).find((item) => item.type === 'a').props.href, '/app/settings#ai');
 });
 
 

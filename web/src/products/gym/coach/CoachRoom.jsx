@@ -3,6 +3,7 @@ import { ArrowUpRight, BookOpen, ChevronRight, CircleCheck, History as HistoryIc
 import { Button, Dialog, Menu, useMediaQuery } from '../../../design-system/index.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { pictureSource } from '../../../platform/agent/pictures.js';
+import { navigate } from '../../../shell/navigation.js';
 import { useSyncEngine } from '../../../platform/sync/react.js';
 import { CoachThread } from '../domain/coach/conversation.js';
 import { Note } from '../domain/notes.js';
@@ -80,7 +81,7 @@ export function CoachRoom({ log, threadId = null }) {
             <Menu label={t('gym.coach.moreOptions')} items={[
               { label: t('gym.coach.notes'), run: () => { window.location.hash = NOTES_HREF; } },
               { label: t('gym.coach.connectedLog'), run: () => { window.location.href = CONNECT_HREF; } },
-              { label: t('gym.coach.account'), run: () => { window.location.hash = '#/settings'; } },
+              { label: t('gym.coach.settings'), run: () => navigate('/app/settings') },
               { label: t('gym.coach.newChat'), run: () => { window.location.hash = COACH_HREF; } },
               ...(threadId ? [{ label: t('gym.coach.history.delete'), run: () => deleteConversation(log, turns, threadId, true) }] : []),
             ]} />

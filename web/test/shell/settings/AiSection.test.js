@@ -47,29 +47,34 @@ function installHost(t, allowanceHandler) {
   };
 }
 
+// The section as drawn, its own parts opened; the tools' and the keys' groups, which read their own servers, left as they are.
 function expand(node) {
   if (node == null || typeof node !== 'object') return node;
   if (Array.isArray(node)) return node.map(expand);
   if (!React.isValidElement(node)) return node;
+  if (['ConnectedTools', 'ApiKeys'].includes(node.type?.name)) return node;
   if (typeof node.type === 'function') return expand(node.type(node.props));
   return { ...node, props: { ...node.props, children: expand(node.props.children) } };
 }
 
-test('AllowanceSection hides completely on 503 ai_allowance_disabled', async (t) => {
+test('AI & connections draws no meter on 503 ai_allowance_disabled, and its purpose names only the tools', async (t) => {
   installHost(t, async () => ({
     ok: false,
     status: 503,
     json: async () => ({ error: 'AI allowances are not enabled.', code: 'ai_allowance_disabled' }),
   }));
-  const { AllowanceSection } = await loadScreen('shell/settings/AllowanceSection.jsx');
-  const view = renderHook(t, () => AllowanceSection(), { context: { user: { id: 'account-A' } } });
+  const { AiSection } = await loadScreen('shell/settings/AiSection.jsx');
+  const view = renderHook(t, () => AiSection(), { context: { user: { id: 'account-A' } } });
   assert.equal(textOf(expand(view.tree)).includes('Checking…'), true);
   await settle();
-  assert.equal(view.tree, null);
+  const drawn = expand(view.tree);
+  assert.equal(elementsOf(drawn).some((el) => el.props?.role === 'meter' || el.props?.className === 'wm-settings-group'), false);
+  assert.equal(textOf(drawn).includes('The tools that reach your account.'), true);
+  assert.equal(textOf(drawn).includes('AI allowance'), false);
   view.unmount();
 });
 
-test('AllowanceSection shows unavailable + Retry on error (never $0) and emits plan_retry on retry', async (t) => {
+test('the allowance shows unavailable + Retry on error (never $0) and emits plan_retry on retry', async (t) => {
   let attempt = 0;
   const host = installHost(t, async () => {
     attempt += 1;
@@ -96,8 +101,8 @@ test('AllowanceSection shows unavailable + Retry on error (never $0) and emits p
     };
   });
 
-  const { AllowanceSection } = await loadScreen('shell/settings/AllowanceSection.jsx');
-  const view = renderHook(t, () => AllowanceSection(), { context: { user: { id: 'account-A' } } });
+  const { AiSection } = await loadScreen('shell/settings/AiSection.jsx');
+  const view = renderHook(t, () => AiSection(), { context: { user: { id: 'account-A' } } });
   await settle();
 
   const errDom = expand(view.tree);
@@ -121,13 +126,13 @@ test('AllowanceSection shows unavailable + Retry on error (never $0) and emits p
   assert.equal(meter.props['aria-valuemax'], 7);
   assert.equal(meter.props['aria-valuetext'], expectedText);
   assert.equal(textOf(readyDom).includes(expectedText), true);
-  assert.equal(textOf(readyDom).includes(`Until ${shortDayMonth(1798970400000)}`), true);
-  const fill = elementsOf(readyDom).find((el) => el.props?.className === 'wm-allowance-fill');
+  assert.equal(textOf(readyDom).includes(`Until ${shortDayMonth(1798970400000)}. Hand editing and on-device search never spend it.`), true);
+  const fill = elementsOf(readyDom).find((el) => el.props?.className === 'wm-settings-fill');
   assert.equal(fill.props.style.width, `${(4.6 / 7) * 100}%`);
   view.unmount();
 });
 
-test('AllowanceSection shows Resets date for free calendar month, handles $0 with no danger color, and refreshes on focus', async (t) => {
+test('the allowance shows its Resets date for free calendar month, handles $0 with no danger color, and refreshes on focus', async (t) => {
   let remaining = '0.000000000';
   let calls = 0;
   const host = installHost(t, async () => {
@@ -152,17 +157,17 @@ test('AllowanceSection shows Resets date for free calendar month, handles $0 wit
     };
   });
 
-  const { AllowanceSection } = await loadScreen('shell/settings/AllowanceSection.jsx');
-  const view = renderHook(t, () => AllowanceSection(), { context: { user: { id: 'account-A' } } });
+  const { AiSection } = await loadScreen('shell/settings/AiSection.jsx');
+  const view = renderHook(t, () => AiSection(), { context: { user: { id: 'account-A' } } });
   await settle();
   assert.equal(calls, 1);
 
   const zeroDom = expand(view.tree);
   assert.equal(textOf(zeroDom).includes(`${formatMoney(0, 'USD')} left of ${formatMoney(0.5, 'USD')}`), true);
-  assert.equal(textOf(zeroDom).includes(`Resets ${shortDayMonth(1793491200000)}`), true);
-  const fill = elementsOf(zeroDom).find((el) => el.props?.className === 'wm-allowance-fill');
+  assert.equal(textOf(zeroDom).includes(`Resets ${shortDayMonth(1793491200000)}. Hand editing and on-device search never spend it.`), true);
+  const fill = elementsOf(zeroDom).find((el) => el.props?.className === 'wm-settings-fill');
   assert.equal(fill.props.style.width, '0%');
-  const hasDanger = elementsOf(zeroDom).some((el) => JSON.stringify(el.props?.style ?? {}).includes('danger'));
+  const hasDanger = elementsOf(zeroDom).some((el) => /danger|failed/.test(`${el.props?.className ?? ''} ${JSON.stringify(el.props?.style ?? {})}`));
   assert.equal(hasDanger, false);
 
   remaining = '0.500000000';
@@ -173,12 +178,12 @@ test('AllowanceSection shows Resets date for free calendar month, handles $0 wit
   view.unmount();
 });
 
-test('AllowanceSection resets to checking and refetches when the signed-in account changes', async (t) => {
+test('the allowance resets to checking and refetches when the signed-in account changes', async (t) => {
   const resolvers = [];
   installHost(t, () => new Promise((resolve) => { resolvers.push(resolve); }));
-  const { AllowanceSection } = await loadScreen('shell/settings/AllowanceSection.jsx');
+  const { AiSection } = await loadScreen('shell/settings/AiSection.jsx');
   const authContext = { user: { id: 'account-A' } };
-  const view = renderHook(t, () => AllowanceSection(), { context: authContext });
+  const view = renderHook(t, () => AiSection(), { context: authContext });
 
   resolvers[0]({
     ok: true,

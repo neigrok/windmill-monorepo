@@ -65,7 +65,6 @@
   "shell.landingHead.what": "AI-এর সঙ্গে কাজ করার জন্য তৈরি ওয়ার্কআউট লগ, স্কিল ট্রি আর জার্নাল।",
   "shell.list.pair": "{first} ও {last}",
   "shell.list.series": "{first}, {rest}",
-  "shell.settings.title": "অ্যাকাউন্ট সেটিংস",
   "shell.signIn.checkEmail": "আপনার ইমেইল দেখুন",
   "shell.signIn.differentEmail": "অন্য ইমেইল ব্যবহার করুন",
   "shell.signIn.emailPlaceholder": "you@example.com",

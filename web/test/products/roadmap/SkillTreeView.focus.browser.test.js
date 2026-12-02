@@ -23,7 +23,7 @@ hostTest('Chromium: Graph Find hands off without replacing the row or losing inp
   } finally { await page.close(); }
 });
 
-hostTest('Chromium: the head\'s Share, Ask AI and ⋯ return focus; Export downloads and Roadmap settings opens the roadmap\'s sections', async () => {
+hostTest('Chromium: the head\'s Share, Ask AI and ⋯ return focus; Export downloads and Settings opens the page on the roadmap\'s section', async () => {
   const { page, errors } = await openHost({ shell: true });
   const focused = (name) => page.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, name);
   try {
@@ -46,7 +46,7 @@ hostTest('Chromium: the head\'s Share, Ask AI and ⋯ return focus; Export downl
     assert.equal((await download).suggestedFilename(), 'learn-to-sail-5a110000.md');
     await focused('More actions');
     assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_export')), [{ name: 'roadmap_export', props: { outcome: 'done', door: 'more' } }]);
-    await chooseInHead(page, 'Roadmap settings');
+    await chooseInHead(page, 'Settings');
     await page.waitForFunction(() => location.pathname === '/app/settings' && location.hash === '#roadmap');
     assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_verb')), [
       ['share', 'head'], ['askAI', 'head'], ['more', 'head'], ['shortcuts', 'more'], ['more', 'head'], ['export', 'more'], ['more', 'head'], ['settings', 'more'],
@@ -100,9 +100,11 @@ hostTest('Chromium: Graph document completion and Undo recover focus to their st
   try {
     await page.evaluate(() => window.scene.activate('wind'));
     await page.getByRole('button', { name: 'Complete', exact: true }).click();
-    await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await page.waitForFunction(() => document.activeElement?.matches('.st-board-step-status'));
-    assert.equal(await page.locator('.st-board-step-status-label').textContent(), 'Up next');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.locator('.st-board-step-status--upNext').waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches('.st-board-step-status'));
+    assert.equal(await page.locator('.st-board-step-status').textContent(), 'Up next');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

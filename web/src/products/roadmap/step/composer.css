@@ -902,6 +902,39 @@
 .st-board-tree-picker.st-board-picker--phone .st-board-picker-search {
   border-radius: var(--radius-pill);
 }
+/* The tree picker's Attach, Fork and Cancel. */
+.st-board-step-action {
+  min-height: 52px;
+  padding: 0 20px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-text);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 24px;
+  cursor: pointer;
+}
+.st-board-step-action--primary {
+  border: 1px solid transparent;
+  background: var(--color-brand);
+  color: var(--text-on-accent);
+  box-shadow: var(--shadow-sm);
+}
+.st-board-step-action--primary:hover {
+  background: var(--color-brand-hover);
+}
+.st-board-step-action--secondary {
+  border: 1px solid var(--border-default);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-xs);
+}
+.st-board-step-action--secondary:hover {
+  background: var(--surface-hover);
+}
+.st-board-step-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 .st-board-picker--phone .st-board-step-action {
   min-height: 44px;
 }

@@ -94,5 +94,8 @@
   "roadmap.scene.subtaskCourse": "Jaga haluan tetap stabil",
   "roadmap.scene.subtaskCross": "Melintasi arah angin",
   "roadmap.scene.subtaskChain": "Rangkai belasan putaran haluan",
-  "roadmap.scene.stepNote": "Lihat ke arah tujuanmu. Perahu mengikuti pandanganmu."
+  "roadmap.scene.stepNote": "Lihat ke arah tujuanmu. Perahu mengikuti pandanganmu.",
+  "roadmap.step.myWorkspace": "Ruang kerjaku",
+  "roadmap.step.opensCount": "{count, plural, other {# langkah}}",
+  "roadmap.step.requiresDone": "{done} dari {total} selesai"
 }

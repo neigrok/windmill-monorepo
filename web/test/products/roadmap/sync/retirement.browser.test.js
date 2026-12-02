@@ -274,7 +274,7 @@ test('Chromium: the retired socket keeps a typed draft and every edit, reloads o
     assert.equal(backend.documents, 1, 'no reload while the draft is open');
     assert.equal(await page.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Read the gusts');
 
-    await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+    await page.getByRole('textbox', { name: 'Name', exact: true }).press('Enter');
     await until(() => backend.documents === 2, 'the reload once the page is idle');
     await page.getByRole('article', { name: 'Read the gusts', exact: true }).waitFor();
     await until(() => backend.probes === 2, 'the reloaded page’s probe');

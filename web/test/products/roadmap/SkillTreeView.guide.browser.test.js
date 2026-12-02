@@ -272,7 +272,7 @@ for (const role of ['owner', 'reader']) {
       assert.deepEqual(await entry.evaluate((node) => ({ mounted: node.isConnected, inIdentity: !!node.closest('.st-roadmap-identity'), inert: !!node.closest('[inert]') })),
         { mounted: true, inIdentity: true, inert: true });
       assert.equal(await entry.isVisible(), false);
-      await step.getByRole('button', { name: STEP_DETAIL.close, exact: true }).click();
+      await page.locator('.st-step-bar').getByRole('button', { name: STEP_DETAIL.close, exact: true }).click();
       await step.waitFor({ state: 'detached' });
       await page.locator(door).waitFor();
       assert.equal(await entry.evaluate((node, selector) => node === document.querySelector(selector) && !node.closest('[inert]'), door), true);

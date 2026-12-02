@@ -354,7 +354,6 @@
   "gym.coach.moreOptions": "Mais opções do Coach",
   "gym.coach.notes": "Notas",
   "gym.coach.connectedLog": "Registro conectado",
-  "gym.coach.account": "Conta",
   "gym.coach.newChat": "Nova conversa",
   "gym.coach.subtitle": "Lê seu registro · ajuda a planejar os treinos",
   "gym.coach.stopping": "Parando…",
@@ -764,5 +763,6 @@
   "gym.logbook.repsCell": "{movement} série {ordinal} repetições",
   "gym.logbook.setNotAddedPlain": "A série não foi adicionada.",
   "gym.logbook.noWeighInsIn": "Nenhuma pesagem em {date}.",
-  "gym.finish.backToLog": "Registro"
+  "gym.finish.backToLog": "Registro",
+  "gym.coach.settings": "Configurações"
 }

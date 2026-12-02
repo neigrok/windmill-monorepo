@@ -354,7 +354,6 @@
   "gym.coach.moreOptions": "Plus d’options Coach",
   "gym.coach.notes": "Notes",
   "gym.coach.connectedLog": "Carnet connecté",
-  "gym.coach.account": "Compte",
   "gym.coach.newChat": "Nouvelle conversation",
   "gym.coach.subtitle": "Lit ton carnet · aide à planifier l’entraînement",
   "gym.coach.stopping": "Arrêt…",
@@ -764,5 +763,6 @@
   "gym.logbook.repsCell": "{movement}, répétitions de la série {ordinal}",
   "gym.logbook.setNotAddedPlain": "La série n’a pas été ajoutée.",
   "gym.logbook.noWeighInsIn": "Aucune pesée en {date}.",
-  "gym.finish.backToLog": "Le carnet"
+  "gym.finish.backToLog": "Le carnet",
+  "gym.coach.settings": "Paramètres"
 }

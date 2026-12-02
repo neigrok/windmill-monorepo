@@ -94,5 +94,8 @@
   "roadmap.scene.subtaskCourse": "Держать ровный курс",
   "roadmap.scene.subtaskCross": "Пересечь линию ветра",
   "roadmap.scene.subtaskChain": "Сделать дюжину поворотов подряд",
-  "roadmap.scene.stepNote": "Смотри туда, куда хочешь идти. Лодка следует за взглядом."
+  "roadmap.scene.stepNote": "Смотри туда, куда хочешь идти. Лодка следует за взглядом.",
+  "roadmap.step.myWorkspace": "Моё пространство",
+  "roadmap.step.opensCount": "{count, plural, one {# шаг} few {# шага} many {# шагов} other {# шага}}",
+  "roadmap.step.requiresDone": "Готово {done} из {total}"
 }

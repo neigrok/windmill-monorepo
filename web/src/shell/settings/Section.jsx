@@ -1,11 +1,12 @@
-// A titled block, the style tokens and parts every settings section lays its rows out with, and the seat the page is drawn for.
+// The parts every settings section is built from, the shell's and each product's alike: a section (its title, one line of
+// purpose, then its groups), a framed group of rows, a row (label and purpose left, its control right, an inset hairline
+// under all but the last), and the small controls a row holds. Every outcome a row reports stands in the row, in view:
+// the page has no toast. Styled by settings.css.
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Button, Toast } from '../../design-system';
+import React from 'react';
+import { Check, ChevronDown, ChevronRight, ChevronUp, ExternalLink as ExternalGlyph, Plus } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import { useSyncReplica } from '../../platform/sync/react.js';
-import { t } from '../i18n/settings/index.js';
 import './settings.css';
 
 // `loading` until the shell settles who is here; `signed-in`, an account it has settled; `browsers-own`, nobody signed in
@@ -19,149 +20,106 @@ export function useSettingsSeat() {
   return replica?.state === 'anon' ? 'browsers-own' : 'signed-out';
 }
 
-export function Section({ title, children }) {
+// A section is its anchor (`id`, which the rail and an address such as /app/settings#roadmap name), its title and purpose,
+// then what it holds: one Group, or several with a GroupLabel above each.
+export function Section({ id, title, purpose, children }) {
   return (
-    <section style={wrap}>
-      <h2 style={heading}>{title}</h2>
+    <section id={id} className="wm-settings-section" aria-labelledby={`${id}-title`}>
+      <header className="wm-settings-section-head">
+        <h2 id={`${id}-title`} tabIndex={-1}>{title}</h2>
+        {purpose && <p>{purpose}</p>}
+      </header>
       {children}
     </section>
   );
 }
 
-export default Section;
+export function Group({ children }) {
+  return <div className="wm-settings-group">{children}</div>;
+}
 
-const wrap = { borderTop: '1px solid var(--border-subtle)', paddingTop: 16, marginTop: 16 };
-const heading = {
-  fontFamily: 'var(--font-text)', fontSize: '13px', fontWeight: 800, letterSpacing: '.01em',
-  color: 'var(--text-primary)', margin: '0 0 10px',
-};
-
-const calmLine = { fontSize: 'var(--text-xs)', lineHeight: 1.5, color: 'var(--text-secondary)', margin: 0 };
-const row = { display: 'flex', alignItems: 'center', gap: 10, padding: '9px 0', borderBottom: '1px solid var(--border-subtle)' };
-
-export const styles = {
-  calmLine,
-  // A button with its calm line beside it, the line wrapping under the button only where it has too little room.
-  actionRow: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 12px' },
-  actionLine: { ...calmLine, flex: '1 1 0', minWidth: 160 },
-  row,
-  // A row whose act asks first: its RowConfirm takes the line under it.
-  confirmableRow: { ...row, flexWrap: 'wrap' },
-  rowMain: { flex: 1, minWidth: 0 },
-  primaryText: { fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-  metaText: { fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)', lineHeight: 1.45, marginTop: 1 },
-  fieldLabel: { fontSize: '10px', fontWeight: 800, letterSpacing: '.05em', textTransform: 'uppercase', color: 'var(--text-tertiary)', margin: '0 0 5px' },
-  readonly: { fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-secondary)' },
-  tag: {
-    fontSize: '9px', fontWeight: 800, letterSpacing: '.05em', color: 'var(--accent-olive-600)',
-    background: 'var(--accent-olive-50)', borderRadius: 'var(--radius-pill)', padding: '2px 8px', flex: 'none',
-  },
-  neutralTag: {
-    fontSize: '9px', fontWeight: 800, letterSpacing: '.05em', color: 'var(--text-secondary)',
-    background: 'var(--surface-sunken)', borderRadius: 'var(--radius-pill)', padding: '2px 8px', flex: 'none',
-  },
-  dashedRow: {
-    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, width: '100%',
-    padding: '10px', marginTop: 8, boxSizing: 'border-box',
-    border: '1px dashed var(--border-strong)', borderRadius: 'var(--radius-surface)', background: 'transparent',
-    fontFamily: 'var(--font-text)', fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--text-secondary)',
-    textDecoration: 'none', cursor: 'pointer',
-  },
-};
-
-export function QuietX({ label, onClick, disabled = false }) {
-  const [hover, setHover] = React.useState(false);
+export function GroupLabel({ label, count = null }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={onClick}
-      disabled={disabled}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      style={{
-        width: 26, height: 26, flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        border: 'none', borderRadius: 'var(--radius-pill)', cursor: disabled ? 'default' : 'pointer',
-        background: hover && !disabled ? 'var(--surface-hover)' : 'transparent',
-        color: hover && !disabled ? 'var(--text-primary)' : 'var(--text-tertiary)',
-        opacity: disabled ? 0.4 : 1, fontSize: 16, lineHeight: 1,
-        transition: 'background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard)',
-      }}
-    >
-      ×
-    </button>
+    <h3 className="wm-settings-group-label">
+      <span>{label}</span>
+      {count != null && <span className="wm-settings-count">{count}</span>}
+    </h3>
   );
+}
+
+// A row whose label names what it sets, with one line of purpose (`description`), an outcome line (`note`) and its
+// `control` on the right. `mark` is a Lucide glyph in a tile, only where it identifies a thing: a device, a tool, a key.
+// With `href` the whole row is a link; with `onClick` and `expanded` it is a disclosure that opens rows under it.
+// `labelId` names the label for a control the row labels.
+export function Row({ label, labelId, description = null, note = null, control = null, mark: Mark = null, href = null, onClick = null, expanded }) {
+  const Frame = href ? 'a' : onClick ? 'button' : 'div';
+  // A pressed row holds phrasing content alone; a still one may hold a list in its description.
+  const Block = Frame === 'div' ? 'div' : 'span';
+  return (
+    <Frame className={Frame === 'div' ? 'wm-settings-row' : 'wm-settings-row is-pressable'}
+      {...(Frame === 'button' ? { type: 'button', 'aria-expanded': expanded, onClick } : {})}
+      {...(Frame === 'a' ? { href } : {})}>
+      {Mark && <span className="wm-settings-mark" aria-hidden="true"><Mark size={16} /></span>}
+      <Block className="wm-settings-row-text">
+        <span className="wm-settings-label" id={labelId}>{label}</span>
+        {description && <Block className="wm-settings-description">{description}</Block>}
+        {note}
+      </Block>
+      {control && <span className="wm-settings-control">{control}</span>}
+    </Frame>
+  );
+}
+
+// What a row reads as its value, with the chevron that says what pressing the row does: `right` goes somewhere, `down`
+// opens rows under it, `up` closes them.
+const CHEVRONS = { right: ChevronRight, down: ChevronDown, up: ChevronUp };
+
+export function Value({ children, chevron = null }) {
+  const Chevron = CHEVRONS[chevron];
+  return (
+    <span className="wm-settings-value">
+      {children}
+      {Chevron && <Chevron size={16} aria-hidden="true" />}
+    </span>
+  );
+}
+
+// A row's outcome, in the row and spoken politely: `saved` with its check, or `failed` with the reason.
+export function Note({ tone, children }) {
+  return (
+    <span className={`wm-settings-note is-${tone}`} role="status">
+      {tone === 'saved' && <Check size={14} aria-hidden="true" />}
+      {children}
+    </span>
+  );
+}
+
+// A fact a row states rather than a control it offers: an olive dot and its words.
+export function Fact({ children }) {
+  return <span className="wm-settings-fact"><span className="wm-settings-dot" aria-hidden="true" />{children}</span>;
+}
+
+export function Tag({ tone = 'quiet', children }) {
+  return <span className={`wm-settings-tag is-${tone}`}>{children}</span>;
+}
+
+// The row a group grows by, in link ink: a destination with `href`, or with `onClick` a form that opens in its place, which
+// takes the focus back with `autoFocus` as it returns.
+export function AddRow({ label, href = null, onClick = null, expanded, autoFocus = false }) {
+  const glyph = <Plus size={16} aria-hidden="true" />;
+  if (href) return <a className="wm-settings-add" href={href}>{glyph}{label}</a>;
+  return <button type="button" className="wm-settings-add" aria-expanded={expanded} autoFocus={autoFocus} onClick={onClick}>{glyph}{label}</button>;
 }
 
 export function ExternalLink({ href, onClick, children }) {
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={onClick}
-      className="wm-settings-ext-link"
-    >
+    <a href={href} target="_blank" rel="noopener noreferrer" onClick={onClick} className="wm-settings-link">
       <span>{children}</span>
-      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-        <path
-          d="M3.5 8.5L8.5 3.5M4.25 3.5H8.5V7.75"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <ExternalGlyph size={14} aria-hidden="true" />
     </a>
   );
 }
 
-// A row's act asked again before it is done. The warning and its two answers take the line under the row's name, so the
-// name and its details keep their width on any screen.
-export function RowConfirm({ warning, act, onConfirm, onCancel }) {
-  return (
-    <div style={confirm}>
-      <span style={confirmWarning}>{warning}</span>
-      <span style={confirmAnswers}>
-        <Button variant="secondary" size="sm" onClick={onConfirm}>{act}</Button>
-        <Button variant="ghost" size="sm" onClick={onCancel}>{t('shell.common.cancel')}</Button>
-      </span>
-    </div>
-  );
+export function RetryButton({ onClick, children }) {
+  return <button type="button" className="wm-settings-link" onClick={onClick}>{children}</button>;
 }
-
-const confirm = { flexBasis: '100%', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8 };
-const confirmWarning = { fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' };
-const confirmAnswers = { display: 'flex', alignItems: 'center', gap: 8 };
-
-const ToastVoice = createContext(null);
-
-// The page's one toast: what the latest write did, said at the foot of the screen for 2.6 seconds; a newer one replaces it
-// and holds its own time. The page scrolls inside the shell's room, whose layout containment would hold a fixed dock to the
-// page's own top and carry it off with the scroll, so the toast stands in the document.
-export function SettingsToasts({ children }) {
-  const [toast, setToast] = useState(null); // { message, id }
-  const say = useCallback((message) => setToast((shown) => ({ message, id: (shown?.id ?? 0) + 1 })), []);
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(null), TOAST_HOLD_MS);
-    return () => clearTimeout(timer);
-  }, [toast]);
-  return (
-    <ToastVoice.Provider value={say}>
-      {children}
-      {toast && createPortal(
-        <div style={toastDock}><Toast key={toast.id} tone="info" onClose={() => setToast(null)}>{toast.message}</Toast></div>,
-        document.body,
-      )}
-    </ToastVoice.Provider>
-  );
-}
-
-// What a section's write says, through the page's one toast.
-export function useSettingsToast() {
-  return useContext(ToastVoice);
-}
-
-const TOAST_HOLD_MS = 2600;
-const toastDock = { position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', zIndex: 120 };

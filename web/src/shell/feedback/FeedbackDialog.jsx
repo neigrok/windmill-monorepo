@@ -1,4 +1,5 @@
-// A failed send falls back to the form so the reporter's words are never lost.
+// A failed send falls back to the form so the reporter's words are never lost. `askEmail` false leaves out the reply
+// address, for a signed-in person, whose note the server files under the account.
 
 import React, { useEffect, useState } from 'react';
 import { Dialog, Input, Button } from '../../design-system';
@@ -7,7 +8,7 @@ import { track } from '../../telemetry/beacon.js';
 import { captureError } from '../../telemetry/sentry.js';
 import { t } from '../i18n/entry/index.js';
 
-export function FeedbackDialog({ open, onClose }) {
+export function FeedbackDialog({ open, onClose, askEmail = true }) {
   const [message, setMessage] = useState('');
   const [email, setEmail] = useState('');
   const [phase, setPhase] = useState('form'); // form | sending | done
@@ -38,7 +39,8 @@ export function FeedbackDialog({ open, onClose }) {
       const refused = status === 400 || status === 429;
       const reason = refused ? 'refused' : status === 0 ? 'network' : status >= 500 ? 'server' : 'request';
       track('feedback_send', { outcome: refused ? 'refused' : 'failed', reason });
-      if (!refused) captureError('feedback', 'feedback-send', '', '/feedback', { reason });
+      // Only the server's own failure is an Issue: a lapsed session and a lost connection are the person's to mend.
+      if (reason === 'server') captureError('feedback', 'feedback-send', '', '/feedback', { reason });
       setPhase('form');
       setError(t('shell.feedback.sendFailed'));
     }
@@ -73,12 +75,14 @@ export function FeedbackDialog({ open, onClose }) {
             )}
           </div>
 
-          <Input
-            type="email"
-            placeholder={t('shell.feedback.emailPlaceholder')}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
+          {askEmail && (
+            <Input
+              type="email"
+              placeholder={t('shell.feedback.emailPlaceholder')}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          )}
 
           {error && <p style={errorLine}>{error}</p>}
 

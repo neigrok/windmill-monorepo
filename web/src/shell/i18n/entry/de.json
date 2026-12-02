@@ -65,7 +65,6 @@
   "shell.landingHead.what": "Ein KI-natives Trainingsprotokoll, ein Skilltree und ein Tagebuch.",
   "shell.list.pair": "{first} und {last}",
   "shell.list.series": "{first}, {rest}",
-  "shell.settings.title": "Kontoeinstellungen",
   "shell.signIn.checkEmail": "Sieh in deine E-Mails",
   "shell.signIn.differentEmail": "Andere E-Mail-Adresse verwenden",
   "shell.signIn.emailPlaceholder": "du@beispiel.de",

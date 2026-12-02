@@ -6,7 +6,7 @@
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, Clock, X } from 'lucide-react';
+import { ChevronLeft, Clock, PanelRightClose, X } from 'lucide-react';
 import { ErrorBoundary } from '../../../design-system';
 import { wrapTab } from '../../../design-system/feedback/dialogFocus.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
@@ -133,7 +133,13 @@ function CoachFrame({ coach, proposals }) {
             <Clock size={tool} strokeWidth={2} aria-hidden />
           </button>
         )}
-        {!page && (
+        {/* Docked, the panel closes as a panel does, so the window keeps one ×: the step's. */}
+        {frame === 'docked' && (
+          <button type="button" className="st-coach-tool" aria-label={t('roadmap.coach.close')} onClick={coach.close}>
+            <PanelRightClose size={tool} strokeWidth={2} aria-hidden />
+          </button>
+        )}
+        {frame === 'sheet' && (
           <button type="button" className="st-coach-tool" aria-label={t('roadmap.common.close')} onClick={coach.close}>
             <X size={tool} strokeWidth={2} aria-hidden />
           </button>

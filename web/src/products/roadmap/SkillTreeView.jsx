@@ -869,7 +869,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
             workspace={owner ? workspaceByNode[detailId] ?? emptyWorkspace() : undefined}
             workspaceActions={owner ? workspaceActions : undefined}
             history={activity.selectedHistory}
-            onOpenStep={(id) => stepAddress.open(id, 'step')}
+            onOpenStep={(id, door = 'step') => stepAddress.open(id, door)}
             onBack={stepAddress.back}
             onClose={stepPage.close}
             onComplete={(id) => progressActs.complete(id, { quiet: true })}
@@ -892,6 +892,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
               tablet.enterAim(id);
             } }) : undefined}
             onNotify={showToast}
+            onWithdraw={dismissToastIf}
             onAskCoach={coach ? (id, opener) => coach.summon('step', { stepId: id, opener }) : undefined}
           />
         </ErrorBoundary>

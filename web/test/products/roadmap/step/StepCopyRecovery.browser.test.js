@@ -163,9 +163,11 @@ for (const engine of ['Chromium', 'WebKit']) {
           await page.getByRole('button', { name: 'More' }).click();
           await page.getByRole('menuitem', { name: 'Copy link' }).click();
           if (change === 'step') {
-            await page.getByRole('button', { name: 'Name the boat parts, done' }).click();
+            await page.getByRole('button', { name: /^Requires/ }).click();
+            await page.getByRole('link', { name: 'Name the boat parts, done' }).click();
             await page.getByRole('article', { name: 'Name the boat parts', exact: true }).waitFor();
-            await page.getByRole('button', { name: 'Read the wind, up next' }).click();
+            await page.getByRole('button', { name: /^Opens/ }).click();
+            await page.getByRole('link', { name: 'Read the wind, up next' }).click();
           } else if (change === 'close') {
             await page.getByRole('button', { name: 'Close', exact: true }).click();
             await page.getByRole('article').waitFor({ state: 'detached' });
@@ -178,10 +180,10 @@ for (const engine of ['Chromium', 'WebKit']) {
             await page.evaluate(() => window.setLinkPrefix('https://windmill.test/t/sail#?step='));
           }
           await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
-          await page.getByRole('button', { name: 'Collapse Coach' }).focus();
+          await page.getByRole('button', { name: 'Open in Graph' }).focus();
           await page.evaluate((result) => window.finishCopy(result), result);
           await page.waitForFunction((result) => window.events.some((line) => line === `roadmap_board_step_action {"surface":"document","action":"copyLink","outcome":"${result}"}`), result);
-          assert.deepEqual([await calls(page), await page.locator('.st-step-copy-recovery').count(), await focusedName(page)], [[], 0, 'Collapse Coach']);
+          assert.deepEqual([await calls(page), await page.locator('.st-step-copy-recovery').count(), await focusedName(page)], [[], 0, 'Open in Graph']);
           assert.deepEqual((await events(page)).filter((line) => line.includes('copyLink')), [`roadmap_board_step_action {"surface":"document","action":"copyLink","outcome":"${result}"}`]);
           assert.deepEqual(errors, []);
         } finally { await page.context().close(); }
@@ -240,17 +242,14 @@ for (const engine of ['Chromium', 'WebKit']) {
       await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new DOMException('private detail', 'SecurityError'); }; });
       await card(page, 'Read the wind').click();
       for (const next of ['https://windmill.test/t/another#?step=', null]) {
-        await page.getByRole('button', { name: 'More' }).click();
-        assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Copy link', 'Open in Graph']);
-        await page.getByRole('menuitem', { name: 'Copy link' }).click();
+        await page.getByRole('button', { name: 'Copy link', exact: true }).click();
         await page.getByRole('button', { name: 'Show link' }).click();
         await page.getByRole('textbox', { name: 'Step link', exact: true }).waitFor();
         await page.evaluate((next) => window.setLinkPrefix(next), next);
         await page.locator('.st-step-copy-recovery').waitFor({ state: 'detached' });
         assert.deepEqual([await page.getByRole('textbox').count(), await page.evaluate(() => window.reports ?? [])], [0, []]);
       }
-      await page.getByRole('button', { name: 'More' }).click();
-      assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Open in Graph']);
+      assert.deepEqual([await page.getByRole('button', { name: 'Copy link', exact: true }).count(), await page.getByRole('button', { name: 'More' }).count()], [0, 0]);
       assert.deepEqual(errors, []);
     } finally { await page.context().close(); }
   });

@@ -1,8 +1,8 @@
-// Settings · Your journal — the export of the pages the replica this tab draws holds, and the pages this browser could not
-// attribute. The section counts what the export would hold as soon as the replica can say: at once signed out, where the
-// pages are the browser's own, and on a bound replica once its first pull of the journal ends. With none, it offers none;
-// a count that fails is reported once and leaves the export offered, whose press takes the export's own path and its line.
-// Its events and Sentry reports go to `track` and `report`.
+// The journal's section of Settings: the export of the pages the replica this tab draws holds, and the pages this browser
+// could not attribute. The section counts what the export would hold as soon as the replica can say: at once signed out,
+// where the pages are the browser's own, and on a bound replica once its first pull of the journal ends. With none, it
+// offers none; a count that fails is reported once and leaves the export offered, whose press takes the export's own path
+// and its line. Its events and Sentry reports go to `track` and `report`.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../../design-system';
@@ -13,10 +13,10 @@ import { track as trackEvent } from '../../../telemetry/beacon.js';
 import { SCOPE } from '../pages.js';
 import { buildJournalArchive, exportablePages, reportExportFailure } from './journalExport.js';
 import { UnclaimedPagesRow } from './UnclaimedPagesRow.jsx';
-import { Section, styles } from '../../../shell/settings/Section.jsx';
+import { Group, Note, Row, Section } from '../../../shell/settings/Section.jsx';
 import { t } from '../i18n/settings/index.js';
 
-export function YourJournalSection({ track = trackEvent, report = captureError } = {}) {
+export function JournalSettingsSection({ id, title, track = trackEvent, report = captureError }) {
   const { account } = useAuth();
   const replica = useSyncReplica();
   const records = useSyncRecords(SCOPE);
@@ -54,31 +54,25 @@ export function YourJournalSection({ track = trackEvent, report = captureError }
     }
   };
 
+  const nothing = count.written === 0 && !working;
+  const note = attempt.phase === 'done' && attempt.count > 0
+    ? <Note tone="saved">{t('journal.settings.exported', { count: attempt.count, file: attempt.file })}</Note>
+    : attempt.phase === 'failed' ? <Note tone="failed">{t('journal.settings.exportFailed')}</Note> : null;
+
   return (
-    <Section title={t('journal.settings.title')}>
-      {count.written === 0 && !working ? (
-        <p style={styles.calmLine}>{t('journal.settings.nothingToExport')}</p>
-      ) : (
-        <>
-          <div style={styles.actionRow}>
+    <Section id={id} title={title} purpose={browsersOwn ? t('journal.settings.purposeHere') : t('journal.settings.purpose')}>
+      <Group>
+        <Row label={t('journal.settings.exportLabel')} note={note}
+          description={nothing ? t('journal.settings.nothingToExport') : t('journal.settings.exportNote')}
+          control={!nothing && (
             <Button variant="secondary" size="sm" disabled={working} ariaBusy={working} onClick={runExport}>
               {working ? t('journal.settings.preparing') : t('journal.settings.export')}
             </Button>
-            <span style={styles.actionLine}>{browsersOwn ? t('journal.settings.exportNoteHere') : t('journal.settings.exportNote')}</span>
-          </div>
-          <div aria-live="polite">
-            {attempt.phase === 'done' && attempt.count > 0 && (
-              <p style={{ ...outcome, color: 'var(--color-success)' }}>{t('journal.settings.exported', { count: attempt.count, file: attempt.file })}</p>
-            )}
-            {attempt.phase === 'failed' && <p style={{ ...outcome, color: 'var(--color-danger)' }}>{t('journal.settings.exportFailed')}</p>}
-          </div>
-        </>
-      )}
-      <UnclaimedPagesRow account={account?.id ?? null} />
+          )} />
+        <UnclaimedPagesRow account={account?.id ?? null} />
+      </Group>
     </Section>
   );
 }
 
-export default YourJournalSection;
-
-const outcome = { ...styles.metaText, margin: '10px 0 0', animation: 'wm-fade-in-up var(--duration-fast) var(--ease-soft)' };
+export default JournalSettingsSection;

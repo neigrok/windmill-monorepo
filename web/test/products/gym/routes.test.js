@@ -128,11 +128,9 @@ test('the share link is declared bare, so opening gym never drags it into the ro
   }
 });
 
-test('gym registers its settings as one section, in the product zone and never beside the account’s close', () => {
-  assert.equal(Array.isArray(gymRoutes.settingsSections.main), true);
-  assert.equal(gymRoutes.settingsSections.main.length, 1);
-  assert.equal(typeof gymRoutes.settingsSections.main[0], 'object');
-  assert.equal(gymRoutes.settingsSections.data, undefined, 'gym’s dials and its Notes door are the product’s, not the account’s');
+test('gym registers its settings as one section, lazily, with its rail mark, no export, running on the browser’s own copy', () => {
+  const { section, icon, exports, signedOut } = gymRoutes.settingsSections;
+  assert.deepEqual({ section: typeof section, icon: icon.displayName, exports, signedOut }, { section: 'object', icon: 'Dumbbell', exports: undefined, signedOut: true });
 
   assert.equal(fs.existsSync(path.join(GYM, 'settings', 'GymSettingsSection.jsx')), true);
   assert.equal(fs.existsSync(path.join(GYM, 'settings', 'GymDataSection.jsx')), false);

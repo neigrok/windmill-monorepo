@@ -9,7 +9,7 @@ for (const width of [320, 390, 744, 1440]) {
     const { page, errors } = await openHost({ width, height: 844, shell: true, draftNavigation: true });
     try {
       await page.evaluate(() => window.scene.activate('wind'));
-      await page.getByRole('button', { name: 'Edit description', exact: true }).click();
+      await page.getByRole('button', { name: /^(Edit description|Add a description)$/ }).click();
       await page.getByRole('textbox', { name: 'Description', exact: true }).fill('My retained words');
       await page.evaluate(() => { history.pushState({}, '', '/draft-destination'); history.pushState({}, '', '/transient'); history.back(); });
       await page.getByRole('heading', { name: 'Destination' }).waitFor();
@@ -44,7 +44,7 @@ hostTest('retained draft blocks collisions and voluntary sign-out; forced owner 
   try {
     const route = page.url();
     await page.evaluate(() => window.scene.activate('wind'));
-    await page.getByRole('button', { name: 'Edit description', exact: true }).click();
+    await page.getByRole('button', { name: /^(Edit description|Add a description)$/ }).click();
     await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Account A only');
     await page.evaluate(() => { history.pushState({}, '', '/draft-destination'); history.pushState({}, '', '/transient'); history.back(); });
     await page.getByRole('button', { name: 'View draft', exact: true }).waitFor();
@@ -94,7 +94,7 @@ hostTest('clipboard refusal preserves selectable text; retained sign-out Discard
   const { page, errors } = await openHost({ width: 320, shell: true, draftNavigation: true, clipboardRefused: true });
   try {
     await page.evaluate(() => { window.fixtureTheme('dark'); window.scene.activate('wind'); });
-    await page.getByRole('button', { name: 'Edit description', exact: true }).click();
+    await page.getByRole('button', { name: /^(Edit description|Add a description)$/ }).click();
     await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Copy by hand');
     await page.evaluate(() => { history.pushState({}, '', '/draft-destination'); history.pushState({}, '', '/transient'); history.back(); });
     await page.getByRole('button', { name: 'View draft', exact: true }).click();
@@ -145,7 +145,7 @@ hostTest('late clipboard completion cannot expose a cleared account draft or ste
   const { page, errors } = await openHost({ width: 390, shell: true, draftNavigation: true });
   try {
     await page.evaluate(() => window.scene.activate('wind'));
-    await page.getByRole('button', { name: 'Edit description', exact: true }).click();
+    await page.getByRole('button', { name: /^(Edit description|Add a description)$/ }).click();
     await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Account A secret');
     await page.evaluate(() => { history.pushState({}, '', '/draft-destination'); history.pushState({}, '', '/transient'); history.back(); });
     await page.getByRole('button', { name: 'View draft', exact: true }).click();
@@ -170,7 +170,7 @@ hostTest('an unmatched return keeps recovery for Retry and clears only after mat
   const { page, errors } = await openHost({ width: 390, shell: true, draftNavigation: true, fixedClock: true });
   try {
     await page.evaluate(() => window.scene.activate('wind'));
-    await page.getByRole('button', { name: 'Edit description', exact: true }).click();
+    await page.getByRole('button', { name: /^(Edit description|Add a description)$/ }).click();
     await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Retry this return');
     await page.evaluate(() => { history.pushState({}, '', '/draft-destination'); history.pushState({}, '', '/transient'); history.back(); });
     await page.getByRole('button', { name: 'View draft', exact: true }).click();
@@ -199,7 +199,7 @@ hostTest('reopening recovery gives a newer clipboard attempt ownership of its re
   const { page, errors } = await openHost({ width: 390, shell: true, draftNavigation: true });
   try {
     await page.evaluate(() => window.scene.activate('wind'));
-    await page.getByRole('button', { name: 'Edit description', exact: true }).click();
+    await page.getByRole('button', { name: /^(Edit description|Add a description)$/ }).click();
     await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Two copy attempts');
     await page.evaluate(() => { history.pushState({}, '', '/draft-destination'); history.pushState({}, '', '/transient'); history.back(); });
     await page.getByRole('button', { name: 'View draft', exact: true }).click();
@@ -223,7 +223,7 @@ hostTest('cancelling recovery discard restores focus to its surviving button', a
   const { page, errors } = await openHost({ width: 390, shell: true, draftNavigation: true });
   try {
     await page.evaluate(() => window.scene.activate('wind'));
-    await page.getByRole('button', { name: 'Edit description', exact: true }).click();
+    await page.getByRole('button', { name: /^(Edit description|Add a description)$/ }).click();
     await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Keep this recovery');
     await page.evaluate(() => { history.pushState({}, '', '/draft-destination'); history.pushState({}, '', '/transient'); history.back(); });
     await page.getByRole('button', { name: 'View draft', exact: true }).click();
@@ -286,7 +286,7 @@ hostTest('retained recovery follows the phone keyboard viewport and keeps its fo
   const { page, errors } = await openHost({ width: 390, height: 844, shell: true, draftNavigation: true });
   try {
     await page.evaluate(() => window.scene.activate('wind'));
-    await page.getByRole('button', { name: 'Edit description', exact: true }).click();
+    await page.getByRole('button', { name: /^(Edit description|Add a description)$/ }).click();
     await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Recover this text');
     await page.evaluate(() => { history.pushState({}, '', '/draft-destination'); history.pushState({}, '', '/transient'); history.back(); });
     await page.getByRole('button', { name: 'View draft', exact: true }).click();
@@ -320,7 +320,7 @@ for (const width of [640, 744]) {
         visualViewport.dispatchEvent(new Event('resize'));
       });
       await page.evaluate(() => new Promise(requestAnimationFrame));
-      assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).evaluate((node) => node.getBoundingClientRect().bottom <= visualViewport.height), width < 744);
+      assert.equal(await page.getByRole('textbox', { name: 'Name', exact: true }).evaluate((node) => node.getBoundingClientRect().bottom <= visualViewport.height), true);
       await page.evaluate(() => window.session.dispatch({ kind: 'BulkDelete', nodeIds: ['wind'] }));
       await page.getByText('Editing is unavailable. Copy your draft or discard it.', { exact: true }).waitFor();
       assert.equal(await page.locator('.st-unavailable-draft footer').evaluate((node) => node.getBoundingClientRect().bottom <= visualViewport.height), width < 744);
@@ -345,6 +345,8 @@ for (const focus of ['shell control', 'draft decision']) {
       await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Keep the current focus');
       let target;
       if (focus === 'shell control') {
+        // Leaving the name saves it unless saving is held, as it is while the room catches up: then the draft stays.
+        await page.evaluate(() => { window.session.ready = false; });
         target = page.getByRole('link', { name: 'Home', exact: true });
         await target.focus();
       } else {
@@ -353,7 +355,11 @@ for (const focus of ['shell control', 'draft decision']) {
         await target.waitFor();
       }
       assert.equal(await target.evaluate((node) => document.activeElement === node), true);
-      await page.evaluate(() => window.session.dispatch({ kind: 'BulkDelete', nodeIds: ['wind'] }));
+      // The room caught up: the step it was editing is gone.
+      await page.evaluate(() => {
+        window.session.ready = true;
+        window.session.dispatch({ kind: 'BulkDelete', nodeIds: ['wind'] });
+      });
       await page.locator('.st-unavailable-draft').waitFor();
       assert.equal(await target.evaluate((node) => document.activeElement === node), true);
       assert.equal(await page.evaluate(() => window.draftStore.getSnapshot().draft.draftValue), 'Keep the current focus');

@@ -248,20 +248,17 @@ for (const width of [1440, 390]) {
       assert.equal(await step.getAttribute('aria-modal'), null);
       assert.equal(await page.getByRole('dialog').count(), 0);
       assert.equal(await step.getByRole('tablist').count(), 0);
-      assert.equal(await step.locator('.st-board-workspace').count(), 0);
-      await page.getByRole('button', { name: 'More', exact: true }).click();
-      assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Copy link', 'Open in Graph']);
-      for (const name of ['Workspace', 'Edit name', 'Complete', 'Reset', 'Delete step']) {
+      assert.equal(await page.locator('.st-step-private').count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'More', exact: true }).count(), 0);
+      for (const name of ['Edit name', 'Complete', 'Reset', 'Delete step', 'Add subtask']) {
         assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0);
       }
-      await page.keyboard.press('Escape');
-      assert.deepEqual(await step.locator('.st-step-section-links button').allTextContents(), ['History']);
-      await step.getByRole('button', { name: 'History', exact: true }).click();
-      await page.clock.runFor(200);
-      assert.equal(await step.getByRole('heading', { name: 'History', exact: true }).count(), 1);
+      assert.deepEqual(await step.locator('.st-step-relation-item').allTextContents(), ['Requires1', 'Opens1']);
+      await step.getByRole('button', { name: /^Requires/ }).click();
+      assert.equal(await step.getByRole('region', { name: 'Requires', exact: true }).count(), 1);
       assert.deepEqual(await page.evaluate(() => window.calls ?? []), []);
       assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_board_step_action')), [
-        { name: 'roadmap_board_step_action', props: { surface: 'document', action: 'section', section: 'history' } },
+        { name: 'roadmap_board_step_action', props: { surface: 'document', action: 'relation', relation: 'requires', door: 'line' } },
       ]);
     });
   });

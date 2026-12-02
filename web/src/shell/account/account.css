@@ -1,0 +1,32 @@
+/* The way back out of an account page (AccountChrome.jsx's BackLink): a rail-height row, its key beside it where a keyboard
+   is likely. */
+
+.wm-back {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  min-width: 0;
+  padding: 0 10px;
+  border-radius: var(--radius-mark);
+  color: var(--text-secondary);
+  font-family: var(--font-text);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-decoration: none;
+}
+.wm-back:hover { background: var(--surface-hover); color: var(--text-primary); }
+.wm-back:focus-visible { outline: 2px solid var(--text-link); outline-offset: 2px; }
+.wm-back > svg { flex: none; }
+.wm-back > span { flex: 1; }
+.wm-back > kbd {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-mark);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+@media (pointer: coarse) { .wm-back > kbd { display: none; } }

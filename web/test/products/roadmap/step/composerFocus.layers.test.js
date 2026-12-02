@@ -145,13 +145,13 @@ test('Chromium Sheet keeps closing on a prevented Escape that reaches its layer'
 test('Chromium Tab edges: nested DeleteConfirmation keeps native inner movement, wraps and restores its opener', async () => {
   await run('detail', async (page) => {
     const step = page.getByRole('article');
-    const more = step.getByRole('button', { name: STEP_DETAIL.more, exact: true });
+    const more = page.getByRole('button', { name: STEP_DETAIL.more, exact: true });
     assert.equal(await step.getAttribute('aria-modal'), null);
     await more.click();
     await page.getByRole('menuitem', { name: STEP_DETAIL.deleteStep, exact: true }).click();
     await page.getByRole('alertdialog').waitFor();
     assert.equal(await more.evaluate((node) => !!node.closest('[inert]')), true);
-    assert.equal(await step.locator('.st-step-document-scroll').evaluate((node) => node.inert), true);
+    assert.equal(await step.evaluate((node) => node.inert), true);
     await page.getByRole('button', { name: DELETE_CONFIRM.cancel, exact: true }).focus();
     await page.keyboard.press('Shift+Tab');
     assert.equal(await focused(page), DELETE_CONFIRM.delete);
