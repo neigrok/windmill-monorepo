@@ -1523,8 +1523,9 @@ eligible owner keeps that lease while idle; releasing it removes the Shell slot,
 neither publish nor release the next room. The Shell mounts an empty polite live region before its first text
 and keeps the node across idle, Saving, Saved and Offline. From 1280px the line is visible; narrower, the short
 form where supplied. On a phone an idle status, Saving and Saved draw nothing in the head and take no room there, so
-all four room tabs stand whole beside the room's ⋯ and the seat from 320px; only Offline draws its slot, and a
-registered phone room keeps the mark hidden throughout the visit. From 744px status hugs its words, 16px before what follows it; the room
+all four room tabs stand whole beside the room's ⋯ and the seat from 320px, after the mark from 360px. Only Offline
+draws its slot, taking the mark's room while it stands; beside it the tabs stand whole from 390px and narrower scroll
+with the current one in view. From 744px status hugs its words, 16px before what follows it; the room
 tabs stay fixed as the status changes wherever the head's end leaves them its centre, and the seat's target ends 16px
 from the viewport edge.
 Phone device-only rooms keep an empty publication for the Sign in seat, with their device text below the identity row. Readers

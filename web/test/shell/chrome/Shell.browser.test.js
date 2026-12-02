@@ -193,25 +193,29 @@ const gymLease = [
   { id: 'share', label: 'Share log', icon: 'Share2' },
   { id: 'add', label: 'Add past workout', icon: 'Plus', labelled: true },
 ];
+// The mark stands where nothing takes its room: a status that draws (Offline), the Sign in pill, or under 360 the room's ⋯.
 const PHONE_HEADS = [
-  ['a signed-in roadmap owner', '?room=roadmap', null, 'owner'],
-  ['a signed-out roadmap owner of a device roadmap', '?ghost&room=roadmap', { narrow: 'device' }, 'owner'],
-  ['a signed-in reader', '?room=roadmap', null, 'visitor'],
-  ['a signed-out reader', '?ghost&room=roadmap', null, 'visitor'],
-  ['gym, signed in', '?room=gym', undefined, 'gym'],
-  ['gym, signed out', '?ghost&room=gym', undefined, 'gym'],
-  ['home', '?room=home', undefined, null],
+  ['a signed-in roadmap owner', '?room=roadmap', null, 'owner', (width) => width >= 360],
+  ['a signed-in roadmap owner, offline', '?room=roadmap', offline, 'owner', () => false],
+  ['a signed-out roadmap owner of a device roadmap', '?ghost&room=roadmap', { narrow: 'device' }, 'owner', () => false],
+  ['a signed-in reader', '?room=roadmap', null, 'visitor', (width) => width >= 360],
+  ['a signed-out reader', '?ghost&room=roadmap', null, 'visitor', () => false],
+  ['gym, signed in', '?room=gym', undefined, 'gym', (width) => width >= 360],
+  ['gym, signed out', '?ghost&room=gym', undefined, 'gym', (width) => width >= 360],
+  ['home', '?room=home', undefined, null, () => true],
 ];
 
 for (const width of [320, 360, 375, 390]) {
-  for (const [who, query, status, lease] of PHONE_HEADS) {
-    test(`at ${width} the head shows ${who} all four room tabs whole, beside its other parts`, async (t) => {
+  for (const [who, query, status, lease, marked] of PHONE_HEADS) {
+    // Offline's slot leaves the four tabs whole from 390; narrower they scroll with the current one in view (below).
+    if (status === offline && width < 390) continue;
+    test(`at ${width} the head shows ${who} all four room tabs whole, beside its other parts, ${marked(width) ? 'after' : 'without'} the mark`, async (t) => {
       await visit(t, width, async (page) => {
         if (lease) await page.evaluate((actions) => window.publishActions(actions), { owner: ownerLease, visitor: visitorLease, gym: gymLease }[lease]);
         if (status !== undefined) await page.evaluate((held) => window.publish(held), status);
         if (lease) await page.getByRole('button', { name: 'More actions', exact: true }).waitFor();
         const head = await headParts(page);
-        assert.deepEqual({ apart: head.apart, inside: head.inside, overflow: head.overflow, tabs: await page.locator('.wm-switch').evaluate((nav) => {
+        assert.deepEqual({ mark: head.mark, apart: head.apart, inside: head.inside, overflow: head.overflow, tabs: await page.locator('.wm-switch').evaluate((nav) => {
           const box = nav.getBoundingClientRect();
           return {
             scrolls: nav.scrollWidth > nav.clientWidth,
@@ -220,7 +224,7 @@ for (const width of [320, 360, 375, 390]) {
               return own.left >= box.left && own.right <= box.right;
             }),
           };
-        }) }, { apart: true, inside: true, overflow: false, tabs: { scrolls: false, whole: [true, true, true, true] } });
+        }) }, { mark: marked(width), apart: true, inside: true, overflow: false, tabs: { scrolls: false, whole: [true, true, true, true] } });
       }, query);
     });
   }
@@ -444,7 +448,7 @@ test('the longest device line and account seat fit together at 744', async (t) =
 
 
 for (const width of [390, 320]) {
-  test(`registered idle, saving and saved keep the same phone chrome, drawing no slot, and offline draws its slot beside the tabs at ${width}`, async (t) => {
+  test(`registered idle, saving and saved keep the same phone chrome after the mark, drawing no slot, and offline draws its slot in the mark's room at ${width}`, async (t) => {
     await visit(t, width, async (page) => {
       await page.evaluate(() => window.publish(null));
       await page.getByRole('status').waitFor({ state: 'attached' });
@@ -459,7 +463,7 @@ for (const width of [390, 320]) {
         };
       });
       const idle = await geometry();
-      assert.equal(idle.mark, 'none');
+      assert.equal(idle.mark, 'flex');
       assert.equal(idle.slot.width, 0);
       await page.evaluate(() => { window.originalRegion = document.querySelector('[role="status"]'); });
       for (const status of [{ line: SYNC_STATUS.saving, narrow: 'announce' }, { line: SYNC_STATUS.saved, narrow: 'announce' }, null, offline, null]) {
@@ -467,8 +471,8 @@ for (const width of [390, 320]) {
         await page.waitForFunction((line) => document.querySelector('[role="status"]')?.textContent === line, status?.line ?? '');
         const now = await geometry();
         if (status === offline) {
-          assert.deepEqual({ slot: now.slot.width, apart: now.nav.x + now.nav.width <= now.slot.x && now.slot.x + now.slot.width <= now.seat.x },
-            { slot: width < 360 ? 44 : 72, apart: true });
+          assert.deepEqual({ mark: now.mark, slot: now.slot.width, apart: now.nav.x + now.nav.width <= now.slot.x && now.slot.x + now.slot.width <= now.seat.x },
+            { mark: 'none', slot: width < 360 ? 44 : 72, apart: true });
         } else assert.deepEqual(now, idle);
         assert.equal(await page.evaluate(() => window.originalRegion === document.querySelector('[role="status"]')), true);
       }

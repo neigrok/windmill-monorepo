@@ -223,13 +223,14 @@ a.wm-switch-btn:hover {
     --wm-account-seat-target-size: auto;
   }
 
-  /* A status, or the Sign in pill, takes the mark's room, and the tabs start where it stood. */
-  .wm-head--status .wm-head-mark,
+  /* A status that draws here (Offline), or the Sign in pill, takes the mark's room, and the tabs start where it stood; an
+     idle status, the device's line and Saving or Saved draw nothing here and leave the mark be. */
+  .wm-head:has(.wm-room-status:not(.wm-room-status--empty, .wm-room-status--device, .wm-room-status--announce)) .wm-head-mark,
   .wm-head--sign-in .wm-head-mark {
     display: none;
   }
 
-  .wm-head--status .wm-switch,
+  .wm-head:has(.wm-room-status:not(.wm-room-status--empty, .wm-room-status--device, .wm-room-status--announce)) .wm-switch,
   .wm-head--sign-in .wm-switch {
     margin-inline: 0 auto;
   }
