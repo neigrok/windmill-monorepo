@@ -355,12 +355,12 @@ test('Chromium: a step selected in the rail column stands it when the Board is s
   }
 });
 
-test('Chromium: tabbing into the columns from either side — past the strip, or back from below — lands on the first Up next card', async () => {
+test('Chromium: tabbing into the columns from either side — from above, or back from below — lands on the first Up next card', async () => {
   await ready;
   const errors = [];
   const page = await openBoardPage({ width: 1440, height: 900 }, 'desktop', errors);
   try {
-    await page.getByRole('button', { name: 'Roadmap order' }).focus();
+    await page.getByRole('button', { name: 'Before the Board' }).focus();
     await page.keyboard.press('Tab');
     assert.equal(await focused(page), 'Read the wind');
     await page.getByRole('button', { name: 'After the Board' }).focus();
@@ -419,7 +419,7 @@ test('Chromium: load error keeps its message centered on tablet; Try again reloa
   await ready;
   const errors = [];
   const expected = {
-    phone: { top: 128, height: 756, messageTop: 128, messageCenter: 476.5 },
+    phone: { top: 128, height: 745, messageTop: 128, messageCenter: 471 },
     tablet: { top: 116, height: 844, messageTop: 459.5, messageCenter: 538 },
     desktop: { top: 128, height: 832, messageTop: 453.5, messageCenter: 532 },
   };

@@ -59,11 +59,12 @@ if (params.has('described')) window.fixture.nodes[2].description = ${JSON.string
 if (params.has('allDone')) for (const node of window.fixture.nodes) node.status = 'complete';
 if (params.has('broad')) window.fixture.nodes.push(...${JSON.stringify(BROAD_NODES)});
 if (params.has('coached')) window.fixture.nodes.push(${JSON.stringify(COACHED_NODE)});
+// The Board's render throws where it narrows its query; Display narrows the same query on the row, which stands.
 if (params.has('crashBoard') || params.has('runtimeBoardCrash')) {
   const among = BoardQuery.prototype.among;
   window.boardFailure = params.has('crashBoard');
   BoardQuery.prototype.among = function (...args) {
-    if (window.boardFailure) throw new Error('Fixture Board failure');
+    if (window.boardFailure && new Error().stack.includes('at BoardView ')) throw new Error('Fixture Board failure');
     return among.apply(this, args);
   };
 }

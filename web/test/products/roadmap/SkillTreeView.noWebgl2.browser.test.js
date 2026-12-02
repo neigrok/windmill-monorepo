@@ -10,22 +10,22 @@ for (const width of [1440, 1024, 744, 390]) {
       const { page, errors } = await openHost({ ...options, width, noWebgl2: true });
       try {
         await page.locator('.st-roadmap-identity[data-view="board"]').waitFor();
-        const graph = page.getByRole('button', { name: VIEW_SWITCH.graph, exact: true });
+        const graph = page.getByRole('radio', { name: VIEW_SWITCH.graph, exact: true });
         assert.deepEqual(await graph.evaluate((button) => ({
-          opacity: getComputedStyle(button).opacity, disabled: button.getAttribute('aria-disabled'), pressed: button.getAttribute('aria-pressed'),
+          opacity: getComputedStyle(button).opacity, disabled: button.getAttribute('aria-disabled'), checked: button.getAttribute('aria-checked'),
           description: document.getElementById(button.getAttribute('aria-describedby')).textContent,
           name: button.getAttribute('aria-label'), tabIndex: button.tabIndex,
-        })), { opacity: '0.45', disabled: 'true', pressed: 'false', description: GRAPH_UNAVAILABLE, name: VIEW_SWITCH.graph, tabIndex: 0 });
+        })), { opacity: '0.45', disabled: 'true', checked: 'false', description: GRAPH_UNAVAILABLE, name: VIEW_SWITCH.graph, tabIndex: -1 });
         if (width === 390) {
           assert.equal(await graph.evaluate((button) => document.getElementById(button.getAttribute('aria-describedby')).hidden), true);
-          const view = page.getByRole('group', { name: VIEW_SWITCH.group, exact: true });
+          const view = page.getByRole('radiogroup', { name: VIEW_SWITCH.group, exact: true });
           assert.equal((await view.ariaSnapshot()).includes(GRAPH_UNAVAILABLE), false);
         }
-        const board = page.getByRole('button', { name: VIEW_SWITCH.board, exact: true });
+        const board = page.getByRole('radio', { name: VIEW_SWITCH.board, exact: true });
         await board.focus();
-        await page.keyboard.press('Tab');
+        await page.keyboard.press('ArrowRight');
         assert.equal(await graph.evaluate((button) => button === document.activeElement), true);
-        assert.equal(await board.getAttribute('aria-pressed'), 'true');
+        assert.equal(await board.getAttribute('aria-checked'), 'true');
         assert.deepEqual(await page.evaluate(() => ({ seen: window.graphIdentitySeen, attempts: window.sceneAttempts, scene: !!window.scene, issues: window.issues })),
           { seen: false, attempts: 1, scene: false, issues: [] });
         const band = width < 744 ? 'phone' : width < 1024 ? 'tablet' : 'desktop';
@@ -47,7 +47,7 @@ for (const options of [{ address: '#/t/', role: 'reader' }, { address: '?view', 
       await page.locator('.st-roadmap-identity[data-view="board"]').waitFor();
       assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('windmill:view:last')).t_sail), options.surface ?? 'tree');
       await page.keyboard.press('g');
-      await page.getByRole('button', { name: VIEW_SWITCH.graph, exact: true }).press('Enter');
+      await page.getByRole('radio', { name: VIEW_SWITCH.graph, exact: true }).press('Enter');
       assert.equal(await page.locator('.st-roadmap-identity').getAttribute('data-view'), 'board');
       assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_view_switch')), []);
       const door = options.surface === 'board' ? 'saved' : 'no_graph';
@@ -62,7 +62,7 @@ for (const width of [1440, 1024, 744]) {
   hostTest(`Chromium: unavailable Graph tooltip opens and dismisses through every door at ${width}`, async () => {
     const { page, errors } = await openHost({ width, noWebgl2: true });
     try {
-      const graph = page.getByRole('button', { name: VIEW_SWITCH.graph, exact: true });
+      const graph = page.getByRole('radio', { name: VIEW_SWITCH.graph, exact: true });
       const tooltip = page.locator('.st-graph-unavailable-reason');
       assert.equal(await tooltip.getAttribute('hidden'), '');
       await graph.hover();
@@ -78,10 +78,10 @@ for (const width of [1440, 1024, 744]) {
       await tooltip.waitFor({ state: 'visible' });
       await page.keyboard.press('Escape');
       await tooltip.waitFor({ state: 'hidden' });
-      await page.getByRole('button', { name: VIEW_SWITCH.board, exact: true }).focus();
+      await page.getByRole('radio', { name: VIEW_SWITCH.board, exact: true }).focus();
       await graph.focus();
       await tooltip.waitFor({ state: 'visible' });
-      await page.getByRole('button', { name: VIEW_SWITCH.board, exact: true }).focus();
+      await page.getByRole('radio', { name: VIEW_SWITCH.board, exact: true }).focus();
       await tooltip.waitFor({ state: 'hidden' });
       assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_graph_unavailable')), []);
       await graph.click({ force: true });
@@ -147,7 +147,7 @@ hostTest('Chromium: an empty reader without WebGL2 sees the identity without own
 hostTest('Chromium: phone Graph reason uses the toast slot without replacing a held delete', async () => {
   const { page, errors } = await openHost({ width: 390, noWebgl2: true, fixedClock: true, touch: true });
   try {
-    const graph = page.getByRole('button', { name: VIEW_SWITCH.graph, exact: true });
+    const graph = page.getByRole('radio', { name: VIEW_SWITCH.graph, exact: true });
     await graph.tap({ force: true });
     await page.clock.runFor(200);
     await page.locator('.st-board-toast-message').filter({ hasText: GRAPH_UNAVAILABLE }).waitFor();
@@ -221,8 +221,8 @@ hostTest('Chromium: unavailable scene never retries after a band change and the 
   try {
     await page.locator('.st-roadmap-identity-fallback').waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
-    const graph = page.getByRole('button', { name: VIEW_SWITCH.graph, exact: true });
-    await page.locator('.st-board-switch--phone').waitFor();
+    const graph = page.getByRole('radio', { name: VIEW_SWITCH.graph, exact: true });
+    await page.locator('.st-view-switch--phone').waitFor();
     await graph.click({ force: true });
     await page.locator('.st-board-toast-message').filter({ hasText: GRAPH_UNAVAILABLE }).waitFor();
     assert.deepEqual(await page.evaluate(() => ({ attempts: window.sceneAttempts, failures: window.events.filter(({ name }) => name === 'webgl_init_fail') })), {
@@ -256,7 +256,7 @@ hostTest('Chromium: Escape clears focused Find while dismissing the hovered Grap
   const { page, errors } = await openHost({ width: 1440, noWebgl2: true });
   try {
     const find = page.getByRole('searchbox', { name: LABELS.findStep, exact: true });
-    const graph = page.getByRole('button', { name: VIEW_SWITCH.graph, exact: true });
+    const graph = page.getByRole('radio', { name: VIEW_SWITCH.graph, exact: true });
     const tooltip = page.locator('.st-graph-unavailable-reason');
     await find.fill('wind');
     await graph.hover();

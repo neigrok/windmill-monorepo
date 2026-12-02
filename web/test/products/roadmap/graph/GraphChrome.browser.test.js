@@ -124,7 +124,7 @@ test('Chromium: on a phone the camera stands at the right thumb and Focus ⌄ op
       await more(page).click();
       const sheet = page.getByRole('dialog', { name: '2 up next' });
       await sheet.getByRole('menuitem', { name: /Read the wind/ }).click();
-      assert.deepEqual([await page.getByRole('dialog').count(), await page.evaluate(() => window.opened)], [0, [['wind', null]]]);
+      assert.deepEqual([await page.getByRole('dialog').count(), await page.evaluate(() => window.opened)], [0, [['wind', 'Up next steps']]]);
       await more(page).click();
       await page.keyboard.press('Escape');
       assert.deepEqual([await page.getByRole('dialog').count(), await page.evaluate(() => document.activeElement.getAttribute('aria-label'))], [0, 'Up next steps']);

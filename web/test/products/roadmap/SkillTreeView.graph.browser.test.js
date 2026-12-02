@@ -226,3 +226,61 @@ hostTest('Chromium: Graph legend and selection labels use the shared Recolor cop
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
+
+hostTest('Chromium: the legend and the minimap start off; L, M and Display turn them on, the legend\'s Hide legend turns it off, and the choice stays with the roadmap', async () => {
+  const { page, errors } = await openHost({ width: 1440, legend: true });
+  try {
+    const shown = () => page.evaluate(() => ({
+      legend: document.querySelectorAll('.st-legend-dock').length, minimap: document.querySelectorAll('.st-minimap').length,
+      blocks: window.cameraInsets.blocks.length,
+    }));
+    assert.deepEqual(await shown(), { legend: 0, minimap: 0, blocks: 1 });
+    await page.locator('canvas[data-graph-focus]').focus();
+    await page.keyboard.press('l');
+    await page.keyboard.press('m');
+    await page.locator('.st-legend-dock').waitFor();
+    await page.waitForFunction(() => window.cameraInsets.blocks.length === 3);
+    assert.deepEqual([await shown(), await page.locator('.st-legend-dock').evaluate((dock) => dock.classList.contains('st-legend-dock--over-minimap'))],
+      [{ legend: 1, minimap: 1, blocks: 3 }, true]);
+    await page.locator('.st-legend-dock > div').hover();
+    await page.getByRole('button', { name: 'Hide legend', exact: true }).click();
+    await page.locator('.st-legend-dock').waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Display', exact: true }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Minimap' }).click();
+    await page.keyboard.press('Escape');
+    await page.locator('.st-minimap').waitFor({ state: 'detached' });
+    assert.deepEqual(await page.evaluate(() => [localStorage.getItem('windmill:view:legend'), localStorage.getItem('windmill:view:minimap')]),
+      ['{"t_sail":false}', '{"t_sail":false}']);
+    assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_graph_display').map(({ props }) => props)), [
+      { step: 'legend', shown: true, door: 'key' },
+      { step: 'minimap', shown: true, door: 'key' },
+      { step: 'legend', shown: false, door: 'card' },
+      { step: 'open', band: 'desktop' },
+      { step: 'minimap', shown: false, door: 'menu' },
+    ]);
+    await page.getByRole('radio', { name: 'Board', exact: true }).click();
+    await page.keyboard.press('l');
+    assert.deepEqual(await shown(), { legend: 0, minimap: 0, blocks: 0 }, 'the Board takes no overlay key');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+hostTest('Chromium: a roadmap that kept the legend and the minimap on opens with both, and Display highlights a kind as the legend does', async () => {
+  const { page, errors } = await openHost({ width: 1440, legend: true, overlays: ['legend', 'minimap'] });
+  try {
+    await page.locator('.st-legend-dock').waitFor();
+    await page.locator('.st-minimap').waitFor();
+    await page.getByRole('button', { name: 'Display', exact: true }).click();
+    const menu = page.getByRole('menu', { name: 'Display' });
+    assert.deepEqual(await menu.locator('[role^="menuitem"]').evaluateAll((rows) => rows.map((row) => `${row.textContent}${row.getAttribute('aria-checked') === 'true' ? ' ✓' : ''}`)),
+      ['All ✓', 'Build', 'Learn', 'LegendL ✓', 'MinimapM ✓']);
+    await menu.getByRole('menuitemradio', { name: 'Learn' }).click();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.st-legend-dock [style*="brand-soft"]').textContent(), 'Learn');
+    await page.locator('canvas[data-graph-focus]').focus();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Display', exact: true }).click();
+    assert.equal(await menu.getByRole('menuitemradio', { name: 'All' }).getAttribute('aria-checked'), 'true');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});

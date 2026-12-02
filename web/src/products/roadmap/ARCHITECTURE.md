@@ -15,7 +15,8 @@ point for the component showcase.
 | `OpeningMarks.jsx` | The marks of a step that opens a tree, its subtree or the tree its pointer names: one glyph and one bar for the Board, the step, the Graph's chrome and a node's centre |
 | `room/` | What the room holds: the load and its two readings of a roadmap (roadmap's own sync with the switch off, and the device's copy with it on, with a roadmap's birth there) and where the tree sits, the view, progress, the scene, the open step, the tree a step opens and the way back, the row's reads and the verbs it publishes in the Shell's head, the band, who holds the roadmap and the lines that tell its owner a change of theirs landed |
 | `model/` | Graph validation, trunk selection, unlock rules, what a step's tree has come to and where a tree sits among the trees, the rule the device judges its own trees by, and what attaching one sets aside, legend, workspace and spatial queries, and the domain's read of what a delete or a Reset would do (`effects.js`). Independent of React and WebGL |
-| `identity/` | The row above both views: title, roadmap sheet and switcher, progress, view switch, Find and Next |
+| `identity/` | The row above both views: title, roadmap sheet and switcher, progress, view switch, Find and the slot Display stands in |
+| `display/`, `RoomMenu.jsx` | Display ⌄, how the room shows its roadmap: the Board's Sort and Filter by kind with its chips, the Graph's highlight, legend and minimap, and the phone dock's Display sheet; the room's menus that Display and Focus ⌄ open |
 | `guide/` | The tree's guide: its draft and bound, who sees it and where a save goes, the guides of the holder's trees above it, its entry on the tree (in an owner's title menu from 744px, in the owner’s Roadmap sheet on phones, beside a visitor's title from 744px, below the head for phone readers) and the note it opens |
 | `board/` | Query and columns, regroup, held actions, the shared toast, card gestures and selection |
 | `step/` | The shared step document, workspace, composer and its picker, the tree picker and its choices, and the step's address |
@@ -53,7 +54,7 @@ container query on it. Every width in this document is the room's unless it says
 
 | Band | Room's width | Board | Graph chrome |
 |---|---|---|---|
-| Phone | below 744px | One column at a time behind tabs in a bottom band | Direct node activation; camera under the row |
+| Phone | below 744px | One column at a time behind tabs in a bottom band | Direct node activation; camera at the right thumb |
 | Tablet | 744–1023px | One side column folds to a rail | Shared step document; retained naming/tools panel; camera pill at the bottom right |
 | Desktop | 1024px and up | Three columns | Step document and selection bar; camera pill |
 
@@ -118,8 +119,8 @@ composer and sheet layers cover it. Covered elements stay inert until the last c
 The same coverage owner keeps a hidden Board and every closed Graph dock inert. The Graph selection bar
 mounts only while the Graph is shown, so none of these hidden controls enter the tab order.
 
-A render failure in the Board reports `roadmap-board` and shows the Graph with focus on the row's pressed
-switch; choosing Board tries again. Without WebGL2 it shows the design-system crash screen with Reload. A failure
+A render failure in the Board reports `roadmap-board` and shows the Graph with focus on the row's chosen
+view; choosing Board tries again. Without WebGL2 it shows the design-system crash screen with Reload. A failure
 in the row reports `roadmap-identity` and leaves `ViewSwitch` at
 the row's position with focus on it: the Shell carries the way home, the camera group is separate, and the
 fallback's measured bottom feeds the same insets. The step and the composer close on their own failures.
@@ -640,29 +641,34 @@ with the way out (*Detach one side.*, *Choose another, or detach it.*) for the p
 The host mounts one `RoadmapIdentity` above both layers for every role and band, passing `demo` for the
 sample. It persists across switches and precedes the Board in DOM and tab order. While the Board awaits its
 roadmap the row names no title or progress; after a failed load it offers no switch. The row holds the title, a
-visitor's guide beside it from 744px, or an owner's inside a sub-roadmap, progress, the view switch (each view named beside its glyph from 744px, the glyphs alone
-on a phone), *Find a step* and the Graph's Next; the room's verbs are the head's. `room/useRowVerbs.js` owns the query
-handoff, the read models, the switcher and the sheet. From 744px the title is the roadmap's name at 20px semibold from the
-row's edge; an owner's is the title menu's trigger, a 32px pill with a chevron that stands 8px out into the row's margin
-and fills while its menu, 6px beneath it, stands open.
+visitor's guide beside it from 744px, or an owner's inside a sub-roadmap, progress (*16 / 45* in tabular figures, the done
+count a step brighter), the view switch, and from 744px *Find a step* and Display ⌄; the room's verbs are the head's. The
+row is 54px as I.01 and I.02 draw it. The view switch is a radiogroup named View: from 744px a 34px track of two 28px
+radios, each view's glyph (lucide kanban, the room's branching tree) beside its name, and on a phone a 42px track of
+40 × 36 glyphs; the view shown is its one tab stop, the arrow keys move between the views and show the one they reach, and
+`CHOSEN_VIEW` in `room/useRoomView.js` names it for whatever hands focus back to the row. `room/useRowVerbs.js` owns the query
+handoff, the read models, the switcher, the sheet and the up-next steps Focus ⌄ lists. From 744px the title is the
+roadmap's name at 20px semibold from the row's edge; an owner's is the title menu's trigger, a 32px pill with a chevron
+that stands 8px out into the row's margin and fills while its menu, 6px beneath it, stands open.
 
 | Room's width | Row |
 |---|---|
-| 1280px and up | *Find a step* in full, its tooltip naming / |
-| 744–1279px | Find folds to an icon |
-| Below 744px | Owners open the roadmap sheet from the title ⌄ |
+| 1280px and up | *Find a step* in full, a 32px pill, its tooltip naming / |
+| 744–1279px | Find folds to a 32px icon |
+| Below 744px | Owners open the roadmap sheet from the title ⌄; Find and Display stand in the Board's dock |
 
 A folded *Find a step* closes once the press that took its focus has landed, so closing never moves a control out from under that press.
 
-Without WebGL2, Graph remains focusable and named, at 45% opacity with `aria-disabled="true"`, unpressed and
-described by *Graph needs WebGL2, which this browser doesn’t support.* From 744px, hover, focus or a press
+Without WebGL2, Graph stays in the radiogroup, reached by the arrow keys and named, at 45% opacity with
+`aria-disabled="true"`, never checked and described by *Graph needs WebGL2, which this browser doesn’t support.* From 744px, hover, focus or a press
 opens the product-local tooltip; Escape, blur, mouse-leave or an outside press closes it. On phones a press
 uses the room's toast slot with no action, unless a held delete owns the slot. That press preserves the
 held-delete toast and its deadline; the reason remains in the option's accessible description. The description
 remains available to assistive technology while closed. Presses emit `roadmap_graph_unavailable`; hover and focus stay silent.
 
 **Keys.** From 744px `/` focuses *Find a step* on either view, and G switches Board and Graph for owners and
-readers when the Graph is available. Without WebGL2, G does nothing and its Board / Graph help row is absent.
+readers when the Graph is available. On the Graph, L and M turn the legend and the minimap on or off where the room's
+width shows them, as Display's switches do. Without WebGL2, G does nothing and its Board / Graph help row is absent.
 A non-empty Graph search hands off to the Board with its query and field focus kept. ⌘K is Ask AI, or Coach where its
 switch has it. A opens
 Activity from 744px when its destination is available; on phones it does nothing. `boardKey` in `shortcuts/shortcutMap.js` owns the
@@ -670,20 +676,20 @@ Board's keys and their shared typing and covered-layer refusal: a step open over
 composer prevents them acting. C completes a focused Up next card, or says what completes one that opens a tree; Backspace and Delete start a nine-second
 held delete on a deletable owner card, with no confirm. Graph selection shortcuts do not act on the Board. The
 host (`useRoadmapKeys`) lets no key reach the room while a layer covers it, the composer's picker and the guide's
-note being written included: paste, Undo and Redo, shortcut help, and the Graph's select all, delete and camera keys
-wait wherever focus stands in the cover, and ⌘K with them, while Escape still closes Ask AI. In a text field ⌘Z and
+note being written included: paste, Undo and Redo, shortcut help, and the Graph's select all, delete, camera and overlay
+keys wait wherever focus stands in the cover, and ⌘K with them, while Escape still closes Ask AI. In a text field ⌘Z and
 ⇧⌘Z belong to the field.
 
 **Focus.** Each surface restores its own opener: Dialog and the Ask AI and Fork sheets share `useDialogFocus`;
 the composer uses `useComposerFocus`. `design-system/feedback/dialogFocus.js` owns focusable elements and Tab
 wrapping for Dialog and Board layers. Restores leave an intentional focus target outside the surface alone.
 The roadmap sheet closes and focuses the title before invoking a destination, and the head's ⋯ closes and focuses
-itself before its verb runs, so what the verb opens returns focus there. Menus share keyboard navigation through `BoardControls`.
-`popoverDismissal.js` owns outside-pointer, outside-focus and Escape dismissal for What's next and Sort. Focus moving
-to a containing surface during an inside pointer press keeps the popover open, including Safari's unfocused button
-clicks. Genuine focus departure, to another control or off the page, preserves its destination. Escape returns to the
-trigger, and so does an outside press on What's next, which also cancels the mousedown WebKit still sends after a
-finger's cancelled pointerdown.
+itself before its verb runs, so what the verb opens returns focus there. The step page's and the tree picker's menus share
+keyboard navigation through `BoardControls`. Display ⌄ and Focus ⌄ are `RoomMenu`s, with the design system's Menu's
+keyboard: a choice or a switch keeps the menu open on what it changed, an act closes it to its opener before it runs, a
+press inside moves no focus in any browser, a press or focus landing outside closes it where it landed, Escape returns to
+the opener and Tab moves on from it. `popoverDismissal.js` owns outside-pointer, outside-focus and Escape dismissal for
+the row's other popovers.
 
 **The guide.** A tree carries one guide, plain text its owner writes on what the tree is and how to work it, which agents
 receive through MCP; people see the same text. `GuideDraft` counts it in code points as the server does: the counter speaks
@@ -791,7 +797,7 @@ that framing unchanged.
 Planted in public; the room's verbs are the head's ⋯. It owns title search above eight roadmaps and the keyboard-aware
 search and New roadmap footer; `roadmapSearch.js` owns the threshold, trimmed title match and highlight offsets in the
 original text after Unicode lowercasing. Its current row comes from the host projection, with up next and
-locked counts from the same unfiltered Board model as Next. At 1,000 or more total steps it uses
+locked counts from the same unfiltered Board model as Focus ⌄'s up-next steps. At 1,000 or more total steps it uses
 `exactProgress` when both state counts are supplied, otherwise the truthful done/total `progressLabel`. Other
 roadmaps come from `listAllTrees`, or where the room reads the device's copy from the copy's list. Readers never receive the owner sheet. `TreeSwitcher` is the row's
 equivalent from 744px and owns rename and delete: the title menu I.12 draws, a 320px surface of 36px rows under Yours,
@@ -866,9 +872,8 @@ itself and carries no unread signal. On desktop, opening it from the Board switc
 without WebGL2 neither the head nor A offers it. The tablet panel and the phone's sheet remain available. At
 744–1023px a separate panel keeps the current view usable; its rows open step details, and X, Escape or the
 callback closes it and returns focus to the head's ⋯. It stands at 172px
-from the page top, or 12px below the measured row, Board filter strip or Graph refusal banner when those reach
-lower. The room mounts it in whichever layer the view shows, so it paints beneath the row's Next and the Board's
-sort menu. A phone owner's Activity is a sheet of its own (`ActivitySheet`), 611px tall and capped by the viewport,
+from the page top, or 12px below the measured row, the Board's branch strip or the Graph refusal banner when those
+reach lower. The room mounts it in whichever layer the view shows, so it paints beneath the row's Display ⌄. A phone owner's Activity is a sheet of its own (`ActivitySheet`), 611px tall and capped by the viewport,
 opened from the head's ⋯; Escape, the scrim and Close return focus to that ⋯, and a row closes the sheet before
 opening its step. `activity/ActivityRows.jsx` owns the shared rows, the tablet panel, the phone's sheet, the
 removed-step treatment and the empty state.
@@ -889,16 +894,19 @@ branch in scope. It lasts the visit: leaving the roadmap or reloading starts it 
 read the whole roadmap.
 
 Kinds narrow only among the kinds a roadmap wears (`kindOptions` in `model/Legend.js`, the domain's `LegendRead.filters`), so a roadmap wearing
-one kind shows no filter. All also drops a kind no swatch offers any more, so it cannot come back on its own.
+one kind shows no filter. All also drops a kind no row offers any more, so it cannot come back on its own.
 The order is Roadmap order, or Created newest or oldest, for Locked and Up next; Done keeps its newest
 completions.
 
-From 744px a strip over the columns holds the branch scope, All and one named swatch per kind, and the sort
-menu, with *Find a step* on the row (`board/BoardControls.jsx`). On phones the band's first row adds Sort
-beside the tabs and its second holds *Find a step* and Filter, each of Sort and Filter opening a sheet; the
-branch scope and a removable chip per kind on and for a non-default order sit over the panes, and Sort and
-Filter wear a dot while they narrow. A branch scope opens its step's column, and its title selects that step
-and brings its card into view without opening it.
+Display ⌄ (`display/Display.jsx`) sorts and filters the Board for every role, as I.03 and I.04 draw it: from 744px the
+row's menu holds Sort (Roadmap order, Created · newest, Created · oldest) and Filter by kind (All, then each kind worn
+with its dot), each change applying at once with the menu left open, and each kind filtered stands as one removable chip
+(*Remove filter: Safety*) between *Find a step* and Display; removing a chip hands focus to the chip that took its place,
+or to Display once the last has gone. On phones the dock's second row holds *Find a step*, Display and an owner's
+labelled New step at the right thumb (I.02): Display opens the same rows in a sheet and wears a dot while the Board is
+narrowed or sorted, and the branch scope and a removable chip per kind on and for a non-default order sit over the
+panes. From 744px a strip over the columns holds the branch scope while one is in scope. A branch scope opens its
+step's column, and its title selects that step and brings its card into view without opening it.
 
 A column the query emptied names its way out: *Clear search*, *Clear filters* (the kinds; the branch clears
 only on its own) or *Clear both*. From 744px, when every column is empty, only Up next says so. A control the
@@ -1014,7 +1022,7 @@ virtualization while selecting so focus can reach them.
 ### Step detail
 
 Cards, explicit Graph node clicks or taps, Graph Enter, related steps, activity and deep links reach one shared
-`StepDetail` document. Selection alone, Next, camera reveals, hydration and structural gestures do not activate it.
+`StepDetail` document. Selection alone, a pick from Focus ⌄, camera reveals, hydration and structural gestures do not activate it.
 The origin product canvas stays mounted, hidden and inert, retaining Board scroll or Graph camera and selection;
 the Graph render loop stops while covered. The Shell and placeholder Coach remain reachable. The document has no
 modal role, scrim, Tab trap or document-wide Escape listener. Escape inside it closes the whole visit unless a
@@ -1140,12 +1148,14 @@ kind. `composerFocus.js` owns shared layer focus, viewport hooks and `coverBenea
 lives in `BoardControls.jsx`, and every surface fills it from `kindChoices` in `model/Legend.js` (the domain's `LegendRead.choices`), so the composer, the
 bulk bars, the Graph's dock and its tablet panel show one order and a choice never reorders the row. The dock and the
 tablet panel use it with `follow={false}`: arrow keys only move focus, a press saves at once and the kind in force writes
-nothing. The dock previews a hovered kind on the node and adds Manage kinds beside the heading, which opens the legend.
+nothing. The dock previews a hovered kind on the node and adds Manage kinds beside the heading, which turns the legend on.
 
 ## The Graph
 
-From 744px the camera controls form a bottom-right pill whose viewport block clears the dock or tablet panel;
-phone camera controls sit beneath the measured row. The blank-step naming dock and tablet tools sit beneath the
+From 744px the camera is I.08's bottom-right pill, zoom out and in, Focus ⌄ and All steps, whose viewport block clears the
+dock or tablet panel; on a phone it is I.10's pill of Focus ⌄ and All steps at the right thumb, above a reader's Fork pill,
+and what the phone's Graph holds at its foot (`phoneChromeHeight` in `GraphChrome.jsx`) is the camera's bottom inset and
+what its toasts and refusal card clear. The blank-step naming dock and tablet tools sit beneath the
 measured identity and any refusal banner. Ordinary node activation opens the shared step document. The tablet Graph
 keeps aim, link removal and multi-select surfaces; the document's menu provides Add step and Connect.
 
@@ -1155,8 +1165,17 @@ root, the last root under a hold and a select-all on a many-rooted roadmap all r
 tablet panel, the selection bars and the phone Board's bulk bar stop offering Delete while they hold such a selection,
 the Graph's writes refuse it, and a Delete key on it does nothing.
 
-The owner's Next chip reads the unfiltered `Board.upNext` in Roadmap order, including a one-step roadmap, and
-hides at zero. Picking a row selects and reveals that canvas step.
+Focus ⌄ is a split control for every role: Focus frames the frontier (F), and ⌄ lists the unfiltered `Board.upNext` in
+Roadmap order, each step with its kind dot and reason, including a one-step roadmap; from 744px a `RoomMenu` over the
+camera and on a phone a sheet. ⌄ hides at zero. Picking a row returns focus to ⌄, then selects and reveals that canvas
+step.
+
+**Display on the Graph.** From 744px Display ⌄ highlights one kind in use, as a legend row does, and turns the overlays on
+or off (I.09): the legend (L) from 744px and the minimap (M) from 1024px, the widths that draw them. Both are off until
+the person turns one on, remembered per roadmap on this device in `ViewPrefs` (`graph/useGraphOverlays.js`). The legend
+card, while shown, keeps its highlight and the desktop editor's rename, describe, recolour, add and remove; its Hide
+legend turns it off. It takes the bottom-left corner, over the minimap's seat while that is shown, and each is a viewport
+block only while it stands.
 
 The phone reader's Fork pill remains on the Graph. Explicit node activation opens the shared document directly;
 there is no intermediate selected-step bar. From 744px Fork opens the centred dialog; phones open the sheet.
@@ -1394,7 +1413,7 @@ latency. Marketing scenes use hand-placed coordinates.
 `useRoomScene` owns `graphAvailability` for the room's life: `pending`, `available` or `unavailable`. It catches
 that typed answer before paint, never retries it and emits `webgl_init_fail { band }` once per visit. Absence reports no Sentry Issue, starts no frame loop and
 keeps Graph chrome, Graph loading, canvas-only demo coaching and Graph toasts out of the painted view. The
-renderer emits no availability telemetry. Minimap mounts only while the canvas view is active. Other
+renderer emits no availability telemetry. Minimap mounts only while the canvas view is active and Display shows it. Other
 constructor errors propagate unchanged to the render boundary.
 
 Scene construction runs in a layout effect. On WebGL2-capable devices, GL setup and shader compilation block
@@ -1464,8 +1483,8 @@ respliced edges, so those edges cannot raise the masked-work Restore offer after
 captured node lives and edges; concurrent peer edges stamped after that gesture stay recoverable through
 masked work.
 
-**Device storage.** The stores in `persistence/` keep what never syncs: the last place, the view, the legend, workspaces and
-the ledgers. Each reaches the browser's storage through `browserStorage.js`, so a browser that refuses storage leaves a room
+**Device storage.** The stores in `persistence/` keep what never syncs: the last place, the view and the Graph's overlays,
+the legend, workspaces and the ledgers. Each reaches the browser's storage through `browserStorage.js`, so a browser that refuses storage leaves a room
 that opens and remembers nothing, with nothing reported.
 
 **A write acknowledged is a write kept or a write that says so.** A browser that refuses the sync database leaves the same

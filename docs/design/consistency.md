@@ -62,13 +62,9 @@ matching the container does not establish that its inherited text is current.
   at least 40px tall, a 5px padding and a list that hugs its words. The Roadmap file's Instrument boards (I.05, I.06 in
   section `1755:5287`) swap the two fills and draw 36px rows 2px apart, a 6px padding and a 248px list. They draw the
   group hairline in `--border-subtle`, which equals the list's fill at night, so the build draws it in
-  `--border-default`. For the designer: settle the menu once in the Design System library, for every room.
-- **The roadmap room's row against I.01.** The row under the head (`identity/RoadmapIdentity.jsx`,
-  `identity/identity.css`) stands 64px tall where [I.01](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1766-11075)
-  draws 54. Its progress is 700 14/20 where I.01 draws 13/18 tabular figures with the done count one step brighter. Its
-  view switch is a 44px track of two buttons with the room's own 20px glyphs and `aria-pressed`, where I.01 draws a 34px
-  radiogroup with lucide kanban and git-commit-graph. *Find a step* is 44px tall where I.01 draws 32. The title already
-  follows I.01 and I.12. The next landing, which adds Display ⌄ to this row, builds the row's heights and these parts.
+  `--border-default`. The roadmap room's Display ⌄ and Focus ⌄ (`web/src/products/roadmap/RoomMenu.jsx`) draw the boards'
+  menu of I.03, I.08 and I.09, on `--surface-card` with a `--border-subtle` hairline, so the room shows both menus. For
+  the designer: settle the menu once in the Design System library, for every room.
 
 ### Sync engine
 

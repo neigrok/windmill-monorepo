@@ -16,7 +16,6 @@ import { BoardToast } from './board/BoardToast.jsx';
 import BoardView from './board/BoardView.jsx';
 import { HeldDeletion } from './identity/HeldDeletion.js';
 import { RoadmapIdentity, RoadmapIdentityFallback } from './identity/RoadmapIdentity.jsx';
-import { CHOSEN_VIEW } from './identity/ViewSwitch.jsx';
 import { GuideEntry } from './guide/GuideEntry.jsx';
 import { GuideNote } from './guide/GuideNote.jsx';
 import { useRoomGuide } from './guide/useGuide.js';
@@ -56,7 +55,7 @@ import { Landed, useRoomLanding } from './room/useRoomLanding.js';
 import { useRoomLoad } from './room/useRoomLoad.js';
 import { useRoomProgress } from './room/useRoomProgress.js';
 import { useRoomScene } from './room/useRoomScene.js';
-import { useRoomView } from './room/useRoomView.js';
+import { CHOSEN_VIEW, useRoomView } from './room/useRoomView.js';
 import { useHeadVerbs } from './room/useHeadVerbs.js';
 import { useRowVerbs } from './room/useRowVerbs.js';
 import { useStepPage } from './room/useStepPage.js';
@@ -560,7 +559,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
             onGraphUnavailable={explainGraphUnavailable}
             find={!phone && boardFacts.loaded && !boardFacts.empty ? verbs.identityFind : null}
             display={phone || !boardFacts.loaded || boardFacts.empty ? null : boardActive
-              ? <BoardDisplay query={boardQuery} worn={kindsWorn} onQuery={setBoardQuery} band={breakpoint} />
+              ? <BoardDisplay query={boardQuery} worn={kindsWorn} onQuery={setBoardQuery} />
               : <GraphDisplay kinds={kindsInUse} highlighted={highlightedKindId} onHighlight={highlightKind} overlays={overlays} band={breakpoint} />}
             sheet={phone && owner && boardFacts.loaded && !inSubtree ? verbs.identitySheet : null}
             onBottom={setTopbarBottom}

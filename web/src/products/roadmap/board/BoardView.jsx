@@ -295,7 +295,7 @@ function BoardView({
             )
             : (
               <>
-                {board.branch && (
+                {board?.branch && (
                   <div className="st-board-strip">
                     <BranchScope step={board.branch} onQuery={onQuery} onAnchor={anchor} />
                   </div>

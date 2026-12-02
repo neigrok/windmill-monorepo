@@ -5,7 +5,9 @@ import { coverBeneath, useCoveredLayer } from '../step/composerFocus.js';
 import { ViewPrefs, boardCanShow, clearBorn, initialView, peekBorn, viewToShow } from '../persistence/ViewPrefs.js';
 import { Openings } from '../model/Opening.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
-import { CHOSEN_VIEW } from '../identity/ViewSwitch.jsx';
+
+// The view the row's switch shows chosen, for whatever hands focus back to the row.
+export const CHOSEN_VIEW = '.st-view-switch-option[aria-checked="true"]';
 
 // Availability and the loaded tree decide the view; explicit switches are remembered per tree.
 export function useRoomView({ treeId, tree, loading, loadError, who, linkedStep, carried = null, scene, graphAvailability = 'available', anchors, onLeave, onSwitched }) {

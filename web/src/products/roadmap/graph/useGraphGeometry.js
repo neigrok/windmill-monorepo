@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { GRAPH_CAMERA_SIZE, phoneChromeHeight } from './GraphChrome.jsx';
 import { graphToastPlacement, viewportInsets } from './viewport.js';
-import { CHOSEN_VIEW } from '../identity/ViewSwitch.jsx';
+import { CHOSEN_VIEW } from '../room/useRoomView.js';
 
 // The space between a measured chrome row and what sits beneath it.
 const CHROME_GAP = 8;

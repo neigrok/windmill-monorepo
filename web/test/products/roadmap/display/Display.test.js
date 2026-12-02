@@ -39,7 +39,7 @@ window.openRoom = (nodes, completed, breakpoint, view) => {
     window.highlighted = highlighted;
     window.overlays = { legend: overlays.legend, minimap: overlays.minimap };
     const display = view === 'board'
-      ? React.createElement(BoardDisplay, { query, worn, onQuery: setQuery, band: breakpoint })
+      ? React.createElement(BoardDisplay, { query, worn, onQuery: setQuery })
       : React.createElement(GraphDisplay, { kinds: legend, highlighted, onHighlight: setHighlighted, overlays, band: breakpoint });
     return React.createElement('div', { style: { '--content-safe-area-top': '0px' } },
       React.createElement(RoadmapIdentity, { band: breakpoint, fullDesktop: window.innerWidth >= 1280, role: 'reader', view: view === 'board' ? 'board' : 'tree',
@@ -128,7 +128,7 @@ test('Chromium: on the Board, Display ⌄ after Find holds Sort and Filter by ki
       await page.keyboard.press('Escape');
       assert.deepEqual([await menu(page).count(), await page.evaluate(() => document.activeElement.textContent), await chips(page)], [0, 'Display', []]);
       assert.deepEqual(await events(page), [
-        'roadmap_display {"step":"open","view":"board","band":"desktop"}',
+        'roadmap_board_menu {"menu":"sortFilter"}',
         'roadmap_board_sort {"sort":"newest"}',
         'roadmap_board_filter {"count":1}',
         'roadmap_board_filter {"count":2}',
@@ -174,7 +174,7 @@ test('Chromium: All also drops a kind no row offers, so it cannot come back on i
       assert.deepEqual((await rows(page)).slice(3), ['All ✓', 'Build', 'Learn', 'Milestone', 'Sky']);
       await menu(page).getByRole('menuitemcheckbox', { name: 'All' }).click();
       assert.deepEqual([await page.evaluate(() => window.askedKinds), await chips(page), await events(page)],
-        [[], [], ['roadmap_display {"step":"open","view":"board","band":"desktop"}']]);
+        [[], [], ['roadmap_board_menu {"menu":"sortFilter"}']]);
     });
   } finally { await page.close(); }
 });
@@ -209,8 +209,8 @@ test('Chromium: on the Graph, Display ⌄ highlights a kind and turns the legend
       await page.keyboard.press('Escape');
       assert.deepEqual(await page.evaluate(() => [window.highlighted, JSON.parse(localStorage.getItem('windmill:view:legend'))]), [null, { sail: true }]);
       assert.deepEqual(await events(page), [
-        'roadmap_display {"step":"open","view":"graph","band":"desktop"}',
-        'roadmap_display {"step":"legend","shown":true,"door":"menu"}',
+        'roadmap_graph_display {"step":"open","band":"desktop"}',
+        'roadmap_graph_display {"step":"legend","shown":true,"door":"menu"}',
       ]);
     });
   } finally { await page.close(); }
@@ -256,7 +256,7 @@ test('Chromium: the phone dock\'s second row is Find a step, Display and a label
       [0, 'Display', 1, ['Remove filter: Milestone', 'Remove Created · newest']]);
       await page.getByRole('button', { name: 'New step', exact: true }).click();
       assert.deepEqual([await page.evaluate(() => window.created), await events(page)], [1, [
-        'roadmap_display {"step":"open","view":"board","band":"phone"}',
+        'roadmap_board_menu {"menu":"sortFilter"}',
         'roadmap_board_sort {"sort":"newest"}',
         'roadmap_board_filter {"count":1}',
       ]]);

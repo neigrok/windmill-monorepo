@@ -102,7 +102,7 @@
   box-sizing: border-box;
   height: 44px;
   padding-left: var(--space-3);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-pill);
   background: var(--surface-sunken);
 }
 .st-board-branch-anchor {
@@ -155,7 +155,7 @@
   height: 44px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--text-primary);
   cursor: pointer;
@@ -268,7 +268,7 @@
   gap: 2px;
   height: 32px;
   padding: 0 var(--space-1) 0 var(--space-3);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: var(--color-brand-soft);
 }
 .st-board-chip-label {
@@ -324,7 +324,7 @@
   box-sizing: border-box;
   max-height: 85%;
   overflow-y: auto;
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  border-radius: var(--radius-frame) var(--radius-frame) 0 0;
   background: var(--surface-card);
 }
 .st-board-sheet-grabber {
@@ -332,7 +332,7 @@
   align-self: center;
   width: 36px;
   height: 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-pill);
   background: var(--border-strong);
 }
 .st-board-sheet-heading {
@@ -355,7 +355,7 @@
   height: 44px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--text-secondary);
   cursor: pointer;
@@ -377,7 +377,7 @@
   height: 52px;
   padding: 0 var(--space-6);
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   background: var(--color-brand);
   color: var(--text-on-accent);
   font-family: var(--font-text);
@@ -430,7 +430,7 @@
   cursor: pointer;
   color: var(--text-secondary);
   font: 700 12.5px/18px var(--font-text);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 .st-board-draft-kind-choice > span {
@@ -441,7 +441,7 @@
   box-sizing: border-box;
   padding: 0 12px;
   border: 1px solid var(--border-subtle);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-card);
 }
 
@@ -569,7 +569,7 @@
   min-height: 44px;
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-pill);
   font: inherit;
   cursor: pointer;
 }
@@ -706,7 +706,7 @@
   min-height: 52px;
   padding: 0 var(--space-3) 0 var(--space-4);
   border: 0;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   background: none;
   text-align: left;
   color: var(--text-primary);
@@ -722,7 +722,7 @@
   width: 10px;
   height: 10px;
   flex-shrink: 0;
-  border-radius: var(--radius-full);
+  border-radius: 50%;
 }
 
 .st-roadmap-sheet-tree-name {

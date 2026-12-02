@@ -71,7 +71,7 @@ function DisplayMenu({ sections, onOpen }) {
 
 // From 744px on the Board: a removable chip per kind filtered, then Display ⌄. A removed chip hands focus to the chip that
 // took its place, or to Display once the last has gone.
-export function BoardDisplay({ query: asked, worn, onQuery, band }) {
+export function BoardDisplay({ query: asked, worn, onQuery }) {
   const query = asked.among(worn.map((kind) => kind.hue));
   const box = useRef(null);
   const [handoff, setHandoff] = useState(null);
@@ -95,8 +95,7 @@ export function BoardDisplay({ query: asked, worn, onQuery, band }) {
           <X size={14} strokeWidth={1.33333} aria-hidden />
         </button>
       ))}
-      <DisplayMenu sections={boardSections({ query, worn, onQuery })}
-        onOpen={() => track('roadmap_display', { step: 'open', view: 'board', band })} />
+      <DisplayMenu sections={boardSections({ query, worn, onQuery })} onOpen={() => track('roadmap_board_menu', { menu: 'sortFilter' })} />
     </div>
   );
 }
@@ -106,7 +105,7 @@ export function GraphDisplay({ kinds, highlighted, onHighlight, overlays, band }
   return (
     <div className="st-display">
       <DisplayMenu sections={graphSections({ kinds, highlighted, onHighlight, overlays })}
-        onOpen={() => track('roadmap_display', { step: 'open', view: 'graph', band })} />
+        onOpen={() => track('roadmap_graph_display', { step: 'open', band })} />
     </div>
   );
 }
@@ -125,7 +124,7 @@ export function PhoneDisplay({ query: asked, worn, onQuery }) {
     <>
       <button ref={opener} type="button" className="st-display-tool" aria-label={DISPLAY.title} aria-haspopup="dialog" aria-expanded={host !== null}
         onClick={() => {
-          track('roadmap_display', { step: 'open', view: 'board', band: 'phone' });
+          track('roadmap_board_menu', { menu: 'sortFilter' });
           setHost(opener.current.closest('.st-board'));
         }}>
         <SlidersHorizontal size={16} strokeWidth={1.33333} aria-hidden />

@@ -135,7 +135,8 @@
   font: 500 12px/16px var(--font-text);
 }
 
-/* A switch row's mark: the track and its knob, the knob over to the end while the switch is on. */
+/* A switch row's mark, I.09's: the track and its knob, over to the end on the brand while the switch is on, as the
+   design system's Switch is. */
 .st-room-menu-switch {
   position: relative;
   flex: none;
@@ -163,7 +164,7 @@
 }
 
 .st-room-menu-switch.is-on::after {
-  background: var(--surface-card);
+  background: var(--switch-knob);
   transform: translateX(12px);
 }
 

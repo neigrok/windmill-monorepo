@@ -4,7 +4,8 @@ import { ChevronDown, ChevronLeft } from 'lucide-react';
 import { track } from '../../../telemetry/beacon.js';
 import { FindStep } from '../board/BoardControls.jsx';
 import { RoadmapSheet } from './RoadmapSheet.jsx';
-import { CHOSEN_VIEW, ViewSwitch } from './ViewSwitch.jsx';
+import { ViewSwitch } from './ViewSwitch.jsx';
+import { CHOSEN_VIEW } from '../room/useRoomView.js';
 import { DEMO_BYLINE, backTo, formatCount, progressLabel } from '../copy.js';
 import './identity.css';
 

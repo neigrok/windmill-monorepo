@@ -55,7 +55,7 @@ function Room({ initial }) {
   if (options.switcher) props.switcher = React.createElement(TreeSwitcher, { current: { ...sheet.current, title: props.title }, listTrees });
   if (options.guide) props.guide = React.createElement('button', { type: 'button', className: 'guide-stand-in' }, 'Guide');
   if (options.noFind) props.find = null;
-  if (options.display) props.display = React.createElement(BoardDisplay, { query, worn: kindOptions(boardTree, []), onQuery: setQuery, band: props.band });
+  if (options.display) props.display = React.createElement(BoardDisplay, { query, worn: kindOptions(boardTree, []), onQuery: setQuery });
   return React.createElement('div', { ref: frame, style: { position: 'relative', top: 50, height: 'calc(100vh - 50px)', '--content-safe-area-top': '0px' } },
     React.createElement(RoadmapIdentity, props),
     options.board && React.createElement('div', { className: 'st-view-layer--board is-active', style: { height: '100%' } },

@@ -213,7 +213,10 @@ function FocusSplit({ next, band, onFocus }) {
     id: card.id, role: 'menuitem', label: card.step.label, hue: card.step.color, detail: reasonLine(card),
     run: () => {
       told('pick');
-      if (phone) setHost(null);
+      if (phone) {
+        setHost(null);
+        opener.current.focus();
+      }
       next.onOpen(card.id);
     },
   })) : [];

@@ -16,7 +16,7 @@ export function useGraphOverlays({ treeId, band }) {
   const turn = (overlay, shown, door) => {
     prefs.setOverlay(treeId, overlay, shown);
     setStored({ ...chosen, [overlay]: shown });
-    track('roadmap_display', { step: overlay, shown, door });
+    track('roadmap_graph_display', { step: overlay, shown, door });
   };
   return {
     offered,

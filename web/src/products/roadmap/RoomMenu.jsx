@@ -3,9 +3,11 @@
 // a switch (`menuitemcheckbox`, a check or a switch `mark`), with an optional kind dot (`hue`), a detail line and the key
 // that reaches it (`keys`, as `aria-keyshortcuts` writes it). The keyboard is the design system's Menu's: opened by Enter,
 // Space or ArrowDown it starts on its first row (ArrowUp, its last), the arrows go round the rows, Home and End reach the
-// ends, Escape closes it back to the opener, and Tab closes it and moves on from the opener. A choice or a switch keeps
+// ends, Escape closes it back to the opener, and Tab closes it and moves on from the opener. A press or focus landing
+// outside closes it where it landed, and a press inside moves no focus, in every browser alike. A choice or a switch keeps
 // the menu open on what it changed; an act runs with the menu closed and focus on the opener. `onOpen` hears each opening,
-// and `onClose` each closing that took no act: Escape, Tab, a press outside or on the opener, or the menu leaving the page.
+// and `onClose` each closing that took no act: Escape, Tab, a press or focus outside, the opener pressed again, or the menu
+// leaving the page.
 
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -27,6 +29,8 @@ export function RoomMenu({ label, sections, opener, place = 'below', onOpen = nu
   const openerOf = () => box.current?.querySelector('[aria-haspopup="menu"]');
   const rowsOf = () => [...(box.current?.querySelectorAll(ROWS) ?? [])];
   const dismiss = () => {
+    if (!openRef.current) return;
+    openRef.current = false;
     setOpen(false);
     closing.current?.();
   };
@@ -60,13 +64,14 @@ export function RoomMenu({ label, sections, opener, place = 'below', onOpen = nu
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
-      if (box.current?.contains(document.activeElement)) dismissToOpener();
-      else dismiss();
+      dismissToOpener();
     };
     window.addEventListener('pointerdown', away);
+    document.addEventListener('focusin', away);
     document.addEventListener('keydown', key);
     return () => {
       window.removeEventListener('pointerdown', away);
+      document.removeEventListener('focusin', away);
       document.removeEventListener('keydown', key);
     };
   }, [open]);
@@ -118,7 +123,8 @@ export function MenuList({ label, sections, className = '', beforeAct = null, on
     row.run();
   };
   return (
-    <div ref={list} className={`st-room-menu-list${className ? ` ${className}` : ''}`} role="menu" aria-label={label} onKeyDown={walk}>
+    <div ref={list} className={`st-room-menu-list${className ? ` ${className}` : ''}`} role="menu" aria-label={label} onKeyDown={walk}
+      onMouseDown={(event) => event.preventDefault()}>
       {sections.map((section, index) => (
         <React.Fragment key={section.id}>
           {index > 0 && <div className="st-room-menu-separator" role="separator" />}

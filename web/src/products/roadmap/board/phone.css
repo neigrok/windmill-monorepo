@@ -88,10 +88,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-1);
   box-sizing: border-box;
   min-height: 36px;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-1);
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
   white-space: nowrap;
@@ -148,7 +148,9 @@
     padding: var(--space-1) var(--space-2);
     border-color: var(--border-subtle);
   }
-  .st-board-phone-segment-label,
+  .st-board-phone-segment-label {
+    font: 700 13px/normal var(--font-text);
+  }
   .st-board-phone-segment-count {
     line-height: normal;
   }

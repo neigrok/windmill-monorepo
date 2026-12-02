@@ -7,9 +7,6 @@ import { CircleAlert, Kanban } from 'lucide-react';
 import { GRAPH_UNAVAILABLE, VIEW_SWITCH } from '../copy.js';
 import { roomWidth } from '../room/useViewMode.js';
 
-// The view shown, for whatever hands focus back to the row.
-export const CHOSEN_VIEW = '.st-view-switch-option[aria-checked="true"]';
-
 const TOOLTIP_LEFT_OFFSET = 84;
 const TOOLTIP_ROW_GAP = 10;
 const TOOLTIP_VIEWPORT_GUTTER = 16;
