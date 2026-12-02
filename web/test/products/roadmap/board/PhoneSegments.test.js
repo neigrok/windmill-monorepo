@@ -54,7 +54,7 @@ function card(column, kind, id, title, { reason = null, excerpt = null, selected
 }
 
 function pane(name, title, shown, cards) {
-  return `<div id=":R0:panel-${name}" role="tabpanel" aria-labelledby=":R0:tab-${name}" class="st-board-phone-pane ${shown ? 'is-shown' : ''} " tabindex="-1" data-column="${name}">`
+  return `<div id=":R0:panel-${name}" role="tabpanel" aria-labelledby=":R0:tab-${name}" class="st-board-phone-pane ${shown ? 'is-shown' : ''} " tabindex="-1" data-column="${name}" data-board-scroller="">`
     + `<h2 class="st-board-phone-heading">${title}</h2><div class="st-board-cards">${cards.join('')}</div></div>`;
 }
 
@@ -205,6 +205,16 @@ async function openBoardPage(viewport, errors, nodes, completed) {
   await page.evaluate(([nodes, completed]) => openBoard(nodes, completed), [nodes, completed]);
   await page.getByRole('tablist').waitFor();
   await page.evaluate(() => document.fonts.ready);
+  // The window settles once its cards are measured: wait until the rendered cards hold still for eight frames, two seconds at most.
+  await page.evaluate(async () => {
+    let last = '';
+    for (let still = 0, count = 0; still < 8 && count < 120; count += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const now = [...document.querySelectorAll('.st-board-card')].map((card) => card.dataset.stepId).join();
+      still = now === last ? still + 1 : 0;
+      last = now;
+    }
+  });
   return page;
 }
 

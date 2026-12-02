@@ -8,7 +8,7 @@
   flex-direction: column;
 }
 
-/* ---- Panes: one per column stacked in one cell, the hidden ones keeping their scroll; edge to edge, with room on every side for a card's focus ring. ---- */
+/* ---- Panes: one per column stacked in one cell, the shown one the Board's one scroll and the hidden ones keeping their place; edge to edge, with room on every side for a card's focus ring. ---- */
 .st-board-phone-panes {
   flex: 1;
   min-height: 0;
@@ -16,12 +16,11 @@
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 .st-board-phone-pane {
-  overflow-anchor: none; /* ColumnCards keeps the view still as cards above it settle */
+  overflow-anchor: none; /* ColumnCards holds the view still as cards above it settle */
   grid-area: 1 / 1;
   min-height: 0;
   visibility: hidden;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
@@ -35,6 +34,7 @@
 }
 .st-board-phone-pane.is-shown {
   visibility: inherit; /* never `visible`: that would show the pane through the hidden Board layer */
+  overflow-y: auto;
 }
 .st-board-phone-pane.is-scrolled {
   border-top-color: var(--border-subtle);

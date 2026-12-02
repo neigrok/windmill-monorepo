@@ -538,7 +538,7 @@ test('Chromium: Undo after Reset gives the step back its mark, quietly; it compl
   }
 });
 
-test('Chromium: Delete from ⋯ hands focus to the columns’ tab stop, drops the step from the URL, and restoring the step reopens nothing', async () => {
+test('Chromium: Delete from ⋯ hands focus to the card in view nearest the deleted one, drops the step from the URL, and restoring the step reopens nothing', async () => {
   await start();
   const errors = [];
   const page = await openRoom({ viewport: { width: 1440, height: 960 } }, errors);
@@ -550,11 +550,10 @@ test('Chromium: Delete from ⋯ hands focus to the columns’ tab stop, drops th
     assert.equal(await page.getByRole('article').count(), 1);
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
     await page.getByRole('article').waitFor({ state: 'detached' });
-    await page.waitForFunction(() => document.activeElement?.matches('[data-column="locked"]'));
-    assert.deepEqual(await page.evaluate(() => [document.activeElement.dataset.column, document.activeElement.tabIndex, Boolean(document.activeElement.closest('[inert]')), location.hash]), ['locked', -1, false, '#/app/sail']);
-    await page.locator('.st-board-card[tabindex="0"]').filter({ hasText: 'Leave the dock' }).waitFor();
-    await page.keyboard.press('Tab');
-    assert.deepEqual([await focusedName(page), await page.evaluate(() => document.activeElement.tabIndex)], ['Leave the dock', 0]);
+    await page.waitForFunction(() => document.activeElement?.matches('.st-board-card'));
+    await page.locator('.st-board-card[tabindex="0"]').filter({ hasText: 'Tie a bowline' }).waitFor();
+    assert.deepEqual(await page.evaluate(() => [document.activeElement.closest('[data-column]').dataset.column, document.activeElement.dataset.stepId, document.activeElement.tabIndex, Boolean(document.activeElement.closest('[inert]')), location.hash]),
+      ['upNext', 'bowline', 0, false, '#/app/sail']);
     await page.evaluate(() => restoreSteps());
     await card(page, 'Read the wind').waitFor();
     assert.deepEqual([await page.getByRole('article').count(), (await events(page)).filter((line) => line.startsWith('roadmap_board_step_open')).length], [0, 1]);

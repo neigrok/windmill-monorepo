@@ -66,7 +66,7 @@ export function BoardSkeleton({ band }) {
             </section>
           );
           return (
-            <section key={column} className={`st-board-columns-column st-board-columns-column--${column}`} tabIndex={-1}>
+            <section key={column} className={`st-board-columns-column st-board-columns-column--${column}`}>
               <h2 className={`st-board-columns-heading st-board-columns-heading--${column}`}>
                 {column === 'upNext' && <span className="st-board-columns-accent" aria-hidden />}
                 <span className="st-board-columns-title">{COLUMN_TITLES[column]}</span>

@@ -1,6 +1,7 @@
 // Below 744px: one column at a time over the bottom band: the Locked · Up next · Done tabs with Sort, then Find a step and
-// Filter. The branch in scope and the chips for what narrows sit over the panes; each pane keeps its scroll and its own
-// place for the arrow keys, which move between its cards, and a pane the query emptied names its way out.
+// Filter. The branch in scope and the chips for what narrows sit over the panes; the shown pane is the Board's one scroll,
+// each pane keeps its place and its own stop for the arrow keys, which move between its cards, and a pane the query
+// emptied names its way out.
 
 import React, { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import './phone.css';
@@ -9,7 +10,7 @@ import { ColumnCards } from './ColumnCards.jsx';
 import { UpNextRest } from './BoardStates.jsx';
 import { ActiveFilters, BulkBar, PaneEmpty, PhoneSort, PhoneTools } from './BoardControls.jsx';
 import { BoardQuery } from './Board.js';
-import { columnStops, useRovingFocus } from './traversal.js';
+import { columnStops, stopInView, useRovingFocus } from './traversal.js';
 import { COLUMN_TITLES, LABELS, columnHeadingLabel, formatCount } from '../copy.js';
 
 const ARROW_STEPS = { ArrowLeft: -1, ArrowRight: 1 };
@@ -27,8 +28,9 @@ export function PhoneSegments({
   const completeStep = useRef(onComplete);
   completeStep.current = onComplete;
   const completeFromSwipe = useCallback((id, door) => {
+    const card = document.querySelector(`.st-board-phone-pane.is-shown .st-board-card[data-step-id="${CSS.escape(id)}"]`)?.getBoundingClientRect();
     if (!completeStep.current?.(id, door)) return false;
-    completedBySwipe.current = id;
+    completedBySwipe.current = { id, y: card ? (card.top + card.bottom) / 2 : null };
     return true;
   }, []);
   const idPrefix = useId();
@@ -68,19 +70,14 @@ export function PhoneSegments({
     if (focusBoard === board) return layout;
     return [{ name: shown, stops: columnStops(focusBoard.shownCards(shown, { doneExpanded })) }];
   }, [focusBoard, board, layout, shown, doneExpanded]);
-  const roving = useRovingFocus(layout, { revision: board, existingIds: focusBoard.states, recoveryLayout, onDelete, fallback: () => tabs.current[shown], onComplete: onComplete && ((id, door) => {
-    if (!onComplete(id, door)) return false;
-    onShow('done');
-    return true;
-  }) });
+  const roving = useRovingFocus(layout, { existingIds: focusBoard.states, recoveryLayout, onDelete, fallback: () => tabs.current[shown], onComplete });
 
+  // A swiped card that reached Done hands focus to the card in view nearest where it stood, else to its column's tab.
   useEffect(() => {
-    const id = completedBySwipe.current;
-    if (!id || board.columnOf(id) !== 'done') return;
+    const swiped = completedBySwipe.current;
+    if (!swiped || board.columnOf(swiped.id) !== 'done') return;
     completedBySwipe.current = null;
-    const next = shownCards[shown].cards[0];
-    if (next) roving.follow({ column: shown, id: next.id });
-    else tabs.current[shown]?.focus();
+    (stopInView(roving.ref.current, { column: shown, y: swiped.y, excludeId: swiped.id }) ?? tabs.current[shown])?.focus({ preventScroll: true });
   }, [board, shown]);
 
   const expandDone = () => {
@@ -110,6 +107,7 @@ export function PhoneSegments({
             className={`st-board-phone-pane ${column.name === shown ? 'is-shown' : ''} ${scrolled[column.name] ? 'is-scrolled' : ''}`}
             tabIndex={column.count === 0 ? 0 : -1}
             data-column={column.name}
+            data-board-scroller=""
             onScroll={(event) => handleScroll(column.name, event)}
           >
             <h2 className="st-board-phone-heading">{COLUMN_TITLES[column.name]}</h2>
