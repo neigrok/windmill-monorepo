@@ -30,11 +30,11 @@ const newStep = { ...plain, id: 'newStep', label: LABELS.newStep, icon: 'Plus', 
 const fork = { ...plain, id: 'fork', label: ROADMAP_VERBS.fork, icon: 'GitFork', labelled: true, onSelect: 'select:fork' };
 const activity = { ...plain, id: 'activity', label: ROADMAP_VERBS.activity, icon: 'Activity', overflow: true, keys: 'A', expanded: false, onSelect: 'select:activity' };
 const exporting = { ...plain, id: 'export', label: ROADMAP_VERBS.export, icon: 'Download', overflow: true, onSelect: 'select:export' };
-const settings = { ...plain, id: 'settings', label: ROADMAP_VERBS.roadmapSettings, icon: 'Settings2', overflow: true, onSelect: 'select:settings' };
+const settings = { ...plain, id: 'settings', label: ROADMAP_VERBS.settings, icon: 'Settings2', overflow: true, onSelect: 'select:settings' };
 const shortcuts = { ...plain, id: 'shortcuts', label: ROADMAP_VERBS.keyboardShortcuts, icon: 'Keyboard', overflow: true, keys: '?', onSelect: 'select:shortcuts' };
 const standingOpen = (action) => ({ ...action, expanded: true });
 
-test('an owner\'s head carries Share, ✦ and New step, with Activity, Export, Roadmap settings and Keyboard shortcuts behind its ⋯', () => {
+test('an owner\'s head carries Share, ✦ and New step, with Activity, Export, Settings and Keyboard shortcuts behind its ⋯', () => {
   assert.deepEqual(published({}), [share, askAI, newStep, activity, exporting, settings, shortcuts]);
   assert.deepEqual(published({ coachOn: true, canTend: false }), [share, coach, newStep, activity, exporting, settings, shortcuts],
     'where Coach is on, ✦ summons it in Ask AI\'s place');

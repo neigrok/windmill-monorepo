@@ -21,7 +21,7 @@ import { Harness } from '../../../platform/domain-kit/harness.js';
 import { beacon } from '../../roadmap/browserFixture.js';
 import { catalogImports } from '../../../../scripts/catalogs.js';
 
-// Settings · Your training log on the web (WD10), in Chromium: the real account provider and shell over the browser's own
+// Settings · Gym on the web (WD10), in Chromium: the real account provider and shell over the browser's own
 // engine, every `/v1` request answered by the engine's reference server, which a phone of the same account (the domain
 // harness) reads and writes as well. Signed out, the section stands in the account column on the browser's own copy.
 // `WM_GYM_SHOTS` names a folder for the boards' screenshots at 1440 and 390.
@@ -43,10 +43,10 @@ import { weightUnit } from '/src/products/gym/units.js';
 import '/src/styles/global.css';
 
 function BrowsersOwn() {
-  return React.createElement(AccountChrome, { width: 540, bare: true }, React.createElement(GymSettingsSection));
+  return React.createElement(AccountChrome, { width: 540, bare: true }, React.createElement(GymSettingsSection, { id: 'gym', title: 'Gym' }));
 }
 window.mount = (signedIn) => {
-  const neutral = signedIn ? { Component: SettingsPage, props: { inShell: true } } : { Component: BrowsersOwn, props: {} };
+  const neutral = signedIn ? { Component: SettingsPage } : { Component: BrowsersOwn };
   createRoot(document.getElementById('root')).render(React.createElement(AuthProvider, null,
     React.createElement(EntitlementsProvider, null,
       React.createElement(SignInDoorProvider, null,
@@ -153,11 +153,12 @@ async function visit(t, phone, { signedIn, width = 1440, height = 1000, pullsWai
   return page;
 }
 
-const rows = (page) => page.evaluate(() => Array.from([...document.querySelectorAll('section')].find((section) => section.querySelector('h2')?.textContent === 'Your training log')
-  .querySelectorAll(':scope > div, :scope > a')).map((row) => row.innerText.replace(/\s+/g, ' ').trim()));
-// The line under a row's label, once it reads `words`.
-const says = (page, label, words) => page.waitForFunction(([label, words]) => [...document.querySelectorAll('span')]
-  .some((span) => span.textContent === label && span.nextElementSibling?.textContent === words), [label, words], { timeout: 5000 });
+const rows = (page) => page.evaluate(() => Array.from(document.querySelectorAll('#gym .wm-settings-row'))
+  .map((row) => row.innerText.replace(/\s+/g, ' ').trim()));
+// What a row says under its label, its purpose and its last change's line, once it reads `words`.
+const says = (page, label, words) => page.waitForFunction(([label, words]) => [...document.querySelectorAll('#gym .wm-settings-row-text')]
+  .some((text) => text.querySelector('.wm-settings-label')?.textContent === label
+    && [...text.children].slice(1).map((line) => line.textContent).join(' · ') === words), [label, words], { timeout: 5000 });
 const events = (page) => page.evaluate(() => (window.events ?? []).filter((event) => event.name === 'gym_preference_changed').map((event) => event.props));
 const shoot = async (page, name) => {
   if (!shots) return;
@@ -177,7 +178,7 @@ test('Chromium: signed in, Default rest and Rest sound sit between Units and Not
   const phone = await account(t);
   const page = await visit(t, phone, { signedIn: true });
   assert.deepEqual(await rows(page), ['Units kg lb', 'Default rest For movements on Default 2:00', 'Rest sound A tone and a buzz when rest is up',
-    'Notes what you write for Coach ›']);
+    'Notes What you write for Coach. Open']);
   const rest = page.getByRole('combobox', { name: 'Default rest', exact: true });
   assert.equal(await page.getByRole('switch', { name: 'Rest sound', exact: true }).isChecked(), true);
 
@@ -196,19 +197,19 @@ test('Chromium: signed in, Default rest and Rest sound sit between Units and Not
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
   assert.equal(await rest.innerText(), '1:30');
-  await says(page, 'Default rest', 'Saved.');
+  await says(page, 'Default rest', 'For movements on Default · Saved.');
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('role')), 'combobox', 'the focus stays on the trigger');
   await says(page, 'Default rest', 'For movements on Default');
   assert.deepEqual(await phoneReads(page, phone), { seconds: 90, sound: true });
 
   await page.getByRole('switch', { name: 'Rest sound', exact: true }).locator('xpath=..').click();
-  await says(page, 'Rest sound', 'Saved.');
+  await says(page, 'Rest sound', 'A tone and a buzz when rest is up · Saved.');
   assert.deepEqual(await phoneReads(page, phone), { seconds: 90, sound: false });
 
   await rest.click();
   await listbox.getByRole('option', { name: 'Off', exact: true }).click();
   assert.equal(await rest.innerText(), 'Off');
-  await says(page, 'Default rest', 'Saved.');
+  await says(page, 'Default rest', 'For movements on Default · Saved.');
   assert.deepEqual(await phoneReads(page, phone), { seconds: null, sound: false });
   assert.deepEqual(await events(page), [{ setting: 'rest_default', outcome: 'saved' }, { setting: 'rest_sound', outcome: 'saved' },
     { setting: 'rest_default', outcome: 'saved' }]);
@@ -221,7 +222,7 @@ test('Chromium: while a workout is open on the phone, Default rest names it, and
   await says(page, 'Default rest', 'For movements on Default · Upper A follows it');
   await page.getByRole('combobox', { name: 'Default rest', exact: true }).click();
   await page.getByRole('option', { name: '1:30', exact: true }).click();
-  await says(page, 'Default rest', 'Saved.');
+  await says(page, 'Default rest', 'For movements on Default · Upper A follows it · Saved.');
   await says(page, 'Default rest', 'For movements on Default · Upper A follows it');
   assert.deepEqual(await phoneReads(page, phone), { seconds: 90, sound: true });
 });
@@ -232,16 +233,16 @@ test('Chromium: signed in, the section draws nothing while the first pull runs, 
   await phone.sync();
   let release;
   const page = await visit(t, phone, { signedIn: true, pullsWaitFor: new Promise((resolve) => { release = resolve; }) });
-  await page.getByRole('heading', { name: 'Your journal', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Journal', exact: true }).waitFor();
   await page.waitForTimeout(1000);
-  assert.deepEqual([await page.evaluate(() => window.pulled()), await page.getByRole('heading', { name: 'Your training log', exact: true }).count(),
+  assert.deepEqual([await page.evaluate(() => window.pulled()), await page.locator('#gym').count(),
     await page.evaluate(() => window.unit())], [false, 0, 'kg']);
   release();
   await page.getByText('Rest sound', { exact: true }).waitFor();
-  assert.deepEqual(await rows(page), ['Units kg lb A backfill, a correction, a routine target — typed in kg.', 'Default rest For movements on Default 2:00',
-    'Rest sound A tone and a buzz when rest is up', 'Notes what you write for Coach ›']);
-  assert.deepEqual([await page.getByRole('button', { name: 'lb', exact: true }).getAttribute('aria-pressed'), await page.evaluate(() => window.unit())],
-    ['true', 'lb']);
+  assert.deepEqual(await rows(page), ['Units A backfill, a correction, a routine target — typed in kg. kg lb', 'Default rest For movements on Default 2:00',
+    'Rest sound A tone and a buzz when rest is up', 'Notes What you write for Coach. Open']);
+  assert.deepEqual([await page.getByRole('radiogroup', { name: 'Weight units' }).getByRole('radio', { name: 'lb', exact: true }).getAttribute('aria-checked'),
+    await page.evaluate(() => window.unit())], ['true', 'lb']);
 });
 
 test('Chromium: a rest save that breaks is told failed and reported as gym-rest-save, its value never', async (t) => {
@@ -261,7 +262,7 @@ test('Chromium: signed out, the section runs on the browser’s own copy, Off an
   assert.deepEqual(await rows(page), ['Units kg lb', 'Default rest For movements on Default Off', 'Rest sound A tone and a buzz when rest is up']);
   await page.getByRole('combobox', { name: 'Default rest', exact: true }).click();
   await page.getByRole('option', { name: '3:00', exact: true }).click();
-  await says(page, 'Default rest', 'Saved.');
+  await says(page, 'Default rest', 'For movements on Default · Saved.');
   assert.deepEqual((await page.evaluate(() => window.prefs())).restSeconds[0], 180);
   assert.equal(await page.evaluate(() => window.replica().state), 'anon');
   assert.deepEqual(await events(page), [{ setting: 'rest_default', outcome: 'saved' }]);
@@ -276,7 +277,7 @@ test('Chromium: the boards, WD10.1–10.3 and 10.5 at 1440 and 390', { skip: !sh
     await signedIn.keyboard.press('ArrowUp');
     await shoot(signedIn, `wd10.2-${width}`);
     await signedIn.keyboard.press('Enter');
-    await says(signedIn, 'Default rest', 'Saved.');
+    await says(signedIn, 'Default rest', 'For movements on Default · Saved.');
     await signedIn.evaluate(() => document.activeElement.blur());
     await shoot(signedIn, `wd10.3-${width}`);
     await shoot(await visit(t, await account(t), { signedIn: false, width, height }), `wd10.5-${width}`);

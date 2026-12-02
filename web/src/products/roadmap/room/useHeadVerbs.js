@@ -169,7 +169,7 @@ export function useHeadVerbs({
       canAddStep && { id: 'newStep', label: LABELS.newStep, icon: Plus, labelled: true },
       activityEnabled && { id: 'activity', label: ROADMAP_VERBS.activity, icon: Activity, overflow: true, keys: 'A', expanded: feedVisible },
       canAddStep && { id: 'export', label: ROADMAP_VERBS.export, icon: Download, overflow: true },
-      { id: 'settings', label: ROADMAP_VERBS.roadmapSettings, icon: Settings2, overflow: true },
+      { id: 'settings', label: ROADMAP_VERBS.settings, icon: Settings2, overflow: true },
       pointerFine && { id: 'shortcuts', label: ROADMAP_VERBS.keyboardShortcuts, icon: Keyboard, overflow: true, keys: '?' },
     ] : [
       coachVerb,

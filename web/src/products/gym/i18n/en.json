@@ -354,7 +354,6 @@
   "gym.coach.moreOptions": "More Coach options",
   "gym.coach.notes": "Notes",
   "gym.coach.connectedLog": "Connected log",
-  "gym.coach.account": "Account",
   "gym.coach.newChat": "New chat",
   "gym.coach.subtitle": "Reads your log · helps plan training",
   "gym.coach.stopping": "Stopping…",
@@ -764,5 +763,6 @@
   "gym.logbook.repsCell": "{movement} set {ordinal} reps",
   "gym.logbook.setNotAddedPlain": "That set wasn’t added.",
   "gym.logbook.noWeighInsIn": "No weigh-ins in {date}.",
-  "gym.finish.backToLog": "The log"
+  "gym.finish.backToLog": "The log",
+  "gym.coach.settings": "Settings"
 }

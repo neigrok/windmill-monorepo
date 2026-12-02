@@ -423,7 +423,7 @@ test('copy — roadmap verbs and sheet labels match the head\'s words (Roadmap I
     askAI: 'Ask AI',
     shareRoadmap: 'Share roadmap',
     export: 'Export',
-    roadmapSettings: 'Roadmap settings',
+    settings: 'Settings',
     keyboardShortcuts: 'Keyboard shortcuts',
     fork: 'Fork',
     activity: 'Activity',

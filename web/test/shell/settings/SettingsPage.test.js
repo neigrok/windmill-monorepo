@@ -1,148 +1,106 @@
-// The settings page on each seat: signed out it opens on the browser's own copy, with the product sections that run on it in
-// the page's order, and signed in it is the account's page it has always been. A lapsed session's page, signed out over the
-// account's copy, holds a way to sign in alone.
+// The settings page on each seat: which sections it draws, in the rail's order, and what each section is handed. Signed in it
+// is the account's page with every product's section, AI & connections and Danger; signed out over the browser's own copy it
+// holds the way to sign in and the products' sections that run on that copy; a lapsed session's page holds the way to sign
+// in alone; and while the seat is unknown, the title alone.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import React from 'react';
 
 import { syncSession } from '../../../src/platform/sync/session.js';
-import { gymRoutes } from '../../../src/products/gym/routes.js';
-import { journalRoutes } from '../../../src/products/journal/routes.js';
-import { roadmapRoutes } from '../../../src/products/roadmap/routes.js';
-import { elementsOf, loadScreen, renderHook, textOf } from '../../products/gym/harness.mjs';
+import { PRODUCTS } from '../../../src/shell/products.js';
+import { elementsOf, loadScreen, renderHook } from '../../products/gym/harness.mjs';
 import { navigationBrowser } from '../navigationBrowser.mjs';
 
-// The page as the reader meets it, top to bottom, inside the one toast host every section speaks through: the heading, each
-// line and button, and each section by its name, a product's sections by the registration they come from. `replica` is the copy the tab draws: the anon one, an account's
-// (`bound`), or none while the engine opens.
+// What a column holds, its fragments opened: each child it draws, not what that child draws in turn.
+function sectionsOf(children) {
+  return React.Children.toArray(children).flatMap((child) => (child.type === React.Fragment ? sectionsOf(child.props.children) : [child]));
+}
+
+// The page drawn for `auth` over `replica` (the anon copy, an account's `bound` one, or none while the engine opens): the
+// rail's sections, then the column's title and sections, each by what it is and what it was handed.
 async function page(t, auth, replica = null) {
+  // The page lets go of the window's and the document's listeners before either stand-in is taken away.
+  let view = null;
+  t.after(() => view?.unmount());
   navigationBrowser(t, { href: '/app/settings' });
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: {
+    getElementById: () => null, addEventListener() {}, removeEventListener() {}, body: {},
+  } });
+  globalThis.cancelAnimationFrame ??= () => {};
   const engine = replica && { observeEngine: () => () => {}, getSnapshot: () => ({ binding: 'b', ...replica }) };
   t.mock.method(syncSession, 'getSnapshot', () => ({ engine, ready: true, signedIn: auth.status === 'signed-in', account: auth.user?.id ?? null,
     online: true, error: false }));
   const { SettingsPage } = await loadScreen('shell/settings/SettingsPage.jsx');
-  const sectionNames = new Map([
-    [gymRoutes.settingsSections.main[0], 'gym · Your training log'],
-    [roadmapRoutes.settingsSections.main[0], 'roadmap · Reminder'],
-    [roadmapRoutes.settingsSections.main[1], 'roadmap · Tending'],
-    [roadmapRoutes.settingsSections.data[0], 'roadmap · Your roadmaps'],
-    [journalRoutes.settingsSections.data[0], 'journal · Your journal'],
-  ]);
-  const opened = [];
-  const view = renderHook(t, () => SettingsPage({ inShell: true }), { context: { ...auth, open: () => opened.push('door') } });
-  assert.equal(view.tree.props.bare, true);
-  const read = elementsOf(view.tree.props.children).flatMap((element) => {
-    if (element.type === 'h1') return [`# ${textOf(element)}`];
-    if (element.type === 'p') return [textOf(element)];
-    if (element.props.variant) return [`[${textOf(element.props.children)}] ${element.props.variant} ${element.props.size}`];
-    if (element.type?.name === 'ProductSections') {
-      return elementsOf(element.type(element.props)).filter((group) => group.props['data-settings-product'])
-        .flatMap((group) => group.props.children.map((section) => `${sectionNames.get(section.type) ?? 'an unnamed section'} (in ${group.props['data-settings-product']})`));
-    }
-    if (typeof element.type === 'function') return [element.type.name];
-    return [];
-  });
-  const signIn = elementsOf(view.tree.props.children).find((element) => element.props.variant === 'primary');
-  return { read, signIn: () => { signIn.props.onClick(); return opened; } };
-}
-
-test('signed out, the page opens on the browser\'s copy: a way to sign in, then training log, roadmaps and journal', async (t) => {
-  const { read, signIn } = await page(t, { status: 'ghost', user: null }, { state: 'anon', account: null });
-  assert.deepEqual(read, [
-    'SettingsToasts',
-    '# Settings',
-    'Sign in for your profile, sessions and connected tools.',
-    '[Sign in] primary sm',
-    'gym · Your training log (in gym)',
-    'roadmap · Your roadmaps (in roadmap)',
-    'journal · Your journal (in journal)',
-  ]);
-  assert.deepEqual(signIn(), ['door']);
-});
-
-test('signed in, the page is the account\'s: its own sections around every product section, in their zones', async (t) => {
-  const { read } = await page(t, { status: 'signed-in', user: { id: 'A', name: 'Ada', email: 'ada@example.com' } }, { state: 'bound', account: 'A' });
-  assert.deepEqual(read, [
-    'SettingsToasts',
-    '# Account settings',
-    'ProfileSection',
-    'PlanSection',
-    'AllowanceSection',
-    'roadmap · Reminder (in roadmap)',
-    'roadmap · Tending (in roadmap)',
-    'gym · Your training log (in gym)',
-    'ConnectedToolsSection',
-    'ApiKeysSection',
-    'SessionsSection',
-    'FeedbackSection',
-    'roadmap · Your roadmaps (in roadmap)',
-    'journal · Your journal (in journal)',
-    'CloseAccountSection',
-  ]);
-});
-
-test('while the seat is unknown the page holds its title alone, the account\'s where this browser last held one', async (t) => {
-  assert.deepEqual((await page(t, { status: 'loading', user: null })).read, ['SettingsToasts', '# Settings']);
-  assert.deepEqual((await page(t, { status: 'loading', user: { id: 'A', email: 'ada@example.com' } })).read, ['SettingsToasts', '# Account settings']);
-});
-
-test('a lapsed session\'s page, signed out over the account\'s copy, holds a way to sign in and no product section', async (t) => {
-  const signInAlone = ['SettingsToasts', '# Settings', 'Sign in for your profile, sessions and connected tools.', '[Sign in] primary sm'];
-  assert.deepEqual((await page(t, { status: 'ghost', user: null }, { state: 'bound', account: 'A' })).read, signInAlone);
-  assert.deepEqual((await page(t, { status: 'ghost', user: null })).read, signInAlone, 'nor while no copy is drawn');
-});
-
-// The page opened on a product's sections (`/app/settings#roadmap`) as the document draws them: `drawn` says which groups
-// have drawn a section yet. It answers what the page scrolled, and what stopped it.
-async function landing(t, { drawn = [], moved = false } = {}) {
-  const { browser } = navigationBrowser(t, { href: '/app/settings#roadmap' });
-  const scrolled = [];
-  let observed = null;
-  const group = (product, index) => ({ product, index, get offsetHeight() { return drawn.includes(`${product} ${index}`) ? 40 : 0; },
-    scrollIntoView: (options) => scrolled.push([product, index, { ...options }]) });
-  const groups = [group('roadmap', 0), group('roadmap', 1), group('gym', 0)];
-  globalThis.CSS = { escape: (value) => value };
-  globalThis.MutationObserver = class {
-    constructor(callback) { observed = { callback, disconnected: false, target: null }; }
-    observe(target) { observed.target = target; }
-    disconnect() { observed.disconnected = true; }
-  };
-  const old = Object.getOwnPropertyDescriptor(globalThis, 'document');
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: { body: 'the body',
-    querySelectorAll: (selector) => groups.filter(({ product }) => selector === `[data-settings-product="${product}"]`) } });
   t.after(() => { if (old) Object.defineProperty(globalThis, 'document', old); else delete globalThis.document; });
-  t.mock.method(syncSession, 'getSnapshot', () => ({ engine: null, ready: true, signedIn: true, account: 'A', online: true, error: false }));
-  const { SettingsPage } = await loadScreen('shell/settings/SettingsPage.jsx');
-  renderHook(t, () => SettingsPage({ inShell: true }), { context: { status: 'signed-in', user: { id: 'A', email: 'ada@example.com' }, open() {} } });
-  if (moved) browser.dispatchEvent({ type: 'wheel' });
-  return { scrolled, observed, draw: (name) => { drawn.push(name); if (observed && !observed.disconnected) observed.callback(); } };
+  view = renderHook(t, () => SettingsPage(), { context: auth });
+  const all = elementsOf(view.tree);
+  const rail = all.find((element) => element.type?.name === 'SectionRail');
+  const column = all.find((element) => element.props?.className === 'wm-settings-main');
+  return {
+    rail: rail ? rail.props.sections.map(({ id, label, danger }) => (danger ? `${id} (${label}, after a hairline)` : `${id} (${label})`)) : [],
+    column: sectionsOf(column.props.children).map((element) => {
+      if (element.type === 'h1') return `# ${element.props.children}`;
+      if (element.type?.name === 'AccountSection') return `Account, ${element.props.seat}`;
+      if (element.type === React.Suspense) {
+        const section = element.props.children;
+        const product = PRODUCTS.find((each) => each.settingsSections?.section === section.type);
+        return `${product.id}'s section, as ${section.props.id} "${section.props.title}"`;
+      }
+      return element.type?.name ?? element.type;
+    }),
+  };
 }
 
-test('an address that names a product opens the page on that product\'s own first section once it has drawn', async (t) => {
-  const { scrolled, observed } = await landing(t, { drawn: ['roadmap 0', 'roadmap 1'] });
-  assert.deepEqual({ scrolled, observed }, { scrolled: [['roadmap', 0, { block: 'start' }]], observed: null });
+test('signed in, the page is the account\'s: Account, each product\'s one section, AI & connections, then Danger', async (t) => {
+  const { rail, column } = await page(t, { status: 'signed-in', user: { id: 'A', name: 'Ada', email: 'ada@example.com' } }, { state: 'bound', account: 'A' });
+  assert.deepEqual({ rail, column }, {
+    rail: ['account (Account)', 'roadmap (Roadmap)', 'journal (Journal)', 'gym (Gym)', 'ai (AI & connections)', 'danger (Danger, after a hairline)'],
+    column: [
+      '# Settings',
+      'Account, signed-in',
+      'roadmap\'s section, as roadmap "Roadmap"',
+      'journal\'s section, as journal "Journal"',
+      'gym\'s section, as gym "Gym"',
+      'AiSection',
+      'DangerSection',
+    ],
+  });
 });
 
-test('a product\'s own section that draws after its later ones is waited for, landed on once, and a person who moved first is left where they are', async (t) => {
-  const waiting = await landing(t, { drawn: ['roadmap 1'] });
-  assert.deepEqual({ scrolled: waiting.scrolled, target: waiting.observed.target }, { scrolled: [], target: 'the body' }, 'its export drew first');
-  waiting.draw('gym 0');
-  assert.deepEqual(waiting.scrolled, [], 'another product\'s section is no landing');
-  waiting.draw('roadmap 0');
-  waiting.draw('roadmap 0');
-  assert.deepEqual({ scrolled: waiting.scrolled, stopped: waiting.observed.disconnected }, { scrolled: [['roadmap', 0, { block: 'start' }]], stopped: true });
-
-  const moved = await landing(t, { moved: true });
-  assert.equal(moved.observed.disconnected, true);
-  moved.draw('roadmap 0');
-  assert.deepEqual(moved.scrolled, []);
+test('signed out, the page opens on the browser\'s copy: the way to sign in, then the sections that run on it', async (t) => {
+  const { rail, column } = await page(t, { status: 'ghost', user: null }, { state: 'anon', account: null });
+  assert.deepEqual({ rail, column }, {
+    rail: ['account (Account)', 'roadmap (Roadmap)', 'journal (Journal)', 'gym (Gym)'],
+    column: [
+      '# Settings',
+      'Account, browsers-own',
+      'roadmap\'s section, as roadmap "Roadmap"',
+      'journal\'s section, as journal "Journal"',
+      'gym\'s section, as gym "Gym"',
+    ],
+  });
 });
 
-test('where a product\'s own section never draws, the page lands on its first drawn one after two seconds, and stops', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const waiting = await landing(t, { drawn: ['roadmap 1'] });
-  t.mock.timers.tick(1999);
-  assert.deepEqual(waiting.scrolled, []);
-  t.mock.timers.tick(1);
-  assert.deepEqual({ scrolled: waiting.scrolled, stopped: waiting.observed.disconnected }, { scrolled: [['roadmap', 1, { block: 'start' }]], stopped: true });
+test('a lapsed session\'s page, signed out over the account\'s copy, holds the way to sign in and no product section', async (t) => {
+  assert.deepEqual(await page(t, { status: 'ghost', user: null }, { state: 'bound', account: 'A' }),
+    { rail: ['account (Account)'], column: ['# Settings', 'Account, signed-out'] });
+});
+
+test('signed out while no copy is drawn yet, the page holds the way to sign in alone too', async (t) => {
+  assert.deepEqual(await page(t, { status: 'ghost', user: null }),
+    { rail: ['account (Account)'], column: ['# Settings', 'Account, signed-out'] });
+});
+
+test('while the seat is unknown the page holds its title alone, and no rail', async (t) => {
+  assert.deepEqual(await page(t, { status: 'loading', user: null }), { rail: [], column: ['# Settings'] });
+});
+
+test('each product registers one section, its rail mark and whether it runs signed out; the deal names the two with an export', () => {
+  assert.deepEqual(PRODUCTS.map(({ id, settingsSections: { icon, exports = false, signedOut } }) => ({ id, icon: icon.displayName, exports, signedOut })), [
+    { id: 'roadmap', icon: 'Route', exports: true, signedOut: true },
+    { id: 'journal', icon: 'BookOpen', exports: true, signedOut: true },
+    { id: 'gym', icon: 'Dumbbell', exports: false, signedOut: true },
+  ]);
 });

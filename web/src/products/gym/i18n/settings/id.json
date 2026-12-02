@@ -1,5 +1,4 @@
 {
-  "gym.settings.title": "Log latihanmu",
   "gym.settings.typedInKg": "Latihan sebelumnya, koreksi, target rutinitas — diketik dalam kg.",
   "gym.settings.units": "Satuan",
   "gym.settings.unitsLabel": "Satuan berat",
@@ -10,5 +9,8 @@
   "gym.settings.restDefaultFollowed": "Untuk gerakan dengan Bawaan · {workout} mengikutinya",
   "gym.settings.restSound": "Suara istirahat",
   "gym.settings.restSoundMeta": "Nada dan getar saat istirahat selesai",
-  "gym.settings.saved": "Tersimpan."
+  "gym.settings.saved": "Tersimpan.",
+  "gym.settings.purpose": "Satuan dan istirahat di log latihanmu.",
+  "gym.settings.open": "Buka",
+  "gym.settings.notesLine": "Yang kamu tulis untuk Coach."
 }

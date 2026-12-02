@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { formatMoney, formatUserAgent, mcpKeyMeta, relativeTime, shortDate, shortDayMonth, storeDisplayName } from '../../../src/shell/settings/format.js';
+import { deviceMark, formatMoney, formatUserAgent, mcpKeyMeta, relativeTime, shortDate, shortDayMonth, storeDisplayName } from '../../../src/shell/settings/format.js';
 
 test('formatUserAgent — browser on OS for the common desktop agents', () => {
   assert.equal(
@@ -53,21 +53,27 @@ test('shortDate — a fixed timestamp renders a plain date, empty for none', () 
   assert.equal(shortDate(Date.parse('2026-08-16T00:00:00Z')).includes('2026'), true);
 });
 
-test('mcpKeyMeta — a fresh key reads "never used" until its first call', () => {
+test('mcpKeyMeta — a key says what it reaches and when it was made, "just now" for a minute, and Never used until its first call', () => {
   const created = Date.parse('2026-08-16T00:00:00Z');
-  assert.equal(
-    mcpKeyMeta({ createdMs: created, lastUsedMs: null }),
-    `Created ${shortDate(created)} · never used`,
-  );
+  assert.equal(mcpKeyMeta({ createdMs: created, lastUsedMs: null }), `Everything in your account · Created ${shortDayMonth(created)} · Never used`);
+  assert.equal(mcpKeyMeta({ createdMs: Date.now() - 5000, lastUsedMs: null }), 'Everything in your account · Created just now · Never used');
 });
 
-test('mcpKeyMeta — a used key reports its last-active recency', () => {
+test('mcpKeyMeta — a used key reports its last-used recency', () => {
   const created = Date.parse('2026-08-16T00:00:00Z');
-  const usedAt = Date.now() - 3 * 60 * 60 * 1000;
-  assert.equal(
-    mcpKeyMeta({ createdMs: created, lastUsedMs: usedAt }),
-    `Created ${shortDate(created)} · Last used 3h ago`,
-  );
+  assert.equal(mcpKeyMeta({ createdMs: created, lastUsedMs: Date.now() - 3 * 60 * 60 * 1000 }),
+    `Everything in your account · Created ${shortDayMonth(created)} · Used 3h ago`);
+});
+
+test('deviceMark — a session\'s mark comes from its OS alone: a phone, a laptop or a desk', () => {
+  const marks = [
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
+    '',
+  ].map((agent) => deviceMark(agent).displayName);
+  assert.deepEqual(marks, ['Smartphone', 'Smartphone', 'Laptop', 'Monitor', 'Monitor']);
 });
 
 test('shortDayMonth — formats day and short month in the reader locale, empty for invalid inputs', () => {

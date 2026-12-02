@@ -171,7 +171,7 @@ function AppRoutes() {
 
   if (pathname === '/app' || pathname.startsWith('/app/')) {
     const neutral = pathname.startsWith('/app/settings')
-      ? { Component: SettingsPage, props: { inShell: true } }
+      ? { Component: SettingsPage }
       : pathname.startsWith('/app/connect')
         ? { Component: ConnectPage, props: { inShell: true } }
         : null;

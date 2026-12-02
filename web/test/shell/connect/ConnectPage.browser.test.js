@@ -108,15 +108,15 @@ async function connect(t, { signedIn = true, status = 201 } = {}) {
 const events = (page) => page.evaluate(() => window.events ?? []);
 const issues = (page) => page.evaluate(() => window.issues ?? []);
 
-test('a key generated on the connect page tells api_key_mint from connect, as minted or failed, never its name, and reports a failure once', async (t) => {
+test('a key created on the connect page tells api_key_mint from connect, as minted or failed, never its name, and reports a failure once', async (t) => {
   const minted = await connect(t);
-  await minted.page.getByLabel('Name this key').fill('Laptop');
-  await minted.page.getByRole('button', { name: 'Generate key' }).click();
+  await minted.page.getByLabel('Name it for where you will use it.').fill('Laptop');
+  await minted.page.getByRole('button', { name: 'Create key' }).click();
   await minted.page.getByText('Authorization: Bearer wm_test_token', { exact: true }).waitFor();
 
   const failed = await connect(t, { status: 500 });
-  await failed.page.getByRole('button', { name: 'Generate key' }).click();
-  await failed.page.getByText('Couldn\'t generate a key just now — try again.', { exact: true }).waitFor();
+  await failed.page.getByRole('button', { name: 'Create key' }).click();
+  await failed.page.getByText('Couldn\'t create a key just now — try again.', { exact: true }).waitFor();
 
   assert.deepEqual({ mints: [minted.mints, failed.mints], events: [await events(minted.page), await events(failed.page)],
     issues: [await issues(minted.page), await issues(failed.page)] }, {
@@ -128,11 +128,11 @@ test('a key generated on the connect page tells api_key_mint from connect, as mi
 
 test('a lapsed session on the connect page tells api_key_mint as lapsed, reports nothing and opens the sign-in door; signed out it only opens the door', async (t) => {
   const lapsed = await connect(t, { status: 401 });
-  await lapsed.page.getByRole('button', { name: 'Generate key' }).click();
+  await lapsed.page.getByRole('button', { name: 'Create key' }).click();
   await lapsed.page.waitForFunction(() => (window.doors ?? []).length === 1);
 
   const signedOut = await connect(t, { signedIn: false });
-  await signedOut.page.getByRole('button', { name: 'Generate key' }).click();
+  await signedOut.page.getByRole('button', { name: 'Create key' }).click();
   await signedOut.page.waitForFunction(() => (window.doors ?? []).length === 1);
 
   assert.deepEqual({ mints: [lapsed.mints, signedOut.mints], events: [await events(lapsed.page), await events(signedOut.page)],

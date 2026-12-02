@@ -787,7 +787,6 @@
   "roadmap.verb.export": "এক্সপোর্ট",
   "roadmap.verb.fork": "কপি নিন",
   "roadmap.verb.keyboardShortcuts": "কিবোর্ড শর্টকাট",
-  "roadmap.verb.roadmapSettings": "রোডম্যাপ সেটিংস",
   "roadmap.verb.shareRoadmap": "রোডম্যাপ শেয়ার করুন",
   "roadmap.viewSwitch.board": "বোর্ড",
   "roadmap.viewSwitch.graph": "গ্রাফ",
@@ -908,5 +907,6 @@
   "roadmap.accountChoice.keepLead": "{count, plural, one {{shown}টি পরিবর্তন এখনো আপনার অ্যাকাউন্টে পৌঁছায়নি।} other {{shown}টি পরিবর্তন এখনো আপনার অ্যাকাউন্টে পৌঁছায়নি।}}",
   "roadmap.accountChoice.changedRoadmap": "{name} · {count, plural, one {{shown}টি পরিবর্তন} other {{shown}টি পরিবর্তন}}",
   "roadmap.accountChoice.keepNote": "{count, plural, one {পরের বার সাইন ইনের জন্য এটি রেখে দিন। ‘বাদ দিন’ চাপলে এটি এই ব্রাউজার থেকে মুছে যাবে।} other {পরের বার সাইন ইনের জন্য এগুলো রেখে দিন। ‘বাদ দিন’ চাপলে এগুলো এই ব্রাউজার থেকে মুছে যাবে।}}",
-  "roadmap.quests.attribution": "ডেভেলপারদের তিনটি পথ roadmap.sh কমিউনিটির ম্যাপ থেকে নেওয়া ও মানিয়ে নেওয়া (CC BY-SA)।"
+  "roadmap.quests.attribution": "ডেভেলপারদের তিনটি পথ roadmap.sh কমিউনিটির ম্যাপ থেকে নেওয়া ও মানিয়ে নেওয়া (CC BY-SA)।",
+  "roadmap.verb.settings": "সেটিংস"
 }

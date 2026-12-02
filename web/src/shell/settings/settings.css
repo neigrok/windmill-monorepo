@@ -1,73 +1,448 @@
-.wm-settings-ext-link,
-.wm-settings-retry {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 2px;
-  flex: none;
+/* The settings page in the Instrument look: quiet Inter, hairlines, the radius roles. A rail of sections beside one
+   centred column from 744px; under it one column and the jump menu docked at the thumb. Every value is a token, but
+   the library's Small (13/18) and the room title (32/40, 28/36 under 744), which the type scale does not name. */
+
+.wm-settings {
+  display: grid;
+  grid-template-columns: minmax(256px, 1fr) minmax(0, 680px) minmax(16px, 1fr);
+  align-items: start;
   font-family: var(--font-text);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  color: var(--text-link);
-  border-radius: var(--radius-mark);
-  transition: color var(--duration-fast) var(--ease-standard);
+  color: var(--text-primary);
 }
 
-.wm-settings-ext-link {
-  gap: 4px;
+.wm-settings-main {
+  grid-column: 2;
+  min-width: 0;
+  padding: 40px 0 96px;
+}
+.wm-settings-main > * + * { margin-top: 48px; }
+
+.wm-settings-title {
+  margin: 0;
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 500;
+  letter-spacing: -0.022em;
+}
+
+/* ---- The rail ---- */
+
+.wm-settings-rail {
+  grid-column: 1;
+  grid-row: 1;
+  position: sticky;
+  top: 0;
+  box-sizing: content-box;
+  width: 216px;
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wm-settings-rail-back { margin-bottom: 14px; }
+.wm-settings-rail-rule {
+  height: 1px;
+  margin: 8px 10px;
+  border: 0;
+  background: var(--border-subtle);
+}
+.wm-settings-rail a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-mark);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
   text-decoration: none;
 }
+.wm-settings-rail a:hover { background: var(--surface-hover); color: var(--text-primary); }
+.wm-settings-rail a[aria-current="true"] {
+  background: var(--surface-card);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+.wm-settings-rail a.is-danger { color: var(--color-danger); }
+.wm-settings-rail a:focus-visible,
+.wm-settings-jump button:focus-visible {
+  outline: 2px solid var(--text-link);
+  outline-offset: 2px;
+}
 
-.wm-settings-retry {
-  border: none;
-  background: none;
+/* ---- The jump menu, under 744px: a pill docked at the thumb, naming the section in view ---- */
+
+.wm-settings-jump { display: none; }
+
+/* ---- A section ---- */
+
+.wm-settings-section { scroll-margin-top: 24px; }
+.wm-settings-section > * + * { margin-top: 16px; }
+.wm-settings-section-head h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: 500;
+  outline: none;
+}
+.wm-settings-section-head p {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.wm-settings-group {
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-frame);
+}
+.wm-settings-group > * { position: relative; }
+.wm-settings-group > :not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--border-subtle);
+}
+.wm-settings-group > :first-child { border-top-left-radius: calc(var(--radius-frame) - 1px); border-top-right-radius: calc(var(--radius-frame) - 1px); }
+.wm-settings-group > :last-child { border-bottom-left-radius: calc(var(--radius-frame) - 1px); border-bottom-right-radius: calc(var(--radius-frame) - 1px); }
+
+.wm-settings-group-label {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 0;
+  padding-left: 4px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: 500;
+}
+.wm-settings-count { font-weight: 400; font-variant-numeric: tabular-nums; }
+
+/* ---- A row: label and purpose left, control right ---- */
+
+.wm-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 60px;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  font-family: var(--font-text);
+  text-align: left;
+  color: var(--text-primary);
+}
+.wm-settings-row.is-pressable {
+  border: 0;
+  background: transparent;
+  text-decoration: none;
   cursor: pointer;
 }
+.wm-settings-row.is-pressable:hover { background: var(--surface-hover); }
+.wm-settings-row.is-pressable:focus-visible { outline: 2px solid var(--text-link); outline-offset: -2px; }
 
-.wm-settings-ext-link:hover,
-.wm-settings-retry:hover {
-  color: var(--text-link-hover);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+.wm-settings-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.wm-settings-label { font-size: var(--text-sm); line-height: var(--leading-sm); }
+.wm-settings-description,
+.wm-settings-note,
+.wm-settings-fact,
+.wm-settings-meter-note,
+.wm-settings-line {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 18px;
+}
+.wm-settings-description { display: flex; flex-direction: column; gap: 4px; }
+.wm-settings-note { display: inline-flex; align-items: center; gap: 4px; }
+.wm-settings-note.is-saved svg { flex: none; color: var(--color-success); }
+.wm-settings-note.is-failed { color: var(--color-danger); }
+
+.wm-settings-control {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 60%;
 }
 
-.wm-settings-ext-link:focus-visible,
-.wm-settings-retry:focus-visible {
-  outline: 2px solid var(--text-link);
-  outline-offset: 3px;
+.wm-settings-mark {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-mark);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
 }
 
-.wm-settings-fade {
-  animation: wm-settings-fade-in var(--duration-fast) var(--ease-standard);
+.wm-settings-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-align: right;
 }
+.wm-settings-value svg { flex: none; }
 
-@keyframes wm-settings-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+.wm-settings-fact { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.wm-settings-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-success); }
+
+.wm-settings-tag {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  font-weight: 500;
 }
+.wm-settings-tag.is-good { background: var(--color-success-bg); color: var(--text-primary); }
 
-.wm-allowance-track {
-  height: 8px;
+.wm-settings-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
+  box-sizing: border-box;
+  padding: 12px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--text-link);
+  font-family: var(--font-text);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.wm-settings-add:hover { color: var(--text-link-hover); background: var(--surface-hover); }
+.wm-settings-add:focus-visible { outline: 2px solid var(--text-link); outline-offset: -2px; }
+
+.wm-settings-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-mark);
+  background: none;
+  color: var(--text-link);
+  font-family: var(--font-text);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-decoration: none;
+  cursor: pointer;
+}
+.wm-settings-link:hover { color: var(--text-link-hover); text-decoration: underline; text-underline-offset: 2px; }
+.wm-settings-link:focus-visible { outline: 2px solid var(--text-link); outline-offset: 2px; }
+
+/* The one act on the page drawn in brick ink without its fill: Close account, which asks before it does anything. */
+.wm-settings-danger-button {
+  flex: none;
+  padding: 7px 14px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-xs);
+  color: var(--color-danger);
+  font-family: var(--font-text);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+.wm-settings-danger-button:hover { background: var(--surface-hover); }
+.wm-settings-danger-button:focus-visible { outline: none; box-shadow: var(--shadow-xs), var(--focus-ring); }
+
+/* ---- The AI allowance meter ---- */
+
+.wm-settings-meter { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; }
+.wm-settings-meter-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.wm-settings-meter-top > :first-child { flex: 1; }
+.wm-settings-meter-top > :last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wm-settings-track {
+  height: 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-pill);
   background: var(--surface-sunken);
   overflow: hidden;
-  margin: 8px 0 6px;
 }
-
-.wm-allowance-fill {
+.wm-settings-fill {
   height: 100%;
   border-radius: var(--radius-pill);
-  background: linear-gradient(90deg, var(--accent-terracotta-400), var(--color-brand));
-  transition: width var(--duration-base) ease;
+  background: var(--color-success);
+  transition: width var(--duration-base) var(--ease-standard);
+}
+
+/* ---- Rows a disclosure opens under it, and blocks a group holds in place of a row ---- */
+
+.wm-settings-block { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.wm-settings-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.wm-settings-subhead {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  min-height: 52px;
+  box-sizing: border-box;
+}
+.wm-settings-subhead > :first-child { flex: 1; margin: 0; padding-left: 0; }
+.wm-settings-name-field { width: 220px; }
+
+/* ---- The confirm: one alertdialog for every act that cannot be taken back ---- */
+
+.wm-confirm-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--surface-overlay);
+  animation: wm-fade-in-up var(--duration-fast) var(--ease-soft);
+}
+.wm-confirm {
+  width: 420px;
+  max-width: 100%;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-frame);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-lg);
+  font-family: var(--font-text);
+  color: var(--text-primary);
+  outline: none;
+}
+.wm-confirm.is-wide { width: 480px; }
+.wm-confirm h2 { margin: 0; font-size: var(--text-base); line-height: var(--leading-base); font-weight: 500; }
+.wm-confirm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.wm-confirm-body p { margin: 0; }
+.wm-confirm-body h3 { margin: 0; color: var(--text-primary); font-size: var(--text-sm); line-height: var(--leading-sm); font-weight: 500; }
+.wm-confirm-body ul { margin: 0; padding-left: 12px; display: flex; flex-direction: column; gap: 6px; }
+.wm-confirm-body label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 18px; }
+.wm-confirm-failed { color: var(--color-danger); }
+.wm-confirm-foot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
+
+/* ---- Phones ---- */
+
+@media (max-width: 743px) {
+  .wm-settings { grid-template-columns: minmax(0, 1fr); padding: 0 16px; }
+  .wm-settings-rail { display: none; }
+  .wm-settings-main { grid-column: 1; padding: 24px 0 120px; }
+  .wm-settings-main > * + * { margin-top: 40px; }
+  .wm-settings-title { font-size: 28px; line-height: 36px; }
+  .wm-settings-wide { display: none; }
+  .wm-settings-name-field { width: 132px; }
+
+  .wm-settings-jump {
+    grid-column: 1;
+    grid-row: 2;
+    position: sticky;
+    bottom: 24px;
+    justify-self: end;
+    z-index: 5;
+    display: block;
+    margin-top: -96px;
+  }
+  .wm-settings-jump > button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 14px 0 16px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-pill);
+    background: var(--surface-card);
+    box-shadow: var(--shadow-lg);
+    color: var(--text-primary);
+    font-family: var(--font-text);
+    font-size: var(--text-sm);
+    line-height: var(--leading-sm);
+    cursor: pointer;
+  }
+  .wm-settings-jump-list {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
+    width: 240px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-surface);
+    background: var(--surface-card);
+    box-shadow: var(--shadow-lg);
+  }
+  .wm-settings-jump-list [role="menuitem"] {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 0 10px;
+    border-radius: var(--radius-mark);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    text-decoration: none;
+    outline: none;
+  }
+  .wm-settings-jump-list [role="menuitem"] > svg:first-child { color: var(--text-secondary); }
+  .wm-settings-jump-list [role="menuitem"]:hover,
+  .wm-settings-jump-list [role="menuitem"]:focus-visible { background: var(--surface-hover); }
+  .wm-settings-jump-list [aria-current="true"] { background: var(--surface-sunken); }
+  .wm-settings-jump-list .is-danger,
+  .wm-settings-jump-list .is-danger > svg:first-child { color: var(--color-danger); }
+  .wm-settings-jump-list .wm-settings-check { margin-left: auto; color: var(--text-link); }
+  .wm-settings-jump-list hr { width: calc(100% - 20px); height: 1px; margin: 4px 10px; border: 0; background: var(--border-subtle); }
+}
+
+@media (min-width: 744px) {
+  .wm-settings-narrow { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wm-settings-fade {
-    animation: none;
-  }
-
-  .wm-allowance-fill {
-    transition: none;
-  }
+  .wm-settings-fill { transition: none; }
+  .wm-confirm-scrim { animation: none; }
 }

@@ -1,5 +1,4 @@
 {
-  "gym.settings.title": "Your training log",
   "gym.settings.typedInKg": "A backfill, a correction, a routine target — typed in kg.",
   "gym.settings.units": "Units",
   "gym.settings.unitsLabel": "Weight units",
@@ -10,5 +9,8 @@
   "gym.settings.restDefaultFollowed": "For movements on Default · {workout} follows it",
   "gym.settings.restSound": "Rest sound",
   "gym.settings.restSoundMeta": "A tone and a buzz when rest is up",
-  "gym.settings.saved": "Saved."
+  "gym.settings.saved": "Saved.",
+  "gym.settings.purpose": "How the training log counts and rests.",
+  "gym.settings.open": "Open",
+  "gym.settings.notesLine": "What you write for Coach."
 }

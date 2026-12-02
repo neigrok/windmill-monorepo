@@ -354,7 +354,6 @@
   "gym.coach.moreOptions": "Opsi Coach lainnya",
   "gym.coach.notes": "Catatan",
   "gym.coach.connectedLog": "Log terhubung",
-  "gym.coach.account": "Akun",
   "gym.coach.newChat": "Obrolan baru",
   "gym.coach.subtitle": "Membaca log kamu · membantu merencanakan latihan",
   "gym.coach.stopping": "Menghentikan…",
@@ -764,5 +763,6 @@
   "gym.logbook.repsCell": "{movement} set {ordinal}, rep",
   "gym.logbook.setNotAddedPlain": "Set itu tidak ditambahkan.",
   "gym.logbook.noWeighInsIn": "Tidak ada catatan berat badan pada {date}.",
-  "gym.finish.backToLog": "Log"
+  "gym.finish.backToLog": "Log",
+  "gym.coach.settings": "Pengaturan"
 }

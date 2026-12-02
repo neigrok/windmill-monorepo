@@ -545,6 +545,8 @@ goes through `countBucket`: `0/1/2-5/6-20/21+`.
 | Discard a changed guide draft, by choice or because the room closed the note over it (the tree changed or the guide stopped being shown), or take the guide saved elsewhere with Load latest | `roadmap_guide` | `step: discard/loadLatest` |
 | Export this roadmap | `roadmap_export` | `outcome: done/failed`, `door: more` |
 | Settings' Export all: `done` where the zip holds every roadmap of the list (a list with none among them), `partial` where it holds some, `failed` where it holds none of several, and `unopened` where the device's copy did not open in time to read the list | `roadmap_export` | `outcome: done/partial/failed/unopened`, `door: settings` |
+| Settings' Weekly reminder switched: `on` or `off` once the server took it, `no_timezone` where the browser names no timezone and nothing is sent, `failed` where the save did not land | `roadmap_reminder` | `outcome: on/off/no_timezone/failed` |
+| Settings' AI requests opened in place on the month's receipts | `roadmap_ai_requests_opened` | — |
 | Shortcut help | `roadmap_shortcuts_open` | `view: board/graph` |
 | Fork submitted | `fork_attempt` | `mode: email/instant/browse` |
 | Fork's email answered with a refusal or a failure | `fork_attempt` | `mode: email`, `outcome: invalid/rate_limited/failed` |
@@ -744,12 +746,13 @@ function. A report's `route` is a family (`#/app`, `#/settings`), never an addre
 | `auth-product-words` | A product's hook into an account-change question threw, tagged `question`: `adoption` (`adoptionAnswer`, the product's own answer to a sign-in question), `signin` (`signInWords`, `signInWork` or `adoptionCount`, the sign-in question's words or its count of the product's records), `signout` (`signOutWords`), `step` (the words' `onStep`, a step of the question told to the product), `begin` (`signOutBegins`, what the product does as a sign-out begins, before the engine sends what the device holds), `forget` (`signOutForgets`, the device rows the product's finished sign-out takes) or `notice` (`signOutNotice`, the product's line on what signing out discards from this tab). Stack frames only: never the product's words, a count or an account | The shell asks as it would of a product that says nothing: the person answers the sign-in question, in the shell's words with the engine's count, and the sign-out question in the next product's words or the shell's, without that product's line or its step event, so signing in and out go on |
 | `subscription.read` | The subscription read (`GET /v1/subscription`), kind `billing`, under the tag `reason`: `server` for a 5xx, `shape` for a 200 that is not a SubscriptionResponse. A request lost and a 4xx report nothing | The page reads as holding no Windmill One and Settings Plan shows *Plan unavailable* with Retry until the next read |
 | `allowance.read` | The AI allowance read (`GET /v1/ai/allowance`), kind `billing`, under the tag `reason`: `server` for a 5xx other than `503 ai_allowance_disabled`, `shape` for a 200 that does not match the allowance contract. `503 ai_allowance_disabled`, a request lost and a 4xx report nothing | Settings AI allowance hides on `ai_allowance_disabled` and shows *Allowance unavailable* with Retry on other failures, never `$0` |
-| `account-profile-save` | Profile's name save (`PATCH /v1/me`) answered a 5xx; kind `account`, tag `status`, as Account settings and Connect (below) says of each `account-*` | *Couldn't save just now — try again.* under the name, which stays as typed |
-| `account-key-mint` | An API key's mint (`POST /v1/mcp-keys`) answered a 5xx, on Settings or Connect, each under its own route | *Couldn't generate a key just now — try again.* under Generate key |
-| `account-key-revoke` | An API key's revoke (`DELETE /v1/mcp-keys/{id}`) answered a 5xx | The key stays, and the toast says *Couldn't revoke "{name}" just now.* |
-| `account-tool-disconnect` | A connected tool's disconnect (`DELETE /v1/oauth/grants/{clientId}`) answered a 5xx | The tool stays, and the toast says *Couldn't disconnect {name} just now.* |
-| `account-session-revoke` | Another device's session revoke (`DELETE /v1/sessions/{id}`) answered a 5xx | The row stays and says *Couldn't sign this device out just now.* |
-| `account-sign-out-everywhere` | Sign out everywhere (`DELETE /v1/sessions`) answered a 5xx | Nothing changes and the page says nothing: every row stays, and Sign out everywhere with them |
+| `account-profile-save` | Account's name save (`PATCH /v1/me`) answered a 5xx; kind `account`, tag `status`, as Account settings and Connect (below) says of each `account-*` | *Couldn't save just now — try again.* in the Name row, the name staying as typed |
+| `account-key-mint` | An API key's create (`POST /v1/mcp-keys`) answered a 5xx, on Settings or Connect, each under its own route | *Couldn't create a key just now — try again.* under the key's form |
+| `account-key-revoke` | An API key's revoke (`DELETE /v1/mcp-keys/{id}`) answered a 5xx | The key stays, and its confirm stays open saying *Couldn't revoke {name} just now. Try again.* |
+| `account-tool-disconnect` | A connected tool's revoke (`DELETE /v1/oauth/grants/{clientId}`) answered a 5xx | The tool stays, and its confirm stays open saying *Couldn't revoke {name} just now. Try again.* |
+| `account-session-revoke` | Another device's sign-out (`DELETE /v1/sessions/{id}`) answered a 5xx | Its confirm says *Couldn't sign this device out just now.*, and the session's row stays and says it too |
+| `account-sign-out-everywhere` | Sign out everywhere (`DELETE /v1/sessions`) answered a 5xx | Every row stays, and the confirm stays open saying *Couldn't sign the other sessions out just now. Try again.* |
+| `account-close` | Close account (`DELETE /v1/me {account}`, through the auth provider's closure) answered a 5xx | The account stays open on this device, and the dialog says *Couldn’t finish closing your account on this device. Try again.* |
 
 Expected answers are not Issues: a null receipt, a not-ready session on create or delete, a capacity or missing-tree
 refusal, a refused clipboard, a browser refusing storage (one `[sync]` console warning per document, and writes still reach
@@ -813,10 +816,10 @@ independently. Both re-read on window focus. Unexpected read failures report to 
 | Step | Event | Allowlisted props |
 |---|---|---|
 | Plan section settles on a load or changes state, once per distinct settled tuple | `plan_viewed` | `state: error/free/active/renewal_slack/renewal_off/grace/on_hold/paused/expired/revoked/other`, `store: app_store/play_store/paddle/none/other`, `environment: production/sandbox/none`, `twice: true/false` |
-| External store manage or update-payment link clicked from Plan or Close your account | `subscription_manage_opened` | `store: app_store/play_store/paddle/none/other`, `from: plan/close_account`, `reason: manage/update_payment` |
+| External store manage or update-payment link clicked from Plan or Close account's dialog | `subscription_manage_opened` | `store: app_store/play_store/paddle/none/other`, `from: plan/close_account`, `reason: manage/update_payment` |
 | Apple Refunds external link clicked in Plan | `subscription_refund_help_opened` | `store: app_store` |
 | Retry pressed in Plan or AI allowance after a failed read | `plan_retry` | `section: plan/allowance` |
-| Close your account expands while a production subscription will keep charging and shows a store cancel link, once per store per expansion | `account_close_store_link_shown` | `store: app_store/play_store/paddle/none/other` |
+| Close account's dialog opens while a production subscription will keep charging and shows a store cancel link, once per store per opening | `account_close_store_link_shown` | `store: app_store/play_store/paddle/none/other` |
 
 ## Account settings and Connect
 
@@ -826,15 +829,22 @@ event. A write the server fails with a 5xx also reports to Sentry through `shell
 its static `account-*` operation in the technical failures table above: kind `account`, the page's route family and the tag
 `status`, with no stack and no exception text. A refusal (a 4xx: a name not taken, a session that has lapsed) and a request
 lost on the way report nothing; the server logs each write it answers as its own `write` line. Settings says what a write
-did in one toast for the page, the newer replacing the older. `test/shell/settings/observability.test.mjs` holds every event
+did in place, in the row it changed or the confirm that asked for it; the page has no toast. Each act that cannot be taken
+back is asked first in one confirm, whose opening and cancelling tell `settings_confirm`; the write it confirms tells its own
+event. `test/shell/settings/observability.test.mjs` holds every event
 the settings and connect pages tell to a row below or in Plan and AI allowance's table, and every operation they report to
 its row in the failures table.
 
 | Step | Event | Allowlisted props |
 |---|---|---|
-| Profile's name saved: `refused` where the server would not take it (a 400), `failed` where the save did not land | `profile_save` | `outcome: saved/refused/failed` |
-| An API key generated in Settings' API keys or Connect's: `lapsed` where the session had ended, after which Settings reloads and Connect opens the sign-in door. Pressed signed out, Connect opens the door and tells nothing | `api_key_mint` | `outcome: minted/lapsed/failed`, `door: settings/connect` |
+| Account's name saved: `refused` where the server would not take it (a 400), `failed` where the save did not land | `profile_save` | `outcome: saved/refused/failed` |
+| An API key created in Settings' AI & connections or Connect's key form: `lapsed` where the session had ended, after which Settings reloads and Connect opens the sign-in door. Pressed signed out, Connect opens the door and tells nothing | `api_key_mint` | `outcome: minted/lapsed/failed`, `door: settings/connect` |
 | An API key's Revoke confirmed | `api_key_revoke` | `outcome: revoked/failed` |
-| A connected tool's Disconnect confirmed | `connected_tool_disconnect` | `outcome: disconnected/failed` |
-| A session's ×: another device's is `revoked` (a session already gone among them) or `failed`, which keeps its row and says so on it; this device's runs the sign-out, `signed_out`, or `kept` where the sign-out was cancelled or failed | `session_revoke` | `session: other/this_device`, `outcome: revoked/failed/signed_out/kept` |
-| Sign out everywhere, which ends every session but this one | `sign_out_everywhere` | `outcome: signed_out/failed` |
+| A connected tool's Revoke confirmed | `connected_tool_disconnect` | `outcome: disconnected/failed` |
+| Another session's Sign out confirmed: `revoked` (a session already gone among them) or `failed`, which keeps its row and says so on it. This browser's session has no Sign out: the account menu's Sign out ends it | `session_revoke` | `session: other`, `outcome: revoked/failed` |
+| Sign out everywhere confirmed, which ends every session but this one | `sign_out_everywhere` | `outcome: signed_out/failed` |
+| Close account confirmed with the account's email typed: `closed` once the device has let the account go, after which the page goes home | `account_close` | `outcome: closed/failed` |
+| A confirm opened, or closed by Cancel or Escape without its act: Revoke on a key or a tool, a session's Sign out, Sign out everywhere, Close account | `settings_confirm` | `act: key_revoke/tool_revoke/session_sign_out/sign_out_everywhere/close_account`, `step: opened/cancelled` |
+| A section chosen from the rail (`rail`) or the phone's jump menu (`menu`), which scrolls the page to it | `settings_jump` | `section: account/roadmap/journal/gym/ai/danger`, `door: rail/menu` |
+| Appearance chosen in Account's row (the account menu's own control tells nothing) | `settings_appearance` | `choice: light/dark/system` |
+| Something on the page opened in place: Sessions under Account, the key form under API keys, or Send feedback from the head | `settings_opened` | `what: sessions/key_form/feedback` |

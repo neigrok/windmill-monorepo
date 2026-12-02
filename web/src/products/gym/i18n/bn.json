@@ -354,7 +354,6 @@
   "gym.coach.moreOptions": "Coach-এর আরও বিকল্প",
   "gym.coach.notes": "নোট",
   "gym.coach.connectedLog": "যুক্ত লগ",
-  "gym.coach.account": "অ্যাকাউন্ট",
   "gym.coach.newChat": "নতুন চ্যাট",
   "gym.coach.subtitle": "আপনার লগ পড়ে · ট্রেনিংয়ের পরিকল্পনায় সাহায্য করে",
   "gym.coach.stopping": "থামানো হচ্ছে…",
@@ -764,5 +763,6 @@
   "gym.logbook.repsCell": "{movement}, সেট {ordinal}, রেপ",
   "gym.logbook.setNotAddedPlain": "সেটটি যোগ হয়নি।",
   "gym.logbook.noWeighInsIn": "{date} সময়কালে কোনো ওজন এন্ট্রি নেই।",
-  "gym.finish.backToLog": "লগ"
+  "gym.finish.backToLog": "লগ",
+  "gym.coach.settings": "সেটিংস"
 }

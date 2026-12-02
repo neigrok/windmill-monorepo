@@ -70,7 +70,7 @@ function inspect(tree) {
     href: el.props.href,
     target: el.props.target,
     rel: el.props.rel,
-    hasArrowIcon: elementsOf(el).some((child) => child.type === 'svg' && child.props.width === '12' && child.props.height === '12'),
+    hasArrowIcon: elementsOf(el).some((child) => child.type?.displayName === 'ExternalLink'),
     click: () => el.props.onClick?.(),
   }));
   const buttons = all.filter((el) => el.type === 'button').map((el) => ({
@@ -78,11 +78,10 @@ function inspect(tree) {
     click: () => el.props.onClick?.(),
   }));
   const tags = all
-    .filter((el) => el.type === 'span' && el.props.style?.letterSpacing === '.05em')
-    .map((el) => ({ label: textOf(el), style: el.props.style }));
+    .filter((el) => el.type === 'span' && el.props.className?.startsWith('wm-settings-tag'))
+    .map((el) => ({ label: textOf(el), tone: el.props.className.split(' is-')[1] }));
   const text = textOf(dom);
-  const dangerStyled = all.some((el) => JSON.stringify(el.props.style ?? {}).includes('danger')
-    || JSON.stringify(el.props.style ?? {}).includes('brick'));
+  const dangerStyled = all.some((el) => /danger|brick|failed/.test(`${el.props.className ?? ''} ${JSON.stringify(el.props.style ?? {})}`));
   return { dom, all, links, buttons, tags, text, dangerStyled };
 }
 
@@ -92,16 +91,16 @@ function assertNoBuyControl(view) {
   }
 }
 
-test('PlanSection covers every state in the approved state matrix, formats from response data only, and emits only bounded labels', async (t) => {
+test('Plan\'s rows cover every state in the approved state matrix, formats from response data only, and emits only bounded labels', async (t) => {
   const telemetry = installTelemetryHost(t);
-  const { PlanSection } = await loadScreen('shell/settings/PlanSection.jsx');
+  const { PlanRows } = await loadScreen('shell/settings/Plan.jsx');
   const active = EXAMPLES.active;
   const beforeEnd = active.governing.nextChargeAt - 10_000;
   t.mock.timers.enable({ apis: ['Date'], now: beforeEnd });
 
   // 1. Checking (loading)
   {
-    const view = renderHook(t, () => PlanSection(), { context: { subscriptionStatus: 'loading', subscription: null } });
+    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'loading', subscription: null } });
     const ui = inspect(view.tree);
     assert.equal(ui.text.includes('Plan'), true);
     assert.equal(ui.text.includes('Checking…'), true);
@@ -112,7 +111,7 @@ test('PlanSection covers every state in the approved state matrix, formats from 
   // 2. Error + Retry (P9) — never shows Free
   {
     let retried = null;
-    const view = renderHook(t, () => PlanSection(), {
+    const view = renderHook(t, () => PlanRows(), {
       context: { subscriptionStatus: 'error', subscription: null, refresh: (opts) => { retried = opts; } },
     });
     const ui = inspect(view.tree);
@@ -131,7 +130,7 @@ test('PlanSection covers every state in the approved state matrix, formats from 
   // 3. Free (P1) — never subscribed & owner without governing
   for (const name of ['never_subscribed_line_closed', 'never_subscribed_line_open', 'owner_line_open']) {
     const sub = EXAMPLES[name];
-    const view = renderHook(t, () => PlanSection(), { context: { subscriptionStatus: 'ready', subscription: sub } });
+    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: sub } });
     const ui = inspect(view.tree);
     assert.equal(ui.text.includes('Free'), true, name);
     assert.deepEqual(ui.links, [], name);
@@ -145,7 +144,7 @@ test('PlanSection covers every state in the approved state matrix, formats from 
 
   // 4. Active renewing (P2) — production App Store with Refunds link
   {
-    const view = renderHook(t, () => PlanSection(), { context: { subscriptionStatus: 'ready', subscription: active } });
+    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: active } });
     const ui = inspect(view.tree);
     const amount = formatMoney(active.governing.nextCharge.amount, active.governing.nextCharge.currency);
     const nextDate = shortDayMonth(active.governing.nextChargeAt);
@@ -155,7 +154,7 @@ test('PlanSection covers every state in the approved state matrix, formats from 
     assert.equal(ui.text.includes('Billed by Apple'), true);
     assert.equal(ui.text.includes(`Since ${sinceDate}`), true);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['ACTIVE']);
-    assert.equal(ui.tags[0].style.color, 'var(--accent-olive-600)');
+    assert.equal(ui.tags[0].tone, 'good');
     assert.deepEqual(ui.links.map((l) => [l.label, l.href, l.target, l.rel, l.hasArrowIcon]), [
       ['Manage', 'https://apps.apple.com/account/subscriptions', '_blank', 'noopener noreferrer', true],
       ['Refunds', 'https://reportaproblem.apple.com', '_blank', 'noopener noreferrer', true],
@@ -174,7 +173,7 @@ test('PlanSection covers every state in the approved state matrix, formats from 
   // 5. Active renewal slack (nextChargeAt <= now while still active)
   {
     t.mock.timers.setTime(active.governing.nextChargeAt + 60_000);
-    const view = renderHook(t, () => PlanSection(), { context: { subscriptionStatus: 'ready', subscription: active } });
+    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: active } });
     const ui = inspect(view.tree);
     assert.equal(ui.text.includes(`Renewal due ${shortDayMonth(active.governing.nextChargeAt)}`), true);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['ACTIVE']);
@@ -188,7 +187,7 @@ test('PlanSection covers every state in the approved state matrix, formats from 
   // 6. Active renewal off (P3)
   {
     const sub = EXAMPLES.cancelled_access_continues;
-    const view = renderHook(t, () => PlanSection(), { context: { subscriptionStatus: 'ready', subscription: sub } });
+    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: sub } });
     const ui = inspect(view.tree);
     assert.equal(ui.text.includes(`Renewal off · ends ${shortDayMonth(sub.governing.currentPeriod.end)}`), true);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['ACTIVE']);
@@ -201,7 +200,7 @@ test('PlanSection covers every state in the approved state matrix, formats from 
   // 7. Grace (P4) — ACTIVE tag + Update payment + Refunds, no brick color
   {
     const sub = EXAMPLES.grace;
-    const view = renderHook(t, () => PlanSection(), { context: { subscriptionStatus: 'ready', subscription: sub } });
+    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: sub } });
     const ui = inspect(view.tree);
     assert.equal(ui.text.includes(`Payment retrying · until ${shortDayMonth(sub.governing.graceEndsAt)}`), true);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['ACTIVE']);
@@ -217,11 +216,11 @@ test('PlanSection covers every state in the approved state matrix, formats from 
   // 8. On hold (P5) — neutral ON HOLD tag + Update payment, no Refunds, no brick color
   {
     const sub = EXAMPLES.on_hold;
-    const view = renderHook(t, () => PlanSection(), { context: { subscriptionStatus: 'ready', subscription: sub } });
+    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: sub } });
     const ui = inspect(view.tree);
     assert.equal(ui.text.includes(`Payment failed ${shortDayMonth(sub.governing.paymentFailedAt)}`), true);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['ON HOLD']);
-    assert.equal(ui.tags[0].style.color, 'var(--text-secondary)');
+    assert.equal(ui.tags[0].tone, 'quiet');
     assert.deepEqual(ui.links.map((l) => l.label), ['Update payment']);
     assert.equal(ui.dangerStyled, false);
     ui.links[0].click();
@@ -246,7 +245,7 @@ test('PlanSection covers every state in the approved state matrix, formats from 
       },
       manage: { store: 'play_store', url: 'https://play.google.com/store/account/subscriptions' },
     };
-    const view = renderHook(t, () => PlanSection(), { context: { subscriptionStatus: 'ready', subscription: paused } });
+    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: paused } });
     const ui = inspect(view.tree);
     assert.equal(ui.text.includes(`Until ${shortDayMonth(resumesAt)}`), true);
     assert.equal(ui.text.includes('Billed by Google Play'), true);
@@ -262,7 +261,7 @@ test('PlanSection covers every state in the approved state matrix, formats from 
   // 10. Expired (P6) — Free row + Windmill One ended row, nothing to manage
   {
     const sub = EXAMPLES.expired_line_open;
-    const view = renderHook(t, () => PlanSection(), { context: { subscriptionStatus: 'ready', subscription: sub } });
+    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: sub } });
     const ui = inspect(view.tree);
     assert.equal(ui.text.includes('Free'), true);
     assert.equal(ui.text.includes('Windmill One'), true);
@@ -278,7 +277,7 @@ test('PlanSection covers every state in the approved state matrix, formats from 
   // 11. Revoked refunded (P7) vs revoked chargeback
   {
     const sub = EXAMPLES.revoked_line_open;
-    const view = renderHook(t, () => PlanSection(), { context: { subscriptionStatus: 'ready', subscription: sub } });
+    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: sub } });
     const ui = inspect(view.tree);
     assert.equal(ui.text.includes('Free'), true);
     assert.equal(ui.text.includes(shortDayMonth(sub.governing.endedAt)), true);
@@ -290,7 +289,7 @@ test('PlanSection covers every state in the approved state matrix, formats from 
     ]);
 
     const chargeback = { ...sub, governing: { ...sub.governing, endReason: 'chargeback' } };
-    const view2 = renderHook(t, () => PlanSection(), { context: { subscriptionStatus: 'ready', subscription: chargeback } });
+    const view2 = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: chargeback } });
     assert.deepEqual(inspect(view2.tree).tags.map((tag) => tag.label), ['ENDED']);
     telemetry.drain();
   }
@@ -301,7 +300,7 @@ test('PlanSection covers every state in the approved state matrix, formats from 
       ...EXAMPLES.charged_twice,
       others: [{ ...EXAMPLES.charged_twice.others[0], store: 'play_store', state: 'grace', nextCharge: null, nextChargeAt: null }],
     };
-    const view = renderHook(t, () => PlanSection(), { context: { subscriptionStatus: 'ready', subscription: sub } });
+    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: sub } });
     const ui = inspect(view.tree);
     assert.equal(ui.text.includes('2 subscriptions'), true);
     assert.equal(ui.text.includes('Billed by Apple'), true);
@@ -322,10 +321,10 @@ test('PlanSection covers every state in the approved state matrix, formats from 
   // 13. Sandbox (allowlisted) — SANDBOX neutral tag instead of ACTIVE, NO Refunds link
   {
     const sub = EXAMPLES.sandbox_allowlisted;
-    const view = renderHook(t, () => PlanSection(), { context: { subscriptionStatus: 'ready', subscription: sub } });
+    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: sub } });
     const ui = inspect(view.tree);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['SANDBOX']);
-    assert.equal(ui.tags[0].style.color, 'var(--text-secondary)');
+    assert.equal(ui.tags[0].tone, 'quiet');
     assert.deepEqual(ui.links.map((l) => l.label), ['Manage']);
     assert.deepEqual(telemetry.drain(), [
       { name: 'plan_viewed', props: { state: 'active', store: 'app_store', environment: 'sandbox', twice: false } },
@@ -339,7 +338,7 @@ test('PlanSection covers every state in the approved state matrix, formats from 
       windmillOne: false,
       governing: { ...EXAMPLES.on_hold.governing, state: 'pending_review', paymentFailedAt: null },
     };
-    const view = renderHook(t, () => PlanSection(), { context: { subscriptionStatus: 'ready', subscription: unknown } });
+    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: unknown } });
     const ui = inspect(view.tree);
     assert.deepEqual(ui.tags, []);
     assert.deepEqual(telemetry.drain(), [

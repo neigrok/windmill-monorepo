@@ -787,7 +787,6 @@
   "roadmap.verb.export": "Экспорт",
   "roadmap.verb.fork": "Скопировать",
   "roadmap.verb.keyboardShortcuts": "Сочетания клавиш",
-  "roadmap.verb.roadmapSettings": "Настройки карты",
   "roadmap.verb.shareRoadmap": "Поделиться картой",
   "roadmap.viewSwitch.board": "Доска",
   "roadmap.viewSwitch.graph": "Граф",
@@ -908,5 +907,6 @@
   "roadmap.accountChoice.keepLead": "{count, plural, one {{shown} изменение ещё не дошло до твоего аккаунта.} few {{shown} изменения ещё не дошли до твоего аккаунта.} many {{shown} изменений ещё не дошли до твоего аккаунта.} other {{shown} изменения ещё не дошли до твоего аккаунта.}}",
   "roadmap.accountChoice.changedRoadmap": "{name} · {count, plural, one {{shown} изменение} few {{shown} изменения} many {{shown} изменений} other {{shown} изменения}}",
   "roadmap.accountChoice.keepNote": "{count, plural, =1 {Оставь его до следующего входа. «Удалить» уберёт его из этого браузера.} one {Оставь их до следующего входа. «Удалить» уберёт их из этого браузера.} few {Оставь их до следующего входа. «Удалить» уберёт их из этого браузера.} many {Оставь их до следующего входа. «Удалить» уберёт их из этого браузера.} other {Оставь их до следующего входа. «Удалить» уберёт их из этого браузера.}}",
-  "roadmap.quests.attribution": "Три пути для разработчиков адаптированы из карт сообщества roadmap.sh (CC BY-SA)."
+  "roadmap.quests.attribution": "Три пути для разработчиков адаптированы из карт сообщества roadmap.sh (CC BY-SA).",
+  "roadmap.verb.settings": "Настройки"
 }

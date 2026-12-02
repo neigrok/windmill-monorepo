@@ -65,7 +65,6 @@
   "shell.landingHead.what": "Журнал тренировок, дерево навыков и дневник с ИИ в основе.",
   "shell.list.pair": "{first} и {last}",
   "shell.list.series": "{first}, {rest}",
-  "shell.settings.title": "Настройки аккаунта",
   "shell.signIn.checkEmail": "Проверь почту",
   "shell.signIn.differentEmail": "Использовать другую почту",
   "shell.signIn.emailPlaceholder": "you@example.com",

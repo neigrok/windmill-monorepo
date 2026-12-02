@@ -86,7 +86,8 @@ test('every write failure the settings and connect pages report has its row in t
   const reported = [...new Set((await callsOf('reportWriteFailure')).map((call) => call.name))].sort();
   const documented = [...doc.matchAll(/^\| `(account-[a-z-]+)` \|/gm)].map((match) => match[1]).sort();
   assert.deepEqual({ reported, documented }, {
-    reported: ['account-key-mint', 'account-key-revoke', 'account-profile-save', 'account-session-revoke', 'account-sign-out-everywhere', 'account-tool-disconnect'],
+    reported: ['account-close', 'account-key-mint', 'account-key-revoke', 'account-profile-save', 'account-session-revoke', 'account-sign-out-everywhere',
+      'account-tool-disconnect'],
     documented: reported,
   });
 });

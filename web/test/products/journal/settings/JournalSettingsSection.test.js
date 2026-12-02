@@ -1,4 +1,4 @@
-// Settings · Your journal over a real browser engine: what it offers before anything is pressed, signed out and signed in,
+// Settings · Journal over a real browser engine: what it offers before anything is pressed, signed out and signed in,
 // and how an export it runs ends on the screen.
 
 import test from 'node:test';
@@ -45,21 +45,24 @@ async function section(t, { account = null, lapsed = false } = {}) {
   }
   const seat = lapsed ? null : account;
   t.mock.method(syncSession, 'getSnapshot', () => ({ engine, ready: true, signedIn: Boolean(seat), account: seat, online: true, error: false }));
-  const { YourJournalSection } = await loadScreen('products/journal/settings/YourJournalSection.jsx');
+  const { JournalSettingsSection } = await loadScreen('products/journal/settings/JournalSettingsSection.jsx');
   const write = (body) => savePage(engine, { day, body, mood: 3, energy: null, source: 'typed' });
   const told = { events: [], reports: [] };
   const track = (name, props) => told.events.push([name, props]);
   const report = (...args) => told.reports.push(args);
   const draw = () => {
-    const view = renderHook(t, () => YourJournalSection({ track, report }), { live: true, context: { account: seat && { id: seat } } });
+    const view = renderHook(t, () => JournalSettingsSection({ id: 'journal', title: 'Journal', track, report }), { live: true, context: { account: seat && { id: seat } } });
     const content = () => elementsOf(view.tree.props.children);
     const button = () => content().find((element) => element.props.variant === 'secondary') ?? null;
+    const exportRow = () => content().find((element) => element.type?.name === 'Row').props;
     return {
       title: () => view.tree.props.title,
-      // The section's words, top to bottom, with what a button and the unsent pages' row say put in by name.
-      words: () => content().filter((element) => typeof element.type === 'string' && ['p', 'span'].includes(element.type)).map(textOf),
+      purpose: () => view.tree.props.purpose,
+      // The export row's purpose line, which says there is nothing to export where the journal holds no page.
+      words: () => [exportRow().description],
       button: () => button() && { label: textOf(button().props.children), disabled: button().props.disabled, busy: button().props.ariaBusy },
-      outcome: () => content().filter((element) => element.type === 'p' && element.props.style?.color).map((line) => [textOf(line), line.props.style.color]),
+      // The line the export left in its row, and its tone.
+      outcome: () => (exportRow().note ? [[textOf(exportRow().note.props.children), exportRow().note.props.tone]] : []),
       // A click, the first of a double click unless `detail` counts it further.
       press: (detail = 1) => button().props.onClick({ detail }),
       // Two clicks before the page draws the first one's: the same handler, twice.
@@ -85,8 +88,8 @@ test('signed out with nothing written, the section offers no export and says the
   const { draw } = await section(t);
   const screen = draw();
   await settle();
-  assert.deepEqual({ title: screen.title(), words: screen.words(), button: screen.button(), unsent: screen.unsent() },
-    { title: 'Your journal', words: ['No pages to export yet.'], button: null, unsent: null });
+  assert.deepEqual({ title: screen.title(), purpose: screen.purpose(), words: screen.words(), button: screen.button(), unsent: screen.unsent() },
+    { title: 'Journal', purpose: 'The pages written in this browser.', words: ['No pages to export yet.'], button: null, unsent: null });
 });
 
 test('signed out, the export takes the browser\'s own pages, waits as Preparing… and says how many it wrote to which file', async (t) => {
@@ -95,15 +98,15 @@ test('signed out, the export takes the browser\'s own pages, waits as Preparing�
   const files = downloads(t);
   const screen = draw();
   await settle();
-  const atRest = { button: { label: 'Export my pages', disabled: false, busy: false },
-    words: ['One Markdown file — every page you have written here, oldest first.'] };
+  const atRest = { button: { label: 'Export pages', disabled: false, busy: false },
+    words: ['One Markdown file, oldest page first.'] };
   assert.deepEqual({ button: screen.button(), words: screen.words() }, atRest);
   screen.press();
   assert.deepEqual({ button: screen.button(), words: screen.words() },
     { button: { label: 'Preparing…', disabled: true, busy: true }, words: atRest.words });
   await settle();
   assert.deepEqual({ button: screen.button(), outcome: screen.outcome() },
-    { button: atRest.button, outcome: [['Exported 1 page to windmill-journal.md.', 'var(--color-success)']] });
+    { button: atRest.button, outcome: [['Exported 1 page to windmill-journal.md.', 'saved']] });
   assert.equal(await files[0].text(), '# Windmill journal\n\n## 2026-09-27\n\n_mood 3/10_\n\nwritten on this browser\n');
 });
 
@@ -117,8 +120,8 @@ test('an export the browser refuses to hand over says it failed, under the butto
   screen.press();
   await settle();
   assert.deepEqual({ button: screen.button(), outcome: screen.outcome() }, {
-    button: { label: 'Export my pages', disabled: false, busy: false },
-    outcome: [["Couldn't build your export just now — try again.", 'var(--color-danger)']],
+    button: { label: 'Export pages', disabled: false, busy: false },
+    outcome: [["Couldn't build your export just now — try again.", 'failed']],
   });
 });
 
@@ -127,8 +130,8 @@ test('signed in, the export stands in today\'s words until the first pull says t
   const screen = draw();
   await settle();
   assert.deepEqual({ button: screen.button(), words: screen.words(), unsent: screen.unsent() }, {
-    button: { label: 'Export my pages', disabled: false, busy: false },
-    words: ['One Markdown file — every page you have written, oldest first.'],
+    button: { label: 'Export pages', disabled: false, busy: false },
+    words: ['One Markdown file, oldest page first.'],
     unsent: 'A',
   });
   await engine.pull();
@@ -142,8 +145,8 @@ test('over an account\'s replica with no account settled, the section says the p
   const screen = draw();
   await settle();
   assert.deepEqual({ button: screen.button(), words: screen.words(), unsent: screen.unsent() }, {
-    button: { label: 'Export my pages', disabled: false, busy: false },
-    words: ['One Markdown file — every page you have written, oldest first.'],
+    button: { label: 'Export pages', disabled: false, busy: false },
+    words: ['One Markdown file, oldest page first.'],
     unsent: null,
   });
   screen.press();
@@ -152,7 +155,7 @@ test('over an account\'s replica with no account settled, the section says the p
   assert.deepEqual(told, { events: [['journal_export', { outcome: 'empty', seat: 'signed_in' }]], reports: [] });
 });
 
-test('a double click on Export my pages exports once, its second click after the first export or during it', async (t) => {
+test('a double click on Export pages exports once, its second click after the first export or during it', async (t) => {
   const { write, draw, told } = await section(t);
   await write('written on this browser');
   const files = downloads(t);
@@ -180,15 +183,15 @@ test('pages the section cannot count leave the export offered, and the count\'s 
   screen.redraw();
   await settle();
   assert.deepEqual({ button: screen.button(), words: screen.words() }, {
-    button: { label: 'Export my pages', disabled: false, busy: false },
-    words: ['One Markdown file — every page you have written here, oldest first.'],
+    button: { label: 'Export pages', disabled: false, busy: false },
+    words: ['One Markdown file, oldest page first.'],
   });
   assert.deepEqual(told.reports.map(([kind, operation, stack, route, tags]) => [kind, operation, stack.startsWith('Error: editorDraft.day'), route, tags]),
     [['journal', 'journal-export', true, '/app/settings', { step: 'count' }]]);
   screen.press();
   await settle();
   assert.deepEqual({ outcome: screen.outcome(), events: told.events, steps: told.reports.map((report) => report[4].step) }, {
-    outcome: [["Couldn't build your export just now — try again.", 'var(--color-danger)']],
+    outcome: [["Couldn't build your export just now — try again.", 'failed']],
     events: [['journal_export', { outcome: 'failed', seat: 'signed_out' }]],
     steps: ['count', 'pages'],
   });

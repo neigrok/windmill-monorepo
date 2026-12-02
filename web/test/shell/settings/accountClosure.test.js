@@ -9,36 +9,40 @@ import { PRODUCTS } from '../../../src/shell/products.js';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src');
 
+// The deal's lines, in the dialog's order: on the server, on this person's devices, then the exports to take first.
+const lines = (deal) => [...deal.server, ...deal.devices, deal.exportFirst].filter(Boolean);
+
 test('the deal names every product the account holds, not the one the screen grew up in', () => {
-  const deal = closingDeal(PRODUCTS.map((product) => product.label)).join(' ');
+  const deal = lines(closingDeal(PRODUCTS.map((product) => product.label), [])).join(' ');
   for (const product of PRODUCTS) assert.equal(deal.includes(product.label), true, `${product.label} is missing from the close deal`);
 });
 
-test('the list is built from whatever the registry holds, in its order', () => {
-  assert.deepEqual(closingDeal(['One', 'Two', 'Three'])[1],
-                   'It closes the whole account, not one room — One, Two and Three alike.');
-  assert.deepEqual(closingDeal(['Only'])[1],
-                   'It closes the whole account, not one room — Only alike.');
+test('the deal says what happens on the server and on this person\'s devices, products and exports from the registry in its order', () => {
+  assert.deepEqual(closingDeal(['One', 'Two', 'Three'], ['One', 'Two']), {
+    server: [
+      'Every session ends and every connected tool and key stops working, now.',
+      'One, Two and Three close together.',
+      'Kept for 30 days: sign in to bring it all back. Then deleted for good.',
+    ],
+    devices: [
+      'This browser removes the account’s copy, changes not yet sent included.',
+      'Every other device signs out now.',
+    ],
+    exportFirst: 'Export first: One and Two each have an export above.',
+  });
+  assert.equal(closingDeal(['Only'], ['Only']).exportFirst, 'Export first: Only has an export above.');
+  assert.equal(closingDeal(['Only'], []).exportFirst, null, 'no line names an export that does not exist');
 });
 
-test('every registered product is named in the deal, open or not', () => {
-  const deal = closingDeal(PRODUCTS.map((product) => product.label)).join(' ');
-  for (const product of PRODUCTS) assert.equal(deal.includes(product.label), true);
-});
-
-test('the deal names the grace the server keeps, then deletion for good, in the phones’ words', () => {
-  assert.equal(closingDeal([])[4],
-    'For 30 days, you can sign in again to bring it all back. After that, it is deleted for good.');
+test('the deal names the exports the registry says exist, and no other', () => {
+  const exporting = PRODUCTS.filter((product) => product.settingsSections?.exports).map((product) => product.label);
+  assert.deepEqual(exporting, ['Roadmap', 'Journal']);
+  assert.equal(closingDeal(PRODUCTS.map((product) => product.label), exporting).exportFirst, 'Export first: Roadmap and Journal each have an export above.');
 });
 
 test('no line of the deal promises an undo without a limit', () => {
-  for (const line of closingDeal(PRODUCTS.map((product) => product.label)))
+  for (const line of lines(closingDeal(PRODUCTS.map((product) => product.label), ['Roadmap'])))
     assert.equal(/\b(the undo|back whole|any time|forever)\b/i.test(line), false, `"${line}" promises more than 30 days`);
-});
-
-test('closing discards this account’s device data, including changes the server has not received', () => {
-  assert.equal(closingDeal([])[2],
-    'This account’s data on this device is discarded, including changes that haven’t reached the account.');
 });
 
 function sourceFiles(dir) {
@@ -54,12 +58,11 @@ function sourceFiles(dir) {
 test('no product closes the account — the shell owns that door alone', () => {
   const offenders = sourceFiles(path.join(SRC, 'products'))
     .filter((file) => /\bcloseAccount\b/.test(fs.readFileSync(file, 'utf8')))
-    .map((file) => `src/${path.relative(SRC, file)} reaches for closeAccount — the account's close lives once, in shell/settings/CloseAccountSection.jsx`);
+    .map((file) => `src/${path.relative(SRC, file)} reaches for closeAccount — the account's close lives once, in shell/settings/DangerSection.jsx`);
   assert.deepEqual(offenders, []);
 });
 
-test('settings mounts the close after every product section', () => {
+test('settings mounts Danger, the close, after every product section', () => {
   const page = fs.readFileSync(path.join(SRC, 'shell', 'settings', 'SettingsPage.jsx'), 'utf8');
-  assert.equal(page.includes('<CloseAccountSection />'), true);
-  assert.equal(page.indexOf('PRODUCT_DATA_SECTIONS.map') < page.indexOf('<CloseAccountSection />'), true);
+  assert.equal(page.indexOf('products.map(') < page.indexOf('<DangerSection />'), true);
 });

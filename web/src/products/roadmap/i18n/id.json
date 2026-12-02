@@ -787,7 +787,6 @@
   "roadmap.verb.export": "Ekspor",
   "roadmap.verb.fork": "Salin",
   "roadmap.verb.keyboardShortcuts": "Pintasan keyboard",
-  "roadmap.verb.roadmapSettings": "Pengaturan roadmap",
   "roadmap.verb.shareRoadmap": "Bagikan roadmap",
   "roadmap.viewSwitch.board": "Papan",
   "roadmap.viewSwitch.graph": "Grafik",
@@ -908,5 +907,6 @@
   "roadmap.accountChoice.keepLead": "{count, plural, other {{shown} perubahan belum sampai ke akunmu.}}",
   "roadmap.accountChoice.changedRoadmap": "{name} · {count, plural, other {{shown} perubahan}}",
   "roadmap.accountChoice.keepNote": "{count, plural, other {Simpan untuk saat kamu masuk berikutnya. Buang akan menghapusnya dari browser ini.}}",
-  "roadmap.quests.attribution": "Tiga jalur pengembang diadaptasi dari peta komunitas roadmap.sh (CC BY-SA)."
+  "roadmap.quests.attribution": "Tiga jalur pengembang diadaptasi dari peta komunitas roadmap.sh (CC BY-SA).",
+  "roadmap.verb.settings": "Pengaturan"
 }

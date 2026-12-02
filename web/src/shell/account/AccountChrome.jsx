@@ -1,17 +1,17 @@
-// The frame /connect and /settings share: one centred card.
+// The way back out of the account pages, /settings and /connect: one link and the Escape key that does the same, and the
+// card /connect stands in.
 
 import React from 'react';
+import { ArrowLeft } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import { Avatar, BrandWordmark } from '../../design-system';
 import { previousLocation, returnToPreviousLocation } from '../navigation.js';
 import { t } from '../i18n/settings/index.js';
+import './account.css';
 
-// The shell supplies identity chrome; both modes retain the same return action.
-export function AccountChrome({ width = 460, bare = false, children }) {
-  const { user, status } = useAuth();
-  const signedIn = status === 'signed-in' && Boolean(user);
-  const name = signedIn ? (user.name?.trim() || user.email) : '';
-
+// Escape goes back one history step, or to /app from a direct load, unless focus is in a field that takes it or something
+// else handled it first.
+export function useEscapeBack() {
   React.useEffect(() => {
     const onKey = (event) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
@@ -24,18 +24,34 @@ export function AccountChrome({ width = 460, bare = false, children }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+}
+
+// The link a page's head or rail leads with: where Escape goes too, its key beside it where a keyboard is likely.
+export function BackLink({ role }) {
+  return (
+    <a className="wm-back" href={previousLocation() ?? '/app'} title={t('shell.account.backTitle')} role={role} onClick={(event) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      returnToPreviousLocation();
+    }}>
+      <ArrowLeft size={16} aria-hidden="true" />
+      <span>{t('shell.account.back')}</span>
+      <kbd aria-hidden="true">{t('shell.account.escapeKey')}</kbd>
+    </a>
+  );
+}
+
+// The shell supplies identity chrome; both modes retain the same return action.
+export function AccountChrome({ width = 460, bare = false, children }) {
+  const { user, status } = useAuth();
+  const signedIn = status === 'signed-in' && Boolean(user);
+  const name = signedIn ? (user.name?.trim() || user.email) : '';
+  useEscapeBack();
 
   const content = (
     <div style={{ ...card, width, ...(bare ? inRoom : null) }}>
-      <style>{CSS}</style>
       <div style={head}>
-        <a className="wm-account-back" href={previousLocation() ?? '/app'} title={t('shell.account.backTitle')} onClick={(event) => {
-          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          returnToPreviousLocation();
-        }}>
-          <span aria-hidden="true">←</span>{' '}{t('shell.account.back')}{' '}<span className="wm-account-escape" aria-hidden="true">{t('shell.account.escapeKey')}</span>
-        </a>
+        <BackLink />
         {!bare && <>
           <BrandWordmark size={22} style={mark} />
           {signedIn && <Avatar name={name} size={22} />}
@@ -49,14 +65,6 @@ export function AccountChrome({ width = 460, bare = false, children }) {
 }
 
 export default AccountChrome;
-
-const CSS = `
-  .wm-account-back { display:inline-flex; align-items:center; gap:8px; min-height:44px;
-    color:var(--text-link); font-size:var(--text-xs); font-weight:700; text-decoration:none; }
-  .wm-account-back:focus-visible { outline:2px solid var(--text-link); outline-offset:3px; border-radius:var(--radius-mark); }
-  .wm-account-escape { color:var(--text-tertiary); font-size:10px; font-weight:400; }
-  @media (pointer:coarse) { .wm-account-escape { display:none; } }
-`;
 
 const shell = {
   position: 'fixed', inset: 0, display: 'flex', justifyContent: 'center', overflow: 'auto',

@@ -105,11 +105,11 @@ tabs that do not fit beside the head's ends scroll, the current room's in view.
 **The head's verbs.** `room/useHeadVerbs.js` publishes the room's verbs through the Shell's room-actions lease
 (`shell/roomActions.jsx`) once the room stands on a roadmap it has read, and releases the lease as the room leaves. An
 owner gets Share (an icon), ✦ (an icon, Coach where its switch has it, else Ask AI, its tooltip naming ⌘K) and the
-labelled New step, with Activity (A), Export, Roadmap settings and Keyboard shortcuts behind the head's ⋯, Keyboard
+labelled New step, with Activity (A), Export, Settings and Keyboard shortcuts behind the head's ⋯, Keyboard
 shortcuts only while a fine pointer may be present. A visitor gets Share and the labelled Fork, after Coach's ✦ where
 its switch has Coach. Under 760px the head's ⋯ holds them all. An owner's Share hangs `ShareDialog` from the icon that chose it; from a row of the ⋯, which is gone
-as it runs, it stands as the dialog. A visitor's Share copies the link and says so. Roadmap settings opens the settings
-page on the roadmap's sections (`/app/settings#roadmap`). New step's composer, Ask AI and Coach return focus to the
+as it runs, it stands as the dialog. A visitor's Share copies the link and says so. Settings opens the settings
+page on the roadmap's section (`/app/settings#roadmap`). New step's composer, Ask AI and Coach return focus to the
 head's control that opened them, or the ⋯ that held it; Activity closes back to the ⋯ (`focusRoomAction`). Share says it
 opens a dialog, and Share, ✦ and Activity say whether what they opened stands open (the lease's `popup` and
 `expanded`): Share and ✦ are pressed while theirs stands, and the ⋯ while Activity, which it holds, is open.
