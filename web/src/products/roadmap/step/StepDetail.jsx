@@ -500,6 +500,7 @@ export function StepDetail({
                 onClick={(event) => { if (!copyBusy) copyLink(event.currentTarget); }}><Link size={16} aria-hidden /></button>}
               <button type="button" className="st-step-icon" aria-label={STEP_DETAIL.close} onClick={onClose}><X size={16} aria-hidden /></button>
             </div>
+            <div className="st-step-copy-anchor">
             <span className="st-step-announcement" role="status" aria-live="polite" aria-atomic="true">{copyRecovery ? t('roadmap.step.copyFailed') : ''}</span>
             {copyRecovery && <section ref={copyCard} className="st-step-copy-recovery" aria-labelledby={copyTitleId}
               onKeyDown={(event) => {
@@ -534,6 +535,7 @@ export function StepDetail({
                 }}>{copyRecovery.revealed ? t('roadmap.step.selectLink') : t('roadmap.step.showLink')}</button>
               </div>
             </section>}
+            </div>
           </nav>
           <article className={`st-step-article${activeField ? ' has-inline-editor' : ''}`} data-step-document-id={id} aria-labelledby={titleId} tabIndex={-1}>
             {refusalShown && <div ref={refusalRef} className="st-step-refusal" onClickCapture={() => { refusalFocus.current = document.activeElement; }}>

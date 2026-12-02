@@ -726,7 +726,11 @@ button.st-step-count:hover {
   padding: 0 32px;
 }
 
-/* ---- A failed copy's recovery card, under the bar's corner. ---- */
+/* ---- A failed copy's recovery card, under the bar's corner; across the column's gutters on a phone. Its anchor takes no
+   room in the bar: it is there so that a question asked before the card comes covers it too. ---- */
+.st-step-copy-anchor {
+  display: contents;
+}
 .st-step-copy-recovery {
   position: absolute;
   z-index: 4;
@@ -738,6 +742,9 @@ button.st-step-count:hover {
   box-sizing: border-box;
   width: 360px;
   max-width: calc(100% - 32px);
+  max-height: calc(100dvh - 116px); /* the Shell's head, the bar and a margin: a short window scrolls the card */
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 16px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-surface);
@@ -779,9 +786,21 @@ button.st-step-count:hover {
   outline: 2px solid var(--color-brand);
   outline-offset: -2px;
 }
+.st-step-copy-recovery > * {
+  flex-shrink: 0;
+}
 .st-step-copy-actions {
   display: flex;
   gap: 8px;
+}
+.is-phone .st-step-copy-recovery {
+  left: 16px;
+  width: auto;
+  max-width: none;
+}
+.is-phone .st-step-copy-recovery .st-step-button,
+.is-phone .st-step-copy-recovery input {
+  min-height: 44px;
 }
 
 /* ---- The tree picker over the page. ---- */

@@ -32,14 +32,13 @@ for (const engine of ['Chromium', 'WebKit']) {
       await page.locator('.st-inline-field').waitFor({ state: 'detached' });
       await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Edit name', null, { timeout: 4000 });
       assert.equal(await page.getByRole('region', { name: 'Couldn’t copy link', exact: true }).count(), 1);
-      await page.getByRole('button', { name: 'Expand Coach' }).click();
-      await page.getByRole('button', { name: 'Collapse Coach' }).click();
-      await page.getByRole('alert').getByRole('button', { name: 'Retry', exact: true }).click();
+      await page.getByRole('alert').getByRole('button', { name: 'Retry', exact: true }).focus();
+      await page.keyboard.press('Enter');
       await page.getByRole('alert').waitFor({ state: 'detached' });
-      await page.getByRole('button', { name: 'Undo', exact: true }).click();
-      assert.deepEqual(await calls(page), ['complete wind', 'restore wind']);
-      assert.equal(await page.locator('.st-board-step-status-label').textContent(), 'Up next');
-      await page.getByRole('button', { name: 'Expand Coach' }).focus();
+      await page.locator('.st-board-toast').getByRole('button', { name: 'Undo', exact: true }).click();
+      await page.locator('.st-board-step-status--upNext').waitFor();
+      assert.deepEqual(await calls(page), ['complete wind', 'notify Leave the dock is up next', 'restore wind']);
+      await page.getByRole('button', { name: 'Open in Graph' }).focus();
       await page.keyboard.press('Escape');
       await page.getByRole('region', { name: 'Couldn’t copy link', exact: true }).waitFor({ state: 'detached' });
       assert.equal(await focusedName(page), 'More');
@@ -59,7 +58,8 @@ for (const engine of ['Chromium', 'WebKit']) {
       await card(page, 'Read the wind').click();
       await page.getByRole('button', { name: 'More' }).click();
       await page.getByRole('menuitem', { name: 'Copy link' }).click();
-      await page.getByRole('button', { name: 'Name the boat parts, done' }).click();
+      await page.getByRole('button', { name: /^Requires/ }).click();
+      await page.getByRole('link', { name: 'Name the boat parts, done' }).click();
       await page.getByRole('article', { name: 'Name the boat parts', exact: true }).waitFor();
       await page.getByRole('button', { name: 'More' }).click();
       const copy = page.getByRole('menuitem', { name: 'Copy link' });
@@ -70,7 +70,7 @@ for (const engine of ['Chromium', 'WebKit']) {
       assert.deepEqual([await page.getByRole('menu').count(), await focusedName(page), await page.evaluate(() => window.copyRequests), await calls(page)],
         [1, 'Copy link', ['https://windmill.test/t/sail#?step=wind'], []]);
       await page.keyboard.press('ArrowDown');
-      assert.equal(await focusedName(page), 'Open in Graph');
+      assert.equal(await focusedName(page), 'Delete step');
       await page.keyboard.press('ArrowUp');
       await page.evaluate(() => window.finishCopy());
       await page.waitForFunction(() => document.querySelector('[role="menuitem"]').getAttribute('aria-disabled') !== 'true');
@@ -132,19 +132,18 @@ for (const engine of ['Chromium', 'WebKit']) {
       await card(page, 'Read the wind').click();
       await page.getByRole('button', { name: 'More' }).click();
       await page.getByRole('menuitem', { name: 'Copy link' }).click();
-      await page.locator('.st-step-section-links').getByRole('button', { name: /Workspace/i }).click();
       await page.getByRole('button', { name: 'Add note', exact: true }).click();
       const note = page.getByRole('textbox', { name: 'Note', exact: true });
       await note.fill('Still drafting');
       await page.evaluate(() => window.refuseCopy());
       await page.locator('.st-step-copy-recovery').waitFor({ state: 'attached' });
-      assert.deepEqual(await note.evaluate((node) => ({ focused: node === document.activeElement, text: node.textContent })), { focused: true, text: 'Still drafting' });
+      assert.deepEqual(await note.evaluate((node) => ({ focused: node === document.activeElement, text: node.value })), { focused: true, text: 'Still drafting' });
       await page.keyboard.type(' after the failure');
-      assert.equal(await note.textContent(), 'Still drafting after the failure');
+      assert.equal(await note.inputValue(), 'Still drafting after the failure');
       if (process.env.WM_COPY_SCREENSHOTS) await page.screenshot({ path: `${process.env.WM_COPY_SCREENSHOTS}/${engine}-note-late-failure.png` });
-      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
       await note.waitFor({ state: 'detached' });
-      assert.deepEqual(await calls(page), ['note wind']);
+      assert.deepEqual(await page.evaluate(() => window.writes), [{ action: 'onSetNote', nodeId: 'wind', value: 'Still drafting after the failure' }]);
       assert.equal(await page.getByRole('region', { name: 'Couldn’t copy link', exact: true }).count(), 1);
       assert.deepEqual(errors, []);
     } finally { await page.context().close(); }
