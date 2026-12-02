@@ -234,7 +234,7 @@ and the review sheet, whose Graph seats the review's union on the room's `Roadma
 `PlayedAiService`, Debug alone, is the AI service a launch plays with `-coach-play` (and `-coach-allowance spent` or
 `capacity`), which the flows (`RoadmapCoachFlowTests`, `RoadmapProposalFlowTests`) and captures (`RoadmapCoachCaptures`)
 run their turns on, the New step form's stories among them (a fill, a question back, a fill refused, a long answer and
-one slow enough to Stop), with `-coach-photo` handing Choose File a photo and `-coach-refuse arriving`, `heldDelete` or `gone`
+one held until its turn is stopped), with `-coach-photo` handing Choose File a photo and `-coach-refuse arriving`, `heldDelete` or `gone`
 refusing every Apply. A board launched with Coach runs the
 phone's clock, and the model server's with it, on from the board's moment (`RunningBoardClock`), so turns asked one after
 another are said in that order; `-board roadmap-signed-out` is a phone never signed in that holds *Learn to sail* with
