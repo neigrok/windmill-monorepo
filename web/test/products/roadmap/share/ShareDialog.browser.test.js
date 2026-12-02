@@ -229,6 +229,17 @@ test('Chromium: while a visibility write is on its way the popover holds against
   });
 });
 
+test('Chromium: the popover closes when its Share icon stops being drawn, as a narrowing head folds it away', async (t) => {
+  await visit(t, { visibility: 'public', mine: true }, async (page) => {
+    await share(page).click();
+    await popover(page).waitFor();
+    await page.evaluate(() => { document.getElementById('share').style.display = 'none'; });
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await popover(page).waitFor({ state: 'detached' });
+    assert.deepEqual(await page.evaluate(() => [window.selects, document.querySelectorAll('[aria-modal="true"]').length]), [1, 0]);
+  });
+});
+
 test('Chromium: a press on the Share icon while the popover stands closes it without opening it again, and a press on another control keeps that control', async (t) => {
   await visit(t, { visibility: 'public', mine: true }, async (page) => {
     await share(page).click();

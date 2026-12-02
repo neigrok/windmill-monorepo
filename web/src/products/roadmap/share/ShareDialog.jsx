@@ -187,6 +187,7 @@ export function ShareDialog({ open, onClose, anchor = null, treeId, visibility, 
 // it, and the room's keys wait while it stands (`aria-modal`). Escape, its × and a press outside it close it, and focus
 // goes back to the anchor unless that press took it somewhere; a press on the anchor itself closes it and opens nothing.
 // With no `onClose`, while a write is on its way, it holds: Escape, the × and a press outside or on the anchor do nothing.
+// It closes when its anchor stops being drawn, as a narrowing head folds its icon away.
 function SharePopover({ anchor, onClose, widened, children }) {
   const box = useRef(null);
   const titleId = useId();
@@ -196,6 +197,10 @@ function SharePopover({ anchor, onClose, widened, children }) {
 
   useLayoutEffect(() => {
     const place = () => {
+      if (anchor.getClientRects().length === 0) {
+        close.current?.();
+        return;
+      }
       const popover = box.current;
       const under = anchor.getBoundingClientRect();
       const width = popover.offsetWidth;

@@ -151,6 +151,20 @@ hostTest('Chromium: the head says Share opens a dialog, and Share and ✦ say wh
   } finally { await page.close(); }
 });
 
+hostTest('Chromium: Share\'s popover closes as the window narrows past 760 and its icon folds into the ⋯, and focus goes to the ⋯', async () => {
+  const { page, errors } = await openHost({ width: 1440, surface: 'board', shell: true });
+  try {
+    await headControl(page, ROADMAP_VERBS.shareRoadmap).click();
+    const sharing = page.getByRole('dialog', { name: ROADMAP_VERBS.shareRoadmap, exact: true });
+    await sharing.waitFor();
+    await page.setViewportSize({ width: 700, height: 1000 });
+    await sharing.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.matches('[data-room-actions-more]') && document.activeElement.getClientRects().length > 0);
+    assert.equal(await headMore(page).getAttribute('aria-pressed'), 'false');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 hostTest('Chromium: the host 744 Ask AI overlay follows the measured row and Board filter strip', async () => {
   const { page, errors } = await openHost({ width: 744, surface: 'board', shell: true });
   try {

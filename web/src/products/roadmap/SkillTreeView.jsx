@@ -5,6 +5,7 @@ import './skilltree.css';
 import { useAuth } from '../../shell/auth/AuthProvider.jsx';
 import { useSignInDoor } from '../../shell/auth/SignInDoor.jsx';
 import { readNavigation, requestNavigation, updateNavigationState } from '../../shell/navigation.js';
+import { focusRoomAction } from '../../shell/roomActions.jsx';
 import { Button, ErrorBoundary } from '../../design-system';
 import { track } from '../../telemetry/beacon.js';
 import { ActivityPanel, ActivitySheet } from './activity/ActivityRows.jsx';
@@ -133,6 +134,14 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
   const [forkOpen, setForkOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const openShare = useCallback((anchor = null) => setShare({ anchor }), []);
+  // Closing Share leaves focus where it went, or, where it went nowhere, on the head's control for Share: its icon, or the
+  // ⋯ that holds it once a narrowing head has folded the icon away.
+  const closeShare = useCallback(() => {
+    setShare(null);
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) focusRoomAction('share');
+    });
+  }, []);
   const openFork = useCallback(() => setForkOpen(true), []);
   // Where the tree sits, once the load has read it: the hooks that come before the load read it here. A subtree is shared
   // as its root is, so it offers no share of its own.
@@ -791,7 +800,7 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
         treeId={treeId}
         open={share !== null}
         anchor={share?.anchor ?? null}
-        onClose={() => setShare(null)}
+        onClose={closeShare}
         visibility={treeVisibility}
         mine={treeMine}
         title={tree?.title ?? ''}
