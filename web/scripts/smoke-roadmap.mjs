@@ -193,12 +193,19 @@ async function closeWithBack(page) {
   await boardCards(page).first().waitFor();
 }
 
-// Opens the Fork door, sees its email field and leaves without submitting.
+// Opens the Fork door (the phone Board's notice, else the head's Fork or its ⋯ row), sees its email field and leaves.
 async function openAndCloseFork(page, band) {
-  const fork = band.phone
-    ? page.locator('.st-board-phone-notices button', { hasText: 'Fork this tree' })
-    : page.locator('.st-roadmap-identity .st-roadmap-fork');
-  await fork.click();
+  if (band.phone) {
+    await page.locator('.st-board-phone-notices button', { hasText: 'Fork this tree' }).click();
+  } else {
+    const labelled = page.locator('.wm-head button:visible', { hasText: /^Fork$/ });
+    if (await labelled.count()) {
+      await labelled.click();
+    } else {
+      await page.locator('.wm-head button[aria-label="More actions"]:visible').click();
+      await page.getByRole('menuitem', { name: 'Fork', exact: true }).click();
+    }
+  }
   const door = page.locator('[role="dialog"]').filter({ has: page.locator('input[type="email"]') });
   await door.waitFor();
   await page.keyboard.press('Escape');
