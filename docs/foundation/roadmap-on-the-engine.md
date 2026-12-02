@@ -470,25 +470,26 @@ items it carried, and each record it set aside for §6's one list.
   writes is held back behind one and folds into the refusal's notice. Each of the notice's registers
   is written where the notice wrote it later than the server's register at the roadmap's place: at a
   new id the server holds none, so the notice's value stands over the old stores', even where a tab
-  still on the old bundle wrote that field after the carry, the two writes sharing no clock; at an id
-  the account holds, a later write from another device stands. A record the notice made is made
+  still on the old bundle wrote that field after the carry, the two writes sharing no clock; at an
+  id the account holds, a later write from another device stands. A record the notice made is made
   again, one it ended later than the server's life is removed, and a note's text goes after the note
-  the server holds, as the old stores' does. Where the notice also holds a subtree made under the
-  roadmap, its records of a scope it does not say are not written: the notice keeps them. One whose id the account's list holds is carried to it as
-  changes; any other is created under a new id derived from the old one, and the server is not
-  asked again. Where the roadmap is placed, the act that places
-  it also writes again the [Roadmap Coach](roadmap-coach.md) records the notice holds about it: the
-  conversations and proposals that name it, the messages of those conversations or carrying those
-  proposals, and those messages' write fates. Each is written register by register, only where the
-  notice holds a register later than the device's, so a later write the device drew stands; one the
-  device holds in no way, which the notice made and left alive, is made again; one the device draws
-  and the notice ends later is removed; and each conversation and proposal names the roadmap's new
-  place. One the device holds dead, spent or with its removal held is left so, and none an orphan the
-  server took made is made again. The ledger names the refusal, and its notice goes once that act
-  has written the roadmap's records and Coach's, on that run or on the next should that one end
-  first, unless the notice also holds Coach records of another roadmap that only it holds, or a
-  subtree made under the roadmap: then it stays. The one list shows none of these refusals,
-  and none is a failure: the carry-over reports what it cannot write again.
+  the server holds, as the old stores' does, but where it goes on from that note it stands alone.
+  Where the notice also holds a subtree made under the roadmap, its records of a scope it does not
+  say are not written: the notice keeps them. One whose id the account's list holds is carried to it
+  as changes; any other is created under a new id derived from the old one, and the server is not
+  asked again. Where the roadmap is placed, the act that places it also writes again the [Roadmap
+  Coach](roadmap-coach.md) records the notice holds about it: the conversations and proposals that
+  name it, the messages of those conversations or carrying those proposals, and those messages'
+  write fates. Each is written register by register, only where the notice holds a register later
+  than the device's, so a later write the device drew stands; one the device holds in no way, which
+  the notice made and left alive, is made again; one the device draws and the notice ends later is
+  removed; and each conversation and proposal names the roadmap's new place. One the device holds
+  dead, spent or with its removal held is left so, and none an orphan the server took made is made
+  again. The ledger names the refusal, and its notice goes once that act has written the roadmap's
+  records and Coach's, on that run or on the next should that one end first, unless the notice also
+  holds Coach records of another roadmap that only it holds, or a subtree made under the roadmap:
+  then it stays. The one list shows none of these refusals, and none is a failure: the carry-over
+  reports what it cannot write again.
 - **Changes a signed-in browser had not sent** are committed to the bound replica as new gestures,
   after the roadmap's first pull. They take the time of the carry-over, so one made days ago with no
   connection counts as made now. They go only to the account the index row names, or whose list

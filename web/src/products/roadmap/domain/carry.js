@@ -613,8 +613,9 @@ export class RefusedRoadmap {
 // another device stands. A record the device holds in no way, which the notice made and left alive, is made again, an
 // ordered workspace item below those the overlay holds, and one the device holds keeps its place; one the device holds dead or spent stays so; one the notice ends
 // later than the server's life is removed, held removals in a segment of their own. A note's text is the notice's where
-// the server holds no note, and goes after the note the device holds otherwise, as `CarryStepNote` writes one. A pointer
-// opens the roadmap `opened` names for what it opened. It answers how many records it wrote.
+// the server holds no note, or where it goes on from the note the device holds, and goes after that note otherwise, as
+// `CarryStepNote` writes one. A pointer opens the roadmap `opened` names for what it opened. It answers how many records
+// it wrote.
 export class CarryRefusedRoadmap {
   /** @param {RefusedRoadmap} refused @param {string} to @param {(tree: string) => string} opened */
   constructor(refused, to, opened) {
@@ -654,7 +655,7 @@ export class CarryRefusedRoadmap {
           const text = record.texts.text;
           const now = value?.text ?? '';
           if (text === undefined || holding && value === null) continue;
-          const next = confirmed === null || now === '' ? text : now === text || now.endsWith(`\n\n${text}`) ? now : `${now}\n\n${text}`;
+          const next = confirmed === null || now === '' || text.startsWith(now) ? text : now.endsWith(`\n\n${text}`) ? now : `${now}\n\n${text}`;
           if (next === now) continue;
           plan.create(new Valid(new StepNoteValue(/** @type {Id<StepNoteValue>} */ (id), next), moment), { fields: ['text'], ...(value === null ? {} : { from: value }) });
         } else if (value === null) {
