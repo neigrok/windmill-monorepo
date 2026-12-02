@@ -467,3 +467,80 @@ for (const kind of ['claimed', 'reader', 'shared']) {
     } finally { await page.close(); }
   });
 }
+
+// While a field's value changed elsewhere, every way out but Save anyway keeps the field open with its draft, leaves the
+// other writer's value standing and brings focus to the notice; Save anyway then replaces it.
+const held = async (page, field, value) => ({
+  open: await page.getByRole('textbox', { name: field === 'label' ? 'Name' : 'Description', exact: true }).count(),
+  draft: await page.getByRole('textbox', { name: field === 'label' ? 'Name' : 'Description', exact: true }).inputValue().catch(() => null),
+  kept: await page.evaluate(([field]) => window.session.lattice.toTreeData().nodes.find((node) => node.id === 'wind')[field], [field]),
+  focus: await page.evaluate(() => document.activeElement.classList.contains('st-inline-notice')),
+  value,
+});
+for (const [way, leave] of [
+  ['Done', (page) => page.getByRole('button', { name: 'Done', exact: true }).click()],
+  ['⌘↵', (page) => page.getByRole('textbox', { name: 'Description', exact: true }).press('Meta+Enter')],
+  ['Escape', (page) => page.getByRole('textbox', { name: 'Description', exact: true }).press('Escape')],
+  ['a press away', (page) => page.mouse.click(1300, 700)],
+]) {
+  hostTest(`a description changed elsewhere is not replaced by ${way}: the field stays open on its draft, focus on the notice, until Save anyway`, async () => {
+    const { page, errors } = await openHost({ width: 1440, shell: true });
+    try {
+      await page.evaluate(() => window.scene.activate('wind'));
+      await openDescription(page);
+      await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Mine');
+      await page.evaluate(() => window.session.dispatch({ kind: 'EditNode', id: 'wind', description: 'Theirs' }));
+      await page.getByText('Latest: Theirs', { exact: true }).waitFor();
+      await leave(page);
+      await page.waitForFunction(() => document.activeElement.classList.contains('st-inline-notice'));
+      assert.deepEqual(await held(page, 'description', way), { open: 1, draft: 'Mine', kept: 'Theirs', focus: true, value: way });
+      await page.getByRole('button', { name: 'Save anyway', exact: true }).click();
+      await page.getByRole('textbox', { name: 'Description', exact: true }).waitFor({ state: 'detached' });
+      assert.equal(await page.evaluate(() => window.session.lattice.toTreeData().nodes.find((node) => node.id === 'wind').description), 'Mine');
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+}
+
+for (const [way, leave] of [
+  ['Enter', (page) => page.getByRole('textbox', { name: 'Name', exact: true }).press('Enter')],
+  ['a press away', (page) => page.mouse.click(1300, 700)],
+]) {
+  hostTest(`a name changed elsewhere is not replaced by ${way}: the field stays open on its draft, focus on the notice, until Save anyway`, async () => {
+    const { page, errors } = await openHost({ width: 1440, shell: true });
+    try {
+      await page.evaluate(() => window.scene.activate('wind'));
+      await page.getByRole('button', { name: 'Edit name', exact: true }).click();
+      await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Read my gusts');
+      await page.evaluate(() => window.session.dispatch({ kind: 'RenameNode', id: 'wind', label: 'Read their gusts' }));
+      await page.getByText('Latest: Read their gusts', { exact: true }).waitFor();
+      await leave(page);
+      await page.waitForFunction(() => document.activeElement.classList.contains('st-inline-notice'));
+      assert.deepEqual(await held(page, 'label', way), { open: 1, draft: 'Read my gusts', kept: 'Read their gusts', focus: true, value: way });
+      await page.getByRole('button', { name: 'Load latest', exact: true }).click();
+      assert.equal(await page.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Read their gusts');
+      await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Read my gusts again');
+      await page.getByRole('textbox', { name: 'Name', exact: true }).press('Enter');
+      await page.getByRole('textbox', { name: 'Name', exact: true }).waitFor({ state: 'detached' });
+      assert.equal(await page.evaluate(() => window.session.lattice.toTreeData().nodes.find((node) => node.id === 'wind').label), 'Read my gusts again');
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+}
+
+hostTest('the kinds menu opens on the kind the step holds, wherever it stands in the list', async () => {
+  const { page, errors } = await openHost({ width: 1440, shell: true });
+  try {
+    await page.evaluate(() => {
+      window.session.dispatch({ kind: 'EditNode', id: 'wind', color: 'plum' });
+      window.scene.activate('wind');
+    });
+    await page.getByRole('button', { name: /^Kind: / }).click();
+    await page.getByRole('menu').waitFor();
+    assert.deepEqual(await page.evaluate(() => {
+      const items = [...document.querySelectorAll('[role="menuitemradio"]')];
+      return { at: items.indexOf(document.activeElement), of: items.length, name: document.activeElement.textContent, checked: document.activeElement.getAttribute('aria-checked') };
+    }), { at: 5, of: 6, name: 'Plum', checked: 'true' });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});

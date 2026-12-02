@@ -152,6 +152,14 @@
   background: var(--surface-sunken);
   font: 400 14px/20px var(--font-text);
 }
+/* A way out of the field while its value changed elsewhere brings focus here. */
+.st-inline-notice:focus {
+  outline: none;
+}
+.st-inline-notice:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
 .st-inline-notice > strong {
   font-weight: 500;
 }
