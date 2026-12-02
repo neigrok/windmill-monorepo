@@ -109,7 +109,8 @@ export function selectCases({ browserType }) {
           await page.evaluate(() => { window.boardFailure = true; });
           await page.getByRole('searchbox', { name: LABELS.findStep, exact: true }).fill('wind');
         } else {
-          await page.locator('.st-board-step-row').filter({ hasText: 'Leave the dock' }).click();
+          await page.getByRole('button', { name: /^Opens/ }).click();
+          await page.getByRole('link', { name: /^Leave the dock,/ }).click();
           await page.locator('.st-board-step-layer').getByRole('button', { name: STEP_DETAIL.more, exact: true }).click();
           await page.evaluate(() => { window.boardFailure = true; });
           await page.getByRole('menuitem', { name: STEP_DETAIL.select, exact: true }).click();
@@ -163,8 +164,9 @@ export function selectCases({ browserType }) {
     const { page, errors } = await openHost({ width: 390, surface: 'board' });
     try {
       await page.locator(cardSelector('wind')).click();
-      await page.locator('.st-board-step-row').filter({ hasText: 'Leave the dock' }).click();
-      await page.locator('.st-board-step-identity-title').filter({ hasText: 'Leave the dock' }).waitFor();
+      await page.getByRole('button', { name: /^Opens/ }).click();
+      await page.getByRole('link', { name: /^Leave the dock,/ }).click();
+      await page.locator('.st-step-title').filter({ hasText: 'Leave the dock' }).waitFor();
       await selectFromMenu(page);
       await selectedFocus(page, 'dock');
       assert.equal(await page.locator('.st-board-phone-pane.is-shown').getAttribute('data-column'), 'locked');
@@ -190,7 +192,8 @@ export function selectCases({ browserType }) {
       await page.getByRole('searchbox', { name: LABELS.findStep, exact: true }).fill('Read the wind');
       await page.locator('.st-board-card[data-step-id="dock"]').waitFor({ state: 'detached' });
       await page.locator(cardSelector('wind')).click();
-      await page.locator('.st-board-step-row').filter({ hasText: 'Leave the dock' }).click();
+      await page.getByRole('button', { name: /^Opens/ }).click();
+      await page.getByRole('link', { name: /^Leave the dock,/ }).click();
       await selectFromMenu(page);
       await selectedFocus(page, 'dock');
       await page.getByRole('button', { name: BULK.done, exact: true }).click();
@@ -211,7 +214,7 @@ export function selectCases({ browserType }) {
       const target = board.done.cards.slice(DONE_RECENT_LIMIT).find(({ id }) => id !== 'course').id;
       assert.equal(await page.locator(cardSelector(target)).count(), 0);
       await page.evaluate((id) => { location.hash = '#/app/t_sail?step=' + encodeURIComponent(id); }, target);
-      await page.locator('.st-step-document').waitFor();
+      await page.locator('.st-step-article').waitFor();
       await selectFromMenu(page);
       await selectedFocus(page, target);
       assert.equal(await page.locator('.st-board-phone-pane.is-shown').getAttribute('data-column'), 'done');
@@ -234,7 +237,10 @@ export function selectCases({ browserType }) {
         if (options.demo) await page.getByRole('radio', { name: VIEW_SWITCH.board, exact: true }).click();
         await page.evaluate((id) => { location.hash = '#/app/t_sail?step=' + id; }, options.single ? 'course' : 'wind');
         await page.locator('.st-board-step-layer').waitFor();
-        await page.locator('.st-board-step-layer').getByRole('button', { name: STEP_DETAIL.more, exact: true }).click();
+        const more = page.locator('.st-board-step-layer').getByRole('button', { name: STEP_DETAIL.more, exact: true });
+        // A reader has no ⋯ at all: Copy link stands in the bar.
+        if (options.role === 'reader' || options.demo) assert.equal(await more.count(), 0);
+        else await more.click();
         assert.equal(await page.getByRole('menuitem', { name: STEP_DETAIL.select, exact: true }).count(), 0);
         assert.deepEqual(errors, []);
       } finally { await page.close(); }

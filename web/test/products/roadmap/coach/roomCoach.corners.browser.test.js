@@ -193,7 +193,7 @@ test('⌘K with a step\'s menu open closes the menu as it opens Coach', async (t
   const page = await room.ownersRoom(t);
   await page.locator('.st-board-card-title', { hasText: 'Read the wind' }).click();
   await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
-  await page.locator('.st-board-step-menu > button').click();
+  await page.locator('.st-step-menu > button').click();
   await page.getByRole('menu').waitFor();
   await page.keyboard.press('Meta+k');
   await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor();
@@ -290,8 +290,8 @@ test('on a phone the browser\'s Forward onto the page tells it opened; a step op
   await coachPage.getByRole('button', { name: 'Read the wind', exact: true }).click();
   const step = page.getByRole('article', { name: 'Read the wind', exact: true });
   await step.waitFor();
-  const back = await step.locator('.st-step-breadcrumb').evaluate((button) => ({ label: button.getAttribute('aria-label'), words: button.innerText.trim() }));
-  await step.locator('.st-step-breadcrumb').click();
+  const back = await page.locator('.st-step-back').evaluate((button) => ({ label: button.getAttribute('aria-label'), words: button.innerText.trim() }));
+  await page.locator('.st-step-back').click();
   await coachPage.waitFor();
   const returned = (await at(page)).hash;
 
@@ -304,7 +304,7 @@ test('on a phone the browser\'s Forward onto the page tells it opened; a step op
   await about.locator('.st-coach--page').getByRole('button', { name: 'Tie a bowline', exact: true }).click();
   const other = about.getByRole('article', { name: 'Tie a bowline', exact: true });
   await other.waitFor();
-  await other.getByRole('button', { name: 'Close', exact: true }).click();
+  await about.locator('.st-step-bar').getByRole('button', { name: 'Close', exact: true }).click();
   await about.locator('.st-coach--page').waitFor();
   const closed = { hash: (await at(about)).hash, scope: await about.locator('.st-coach-scope').innerText() };
 

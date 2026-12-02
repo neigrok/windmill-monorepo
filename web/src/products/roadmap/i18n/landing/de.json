@@ -94,5 +94,8 @@
   "roadmap.scene.subtaskCourse": "Einen stetigen Kurs halten",
   "roadmap.scene.subtaskCross": "Den Wind kreuzen",
   "roadmap.scene.subtaskChain": "Zwölf Wenden in Folge",
-  "roadmap.scene.stepNote": "Schau dorthin, wo du hinwillst. Das Boot folgt deinem Blick."
+  "roadmap.scene.stepNote": "Schau dorthin, wo du hinwillst. Das Boot folgt deinem Blick.",
+  "roadmap.step.myWorkspace": "Mein Arbeitsbereich",
+  "roadmap.step.opensCount": "{count, plural, one {# Schritt} other {# Schritte}}",
+  "roadmap.step.requiresDone": "{done} von {total} erledigt"
 }

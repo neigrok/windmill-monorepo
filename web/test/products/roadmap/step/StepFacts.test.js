@@ -30,10 +30,11 @@ function initialProgress() {
 }
 
 function render(facts) {
-  const rows = (related) => related.map((entry) => `  ${entry.step.label} · ${entry.column}`);
+  const rows = (related) => related.map((entry) => `  ${entry.step.label} · ${entry.column}${entry.toGo ? ` · ${entry.toGo} to go` : ''}`);
   return [
     `${facts.step.label} · ${facts.column} · ${facts.toGo} to go`,
-    `prerequisites ${facts.prerequisitesDone}/${facts.prerequisites.length}`,
+    `branch: ${facts.leadHere} lead here, ${facts.followFrom} follow`,
+    `prerequisites ${facts.prerequisites.length}`,
     ...rows(facts.prerequisites),
     `unlocks ${facts.unlocks.length}`,
     ...rows(facts.unlocks),
@@ -42,13 +43,14 @@ function render(facts) {
   ].join('\n');
 }
 
-test('StepFacts — Read the wind is up next: its done prerequisite, the locked step it opens, and what Complete would move', () => {
+test('StepFacts — Read the wind is up next: its branch, its done prerequisite, the locked step it opens with what that owes, and what Complete would move', () => {
   assert.equal(render(new StepFacts(learnToSail(), initialProgress(), 'wind')), [
     'Read the wind · upNext · 0 to go',
-    'prerequisites 1/1',
+    'branch: 2 lead here, 3 follow',
+    'prerequisites 1',
     '  Name the boat parts · done',
     'unlocks 1',
-    '  Leave the dock · locked',
+    '  Leave the dock · locked · 1 to go',
     'complete opens Leave the dock',
     'reset relocks 0',
   ].join('\n'));
@@ -57,8 +59,9 @@ test('StepFacts — Read the wind is up next: its done prerequisite, the locked 
 test('StepFacts — Sail solo is locked four steps away, and an unmet need of each column reads as its own', () => {
   assert.equal(render(new StepFacts(learnToSail(), initialProgress(), 'solo')), [
     'Sail solo · locked · 4 to go',
-    'prerequisites 0/2',
-    '  Sail a triangle · locked',
+    'branch: 7 lead here, 0 follow',
+    'prerequisites 2',
+    '  Sail a triangle · locked · 2 to go',
     '  Tie a bowline · upNext',
     'unlocks 0',
     'complete opens nothing',
@@ -69,7 +72,8 @@ test('StepFacts — Sail solo is locked four steps away, and an unmet need of ea
 test('StepFacts — Name the boat parts is done: Reset would return two steps to Locked and leave Rig the boat done', () => {
   assert.equal(render(new StepFacts(learnToSail(), initialProgress(), 'parts')), [
     'Name the boat parts · done · 0 to go',
-    'prerequisites 1/1',
+    'branch: 1 lead here, 6 follow',
+    'prerequisites 1',
     '  Choose a sailing course · done',
     'unlocks 3',
     '  Rig the boat · done',

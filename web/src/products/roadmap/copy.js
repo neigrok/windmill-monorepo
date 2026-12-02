@@ -129,17 +129,11 @@ export const WORKSPACE = {
   removeLink: t('roadmap.workspace.removeLink'),
   removeSubtask: t('roadmap.workspace.removeSubtask'),
 };
-export const NOTE_EDITOR = {
-  title: t('roadmap.noteEditor.title'),
+export const LINK_EDITOR = {
   cancel: t('roadmap.common.cancel'),
-  save: t('roadmap.common.save'),
-  bold: t('roadmap.noteEditor.bold'),
-  italic: t('roadmap.noteEditor.italic'),
-  link: t('roadmap.noteEditor.link'),
-  list: t('roadmap.noteEditor.list'),
-  text: t('roadmap.noteEditor.text'),
-  url: t('roadmap.noteEditor.url'),
-  urlPlaceholder: t('roadmap.noteEditor.urlPlaceholder'),
+  text: t('roadmap.linkEditor.text'),
+  url: t('roadmap.linkEditor.url'),
+  urlPlaceholder: t('roadmap.linkEditor.urlPlaceholder'),
   apply: t('roadmap.common.apply'),
 };
 export const BULK = {
@@ -447,28 +441,22 @@ export function foldedKinds({ count, all }) {
 // The step page and modal.
 export const STEP_DETAIL = {
   select: t('roadmap.step.select'),
-  sections: { overview: t('roadmap.step.overview'), workspace: t('roadmap.step.workspace'), history: t('roadmap.step.history') },
-  stepLinks: t('roadmap.step.stepLinks'),
+  sections: { history: t('roadmap.step.history') },
   prerequisites: t('roadmap.step.prerequisites'),
   unlocks: t('roadmap.step.unlocks'),
   complete: t('roadmap.step.complete'),
   reset: t('roadmap.step.reset'),
   close: t('roadmap.common.close'),
   more: t('roadmap.common.more'),
-  back: t('roadmap.common.back'),
   copyLink: t('roadmap.step.copyLink'),
   openInGraph: t('roadmap.step.openInGraph'),
   deleteStep: t('roadmap.step.deleteStep'),
-  editNote: t('roadmap.step.editNote'),
-  viewBranch: t('roadmap.step.viewBranch'),
-  subtasks: t('roadmap.step.subtasks'),
-  addSubtask: t('roadmap.step.addSubtask'),
-  subtaskOffer: { body: t('roadmap.step.subtaskOfferBody'), action: t('roadmap.step.subtaskOfferAction') },
+  subtaskOffer: { body: t('roadmap.step.subtaskOfferBody') },
   unnamed: t('roadmap.step.unnamed'),
 };
 
 // The tree a step opens, as its surfaces say it: by what that tree has come to (Opening.face).
-export const TREE = { heading: t('roadmap.tree.heading'), open: t('roadmap.tree.open'), openShort: t('roadmap.tree.openShort') };
+export const TREE = { open: t('roadmap.tree.open'), openShort: t('roadmap.tree.openShort') };
 
 // The way into a step's tree, named for what the step opens: the subtree it owns, or the tree its pointer names.
 export function openTreeLabel(opening) {
@@ -492,7 +480,7 @@ export function treeLine(opening, lead = null) {
   return lines[opening.face]();
 }
 
-// The step's Tree row and the Graph's dock: how far the tree is, in full. `roadmap` is the title of the one being read. A
+// The step's meta line and the Graph's dock: how far the tree is, in full. `roadmap` is the title of the one being read. A
 // subtree with no step yet says so.
 export function treeState(opening, roadmap) {
   if (opening.owned && opening.read && opening.total === 0) return t('roadmap.subtree.noSteps');
@@ -507,16 +495,12 @@ export function treeState(opening, roadmap) {
   return states[opening.face]();
 }
 
-// The Tree row's name where it is the way in: what the press does, then what the row shows.
-// How far a tree is, as the step's Tree row and the tree picker's rows say it.
+// How far a tree is, as the step's meta line and the tree picker's rows say it.
 export function treeProgress({ done, total }) {
   if (total === 0) return t('roadmap.tree.line.empty');
   return t('roadmap.tree.state.done', { done: formatCount(done), total: formatCount(total) });
 }
 
-export function openTreeStated(opening, roadmap) {
-  return t('roadmap.tree.openStated', { tree: opening.title, state: treeState(opening, roadmap) });
-}
 
 export function treeTitle(opening) {
   return opening.dangling ? t('roadmap.tree.state.missingTitle') : opening.title;
@@ -549,10 +533,6 @@ export const TREE_TOAST = {
   failed: t('roadmap.tree.toast.failed'),
 };
 
-export function prerequisitesTally({ done, total }) {
-  return `${formatCount(done)} / ${formatCount(total)}`;
-}
-
 export function subtaskTally({ done, total }) {
   return t('roadmap.step.subtaskTally', { done, total });
 }
@@ -565,9 +545,7 @@ export function draftLine({ step }) {
   return t('roadmap.composer.draftLine', { step });
 }
 
-export const WORKSPACE_EMPTY = { body: t('roadmap.workspace.emptyBody'), addNote: t('roadmap.workspace.addNote') };
-export const NEW_LINK = { title: t('roadmap.workspace.newLink') };
-export const HISTORY_EMPTY = t('roadmap.step.historyEmpty');
+export const WORKSPACE_EMPTY = { addNote: t('roadmap.workspace.addNote') };
 
 export const REFUSED_CAPACITY = { title: t('roadmap.refusedCapacity.title'), body: t('roadmap.refusedCapacity.body') };
 

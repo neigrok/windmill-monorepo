@@ -1,15 +1,17 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Pencil, Plus } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { Button } from '../../../design-system';
 import { track } from '../../../telemetry/beacon.js';
 import { kindChoices } from '../model/Legend.js';
-import { KindChoice } from '../board/BoardControls.jsx';
+import { handleMenuKey } from '../board/BoardControls.jsx';
+import { hueOf } from '../theme.js';
 import { t } from '../i18n/index.js';
 import { PrerequisiteChoices } from './StepDraft.js';
 import { PickerSearch } from './PrerequisitePicker.jsx';
 import { fieldValue, sameFieldValue } from './InlineStepDraft.js';
 import { fieldLabel, useStepDraft } from './StepDraftProvider.jsx';
 import { useComposerViewport } from './composerFocus.js';
+import { SourceField, useLeaving } from './SourceField.jsx';
 
 export function useInlineStepEditor({ treeId, tree, owner, loading, readAuthority, acts, legend, completed, stepId }) {
   const host = useStepDraft();
@@ -61,7 +63,10 @@ export function useInlineStepEditor({ treeId, tree, owner, loading, readAuthorit
     host.change(active.token, next, display(next.field, next.draftValue));
     if (['color', 'prerequisites'].includes(draft.field)) host.event('change');
   };
-  const save = () => {
+  // `restore` returns focus to the field's launcher once saved: not for a field left by a press elsewhere. While the
+  // field's value has changed elsewhere, only `anyway`, the notice's Save anyway, replaces it: any other way out keeps
+  // the field open with its draft and answers 'held', for the field to show the notice.
+  const save = ({ restore = true, anyway = false } = {}) => {
     const held = host.store.getSnapshot();
     if (!held || held.token !== active?.token || held.draft !== draft) return;
     const authority = readAuthority();
@@ -71,18 +76,20 @@ export function useInlineStepEditor({ treeId, tree, owner, loading, readAuthorit
       return;
     }
     if (!authority.ready || authority.savingBlocked) return;
+    const changedElsewhere = conflict || problem?.kind === 'conflict';
+    if (changedElsewhere && !anyway) return 'held';
     let request;
-    try { request = draft.request(conflict || problem?.kind === 'conflict' ? currentValue : draft.baselineValue); }
+    try { request = draft.request(changedElsewhere ? currentValue : draft.baselineValue); }
     catch { setFailure({ token: held.token, revision: draft.draftRevision, kind: 'name' }); host.event('invalid'); host.input.current?.focus(); return; }
     if (sameFieldValue(draft.field, request.value, draft.baselineValue)) {
-      host.event('unchanged'); host.finish(held.token); return;
+      host.event('unchanged'); host.finish(held.token, { restore }); return;
     }
     if (problem?.kind === 'save') host.event('retry');
     const result = acts.edit(request);
     if (!request.matches(host.store.getSnapshot()?.draft)) return;
-    if (result.ok) { host.event('saved'); host.finish(held.token); return; }
+    if (result.ok) { host.event('saved'); host.finish(held.token, { restore }); return; }
     if (result.reason === 'unavailable') { host.store.update(held.token, { unavailable: true }); host.event('unavailable'); return; }
-    if (result.reason === 'conflict') { setFailure({ token: held.token, revision: draft.draftRevision, kind: 'conflict' }); return; }
+    if (result.reason === 'conflict') { setFailure({ token: held.token, revision: draft.draftRevision, kind: 'conflict' }); return 'held'; }
     if (result.reason === 'stale') return;
     setFailure({ token: held.token, revision: draft.draftRevision, kind: 'save' });
     host.event('failed');
@@ -97,33 +104,39 @@ export function useInlineStepEditor({ treeId, tree, owner, loading, readAuthorit
   };
   return { host, active, draft, fieldFocus, unavailable, conflict: authority.ready && (conflict || problem?.kind === 'conflict'),
     currentValue,
-    problem, display, change, save, loadLatest, legend, tree, completed, savingBlocked: !authority.ready || authority.savingBlocked,
+    problem, display, change, save: () => save(), saveAway: () => save({ restore: false }), saveAnyway: () => save({ anyway: true }), loadLatest,
+    legend, tree, completed, savingBlocked: !authority.ready || authority.savingBlocked,
     start: (step, field, element) => host.start(step, field, treeId, element),
   };
 }
 
-export function InlineFieldTrigger({ editor, step, field, children, className = '' }) {
-  if (!editor) return <span className={className}>{children}</span>;
-  const labels = { label: t('roadmap.inline.editName'), description: t('roadmap.inline.editDescription'), color: t('roadmap.inline.editKind'), prerequisites: t('roadmap.inline.editPrerequisites') };
-  return <button type="button" data-step-field={field} className={`st-inline-trigger ${field === 'color' ? '' : className}`} aria-label={labels[field]}
-    onClick={(event) => editor.start(step, field, event.currentTarget)}>
-    {field === 'color' ? <span className={className}>{children}<ChevronDown size={12} aria-hidden /></span> : children}
-    {field === 'label' ? <Pencil size={16} aria-hidden /> : field === 'prerequisites' ? <Plus size={16} aria-hidden /> : null}
-  </button>;
-}
-
-export function InlineField({ editor, field }) {
+// A shared field of the open step, edited where it reads, on the one draft the room holds (P.02). The name is a field at
+// the title's size: Enter or leaving it saves, Escape restores. The description is its Markdown source in place: Done,
+// leaving it, Escape and ⌘↵ all save. The kind is the roadmap's kinds as a menu under the meta line's kind: a choice
+// saves. The prerequisites are the picker inside Requires, with its Cancel and Save. While the field's value has changed
+// elsewhere, none of these replaces it: the field stays open with its draft and focus goes to the notice, whose Save
+// anyway is the one way to replace the latest value, and whose Load latest takes it.
+export function InlineField({ editor, field, anchor = null }) {
   const id = useId();
   const root = useRef(null);
   const search = useRef(null);
   const shownConflict = useRef(null);
+  const notice = useRef(null);
   const [query, setQuery] = useState('');
+  const [chosen, setChosen] = useState(null);
   const { draft, host } = editor;
   const shown = draft?.field === field;
+  // Any way out but Save anyway: a save, or the notice in focus where the value changed elsewhere.
+  const finish = (how) => {
+    if ((how === 'away' ? editor.saveAway() : editor.save()) === 'held') requestAnimationFrame(() => notice.current?.focus());
+  };
+  const leaveName = useLeaving(root, () => { if (shown && field === 'label') finish('away'); });
   useLayoutEffect(() => {
     if (!shown) return;
     editor.fieldFocus.current = null;
-    const element = root.current?.querySelector('input, textarea, [role="radio"][aria-checked="true"], button');
+    // The field's own input, else the kind it holds in the kinds menu, else the menu's first row or the picker's first control.
+    const element = root.current?.querySelector('input, textarea') ?? root.current?.querySelector('[role="menuitemradio"][aria-checked="true"]')
+      ?? root.current?.querySelector('[role="menuitemradio"], button');
     host.input.current = element;
     element?.focus({ preventScroll: true });
     const container = root.current;
@@ -141,37 +154,87 @@ export function InlineField({ editor, field }) {
     shownConflict.current = { editId: draft.editId, value: editor.currentValue };
     host.event('conflict');
   }, [shown, editor.conflict, editor.currentValue, draft?.editId]);
+  // The kinds menu closes unchanged on a press outside it and its kind.
+  useEffect(() => {
+    if (!shown || field !== 'color') return undefined;
+    const away = (event) => {
+      if (root.current?.contains(event.target) || anchor?.current?.contains(event.target)) return;
+      host.cancel();
+    };
+    document.addEventListener('pointerdown', away, true);
+    return () => document.removeEventListener('pointerdown', away, true);
+  }, [shown, field]);
+  // A kind chosen from the menu saves once the draft holds it.
+  useEffect(() => {
+    if (shown && chosen !== null && draft.draftValue === chosen) {
+      setChosen(null);
+      finish('key');
+    }
+  }, [shown, chosen, draft?.draftValue]);
   if (!shown) return null;
-  const choices = field === 'prerequisites' ? new PrerequisiteChoices(editor.tree, editor.completed, { selected: draft.draftValue, query, editing: draft.stepId, limit: Infinity }) : null;
-  return <div ref={root} className={`st-inline-field st-inline-field--${field}`} onFocusCapture={(event) => {
-    if (event.target.matches('input, textarea, [role="radio"], [role="checkbox"]')) host.input.current = event.target;
-  }} onKeyDown={(event) => {
+  const notices = <>
+    {editor.problem?.kind === 'name' && <p id={`${id}-error`} className="st-inline-problem" role="alert">{t('roadmap.inline.nameRequired')}</p>}
+    {editor.problem?.kind === 'save' && <p className="st-inline-problem" role="alert">{t('roadmap.inline.saveFailed')}</p>}
+    {editor.conflict && <div ref={notice} tabIndex={-1} className="st-inline-notice" role="status"><strong>{t('roadmap.inline.changed')}</strong><p>{t('roadmap.inline.conflict')}</p>
+      <p>{t('roadmap.inline.latest', { value: editor.display(field, editor.currentValue) || t('roadmap.inline.emptyValue') })}</p>
+      <div className="st-inline-notice-actions"><Button variant="secondary" size="sm" onClick={editor.loadLatest}>{t('roadmap.inline.loadLatest')}</Button>
+        <Button variant="secondary" size="sm" onClick={editor.saveAnyway} disabled={editor.savingBlocked}>{t('roadmap.inline.saveAnyway')}</Button></div></div>}
+  </>;
+  const escape = (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     event.preventDefault(); event.stopPropagation(); host.cancel();
-  }}>
-    {(field === 'label' || field === 'color') && <label className="st-inline-label" htmlFor={id}>{fieldLabel(field)}</label>}
-    {field === 'label' && <input id={id} value={draft.draftValue} autoComplete="off" aria-invalid={editor.problem?.kind === 'name'}
-      aria-describedby={editor.problem?.kind === 'name' ? `${id}-error` : undefined} onChange={(event) => editor.change(event.target.value)} />}
-    {field === 'description' && <textarea id={id} aria-label={fieldLabel(field)} value={draft.draftValue} onChange={(event) => editor.change(event.target.value)} />}
-    {field === 'color' && <KindChoice kinds={kindChoices(editor.legend)} value={draft.draftValue} onChoose={editor.change} label={fieldLabel(field)} />}
-    {choices && <>
-      <p className="st-inline-prerequisite-intro">{t('roadmap.inline.choosePrerequisites')}</p>
-      <PickerSearch inputRef={search} label={t('roadmap.inline.findStep')} value={query} onChange={setQuery} onClear={() => { setQuery(''); search.current.focus(); }} />
-      <div className="st-inline-prerequisite-list">{choices.rows.map((row) => <button key={row.id} className="st-inline-prerequisite" type="button" role="checkbox" aria-checked={row.selected}
-        onClick={() => editor.change(choices.toggle(row.id).selectedIds)}><span className="st-inline-check">{row.selected && <Check size={16} aria-hidden />}</span><span><strong>{row.label}</strong><small>{row.state}</small></span></button>)}</div>
-      {draft.selectionUpdated && <div className="st-inline-notice" role="status"><strong>{t('roadmap.inline.selectionUpdated')}</strong><p>{t('roadmap.inline.selectionBody')}</p></div>}
-    </>}
-    {editor.problem?.kind === 'name' && <p id={`${id}-error`} role="alert">{t('roadmap.inline.nameRequired')}</p>}
-    {editor.problem?.kind === 'save' && <p role="alert">{t('roadmap.inline.saveFailed')}</p>}
-    {editor.conflict && <div className="st-inline-notice" role="status"><strong>{t('roadmap.inline.changed')}</strong><p>{t('roadmap.inline.conflict')}</p><p>{t('roadmap.inline.latest', { value: editor.display(field, editor.currentValue) || t('roadmap.inline.emptyValue') })}</p><Button variant="secondary" onClick={editor.loadLatest}>{t('roadmap.inline.loadLatest')}</Button></div>}
-    <InlineFieldActions editor={editor} inline />
-  </div>;
-}
+  };
+  const remember = (event) => {
+    if (event.target.matches('input, textarea, [role="menuitemradio"], [role="checkbox"]')) host.input.current = event.target;
+  };
 
-export function InlineFieldActions({ editor, inline = false }) {
-  return <div className={inline ? 'st-inline-actions st-inline-actions--inline' : 'st-inline-actions st-inline-actions--pinned'}>
-    <Button variant="secondary" onClick={editor.host.cancel}>{t('roadmap.inline.cancel')}</Button>
-    <Button onClick={editor.save} disabled={editor.savingBlocked}>{editor.conflict ? t('roadmap.inline.saveAnyway') : t('roadmap.inline.save')}</Button>
+  if (field === 'description') {
+    return <div ref={root} className="st-inline-field st-inline-field--description" onFocusCapture={remember}>
+      <SourceField value={draft.draftValue} label={fieldLabel(field)} onChange={editor.change}
+        onFinish={finish}>{notices}</SourceField>
+    </div>;
+  }
+  if (field === 'label') {
+    return <div ref={root} className="st-inline-field st-inline-field--label" onFocusCapture={remember} onKeyDown={escape} onBlur={leaveName}>
+      <form onSubmit={(event) => { event.preventDefault(); finish('key'); }}>
+        <input id={id} className="st-inline-title" value={draft.draftValue} autoComplete="off" aria-label={fieldLabel(field)} aria-invalid={editor.problem?.kind === 'name'}
+          aria-describedby={editor.problem?.kind === 'name' ? `${id}-error` : undefined} onChange={(event) => editor.change(event.target.value)} />
+      </form>
+      {notices}
+    </div>;
+  }
+  if (field === 'color') {
+    const kinds = kindChoices(editor.legend);
+    return <div ref={root} className="st-inline-field st-inline-field--color" onFocusCapture={remember}
+      onKeyDown={(event) => handleMenuKey(event, { root: root.current, selector: '[role="menuitemradio"]', onEscape: host.cancel, onTab: host.cancel })}
+      onBlur={(event) => { if (event.relatedTarget && !root.current?.contains(event.relatedTarget) && event.relatedTarget !== anchor?.current) host.cancel(); }}>
+      <div role="menu" aria-label={fieldLabel(field)}>
+        {kinds.map((kind) => <button key={kind.hue} type="button" role="menuitemradio" aria-checked={draft.draftValue === kind.hue}
+          className="st-step-menu-item" onClick={() => {
+            if (draft.draftValue === kind.hue) { finish('key'); return; }
+            setChosen(kind.hue);
+            editor.change(kind.hue);
+          }}>
+          <i className="st-step-meta-kind-dot" style={{ background: hueOf(kind.hue).base }} aria-hidden />
+          <span>{kind.label}</span>
+          {draft.draftValue === kind.hue && <Check size={16} aria-hidden />}
+        </button>)}
+      </div>
+      {notices}
+    </div>;
+  }
+  const choices = new PrerequisiteChoices(editor.tree, editor.completed, { selected: draft.draftValue, query, editing: draft.stepId, limit: Infinity });
+  return <div ref={root} className="st-inline-field st-inline-field--prerequisites" onFocusCapture={remember} onKeyDown={escape}>
+    <p className="st-inline-prerequisite-intro">{t('roadmap.inline.choosePrerequisites')}</p>
+    <PickerSearch inputRef={search} label={t('roadmap.inline.findStep')} value={query} onChange={setQuery} onClear={() => { setQuery(''); search.current.focus(); }} />
+    <div className="st-inline-prerequisite-list">{choices.rows.map((row) => <button key={row.id} className="st-inline-prerequisite" type="button" role="checkbox" aria-checked={row.selected}
+      onClick={() => editor.change(choices.toggle(row.id).selectedIds)}><span className="st-inline-check">{row.selected && <Check size={16} aria-hidden />}</span><span><strong>{row.label}</strong><small>{row.state}</small></span></button>)}</div>
+    {draft.selectionUpdated && <div className="st-inline-notice" role="status"><strong>{t('roadmap.inline.selectionUpdated')}</strong><p>{t('roadmap.inline.selectionBody')}</p></div>}
+    {notices}
+    <div className="st-inline-actions">
+      <Button variant="secondary" size="sm" onClick={host.cancel}>{t('roadmap.inline.cancel')}</Button>
+      <Button size="sm" onClick={editor.conflict ? editor.saveAnyway : editor.save} disabled={editor.savingBlocked}>{editor.conflict ? t('roadmap.inline.saveAnyway') : t('roadmap.inline.save')}</Button>
+    </div>
   </div>;
 }
 

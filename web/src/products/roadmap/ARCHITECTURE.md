@@ -20,7 +20,7 @@ point for the component showcase.
 | `display/`, `RoomMenu.jsx` | Display ⌄, how the room shows its roadmap: the Board's Sort and Filter by kind with its chips, the Graph's highlight, legend and minimap, and the phone dock's Display sheet; the room's menus that Display and Focus ⌄ open |
 | `guide/` | The tree's guide: its draft and bound, who sees it and where a save goes, the guides of the holder's trees above it, its entry on the tree (in an owner's title menu from 744px, in the owner’s Roadmap sheet on phones, beside a visitor's title from 744px, below the head for phone readers) and the note it opens |
 | `board/` | Query and columns, regroup, held actions, the shared toast, card gestures and selection |
-| `step/` | The shared step document, workspace, composer and its picker, the tree picker and its choices, and the step's address |
+| `step/` | The step page, its fields in place, the owner's private layer and the relation line, the composer and its picker, the tree picker and its choices, and the step's address |
 | `graph/`, `graph/tree/`, `graph/tablet/` | Canvas chrome, docks, writes, selection and what a changed lattice does to the picture; the desktop step panel; the tablet's panel |
 | `layout/` | Deterministic layout engines behind `index.js`, and the arithmetic the Graph's picture is computed with |
 | `scene/` | WebGL batches, camera and its framing rules, DOM overlays, picking and pointer tools |
@@ -50,15 +50,15 @@ The room lays out for its own width, not the window's: the width of its root, `.
 nothing stands beside the room and what a docked Coach leaves it otherwise. `room/useViewMode.js` is the one place
 that says how wide the room is. Its hook observes the root's box and hands the room its band and `fullDesktop`, the
 row's fold at 1280px, drawing a band a new width brings in the same frame; `roomWidth()` answers the width itself to a
-part that asks it once (the reason an unavailable Graph gives, the step document's rail as it opens, the demo's chip).
+part that asks it once (the reason an unavailable Graph gives, the demo's chip).
 The root is also the container `st-room` (`skilltree.css`), and every style rule that follows the room's width is a
 container query on it. Every width in this document is the room's unless it says the window's.
 
 | Band | Room's width | Board | Graph chrome |
 |---|---|---|---|
 | Phone | below 744px | One column at a time behind tabs in a bottom band | Direct node activation; camera at the right thumb |
-| Tablet | 744–1023px | One side column folds to a rail | Shared step document; retained naming/tools panel; camera pill at the bottom right |
-| Desktop | 1024px and up | Three columns | Step document and selection bar; camera pill |
+| Tablet | 744–1023px | One side column folds to a rail | Step page; retained naming/tools panel; camera pill at the bottom right |
+| Desktop | 1024px and up | Three columns | Step page and selection bar; camera pill |
 
 What leaves the room's box follows the window: the layers on the document's body (the step composer and its picker,
 the guide's note, the phone's roadmap sheet, a draft's recovery and its discard question, Kept here), the draft notice
@@ -509,14 +509,13 @@ the person's own marks to what the ledger holds, and a load in that state leaves
 |---|---|
 | Card | A pill between the reason and the excerpt: done of total with a bar, *No steps*, *Loops back* or *Not found*, led by the tree's title where it differs from the step's. A press on it goes in. On phones an Up next card's swipe reveals Open in place of Complete |
 | C on a card | Completes nothing: a toast says what completes the step, with Open tree where the tree can be gone into. A tree that is not found has the toast without the action, and an `unread` one has no toast |
-| Shared step document | A Tree section after the relations: the row goes in, and one line says what completes the step. Where Complete sat: the same in a few words, beside Open tree, primary while going in is the next thing to do |
+| Step page | The meta line's count says how far the tree is (or that it loops back, or that nothing is at the other end); the step's verb is Open tree, ink while going in is the next thing to do, and no Complete or Reset |
 | Graph node | The tree's mark at its centre (a loop's, or an alert where nothing is found) and done of total on the sub-task arc |
 | Blank-step naming panel | Done of total, and Open tree in place of Complete |
 
 An `unread` opening shows the mark and Open tree and says nothing else: no pill, no row, no words. `Opening.leads`
 says whether a door can lead there. A dangling one (`Not found`) and a step that opens the tree it stands in have no
-door on any surface: the pill has no chevron and opens the step, the Tree row is not a button, and no Open tree, swipe
-or toast action is offered. Such a step keeps its tree's mark and its loop's words.
+door on any surface: the pill has no chevron and opens the step, and no Open tree, swipe or toast action is offered. Such a step keeps its tree's mark and its loop's words.
 
 Roadmap reads only the shell's accepted location. Step addresses, same-URL selection entries and tree
 visits share its index; native Back/Forward targets do not reach room subscribers before acceptance.
@@ -578,9 +577,9 @@ which steps own one. A subtree the load did not read stands unread until the roo
 pointer, which only a room the server answers as the tree's writer does: what a reader is told of a subtree waits on the
 owner's trees being followed, so a reader's room waits for its next load. Such a step completes with its subtree, takes
 no hand mark and wears the tree's marks on every surface the pointer's opening does, with the subtree's own words where
-the board draws them: Open subtree for Open tree, and in the shared step document's pinned actions, how far it is
-(*No steps yet*, *1 of 1 done*) beside Open subtree. A reader gets those actions too. The document has no Tree section for
-it: its pointer takes no write, so nothing is attached, changed or detached there.
+the board draws them: Open subtree for Open tree, and on the step page how far it is in the meta line (*No steps yet*,
+*1 of 1 done*) with Open subtree as its verb. A reader gets that verb too. Its ⋯ holds no tree verbs: its pointer takes
+no write, so nothing is attached, changed or detached there.
 
 The doors lead into a subtree for anyone who reads the roadmap, holder or not (`useTreeVisit` with `visitor`: a room that
 reads a tree that is not its own, demo aside): on the app's address for the app's rooms, on the share's (`#/t/<id>`)
@@ -598,13 +597,13 @@ each of its sentences that whoever reads the root reads them too.
 
 ### Attaching, changing and detaching
 
-The person who holds the tree makes the pointer through the Tree row on the step itself: the same holder a tree visit
+The person who holds the tree makes the pointer through the step page's ⋯: the same holder a tree visit
 acts for, where the roadmap's session can take a write (loaded, and not rebaselining). The room hands the step
 `treeActs` (`{ view, trees, set, lapsed }`) for that person and null for anyone else, so a reader, and on a tree the
-server keeps its copy with nobody signed in and a lapsed session, see no control. `trees` reads the trees where the holder's lives (`place`). With it the Tree section stands on every step: *None* and a + on one
-that opens no tree, and a ⋯ on its heading on one that does, the heading and the ⋯ alone while the tree is `unread`.
+server keeps its copy with nobody signed in and a lapsed session, see no control. `trees` reads the trees where the holder's lives (`place`). With it ⋯ offers Attach a tree on a
+step that opens no tree, and Change tree and Detach tree on one that does, `unread` included.
 
-The + and Change tree open `TreePicker`: a nested dialog in the step document from 744px and a full-screen page over the Shell
+Attach a tree and Change tree open `TreePicker`: a nested dialog over the step page from 744px and a full-screen page over the Shell
 on phones, with the field and the commit in the reach band. `TreeChoices` is its model: the person's roadmaps on the
 server but the one they are in (`listServerTrees`, the switcher's order; where the room reads the device's copy, the
 replica's, in the same order), one choice, the tree the step opens
@@ -632,9 +631,7 @@ with no Try again.
 One line under the rows says what happens to a hand's mark. The domain's `EffectsRead.attachRelocks` answers it
 (`readEffects` with the attach), over the tree and the marks the Board reads: null where the step holds no mark, else
 the steps up next that lock again once the step is done no longer, none where the tree chosen is complete or the step
-stands done no longer already. The ⋯ is a menu under the heading from
-744px, standing in the step's layer so the scrolling step does not clip it, and a sheet on phones; its footnote names
-the mark only where one was set aside.
+stands done no longer already.
 
 Attach and Detach act at once. `BoardActs.setTree` dispatches `SetNodeTree` over either view and raises one toast in
 the room's seat (*Tree attached*, *Tree detached · your mark is back*, or *Tree detached* where the step held no
@@ -645,8 +642,7 @@ device, set aside while the pointer stands and owed again once it goes. The row 
 knew, and the server's facts replace it once the room has read the confirmed pointer. The second press of a double
 press on Attach lands where Attach was, on the step beneath, and the step takes no click with a count above one for
 half a second after Attach. Escape leaves the picker, the menu or the sheet
-before the step, and focus returns to the + or the ⋯, whichever then stands. A loop's and a missing tree's lines end
-with the way out (*Detach one side.*, *Choose another, or detach it.*) for the person who has the ⋯.
+before the step, and focus returns to ⋯.
 
 ## The identity row
 
@@ -1043,12 +1039,13 @@ virtualization while selecting so focus can reach them.
 ### Step detail
 
 Cards, explicit Graph node clicks or taps, Graph Enter, related steps, activity and deep links reach one shared
-`StepDetail` document. Selection alone, a pick from Focus ⌄, camera reveals, hydration and structural gestures do not activate it.
-The origin product canvas stays mounted, hidden and inert, retaining Board scroll or Graph camera and selection;
-the Graph render loop stops while covered. The Shell and placeholder Coach remain reachable. The document has no
-modal role, scrim, Tab trap or document-wide Escape listener. Escape inside it closes the whole visit unless a
-nested editor or picker handles it first. Those nested controls isolate the surrounding document, Shell and Coach,
-restore their prior inertness, and return focus to their opener. Hidden origin notices do not intercept Escape.
+`StepDetail` page, drawn from the approved step page boards
+([1801:11072](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1801-11072)). Selection alone, a pick from
+Focus ⌄, camera reveals, hydration and structural gestures do not activate it. The origin product canvas stays mounted,
+hidden and inert, retaining Board scroll or Graph camera and selection; the Graph render loop stops while covered. The
+Shell stays reachable. The page has no modal role, scrim, Tab trap or document-wide Escape listener. Escape inside it
+closes the whole visit unless a field, menu, picker or nested editor handles it first. Those nested controls isolate the
+surrounding page and Shell, restore their prior inertness, and return focus to their opener.
 
 The open step rides the hash as `?step=<id>` (`stepAddress.js`). Each activation and related step is a history entry;
 Back leaves one step, Close leaves the visit, and a direct link uses replace-removal. Unrelated hash fields and
@@ -1056,47 +1053,76 @@ history state survive. A route drops a missing step only after its own tree load
 reopens it. Close restores the originating Board card while it stands in view; once it has left its place there (completed or deleted from the page), the stop in view nearest where it stood, else the shown scroller; the Graph has a stable focusable
 canvas. A later deliberate focus move is respected.
 
-The document's heading, Description, Requires, Opens, Tree, My workspace and History share one scroll area between
-the toolbar and pinned actions. Below 1000px of product width
-(after Coach), these stack; at or above 1000px the relationships occupy the right column. Workspace and History
-summary rows scroll to existing sections in 180ms, immediately with reduced motion. Resizing retains one editor
-instance. Description remains plain text up to 16,000 code points (`node.description` in `domain/roadmapRules.js`) and
-shared links remain plain links. The owner-only workspace syncs across the owner's devices as private records, and lives
-in this browser alone while the replica switch is off; authorized readers receive shared text, relationships and history.
+The page scrolls as one under the Shell's head. A step bar sticks at its top, its hairline drawn only once the page
+has scrolled: Back at the left ("← <roadmap>", or the previous step after a related one), and at the window's corner
+Open in Graph (its one place), ⋯ for the owner or Copy link for a reader, and ×. One reading column, 36rem wide, stands
+centred in the room, so beside a docked Coach it centres in the width left: the title, renamed in place; a meta line of
+the state in ink, the kind's dot and name (the owner's opens the roadmap's kinds as a menu) and a count (what a locked
+step still owes, which opens Requires; how far the tree a step opens is; the owner's subtasks to go); the step's one verb
+at the meta row's end (Complete, Reset with its preview tooltip, or Open tree / Open subtree); the description; the
+shared links; the owner's private layer; and the relation line. Below 744px the column has 16px gutters and the verb is
+pinned in a reach band at the bottom (with Coach's ✦ beside it while Coach is on), which a locked step and a reader
+without a verb do not have and which gives way while a field of the page is being written in. The description and the
+note read as the roadmap's Markdown (`<Markdown>`, P.10), up to 16,000 code points (`node.description` in
+`domain/roadmapRules.js`), at 17/28, 16/26 on a phone with a text heading at 18/26. A `?step=` link in them opens its
+step as a link does (`door: link`), and a press on a link or a button in them never starts editing. The step's shared
+links remain plain links.
 
-Coach is an empty placeholder: a 56px collapsed rail or a 400px desktop, 340px laptop or 280px tablet panel, with
-heading and Collapse. Phones keep a blank placeholder below the pinned actions, retaining the safe-area inset.
-Its empty height can shrink on short screens so the actions stay visible and recovery controls can scroll into view.
-It has no composer,
-conversation, history, proposals or backend behavior.
+The relation line follows the text: Requires n · Opens n · Branch · History n, each a disclosure that opens in place
+beneath it, several at once; one with nothing to show is absent, but an owner's Requires stays, as it holds Edit
+requirements, today's prerequisite picker. Rows are links to their steps. Opens adds what completing the step would
+make Up next where it would; Branch (owner, not on a locked step) counts the steps that lead here and follow, with Show
+on Board scoping the Board to the branch; History groups alike deeds in a row and shows ten rows before Show all. Ask
+Coach ends the line while Coach is on, and Coach docks beside the room only while open; the page draws no Coach slot of
+its own.
 
-`StepFacts` derives status, relationships and completion outcomes from the whole tree. Complete and Reset stay in
-place with a six-second Undo and an outcome line in the pinned actions. Undo restores the mark without ceremony or activity;
-the progress lattice dates the new mark. Finished subtasks offer Complete step but never complete it themselves.
-Demotion removes write controls and private editing state without clearing stored workspace. Retained progress
-callbacks check current authority before writing or emitting an Undo event.
-The menu retains Copy link, Open in Graph, Select and Delete where available; owner up-next and done steps retain
-View branch. Tablet owners can leave the document for the existing Add step or Connect tool. Newly created blank
-Graph nodes keep their naming handoff; bulk, aim, edge removal, paste and Activity retain their own surfaces.
+`StepFacts` derives status, relationships, the branch and completion outcomes from the whole tree. Complete and Reset
+change the step in place, keep focus on its state, and say what moved in the room's toast with a six-second Undo. The
+page's toasts stand over a refusal, which the page shows at its top, and what the page scrolls into view stays clear of
+a standing toast. Undo
+restores the mark without ceremony or activity; the progress lattice dates the new mark. Subtasks never complete a step:
+with all of them checked, the meta line says so and Complete is the one they offer. Demotion removes write controls and
+private editing state without clearing stored workspace. Retained progress callbacks check current authority before
+writing or emitting an Undo event. ⋯ holds, by role and width, Add step and Connect (744–1023px), Copy link, Select (a
+phone where Board selection is open), Attach a tree or Change tree and Detach tree, and Delete step; on a phone it is a
+bottom sheet. Newly created blank Graph nodes keep their naming handoff; bulk, aim, edge removal, paste and Activity
+retain their own surfaces.
 
 Copy link is available for public, non-demo step addresses. A failed clipboard write opens the
-nonmodal recovery from approved [37](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1116-74911):
-retry the current address, reveal its full read-only value, or select it for manual copying. A pending native
-write disables Copy until it settles; changing the step or its address invalidates that attempt's UI result.
+nonmodal recovery from approved [37](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1116-74911) under the
+bar's corner: retry the current address, reveal its full read-only value, or select it for manual copying. A pending
+native write disables Copy until it settles; changing the step or its address invalidates that attempt's UI result.
 Dismissal returns focus to the original control or More. A late refusal preserves a newer interaction and
-inherits nested modal isolation. Completion Undo and private Workspace stay intact. Expected browser
-permission refusals emit a failed outcome; unexpected failures report the static `roadmap-step-copy` operation.
+inherits nested modal isolation. Expected browser permission refusals emit a failed outcome; unexpected failures report
+the static `roadmap-step-copy` operation.
 
-The owner's name, description, kind and prerequisite membership each open one inline shared-field editor.
-`InlineStepDraft` and `SaveFieldRequest` carry an immutable baseline, authored value and revision; only the active
-field reaches `BoardActs.edit` as a sparse `EditNode`. The final synchronous write boundary reads current session
-authority and tree state, refuses removed or unavailable steps and renews consent if the shown current value changed.
-Other peer fields update live. Load latest replaces only the active field; unchanged Save sends no write.
-My workspace and History use `StepWorkspace`: named checkboxes, the private note renderer, personal links and
-static activity rows. Completion snapshots name no actor; locally authored and server-authored events retain their
-known attribution. The note editor saves once, changed Cancel asks to discard, and system Back or remote closure
-silently discards. Its source-range formatter preserves untouched note bytes. Phone subtask checks retain their
-six-second Undo.
+The owner's name, description, kind and prerequisite membership each open one inline shared-field editor in place.
+The name is a field at the title's size: Enter or leaving it saves, Escape restores. The description is its source in
+place (`SourceField`): a native field whose own glyphs are clear over the same words drawn behind it as one run of text,
+their Markdown markers (`sourceSegments`) inked secondary through the `st-source-marker` highlight, so the two shape alike
+and caret, selection, IME and ⌘Z stay the browser's; a browser without highlights shows the words in one ink. The field
+holds its own value (React is given neither its value nor its default, either of which it writes on each render and
+which cut the browser's undo runs), and only a value from outside it is written in: the one it opens on, or Load
+latest's. Done, a press away, leaving it by the keyboard, Escape and ⌘↵ all save. A choice from the kinds menu saves. A field left by a press elsewhere leaves focus where that press put it; a layer
+that asks first, such as the draft's leave question, is not leaving. `InlineStepDraft` and `SaveFieldRequest` carry an
+immutable baseline, authored value and revision; only the active field reaches `BoardActs.edit` as a sparse
+`EditNode`. The final synchronous write boundary reads current session authority and tree state, refuses removed or
+unavailable steps and renews consent if the shown current value changed. Other peer fields update live. Load latest
+replaces only the active field; unchanged saves send no write. While the field's value has changed elsewhere, no way
+out replaces it: Done, ⌘↵, Escape, a press away, the name's Enter and a kind chosen keep the field open on its draft
+and bring focus to the notice, whose Save anyway is the one way to replace the latest value and whose Load latest takes
+it.
+
+The owner's private layer (`StepWorkspace`) sits under one Only you mark after the shared text: the subtasks as a
+checklist whose whole row checks, Add subtask in place, the note read as Markdown and edited in place as its source like
+the description, and personal links with Add link (address and text) in place; with nothing
+private it is three quiet Add rows. The note saves when its source closes, the page closing with it open included, and
+only when it changed from what it was as it opened. A written note still open is held with the draft provider
+(`holdDraft`): as the app navigates away it is asked about as a shared field's draft is, Keep editing returning to it and
+Discard dropping it, and as the document leaves the browser asks its own question. It syncs across the owner's devices as private records, and lives
+in this browser alone while the replica switch is off; authorized readers receive shared text, relationships and
+history. Completion snapshots name no actor; locally authored and server-authored events retain their known
+attribution. A phone's check of a subtask is said in the room's toast with a six-second Undo.
 
 ### Held delete
 
@@ -1178,8 +1204,8 @@ From 744px the camera is I.08's bottom-right pill, zoom out and in, Focus ⌄ an
 dock or tablet panel; on a phone it is I.10's pill of Focus ⌄ and All steps at the right thumb, above a reader's Fork pill,
 and what the phone's Graph holds at its foot (`phoneChromeHeight` in `GraphChrome.jsx`) is the camera's bottom inset and
 what its toasts and refusal card clear. The blank-step naming dock and tablet tools sit beneath the
-measured identity and any refusal banner. Ordinary node activation opens the shared step document. The tablet Graph
-keeps aim, link removal and multi-select surfaces; the document's menu provides Add step and Connect.
+measured identity and any refusal banner. Ordinary node activation opens the step page. The tablet Graph
+keeps aim, link removal and multi-select surfaces; the page's ⋯ provides Add step and Connect.
 
 A roadmap keeps a root, by one rule for every door: the domain's `EffectsRead` (`takesEveryStart`, and `deletable` in
 `board/acts.js`, which reads it), asked through `readEffects` of the tree a held delete leaves standing. A sole
@@ -1199,12 +1225,12 @@ card, while shown, keeps its highlight and the desktop editor's rename, describe
 legend turns it off. It takes the bottom-left corner, over the minimap's seat while that is shown, and each is a viewport
 block only while it stands.
 
-The phone reader's Fork pill remains on the Graph. Explicit node activation opens the shared document directly;
+The phone reader's Fork pill remains on the Graph. Explicit node activation opens the step page directly;
 there is no intermediate selected-step bar. From 744px Fork opens the centred dialog; phones open the sheet.
 
 Graph toasts keep their intrinsic width and clear the camera, minimap, active naming or tool panel and legend.
-Phone toasts clear any refusal card. Room toasts remain outside the hidden product canvas so the shared document's
-Copy link and attachment outcomes remain visible above its pinned actions. Created nodes reveal only after their
+Phone toasts clear any refusal card. Room toasts remain outside the hidden product canvas so the step page's outcomes,
+Copy link's and an attachment's included, stand above its reach band. Created nodes reveal only after their
 model reaches the scene. The demo coach chip mounts once the room holds its roadmap, so its arrival settle counts from
 the roadmap's arrival and it stands beside its step however long the open took; it hides with the origin while a
 document is open.
@@ -1246,7 +1272,7 @@ and captured receipts, and dismisses only toasts backed by those receipts.
 ## Roadmap Coach in the room
 
 Where `COACH_ON` (`coach/coachSwitch.js`), `SkillTreeView` gives the room a Coach through one hook and one mount, and
-tending stands down: Ask AI, its bar, its toast and the step document's placeholder rail are not drawn, and Settings
+tending stands down: Ask AI, its bar and its toast are not drawn, and Settings
 keeps tending's section. The demo has no Coach. `coach/useRoomCoach.js` hands the room to the page's Coach while it
 stands on a roadmap it has read (`enterRoom`, the Board's held delete and a reader's marks read as a turn needs them),
 holds which conversation shows, keeps the frame and the address in step, and offers a turn's direct writes their Undo in
@@ -1255,7 +1281,7 @@ the room's band. `coach/RoomCoach.jsx` draws it.
 
 | Window | Frame |
 |---|---|
-| 1160px and up (`DOCKS_FROM`) | The 416px panel, docked in the room's Shell beside its head and the room, which lay out in the width left. The room keeps 744px or more and wears the band of that width: its tablet layout in a window under 1440px, its folded desktop from there to 1695px, its full desktop from 1696px |
+| 1160px and up (`DOCKS_FROM`) | The 416px panel, docked in the room's Shell beside its head and the room, which lay out in the width left; it closes with panel-right-close (*Close Coach*), so the window keeps one ×, a step page's. The room keeps 744px or more and wears the band of that width: its tablet layout in a window under 1440px, its folded desktop from there to 1695px, its full desktop from 1696px |
 | 744–1159px | A bottom sheet inside the room, over a scrim |
 | below 744px | A page inside the room at `#/app/<treeId>/coach` (`coach/coachAddress.js`), `?step=<id>` on it naming the step the conversation is about |
 
@@ -1263,7 +1289,7 @@ the room's band. `coach/RoomCoach.jsx` draws it.
 its tooltip naming ⌘K; under 760px it is a row
 of the head's ⋯. ⌘K opens it, or returns to its field, over a step as over the Board, and waits under a dialog; a press
 of ⌘K before the room has read its roadmap is kept and answered once it has, and the head offers no ✦ until then. A
-step's ⋯ menu asks about that step. Each tells
+step's page asks about that step, from Ask Coach at its relation line's end and on a phone the ✦ in its reach band. Each tells
 `roadmap_coach_opened` with its entry (`head`, `more`, `key`, `step`), and so does an opening that comes by the page's
 address: `link` for a link to it, `traverse` for the browser's Back or Forward onto it. Opening shows a fresh chat,
 about the roadmap or the step, unless the conversation the room holds still has its turn running on this page or a
@@ -1582,20 +1608,19 @@ Below 744px Saving and Saved are announced only, and below 360px Offline uses a 
 whose controlled Tooltip opens below the slot for four seconds, until another tap, an outside tap or Escape.
 
 **Refusals.** The host passes refusal code, refused-lane gesture count and stable Retry and Discard actions to
-the shared `RefusedSync` on both views and the owner step document. While a step is open, only the document mounts
-the notice, below its toolbar, reserving its actual height above the independently scrolling content. Below 600px of
-document width, including a tablet beside expanded Coach, it uses the stacked notice. The notice owns capacity-specific Retry suppression and uses the
+the shared `RefusedSync` on both views and the owner's step page. While a step is open, only the page mounts
+the notice, at the top of its column above the title; a phone's page uses the stacked notice. The notice owns capacity-specific Retry suppression and uses the
 refused-lane count for its message and Discard label. The Graph measures its notice into the camera's usable
 viewport and clears an active naming dock or tablet tool from 744px; on the phone Graph the refusal card clears the
 reader's Fork pill. Retry clears the refusal and reconnects through the existing
 graft and flush path. Phone toasts wait while a refusal stands so Retry and Discard stay reachable, except a held delete and
 its failure: a hold must run and its Undo stay reachable, so that toast stands above the refused card, as the bar's stacking in
 03.13 does, with no overlap at 390 or 320.
-The step document retains the notice with disabled actions while its existing Discard callback settles, then follows
+The step page retains the notice with disabled actions while its existing Discard callback settles, then follows
 the published refusal state. A failed replacement keeps its actions available. When an activated notice leaves,
-focus returns to completion Undo if present or the step heading, respecting a later focus move and nested dialogs.
+focus returns to the step's state in its meta line, respecting a later focus move and nested dialogs.
 The creation composer and TreePicker keep unresolved notices beneath their modal isolation. Inline shared-field
-edits keep the notice visible and retain their draft, caret and focus; their Save is disabled during rebaselining. Recovery never clears private Workspace. This follows approved
+edits keep the notice visible and retain their draft, caret and focus; while the room rebaselines their save waits and the field stays open. Recovery never clears private Workspace. This follows approved
 [flow 43](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1211-104922).
 Progress-based completion Undo stays available during a structure-only replacement and rebaseline, its durable
 save waiting for the replacement's new epoch. Structure edits stay blocked during rebaselining, a

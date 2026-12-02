@@ -31,7 +31,8 @@ for (const width of everyWidth) {
       try {
         await openStep(page, 'wind');
         await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
-        await page.getByRole('button', { name: 'Leave the dock, locked', exact: true }).click();
+        await page.getByRole('button', { name: /^Opens/ }).click();
+        await page.getByRole('link', { name: 'Leave the dock, locked', exact: true }).click();
         await page.getByRole('article', { name: 'Leave the dock', exact: true }).waitFor();
         if (width < 744) await page.getByRole('button', { name: backTo({ screen: 'Read the wind' }), exact: true }).click();
         else await page.goBack();

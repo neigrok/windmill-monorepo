@@ -163,6 +163,8 @@ test('Chromium: an emptied column names its way out, and clearing the kinds hand
         'done: Rig the boat, Name the boat parts, Choose a sailing course',
       ], 'Read the wind']);
       await page.evaluate(() => setSort('newest'));
+      // The Board regroups a render after the order changes: wait for Up next to stand in the new order.
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-column="upNext"] .st-board-card-title')].map((title) => title.textContent).join() === 'Tie a bowline,Read the wind');
       assert.deepEqual(await columnsOf(page), [
         'locked: Leave the dock, Sail a triangle, Sail solo',
         'upNext: Tie a bowline, Read the wind',

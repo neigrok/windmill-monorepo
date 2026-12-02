@@ -16,6 +16,8 @@ export class ActivityEvent {
 
 const DAY_MS = 86400000;
 
+const alike = (a, b) => a.verb === b.verb && a.actor === b.actor && a.summary === b.summary && a.label === b.label;
+
 // Undated deeds first, then real instants ascending.
 function chronological(a, b) {
   if (a.at == null && b.at == null) return 0;
@@ -47,8 +49,18 @@ export class ActivityLog {
     return this.events.filter((event) => event.nodeId === nodeId).reverse();
   }
 
+  // One step's history by day, newest first, each day's alike deeds that follow one another told once with how many
+  // times: `{ label, runs: [{ event, count }] }`, the latest of each run standing for it.
   groupedForNode(nodeId, now) {
-    return this.groupedByDay(now, this.forNode(nodeId));
+    return this.groupedByDay(now, this.forNode(nodeId)).map(({ label, events }) => ({
+      label,
+      runs: events.reduce((runs, event) => {
+        const last = runs.at(-1);
+        if (last && alike(last.event, event)) last.count += 1;
+        else runs.push({ event, count: 1 });
+        return runs;
+      }, []),
+    }));
   }
 
   groupedByDay(now, events = this.recent()) {

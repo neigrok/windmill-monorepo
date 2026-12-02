@@ -94,5 +94,8 @@
   "roadmap.scene.subtaskCourse": "Manter um rumo firme",
   "roadmap.scene.subtaskCross": "Cruzar o vento",
   "roadmap.scene.subtaskChain": "Encadear uma dúzia de cambadas",
-  "roadmap.scene.stepNote": "Olhe para onde quer ir. O barco segue seus olhos."
+  "roadmap.scene.stepNote": "Olhe para onde quer ir. O barco segue seus olhos.",
+  "roadmap.step.myWorkspace": "Meu espaço",
+  "roadmap.step.opensCount": "{count, plural, one {# etapa} many {# de etapas} other {# etapas}}",
+  "roadmap.step.requiresDone": "Concluídas: {done} de {total}"
 }

@@ -11,6 +11,7 @@ const entry = `
 import React, { startTransition, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '/src/styles/global.css';
+import '/src/products/roadmap/skilltree.css';
 import BoardView from '/src/products/roadmap/board/BoardView.jsx';
 import { StepDetail } from '/src/products/roadmap/step/StepDetail.jsx';
 import { StepDraftProvider } from '/src/products/roadmap/step/StepDraftProvider.jsx';
@@ -23,7 +24,9 @@ import { Openings } from '/src/products/roadmap/model/Opening.js';
 import { TreeDoor } from '/src/products/roadmap/room/useTreeVisit.js';
 import { BoardQuery } from '/src/products/roadmap/board/Board.js';
 import { advanceProgress } from '/src/products/roadmap/model/progress.js';
-import { toggleSubtask } from '/src/products/roadmap/model/NodeWorkspace.js';
+import * as workspace from '/src/products/roadmap/model/NodeWorkspace.js';
+import { BoardToast } from '/src/products/roadmap/board/BoardToast.jsx';
+import { useRoadmapToast } from '/src/products/roadmap/room/useRoadmapToast.js';
 
 const noop = () => {};
 const call = (line) => (window.calls ??= []).push(line);
@@ -32,7 +35,7 @@ const without = (steps, id) => steps.filter((step) => step.id !== id).map((step)
 
 // Like the shell: the route follows the URL in a transition, and each roadmap is its own view, keyed by its id, that
 // loads its tree a beat after it mounts.
-window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds = [], linked = true, others = {}, editingEnabled = false, selectable = false, opens = {} }) => {
+window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds = [], kindNames = {}, linked = true, others = {}, editingEnabled = false, selectable = false, opens = {}, history = [], coach = false }) => {
   const trees = { sail: nodes, ...others };
   const routeTree = () => window.location.hash.split('?')[0].replace('#/app/', '');
   function App() {
@@ -58,11 +61,13 @@ window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds =
     const [linkPrefix, setLinkPrefix] = useState(linked ? 'https://windmill.test/t/sail#?step=' : null);
     const [refusal, setRefusal] = useState(null);
     window.setLinkPrefix = setLinkPrefix;
+    window.setWorkspace = (nodeId, space) => setSpaces((current) => ({ ...current, [nodeId]: space }));
     window.refuseSync = () => setRefusal({ code: 'server-error', count: 1, onRetry: () => setRefusal(null), onDiscard: () => setRefusal(null) });
     const [query, setQuery] = useState(() => new BoardQuery({ kinds }));
     const [quiet, setQuiet] = useState(0);
     const [breakpoint, setBreakpoint] = useState(() => bandOf(window.innerWidth));
     const address = useStepAddress();
+    const { toast, showToast, toastShown, runToastAction, dismissToastIf } = useRoadmapToast();
     useEffect(() => {
       const follow = () => setBreakpoint(bandOf(window.innerWidth));
       window.addEventListener('resize', follow);
@@ -92,11 +97,14 @@ window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds =
         tree, completed: progress.completed, completedAt: progress.completedAt, address, breakpoint, roadmapTitle: 'Learn to sail',
         editable, deletable: deletable(tree, [address.id]), stepLink: linkPrefix ? linkPrefix + address.id : null, refusal,
         workspace: spaces[address.id] ?? { subtasks: [], note: '', links: [] },
-        workspaceActions: { onToggleSubtask: (nodeId, subtaskId) => setSpaces((current) => ({ ...current, [nodeId]: toggleSubtask(current[nodeId], subtaskId) })),
-          onAddSubtask: noop, onEditSubtask: noop, onDeleteSubtask: noop, onSetNote: (nodeId) => call('note ' + nodeId), onAddLink: noop, onDeleteLink: noop },
-        history: [],
+        workspaceActions: Object.fromEntries(Object.entries({ onToggleSubtask: 'toggleSubtask', onAddSubtask: 'addSubtask', onDeleteSubtask: 'deleteSubtask', onSetNote: 'setNote', onAddLink: 'addLink', onDeleteLink: 'deleteLink' })
+          .map(([action, operation]) => [action, (nodeId, value) => {
+            (window.writes ??= []).push({ action, nodeId, value });
+            setSpaces((current) => ({ ...current, [nodeId]: workspace[operation](current[nodeId] ?? workspace.emptyWorkspace(), value) }));
+          }])),
+        history, kindLabel: kindNames[tree.nodesById.get(address.id).color],
         inlineEditor: editingEnabled ? inlineEditor : null,
-        onOpenStep: (id) => address.open(id, 'step'),
+        onOpenStep: (id, door = 'step') => address.open(id, door),
         onBack: address.back,
         onClose: () => { const origin = address.trail[0]; address.close(); setSelectedId(origin); },
         onComplete: (id) => { call('complete ' + id); mark(id, 'complete'); },
@@ -111,8 +119,12 @@ window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds =
         onSelect: selectable ? (id) => call('select ' + id) : undefined,
         onViewBranch: (id) => { call('branch ' + id); address.close(); setQuery((current) => current.inBranch(id)); },
         onDelete: (id) => { call('delete ' + id); address.close(); setSteps((current) => without(current, id)); },
-        onNotify: (message) => call('notify ' + message),
-      })));
+        onNotify: (message, options) => { call('notify ' + message); showToast(message, options); },
+        onWithdraw: dismissToastIf,
+        onAskCoach: coach ? (id) => call('coach ' + id) : undefined,
+      }),
+      React.createElement('div', { className: 'st-graph-toast' },
+        React.createElement(BoardToast, { toast, onToastShown: toastShown, onToastUndo: () => runToastAction(toast) }))));
   }
   const scope = new DocumentDataScope();
   scope.reconcile({ device: { meta: {}, activeReplica: { meta: { state: 'anon' } } } });
@@ -174,15 +186,15 @@ export function createStepDetailHost(name) {
     return ready;
   }
 
-  async function openRoom({ viewport, nodes = learnToSailNodes, editable = true, workspaces = {}, kinds = [], linked = true, others = {}, start = '#/app/sail', clock = false, permissions = [], editingEnabled = false, opens = {}, engine = 'Chromium' }, errors) {
+  async function openRoom({ viewport, nodes = learnToSailNodes, editable = true, workspaces = {}, kinds = [], kindNames = {}, linked = true, others = {}, start = '#/app/sail', clock = false, permissions = [], editingEnabled = false, opens = {}, history = [], coach = false, engine = 'Chromium' }, errors) {
     if (engine === 'WebKit') webkitBrowser ??= await webkit.launch({ headless: true });
     const context = await (engine === 'WebKit' ? webkitBrowser : browser).newContext({ viewport, permissions });
     const page = await context.newPage();
     page.on('pageerror', (error) => errors.push(error.message));
-    if (clock) await page.clock.install();
+    if (clock) await page.clock.install(clock === true ? undefined : { time: clock });
     await page.goto(`${origin}/step-detail-test${start}`);
     await page.waitForFunction(() => window.entryReady);
-    await page.evaluate((options) => openRoom(options), { nodes, completed: ['course', 'parts', 'rig'], editable, workspaces, kinds, linked, others, editingEnabled, opens });
+    await page.evaluate((options) => openRoom(options), { nodes, completed: ['course', 'parts', 'rig'], editable, workspaces, kinds, kindNames, linked, others, editingEnabled, opens, history, coach });
     await page.locator('.st-board').waitFor({ state: 'attached' });
     return page;
   }

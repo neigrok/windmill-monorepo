@@ -10,19 +10,18 @@ for (const options of [
   { width: 390, height: 844 },
   { width: 390, height: 600 },
   { width: 744, height: 960 },
-  { width: 744, height: 960, expanded: true },
   { width: 1440, height: 960 },
 ]) {
   for (const theme of ['light', 'dark']) {
-    hostTest(`Chromium: ${theme} recovery reserves its height and pins Undo at ${JSON.stringify(options)}`, async () => {
+    hostTest(`Chromium: ${theme} recovery stands at the column's top under the bar, the page scrolls whole and a phone's verb stays pinned at ${JSON.stringify(options)}`, async () => {
       const workspace = { wind: { note: 'Watch the water before each sail.\n\n'.repeat(40), subtasks: [], links: [] } };
       const { page, errors } = await openHost({ ...options, shell: true, fixedClock: true, workspace });
+      const phone = options.width < 744;
       try {
         await page.evaluate((theme) => {
           document.documentElement.dataset.theme = theme;
           window.scene.activate('wind');
         }, theme);
-        if (options.expanded) await page.getByRole('button', { name: 'Expand Coach' }).click();
         await page.getByRole('button', { name: 'Complete', exact: true }).click();
         await page.mouse.move(0, 0);
         await page.clock.runFor(300);
@@ -35,7 +34,7 @@ for (const options of [
         const alert = page.getByRole('alert');
         await alert.waitFor();
         await page.evaluate(async () => {
-          await Promise.all([...document.querySelectorAll('.st-step-read-shell *')].filter((node) => node.getClientRects().length && node.textContent.trim()).map((node) => {
+          await Promise.all([...document.querySelectorAll('.st-step-page *')].filter((node) => node.getClientRects().length && node.textContent.trim()).map((node) => {
             const style = getComputedStyle(node);
             return document.fonts.load(`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`);
           }));
@@ -44,30 +43,35 @@ for (const options of [
         });
         await page.clock.runFor(100);
         assert.equal(await alert.count(), 1);
-        const before = await page.locator('.st-step-document').evaluate((article) => {
-          const box = (selector) => article.querySelector(selector).getBoundingClientRect().toJSON();
-          return { toolbar: box('.st-step-toolbar'), notice: box('[role="alert"]'), scroll: box('.st-step-document-scroll'), actions: box('.st-step-pinned-actions') };
+        // Playwright's press scrolls the sticky band's button into view, which a finger does not.
+        await page.locator('.st-step-page-scroll').evaluate((node) => { node.scrollTop = 0; });
+        const parts = () => page.locator('.st-step-page').evaluate((layer) => {
+          const box = (selector) => layer.querySelector(selector)?.getBoundingClientRect().toJSON() ?? null;
+          return { bar: box('.st-step-bar'), notice: box('[role="alert"]'), title: box('.st-step-title'), band: box('.st-step-reach-band') };
         });
-        assert.equal(before.notice.top >= before.toolbar.bottom, true);
-        assert.equal(before.scroll.top >= before.notice.bottom, true);
-        assert.equal(before.scroll.height > 100, true);
-        assert.equal(before.scroll.bottom <= before.actions.top, true);
-        assert.equal(before.actions.bottom <= options.height, true);
-        assert.equal(await alert.evaluate((node) => getComputedStyle(node).flexDirection), options.width < 600 || options.expanded ? 'column' : 'row');
-        await page.locator('.st-step-document-scroll').evaluate((node) => { node.scrollTop = node.scrollHeight; });
-        assert.equal(await page.locator('.st-step-document-scroll').evaluate((node) => node.scrollTop > 0), true);
-        assert.deepEqual(await page.locator('.st-step-pinned-actions').evaluate((node) => node.getBoundingClientRect().toJSON()), before.actions);
-        assert.deepEqual(await page.locator('.st-step-toolbar > button:last-child, .st-step-refusal button, .st-step-pinned-actions button').evaluateAll((buttons) => buttons.map((button) => {
+        const before = await parts();
+        assert.equal(before.notice.top >= before.bar.bottom, true);
+        assert.equal(before.title.top >= before.notice.bottom, true);
+        assert.equal(Boolean(before.band), phone);
+        if (phone) assert.equal(Math.round(before.band.bottom), options.height);
+        assert.equal(await alert.evaluate((node) => getComputedStyle(node).flexDirection), phone ? 'column' : 'row');
+        await page.locator('.st-step-page-scroll').evaluate((node) => { node.scrollTop = node.scrollHeight; });
+        assert.equal(await page.locator('.st-step-page-scroll').evaluate((node) => node.scrollTop > 0), true);
+        const after = await parts();
+        assert.deepEqual([after.bar, after.band], [before.bar, before.band]);
+        const least = phone ? 44 : 32;
+        assert.deepEqual(await page.locator('.st-step-bar [aria-label="Close"], .st-step-refusal button, .st-step-reach-band button, .st-board-toast-undo').evaluateAll((buttons, least) => buttons.map((button) => {
+          button.scrollIntoView({ block: 'nearest' });
           const box = button.getBoundingClientRect();
-          return box.width >= 44 && box.height >= 44 && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-        })), [true, true, true, true, true]);
+          return box.height >= least && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        }), least), phone ? [true, true, true, true, true] : [true, true, true, true]);
         await page.getByRole('button', { name: STEP_DETAIL.close, exact: true }).focus();
         await page.keyboard.press('Tab');
         assert.equal(await alert.getByRole('button', { name: REFUSED_SYNC.discard, exact: true }).evaluate((node) => node === document.activeElement), true);
         await page.keyboard.press('Tab');
         assert.equal(await alert.getByRole('button', { name: REFUSED_SYNC.retry, exact: true }).evaluate((node) => node === document.activeElement), true);
         await page.keyboard.press('Tab');
-        assert.equal(await page.getByRole('button', { name: 'Edit kind', exact: true }).evaluate((node) => node === document.activeElement), true);
+        assert.equal(await page.getByRole('button', { name: 'Edit name', exact: true }).evaluate((node) => node === document.activeElement), true);
         assert.deepEqual(errors, []);
       } finally { await page.close(); }
     });
@@ -75,13 +79,13 @@ for (const options of [
 }
 
 for (const browserName of ['chromium', 'webkit']) {
-  hostTest(`${browserName}: Retry returns to the heading and a second refusal retains the same Board document`, async () => {
+  hostTest(`${browserName}: Retry returns to the step's state and a second refusal retains the same Board page`, async () => {
     const { page, errors } = await openHost({ browserName, width: 744, surface: 'board' });
     try {
       await page.locator('.st-board-card[data-step-id="wind"]').click();
       await page.getByRole('button', { name: 'Edit name', exact: true }).click();
       await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Read gusts');
-      await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+      await page.getByRole('textbox', { name: 'Name', exact: true }).press('Enter');
       await page.getByRole('article', { name: 'Read gusts', exact: true }).waitFor();
       await page.evaluate(() => {
         const session = window.session;
@@ -91,7 +95,7 @@ for (const browserName of ['chromium', 'webkit']) {
       const alert = page.getByRole('alert');
       await alert.getByRole('button', { name: REFUSED_SYNC.retry, exact: true }).click();
       await alert.waitFor({ state: 'detached' });
-      await page.waitForFunction(() => document.activeElement?.matches('.st-board-step-identity-title'));
+      await page.waitForFunction(() => document.activeElement?.matches('.st-board-step-status'));
       await page.evaluate(() => {
         const session = window.session;
         session.inFlight.set('second-refusal', session.lattice.toFrame());
@@ -114,7 +118,7 @@ for (const browserName of ['chromium', 'webkit']) {
 }
 
 for (const confirmed of [false, true]) {
-  hostTest(`Chromium: structure Discard preserves ${confirmed ? 'confirmed' : 'pending'} completion, Undo focus and private Workspace`, async () => {
+  hostTest(`Chromium: structure Discard preserves ${confirmed ? 'confirmed' : 'pending'} completion, its Undo and private Workspace`, async () => {
     const workspace = { wind: { note: 'Private preparation note', subtasks: [{ id: 'private', label: 'Private task', done: false }], links: [] } };
     const { page, errors } = await openHost({ width: 390, fixedClock: true, workspace });
     try {
@@ -132,12 +136,12 @@ for (const confirmed of [false, true]) {
       assert.equal(await page.evaluate(() => window.session.statusSnapshot().progressPending > 0), !confirmed);
       await page.getByRole('alert').getByRole('button', { name: REFUSED_SYNC.discard, exact: true }).click();
       await page.getByRole('alert').waitFor({ state: 'detached' });
-      await page.waitForFunction(() => document.activeElement?.matches('.st-board-step-undo'));
+      await page.waitForFunction(() => document.activeElement?.matches('.st-board-step-status'));
       await page.waitForFunction(() => !window.session.discardPending && window.session.rebaselining?.has('structure'));
       assert.equal(await page.evaluate(() => window.session.progress.overlay().completed.has('wind')), true);
       await page.evaluate(() => window.session.receiveState({ ...window.serverTree, seq: 2 }));
       await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
-      await page.locator('.st-board-step-undo').click();
+      await page.locator('.st-board-toast-undo').click();
       await page.waitForFunction(() => !window.session.progress.overlay().completed.has('wind'));
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('windmill:workspace:t_sail'))), workspace);
       assert.equal(await page.evaluate(() => JSON.stringify([window.events, window.issues]).includes('Private')), false);
@@ -164,7 +168,7 @@ hostTest('Chromium: capacity counts refused gestures and offers only Discard ins
     assert.deepEqual(await page.evaluate(() => window.issues), []);
     await alert.getByRole('button').click();
     await alert.waitFor({ state: 'detached' });
-    await page.waitForFunction(() => document.activeElement?.matches('.st-board-step-identity-title'));
+    await page.waitForFunction(() => document.activeElement?.matches('.st-board-step-status'));
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -209,7 +213,8 @@ hostTest('Chromium: a slow failed Discard retains the notice, then a successful 
     await dialog.waitFor();
     await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Draft kept open');
     assert.equal(await page.evaluate(() => window.session.ready), false);
-    assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).isDisabled(), true);
+    await dialog.getByRole('textbox', { name: 'Name', exact: true }).press('Enter');
+    assert.equal(await dialog.count(), 1);
     assert.deepEqual(await page.evaluate(() => window.nestedEditDispatches), []);
     await page.evaluate(() => window.finishReplacement('success'));
     await page.locator('.st-step-refusal').waitFor({ state: 'detached' });
@@ -220,7 +225,7 @@ hostTest('Chromium: a slow failed Discard retains the notice, then a successful 
   } finally { await page.close(); }
 });
 
-for (const close of ['Cancel', 'Save']) {
+for (const close of ['Escape', 'Enter']) {
   hostTest(`Chromium: nested edit ${close} keeps unresolved recovery and restores its opener`, async () => {
     const { page, errors } = await openHost({ width: 744, shell: true });
     try {
@@ -236,11 +241,11 @@ for (const close of ['Cancel', 'Save']) {
       await dialog.waitFor();
       assert.equal(await page.locator('.st-step-refusal').evaluate((node) => Boolean(node.closest('[inert]'))), false);
       assert.equal(await page.locator('.st-step-refusal').evaluate((node) => node.querySelector('[role="alert"]') !== null), true);
-      if (close === 'Save') await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Watch the water.');
-      await page.getByRole('button', { name: close, exact: true }).filter({ visible: true }).click();
+      if (close === 'Enter') await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Watch the water.');
+      await dialog.getByRole('textbox', { name: 'Name', exact: true }).press(close);
       await dialog.waitFor({ state: 'detached' });
       await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Edit name');
-      const count = close === 'Save' ? 2 : 1;
+      const count = close === 'Enter' ? 2 : 1;
       await page.getByRole('alert').getByRole('button', { name: discardChanges({ count }), exact: true }).waitFor();
       assert.equal(await page.getByRole('alert').locator('p').textContent(), refusedSyncBody({ count }));
       assert.deepEqual(errors, []);
@@ -268,7 +273,7 @@ for (const options of [{ role: 'reader' }, { role: 'owner', address: '#/t/', aut
   });
 }
 
-for (const destination of ['Coach', 'TreePicker']) {
+for (const destination of ['bar', 'TreePicker']) {
   hostTest(`Chromium: a refusal draining respects a later move to ${destination}`, async () => {
     const { page, errors } = await openHost({ width: 744 });
     try {
@@ -280,10 +285,11 @@ for (const destination of ['Coach', 'TreePicker']) {
         session.receiveReject({ frameId: 'refused', code: 'bad-frame' });
       });
       await page.getByRole('alert').getByRole('button', { name: REFUSED_SYNC.retry, exact: true }).focus();
-      if (destination === 'Coach') {
-        await page.getByRole('button', { name: 'Expand Coach' }).focus();
+      if (destination === 'bar') {
+        await page.getByRole('button', { name: STEP_DETAIL.openInGraph, exact: true }).focus();
       } else {
-        await page.getByRole('button', { name: 'Attach a tree', exact: true }).click();
+        await page.getByRole('button', { name: STEP_DETAIL.more, exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Attach a tree', exact: true }).click();
         await page.getByRole('dialog', { name: 'Attach a tree', exact: true }).waitFor();
         assert.equal(await page.locator('.st-step-refusal').evaluate((node) => Boolean(node.closest('[inert]'))), true);
       }
@@ -293,19 +299,19 @@ for (const destination of ['Coach', 'TreePicker']) {
         session.receiveAck({ frameId: 'drained' });
       });
       await page.locator('.st-step-refusal').waitFor({ state: 'detached' });
-      if (destination === 'Coach') {
-        assert.equal(await page.getByRole('button', { name: 'Expand Coach' }).evaluate((node) => node === document.activeElement), true);
+      if (destination === 'bar') {
+        assert.equal(await page.getByRole('button', { name: STEP_DETAIL.openInGraph, exact: true }).evaluate((node) => node === document.activeElement), true);
       } else {
         assert.equal(await page.getByRole('dialog', { name: 'Attach a tree', exact: true }).evaluate((node) => node.contains(document.activeElement)), true);
         await page.keyboard.press('Escape');
-        await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Attach a tree');
+        await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More');
       }
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
 }
 
-hostTest('Chromium: a visible refusal follows Coach width without reopening the document or announcing a second episode', async () => {
+hostTest('Chromium: a visible refusal follows the page across the phone band without reopening it or announcing a second episode', async () => {
   const { page, errors } = await openHost({ width: 744 });
   try {
     await page.evaluate(() => {
@@ -318,12 +324,11 @@ hostTest('Chromium: a visible refusal follows Coach width without reopening the 
     const alert = page.getByRole('alert');
     await alert.waitFor();
     await alert.evaluate((node) => { window.originalNotice = node; });
-    await page.getByRole('button', { name: 'Expand Coach' }).click();
+    await page.setViewportSize({ width: 390, height: 1000 });
     await page.waitForFunction(() => getComputedStyle(document.querySelector('.st-step-refusal [role="alert"]')).flexDirection === 'column');
-    assert.equal(await page.locator('.st-step-document').evaluate((node) => node.clientWidth), 464);
-    await page.getByRole('button', { name: 'Collapse Coach' }).click();
+    await page.setViewportSize({ width: 744, height: 1000 });
     await page.waitForFunction(() => getComputedStyle(document.querySelector('.st-step-refusal [role="alert"]')).flexDirection === 'row');
-    assert.equal(await alert.evaluate((node) => node === window.originalNotice), true);
+    assert.equal(await page.getByRole('alert').count(), 1);
     assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_sync_refused')), [
       { name: 'roadmap_sync_refused', props: { step: 'shown', lane: 'structure', code: 'bad-frame' } },
     ]);
@@ -332,7 +337,7 @@ hostTest('Chromium: a visible refusal follows Coach width without reopening the 
 });
 
 for (const action of ['Complete', 'Reset']) {
-  hostTest(`Chromium: progress Discard disables ${action} through baseline acceptance and removes its invalid outcome`, async () => {
+  hostTest(`Chromium: progress Discard disables ${action} through baseline acceptance and takes back its invalid toast`, async () => {
     const { page, errors } = await openHost({ width: 744, fixedClock: true });
     try {
       await page.evaluate(() => window.scene.activate('wind'));
@@ -357,8 +362,7 @@ for (const action of ['Complete', 'Reset']) {
       const button = page.getByRole('button', { name: action, exact: true });
       assert.equal(await page.evaluate(() => window.session.discardPending), true);
       assert.equal(await button.isDisabled(), true);
-      assert.equal(await page.locator('.st-board-step-outcome').textContent(), '');
-      assert.equal(await page.locator('.st-board-step-undo').count(), 0);
+      await page.locator('.st-board-toast').waitFor({ state: 'detached' });
       const events = await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_board_step_action'));
       await button.evaluate((node) => node.click());
       await page.evaluate(() => window.finishReplacement());
@@ -369,10 +373,9 @@ for (const action of ['Complete', 'Reset']) {
       await page.evaluate(() => window.session.receiveProgressGraft(window.serverProgress));
       await page.waitForFunction(() => !window.session.rebaselining);
       assert.equal(await button.isDisabled(), false);
-      assert.equal(await page.locator('.st-board-step-outcome').textContent(), '');
-      assert.equal(await page.locator('.st-board-step-status-label').textContent(), action === 'Complete' ? 'Up next' : 'Done');
+      assert.equal(await page.locator('.st-board-step-status').textContent(), action === 'Complete' ? 'Up next' : 'Done');
       await button.click();
-      assert.equal(await page.locator('.st-board-step-status-label').textContent(), action === 'Complete' ? 'Done' : 'Up next');
+      assert.equal(await page.locator('.st-board-step-status').textContent(), action === 'Complete' ? 'Done' : 'Up next');
       assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_board_step_action')), [
         ...events, { name: 'roadmap_board_step_action', props: { surface: 'document', action: action.toLowerCase() } },
       ]);
@@ -381,7 +384,7 @@ for (const action of ['Complete', 'Reset']) {
   });
 }
 
-hostTest('Chromium: progress Discard blocks a still-valid completion Undo until its baseline arrives', async () => {
+hostTest('Chromium: progress Discard holds a still-valid completion Undo, offering it again, until its baseline arrives', async () => {
   const { page, errors } = await openHost({ width: 744, fixedClock: true });
   try {
     await page.evaluate(() => window.scene.activate('wind'));
@@ -399,16 +402,17 @@ hostTest('Chromium: progress Discard blocks a still-valid completion Undo until 
       });
     });
     await page.getByRole('alert').getByRole('button', { name: /^Discard/ }).click();
-    const undo = page.locator('.st-board-step-undo');
-    assert.equal(await undo.isDisabled(), true);
-    await undo.evaluate((node) => node.click());
+    const undo = page.locator('.st-board-toast-undo');
+    await page.clock.runFor(300);
+    await undo.click();
     await page.evaluate(() => window.finishReplacement());
     await page.getByRole('alert').waitFor({ state: 'detached' });
-    assert.equal(await undo.isDisabled(), true);
+    await page.clock.runFor(300);
+    await undo.click();
     assert.equal(await page.evaluate(() => window.session.progress.overlay().completed.has('wind')), true);
     assert.deepEqual(await page.evaluate(() => window.events.filter(({ name, props }) => name === 'roadmap_board_step_action' && props.action === 'undo')), []);
     await page.evaluate(() => window.session.receiveProgressGraft(window.serverProgress));
-    assert.equal(await undo.isDisabled(), false);
+    await page.clock.runFor(300);
     await undo.click();
     assert.equal(await page.evaluate(() => window.session.progress.overlay().completed.has('wind')), false);
     assert.deepEqual(errors, []);
@@ -434,12 +438,13 @@ hostTest('Chromium: structure Discard still accepts completion while replacement
     const complete = page.getByRole('button', { name: 'Complete', exact: true });
     assert.equal(await complete.isDisabled(), false);
     await complete.click();
+    await page.clock.runFor(300);
     assert.equal(await page.evaluate(() => window.session.progress.overlay().completed.has('wind')), true);
     await page.evaluate(() => window.finishReplacement());
     await page.getByRole('alert').waitFor({ state: 'detached' });
     await page.evaluate(() => window.session.receiveState({ ...window.serverTree, seq: 2 }));
-    assert.equal(await page.locator('.st-board-step-status-label').textContent(), 'Done');
-    await page.locator('.st-board-step-undo').click();
+    assert.equal(await page.locator('.st-board-step-status').textContent(), 'Done');
+    await page.locator('.st-board-toast-undo').click();
     assert.equal(await page.evaluate(() => window.session.progress.overlay().completed.has('wind')), false);
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('windmill:workspace:t_sail'))), workspace);
     assert.deepEqual(errors, []);
