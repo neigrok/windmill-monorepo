@@ -2,6 +2,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
@@ -115,15 +116,22 @@ def deleted(device):
 
 
 # The settled device is unpacked into a device set of its own in the temporary folder, which CoreSimulator can read, and
-# cloned into the default set, which a running CoreSimulator does not rescan for a folder put there.
+# cloned into the default set, which a running CoreSimulator does not rescan for a folder put there. The settled device's
+# files name its own folder, among them the app containers' paths, so the copy's name its UDID in their place, which is as
+# long; a copy that kept them would write outside its own folder.
 def unpacked(name, settled, devices):
     shelf = Path(tempfile.mkdtemp(prefix="settled-simulator-"))
     try:
         subprocess.run(["tar", "-xf", str(settled), "-C", str(shelf)], check=True, capture_output=True, timeout=UNPACK_SECONDS)
         source = next(shelf.glob("*/device.plist")).parent.name
-        return simctl("--set", str(shelf), "clone", source, name, str(devices), timeout=DEVICE_SECONDS)
+        device = simctl("--set", str(shelf), "clone", source, name, str(devices), timeout=DEVICE_SECONDS)
     finally:
         shutil.rmtree(shelf, ignore_errors=True)
+    for path in (devices / device / "data").rglob("*"):
+        if path.is_file() and not path.is_symlink() and os.access(path, os.R_OK | os.W_OK) \
+                and source.encode() in (content := path.read_bytes()):
+            path.write_bytes(content.replace(source.encode(), device.encode()))
+    return device
 
 
 def create(name, devices, settled=None):

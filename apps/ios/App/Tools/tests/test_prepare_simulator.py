@@ -155,7 +155,10 @@ class PrepareSimulatorTests(unittest.TestCase):
         creates = [call[3] for call in calls if call[:3] == self.simctl + ["create"]]
         self.assertEqual(["Windmill CI unit", "Windmill CI unit 2"], creates)
 
-    def test_a_settled_device_is_unpacked_into_a_set_of_its_own_and_cloned_into_the_default_set(self):
+    def test_a_settled_device_is_cloned_into_the_default_set_and_its_files_name_the_copy_s_folder(self):
+        index = self.devices / "SIM/data/Library/Application Support/index.json"
+        index.parent.mkdir(parents=True)
+        index.write_text(f'{{"bundleURL": "file://{self.devices}/SETTLED/data/Containers/Data/A"}}')
         calls, run = self.answering(self.kept)
         with run, patch("builtins.print"):
             self.assertEqual("SIM", prepare_simulator.create("Windmill CI unit", self.devices, self.settled()))
@@ -166,6 +169,7 @@ class PrepareSimulatorTests(unittest.TestCase):
         ])
         self.assertPrepared(calls[2:])
         self.assertFalse(Path(shelf).exists())
+        self.assertEqual(index.read_text(), f'{{"bundleURL": "file://{self.devices}/SIM/data/Containers/Data/A"}}')
 
     def test_a_settled_device_that_aborts_its_boot_gives_way_to_a_fresh_one(self):
         aborted = subprocess.CalledProcessError(-6, ["xcrun", "simctl", "bootstatus"], stderr="bootstatus died")
