@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 register('../../../jsxLoader.mjs', import.meta.url);
 const React = (await import('react')).default;
 const { renderToStaticMarkup } = await import('react-dom/server');
-const { StepPanel, ReadOnlyStateChip } = await import('../../../../src/products/roadmap/graph/StepPanel.jsx');
+const { StepPanel, ReadOnlyStateChip, NodeAnnotation } = await import('../../../../src/products/roadmap/graph/StepPanel.jsx');
 
 test('StepPanel — the available reader chip uses Up next with the same open state glyph', () => {
   const chip = React.createElement(ReadOnlyStateChip, { state: 'available', hue: { ring: 'var(--kind-olive-ring)' } });
@@ -51,4 +51,13 @@ test('StepPanel — the editor offers six named choices with Manage kinds beside
     choice('plum', 'Plum', false),
     '</div></div>',
   ].join(''));
+});
+
+test('NodeAnnotation — About shows the description\'s Markdown as plain words in its six-line clamp, and nothing where it holds only marks', () => {
+  const about = (description) => renderToStaticMarkup(React.createElement(NodeAnnotation, { description }));
+  assert.deepEqual([about('## Tides\nPlan **the passage**.\n- Rocks\n\n[x](javascript:alert(1))'), about('---\n\n***')], [
+    '<div class="st-step-annotation"><div><div class="st-step-heading">About</div><div class="st-annotation-body st-annotation-body--clamped">'
+      + 'Tides Plan the passage. Rocks x</div></div></div>',
+    '',
+  ]);
 });

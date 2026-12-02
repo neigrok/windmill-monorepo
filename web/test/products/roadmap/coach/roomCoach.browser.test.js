@@ -247,6 +247,46 @@ test('an owner asks what to do next and reads the answer as it streams, with Sto
   });
 });
 
+test('an answer in Markdown is a bubble a block, as board 07.1 draws it: its heading a heading, its list a list, its quote and code framed apart with the code on the sunken surface, its rule a bare hairline across the column, and its step link a button in the brand ink', async (t) => {
+  const page = await room.ownersRoom(t);
+  await page.locator('[data-room-action="coach"]').click();
+  await play(page, { text: '## Read the wind first\n\nYou can start **now**.\n\n1. Watch the water\n2. Check the flag\n\n> Gusts arrive first.\n\n```\nF3\n```\n\n---\n\nThen [Leave the dock](?step=dock).' });
+  await ask(page, 'where do I start');
+  await settled(page);
+  const answer = page.locator('.st-coach-message--coach').last();
+  await answer.locator('button.md-step-link', { hasText: 'Leave the dock' }).waitFor();
+  await answer.locator('.st-coach-rule hr').waitFor();
+  await answer.locator('pre').waitFor();
+  assert.deepEqual(await answer.evaluate((message) => {
+    const probe = message.appendChild(document.createElement('span'));
+    const ink = (value) => {
+      probe.style.color = value;
+      return getComputedStyle(probe).color;
+    };
+    const tone = (value) => {
+      probe.style.backgroundColor = value;
+      return getComputedStyle(probe).backgroundColor;
+    };
+    const tokens = { brand: ink('var(--color-brand)'), sunken: tone('var(--surface-sunken)') };
+    probe.remove();
+    const link = getComputedStyle(message.querySelector('button.md-step-link'));
+    const rule = message.querySelector('.st-coach-rule');
+    return {
+      blocks: [...message.children].filter((child) => child.classList.contains('md')).map((child) => [child.className, [...child.children].map((each) => each.tagName.toLowerCase())]),
+      stepLink: [message.querySelector('button.md-step-link').textContent, link.color === tokens.brand, link.textDecorationLine, link.fontWeight],
+      code: getComputedStyle(message.querySelector('pre')).backgroundColor === tokens.sunken,
+      rule: [getComputedStyle(rule).backgroundColor, Math.abs(rule.querySelector('hr').getBoundingClientRect().width - (message.getBoundingClientRect().width - 32)) < 1],
+    };
+  }), {
+    blocks: [['h3'], ['p'], ['ol'], ['blockquote'], ['pre']].map((tags) => ['st-coach-bubble st-coach-bubble--coach md', tags])
+      .concat([['st-coach-rule md', ['hr']], ['st-coach-bubble st-coach-bubble--coach md', ['p']]]),
+    stepLink: ['Leave the dock', true, 'none', '500'],
+    code: true,
+    rule: ['rgba(0, 0, 0, 0)', true],
+  });
+  assert.deepEqual(page.failures, []);
+});
+
 test('"mark Tie a bowline done" marks it: the conversation shows the receipt, the room\'s band offers Undo over the Board, Undo takes it back and the receipt reads Undone, and nothing is left to press twice', async (t) => {
   const page = await room.ownersRoom(t);
   await page.locator('[data-room-action="coach"]').click();

@@ -1,0 +1,634 @@
+[
+  {
+    "name": "A single newline is a break and a blank line starts a paragraph",
+    "input": {"source": "Plan a short passage.\nFix your position on it.\n\nA blank line starts a new paragraph."},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"Plan a short passage."},{"type":"break"},{"type":"text","text":"Fix your position on it."}]},
+        {"type":"paragraph","inlines":[{"type":"text","text":"A blank line starts a new paragraph."}]}
+      ],
+      "text": "Plan a short passage. Fix your position on it. A blank line starts a new paragraph."
+    }
+  },
+  {
+    "name": "Spaces around a line are not words, and CRLF reads as a newline",
+    "input": {"source": "  Take a bearing.  \r\n\tPlot it.\r\n"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"Take a bearing."},{"type":"break"},{"type":"text","text":"Plot it."}]}
+      ],
+      "text": "Take a bearing. Plot it."
+    }
+  },
+  {
+    "name": "Four spaces of indent are still words",
+    "input": {"source": "    let fix = bearing"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"let fix = bearing"}]}
+      ],
+      "text": "let fix = bearing"
+    }
+  },
+  {
+    "name": "# and ## are headings, ### to ###### minor ones",
+    "input": {"source": "# Tides\n## What to look for\n### Lights\n###### Buoys"},
+    "expect": {
+      "blocks": [
+        {"type":"heading","level":1,"inlines":[{"type":"text","text":"Tides"}]},
+        {"type":"heading","level":1,"inlines":[{"type":"text","text":"What to look for"}]},
+        {"type":"heading","level":2,"inlines":[{"type":"text","text":"Lights"}]},
+        {"type":"heading","level":2,"inlines":[{"type":"text","text":"Buoys"}]}
+      ],
+      "text": "Tides What to look for Lights Buoys"
+    }
+  },
+  {
+    "name": "A heading needs a space and words",
+    "input": {"source": "#Tides\n#\n####### Seven"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"#Tides"},{"type":"break"},{"type":"text","text":"#"},{"type":"break"},{"type":"text","text":"####### Seven"}]}
+      ],
+      "text": "#Tides # ####### Seven"
+    }
+  },
+  {
+    "name": "A heading ends a paragraph",
+    "input": {"source": "Read the chart.\n## Symbols\nThen the tables."},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"Read the chart."}]},
+        {"type":"heading","level":1,"inlines":[{"type":"text","text":"Symbols"}]},
+        {"type":"paragraph","inlines":[{"type":"text","text":"Then the tables."}]}
+      ],
+      "text": "Read the chart. Symbols Then the tables."
+    }
+  },
+  {
+    "name": "Strong, both emphases and a strike",
+    "input": {"source": "**Depths** in metres, *drying heights* underlined, _soundings_ too, ~~fathoms~~ gone."},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"strong","children":[{"type":"text","text":"Depths"}]},{"type":"text","text":" in metres, "},{"type":"em","children":[{"type":"text","text":"drying heights"}]},{"type":"text","text":" underlined, "},{"type":"em","children":[{"type":"text","text":"soundings"}]},{"type":"text","text":" too, "},{"type":"strike","children":[{"type":"text","text":"fathoms"}]},{"type":"text","text":" gone."}]}
+      ],
+      "text": "Depths in metres, drying heights underlined, soundings too, fathoms gone."
+    }
+  },
+  {
+    "name": "Three stars are emphasis around strong",
+    "input": {"source": "***Never*** cross a shipping lane."},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"em","children":[{"type":"strong","children":[{"type":"text","text":"Never"}]}]},{"type":"text","text":" cross a shipping lane."}]}
+      ],
+      "text": "Never cross a shipping lane."
+    }
+  },
+  {
+    "name": "Marks nest",
+    "input": {"source": "**A bold line with *an emphasis* and `code` inside**"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"strong","children":[{"type":"text","text":"A bold line with "},{"type":"em","children":[{"type":"text","text":"an emphasis"}]},{"type":"text","text":" and "},{"type":"code","text":"code"},{"type":"text","text":" inside"}]}]}
+      ],
+      "text": "A bold line with an emphasis and code inside"
+    }
+  },
+  {
+    "name": "An underscore inside a word stays",
+    "input": {"source": "snake_case_name and _this_ and x_y_"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"snake_case_name and "},{"type":"em","children":[{"type":"text","text":"this"}]},{"type":"text","text":" and x_y_"}]}
+      ],
+      "text": "snake_case_name and this and x_y_"
+    }
+  },
+  {
+    "name": "A run with a space after it opens nothing",
+    "input": {"source": "5 * 3 * 2 and a ** b **"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"5 * 3 * 2 and a ** b **"}]}
+      ],
+      "text": "5 * 3 * 2 and a ** b **"
+    }
+  },
+  {
+    "name": "Marks left open stay as written",
+    "input": {"source": "An answer still **arriv"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"An answer still **arriv"}]}
+      ],
+      "text": "An answer still **arriv"
+    }
+  },
+  {
+    "name": "A run closes the nearest open run like it, and those open between stay as written",
+    "input": {"source": "*a **b* c**"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"em","children":[{"type":"text","text":"a **b"}]},{"type":"text","text":" c**"}]}
+      ],
+      "text": "a **b c**"
+    }
+  },
+  {
+    "name": "A run of three marks closes only a run of three",
+    "input": {"source": "**Note *this***"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"**Note *this***"}]}
+      ],
+      "text": "**Note *this***"
+    }
+  },
+  {
+    "name": "Four marks or a lone tilde are words",
+    "input": {"source": "**** and ~one~ and ~~~three~~~"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"**** and ~one~ and ~~~three~~~"}]}
+      ],
+      "text": "**** and ~one~ and ~~~three~~~"
+    }
+  },
+  {
+    "name": "Words nest five deep and deeper marks stay as written",
+    "input": {"source": "*a _b *c _d *e _f_ e* d_ c* b_ a*"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"em","children":[{"type":"text","text":"a "},{"type":"em","children":[{"type":"text","text":"b "},{"type":"em","children":[{"type":"text","text":"c "},{"type":"em","children":[{"type":"text","text":"d "},{"type":"em","children":[{"type":"text","text":"e _f_ e"}]},{"type":"text","text":" d"}]},{"type":"text","text":" c"}]},{"type":"text","text":" b"}]},{"type":"text","text":" a"}]}]}
+      ],
+      "text": "a b c d e _f_ e d c b a"
+    }
+  },
+  {
+    "name": "Code spans keep their marks as written",
+    "input": {"source": "Type `**not strong**` and ``a ` tick`` here, and `open"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"Type "},{"type":"code","text":"**not strong**"},{"type":"text","text":" and "},{"type":"code","text":"a ` tick"},{"type":"text","text":" here, and `open"}]}
+      ],
+      "text": "Type **not strong** and a ` tick here, and `open"
+    }
+  },
+  {
+    "name": "A fence ignores its info string and keeps its lines",
+    "input": {"source": "```text\nFl(2) 10s   two flashes every 10 s\n\nQ(6)+LFl  south cardinal mark\n```\nAfter."},
+    "expect": {
+      "blocks": [
+        {"type":"code","text":"Fl(2) 10s   two flashes every 10 s\n\nQ(6)+LFl  south cardinal mark"},
+        {"type":"paragraph","inlines":[{"type":"text","text":"After."}]}
+      ],
+      "text": "Fl(2) 10s two flashes every 10 s Q(6)+LFl south cardinal mark After."
+    }
+  },
+  {
+    "name": "A fence closes on as many backticks or more, else runs to the end",
+    "input": {"source": "````\n```\nstill code\n"},
+    "expect": {
+      "blocks": [
+        {"type":"code","text":"```\nstill code"}
+      ],
+      "text": "``` still code"
+    }
+  },
+  {
+    "name": "A fence takes its indent off its lines",
+    "input": {"source": "  ```\n  indented\n    deeper\n  ```"},
+    "expect": {
+      "blocks": [
+        {"type":"code","text":"indented\n  deeper"}
+      ],
+      "text": "indented deeper"
+    }
+  },
+  {
+    "name": "Three backticks with another on the line are a code span",
+    "input": {"source": "```inline```"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"code","text":"inline"}]}
+      ],
+      "text": "inline"
+    }
+  },
+  {
+    "name": "Bullets of each kind make one list",
+    "input": {"source": "- Hazards\n* Rocks\n+ Lights"},
+    "expect": {
+      "blocks": [
+        {"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Hazards"}]}],[{"type":"paragraph","inlines":[{"type":"text","text":"Rocks"}]}],[{"type":"paragraph","inlines":[{"type":"text","text":"Lights"}]}]]}
+      ],
+      "text": "Hazards Rocks Lights"
+    }
+  },
+  {
+    "name": "Lists go two deep and deeper items flatten",
+    "input": {"source": "- Hazards\n  - Rocks\n    - Ledges\n  - Wrecks\n- Lights"},
+    "expect": {
+      "blocks": [
+        {"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Hazards"}]},{"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Rocks"}]}],[{"type":"paragraph","inlines":[{"type":"text","text":"Ledges"}]}],[{"type":"paragraph","inlines":[{"type":"text","text":"Wrecks"}]}]]}],[{"type":"paragraph","inlines":[{"type":"text","text":"Lights"}]}]]}
+      ],
+      "text": "Hazards Rocks Ledges Wrecks Lights"
+    }
+  },
+  {
+    "name": "A numbered list keeps its first number",
+    "input": {"source": "3. Take three bearings\n4) Plot each line\n9. Mark the fix"},
+    "expect": {
+      "blocks": [
+        {"type":"list","ordered":true,"start":3,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Take three bearings"}]}],[{"type":"paragraph","inlines":[{"type":"text","text":"Plot each line"}]}],[{"type":"paragraph","inlines":[{"type":"text","text":"Mark the fix"}]}]]}
+      ],
+      "text": "Take three bearings Plot each line Mark the fix"
+    }
+  },
+  {
+    "name": "A blank line between items keeps the list",
+    "input": {"source": "1. Rig\n\n2. Launch\n\n\n3. Sail"},
+    "expect": {
+      "blocks": [
+        {"type":"list","ordered":true,"start":1,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Rig"}]}],[{"type":"paragraph","inlines":[{"type":"text","text":"Launch"}]}],[{"type":"paragraph","inlines":[{"type":"text","text":"Sail"}]}]]}
+      ],
+      "text": "Rig Launch Sail"
+    }
+  },
+  {
+    "name": "A list of the other kind starts a new list",
+    "input": {"source": "- Wind\n1. Rig\n2. Launch\n- Tide"},
+    "expect": {
+      "blocks": [
+        {"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Wind"}]}]]},
+        {"type":"list","ordered":true,"start":1,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Rig"}]}],[{"type":"paragraph","inlines":[{"type":"text","text":"Launch"}]}]]},
+        {"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Tide"}]}]]}
+      ],
+      "text": "Wind Rig Launch Tide"
+    }
+  },
+  {
+    "name": "A line of words continues the last item",
+    "input": {"source": "- Read the wind\nthen the water\n  - Gusts\n  darken the water"},
+    "expect": {
+      "blocks": [
+        {"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Read the wind"},{"type":"break"},{"type":"text","text":"then the water"}]},{"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Gusts"},{"type":"break"},{"type":"text","text":"darken the water"}]}]]}]]}
+      ],
+      "text": "Read the wind then the water Gusts darken the water"
+    }
+  },
+  {
+    "name": "A heading, a quote or a fence ends a list",
+    "input": {"source": "- One\n# Heading\n- Two\n> Quote\n- Three\n```\ncode\n```"},
+    "expect": {
+      "blocks": [
+        {"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"One"}]}]]},
+        {"type":"heading","level":1,"inlines":[{"type":"text","text":"Heading"}]},
+        {"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Two"}]}]]},
+        {"type":"quote","blocks":[{"type":"paragraph","inlines":[{"type":"text","text":"Quote"}]}]},
+        {"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Three"}]}]]},
+        {"type":"code","text":"code"}
+      ],
+      "text": "One Heading Two Quote Three code"
+    }
+  },
+  {
+    "name": "A blank line then words ends a list",
+    "input": {"source": "- Rig\n\nThen launch."},
+    "expect": {
+      "blocks": [
+        {"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Rig"}]}]]},
+        {"type":"paragraph","inlines":[{"type":"text","text":"Then launch."}]}
+      ],
+      "text": "Rig Then launch."
+    }
+  },
+  {
+    "name": "Task items keep their boxes as words",
+    "input": {"source": "- [x] Check the chart’s date\n- [ ] Apply the latest corrections"},
+    "expect": {
+      "blocks": [
+        {"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"[x] Check the chart’s date"}]}],[{"type":"paragraph","inlines":[{"type":"text","text":"[ ] Apply the latest corrections"}]}]]}
+      ],
+      "text": "[x] Check the chart’s date [ ] Apply the latest corrections"
+    }
+  },
+  {
+    "name": "A bullet needs a space and words, and a number at most five digits, so a longer one draws inside the text",
+    "input": {"source": "-Rocks\n- \n123456. Six digits\n\n12345. Five digits"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"-Rocks"},{"type":"break"},{"type":"text","text":"-"},{"type":"break"},{"type":"text","text":"123456. Six digits"}]},
+        {"type":"list","ordered":true,"start":12345,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Five digits"}]}]]}
+      ],
+      "text": "-Rocks - 123456. Six digits Five digits"
+    }
+  },
+  {
+    "name": "A number opens a list after words only at 1, so a year starting a line stays words, while a bullet always does",
+    "input": {"source": "We set off in\n2024. It rained all week.\n- A bullet starts a list\n\nThe steps:\n1. A list at 1 starts after words"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"We set off in"},{"type":"break"},{"type":"text","text":"2024. It rained all week."}]},
+        {"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"A bullet starts a list"}]}]]},
+        {"type":"paragraph","inlines":[{"type":"text","text":"The steps:"}]},
+        {"type":"list","ordered":true,"start":1,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"A list at 1 starts after words"}]}]]}
+      ],
+      "text": "We set off in 2024. It rained all week. A bullet starts a list The steps: A list at 1 starts after words"
+    }
+  },
+  {
+    "name": "An item holds a fence indented to its words, its lines as written",
+    "input": {"source": "1. Create the file:\n\n    ```js\n    function f(a_b) {\n        return a*b*c;\n    }\n    ```\n\n2. Run it\n- Run:\n    ```\n    npm ci\n    ```"},
+    "expect": {
+      "blocks": [
+        {"type":"list","ordered":true,"start":1,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Create the file:"}]},{"type":"code","text":"function f(a_b) {\n    return a*b*c;\n}"}],[{"type":"paragraph","inlines":[{"type":"text","text":"Run it"}]}]]},
+        {"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Run:"}]},{"type":"code","text":"npm ci"}]]}
+      ],
+      "text": "Create the file: function f(a_b) { return a*b*c; } Run it Run: npm ci"
+    }
+  },
+  {
+    "name": "An item holds a paragraph indented to its words after a blank line, and the list goes on",
+    "input": {"source": "1. **Rig**\n\n   Set the sails.\n\n2. **Launch**\n\n   Push off."},
+    "expect": {
+      "blocks": [
+        {"type":"list","ordered":true,"start":1,"items":[[{"type":"paragraph","inlines":[{"type":"strong","children":[{"type":"text","text":"Rig"}]}]},{"type":"paragraph","inlines":[{"type":"text","text":"Set the sails."}]}],[{"type":"paragraph","inlines":[{"type":"strong","children":[{"type":"text","text":"Launch"}]}]},{"type":"paragraph","inlines":[{"type":"text","text":"Push off."}]}]]}
+      ],
+      "text": "Rig Set the sails. Launch Push off."
+    }
+  },
+  {
+    "name": "An item holds a quote indented to its words",
+    "input": {"source": "- Tip\n\n  > Check the chart first."},
+    "expect": {
+      "blocks": [
+        {"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Tip"}]},{"type":"quote","blocks":[{"type":"paragraph","inlines":[{"type":"text","text":"Check the chart first."}]}]}]]}
+      ],
+      "text": "Tip Check the chart first."
+    }
+  },
+  {
+    "name": "A quote reads its lines as blocks",
+    "input": {"source": "> Charts are only as good\n> as their last correction.\n>\n> ## Corrections\n> - Weekly notices"},
+    "expect": {
+      "blocks": [
+        {"type":"quote","blocks":[{"type":"paragraph","inlines":[{"type":"text","text":"Charts are only as good"},{"type":"break"},{"type":"text","text":"as their last correction."}]},{"type":"heading","level":1,"inlines":[{"type":"text","text":"Corrections"}]},{"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Weekly notices"}]}]]}]}
+      ],
+      "text": "Charts are only as good as their last correction. Corrections Weekly notices"
+    }
+  },
+  {
+    "name": "Quotes go two deep and a deeper mark is words",
+    "input": {"source": "> Outer\n> > Inner\n> > > Third"},
+    "expect": {
+      "blocks": [
+        {"type":"quote","blocks":[{"type":"paragraph","inlines":[{"type":"text","text":"Outer"}]},{"type":"quote","blocks":[{"type":"paragraph","inlines":[{"type":"text","text":"Inner"},{"type":"break"},{"type":"text","text":"> Third"}]}]}]}
+      ],
+      "text": "Outer Inner > Third"
+    }
+  },
+  {
+    "name": "Inside the second quote a mark is words, and continues a list item",
+    "input": {"source": "> > - Rocks\n> > > awash\n> > - Wrecks"},
+    "expect": {
+      "blocks": [
+        {"type":"quote","blocks":[{"type":"quote","blocks":[{"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Rocks"},{"type":"break"},{"type":"text","text":"> awash"}]}],[{"type":"paragraph","inlines":[{"type":"text","text":"Wrecks"}]}]]}]}]}
+      ],
+      "text": "Rocks > awash Wrecks"
+    }
+  },
+  {
+    "name": "A line without its mark ends the quote",
+    "input": {"source": "> Quoted\nNot quoted"},
+    "expect": {
+      "blocks": [
+        {"type":"quote","blocks":[{"type":"paragraph","inlines":[{"type":"text","text":"Quoted"}]}]},
+        {"type":"paragraph","inlines":[{"type":"text","text":"Not quoted"}]}
+      ],
+      "text": "Quoted Not quoted"
+    }
+  },
+  {
+    "name": "Three dashes or stars are a rule",
+    "input": {"source": "Above\n\n---\n\nBelow\n***\n- - -\n * * *"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"Above"}]},
+        {"type":"rule"},
+        {"type":"paragraph","inlines":[{"type":"text","text":"Below"}]},
+        {"type":"rule"},
+        {"type":"rule"},
+        {"type":"rule"}
+      ],
+      "text": "Above Below"
+    }
+  },
+  {
+    "name": "Two dashes or underscores are words",
+    "input": {"source": "--\n___"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"--"},{"type":"break"},{"type":"text","text":"___"}]}
+      ],
+      "text": "-- ___"
+    }
+  },
+  {
+    "name": "A link opens where the room allows its address",
+    "input": {"source": "[Chart symbols primer](https://example.org/chart-symbols), [mail](mailto:harbour@example.com) and [Work out the tides](?step=tides)"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"link","href":"https://example.org/chart-symbols","children":[{"type":"text","text":"Chart symbols primer"}]},{"type":"text","text":", "},{"type":"link","href":"mailto:harbour@example.com","children":[{"type":"text","text":"mail"}]},{"type":"text","text":" and "},{"type":"link","href":"?step=tides","children":[{"type":"text","text":"Work out the tides"}]}]}
+      ],
+      "text": "Chart symbols primer, mail and Work out the tides"
+    }
+  },
+  {
+    "name": "A link drops its title, and a title left open is no link",
+    "input": {"source": "[Chart](https://example.org/c \"The chart\") and [b](https://example.org/(y) 'T') but [c](mailto:harbour@example.com \"open) stays as written"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"link","href":"https://example.org/c","children":[{"type":"text","text":"Chart"}]},{"type":"text","text":" and "},{"type":"link","href":"https://example.org/(y)","children":[{"type":"text","text":"b"}]},{"type":"text","text":" but [c](mailto:harbour@example.com \"open) stays as written"}]}
+      ],
+      "text": "Chart and b but [c](mailto:harbour@example.com \"open) stays as written"
+    }
+  },
+  {
+    "name": "An address in angle brackets links under the rule a link keeps",
+    "input": {"source": "<https://example.org/tides> <mailto:harbour@example.com> <javascript:alert(1)> <https://> <b>"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"link","href":"https://example.org/tides","children":[{"type":"text","text":"example.org/tides"}]},{"type":"text","text":" "},{"type":"link","href":"mailto:harbour@example.com","children":[{"type":"text","text":"mailto:harbour@example.com"}]},{"type":"text","text":" <javascript:alert(1)> <https://> <b>"}]}
+      ],
+      "text": "example.org/tides mailto:harbour@example.com <javascript:alert(1)> <https://> <b>"
+    }
+  },
+  {
+    "name": "A link address opens with http:// or https:// or mailto:, so a path or a host with no slashes is words",
+    "input": {"source": "[a](https:/v1/x) [b](https:?step=x) [c](https:) [d](https:evil.example) [e](HTTP://example.org) [f](mailto:harbour@example.com)"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"a b c d "},{"type":"link","href":"HTTP://example.org","children":[{"type":"text","text":"e"}]},{"type":"text","text":" "},{"type":"link","href":"mailto:harbour@example.com","children":[{"type":"text","text":"f"}]}]}
+      ],
+      "text": "a b c d e f"
+    }
+  },
+  {
+    "name": "A bare address ends at a control or a direction character, and a link address holding one is words",
+    "input": {"source": "See https://example.org/\u202Eabc then pay, https://example.org/a\u0000b and [c](https://example.org/\u0007d) [d](https://example.org/\u2066e)"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"See "},{"type":"link","href":"https://example.org/","children":[{"type":"text","text":"example.org/"}]},{"type":"text","text":"\u202Eabc then pay, "},{"type":"link","href":"https://example.org/a","children":[{"type":"text","text":"example.org/a"}]},{"type":"text","text":"\u0000b and c d"}]}
+      ],
+      "text": "See example.org/\u202Eabc then pay, example.org/a\u0000b and c d"
+    }
+  },
+  {
+    "name": "Link words lose the characters that turn the direction of text, and a link left with no words is dropped",
+    "input": {"source": "[\u202Eelgoog.com](https://example.org/a) [a\u2066b\u2069](https://example.org/b) [\u202E](https://example.org/c) [**\u202Ebold**](https://example.org/d)"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"link","href":"https://example.org/a","children":[{"type":"text","text":"elgoog.com"}]},{"type":"text","text":" "},{"type":"link","href":"https://example.org/b","children":[{"type":"text","text":"ab"}]},{"type":"text","text":"  "},{"type":"link","href":"https://example.org/d","children":[{"type":"strong","children":[{"type":"text","text":"bold"}]}]}]}
+      ],
+      "text": "elgoog.com ab bold"
+    }
+  },
+  {
+    "name": "A link address keeps balanced parentheses",
+    "input": {"source": "[Cardinal mark](https://example.org/wiki/Mark_(navigation))."},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"link","href":"https://example.org/wiki/Mark_(navigation)","children":[{"type":"text","text":"Cardinal mark"}]},{"type":"text","text":"."}]}
+      ],
+      "text": "Cardinal mark."
+    }
+  },
+  {
+    "name": "Link words take marks",
+    "input": {"source": "[**Bold** and `code`](https://example.org/x), [*em* words](https://example.org/y) and [a \\] bracket](https://example.org/z)"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"link","href":"https://example.org/x","children":[{"type":"strong","children":[{"type":"text","text":"Bold"}]},{"type":"text","text":" and "},{"type":"code","text":"code"}]},{"type":"text","text":", "},{"type":"link","href":"https://example.org/y","children":[{"type":"em","children":[{"type":"text","text":"em"}]},{"type":"text","text":" words"}]},{"type":"text","text":" and "},{"type":"link","href":"https://example.org/z","children":[{"type":"text","text":"a ] bracket"}]}]}
+      ],
+      "text": "Bold and code, em words and a ] bracket"
+    }
+  },
+  {
+    "name": "A link inside brackets is the link and the brackets are words",
+    "input": {"source": "[see [inner](https://example.org/a)](?step=b)"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"[see "},{"type":"link","href":"https://example.org/a","children":[{"type":"text","text":"inner"}]},{"type":"text","text":"](?step=b)"}]}
+      ],
+      "text": "[see inner](?step=b)"
+    }
+  },
+  {
+    "name": "A bare web address links with its scheme dropped",
+    "input": {"source": "See https://example.org/tides, (http://example.org/a_(b)) and **https://example.org/bold**."},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"See "},{"type":"link","href":"https://example.org/tides","children":[{"type":"text","text":"example.org/tides"}]},{"type":"text","text":", ("},{"type":"link","href":"http://example.org/a_(b)","children":[{"type":"text","text":"example.org/a_(b)"}]},{"type":"text","text":") and "},{"type":"strong","children":[{"type":"link","href":"https://example.org/bold","children":[{"type":"text","text":"example.org/bold"}]}]},{"type":"text","text":"."}]}
+      ],
+      "text": "See example.org/tides, (example.org/a_(b)) and example.org/bold."
+    }
+  },
+  {
+    "name": "An address inside a word or inside link words is words",
+    "input": {"source": "xhttps://example.org and [https://example.org/a](https://example.org/b)"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"xhttps://example.org and "},{"type":"link","href":"https://example.org/b","children":[{"type":"text","text":"https://example.org/a"}]}]}
+      ],
+      "text": "xhttps://example.org and https://example.org/a"
+    }
+  },
+  {
+    "name": "An address the room does not open leaves its words",
+    "input": {"source": "[x](javascript:alert(1)) [y](JaVaScRiPt:alert(1)) [z](data:text/html,<b>hi</b>) [v](vbscript:msgbox) [e](&#106;avascript:alert(1)) [r](//example.org) [l](/local) [f](ftp://example.org)"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"x y z v e r l f"}]}
+      ],
+      "text": "x y z v e r l f"
+    }
+  },
+  {
+    "name": "An address with a space, or empty words or address, is no link",
+    "input": {"source": "[a](mailto:a b) [](mailto:harbour@example.com) [ ](mailto:harbour@example.com) [a]()"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"[a](mailto:a b) [](mailto:harbour@example.com) [ ](mailto:harbour@example.com) [a]()"}]}
+      ],
+      "text": "[a](mailto:a b) [](mailto:harbour@example.com) [ ](mailto:harbour@example.com) [a]()"
+    }
+  },
+  {
+    "name": "Images stay as written and nothing is fetched",
+    "input": {"source": "![chart](https://example.org/c.png) and ![](x)"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"![chart](https://example.org/c.png) and ![](x)"}]}
+      ],
+      "text": "![chart](https://example.org/c.png) and ![](x)"
+    }
+  },
+  {
+    "name": "Raw HTML stays as written",
+    "input": {"source": "<b>bold</b> <script>alert(1)</script>\n<img src=x onerror=alert(1)>\n<a href=\"javascript:alert(1)\">x</a>"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"<b>bold</b> <script>alert(1)</script>"},{"type":"break"},{"type":"text","text":"<img src=x onerror=alert(1)>"},{"type":"break"},{"type":"text","text":"<a href=\"javascript:alert(1)\">x</a>"}]}
+      ],
+      "text": "<b>bold</b> <script>alert(1)</script> <img src=x onerror=alert(1)> <a href=\"javascript:alert(1)\">x</a>"
+    }
+  },
+  {
+    "name": "Tables stay as written",
+    "input": {"source": "| Light | Period |\n|---|---|\n| Fl | 10s |"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"| Light | Period |"},{"type":"break"},{"type":"text","text":"|---|---|"},{"type":"break"},{"type":"text","text":"| Fl | 10s |"}]}
+      ],
+      "text": "| Light | Period | |---|---| | Fl | 10s |"
+    }
+  },
+  {
+    "name": "A backslash keeps a mark as a word",
+    "input": {"source": "\\*not em\\* \\# \\[not](a link) \\`tick\\` \\\\ and \\a"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"*not em* # [not](a link) `tick` \\ and \\a"}]}
+      ],
+      "text": "*not em* # [not](a link) `tick` \\ and \\a"
+    }
+  },
+  {
+    "name": "An escaped opening is no block",
+    "input": {"source": "\\# Not a heading\n\\- Not a list\n1\\. Not a list\n\\> Not a quote"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"# Not a heading"},{"type":"break"},{"type":"text","text":"- Not a list"},{"type":"break"},{"type":"text","text":"1. Not a list"},{"type":"break"},{"type":"text","text":"> Not a quote"}]}
+      ],
+      "text": "# Not a heading - Not a list 1. Not a list > Not a quote"
+    }
+  },
+  {
+    "name": "An empty or blank text is nothing",
+    "input": {"source": ""},
+    "expect": {
+      "blocks": [],
+      "text": ""
+    }
+  },
+  {
+    "name": "White space alone is nothing",
+    "input": {"source": "   \n\n\t\n"},
+    "expect": {
+      "blocks": [],
+      "text": ""
+    }
+  }
+]

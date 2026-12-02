@@ -1,0 +1,145 @@
+/* The roadmap's Markdown (step page, P.10): structure only, in em, so the size and line height each host sets carry it
+   (the description 17/28, 16/26 on a phone; Coach's bubble its own). The px in a comment is the measure at 17px. */
+.md {
+  overflow-wrap: break-word;
+}
+.md > :first-child,
+.md blockquote > :first-child {
+  margin-top: 0;
+}
+.md > :last-child,
+.md blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* 14px between blocks. */
+.md p,
+.md ul,
+.md ol,
+.md blockquote,
+.md pre {
+  margin: 0 0 0.82em;
+}
+
+/* `#` and `##` at 20/28, `###` and deeper at the body's size: 28px above, 8px below, never larger than the step's title. */
+.md h3 {
+  margin: 1.4em 0 0.4em;
+  font-size: 1.176em;
+  line-height: 1.4;
+  letter-spacing: -0.017em;
+  font-weight: 500;
+}
+.md h4 {
+  margin: 1.65em 0 0.47em;
+  font-size: 1em;
+  font-weight: 500;
+}
+
+/* Each inline element keeps its own direction, so a character that turns the direction of text inside it turns nothing
+   after it. */
+.md a,
+.md strong,
+.md em,
+.md del,
+.md code,
+.md .md-step-link {
+  unicode-bidi: isolate;
+}
+
+.md strong {
+  font-weight: 500;
+}
+.md em {
+  font-style: italic;
+}
+.md del {
+  text-decoration: line-through;
+}
+
+/* 28px a level, 6px between items, the bullets and numbers in secondary ink. */
+.md ul,
+.md ol {
+  padding-left: 1.65em;
+}
+.md ul {
+  list-style-type: disc;
+}
+.md li + li {
+  margin-top: 0.35em;
+}
+.md li::marker {
+  color: var(--text-secondary);
+}
+
+/* A 2px rule in border/strong, then 14px, the words in secondary ink. */
+.md blockquote {
+  padding-left: 0.82em;
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.md hr {
+  height: 0;
+  margin: 0.82em 0;
+  border: 0;
+  border-top: 1px solid var(--border-default);
+}
+
+/* Code in the system monospace on surface/card with a subtle hairline: inline at 0.875em, radius/mark; a block at
+   14/22, radius/surface, scrolling sideways inside itself. */
+.md code {
+  padding: 0.07em 0.33em;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-mark);
+  background: var(--surface-card);
+  font-family: var(--font-code);
+  font-size: 0.875em;
+}
+.md pre {
+  padding: 0.71em 0.94em;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-surface);
+  background: var(--surface-card);
+  font-family: var(--font-code);
+  overflow-x: auto;
+}
+.md pre code {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 0.824em;
+  line-height: 1.571;
+  white-space: pre;
+}
+
+.md a,
+.md .md-step-link {
+  color: var(--text-link);
+  text-decoration: underline;
+  text-underline-position: from-font;
+}
+.md .md-step-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-mark);
+  background: none;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.md a:focus-visible,
+.md .md-step-link:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+  border-radius: var(--radius-mark);
+}
+
+/* What an item holds after its first words, a list a level deeper among it, stands 6px below them and ends the item. Last,
+   so it takes over the margins every block sets above. */
+.md li > * {
+  margin-top: 0.35em;
+  margin-bottom: 0;
+}

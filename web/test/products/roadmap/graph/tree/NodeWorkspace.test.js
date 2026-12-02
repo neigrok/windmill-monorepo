@@ -29,12 +29,12 @@ test('exported note renderer preserves the complete dialect markup and safe link
   ]);
 });
 
-test('the Graph workspace renders the same exported note inside its controls', () => {
+test('the Graph workspace draws its note at rest in the roadmap\'s Markdown inside its controls', () => {
   const markup = renderToStaticMarkup(React.createElement(NodeWorkspace, {
-    nodeId: 'wind', workspace: { note, subtasks: [], links: [] }, hue: 'sky',
+    nodeId: 'wind', workspace: { note: `## Before launch\n${note}\n\n> Check the \`forecast\``, subtasks: [], links: [] }, hue: 'sky',
   }));
-  assert.equal(markup, '<div><div class="st-step-heading">Note</div><div class="st-note-body">'
-    + noteMarkup + '</div></div>' + addMarkup);
+  assert.equal(markup, '<div><div class="st-step-heading">Note</div><div class="st-note-body"><div class="md"><h3>Before launch</h3>'
+    + noteMarkup + '<blockquote><p>Check the <code>forecast</code></p></blockquote></div></div></div>' + addMarkup);
 });
 
 test('an empty Graph workspace offers its bootstrap', () => {

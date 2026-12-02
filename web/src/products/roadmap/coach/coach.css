@@ -127,8 +127,6 @@
 .st-coach-tool:focus-visible,
 .st-coach-filter:focus-visible,
 .st-coach-suggestion:focus-visible,
-.st-coach-step-link:focus-visible,
-.st-coach-web-link:focus-visible,
 .st-coach-read:focus-visible,
 .st-coach-row-open:focus-visible,
 .st-coach-row-delete:focus-visible,
@@ -208,33 +206,24 @@
   background: var(--surface-card);
   color: var(--text-primary);
 }
-.st-coach-bubble--list {
-  padding-left: var(--space-8);
+/* Inside a bubble, already a card, code sits on the sunken surface; a link to a step keeps board 07.1's brand ink with no
+   underline, at the ramp's heaviest weight. A rule is a bare hairline across the bubbles' column. */
+.st-coach-bubble.md code,
+.st-coach-bubble.md pre {
+  background: var(--surface-sunken);
 }
-.st-coach-bubble code {
-  font-family: var(--font-code);
-  font-size: 13px;
+.st-coach-bubble.md .md-step-link {
+  color: var(--color-brand);
+  text-decoration: none;
+  font-weight: 500;
 }
-.st-coach-bubble--names strong,
-.st-coach-step-link,
-.st-coach-web-link {
+.st-coach-rule {
+  align-self: stretch;
+  max-width: calc(100% - 32px);
+}
+.st-coach-bubble--names strong {
   font-weight: 700;
   color: var(--color-brand);
-}
-.st-coach-step-link {
-  display: inline;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-mark);
-  background: none;
-  font-family: inherit;
-  font-size: inherit;
-  line-height: inherit;
-  text-align: inherit;
-  cursor: pointer;
-}
-.st-coach-web-link {
-  text-decoration: underline;
 }
 .st-coach-line {
   display: flex;
