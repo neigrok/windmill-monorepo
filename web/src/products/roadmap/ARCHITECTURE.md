@@ -926,11 +926,11 @@ person sees needs holding. After each commit and each measurement a run holds th
 never stands short mid-commit while React replaces a spacer (browsers lay out then when they blur a removed focused
 card, and a short run would pull back the shared scroll); a run that really shrinks lets go once React is done. The roving stop and the selected step always render, so focus and a reveal reach
 them anywhere; a card moving between columns stays rendered out of view only while it travels. Above twelve, Done folds to its twelve newest
-completions and a Show all row (`Board.shownCards`).
+completions and Show all (`Board.shownCards`).
 
 ### Keyboard traversal
 
-The columns are one tab stop with roving focus (`traversal.js`). A stop is a card, the Show all row or a
+The columns are one tab stop with roving focus (`traversal.js`). A stop is a card, Show all or a
 rail's Show. Tab enters on the stop last focused while it still stands, else the stop a column last held (Up
 next's before the others'), else the first Up next card, else the first stop of any column. Up and Down move
 within a column, Home and End to its ends, and Left and Right to the neighbouring column's stop at the nearest
