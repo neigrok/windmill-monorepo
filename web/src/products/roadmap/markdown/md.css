@@ -4,7 +4,6 @@
   overflow-wrap: break-word;
 }
 .md > :first-child,
-.md li > :first-child,
 .md blockquote > :first-child {
   margin-top: 0;
 }
