@@ -116,22 +116,31 @@ async function landing(t, { drawn = [], moved = false } = {}) {
   return { scrolled, observed, draw: (name) => { drawn.push(name); if (observed && !observed.disconnected) observed.callback(); } };
 }
 
-test('an address that names a product opens the page on that product\'s first drawn section', async (t) => {
-  const { scrolled, observed } = await landing(t, { drawn: ['roadmap 1'] });
-  assert.deepEqual({ scrolled, observed }, { scrolled: [['roadmap', 1, { block: 'start' }]], observed: null });
+test('an address that names a product opens the page on that product\'s own first section once it has drawn', async (t) => {
+  const { scrolled, observed } = await landing(t, { drawn: ['roadmap 0', 'roadmap 1'] });
+  assert.deepEqual({ scrolled, observed }, { scrolled: [['roadmap', 0, { block: 'start' }]], observed: null });
 });
 
-test('a product\'s sections that draw late are landed on as the first one draws, once, and a person who moved first is left where they are', async (t) => {
-  const waiting = await landing(t);
-  assert.deepEqual({ scrolled: waiting.scrolled, target: waiting.observed.target }, { scrolled: [], target: 'the body' });
+test('a product\'s own section that draws after its later ones is waited for, landed on once, and a person who moved first is left where they are', async (t) => {
+  const waiting = await landing(t, { drawn: ['roadmap 1'] });
+  assert.deepEqual({ scrolled: waiting.scrolled, target: waiting.observed.target }, { scrolled: [], target: 'the body' }, 'its export drew first');
   waiting.draw('gym 0');
   assert.deepEqual(waiting.scrolled, [], 'another product\'s section is no landing');
   waiting.draw('roadmap 0');
-  waiting.draw('roadmap 1');
+  waiting.draw('roadmap 0');
   assert.deepEqual({ scrolled: waiting.scrolled, stopped: waiting.observed.disconnected }, { scrolled: [['roadmap', 0, { block: 'start' }]], stopped: true });
 
   const moved = await landing(t, { moved: true });
   assert.equal(moved.observed.disconnected, true);
   moved.draw('roadmap 0');
   assert.deepEqual(moved.scrolled, []);
+});
+
+test('where a product\'s own section never draws, the page lands on its first drawn one after two seconds, and stops', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const waiting = await landing(t, { drawn: ['roadmap 1'] });
+  t.mock.timers.tick(1999);
+  assert.deepEqual(waiting.scrolled, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual({ scrolled: waiting.scrolled, stopped: waiting.observed.disconnected }, { scrolled: [['roadmap', 1, { block: 'start' }]], stopped: true });
 });

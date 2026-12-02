@@ -41,20 +41,38 @@ function ProductSections({ zone, signedOut = false }) {
   );
 }
 
-// The page named a product brings its first drawn section into view as soon as one draws, unless the person moved first.
+// The page named a product (`/app/settings#roadmap`) brings that product's own first section into view once it has drawn,
+// and stops: its later sections, as its export, may draw first, and are no landing. Where the first never draws, the page
+// lands on the first that has after two seconds. A person who scrolls, touches or types first is left where they are.
+const LANDING_WAIT_MS = 2000;
+
 function useProductLanding() {
   const [product] = useState(() => readNavigation().hash.slice(1));
   useEffect(() => {
     if (!product) return undefined;
-    const land = () => {
-      const group = [...document.querySelectorAll(`[data-settings-product="${CSS.escape(product)}"]`)].find((each) => each.offsetHeight > 0);
-      group?.scrollIntoView({ block: 'start' });
-      return Boolean(group);
+    const groups = () => [...document.querySelectorAll(`[data-settings-product="${CSS.escape(product)}"]`)];
+    const own = () => {
+      const first = groups()[0];
+      return first?.offsetHeight > 0 ? first : null;
     };
-    if (land()) return undefined;
-    const drawn = new MutationObserver(() => { if (land()) stop(); });
+    const first = own();
+    if (first) {
+      first.scrollIntoView({ block: 'start' });
+      return undefined;
+    }
+    const drawn = new MutationObserver(() => {
+      const landing = own();
+      if (!landing) return;
+      landing.scrollIntoView({ block: 'start' });
+      stop();
+    });
+    const late = setTimeout(() => {
+      groups().find((each) => each.offsetHeight > 0)?.scrollIntoView({ block: 'start' });
+      stop();
+    }, LANDING_WAIT_MS);
     const stop = () => {
       drawn.disconnect();
+      clearTimeout(late);
       for (const type of ['wheel', 'touchstart', 'keydown']) window.removeEventListener(type, stop);
     };
     drawn.observe(document.body, { childList: true, subtree: true });
