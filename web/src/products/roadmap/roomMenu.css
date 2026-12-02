@@ -8,23 +8,46 @@
 }
 
 .st-room-menu-list {
+  --st-room-menu-fade: 24px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  scroll-padding-block: var(--st-room-menu-fade);
 }
 
+/* A list taller than its room fades out at each edge it hides rows behind (`data-hides`). */
+.st-room-menu-list[data-hides="below"] {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--st-room-menu-fade)), transparent);
+}
+
+.st-room-menu-list[data-hides="above"] {
+  mask-image: linear-gradient(to top, #000 calc(100% - var(--st-room-menu-fade)), transparent);
+}
+
+.st-room-menu-list[data-hides="above below"] {
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--st-room-menu-fade), #000 calc(100% - var(--st-room-menu-fade)), transparent);
+}
+
+/* Its height reaches the window's edge, set inline as it opens; the list inside scrolls past that. */
 .st-room-menu-popover {
   position: absolute;
   z-index: 30;
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   width: 300px;
-  max-height: min(432px, calc(100dvh - 180px));
-  overflow-y: auto;
-  padding: 6px;
+  overflow: hidden;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-surface);
   background: var(--surface-card);
   box-shadow: var(--shadow-lg);
+}
+
+.st-room-menu-popover > .st-room-menu-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
 }
 
 .st-room-menu--below > .st-room-menu-popover {

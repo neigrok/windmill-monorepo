@@ -8,7 +8,8 @@
 // inside moves no focus, in every browser alike. A heading is its group's name alone. A choice or a switch keeps the menu
 // open on what it changed; an act runs with the menu closed and focus on the opener. `onOpen` hears each opening, and
 // `onClose` each closing that took no act: Escape, Tab, a press or focus outside, the opener pressed again, or the menu
-// leaving the page.
+// leaving the page. The popover grows to the window's edge, and a list taller than that scrolls, fading the edge it hides
+// rows behind and keeping the keyboard's row clear of the fade.
 
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -18,10 +19,35 @@ import { KIND_CSS } from './theme.js';
 import './roomMenu.css';
 
 const ROWS = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]';
+const WINDOW_EDGE = 12;
+const FEWEST_PX = 120;
+
+// Focus a row. In a list that scrolls, scroll that list alone until the row stands clear of its scroll padding, the fade,
+// and all the way to an end the row stands within that padding of, its heading with it; a list that does not scroll, as a
+// sheet holds it, leaves the scrolling to the browser.
+function reach(row) {
+  if (!row) return;
+  const list = row.closest('[role="menu"]');
+  if (list.scrollHeight <= list.clientHeight) {
+    row.focus();
+    return;
+  }
+  row.focus({ preventScroll: true });
+  const clear = parseFloat(getComputedStyle(list).scrollPaddingTop);
+  const rowBox = row.getBoundingClientRect();
+  const listBox = list.getBoundingClientRect();
+  const last = list.scrollHeight - list.clientHeight;
+  let top = list.scrollTop;
+  if (rowBox.top < listBox.top + clear) top -= listBox.top + clear - rowBox.top;
+  else if (rowBox.bottom > listBox.bottom - clear) top += rowBox.bottom - (listBox.bottom - clear);
+  list.scrollTop = top < clear ? 0 : top > last - clear ? last : top;
+}
 
 export function RoomMenu({ label, sections, opener, place = 'below', onOpen = null, onClose = null, className = '' }) {
   const [open, setOpen] = useState(false);
+  const [room, setRoom] = useState(null);
   const box = useRef(null);
+  const popover = useRef(null);
   const start = useRef(null);
   const closing = useRef(onClose);
   closing.current = onClose;
@@ -50,11 +76,22 @@ export function RoomMenu({ label, sections, opener, place = 'below', onOpen = nu
   };
 
   useLayoutEffect(() => {
-    if (!open || !start.current) return;
+    if (!open) return undefined;
+    const fit = () => {
+      const edge = popover.current.getBoundingClientRect();
+      setRoom(Math.max(FEWEST_PX, Math.floor(place === 'above' ? edge.bottom - WINDOW_EDGE : window.innerHeight - edge.top - WINDOW_EDGE)));
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [open, place]);
+
+  useLayoutEffect(() => {
+    if (!open || !start.current || room === null) return;
     const rows = rowsOf();
-    (start.current === 'last' ? rows.at(-1) : rows[0])?.focus();
+    reach(start.current === 'last' ? rows.at(-1) : rows[0]);
     start.current = null;
-  }, [open]);
+  }, [open, room]);
 
   useEffect(() => () => { if (openRef.current) closing.current?.(); }, []);
 
@@ -90,7 +127,7 @@ export function RoomMenu({ label, sections, opener, place = 'below', onOpen = nu
     onKeyDown: (event) => {
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
       event.preventDefault();
-      if (open) rowsOf()[event.key === 'ArrowUp' ? rowsOf().length - 1 : 0]?.focus();
+      if (open) reach(rowsOf()[event.key === 'ArrowUp' ? rowsOf().length - 1 : 0]);
       else openAt(event.key === 'ArrowUp' ? 'last' : 'first');
     },
   };
@@ -98,24 +135,32 @@ export function RoomMenu({ label, sections, opener, place = 'below', onOpen = nu
     <span ref={box} className={`st-room-menu st-room-menu--${place}${className ? ` ${className}` : ''}`}>
       {opener({ ...wiring, open })}
       {open && (
-        <MenuList label={label} sections={sections} className="st-room-menu-popover" beforeAct={closeToOpener}
-          onTab={dismissToOpener} />
+        <div ref={popover} className="st-room-menu-popover" style={room === null ? undefined : { maxHeight: room }}>
+          <MenuList label={label} sections={sections} beforeAct={closeToOpener} onTab={dismissToOpener} />
+        </div>
       )}
     </span>
   );
 }
 
 // The rows alone: a menu's list, as the popover drops it or a sheet holds it. `beforeAct` runs before an act's own run.
+// `data-hides` names the edges a list taller than its room hides rows behind.
 export function MenuList({ label, sections, className = '', beforeAct = null, onTab = null }) {
   const list = useRef(null);
   const ids = useId();
+  const [hides, setHides] = useState('');
+  const look = () => {
+    const { scrollTop, clientHeight, scrollHeight } = list.current;
+    setHides([scrollTop > 0 && 'above', scrollTop + clientHeight < scrollHeight - 1 && 'below'].filter(Boolean).join(' '));
+  };
+  useLayoutEffect(look);
   const walk = (event) => {
     const rows = [...list.current.querySelectorAll(ROWS)];
     const at = rows.indexOf(document.activeElement);
     const to = { ArrowDown: (at + 1) % rows.length, ArrowUp: (at - 1 + rows.length) % rows.length, Home: 0, End: rows.length - 1 }[event.key];
     if (to !== undefined) {
       event.preventDefault();
-      rows[to]?.focus();
+      reach(rows[to]);
       return;
     }
     if (event.key === 'Tab') onTab?.();
@@ -126,7 +171,7 @@ export function MenuList({ label, sections, className = '', beforeAct = null, on
   };
   return (
     <div ref={list} className={`st-room-menu-list${className ? ` ${className}` : ''}`} role="menu" aria-label={label} onKeyDown={walk}
-      onMouseDown={(event) => event.preventDefault()}>
+      data-hides={hides || undefined} onScroll={look} onMouseDown={(event) => event.preventDefault()}>
       {sections.map((section, index) => (
         <React.Fragment key={section.id}>
           {index > 0 && <div className="st-room-menu-separator" role="separator" />}

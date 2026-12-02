@@ -180,3 +180,37 @@ test('Chromium: a press outside closes the room\'s menu where it lands; its rows
     });
   } finally { await page.close(); }
 });
+
+test('Chromium: the popover reaches the window\'s edge; a list taller than that scrolls with a faded edge where rows hide, and the keyboard\'s row stays clear of the fade', async () => {
+  const page = await openPage();
+  try {
+    await withBrowserErrors(page, async () => {
+      const list = () => popover(page).evaluate(async (menu) => {
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const box = menu.getBoundingClientRect();
+        const row = document.activeElement.getBoundingClientRect();
+        const fade = parseFloat(getComputedStyle(menu).scrollPaddingTop);
+        return {
+          scrolls: menu.scrollHeight > menu.clientHeight, hides: menu.dataset.hides ?? null, bottom: Math.round(menu.parentElement.getBoundingClientRect().bottom),
+          rowClear: row.top >= box.top + fade - 0.5 || menu.scrollTop === 0 ? row.bottom <= box.bottom - (menu.scrollTop + menu.clientHeight >= menu.scrollHeight - 1 ? 0 : fade) + 0.5 : false,
+        };
+      });
+      await opener(page).focus();
+      await page.keyboard.press('Enter');
+      const { bottom: _whole, ...roomy } = await list();
+      assert.deepEqual(roomy, { scrolls: false, hides: null, rowClear: true });
+      await page.keyboard.press('Escape');
+      await page.setViewportSize({ width: 800, height: 240 });
+      await page.keyboard.press('Enter');
+      const tight = await list();
+      assert.deepEqual(tight, { scrolls: true, hides: 'below', bottom: 240 - 12, rowClear: true });
+      await page.keyboard.press('End');
+      assert.deepEqual([await focused(page), await list()], ['Reset', { scrolls: true, hides: 'above', bottom: 228, rowClear: true }]);
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('ArrowUp');
+      assert.deepEqual([await focused(page), (await list()).rowClear], ['Build', true]);
+      await page.keyboard.press('Home');
+      assert.deepEqual([await focused(page), await list()], ['Roadmap orderClosest to start', { scrolls: true, hides: 'below', bottom: 228, rowClear: true }]);
+    });
+  } finally { await page.close(); }
+});
