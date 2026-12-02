@@ -164,7 +164,7 @@ credentials and sample counts remain failures.
 [CI](../../.github/workflows/ios.yml) pins Xcode 27.1 and the iOS 27 SDK. Its packages/builds job checks the
 generated registry, tests `WindmillSync`, `WindmillDomain` and `SyncTestingSurface` with the explicit import check,
 checks the App tools, and builds SyncProbe and the App in Release for the simulator's arm64 slice. A pull request runs
-32 seeds of the replay fuzz, a push to main 128. The App's Release build compiles every Sync
+16 seeds of the replay fuzz, a push to main 128. The App's Release build compiles every Sync
 library for iOS, and its products check that the App's String Catalogs are current ([Localization](App/README.md#localization)). Over
 WindmillKit's build and the Release build, `App/Tools/warning_gate.py` reads the compiler's serialized diagnostics and
 fails on any warning but a deprecation kept from the App's or WindmillKit's sources, naming file, line and group: the
