@@ -254,6 +254,9 @@ test('an answer in Markdown is a bubble a block, as board 07.1 draws it: its hea
   await ask(page, 'where do I start');
   await settled(page);
   const answer = page.locator('.st-coach-message--coach').last();
+  await answer.locator('button.md-step-link', { hasText: 'Leave the dock' }).waitFor();
+  await answer.locator('.st-coach-rule hr').waitFor();
+  await answer.locator('pre').waitFor();
   assert.deepEqual(await answer.evaluate((message) => {
     const probe = message.appendChild(document.createElement('span'));
     const ink = (value) => {
