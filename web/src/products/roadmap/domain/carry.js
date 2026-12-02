@@ -462,14 +462,68 @@ export function carriedKept(rows) {
     .flatMap(([key, row]) => CarryLedger.of(row).kept.map((each) => ({ old: key.slice('carry:'.length), ...each })));
 }
 
-/** @typedef {import('../../../platform/domain-kit/entities.js').EntityType<any, string>} CoachType */
+/** @typedef {import('../../../platform/domain-kit/entities.js').EntityType<any, any>} NoticedType */
 /** @typedef {[Json, string]} Register */
 /** @typedef {import('../../../platform/domain-kit/refusals.js').NoticeContent} NoticeContent */
+/** @typedef {import('../../../platform/domain-kit/refusals.js').NoticeDelta} NoticeDelta */
 /**
- * A Coach record as a notice holds it: its newest life and the newest register of each field it wrote, and whether it
- * made the record.
- * @typedef {{ type: CoachType, id: string, made: boolean, life: [string, string] | null, registers: Record<string, Register> }} CarriedCoachRecord
+ * A record as a refusal's notice holds it: its newest life, the newest register of each field it wrote and the last text
+ * of each text field, whether it made the record, and the scope it was written in, null where the notice does not say.
+ * @typedef {{ type: NoticedType, id: string, record: import('../../../platform/domain-kit/entities.js').RecordID, scope: string | null,
+ *   made: boolean, life: [string, string] | null, registers: Record<string, Register>, texts: Record<string, string> }} NoticedRecord
  */
+
+// §8.2 What a refusal's notice holds, record by record, of the types asked for, read from its deltas and its predictions
+// alike, the refused entry's first and then each dependent depth first. The engine keeps a folded dependent's scope only
+// where it or its source carries predictions, so a record's scope is the notice's for the refused entry itself, a
+// prediction's or a scoped dependent's, and null otherwise. A record the notice made is nowhere else, but for one in
+// `landed`, made by an entry the refusal made an orphan and the server then took. `commands` are the commands it holds.
+export class NoticeRecords {
+  /** @param {readonly NoticedRecord[]} records @param {readonly { name: string, args: Record<string, Json> }[]} commands */
+  constructor(records, commands) {
+    this.records = Object.freeze([...records]);
+    this.commands = Object.freeze([...commands]);
+    Object.freeze(this);
+  }
+
+  /**
+   * @param {import('../../../platform/domain-kit/refusals.js').Notice} notice
+   * @param {readonly NoticedType[]} types
+   * @param {readonly Subject[]} [landed]
+   */
+  static of(notice, types, landed = []) {
+    const took = new Set(landed.map(({ t, id }) => jcs([t, id])));
+    /** @type {Map<string, NoticedRecord>} */
+    const found = new Map();
+    /** @type {{ name: string, args: Record<string, Json> }[]} */
+    const commands = [];
+    const newest = (/** @type {string | undefined} */ a, /** @type {string} */ b) => a === undefined || Stamp.compare(b, a) >= 0;
+    /** @param {NoticeDelta} delta @param {string | null} scope */
+    const take = (delta, scope) => {
+      const type = types.find((each) => each.type === delta.t);
+      if (type === undefined) return;
+      const key = jcs([delta.t, delta.id]);
+      const held = found.get(key) ?? { type, id: String(delta.id), record: delta.id, scope, made: false, life: null, registers: {}, texts: {} };
+      const registers = { ...held.registers };
+      for (const [name, register] of Object.entries(delta.f ?? {})) if (newest(registers[name]?.[1], register[1])) registers[name] = register;
+      const texts = { ...held.texts };
+      for (const [name, text] of Object.entries(delta.x ?? {})) texts[name] = typeof text === 'string' ? text : text.text;
+      const life = delta.life !== undefined && newest(held.life?.[1], delta.life[1]) ? delta.life : held.life;
+      const making = delta.life?.[0] === 'alive' && delta.born === delta.life[1] && !took.has(key);
+      found.set(key, { ...held, scope: held.scope ?? scope, made: held.made || making, life, registers, texts });
+    };
+    /** @param {NoticeContent & { scope?: string, predictions?: { scope: string, d: NoticeDelta[] }[] }} content @param {string | null} scope */
+    const walk = (content, scope) => {
+      const here = content.scope ?? scope;
+      for (const delta of content.d ?? []) take(delta, here);
+      for (const prediction of content.predictions ?? []) for (const delta of prediction.d ?? []) take(delta, prediction.scope ?? null);
+      if (content.cmd) commands.push(content.cmd);
+      for (const dependent of content.dependents ?? []) walk(dependent, null);
+    };
+    walk(notice.content, notice.scope);
+    return new NoticeRecords([...found.values()], commands);
+  }
+}
 
 // Coach's record types, in the order a write makes them: a conversation before its messages, a message before the
 // proposal and the write fates that name it.
@@ -477,11 +531,9 @@ const COACH_TYPES = Object.freeze([CoachThread, CoachMessage, CoachProposal, Coa
 
 // The Coach records (roadmap-coach.md §9) a refused creation's notice holds about the roadmap `tree` it would have
 // created: each conversation and proposal that names it, each message of those conversations or carrying one of those
-// proposals, and the write fates of those messages, read from the notice's deltas and predictions alike. `others` are the
-// Coach records it holds about anything else. A record the notice made is nowhere else, but for one in `landed`, made by
-// an entry the refusal made an orphan and the server then took, which the device reads from the server as it stands.
+// proposals, and the write fates of those messages. `others` are the Coach records it holds about anything else.
 export class CarriedConversations {
-  /** @param {readonly CarriedCoachRecord[]} records @param {readonly CarriedCoachRecord[]} others */
+  /** @param {readonly NoticedRecord[]} records @param {readonly NoticedRecord[]} others */
   constructor(records, others) {
     this.records = Object.freeze([...records]);
     this.others = Object.freeze([...others]);
@@ -498,40 +550,17 @@ export class CarriedConversations {
    * @param {readonly Subject[]} [landed]
    */
   static of(notice, tree, landed = []) {
-    const took = new Set(landed.map(({ t, id }) => jcs([t, id])));
-    /** @type {Map<string, CarriedCoachRecord>} */
-    const found = new Map();
-    const newest = (/** @type {string | undefined} */ a, /** @type {string} */ b) => a === undefined || Stamp.compare(b, a) >= 0;
-    /** @param {import('../../../platform/domain-kit/refusals.js').NoticeDelta} delta */
-    const take = (delta) => {
-      const type = COACH_TYPES.find((each) => each.type === delta.t);
-      if (type === undefined) return;
-      const key = jcs([delta.t, delta.id]);
-      const held = found.get(key) ?? { type, id: String(delta.id), made: false, life: null, registers: {} };
-      const registers = { ...held.registers };
-      for (const [name, register] of Object.entries(delta.f ?? {})) if (newest(registers[name]?.[1], register[1])) registers[name] = register;
-      const life = delta.life !== undefined && newest(held.life?.[1], delta.life[1]) ? delta.life : held.life;
-      const making = delta.life?.[0] === 'alive' && delta.born === delta.life[1] && !took.has(key);
-      found.set(key, { type, id: held.id, made: held.made || making, life, registers });
-    };
-    /** @param {NoticeContent & { predictions?: { scope: string, d: import('../../../platform/domain-kit/refusals.js').NoticeDelta[] }[] }} content */
-    const walk = (content) => {
-      for (const delta of content.d ?? []) take(delta);
-      for (const prediction of content.predictions ?? []) for (const delta of prediction.d ?? []) take(delta);
-      for (const dependent of content.dependents ?? []) walk(dependent);
-    };
-    walk(notice.content);
-    const all = [...found.values()];
-    const value = (/** @type {CarriedCoachRecord} */ record, /** @type {string} */ name) => record.registers[name]?.[0];
-    const about = (/** @type {CoachType} */ type) => new Set(all.filter((record) => record.type === type && value(record, 'treeId') === tree).map((record) => record.id));
+    const all = [...NoticeRecords.of(notice, COACH_TYPES, landed).records];
+    const value = (/** @type {NoticedRecord} */ record, /** @type {string} */ name) => record.registers[name]?.[0];
+    const about = (/** @type {NoticedType} */ type) => new Set(all.filter((record) => record.type === type && value(record, 'treeId') === tree).map((record) => record.id));
     const threads = about(CoachThread);
     const proposals = about(CoachProposal);
     const messages = new Set(all.filter((record) => record.type === CoachMessage
       && (threads.has(String(value(record, 'threadId'))) || proposals.has(String(value(record, 'proposalId'))))).map((record) => record.id));
-    /** @type {Map<CoachType, Set<string>>} */
-    const carriedOf = new Map(/** @type {[CoachType, Set<string>][]} */ ([[CoachThread, threads], [CoachProposal, proposals], [CoachMessage, messages]]));
-    const ours = (/** @type {CarriedCoachRecord} */ record) => carriedOf.get(record.type)?.has(record.id) ?? messages.has(String(value(record, 'messageId')));
-    const rank = (/** @type {CoachType} */ type) => COACH_TYPES.indexOf(type);
+    /** @type {Map<NoticedType, Set<string>>} */
+    const carriedOf = new Map(/** @type {[NoticedType, Set<string>][]} */ ([[CoachThread, threads], [CoachProposal, proposals], [CoachMessage, messages]]));
+    const ours = (/** @type {NoticedRecord} */ record) => carriedOf.get(record.type)?.has(record.id) ?? messages.has(String(value(record, 'messageId')));
+    const rank = (/** @type {NoticedType} */ type) => COACH_TYPES.indexOf(type);
     const ordered = all.sort((a, b) => rank(a.type) - rank(b.type) || compareText(a.id, b.id));
     return new CarriedConversations(ordered.filter(ours), ordered.filter((record) => !ours(record)));
   }
@@ -556,7 +585,7 @@ export class CarryConversations {
   /** @param {ActReader} read */
   load(read) {
     return read.inScope(RoadmapScopes.account, (account) => {
-      const holding = (/** @type {CarriedCoachRecord} */ record) => {
+      const holding = (/** @type {NoticedRecord} */ record) => {
         const repository = account.repository(record.type);
         const drawn = repository.record(record.id, 'drawn');
         const held = repository.record(record.id, 'stored') !== undefined || repository.spentBorn(new Id(record.id, record.type)) !== null;
