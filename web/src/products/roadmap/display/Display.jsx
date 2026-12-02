@@ -98,28 +98,14 @@ function chipsThatFit(widths, { room, gap, more }) {
   return fitting;
 }
 
-// The room on the row's tools for the chips and their +N: the tools' width less every other tool and the gap beside each.
-// `widths` holds each kind's chip at its own width, as the unseen ruler draws them.
-function measureSpace({ tools, own, ruler }) {
-  const width = (element) => element.getBoundingClientRect().width;
-  const gap = parseFloat(getComputedStyle(tools).columnGap);
-  const others = [...tools.children].filter((child) => !own.includes(child) && child.getClientRects().length > 0);
-  const marks = [...ruler.children];
-  return {
-    room: others.reduce((left, other) => left - width(other) - gap, width(tools)),
-    gap,
-    more: width(marks.at(-1)),
-    widths: Object.fromEntries(marks.slice(0, -1).map((mark) => [mark.dataset.hue, width(mark)])),
-  };
-}
-
 const sameSpace = (a, b) => a.room === b.room && a.gap === b.gap && a.more === b.more
   && Object.keys(a.widths).length === Object.keys(b.widths).length
   && Object.entries(b.widths).every(([hue, width]) => a.widths[hue] === width);
 
 // One removable chip per kind while they fit the room the row's tools leave, the rest folded into a final +N that opens
-// Display. The room is measured again whenever the tools change size or what they hold, Find unfolding among them. A
-// removed chip hands focus to what takes its place: the next chip, else +N, else Display ⌄.
+// Display. That room is the tools' width less every other tool and the gap beside each, measured again whenever the tools
+// change size or what they hold, Find unfolding among them; the unseen ruler holds each chip at its own width. A removed
+// chip hands focus to what takes its place: the next chip, else +N, else Display ⌄.
 function KindChips({ kinds, query, onQuery, opener }) {
   const tools = useContext(RowTools);
   const list = useRef(null);
@@ -130,10 +116,21 @@ function KindChips({ kinds, query, onQuery, opener }) {
   const widths = kinds.map((kind) => space?.widths[kind.hue] ?? 0);
   const shown = space ? chipsThatFit(widths, space) : kinds.length;
   const folded = kinds.length - shown;
+  const basis = widths.slice(0, shown).reduce((sum, width) => sum + width, 0) + (space?.gap ?? 0) * Math.max(shown - 1, 0);
 
   const measure = useCallback(() => {
     if (!tools) return;
-    const measured = measureSpace({ tools, own: [list.current, more.current, ruler.current], ruler: ruler.current });
+    const width = (element) => element.getBoundingClientRect().width;
+    const gap = parseFloat(getComputedStyle(tools).columnGap);
+    const own = [list.current, more.current, ruler.current];
+    const others = [...tools.children].filter((child) => !own.includes(child) && child.getClientRects().length > 0);
+    const marks = [...ruler.current.children];
+    const measured = {
+      room: others.reduce((left, other) => left - width(other) - gap, width(tools)),
+      gap,
+      more: width(marks.at(-1)),
+      widths: Object.fromEntries(marks.slice(0, -1).map((mark) => [mark.dataset.hue, width(mark)])),
+    };
     setSpace((current) => (current && sameSpace(current, measured) ? current : measured));
   }, [tools]);
 
@@ -153,8 +150,7 @@ function KindChips({ kinds, query, onQuery, opener }) {
 
   return (
     <>
-      <div ref={list} className="st-display-chips"
-        style={{ flexBasis: widths.slice(0, shown).reduce((sum, width) => sum + width, 0) + (space?.gap ?? 0) * Math.max(shown - 1, 0) }}>
+      <div ref={list} className="st-display-chips" style={{ flexBasis: basis }}>
         {kinds.slice(0, shown).map((kind, index) => (
           <button key={kind.hue} type="button" className="st-display-chip" aria-label={removeFilter({ kind: kind.label })}
             onClick={() => {
