@@ -5,7 +5,7 @@ import { Avatar, Button } from '../../design-system';
 import { track } from '../../telemetry/beacon.js';
 import { listGrants, revokeGrant } from '../auth/OAuthClient.js';
 import { summarizeScope } from '../auth/scopes.js';
-import { RowConfirm, Section, SettingsToast, styles } from './Section.jsx';
+import { RowConfirm, Section, styles, useSettingsToast } from './Section.jsx';
 import { relativeTime, shortDate } from './format.js';
 import { t } from '../i18n/settings/index.js';
 
@@ -14,7 +14,7 @@ export function ConnectedToolsSection() {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0); // bump to re-run the load after a failure
   const [confirming, setConfirming] = useState(null); // clientId mid-confirm
-  const [toast, setToast] = useState(null);
+  const say = useSettingsToast();
 
   useEffect(() => {
     let alive = true;
@@ -32,10 +32,10 @@ export function ConnectedToolsSection() {
       await revokeGrant(grant.clientId);
       track('connected_tool_disconnect', { outcome: 'disconnected' });
       setGrants((rows) => rows.filter((row) => row.clientId !== grant.clientId));
-      setToast(t('shell.connectedTools.disconnected', { name: grant.name }));
+      say(t('shell.connectedTools.disconnected', { name: grant.name }));
     } catch {
       track('connected_tool_disconnect', { outcome: 'failed' });
-      setToast(t('shell.connectedTools.disconnectFailed', { name: grant.name }));
+      say(t('shell.connectedTools.disconnectFailed', { name: grant.name }));
     }
   };
 
@@ -73,8 +73,6 @@ export function ConnectedToolsSection() {
       ))}
 
       <a href="#/connect" style={styles.dashedRow}>{t('shell.connectedTools.connectAnother')}</a>
-
-      <SettingsToast message={toast} onDone={() => setToast(null)} />
     </Section>
   );
 }

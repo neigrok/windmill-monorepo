@@ -12,8 +12,8 @@ import { roadmapRoutes } from '../../../src/products/roadmap/routes.js';
 import { elementsOf, loadScreen, renderHook, textOf } from '../../products/gym/harness.mjs';
 import { navigationBrowser } from '../navigationBrowser.mjs';
 
-// The page as the reader meets it, top to bottom: the heading, each line and button, and each section by its name, a
-// product's sections by the registration they come from. `replica` is the copy the tab draws: the anon one, an account's
+// The page as the reader meets it, top to bottom, inside the one toast host every section speaks through: the heading, each
+// line and button, and each section by its name, a product's sections by the registration they come from. `replica` is the copy the tab draws: the anon one, an account's
 // (`bound`), or none while the engine opens.
 async function page(t, auth, replica = null) {
   navigationBrowser(t, { href: '/app/settings' });
@@ -49,6 +49,7 @@ async function page(t, auth, replica = null) {
 test('signed out, the page opens on the browser\'s copy: a way to sign in, then training log, roadmaps and journal', async (t) => {
   const { read, signIn } = await page(t, { status: 'ghost', user: null }, { state: 'anon', account: null });
   assert.deepEqual(read, [
+    'SettingsToasts',
     '# Settings',
     'Sign in for your profile, sessions and connected tools.',
     '[Sign in] primary sm',
@@ -62,6 +63,7 @@ test('signed out, the page opens on the browser\'s copy: a way to sign in, then 
 test('signed in, the page is the account\'s: its own sections around every product section, in their zones', async (t) => {
   const { read } = await page(t, { status: 'signed-in', user: { id: 'A', name: 'Ada', email: 'ada@example.com' } }, { state: 'bound', account: 'A' });
   assert.deepEqual(read, [
+    'SettingsToasts',
     '# Account settings',
     'ProfileSection',
     'PlanSection',
@@ -80,12 +82,12 @@ test('signed in, the page is the account\'s: its own sections around every produ
 });
 
 test('while the seat is unknown the page holds its title alone, the account\'s where this browser last held one', async (t) => {
-  assert.deepEqual((await page(t, { status: 'loading', user: null })).read, ['# Settings']);
-  assert.deepEqual((await page(t, { status: 'loading', user: { id: 'A', email: 'ada@example.com' } })).read, ['# Account settings']);
+  assert.deepEqual((await page(t, { status: 'loading', user: null })).read, ['SettingsToasts', '# Settings']);
+  assert.deepEqual((await page(t, { status: 'loading', user: { id: 'A', email: 'ada@example.com' } })).read, ['SettingsToasts', '# Account settings']);
 });
 
 test('a lapsed session\'s page, signed out over the account\'s copy, holds a way to sign in and no product section', async (t) => {
-  const signInAlone = ['# Settings', 'Sign in for your profile, sessions and connected tools.', '[Sign in] primary sm'];
+  const signInAlone = ['SettingsToasts', '# Settings', 'Sign in for your profile, sessions and connected tools.', '[Sign in] primary sm'];
   assert.deepEqual((await page(t, { status: 'ghost', user: null }, { state: 'bound', account: 'A' })).read, signInAlone);
   assert.deepEqual((await page(t, { status: 'ghost', user: null })).read, signInAlone, 'nor while no copy is drawn');
 });

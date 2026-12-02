@@ -5,7 +5,7 @@ import { Button } from '../../design-system';
 import { track } from '../../telemetry/beacon.js';
 import { listMcpKeys, revokeMcpKey } from '../auth/McpKeyClient.js';
 import { McpKeyPanel } from '../connect/McpKeyPanel.jsx';
-import { RowConfirm, Section, SettingsToast, styles } from './Section.jsx';
+import { RowConfirm, Section, styles, useSettingsToast } from './Section.jsx';
 import { mcpKeyMeta } from './format.js';
 import { t } from '../i18n/settings/index.js';
 
@@ -15,7 +15,7 @@ export function ApiKeysSection() {
   const [attempt, setAttempt] = useState(0); // bump to re-run the load
   const [confirming, setConfirming] = useState(null); // key id mid-confirm
   const [creating, setCreating] = useState(false);
-  const [toast, setToast] = useState(null);
+  const say = useSettingsToast();
 
   useEffect(() => {
     let alive = true;
@@ -34,10 +34,10 @@ export function ApiKeysSection() {
       await revokeMcpKey(key.id);
       track('api_key_revoke', { outcome: 'revoked' });
       setKeys((rows) => rows.filter((row) => row.id !== key.id));
-      setToast(key.name ? t('shell.apiKeys.revokedNamed', { name: key.name }) : t('shell.apiKeys.revoked'));
+      say(key.name ? t('shell.apiKeys.revokedNamed', { name: key.name }) : t('shell.apiKeys.revoked'));
     } catch {
       track('api_key_revoke', { outcome: 'failed' });
-      setToast(key.name ? t('shell.apiKeys.revokeFailedNamed', { name: key.name }) : t('shell.apiKeys.revokeFailed'));
+      say(key.name ? t('shell.apiKeys.revokeFailedNamed', { name: key.name }) : t('shell.apiKeys.revokeFailed'));
     }
   };
 
@@ -78,8 +78,6 @@ export function ApiKeysSection() {
       ) : (
         <button type="button" style={styles.dashedRow} onClick={() => setCreating(true)}>{t('shell.apiKeys.create')}</button>
       )}
-
-      <SettingsToast message={toast} onDone={() => setToast(null)} />
     </Section>
   );
 }

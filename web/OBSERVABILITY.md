@@ -809,8 +809,9 @@ independently. Both re-read on window focus. Unexpected read failures report to 
 Settings' account sections and Connect's API key tell each write a person makes through `track` (`POST /v1/events`):
 which act, on which page where two pages make it, and how it ended. No key, tool, device, name or email enters an
 event. None of these reports to Sentry: the server logs each write it answers as its own `write` line, and a write that
-never reached it is `outcome: failed` here alone. `test/shell/settings/observability.test.mjs` holds every event the
-settings and connect pages tell to a row below or in Plan and AI allowance's table.
+never reached it is `outcome: failed` here alone. Settings says what a write did in one toast for the page, the newer
+replacing the older. `test/shell/settings/observability.test.mjs` holds every event the settings and connect pages tell to
+a row below or in Plan and AI allowance's table.
 
 | Step | Event | Allowlisted props |
 |---|---|---|

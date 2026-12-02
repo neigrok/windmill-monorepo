@@ -385,3 +385,29 @@ test('ending sessions tells session_revoke for another device and this one, and 
       { name: 'session_revoke', props: { session: 'this_device', outcome: 'signed_out' } },
     ] });
 });
+
+test('one toast at a time: a disconnect inside a revoke\'s hold replaces its toast and stands its own whole hold', async (t) => {
+  const page = await settings(t, account());
+  await page.evaluate(() => {
+    const shown = () => [...document.body.querySelectorAll(':scope > div:not(#root)')].map((dock) => dock.innerText);
+    window.docks = [];
+    window.shownToasts = shown;
+    new MutationObserver(() => window.docks.push({ at: performance.now(), shown: shown() }))
+      .observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  for (const [name, act, said] of [['Codex on my laptop', 'Revoke', '"Codex on my laptop" revoked.'], ['Cursor', 'Disconnect', 'Cursor disconnected.']]) {
+    const row = rowOf(page, name);
+    await row.getByRole('button', { name: act }).click();
+    await row.getByRole('button', { name: act }).click();
+    await page.getByText(said, { exact: true }).waitFor();
+  }
+  const together = await page.evaluate(() => window.shownToasts());
+  await page.waitForFunction(() => window.shownToasts().length === 0, null, { timeout: 10000 });
+  const docks = await page.evaluate(() => window.docks);
+  const first = (words) => docks.find((dock) => dock.shown.includes(words)).at;
+  const gone = docks.findLast((dock) => dock.shown.length > 0);
+  const left = docks.find((dock) => dock.at > gone.at && dock.shown.length === 0).at;
+  assert.deepEqual({ together, newerAfterOlder: first('Cursor disconnected.') > first('"Codex on my laptop" revoked.'),
+    newerHeldWhole: left - first('Cursor disconnected.') >= 2500 },
+  { together: ['Cursor disconnected.'], newerAfterOlder: true, newerHeldWhole: true });
+});

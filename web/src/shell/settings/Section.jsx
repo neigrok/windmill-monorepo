@@ -1,6 +1,6 @@
 // A titled block, the style tokens and parts every settings section lays its rows out with, and the seat the page is drawn for.
 
-import React, { useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Toast } from '../../design-system';
 import { useAuth } from '../auth/AuthProvider.jsx';
@@ -134,17 +134,33 @@ const confirm = { flexBasis: '100%', display: 'flex', alignItems: 'center', just
 const confirmWarning = { fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' };
 const confirmAnswers = { display: 'flex', alignItems: 'center', gap: 8 };
 
-// What a section's write did, said at the foot of the screen until it has been read. The page scrolls inside the shell's
-// room, whose layout containment would hold a fixed dock to the page's own top and carry it off with the scroll, so the
-// toast stands in the document.
-export function SettingsToast({ message, onDone }) {
+const ToastVoice = createContext(null);
+
+// The page's one toast: what the latest write did, said at the foot of the screen for 2.6 seconds; a newer one replaces it
+// and holds its own time. The page scrolls inside the shell's room, whose layout containment would hold a fixed dock to the
+// page's own top and carry it off with the scroll, so the toast stands in the document.
+export function SettingsToasts({ children }) {
+  const [toast, setToast] = useState(null); // { message, id }
+  const say = useCallback((message) => setToast((shown) => ({ message, id: (shown?.id ?? 0) + 1 })), []);
   useEffect(() => {
-    if (!message) return undefined;
-    const timer = setTimeout(onDone, TOAST_HOLD_MS);
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(null), TOAST_HOLD_MS);
     return () => clearTimeout(timer);
-  }, [message]);
-  if (!message) return null;
-  return createPortal(<div style={toastDock}><Toast tone="info" onClose={onDone}>{message}</Toast></div>, document.body);
+  }, [toast]);
+  return (
+    <ToastVoice.Provider value={say}>
+      {children}
+      {toast && createPortal(
+        <div style={toastDock}><Toast key={toast.id} tone="info" onClose={() => setToast(null)}>{toast.message}</Toast></div>,
+        document.body,
+      )}
+    </ToastVoice.Provider>
+  );
+}
+
+// What a section's write says, through the page's one toast.
+export function useSettingsToast() {
+  return useContext(ToastVoice);
 }
 
 const TOAST_HOLD_MS = 2600;
