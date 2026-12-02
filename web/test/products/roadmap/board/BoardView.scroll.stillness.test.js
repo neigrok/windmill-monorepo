@@ -1,0 +1,95 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { withBrowserErrors } from '../browserFixture.js';
+import { createBoardScrollHost, holdsStill, scrollTo } from './boardScrollHost.js';
+
+const host = createBoardScrollHost('stillness');
+after(host.close);
+
+for (const { width, height, breakpoint } of [
+  { width: 1440, height: 900, breakpoint: 'desktop' },
+  { width: 1000, height: 900, breakpoint: 'tablet' },
+]) {
+  test(`Chromium ${width}: nothing in view moves as a 10,000-step Board's cards settle, and a climb brings every column back to its place`, async (t) => {
+    const { page } = await host.openCap({ width, height }, breakpoint);
+    try {
+      await withBrowserErrors(page, async () => {
+        if (breakpoint === 'tablet') await page.getByRole('button', { name: 'Show Done' }).click();
+        await page.getByRole('button', { name: 'Show all 4,000' }).click();
+        await page.evaluate(() => window.settle());
+        await scrollTo(page, 'top');
+        const atRest = await page.evaluate(() => window.firstCards());
+
+        const watches = await holdsStill(page);
+        t.diagnostic(`${width}: stillness ${JSON.stringify(watches)}`);
+        assert.deepEqual(watches.map(({ worst, scrolled }) => ({ worst: worst <= 1, scrolled })), watches.map(() => ({ worst: true, scrolled: 0 })));
+        assert.ok(watches.slice(1).some(({ changes }) => changes > 0), 'stepping up rendered cards above the view');
+        if (breakpoint === 'desktop') {
+          await page.evaluate(() => {
+            const view = window.scrollers()[0].getBoundingClientRect();
+            [...document.querySelectorAll('[data-column="locked"] .st-board-card')].find((card) => card.getBoundingClientRect().top > view.top + 100).focus();
+          });
+          await page.keyboard.press('End');
+          await page.waitForFunction(() => document.activeElement.dataset.stepId === 'l3999');
+          await page.evaluate(() => window.settle());
+          assert.deepEqual(await page.evaluate(() => window.focusedStanding()), { step: 'l3999', clearOfHeading: true, clearOfBottom: true });
+        }
+        await page.evaluate(() => window.climb());
+        assert.deepEqual(await page.evaluate(() => window.firstCards()), atRest);
+
+        await holdsStill(page);
+        await page.evaluate(() => window.find('399'));
+        await page.evaluate(() => window.settle());
+        await page.evaluate(() => window.climb());
+        assert.deepEqual({ rendered: await page.evaluate(() => window.rendered()), first: await page.evaluate(() => window.firstCards()) },
+          { rendered: breakpoint === 'tablet' ? { locked: 0, upNext: 2, done: 14 } : { locked: 14, upNext: 2, done: 14 }, first: atRest });
+        await page.evaluate(() => window.find(''));
+        await page.evaluate(() => window.settle());
+
+        await page.locator('[data-column="done"] .st-board-card').first().focus();
+        await page.keyboard.press('End');
+        await page.waitForFunction(() => document.activeElement.dataset.stepId === 'd0');
+        await page.evaluate(() => window.settle());
+        assert.deepEqual(await page.evaluate(() => window.focusedStanding()), { step: 'd0', clearOfHeading: true, clearOfBottom: true });
+        await page.keyboard.press('Home');
+        await page.waitForFunction(() => document.activeElement.dataset.stepId === 'd3999');
+        await page.evaluate(() => window.settle());
+        assert.deepEqual(await page.evaluate(() => window.focusedStanding()), { step: 'd3999', clearOfHeading: true, clearOfBottom: true });
+      });
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+// WebKit renders a settle before it announces the wheel's scroll; the run still takes it up. What is left is the run easing
+// back into place as the view rises, a few px a notch.
+for (const engine of ['chromium', 'webkit']) {
+  test(`${engine} 1440: a slow wheel up from deep among unmeasured cards moves no card in view beyond the scroll but for the ease-back`, async (t) => {
+    const { page } = await host.openCap({ width: 1440, height: 900 }, 'desktop', { engine });
+    try {
+      await withBrowserErrors(page, async () => {
+        await page.getByRole('button', { name: 'Show all 4,000' }).click();
+        const box = await page.evaluate(async () => {
+          const scroller = window.scrollers()[0];
+          scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) / 2;
+          await window.settle();
+          const view = scroller.getBoundingClientRect();
+          return [view.left + view.width / 2, view.top + view.height / 2];
+        });
+        await page.mouse.move(box[0], box[1]);
+        await page.evaluate(() => window.watchSlip());
+        for (let notch = 0; notch < 30; notch += 1) {
+          await page.mouse.wheel(0, -350);
+          await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+        }
+        await page.evaluate(() => window.settle());
+        const slip = await page.evaluate(() => window.stopSlip());
+        t.diagnostic(`${engine} 1440 slow wheel up: worst slip ${slip.worst} px, ${slip.over20} frames over 20 px`);
+        assert.deepEqual({ over20: slip.over20, easeBackOnly: slip.worst <= 10 }, { over20: 0, easeBackOnly: true });
+      });
+    } finally {
+      await page.close();
+    }
+  });
+}

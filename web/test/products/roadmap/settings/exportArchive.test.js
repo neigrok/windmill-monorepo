@@ -210,7 +210,7 @@ function fieldsOf({ name, text }) {
   };
 }
 
-test('with the switch on, Settings and the row export a roadmap with a subtree, kinds, marks, links, a guide and a workspace from the device’s copy into the document today’s export makes of it', async (t) => {
+test('with the switch on, Settings and the head export a roadmap with a subtree, kinds, marks, links, a guide and a workspace from the device’s copy into the document today’s export makes of it', async (t) => {
   const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
   t.after(() => a.close());
   const { tree: knot, steps: { bowline } } = committed(await a.runner.runAct(new CreateRoadmap('Learn to knot', {
@@ -304,26 +304,26 @@ test('with the switch on, Settings and the row export a roadmap with a subtree, 
   assert.deepEqual(replica, today);
   assert.deepEqual(settings.replica[0], settings.today[0], 'the two archives are the same bytes');
 
-  // The row exports the room's own picture: the reading's of roadmap's own sync, and the reading of the device's copy
-  // where the switch is on.
-  const verbs = await closuresIn('room/useRowVerbs.js');
-  const exportFromRow = ({ seed, overlay }) => {
+  // The head's Export takes the room's own picture: the reading's of roadmap's own sync, and the reading of the device's
+  // copy where the switch is on.
+  const verbs = await closuresIn('room/useHeadVerbs.js');
+  const exportFromHead = ({ seed, overlay }) => {
     const files = [];
-    verbs.callback('exportFromRow', { phone: false, projectionRef: { current: seed }, boardTree: new SkillTree(seed), completed: overlay.completed,
+    verbs.callback('exportRoadmap', { projectionRef: { current: seed }, boardTree: new SkillTree(seed), completed: overlay.completed,
       buildRoadmapExport, downloadExport: (file) => files.push(file), reportRoadmapFailure: (operation) => assert.fail(operation), track: () => {} })();
     return files;
   };
   for (const treeId of [sail, subtree]) {
     const lattice = new LatticeReading({ treeId, demo: false, shared: false, demotion: false, known: { current: new Map() }, room: null });
-    const fromToday = exportFromRow(await lattice.read({ signal: new AbortController().signal }));
+    const fromToday = exportFromHead(await lattice.read({ signal: new AbortController().signal }));
     lattice.close();
     const reading = new ReplicaReading({ treeId, timers: a.env.timers, session,
       repository: { loadProgress: async () => assert.fail('an owner reads their own marks'), loadActivity: async () => [] } });
-    const fromReplica = exportFromRow(await reading.read({ signal: new AbortController().signal }));
+    const fromReplica = exportFromHead(await reading.read({ signal: new AbortController().signal }));
     reading.close();
     assert.deepEqual(fromReplica.map(fieldsOf), fromToday.map(fieldsOf));
     assert.deepEqual(fromReplica, fromToday);
-    if (treeId === sail) assert.deepEqual(fromToday, today.slice(0, 1), 'the row and Settings export the roadmap alike');
+    if (treeId === sail) assert.deepEqual(fromToday, today.slice(0, 1), 'the head and Settings export the roadmap alike');
     else assert.deepEqual(fromToday, [{ name: `leave-the-dock-${subtree.slice(2, 10)}.md`,
       text: '# Leave the dock\n<!-- windmill:roadmap 2 -->\n- [x] Cast off the lines <!-- windmill:kind terracotta Build -->\n  - Coil the ropes' }]);
   }

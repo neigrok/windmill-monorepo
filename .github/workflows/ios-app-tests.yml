@@ -81,20 +81,21 @@ jobs:
       - name: Stamp the checkout by content
         run: python3 Tools/stamp_checkout.py "$GITHUB_WORKSPACE"
 
-      # A build cache is the day's and the Xcode build's, so a new Xcode starts from none of the old one's products.
+      # A build cache is the commit's and the Xcode build's. Main saves one for each commit it builds and keeps the newest, so
+      # a pull request starts from main's last build, and a new Xcode from none of the old one's products.
       - name: Name the App's build cache
         id: build-key
         run: |
           xcode=$(xcodebuild -version | awk '/Build version/ {print $3}')
           echo "family=ios-app-build-$xcode-" >> "$GITHUB_OUTPUT"
-          echo "today=ios-app-build-$xcode-$(date -u +%F)" >> "$GITHUB_OUTPUT"
+          echo "commit=ios-app-build-$xcode-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Restore the App's last build
         id: build-cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/ios-app-build
-          key: ${{ steps.build-key.outputs.today }}
+          key: ${{ steps.build-key.outputs.commit }}
           restore-keys: ${{ steps.build-key.outputs.family }}
 
       # A cold build on a runner takes 7 to 12 minutes; one that stalls fails at the limit rather than at the job's.
@@ -121,14 +122,14 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/ios-app-build
-          key: ${{ steps.build-key.outputs.today }}
+          key: ${{ steps.build-key.outputs.commit }}
 
       # The repository's Actions cache is shared and full, so main keeps one App build: the one it just saved.
       - name: Drop the App's older builds
         if: github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 Tools/ci_github.py prune-caches ios-app-build- "${{ steps.build-key.outputs.today }}"
+        run: python3 Tools/ci_github.py prune-caches ios-app-build- "${{ steps.build-key.outputs.commit }}"
 
       # An artifact keeps no file modes, so the products travel as a tar.
       - name: Package the App's tests
@@ -212,14 +213,15 @@ jobs:
         if: inputs.run == 'pull-request'
         run: python3 Tools/stamp_checkout.py "$GITHUB_WORKSPACE"
 
-      # A build cache is the day's and the Xcode build's, so a new Xcode starts from none of the old one's products.
+      # A build cache is the commit's and the Xcode build's. Main saves one for each commit it builds and keeps the newest, so
+      # a pull request starts from main's last build, and a new Xcode from none of the old one's products.
       - name: Name the App's build cache
         id: build-key
         if: inputs.run == 'pull-request'
         run: |
           xcode=$(xcodebuild -version | awk '/Build version/ {print $3}')
           echo "family=ios-app-build-$xcode-" >> "$GITHUB_OUTPUT"
-          echo "today=ios-app-build-$xcode-$(date -u +%F)" >> "$GITHUB_OUTPUT"
+          echo "commit=ios-app-build-$xcode-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Restore the App's last build
         id: build-cache
@@ -227,7 +229,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/ios-app-build
-          key: ${{ steps.build-key.outputs.today }}
+          key: ${{ steps.build-key.outputs.commit }}
           restore-keys: ${{ steps.build-key.outputs.family }}
 
       # The build finishes and releases its memory before the first test launches the app.

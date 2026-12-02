@@ -97,13 +97,21 @@
   line-height: 25px;
 }
 
+/* The roadmap's name as I.01 and I.11 draw it. An owner's sits in its menu's pill, which stands 8px out into the row's
+   margin so the name starts at the row's edge as a reader's does. */
 .st-roadmap-title {
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 700 24px/32px var(--font-text);
+  font: 600 20px/28px var(--font-text);
+  letter-spacing: -0.28px;
   color: var(--text-primary);
+}
+
+.st-roadmap-switcher {
+  min-width: 0;
+  margin-left: -8px;
 }
 
 .st-roadmap-progress {
@@ -126,7 +134,6 @@
   flex: 1;
 }
 
-.st-roadmap-icon,
 .st-roadmap-chip {
   flex-shrink: 0;
   display: inline-flex;
@@ -144,10 +151,6 @@
   white-space: nowrap;
 }
 
-.st-roadmap-icon {
-  width: 44px;
-}
-
 .st-roadmap-chip {
   gap: 8px;
   padding: 0 14px;
@@ -158,28 +161,6 @@
 
 .st-roadmap-chip > svg {
   color: var(--text-secondary);
-}
-
-.st-roadmap-ask > svg {
-  color: var(--color-brand);
-}
-
-.st-roadmap-icon:hover,
-.st-roadmap-icon[aria-expanded="true"],
-.st-roadmap-icon[aria-pressed="true"] {
-  background: var(--color-brand-soft);
-}
-
-.st-roadmap-fork {
-  padding: 0 16px;
-  border-color: var(--color-brand);
-  border-radius: var(--radius-md);
-  background: var(--color-brand);
-  color: var(--text-on-accent);
-}
-
-.st-roadmap-fork > svg {
-  color: inherit;
 }
 
 .st-roadmap-identity button:focus-visible {
@@ -266,7 +247,6 @@
   flex-shrink: 0;
 }
 
-.st-roadmap-menu,
 .st-roadmap-next {
   position: absolute;
   top: calc(100% + 6px);
@@ -276,40 +256,6 @@
   border-radius: 16px;
   background: var(--surface-card);
   box-shadow: var(--shadow-lg);
-}
-
-.st-roadmap-menu {
-  width: 262px;
-  padding: 8px;
-}
-
-.st-roadmap-menu > button {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 46px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-primary);
-  text-align: left;
-  cursor: pointer;
-  font: 600 14px/20px var(--font-text);
-}
-
-.st-roadmap-menu > button > svg {
-  flex-shrink: 0;
-  color: var(--text-secondary);
-}
-
-.st-roadmap-menu > button > span {
-  flex: 1;
-}
-
-.st-roadmap-menu > button:hover {
-  background: var(--surface-sunken);
 }
 
 .st-roadmap-next {
@@ -385,7 +331,8 @@
 }
 
 .st-roadmap-identity--phone .st-roadmap-title {
-  font-size: 20px;
+  font: 700 20px/32px var(--font-text);
+  letter-spacing: normal;
 }
 
 .st-roadmap-title-button {
@@ -398,6 +345,25 @@
   background: none;
   text-align: left;
   cursor: pointer;
+}
+
+/* The phone's title opens its sheet: the name, cut short where it must, and the ⌄ that says so. */
+.st-roadmap-title-words {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.st-roadmap-title-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.st-roadmap-title-words > svg {
+  flex: none;
+  color: var(--text-secondary);
 }
 
 .st-roadmap-identity--phone .st-roadmap-progress {
@@ -534,42 +500,12 @@
   padding-bottom: 12px;
 }
 
-.st-board-sheet.st-roadmap-sheet--activity-entry,
-.st-board-sheet.st-roadmap-sheet--activity {
-  height: 611px;
-}
-
-.st-board-sheet.st-roadmap-sheet--activity {
-  overflow: hidden;
-}
-
-.st-roadmap-sheet--activity > .st-board-sheet-heading {
-  flex-shrink: 0;
-  gap: 4px;
-}
-
-.st-roadmap-sheet-back {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.st-roadmap-sheet-activity {
-  flex: 1;
-  margin: 0 -16px;
-  padding: 0 16px;
-  min-height: 0;
-  overflow-y: auto;
-  touch-action: pan-y;
+/* From 744px each view names itself beside its glyph. */
+.st-board-switch--wide .st-board-switch-option {
+  width: auto;
+  gap: 6px;
+  padding: 0 14px 0 12px;
+  font: 500 13px/18px var(--font-text);
 }
 
 .st-graph-unavailable {
@@ -788,10 +724,4 @@
     bottom: var(--space-8);
     width: calc(100% - var(--space-8));
   }
-}
-
-/* Coach in the phone's roadmap sheet, in Ask AI's place. */
-.st-roadmap-sheet-verbs .st-roadmap-sheet-coach {
-  background: var(--color-brand-soft);
-  color: var(--color-brand);
 }

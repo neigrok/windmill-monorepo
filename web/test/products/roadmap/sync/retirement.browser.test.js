@@ -300,7 +300,7 @@ test('Chromium: a retired write door stands the room offline, waits out the dial
   const { context, page, errors } = await openRoom();
   try {
     backend.retired = true;
-    await page.getByRole('button', { name: 'Share', exact: true }).click();
+    await page.getByRole('banner').getByRole('button', { name: 'Share roadmap', exact: true }).click();
     await page.getByRole('button', { name: 'Make private', exact: true }).click();
     await page.getByRole('alert').filter({ hasText: 'Network request failed' }).waitFor();
     await page.waitForFunction(() => window.session.phase === 'offline' && window.session.ws === null);

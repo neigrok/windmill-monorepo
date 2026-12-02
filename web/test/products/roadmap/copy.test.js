@@ -420,14 +420,12 @@ test('approved workspace gaps have one pinned string each', async () => {
   assert.equal(HISTORY_EMPTY, 'No changes yet');
 });
 
-test('copy — roadmap verbs and sheet labels match the wave 6 contract', () => {
+test('copy — roadmap verbs and sheet labels match the head\'s words (Roadmap I.05, I.06)', () => {
   assert.deepEqual(ROADMAP_VERBS, {
     askAI: 'Ask AI',
-    share: 'Share',
     shareRoadmap: 'Share roadmap',
-    more: 'More',
     export: 'Export',
-    settings: 'Settings',
+    roadmapSettings: 'Roadmap settings',
     keyboardShortcuts: 'Keyboard shortcuts',
     fork: 'Fork',
     activity: 'Activity',

@@ -11,8 +11,13 @@ const { BoardQuery } = await import('../../../../src/products/roadmap/board/Boar
 const render = (props) => renderToStaticMarkup(React.createElement(FindStep, { query: new BoardQuery(), onQuery: () => {}, ...props }))
   .replace(/<svg[^>]*>.*?<\/svg>/g, '<svg/>');
 
+// Where the room shows tooltips, Find names itself and its key in one; a phone's field has none.
+const named = (control) => `<span style="position:relative;display:inline-flex">${control}</span>`;
+
 test('FindStep folded: an empty query renders the named 44px trigger', () => {
-  assert.equal(render({ folded: true }), '<button type="button" class="st-board-find-toggle" aria-label="Find a step" aria-keyshortcuts="/" title="Find a step"><svg/></button>');
+  const trigger = '<button type="button" class="st-board-find-toggle" aria-label="Find a step" aria-keyshortcuts="/"><svg/></button>';
+  assert.equal(render({ folded: true }), named(trigger));
+  assert.equal(render({ folded: true, tooltip: false }), trigger);
 });
 
 test('FindStep folded: an active query retains the ordinary field markup', () => {
@@ -20,7 +25,7 @@ test('FindStep folded: an active query retains the ordinary field markup', () =>
   assert.equal(render({ query, folded: true }), render({ query }));
 });
 
-test('FindStep default: the existing wide and phone fields keep their markup', () => {
-  assert.equal(render(), '<div class="st-board-find st-board-find--wide "><svg/><input class="st-board-find-input" type="search" placeholder="Find a step" aria-label="Find a step" aria-keyshortcuts="/" enterKeyHint="search" autoComplete="off" spellcheck="false" value=""/><kbd class="st-board-keycap" aria-hidden="true">/</kbd></div>');
+test('FindStep default: the wide field draws no key of its own, and the phone field keeps its markup', () => {
+  assert.equal(render(), named('<div class="st-board-find st-board-find--wide "><svg/><input class="st-board-find-input" type="search" placeholder="Find a step" aria-label="Find a step" aria-keyshortcuts="/" enterKeyHint="search" autoComplete="off" spellcheck="false" value=""/></div>'));
   assert.equal(render({ phone: true }), '<div class="st-board-find st-board-find--phone "><svg/><input class="st-board-find-input" type="search" placeholder="Find a step" aria-label="Find a step" aria-keyshortcuts="/" enterKeyHint="search" autoComplete="off" spellcheck="false" value=""/></div>');
 });

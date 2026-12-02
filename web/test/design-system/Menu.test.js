@@ -39,7 +39,7 @@ test('the menu is closed until its opener is pressed, and the opener says so', a
   assert.equal(opener().props['aria-expanded'], false);
   assert.equal(findByClass(menu.tree, 'wm-menu-list').length, 0);
 
-  opener().props.onClick();
+  opener().props.onClick({ detail: 1 });
   assert.equal(opener().props['aria-expanded'], true);
   const list = findByClass(menu.tree, 'wm-menu-list');
   assert.equal(list.length, 1);
@@ -48,7 +48,7 @@ test('the menu is closed until its opener is pressed, and the opener says so', a
   assert.deepEqual(drawn.map(textOf), ['Duplicate', 'Delete']);
   assert.deepEqual(drawn.map((each) => each.props.role), ['menuitem', 'menuitem']);
 
-  opener().props.onClick();
+  opener().props.onClick({ detail: 1 });
   assert.equal(opener().props['aria-expanded'], false, 'the opener toggles');
 });
 
@@ -57,7 +57,7 @@ test('an item runs its act and closes the menu in the same press', async (t) => 
   const { Menu } = await loadScreen('design-system/core/Menu.jsx');
   const ran = [];
   const menu = renderHook(t, () => Menu({ label: 'More', items: items(ran) }));
-  findByClass(menu.tree, 'wm-menu-open')[0].props.onClick();
+  findByClass(menu.tree, 'wm-menu-open')[0].props.onClick({ detail: 1 });
   findByClass(menu.tree, 'wm-menu-item')[1].props.onClick();
   assert.deepEqual(ran, ['Delete']);
   assert.equal(findByClass(menu.tree, 'wm-menu-list').length, 0);
@@ -67,7 +67,7 @@ test('Escape and a pointer outside close it, and the listeners live only while i
   const win = listeningWindow();
   const { Menu } = await loadScreen('design-system/core/Menu.jsx');
   const menu = renderHook(t, () => Menu({ label: 'More', items: items([]) }));
-  const open = () => findByClass(menu.tree, 'wm-menu-open')[0].props.onClick();
+  const open = () => findByClass(menu.tree, 'wm-menu-open')[0].props.onClick({ detail: 1 });
   const isOpen = () => findByClass(menu.tree, 'wm-menu-list').length === 1;
   assert.equal(win.count('keydown'), 0);
   assert.equal(win.count('pointerdown'), 0);
@@ -104,7 +104,7 @@ test('a row\'s keys are its aria-keyshortcuts and a key mark at its end with mod
     { label: 'Coach', keys: 'Meta+K', run: () => ran.push('Coach') },
     { label: 'Keyboard shortcuts', keys: '?', run: () => ran.push('Keyboard shortcuts') },
   ] }));
-  findByClass(menu.tree, 'wm-menu-open')[0].props.onClick();
+  findByClass(menu.tree, 'wm-menu-open')[0].props.onClick({ detail: 1 });
   const drawn = elementsOf(findByClass(menu.tree, 'wm-menu-list')[0]).filter((element) => ['menuitem', 'separator'].includes(element.props.role))
     .map((element) => {
       if (element.props.role === 'separator') return { type: element.type, className: element.props.className, children: element.props.children };
@@ -136,7 +136,7 @@ test('rows are keyed by their id, so two rows may share a label', async (t) => {
     { id: 'export-b', label: 'Export', run: () => ran.push('export-b') },
     { label: 'Settings', run: () => ran.push('settings') },
   ] }));
-  findByClass(menu.tree, 'wm-menu-open')[0].props.onClick();
+  findByClass(menu.tree, 'wm-menu-open')[0].props.onClick({ detail: 1 });
   assert.deepEqual(findByClass(menu.tree, 'wm-menu-list')[0].props.children.map((row) => row.key), ['export-a', 'export-b', 'Settings']);
   findByClass(menu.tree, 'wm-menu-item')[1].props.onClick();
   assert.deepEqual(ran, ['export-b']);
@@ -153,12 +153,12 @@ test('an opener the caller draws is handed the menu\'s wiring and whether its li
   };
   const menu = renderHook(t, () => Menu({ label: 'More actions', items: items([]), opener }));
   assert.equal(findByClass(menu.tree, 'wm-menu-open').length, 0);
-  const wiring = (open) => ({ 'aria-label': 'More actions', 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: handed.at(-1).onClick, open });
+  const wiring = (open) => ({ 'aria-label': 'More actions', 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: handed.at(-1).onClick, onKeyDown: handed.at(-1).onKeyDown, open });
   assert.deepEqual(handed.at(-1), wiring(false));
-  findByClass(menu.tree, 'mine')[0].props.onClick();
+  findByClass(menu.tree, 'mine')[0].props.onClick({ detail: 1 });
   assert.deepEqual(handed.at(-1), wiring(true));
   assert.deepEqual(findByClass(menu.tree, 'wm-menu-item').map(textOf), ['Duplicate', 'Delete']);
-  findByClass(menu.tree, 'mine')[0].props.onClick();
+  findByClass(menu.tree, 'mine')[0].props.onClick({ detail: 1 });
   assert.deepEqual(handed.at(-1), wiring(false));
   assert.equal(findByClass(menu.tree, 'wm-menu-list').length, 0);
 });
@@ -173,4 +173,17 @@ test('the menu paints off the shared roles alone, and gym reaches it through the
   const block = css.slice(css.indexOf('.wm-menu {'));
   assert.equal(/--gym-/.test(block), false, 'no product token in the design system');
   assert.equal(fs.readFileSync(path.join(DS, 'index.js'), 'utf8').includes("export { Menu } from './core/Menu.jsx';"), true);
+});
+
+test('a menu tells its caller each time its list opens, from a press or the keyboard, and never as it closes', async (t) => {
+  listeningWindow();
+  const { Menu } = await loadScreen('design-system/core/Menu.jsx');
+  const opened = [];
+  const menu = renderHook(t, () => Menu({ label: 'More', items: items([]), onOpen: () => opened.push('open') }));
+  const opener = () => findByClass(menu.tree, 'wm-menu-open')[0];
+  opener().props.onClick({ detail: 1 });
+  opener().props.onClick({ detail: 1 });
+  opener().props.onKeyDown({ key: 'ArrowDown', preventDefault() {} });
+  opener().props.onKeyDown({ key: 'ArrowDown', preventDefault() {} });
+  assert.deepEqual(opened, ['open', 'open'], 'the press that closes it and the arrow on an open menu tell nothing');
 });

@@ -177,7 +177,7 @@ locally, over a derived data folder or a package's `.build`. The App's unit test
 probe build, the layering test and the Release build share one package checkout per app, under `WM_SOURCE_PACKAGES`.
 On main the job keeps those checkouts and Sentry's frameworks in the Actions cache for every iOS job that builds an app, keyed
 on the App's and SyncProbe's `project.yml` and the packages' `Package.resolved`; a job that misses resolves them from
-the network. Main's first run of the day also keeps two builds, keyed by the day and the Xcode build: the Sync, Agent,
+the network. Each main run also keeps two builds, keyed by the commit and the Xcode build: the Sync, Agent,
 WindmillKit and engine-surface `.build` folders with the Release build, and the App's test build. Every job that builds
 starts from the newest of them after `App/Tools/stamp_checkout.py` sets each tracked file's modification time from its
 git blob, so it compiles only the files whose content differs from that build's; headers and module maps take the

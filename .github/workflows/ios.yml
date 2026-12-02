@@ -123,10 +123,11 @@ jobs:
           key: ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}
           restore-keys: ios-source-packages-
 
-      # Main's first run of the day keeps the Sync, Agent, WindmillKit and engine-surface package builds and the Release
+      # Each main run keeps the Sync, Agent, WindmillKit and engine-surface package builds and the Release
       # build: the most minutes saved for each gigabyte of the repository's shared cache. Every file's time comes from its
       # content, so a build over them compiles only what changed since; a miss builds everything. A build cache is the
-      # day's and the Xcode build's, so a new Xcode starts from none of the old one's products.
+      # commit's and the Xcode build's, so a pull request starts from main's last build, and a new Xcode from none of the
+      # old one's products.
       - name: Stamp the checkout by content
         working-directory: apps/ios/App
         run: python3 Tools/stamp_checkout.py "$GITHUB_WORKSPACE"
@@ -136,7 +137,7 @@ jobs:
         run: |
           xcode=$(xcodebuild -version | awk '/Build version/ {print $3}')
           echo "family=ios-packages-build-$xcode-" >> "$GITHUB_OUTPUT"
-          echo "today=ios-packages-build-$xcode-$(date -u +%F)" >> "$GITHUB_OUTPUT"
+          echo "commit=ios-packages-build-$xcode-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Restore the last builds
         id: build-cache
@@ -148,7 +149,7 @@ jobs:
             apps/ios/WindmillKit/.build
             apps/ios/SyncTestingSurface/.build
             ${{ runner.temp }}/app-release
-          key: ${{ steps.build-key.outputs.today }}
+          key: ${{ steps.build-key.outputs.commit }}
           restore-keys: ${{ steps.build-key.outputs.family }}
 
       # Sources/SyncSchema is generated from the product registries and checked in; a stale file fails here.
@@ -317,7 +318,7 @@ jobs:
             apps/ios/WindmillKit/.build
             apps/ios/SyncTestingSurface/.build
             ${{ runner.temp }}/app-release
-          key: ${{ steps.build-key.outputs.today }}
+          key: ${{ steps.build-key.outputs.commit }}
 
       - name: Keep the package checkouts
         if: github.ref == 'refs/heads/main' && steps.packages.outputs.cache-hit != 'true'
@@ -335,7 +336,7 @@ jobs:
           BUILDS_HIT: ${{ steps.build-cache.outputs.cache-hit }}
           PACKAGES_HIT: ${{ steps.packages.outputs.cache-hit }}
         run: |
-          if [ "$BUILDS_HIT" != true ]; then python3 Tools/ci_github.py prune-caches ios-packages-build- "${{ steps.build-key.outputs.today }}"; fi
+          if [ "$BUILDS_HIT" != true ]; then python3 Tools/ci_github.py prune-caches ios-packages-build- "${{ steps.build-key.outputs.commit }}"; fi
           if [ "$PACKAGES_HIT" != true ]; then python3 Tools/ci_github.py prune-caches ios-source-packages- "ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}"; fi
 
   app:

@@ -50,6 +50,7 @@ import { syncSession } from '/src/platform/sync/session.js';
 import { roadmapRoutes } from '/src/products/roadmap/routes.js';
 import { roadmapCoachOf } from '/src/products/roadmap/coach/roadmapCoach.js';
 import { readNavigation, subscribeNavigation } from '/src/shell/navigation.js';
+import { RoomActions, useRoomActions } from '/src/shell/roomActions.jsx';
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';
 import { StepDraftProvider, StepDraftNotice } from '/src/products/roadmap/step/StepDraftProvider.jsx';
 import { DocumentDataScope } from '/src/shell/auth/accountChange.js';
@@ -100,6 +101,13 @@ if (params.has('seed')) {
 }
 const scope = new DocumentDataScope({ invalidate: () => stepDraftSession(document, { create: false })?.invalidate() });
 scope.reconcile(engine);
+// The Shell's head as far as Coach meets it: the room's verbs, its ✦ among them, published through the head's lease.
+function Head() {
+  const actions = useRoomActions();
+  return React.createElement('header', { className: 'wm-head' + (actions.length ? ' wm-head--actions' : '') },
+    React.createElement('span', null), React.createElement('span', null),
+    React.createElement('div', { className: 'wm-head-end' }, actions.length > 0 && React.createElement(RoomActions, { actions })));
+}
 function Room() {
   const [location, setLocation] = React.useState(readNavigation);
   React.useEffect(() => subscribeNavigation(() => setLocation(readNavigation())), []);
@@ -109,7 +117,7 @@ function Room() {
 createRoot(document.getElementById('root')).render(React.createElement(ProductSessions, {
   dataScope: scope.read, products: [{ session: { Provider: StepDraftProvider, Notice: StepDraftNotice } }],
 }, React.createElement('div', { className: 'wm-page-frame wm-shell', 'data-brand': 'roadmap', 'data-theme': theme },
-  React.createElement('header', { className: 'wm-head wm-head--shared' }),
+  React.createElement(Head),
   React.createElement('div', { className: 'wm-page-content wm-room' }, React.createElement('main', { className: 'wm-room-content' }, React.createElement(Room))))));
 window.mounted = true;
 `;

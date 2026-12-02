@@ -8,7 +8,7 @@ import { Check, ChevronDown, Trash2 } from 'lucide-react';
 import './controls.css';
 import { readNavigation, subscribeNavigation } from '../../../shell/navigation.js';
 import { track } from '../../../telemetry/beacon.js';
-import { Button } from '../../../design-system';
+import { Button, Tooltip } from '../../../design-system';
 import { KIND_CSS, hueOf, prefersReducedMotion } from '../theme.js';
 import { focusableElements, wrapTab } from '../../../design-system/feedback/dialogFocus.js';
 import { usePopoverDismissal } from '../popoverDismissal.js';
@@ -274,15 +274,17 @@ export function FindStep({ query, onQuery, phone = false, folded = false, toolti
     input.current.blur();
   };
 
+  // Its key is named in its tooltip, where the room shows one, and only while the field waits for a press.
+  const named = (control) => (tooltip && !phone ? <Tooltip label={LABELS.findStep} keys="/" side="bottom" disabled={expanded || typed}>{control}</Tooltip> : control);
+
   if (folded && !expanded && !typed) {
-    return (
+    return named(
       <button
         ref={setToggle}
         type="button"
         className="st-board-find-toggle"
         aria-label={LABELS.findStep}
         aria-keyshortcuts="/"
-        title={tooltip ? LABELS.findStep : undefined}
         onClick={() => {
           flushSync(() => setExpanded(true));
           input.current?.focus();
@@ -290,11 +292,11 @@ export function FindStep({ query, onQuery, phone = false, folded = false, toolti
         }}
       >
         <SearchGlyph />
-      </button>
+      </button>,
     );
   }
 
-  return (
+  return named(
     <div className={`st-board-find ${phone ? 'st-board-find--phone' : 'st-board-find--wide'} ${typed ? 'is-typed' : ''}`}>
       {phone ? <PhoneSearchGlyph /> : <SearchGlyph />}
       <input
@@ -333,8 +335,7 @@ export function FindStep({ query, onQuery, phone = false, folded = false, toolti
           {phone ? <SmallCrossGlyph /> : <CrossGlyph />}
         </button>
       )}
-      {!typed && !phone && <kbd className="st-board-keycap" aria-hidden>/</kbd>}
-    </div>
+    </div>,
   );
 }
 

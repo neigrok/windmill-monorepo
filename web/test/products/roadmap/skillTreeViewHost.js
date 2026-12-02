@@ -321,7 +321,7 @@ export function hostTest(name, run) {
   });
 }
 
-export async function openHost({ browserName = 'chromium', width = 1440, height = 1000, role = 'owner', surface = 'tree', milestone = false, single = false, crash = false, crashBoard = false, runtimeBoardCrash = false, demo = false, clipboardRefused = false, draftNavigation = false, large = false, empty = false, shell = false, legend = false, fixedClock = false, described = false, allDone = false, broad = false, coached = false, manyTrees = false, touch = false, motion = false, appUrl = false, pathOnly = false, storageRefused = false, longTitle = false, noWebgl2 = false, born = false, sceneFailure = false, address = null, auth = null, loadFailure = false, deviceTrees = false, workspace = null } = {}) {
+export async function openHost({ browserName = 'chromium', width = 1440, height = 1000, role = 'owner', surface = 'tree', milestone = false, single = false, crash = false, crashBoard = false, runtimeBoardCrash = false, demo = false, clipboardRefused = false, draftNavigation = false, large = false, empty = false, shell = false, legend = false, fixedClock = false, described = false, allDone = false, broad = false, coached = false, manyTrees = false, touch = false, motion = false, appUrl = false, pathOnly = false, storageRefused = false, longTitle = false, noWebgl2 = false, born = false, sceneFailure = false, address = null, auth = null, loadFailure = false, deviceTrees = false, workspace = null, subtree = false } = {}) {
   await ready;
   const page = await browsers.get(browserName).newPage({ viewport: { width, height }, reducedMotion: motion ? 'no-preference' : 'reduce', hasTouch: touch });
   page.setDefaultTimeout(firstPage ? 15000 : 5000);
@@ -373,7 +373,10 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
       if (allDone) for (const node of data.nodes) node.status = 'complete';
       if (broad) data.nodes.push(...structuredClone(BROAD_NODES));
       if (coached) data.nodes.push(structuredClone(COACHED_NODE));
-      body = { data, root: 't_sail', parent: null, path: [], depth: 0, mine: role !== 'reader', visibility: 'public' };
+      // A sub-roadmap is the one a step of its parent owns, the place its read answers naming that step.
+      const place = subtree ? { root: 't_root', parent: { tree: 't_root', step: 'sail' }, path: [{ tree: 't_root', step: 'sail', title: 'Sailing' }], depth: 1 }
+        : { root: 't_sail', parent: null, path: [], depth: 0 };
+      body = { data, ...place, mine: role !== 'reader', visibility: 'public' };
     }
     if (path === '/v1/trees') {
       const others = manyTrees ? Array.from({ length: 11 }, (_, index) => ({ id: `t_many_${index}`, title: `Spanish chapter ${index}`, done: 0, total: 5, dominantKind: 'olive' })) : [];
@@ -425,4 +428,13 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
     await page.clock.pauseAt(new Date('2026-11-03T12:00:00Z'));
   }
   return { page, errors, requests };
+}
+
+// The Shell's head over the room, in a host opened with `shell`: a verb's own control where the head shows one, and the ⋯
+// that holds the rest (every verb under 760px).
+export const headControl = (page, name) => page.getByRole('banner').getByRole('button', { name, exact: true });
+export const headMore = (page) => page.getByRole('banner').locator('[data-room-actions-more]:visible');
+export async function chooseInHead(page, name, input = 'click') {
+  await headMore(page)[input]();
+  await page.getByRole('menu').getByRole('menuitem', { name, exact: true })[input]();
 }

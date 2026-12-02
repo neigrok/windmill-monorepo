@@ -39,6 +39,7 @@ import { SyncSession } from '/src/products/roadmap/sync/SyncSession.js';
 import { SyncStore } from '/src/products/roadmap/sync/SyncStore.js';
 import { SkillTreeView } from '/src/products/roadmap/SkillTreeView.jsx';
 import { YourRoadmaps } from '/src/products/roadmap/identity/YourRoadmaps.jsx';
+import { RoomActions, useRoomActions } from '/src/shell/roomActions.jsx';
 import { readNavigation, subscribeNavigation } from '/src/shell/navigation.js';
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';
 import { StepDraftProvider, StepDraftNotice } from '/src/products/roadmap/step/StepDraftProvider.jsx';
@@ -148,9 +149,15 @@ function Host() {
   const shown = path.startsWith('#/app/') ? path.slice('#/app/'.length) : tree;
   return React.createElement(SkillTreeView, { key: shown, treeId: shown, replica: params.get('replica') === 'on' });
 }
+// The Shell's head as far as the room reaches it: the verbs the room publishes through the head's lease. The room's root
+// stands over it here, so a test sends its press straight to the head's button.
+function Head() {
+  const actions = useRoomActions();
+  return React.createElement('header', null, actions.length > 0 && React.createElement(RoomActions, { actions }));
+}
 createRoot(document.getElementById('root')).render(React.createElement(ProductSessions, {
   dataScope: scope.read, products: [{ session: { Provider: StepDraftProvider, Notice: StepDraftNotice } }],
-}, React.createElement(Host)));
+}, React.createElement(React.Fragment, null, React.createElement(Head), React.createElement(Host))));
 `;
 
 const auth = `
@@ -494,7 +501,7 @@ async function makeAndTakeBack(context, { replica, landed = null }) {
     if (replica) await page.waitForFunction((count) => window.events.filter(({ name }) => name === 'roadmap_undo').length === count, count);
   };
   const create = async (label) => {
-    await page.locator('.st-roadmap-identity').getByRole('button', { name: 'New step', exact: true }).click();
+    await page.getByRole('banner').getByRole('button', { name: 'New step', exact: true }).dispatchEvent('click');
     const composer = page.getByRole('dialog', { name: 'New step', exact: true });
     await composer.locator('input').first().fill(label);
     await composer.getByRole('button', { name: 'Create step', exact: true }).click();
@@ -549,12 +556,12 @@ test('with the switch on the owner’s step gestures, their toasts’ Undo and t
     const lattice = await makeAndTakeBack(today, { replica: false });
     const events = [
       'roadmap_view_open {"view":"board","band":"desktop","role":"owner","door":"default","trees":"none"}',
-      'roadmap_verb {"verb":"newStep","door":"row","view":"board","band":"desktop"}',
+      'roadmap_verb {"verb":"newStep","door":"head","view":"board","band":"desktop"}',
       'roadmap_board_create {"step":"open","door":"verbs","view":"board"}',
       'roadmap_board_create {"step":"saved","column":"upNext","filterCleared":false}',
       'roadmap_board_undo {"act":"create"}',
       'roadmap_undo {"action":"undo","outcome":"applied"}',
-      'roadmap_verb {"verb":"newStep","door":"row","view":"board","band":"desktop"}',
+      'roadmap_verb {"verb":"newStep","door":"head","view":"board","band":"desktop"}',
       'roadmap_board_create {"step":"open","door":"verbs","view":"board"}',
       'roadmap_board_create {"step":"saved","column":"upNext","filterCleared":false}',
       'roadmap_board_undo {"act":"undoKey"}',
@@ -621,7 +628,7 @@ test('with the switch on the owner is told once, under the card and on the step�
       issues: window.issues }));
     // A new step that needs `after`, made in the room's composer: answers the id the domain gave it.
     const create = async (label, after) => {
-      await page.locator('.st-roadmap-identity').getByRole('button', { name: 'New step', exact: true }).click();
+      await page.getByRole('banner').getByRole('button', { name: 'New step', exact: true }).dispatchEvent('click');
       const composer = page.getByRole('dialog', { name: 'New step', exact: true });
       await composer.locator('input').first().fill(label);
       await composer.locator('.st-board-draft-needs').click();
@@ -919,7 +926,7 @@ test('with the switch on a gesture the domain refuses shows no success: a loop i
     await page.locator('.st-board-toast', { hasText: 'This would create a loop' }).waitFor({ state: 'detached', timeout: 15000 });
 
     await page.getByRole('button', { name: 'Board', exact: true }).click();
-    await page.locator('.st-roadmap-identity').getByRole('button', { name: 'New step', exact: true }).click();
+    await page.getByRole('banner').getByRole('button', { name: 'New step', exact: true }).dispatchEvent('click');
     const composer = page.getByRole('dialog', { name: 'New step', exact: true });
     await composer.locator('input').first().fill('x'.repeat(201));
     await composer.getByRole('button', { name: 'Create step', exact: true }).click();

@@ -28,11 +28,9 @@ const tree = new SkillTree({ id: 'sail', title: 'Learn to sail', nodes: [
 ] });
 const cards = new Board(tree, { completed: new Set() }).upNext.cards;
 const record = (verb) => () => window.calls.push({ verb,
-  menu: document.querySelectorAll('.st-roadmap-menu').length,
   popover: document.querySelectorAll('.st-roadmap-next').length,
   focused: document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent,
 });
-const callbacks = Object.fromEntries(['AskAI', 'Share', 'NewStep', 'Export', 'Settings', 'Shortcuts', 'Fork'].map((name) => ['on' + name, record(name)]));
 const listTrees = () => Promise.resolve([]);
 const sheet = { current: { id: 'sail', title: 'Learn to sail', done: 3, total: 8, dominantKind: 'sky' }, listTrees,
   onPickTree: record('pick'), onNewRoadmap: record('new'), onBrowse: record('browse') };
@@ -53,14 +51,13 @@ function Room({ initial }) {
   window.patch = (change) => setOptions((current) => ({ ...current, ...change }));
   const props = { band: 'desktop', fullDesktop, role: 'owner', view: 'board', title: 'Learn to sail', progress: { done: 3, total: 8 },
     onSwitchView: (view) => setOptions((current) => ({ ...current, view })),
-    find: { query, onQuery: setQuery }, ...callbacks,
+    find: { query, onQuery: setQuery },
     sheet, next: options.view === 'tree' ? { count: cards.length, cards, onOpen: (id) => { window.picked = id; record('next')(); } } : null,
     onBottom: reportBottom, ...options };
   if (options.switcher) props.switcher = React.createElement(TreeSwitcher, { current: { ...sheet.current, title: props.title }, listTrees });
-  if (options.activity) props.onActivity = record('Activity');
+  if (options.guide) props.guide = React.createElement('button', { type: 'button', className: 'guide-stand-in' }, 'Guide');
   if (options.noFind) props.find = null;
   if (options.noNext) props.next = null;
-  if (options.noVerbs) for (const key of Object.keys(callbacks)) props[key] = null;
   if (options.manyNext) props.next = { count: 30, cards: Array.from({ length: 30 }, (_, index) => ({ ...cards[0], id: 'step-' + index })), onOpen: record('next') };
   return React.createElement('div', { ref: frame, style: { position: 'relative', top: 50, height: 'calc(100vh - 50px)', '--content-safe-area-top': '0px' } },
     React.createElement(RoadmapIdentity, props),
@@ -137,7 +134,7 @@ const names = (page) => page.locator('.st-roadmap-identity button').evaluateAll(
 test('Chromium: tablet Board loading holds an inert name placeholder without guessing a title', async () => {
   for (const width of [744, 1023, 1024]) {
     const band = width < 1024 ? 'tablet' : 'desktop';
-    const page = await openRow(width, { band, view: 'board', role: 'reader', loading: true, noFind: true, noVerbs: true });
+    const page = await openRow(width, { band, view: 'board', role: 'reader', loading: true, noFind: true });
     try {
       await page.evaluate(() => window.patch({ title: undefined, progress: null }));
       const placeholder = page.locator('.st-roadmap-title-skeleton');
@@ -169,7 +166,7 @@ test('Chromium: tablet Board loading holds an inert name placeholder without gue
 });
 
 test('Chromium: tablet identity, filter placeholders and loading rail align under the row', async () => {
-  const page = await openRow(744, { band: 'tablet', view: 'board', role: 'reader', loading: true, board: true, boardLoading: true, noFind: true, noVerbs: true });
+  const page = await openRow(744, { band: 'tablet', view: 'board', role: 'reader', loading: true, board: true, boardLoading: true, noFind: true });
   try {
     await page.evaluate(() => window.patch({ title: undefined, progress: null }));
     await page.locator('.st-roadmap-title-skeleton').waitFor();
@@ -198,13 +195,12 @@ for (const width of [1440, 1024, 744]) {
       try {
         await withBrowserErrors(page, async () => {
           const foldedFind = width < 1280 ? ['Find a step'] : [];
-          const actions = role === 'reader' ? ['Share', 'Fork'] : width === 744 ? ['New step', 'More'] : ['Ask AI', 'Share', 'New step', 'More'];
-          assert.deepEqual(await names(page), ['Board', 'Graph', ...foldedFind, ...actions]);
+          assert.deepEqual(await names(page), ['Board', 'Graph', ...foldedFind], 'the room\'s verbs are the head\'s');
+          assert.deepEqual(await page.locator('.st-board-switch-option').allTextContents(), ['Board', 'Graph'], 'each view names itself');
           assert.equal(await page.getByRole('searchbox', { name: 'Find a step' }).count(), width >= 1280 ? 1 : 0);
           assert.equal(await page.locator('.st-roadmap-progress').getAttribute('aria-label'), '3 of 8 steps done');
           assert.equal(await page.locator('.st-roadmap-progress').textContent(), '3/8');
           assert.equal(await page.locator('.st-roadmap-identity').evaluate((row) => row.scrollWidth <= row.clientWidth), true);
-          assert.deepEqual(await page.locator('.st-roadmap-icon').evaluateAll((buttons) => buttons.map((button) => [button.getBoundingClientRect().width, button.getBoundingClientRect().height])), actions.filter((name) => ['Ask AI', 'Share', 'More'].includes(name) && !(name === 'Ask AI' && width >= 1280)).map(() => [44, 44]));
           assert.deepEqual(await page.evaluate(() => ({ reported: window.bottom, local: document.querySelector('.st-roadmap-identity').offsetHeight, viewport: document.querySelector('.st-roadmap-identity').getBoundingClientRect().bottom })), { reported: 64, local: 64, viewport: 114 });
         });
       } finally { await page.close(); }
@@ -212,20 +208,31 @@ for (const width of [1440, 1024, 744]) {
   }
 }
 
-test('Chromium: 1279 folds Find and Ask AI, 1280 exposes the field and keycap without remounting the row', async () => {
+test('Chromium: 1279 folds Find, 1280 exposes the field without remounting the row, and either names / in its tooltip', async () => {
   const page = await openRow(1279);
+  const tooltip = () => page.locator('.st-roadmap-identity span[style*="position: absolute"]').evaluateAll((tips) => tips.map((tip) => ({ text: tip.textContent, key: tip.querySelector('kbd')?.textContent ?? null })));
   try {
     await withBrowserErrors(page, async () => {
-      assert.deepEqual([await page.locator('.st-board-find-toggle').count(), await page.locator('.st-roadmap-ask kbd').count()], [1, 0]);
+      await page.locator('.st-board-find-toggle').hover();
+      assert.deepEqual(await tooltip(), [{ text: 'Find a step/', key: '/' }]);
+      assert.equal(await page.locator('.st-board-find-toggle').getAttribute('aria-keyshortcuts'), '/');
       await page.locator('.st-board-find-toggle').focus();
       await page.setViewportSize({ width: 1280, height: 900 });
       await page.getByRole('searchbox', { name: 'Find a step' }).waitFor();
-      assert.deepEqual([await page.locator('.st-board-find-toggle').count(), await page.locator('.st-roadmap-ask kbd').allTextContents(), await focus(page)], [0, ['⌘K'], 'Find a step']);
+      assert.deepEqual([await page.locator('.st-board-find-toggle').count(), await focus(page)], [0, 'Find a step']);
       await page.setViewportSize({ width: 1279, height: 900 });
-      await page.waitForFunction(() => document.querySelectorAll('.st-roadmap-ask kbd').length === 0);
       assert.deepEqual([await page.getByRole('searchbox').count(), await focus(page)], [1, 'Find a step']);
       await page.keyboard.press('Escape');
       await page.locator('.st-board-find-toggle').waitFor();
+      await page.setViewportSize({ width: 1280, height: 900 });
+      const field = page.getByRole('searchbox', { name: 'Find a step' });
+      await field.waitFor();
+      assert.equal(await page.locator('.st-board-find kbd').count(), 0, 'the field draws no key of its own');
+      await page.getByRole('button', { name: 'Outside' }).click();
+      await field.hover();
+      assert.deepEqual(await tooltip(), [{ text: 'Find a step/', key: '/' }]);
+      await field.focus();
+      assert.deepEqual(await tooltip(), [], 'and steps aside while the field takes words');
     });
   } finally { await page.close(); }
 });
@@ -262,72 +269,28 @@ test('Chromium: folded Find focuses, clears before folding, retains active searc
   } finally { await page.close(); }
 });
 
-test('Chromium: More loops arrow focus, Escape and Tab close, and an item closes before its act', async () => {
-  const page = await openRow(744, { band: 'tablet' });
-  try {
-    await withBrowserErrors(page, async () => {
-      const more = page.getByRole('button', { name: 'More', exact: true });
-      await more.click();
-      assert.deepEqual(await page.getByRole('menuitem').allTextContents(), ['Ask AI⌘K', 'Share roadmap', 'Export', 'Settings', 'Keyboard shortcuts?']);
-      assert.equal(await focus(page), 'Ask AI⌘K');
-      await page.keyboard.press('ArrowUp');
-      assert.equal(await focus(page), 'Keyboard shortcuts?');
-      await page.keyboard.press('ArrowDown');
-      assert.equal(await focus(page), 'Ask AI⌘K');
-      await page.keyboard.press('Escape');
-      assert.deepEqual([await page.getByRole('menu').count(), await focus(page)], [0, 'More']);
-      await more.click();
-      await page.keyboard.press('Tab');
-      assert.deepEqual([await page.getByRole('menu').count(), await focus(page)], [0, 'Outside']);
-      await more.click();
-      await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
-      assert.deepEqual(await page.evaluate(() => window.calls), [{ verb: 'Export', menu: 0, popover: 0, focused: 'More' }]);
-      await more.click();
-      await page.mouse.click(400, 500);
-      assert.deepEqual([await page.getByRole('menu').count(), await focus(page)], [0, 'More']);
-      await more.click();
-      await page.getByRole('button', { name: 'Outside' }).click();
-      assert.equal(await page.getByRole('menu').count(), 0);
-      await more.click();
-      await page.evaluate(() => window.patch({ role: 'reader' }));
-      await page.waitForFunction(() => document.querySelector('.st-roadmap-identity').dataset.role === 'reader');
-      assert.equal(await page.getByRole('menu').count(), 0);
-      await page.evaluate(() => window.patch({ role: 'owner' }));
-      await more.waitFor();
-      assert.equal(await page.getByRole('menu').count(), 0);
-    });
-  } finally { await page.close(); }
-});
-
 for (const width of [1440, 1024, 744]) {
-  test(`Chromium: ${width} Board More traverses to the displayed strip, and reverse Tab returns to New step`, async () => {
+  test(`Chromium: ${width} Board Find traverses to the displayed strip, and reverse Tab returns to it`, async () => {
     const page = await openRow(width, { band: width === 744 ? 'tablet' : 'desktop', board: true, switcher: true });
     try {
       await withBrowserErrors(page, async () => {
-        const more = page.getByRole('button', { name: 'More', exact: true });
-        await more.focus();
+        await page.locator(width >= 1280 ? '.st-board-find-input' : '.st-board-find-toggle').focus();
         await page.keyboard.press('Tab');
         assert.equal(await focus(page), 'All');
-        await more.click();
-        await page.keyboard.press('Tab');
-        assert.deepEqual([await page.getByRole('menu').count(), await focus(page)], [0, 'All']);
-        await more.click();
         await page.keyboard.press('Shift+Tab');
-        assert.deepEqual([await page.getByRole('menu').count(), await focus(page)], [0, 'New step']);
+        assert.equal(await focus(page), 'Find a step');
       });
     } finally { await page.close(); }
   });
 }
 
-test('Chromium: More and Next both close when focus leaves their anchor and retain its destination', async () => {
+test('Chromium: Next closes when focus leaves its anchor and retains its destination', async () => {
   const page = await openRow(1440, { view: 'tree' });
   try {
     await withBrowserErrors(page, async () => {
-      for (const name of ['More', 'Next · 2']) {
-        await page.getByRole('button', { name, exact: true }).click();
-        await page.getByRole('button', { name: 'Outside', exact: true }).focus();
-        assert.deepEqual([await page.locator('.st-roadmap-menu, .st-roadmap-next').count(), await focus(page)], [0, 'Outside']);
-      }
+      await page.getByRole('button', { name: 'Next · 2', exact: true }).click();
+      await page.getByRole('button', { name: 'Outside', exact: true }).focus();
+      assert.deepEqual([await page.locator('.st-roadmap-next').count(), await focus(page)], [0, 'Outside']);
       assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_whats_next')), [
         { name: 'roadmap_whats_next', props: { step: 'open', count: '2-5' } },
         { name: 'roadmap_whats_next', props: { step: 'close', count: '2-5' } },
@@ -349,13 +312,13 @@ test('Chromium: Next uses Board reasons, closes on Tab out, restores focus on Es
       await next.click();
       await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
-      assert.deepEqual([await page.getByRole('dialog').count(), await focus(page)], [0, 'Share']);
+      assert.deepEqual([await page.getByRole('dialog').count(), await focus(page)], [0, 'Outside']);
       await next.click();
       await page.getByRole('button', { name: 'Outside' }).click();
       assert.deepEqual([await page.getByRole('dialog').count(), await focus(page)], [0, 'Next · 2']);
       await next.click();
       await page.locator('.st-roadmap-next-card').first().click();
-      assert.deepEqual(await page.evaluate(() => ({ picked: window.picked, calls: window.calls })), { picked: 'wind', calls: [{ verb: 'next', menu: 0, popover: 0, focused: 'Next · 2' }] });
+      assert.deepEqual(await page.evaluate(() => ({ picked: window.picked, calls: window.calls })), { picked: 'wind', calls: [{ verb: 'next', popover: 0, focused: 'Next · 2' }] });
       assert.deepEqual(await page.evaluate(() => window.events.filter((event) => event.name === 'roadmap_whats_next')), ['open', 'close', 'open', 'close', 'open', 'close', 'open', 'pick'].map((step) => ({ name: 'roadmap_whats_next', props: { step, count: '2-5' } })));
       await page.evaluate(() => window.patch({ manyNext: true }));
       await page.getByRole('button', { name: 'Next · 30', exact: true }).click();
@@ -364,8 +327,8 @@ test('Chromium: Next uses Board reasons, closes on Tab out, restores focus on Es
   } finally { await page.close(); }
 });
 
-test('Chromium: null props hide verbs, Next is Graph-owner only, and absent title hides progress', async () => {
-  const page = await openRow(744, { band: 'tablet', view: 'tree', noVerbs: true, noFind: true, noNext: true });
+test('Chromium: Next is Graph-owner only, and absent title hides progress', async () => {
+  const page = await openRow(744, { band: 'tablet', view: 'tree', noFind: true, noNext: true });
   try {
     await withBrowserErrors(page, async () => {
       assert.deepEqual(await names(page), ['Board', 'Graph']);
@@ -410,7 +373,31 @@ for (const role of ['owner', 'reader']) {
   });
 }
 
-test('Chromium: the existing TreeSwitcher truncates a long title while expanded Find and tablet verbs fit', async () => {
+test('Chromium: from 744px an owner\'s title and a reader\'s say the roadmap\'s name alike, 20px semibold from the row\'s 24px edge, the owner\'s in a pill 8px out', async () => {
+  for (const width of [744, 1440]) {
+    for (const role of ['owner', 'reader']) {
+      const page = await openRow(width, { band: width < 1024 ? 'tablet' : 'desktop', role, switcher: role === 'owner' });
+      try {
+        await withBrowserErrors(page, async () => {
+          assert.deepEqual(await page.locator('.st-roadmap-identity').evaluate((row) => {
+            const edge = row.getBoundingClientRect().left;
+            const pill = row.querySelector('.st-roadmap-switcher button');
+            const words = pill ? pill.querySelector('span') : row.querySelector('h1');
+            const style = getComputedStyle(words);
+            return {
+              words: words.getBoundingClientRect().left - edge,
+              pill: pill && pill.getBoundingClientRect().left - edge,
+              font: `${style.fontWeight} ${style.fontSize}/${style.lineHeight}`,
+              tracking: style.letterSpacing,
+            };
+          }), { words: 24, pill: role === 'owner' ? 16 : null, font: '600 20px/28px', tracking: '-0.28px' }, `${role} at ${width}`);
+        });
+      } finally { await page.close(); }
+    }
+  }
+});
+
+test('Chromium: the existing TreeSwitcher truncates a long title while expanded Find and Next fit', async () => {
   const title = 'Coastal navigation handbook for every anchorage and harbor on the entire coastline';
   const page = await openRow(744, { band: 'tablet', view: 'tree', title, switcher: true, progress: { done: 3200, total: 5000 }, manyNext: true });
   try {
@@ -424,9 +411,9 @@ test('Chromium: the existing TreeSwitcher truncates a long title while expanded 
           const text = row.querySelector('.st-roadmap-switcher button > span');
           return text.scrollWidth > text.clientWidth;
         })(),
-        targets: [...row.querySelectorAll('.st-roadmap-icon, .st-board-new-step')].map((button) => [button.getBoundingClientRect().width, button.getBoundingClientRect().height]),
+        next: row.querySelector('.st-roadmap-chip').getBoundingClientRect().right <= row.getBoundingClientRect().right,
       }));
-      assert.deepEqual(bounds, { fits: true, truncated: true, targets: [[44, 44], [44, 44]] });
+      assert.deepEqual(bounds, { fits: true, truncated: true, next: true });
     });
   } finally { await page.close(); }
 });
@@ -450,7 +437,7 @@ test('Chromium: desktop trigger tooltips disappear while their overlays open wit
   const page = await openRow(1440, { view: 'tree' });
   try {
     await withBrowserErrors(page, async () => {
-      for (const name of ['More', 'Next · 2']) {
+      for (const name of ['Next · 2']) {
         const trigger = page.getByRole('button', { name, exact: true });
         await trigger.hover();
         const tooltip = trigger.locator('..').locator(':scope > span');
@@ -470,7 +457,7 @@ test('Chromium: tablet row controls have no hover tooltips', async () => {
   const page = await openRow(744, { band: 'tablet', view: 'tree' });
   try {
     await withBrowserErrors(page, async () => {
-      for (const name of ['Board', 'Graph', 'New step', 'More', 'Next · 2']) {
+      for (const name of ['Board', 'Graph', 'Next · 2']) {
         const trigger = page.getByRole('button', { name, exact: true });
         await trigger.hover();
         assert.equal(await trigger.locator('..').locator(':scope > span').count(), 0);
@@ -541,7 +528,7 @@ test('Chromium: / focuses Find a step; a search narrows every column and emits o
 for (const [width, band] of [[1440, 'desktop'], [1024, 'desktop'], [744, 'tablet'], [390, 'phone']]) {
   test(`Chromium: demo ${width} has one sample byline and reader controls`, async () => {
     const title = 'Coastal navigation handbook for every harbor and anchorage';
-    const page = await openRow(width, { band, role: 'demo', view: 'tree', title, activity: true });
+    const page = await openRow(width, { band, role: 'demo', view: 'tree', title });
     try {
       await withBrowserErrors(page, async () => {
         const row = page.locator('.st-roadmap-identity');
@@ -552,8 +539,8 @@ for (const [width, band] of [[1440, 'desktop'], [1024, 'desktop'], [744, 'tablet
           width < 744 ? ['st-roadmap-sample', 'st-roadmap-context'] : ['st-roadmap-context', 'st-roadmap-sample']);
         assert.equal(await row.locator('[aria-haspopup]').count(), 0);
         assert.equal(await row.locator('.st-roadmap-chip').filter({ hasText: 'Next' }).count(), 0);
-        assert.equal(await row.getByRole('button', { name: ROADMAP_VERBS.share, exact: true }).count(), width < 744 ? 0 : 1);
-        assert.equal(await row.getByRole('button', { name: ROADMAP_VERBS.fork, exact: true }).count(), width < 744 ? 0 : 1);
+        assert.equal(await row.getByRole('button', { name: ROADMAP_VERBS.shareRoadmap, exact: true }).count(), 0, 'Share and Fork are the head\'s');
+        assert.equal(await row.getByRole('button', { name: ROADMAP_VERBS.fork, exact: true }).count(), 0);
         assert.equal(await row.evaluate((element) => element.scrollWidth <= element.clientWidth), true);
         if (width === 744 || width === 1024) {
           await row.getByRole('button', { name: LABELS.findStep, exact: true }).click();
@@ -565,65 +552,34 @@ for (const [width, band] of [[1440, 'desktop'], [1024, 'desktop'], [744, 'tablet
   });
 }
 
-for (const [width, band] of [[1440, 'desktop'], [1024, 'desktop'], [744, 'tablet']]) {
-  test(`Chromium: Activity ${width} has its drawn More order and closes before calling`, async () => {
-    const page = await openRow(width, { band, activity: true });
+for (const [width, band] of [[1440, 'desktop'], [744, 'tablet']]) {
+  test(`Chromium: a visitor's guide stands beside the plain title, before progress, at ${width}`, async () => {
+    const page = await openRow(width, { band, role: 'reader', guide: true });
     try {
       await withBrowserErrors(page, async () => {
-        const more = page.getByRole('button', { name: ROADMAP_VERBS.more, exact: true });
-        await more.click();
-        const menu = page.getByRole('menu');
-        const names = await menu.getByRole('menuitem').evaluateAll((items) => items.map((item) => item.querySelector('span:not([aria-hidden])').textContent));
-        assert.deepEqual(names, [
-          ...(band === 'tablet' ? [ROADMAP_VERBS.askAI, ROADMAP_VERBS.shareRoadmap] : []),
-          ROADMAP_VERBS.activity, ROADMAP_VERBS.export, ROADMAP_VERBS.settings, ROADMAP_VERBS.keyboardShortcuts,
-        ]);
-        const activity = menu.getByRole('menuitem', { name: ROADMAP_VERBS.activity, exact: true });
-        assert.equal(await activity.locator('kbd').textContent(), 'A');
-        await activity.click();
-        assert.deepEqual(await page.evaluate(() => window.calls), [{ verb: 'Activity', menu: 0, popover: 0, focused: ROADMAP_VERBS.more }]);
-        assert.deepEqual(await page.evaluate(() => window.events.filter((event) => event.props?.verb === 'activity')), [
-          { name: 'roadmap_verb', props: { verb: 'activity', door: 'more', view: 'board', band } },
-        ]);
-        await page.evaluate(() => window.patch({ activity: false, onActivity: null }));
-        await more.click();
-        assert.equal(await page.getByRole('menuitem', { name: ROADMAP_VERBS.activity, exact: true }).count(), 0);
+        assert.deepEqual(await page.locator('.st-roadmap-identity').evaluate((row) => [...row.children].slice(0, 4).map((child) => child.className)),
+          ['st-roadmap-context', 'guide-stand-in', 'st-roadmap-progress', 'st-board-switch st-board-switch--wide']);
+        assert.equal(await page.getByRole('heading', { name: 'Learn to sail', exact: true }).count(), 1);
+        await page.evaluate(() => window.patch({ title: undefined }));
+        await page.waitForFunction(() => !document.querySelector('.guide-stand-in'));
       });
     } finally { await page.close(); }
   });
 }
 
-for (const view of ['board', 'tree']) {
-  test(`Chromium: Activity keeps tablet More pressed on ${view} while its menu is closed`, async () => {
-    const page = await openRow(744, { band: 'tablet', view, activity: true, activityOpen: true });
-    try {
-      await withBrowserErrors(page, async () => {
-        const more = page.getByRole('button', { name: ROADMAP_VERBS.more, exact: true });
-        assert.deepEqual([await more.getAttribute('aria-pressed'), await more.getAttribute('aria-expanded')], ['true', 'false']);
-        await more.click();
-        await page.keyboard.press('Escape');
-        assert.deepEqual([await more.getAttribute('aria-pressed'), await more.getAttribute('aria-expanded')], ['true', 'false']);
-        await page.evaluate(() => window.patch({ activityOpen: false }));
-        await page.locator('button.st-roadmap-icon[aria-haspopup="menu"][aria-pressed="false"]').waitFor();
-      });
-    } finally { await page.close(); }
-  });
-}
-
-test('Chromium: More Settings retains its menu and event until navigation admission', async () => {
-  const page = await openRow(1440);
+test('Chromium: the phone owner\'s title shows its ⌄ and opens the roadmap sheet, which holds no verbs', async () => {
+  const page = await openRow(390, { band: 'phone', role: 'owner' });
   try {
-    await page.evaluate(async () => {
-      const { registerNavigationGuard } = await import('/src/shell/navigation.js');
-      registerNavigationGuard({ blocked: () => true, onBlocked: (notice) => { window.navigationNotice = notice; }, onUnrestorableNavigation() {} });
+    await withBrowserErrors(page, async () => {
+      const title = page.getByRole('button', { name: 'Learn to sail', exact: true });
+      assert.deepEqual(await title.evaluate((button) => ({ popup: button.getAttribute('aria-haspopup'), chevron: button.querySelectorAll('svg').length, text: button.textContent })),
+        { popup: 'dialog', chevron: 1, text: 'Learn to sail' });
+      await title.click();
+      const sheet = page.getByRole('dialog', { name: 'Roadmap' });
+      await sheet.waitFor();
+      for (const verb of [ROADMAP_VERBS.askAI, ROADMAP_VERBS.shareRoadmap, ROADMAP_VERBS.export, ROADMAP_VERBS.roadmapSettings, ROADMAP_VERBS.activity]) {
+        assert.equal(await sheet.getByRole('button', { name: verb }).count(), 0, `${verb} is the head's`);
+      }
     });
-    await page.getByRole('button', { name: 'More', exact: true }).click();
-    const before = await page.evaluate(() => ({ calls: window.calls, events: window.events }));
-    await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-    assert.equal(await page.getByRole('menu').count(), 1);
-    assert.deepEqual(await page.evaluate(() => ({ calls: window.calls, events: window.events })), before);
-    await page.evaluate(() => { window.navigationNotice.proceed(); window.navigationNotice.proceed(); });
-    assert.equal(await page.getByRole('menu').count(), 0);
-    assert.equal(await page.evaluate(() => window.calls.filter((call) => call.verb === 'Settings').length), 1);
   } finally { await page.close(); }
 });

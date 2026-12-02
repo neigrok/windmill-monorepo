@@ -8,24 +8,78 @@ export const SHOW_ALL = Symbol('Show all');
 export const RAIL = Symbol('rail Show');
 
 const COLUMN_STEPS = { ArrowLeft: -1, ArrowRight: 1 };
+const COLUMN_ORDER = ['upNext', 'locked', 'done'];
 
-export function boardFocusTarget(root, { preferredId = null, excludeId = null, cards = true } = {}) {
+// An element focus can land on: enabled, shown, uncovered and not on its way out.
+function standing(element, excludeId = null) {
+  return !element.disabled && !element.closest('[inert], .is-leaving, .st-board-phone-pane:not(.is-shown)')
+    && element.getClientRects().length > 0
+    && getComputedStyle(element).visibility === 'visible'
+    && (excludeId === null || element.closest('[data-step-id]')?.dataset.stepId !== excludeId);
+}
+
+// The view of the Board's scroller around an element, less the sticky heading and the margin its scroll padding keeps clear.
+function viewOf(element) {
+  const scroller = element.closest('[data-board-scroller]');
+  if (!scroller) return null;
+  const box = scroller.getBoundingClientRect();
+  const style = getComputedStyle(scroller);
+  return { top: box.top + (parseFloat(style.scrollPaddingTop) || 0), bottom: box.bottom - (parseFloat(style.scrollPaddingBottom) || 0) };
+}
+
+const middleOf = (element) => {
+  const box = element.getBoundingClientRect();
+  return (box.top + box.bottom) / 2;
+};
+
+function inView(element) {
+  const view = viewOf(element);
+  return view !== null && middleOf(element) >= view.top && middleOf(element) <= view.bottom;
+}
+
+// The Board's scroller that is shown, for focus to rest on when no stop is in view: keys then have no card to act on.
+function shownScroller(root) {
+  return [root, ...root.querySelectorAll('[data-board-scroller]')]
+    .find((element) => element.matches('[data-board-scroller]') && standing(element)) ?? null;
+}
+
+// The stop a hand-off the person did not steer lands on, so the Board never moves for it: one already in the scroller's
+// view, nearest the height `y` (the view's top when unknown), in `column` while it stands full, else in Up next, else in
+// any column. Null when no stop is in view.
+export function stopInView(root, { column = null, y = null, excludeId = null } = {}) {
   if (!root) return null;
-  const selectors = [
-    ...(preferredId === null ? [] : [`.st-board-card[data-step-id="${CSS.escape(preferredId)}"]`]),
-    ...(cards ? ['[data-column] [tabindex="0"], [data-column][tabindex="0"]'] : []),
-    '.st-board-phone-segment[aria-selected="true"]',
-    '.st-board-find-input',
-    '.st-board-state button',
-    '[aria-busy="true"][tabindex]',
-  ];
-  for (const selector of selectors) {
-    const target = [...root.querySelectorAll(selector)].find((element) => (
-      !element.disabled && !element.closest('[inert], .is-leaving, .st-board-phone-pane:not(.is-shown)')
-      && element.getClientRects().length > 0
-      && getComputedStyle(element).visibility === 'visible'
-      && (excludeId === null || element.closest('[data-step-id]')?.dataset.stepId !== excludeId)
-    ));
+  for (const name of new Set([column, ...COLUMN_ORDER].filter(Boolean))) {
+    const shown = [...root.querySelectorAll(`:is(.st-board-columns-column, .st-board-phone-pane)[data-column="${name}"] :is(.st-board-card, .st-board-show-all)`)]
+      .filter((element) => standing(element, excludeId) && inView(element))
+      .map((element) => ({ element, middle: middleOf(element), view: viewOf(element) }));
+    if (shown.length === 0) continue;
+    const at = y ?? shown[0].view.top;
+    return shown.reduce((best, candidate) => (Math.abs(candidate.middle - at) < Math.abs(best.middle - at) ? candidate : best)).element;
+  }
+  return null;
+}
+
+// Where focus goes back to on the Board, never a card out of view: the card asked for while it is in view, the roving stop
+// while it is, else the stop in view nearest `near` ({ column, y }: where the card asked for or let go of stood), else the
+// phone's column tab, the columns' scroller, then the Board's other controls.
+export function boardFocusTarget(root, { preferredId = null, excludeId = null, cards = true, near = null } = {}) {
+  if (!root) return null;
+  const first = (selector) => [...root.querySelectorAll(selector)].find((element) => standing(element, excludeId)) ?? null;
+  const preferred = preferredId === null ? null : first(`.st-board-card[data-step-id="${CSS.escape(preferredId)}"]`);
+  if (preferred && (!cards || inView(preferred))) return preferred;
+  if (cards) {
+    const stop = first('[data-column] [tabindex="0"], [data-column][tabindex="0"]');
+    if (stop && inView(stop)) return stop;
+    const leaving = excludeId === null ? null : root.querySelector(`.st-board-card[data-step-id="${CSS.escape(excludeId)}"]`);
+    const place = near ?? (leaving?.getClientRects().length ? { column: leaving.closest('[data-column]')?.dataset.column, y: middleOf(leaving) } : {});
+    const nearby = stopInView(root, { ...place, excludeId });
+    if (nearby) return nearby;
+  }
+  const segment = first('.st-board-phone-segment[aria-selected="true"]');
+  if (segment) return segment;
+  if (cards && shownScroller(root)) return shownScroller(root);
+  for (const selector of ['.st-board-find-input', '.st-board-state button', '[aria-busy="true"][tabindex]']) {
+    const target = first(selector);
     if (target) return target;
   }
   if (root.closest('[inert]') || root.getClientRects().length === 0 || getComputedStyle(root).visibility !== 'visible') return null;
@@ -88,15 +142,11 @@ export function nearestStop(y, candidates) {
   return best?.id ?? null;
 }
 
-// A completion waits on its displayed Board; a newer Board must contain its destination or release focus recovery.
-export function pendingStop(layout, pending, existingIds, revision) {
+// A stop focus is moving to waits until its card renders, and lets go once its step is gone.
+export function pendingStop(layout, pending, existingIds) {
   if (pending === null) return null;
   const exists = existingIds ? existingIds.has(pending.id) : layout.some((column) => column.stops.includes(pending.id));
-  if (!exists) return null;
-  const advanced = pending.revision !== undefined && pending.revision !== revision;
-  const destination = layout.find((column) => column.name === pending.column);
-  if (advanced && !destination?.stops.includes(pending.id)) return null;
-  return pending;
+  return exists ? pending : null;
 }
 
 function stopOfElement(element) {
@@ -120,16 +170,18 @@ function focusInView(element) {
   element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-// Holds the roving stop for a container of columns. A card not yet rendered is pinned as pending until it can take focus;
-// a focused stop that unmounts (a sync moved its step) hands focus to the stop, else to `fallback`, instead of dropping it
-// to the page.
-export function useRovingFocus(layout, { onComplete, onDelete, existingIds, revision, recoveryLayout = layout, fallback = () => null } = {}) {
+// Holds the roving stop for a container of columns. A card not yet rendered is pinned as pending until it can take focus.
+// A focused stop that unmounts (C, Delete, a sync, a column folding to a rail) hands focus to the stop in view nearest
+// where it stood (`stopInView`), else to `fallback`, else to the shown scroller, never to a stop out of view, and never
+// moves the Board to do so.
+export function useRovingFocus(layout, { onComplete, onDelete, existingIds, recoveryLayout = layout, fallback = () => null } = {}) {
   const ref = useRef(null);
   const focused = useRef(null);
+  const place = useRef(null);
   const [memory, setMemory] = useState({ last: null, byColumn: {} });
   const [pending, setPending] = useState(null);
   const stop = entryStop(layout, memory, recoveryLayout);
-  const following = pendingStop(layout, pending, existingIds, revision);
+  const following = pendingStop(layout, pending, existingIds);
   if (following !== pending) setPending(following);
 
   useEffect(() => {
@@ -145,14 +197,21 @@ export function useRovingFocus(layout, { onComplete, onDelete, existingIds, revi
     if (pending !== null || lost === null || lost.isConnected) return;
     focused.current = null;
     if (document.activeElement !== null && document.activeElement !== document.body) return;
-    const element = (stop === null ? null : elementOfStop(ref.current, stop)) ?? fallback();
-    if (element) focusInView(element);
+    const left = place.current;
+    const y = left?.scroller.isConnected ? left.scroller.getBoundingClientRect().top - left.scroller.scrollTop + left.depth : null;
+    const element = stopInView(ref.current, { column: left?.column, y }) ?? fallback() ?? shownScroller(ref.current);
+    element?.focus({ preventScroll: true });
   });
 
+  // Where the focused stop stands, as its middle's depth into its scroller's content, which no scrolling changes.
   const onFocus = (event) => {
     const at = stopOfElement(event.target);
     if (at === null) return;
     focused.current = event.target;
+    const scroller = event.target.closest('[data-board-scroller]');
+    place.current = scroller
+      ? { column: at.column, scroller, depth: middleOf(event.target) - scroller.getBoundingClientRect().top + scroller.scrollTop }
+      : null;
     if (memory.last === at.column && memory.byColumn[at.column] === at.id) return;
     setMemory({ last: at.column, byColumn: { ...memory.byColumn, [at.column]: at.id } });
   };
@@ -182,7 +241,7 @@ export function useRovingFocus(layout, { onComplete, onDelete, existingIds, revi
     if (action === 'complete') {
       if (from.column !== 'upNext' || !onComplete || !event.target.matches('.st-board-card')) return;
       event.preventDefault();
-      if (onComplete(from.id, 'key')) setPending({ column: 'done', id: from.id, revision });
+      onComplete(from.id, 'key');
       return;
     }
     const box = event.target.getBoundingClientRect();
@@ -200,5 +259,5 @@ export function useRovingFocus(layout, { onComplete, onDelete, existingIds, revi
   const stopIn = (column) => (stop?.column === column ? stop.id : undefined);
   const pendingIn = (column) => (pending?.column === column ? pending.id : undefined);
 
-  return { ref, stopIn, pendingIn, onFocus, onBlur, onKeyDown, follow: setPending };
+  return { ref, stopIn, pendingIn, onFocus, onBlur, onKeyDown };
 }

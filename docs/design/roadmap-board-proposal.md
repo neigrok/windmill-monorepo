@@ -124,7 +124,9 @@ swatches.
 **Keyboard (desktop).** The Board is one tab stop with roving focus; first focus lands on the first
 Up next card. ↑ ↓ move within a column; ← → move to the neighbouring column at the nearest height,
 skipping an empty one. ⏎ opens the step; esc closes it and returns focus to its card. **C**
-completes the focused Up next card, and focus follows it to Done; C does nothing on Locked or Done.
+completes the focused Up next card: the card lands in Done, focus stays in Up next on the card that takes its
+place, and the Board does not move. C does nothing on Locked or Done. Focus that moves without the person
+steering it (a card leaving, a column folding to the rail) lands on a card already in view, or on the Board itself when none is, and never scrolls the Board.
 ⌫ deletes, held nine seconds with Undo. **G** switches Board and Graph. `/` focuses *Find a step*;
 ⌘K stays Ask AI. Locked and Done cards stay focusable.
 
@@ -176,15 +178,17 @@ step and how many steps are up next.
 
 ## Large roadmaps
 
-This must be true for 5,000 steps:
+This must be true for a roadmap at its cap of 10,000 steps:
 
-- Each column scrolls on its own; its heading stays pinned and shows a divider once scrolled.
+- The Board scrolls as one: from 744px one scroller holds the three columns, no column scrolls on its own, each
+  heading stays pinned to the top and shows a divider once the Board scrolls, and the frames run to the tallest
+  column's length (owner, 2026-12-01). On a phone the shown column is the one scroll.
 - Render the visible window plus 10 cards of overscan per column. Card height is measured, not
-  assumed (72–122px).
+  assumed (72–122px). A card settling above the view moves no card in view, in any column.
 - Counts come from the model, never from rendered rows. Search and kind filters run on the model
   before the window.
-- Each column keeps its scroll offset across Board ⇄ Graph, the shared document and regroup ceremonies.
-- Budget: 5,000 steps open the Board in under 1s on a mid laptop; scrolling holds 60fps.
+- The Board keeps its scroll offset across Board ⇄ Graph, the shared document and regroup ceremonies.
+- Budget: 10,000 steps open the Board in under 1s on a mid laptop; scrolling holds 60fps.
 
 ## Strings
 

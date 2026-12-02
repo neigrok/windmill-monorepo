@@ -11,9 +11,10 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import '/src/styles/global.css';
 import { TreeSwitcher } from '/src/products/roadmap/identity/TreeSwitcher.jsx';
-window.mount = (rows) => createRoot(document.getElementById('fixture')).render(React.createElement(TreeSwitcher, {
+window.mount = (rows, guide) => createRoot(document.getElementById('fixture')).render(React.createElement(TreeSwitcher, {
   current: { id: 'sail', title: 'Learn to sail', done: 3, total: 8, dominantKind: 'sky' },
   listTrees: async () => rows, onNew() {},
+  guide: guide ? React.createElement('button', { type: 'button', role: 'menuitem', id: 'guide-row', onClick: () => { window.guideOpened = (window.guideOpened ?? 0) + 1; } }, guide) : null,
   onRename: async (...args) => {
     (window.renames ??= []).push(args);
     if (window.failRename) throw new Error('Private rename text');
@@ -35,7 +36,7 @@ window.entryReady = true;
 export function createTreeSwitcherHost(name) {
   let server, browser, webkitBrowser, origin, ready, cacheDir;
 
-  async function withSwitcher(rows, run, { engine = 'Chromium', width = 1440, touch = false } = {}) {
+  async function withSwitcher(rows, run, { engine = 'Chromium', width = 1440, touch = false, guide = null } = {}) {
     ready ??= (async () => {
       cacheDir = await mkdtemp(`${root}node_modules/.vite-tree-switcher-${name}-`);
       server = await createServer({ configFile: false, root, cacheDir,
@@ -74,7 +75,7 @@ export function createTreeSwitcherHost(name) {
       await withBrowserErrors(page, async () => {
         await page.goto(`${origin}/tree-switcher-test`);
         await page.waitForFunction(() => window.entryReady);
-        await page.evaluate((list) => window.mount(list), rows);
+        await page.evaluate(([list, row]) => window.mount(list, row), [rows, guide]);
         await run(page);
       });
     } finally { await page.close(); }

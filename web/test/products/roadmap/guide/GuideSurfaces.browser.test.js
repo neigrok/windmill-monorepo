@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
 import { withBrowserErrors } from '../browserFixture.js';
 import {
-  ELSEWHERE, GUIDE, WORDS, caretState, events, field, focusedName, hostGuideSurfaces, issues, open, origin, prose,
-  settled, stepInert,
+  ELSEWHERE, GUIDE, WORDS, caretState, events, field, focusedName, guideRow, hostGuideSurfaces, issues, open, origin, prose,
+  settled, stepInert, titleMenu,
 } from './guideSurfacesHost.js';
 
 hostGuideSurfaces({ cache: 'guide-test' });
@@ -21,12 +21,12 @@ async function linePoint(page, line, from = 'start', height = 27) {
 }
 
 for (const engine of [chromium, webkit]) {
-  test(`${engine.name()}: the entry opens a modal, a drag that selects stays reading, and a click writes from where it landed`, async () => {
+  test(`${engine.name()}: the title menu's guide row opens a modal, a drag that selects stays reading, and a click writes from where it landed`, async () => {
     const page = await open({ guide: GUIDE }, { engine });
     try {
       await withBrowserErrors(page, async () => {
-        const entry = page.getByRole('button', { name: 'Guide: One step a week.' });
-        assert.equal(await entry.textContent(), 'One step a week.');
+        const entry = await guideRow(page);
+        assert.deepEqual([await entry.getAttribute('aria-label'), await entry.textContent()], ['Guide: One step a week.', 'GuideOne step a week.']);
         await entry.click();
         const note = page.getByRole('dialog', { name: 'Guide', exact: true });
         await note.waitFor();
@@ -35,10 +35,10 @@ for (const engine of [chromium, webkit]) {
         assert.deepEqual({
           modal: await note.getAttribute('aria-modal'),
           tree: await stepInert(page),
-          entryShown: await page.locator('.st-guide-entry').evaluate((button) => getComputedStyle(button).visibility),
+          menu: await page.getByRole('menu').count(),
           width: opened.width,
           focus: await focusedName(page),
-        }, { modal: 'true', tree: true, entryShown: 'visible', width: 1392, focus: 'st-guide-prose st-guide-prose--owner' });
+        }, { modal: 'true', tree: true, menu: 0, width: 1392, focus: 'st-guide-prose st-guide-prose--owner' });
         assert.deepEqual([opened.x, opened.y, opened.height], [24, 24, 912]);
 
         const from = await linePoint(page, 0, 'start');
@@ -58,29 +58,31 @@ for (const engine of [chromium, webkit]) {
         await page.keyboard.type('Then ');
         assert.equal(await field(page).inputValue(), GUIDE.replace('A step', 'Then A step'));
         assert.deepEqual(await events(page), [
-          { step: 'open', door: 'row', view: 'graph', role: 'owner', above: 'none' },
+          { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' },
           { step: 'edit', via: 'click' },
         ]);
       });
     } finally { await page.close(); }
   });
 
-  test(`${engine.name()}: a held entry press opens the modal at the window inset`, async () => {
-    const page = await open({ guide: GUIDE }, { engine });
+  test(`${engine.name()}: a held press on a reader's Guide icon opens the modal at the window inset`, async () => {
+    const page = await open({ guide: GUIDE, role: 'reader' }, { engine });
     try {
       await withBrowserErrors(page, async () => {
-        const entry = page.getByRole('button', { name: 'Guide: One step a week.' });
+        const entry = page.getByRole('button', { name: 'Guide', exact: true });
+        // The title's face lands after mount and moves the icon; a pointer placed before that presses beside it.
+        await settled(page);
         await entry.hover();
         await settled(page);
         await page.mouse.down();
-        await page.waitForFunction(() => new DOMMatrix(getComputedStyle(document.querySelector('.st-guide-entry')).transform).a < 0.98);
+        await page.waitForFunction(() => new DOMMatrix(getComputedStyle(document.querySelector('.st-guide-icon')).transform).a < 0.98);
         await page.mouse.up();
-        const note = page.getByRole('dialog', { name: 'Guide', exact: true });
+        const note = page.getByRole('dialog', { name: 'Author’s note', exact: true });
         await note.waitFor();
         await settled(page);
         const opened = await note.boundingBox();
         assert.deepEqual([opened.x, opened.y, opened.width, opened.height], [24, 24, 1392, 912]);
-        assert.equal(await focusedName(page), 'st-guide-prose st-guide-prose--owner');
+        assert.equal(await focusedName(page), 'st-guide-prose');
       });
     } finally { await page.close(); }
   });
@@ -89,7 +91,7 @@ for (const engine of [chromium, webkit]) {
     const page = await open({ guide: GUIDE }, { engine });
     try {
       await withBrowserErrors(page, async () => {
-        await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+        await (await guideRow(page)).click();
         await settled(page);
         const lineEnd = await linePoint(page, 1, 'end');
         await page.mouse.click(lineEnd.x, lineEnd.y);
@@ -126,7 +128,7 @@ for (const engine of [chromium, webkit]) {
         assert.equal(await prose(page).textContent(), GUIDE.replace('A step', 'Then A step'));
         assert.equal(await focusedName(page), 'st-guide-prose st-guide-prose--owner');
         assert.deepEqual(await events(page), [
-          { step: 'open', door: 'row', view: 'graph', role: 'owner', above: 'none' },
+          { step: 'open', door: 'icon', view: 'graph', role: 'owner', above: 'none' },
           { step: 'edit', via: 'tap' },
           { step: 'save', outcome: 'saved', length: '1-500' },
         ]);
@@ -139,7 +141,7 @@ for (const engine of [chromium, webkit]) {
     const page = await open({ guide: note, role: 'reader' }, { engine, width: 1024, height: 700 });
     try {
       await withBrowserErrors(page, async () => {
-        await page.getByRole('button', { name: 'Author’s note: Line 1 of the author\'s note.' }).click();
+        await page.getByRole('button', { name: 'Guide', exact: true }).click();
         const dialog = page.getByRole('dialog', { name: 'Author’s note' });
         await dialog.waitFor();
         await settled(page);
@@ -169,8 +171,7 @@ test('Chromium: the pencil writes from the end, Save waits for a change, and the
   const page = await open({ guide: GUIDE });
   try {
     await withBrowserErrors(page, async () => {
-      const entry = page.getByRole('button', { name: 'Guide: One step a week.' });
-      await entry.click();
+      await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await page.getByRole('dialog', { name: 'Edit guide' }).waitFor();
       assert.deepEqual(await caretState(page), { start: GUIDE.length, end: GUIDE.length, focused: true });
@@ -199,10 +200,10 @@ test('Chromium: the pencil writes from the end, Save waits for a change, and the
       assert.equal(await stepInert(page), true);
       await page.getByRole('button', { name: 'Close' }).click();
       await note.waitFor({ state: 'detached' });
-      await page.waitForFunction(() => document.activeElement.matches('.st-guide-entry'));
-      assert.equal(await entry.evaluate((button) => getComputedStyle(button).visibility), 'visible');
+      await page.waitForFunction(() => document.activeElement.matches('.st-roadmap-switcher [aria-haspopup="menu"]'));
+      assert.equal(await titleMenu(page).getAttribute('aria-expanded'), 'false');
       assert.deepEqual(await events(page), [
-        { step: 'open', door: 'row', view: 'graph', role: 'owner', above: 'none' },
+        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' },
         { step: 'edit', via: 'pencil' },
         { step: 'save', outcome: 'saved', length: '1-500' },
       ]);
@@ -214,7 +215,7 @@ test('Chromium: the counter speaks from 4,500 code points beside the audience li
   const page = await open({ guide: GUIDE });
   try {
     await withBrowserErrors(page, async () => {
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(page)).click();
       await prose(page).press('Enter');
       const count = page.locator('.st-guide-count');
       await field(page).fill('🌊'.repeat(4499));
@@ -251,7 +252,7 @@ test('Chromium: Cancel on an unchanged draft returns to the note at once, and le
   const page = await open({ guide: GUIDE });
   try {
     await withBrowserErrors(page, async () => {
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(page)).click();
       await prose(page).press('Enter');
       await page.getByRole('button', { name: 'Cancel' }).click();
       await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
@@ -289,8 +290,8 @@ test('Chromium: a guide set elsewhere replaces the entry\'s line and the note\'s
   try {
     await withBrowserErrors(page, async () => {
       await page.evaluate((text) => window.setElsewhere(text), ELSEWHERE);
-      const entry = page.getByRole('button', { name: 'Guide: Two steps a week until the June trip.' });
-      await entry.click();
+      await guideRow(page);
+      await page.getByRole('menuitem', { name: 'Guide: Two steps a week until the June trip.' }).click();
       assert.equal(await prose(page).textContent(), ELSEWHERE);
       await page.evaluate((text) => window.setElsewhere(text), GUIDE);
       await page.waitForFunction((text) => document.querySelector('.st-guide-prose').textContent === text, GUIDE);
@@ -312,20 +313,21 @@ test('Chromium: a guide set elsewhere replaces the entry\'s line and the note\'s
   } finally { await page.close(); }
 });
 
-test('Chromium: an owner with no guide adds one from the entry, an untouched Add guide closes at once, and clearing a guide removes it', async () => {
+test('Chromium: an owner with no guide adds one from the title menu, an untouched Add guide closes at once, and clearing a guide removes it', async () => {
   const page = await open({});
   try {
     await withBrowserErrors(page, async () => {
-      const add = page.getByRole('button', { name: 'Add guide', exact: true });
-      assert.equal(await add.textContent(), 'Add guide');
-      await add.click();
+      const said = async () => (await guideRow(page)).evaluate((row) => [row.getAttribute('aria-label'), row.textContent]);
+      const atTitle = () => page.waitForFunction(() => document.activeElement.matches('.st-roadmap-switcher [aria-haspopup="menu"]'));
+      assert.deepEqual(await said(), ['Add guide', 'Add guide']);
+      await (await guideRow(page)).click();
       const adding = page.getByRole('dialog', { name: 'Add guide' });
       await adding.waitFor();
       assert.deepEqual(await field(page).evaluate((box) => [box.placeholder, box.value, document.activeElement === box]), ['What are you working toward?', '', true]);
       await page.getByRole('button', { name: 'Cancel' }).click();
       await adding.waitFor({ state: 'detached' });
-      await page.waitForFunction(() => document.activeElement.matches('.st-guide-entry[aria-label="Add guide"]'));
-      await add.click();
+      await atTitle();
+      await (await guideRow(page)).click();
       await page.keyboard.type('  \n ');
       await page.keyboard.press('Meta+Enter');
       assert.equal(await page.getByRole('button', { name: 'Save' }).getAttribute('aria-disabled'), 'true');
@@ -333,54 +335,53 @@ test('Chromium: an owner with no guide adds one from the entry, an untouched Add
       await adding.waitFor({ state: 'detached' });
       assert.equal(await page.getByRole('alertdialog').count(), 0);
       assert.deepEqual(await page.evaluate(() => window.writes), []);
-      await add.click();
+      await (await guideRow(page)).click();
       await page.keyboard.type('Written on the dock.');
       await page.getByRole('button', { name: 'Save' }).click();
       await adding.waitFor({ state: 'detached' });
-      const entry = page.getByRole('button', { name: 'Guide: Written on the dock.' });
-      await entry.waitFor();
-      await page.waitForFunction(() => document.activeElement.matches('.st-guide-entry[aria-label^="Guide:"]'));
+      await atTitle();
       assert.deepEqual(await page.evaluate(() => window.writes), ['Written on the dock.']);
-      await entry.click();
+      assert.deepEqual(await said(), ['Guide: Written on the dock.', 'GuideWritten on the dock.']);
+      await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await field(page).fill('');
       await page.getByRole('button', { name: 'Save' }).click();
-      await add.waitFor();
       await page.getByRole('dialog').waitFor({ state: 'detached' });
+      assert.deepEqual(await said(), ['Add guide', 'Add guide']);
       assert.deepEqual(await page.evaluate(() => window.writes), ['Written on the dock.', '']);
       assert.deepEqual(await events(page), [
-        { step: 'open', door: 'row', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' },
+        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' },
         { step: 'cancel' },
-        { step: 'open', door: 'row', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' },
+        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' },
         { step: 'cancel' },
-        { step: 'open', door: 'row', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' },
+        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' },
         { step: 'save', outcome: 'saved', length: '1-500' },
-        { step: 'open', door: 'row', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'pencil' },
+        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'pencil' },
         { step: 'save', outcome: 'cleared', length: '0' },
       ]);
     });
   } finally { await page.close(); }
 });
 
-test('Chromium: a reader sees the author\'s note on the tree, a reader of a tree with none sees nothing, and the share route shows none', async () => {
+test('Chromium: a reader opens the author\'s note from the Guide icon, a reader of a tree with none sees no icon, and the share route shows none', async () => {
   const reader = await open({ guide: GUIDE, role: 'reader' });
   try {
     await withBrowserErrors(reader, async () => {
-      const entry = reader.getByRole('button', { name: 'Author’s note: One step a week.' });
-      assert.equal(await entry.textContent(), 'One step a week.');
+      const entry = reader.getByRole('button', { name: 'Guide', exact: true });
+      assert.equal(await entry.textContent(), '');
       await entry.click();
       await reader.getByRole('dialog', { name: 'Author’s note' }).waitFor();
       assert.equal(await prose(reader).textContent(), GUIDE);
-      assert.deepEqual(await events(reader), [{ step: 'open', door: 'row', view: 'graph', role: 'reader', above: 'none' }]);
+      assert.deepEqual(await events(reader), [{ step: 'open', door: 'icon', view: 'graph', role: 'reader', above: 'none' }]);
       await reader.evaluate(() => window.setElsewhere(''));
       await reader.getByRole('dialog').waitFor({ state: 'detached' });
-      assert.equal(await reader.locator('.st-guide-entry').count(), 0);
+      assert.equal(await reader.locator('.st-guide-icon').count(), 0);
     });
   } finally { await reader.close(); }
   for (const options of [{ role: 'reader' }, { guide: GUIDE, role: 'reader', shared: true }, { guide: GUIDE, role: 'reader', shared: true, band: 'phone' }]) {
     const page = await open(options);
     try {
-      assert.equal(await page.locator('.st-guide-entry, .st-guide-row').count(), 0);
+      assert.equal(await page.locator('.st-guide-icon, .st-guide-row, .st-guide-menu-row').count(), 0);
     } finally { await page.close(); }
   }
 });
@@ -448,9 +449,9 @@ test('Chromium: a phone owner with no guide adds the first from the Add guide ro
       assert.equal(await page.getByRole('dialog').count(), 0);
       assert.deepEqual(await page.evaluate(() => window.writes), ['Maya and I take the dinghy out on Sundays.']);
       assert.deepEqual(await events(page), [
-        { step: 'open', door: 'row', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' },
+        { step: 'open', door: 'icon', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' },
         { step: 'cancel' },
-        { step: 'open', door: 'row', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' },
+        { step: 'open', door: 'icon', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' },
         { step: 'save', outcome: 'saved', length: '1-500' },
       ]);
     });
@@ -481,7 +482,7 @@ test('Chromium: a phone reader opens the author\'s note from its row, a note set
       await page.keyboard.press('Escape');
       await sheet.waitFor({ state: 'detached' });
       await page.waitForFunction(() => document.activeElement.matches('.st-guide-row'));
-      assert.deepEqual(await events(page), [{ step: 'open', door: 'row', view: 'graph', role: 'reader', above: 'none' }]);
+      assert.deepEqual(await events(page), [{ step: 'open', door: 'icon', view: 'graph', role: 'reader', above: 'none' }]);
     });
   } finally { await page.close(); }
 });
@@ -503,7 +504,7 @@ test('Chromium: no guide event carries a word of the guide', async () => {
   const page = await open({ guide: GUIDE });
   try {
     await withBrowserErrors(page, async () => {
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(page)).click();
       await prose(page).press('Enter');
       await page.keyboard.type(' Written');
       await page.getByRole('button', { name: 'Save' }).click();
@@ -518,7 +519,7 @@ test('Chromium: the note stays open with its draft when the window crosses 744px
   const page = await open({ guide: GUIDE }, { width: 1024, height: 800 });
   try {
     await withBrowserErrors(page, async () => {
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await page.keyboard.type(' Written');
       await page.setViewportSize({ width: 390, height: 844 });
@@ -530,12 +531,12 @@ test('Chromium: the note stays open with its draft when the window crosses 744px
       await page.setViewportSize({ width: 1024, height: 800 });
       await page.evaluate(() => window.setRoom({ band: 'desktop' }));
       assert.equal(await field(page).inputValue(), `${GUIDE} Written`);
-      assert.deepEqual(await events(page), [{ step: 'open', door: 'row', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'pencil' }]);
+      assert.deepEqual(await events(page), [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'pencil' }]);
 
       await page.evaluate(() => window.setRoom({ shared: true }));
       await page.getByRole('dialog').waitFor({ state: 'detached' });
       await page.evaluate(() => window.setRoom({ shared: false }));
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).waitFor();
+      assert.equal(await (await guideRow(page)).getAttribute('aria-label'), 'Guide: One step a week.');
       assert.equal(await page.getByRole('dialog').count(), 0);
       assert.deepEqual((await events(page)).slice(2), [{ step: 'discard' }]);
     });
@@ -554,7 +555,7 @@ test('Chromium: a save in flight holds the frame: the field is read-only, Save i
         await gate;
         await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', 'access-control-allow-methods': 'PATCH', 'access-control-allow-headers': 'content-type' }, body: '{}' });
       });
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await page.keyboard.type(' FIRST');
       await page.keyboard.press('Meta+Enter');
@@ -581,7 +582,7 @@ for (const engine of [chromium, webkit]) {
     const page = await open({ guide: GUIDE }, { engine });
     try {
       await withBrowserErrors(page, async () => {
-        await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+        await (await guideRow(page)).click();
         await page.getByRole('button', { name: 'Edit guide' }).click();
         await page.keyboard.type(' Written');
         const stops = [];
@@ -617,12 +618,14 @@ for (const engine of [chromium, webkit]) {
     try {
       await withBrowserErrors(page, async () => {
         const ring = () => prose(page).evaluate((shown) => [document.activeElement === shown, getComputedStyle(shown).outlineStyle, shown.getAttribute('role'), shown.getAttribute('aria-readonly')]);
-        await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+        await (await guideRow(page)).click();
         await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
         assert.deepEqual(await ring(), [true, 'none', 'textbox', 'true']);
         await page.getByRole('button', { name: 'Close' }).click();
         await page.getByRole('dialog').waitFor({ state: 'detached' });
-        await page.locator('.st-guide-entry').focus();
+        await page.waitForFunction(() => document.activeElement.matches('.st-roadmap-switcher [aria-haspopup="menu"]'));
+        await page.keyboard.press('Enter');
+        await page.locator('.st-guide-menu-row').focus();
         await page.keyboard.press('Enter');
         await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
         assert.deepEqual(await ring(), [true, 'solid', 'textbox', 'true']);
@@ -634,7 +637,7 @@ for (const engine of [chromium, webkit]) {
     const page = await open({ guide: GUIDE.replaceAll('\n', '\r\n') }, { engine });
     try {
       await withBrowserErrors(page, async () => {
-        await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+        await (await guideRow(page)).click();
         await settled(page);
         const lineStart = await linePoint(page, 2, 'start');
         await page.mouse.click(lineStart.x, lineStart.y);
@@ -654,18 +657,18 @@ test('Chromium: Enter held on the entry opens the note once: it neither runs on 
   const page = await open({ guide: GUIDE });
   try {
     await withBrowserErrors(page, async () => {
-      await page.locator('.st-guide-entry').focus();
+      await (await guideRow(page)).focus();
       for (let press = 0; press < 4; press += 1) await page.keyboard.down('Enter');
       await page.keyboard.up('Enter');
       await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
       assert.equal(await field(page).count(), 0);
-      assert.deepEqual(await events(page), [{ step: 'open', door: 'row', view: 'graph', role: 'owner', above: 'none' }]);
+      assert.deepEqual(await events(page), [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' }]);
     });
   } finally { await page.close(); }
   const empty = await open({});
   try {
     await withBrowserErrors(empty, async () => {
-      await empty.locator('.st-guide-entry').focus();
+      await (await guideRow(empty)).focus();
       for (let press = 0; press < 4; press += 1) await empty.keyboard.down('Enter');
       await empty.keyboard.up('Enter');
       assert.equal(await field(empty).inputValue(), '');
@@ -682,11 +685,11 @@ test('Chromium: an owner demoted mid-draft saves nothing and sees the local refu
       await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
         writeText: async () => { throw new DOMException('Fixture clipboard refusal', 'NotAllowedError'); },
       } }));
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await page.keyboard.type(' Written');
       await page.evaluate(() => window.setRoom({ owner: false }));
-      await page.waitForFunction(() => document.querySelector('.st-guide-entry').getAttribute('aria-label').startsWith('Author’s note'));
+      await page.locator('.st-guide-icon').waitFor();
       await page.keyboard.press('Meta+Enter');
       const line = page.getByRole('alert');
       await line.waitFor();
@@ -708,7 +711,7 @@ test('Chromium: the crossfade is for a guide set elsewhere alone: not for openin
   const page = await open({ guide: GUIDE });
   try {
     await withBrowserErrors(page, async () => {
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(page)).click();
       const seen = [await arrivalFades(page)];
       await prose(page).press('Enter');
       await page.getByRole('button', { name: 'Cancel' }).click();
@@ -739,16 +742,15 @@ test('Chromium: a double tap on the phone\'s entry opens the page and leaves it 
   } finally { await page.close(); }
 });
 
-test('Chromium: the note dissolves in over 160ms and Discard draft? over 120ms, the field\'s caret is the brand colour, the entry answers hover and press, and the phone\'s keyboard ring is inset', async () => {
+test('Chromium: the note dissolves in over 160ms and Discard draft? over 120ms, the field\'s caret is the brand colour, the guide row answers hover, and the phone\'s keyboard ring is inset', async () => {
   const page = await open({ guide: GUIDE });
   try {
     await withBrowserErrors(page, async () => {
-      const entry = page.locator('.st-guide-entry');
+      const entry = await guideRow(page);
       const rest = await entry.evaluate((button) => getComputedStyle(button).backgroundColor);
       await entry.hover();
-      await page.waitForFunction((before) => getComputedStyle(document.querySelector('.st-guide-entry')).backgroundColor !== before, rest);
+      await page.waitForFunction((before) => getComputedStyle(document.querySelector('.st-guide-menu-row')).backgroundColor !== before, rest);
       await page.mouse.down();
-      await page.waitForFunction(() => getComputedStyle(document.querySelector('.st-guide-entry')).transform === 'matrix(0.97, 0, 0, 0.97, 0, 0)');
       await page.mouse.up();
       assert.deepEqual(await page.locator('.st-guide-paper').evaluate((paper) => paper.getAnimations().map((animation) => [animation.animationName, animation.effect.getTiming().duration, getComputedStyle(paper).animationTimingFunction])),
         [['st-guide-dissolve', 160, 'ease-out']]);

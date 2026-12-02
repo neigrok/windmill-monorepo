@@ -1,6 +1,8 @@
 // The guide's surfaces in a stand-in room, as the guide's browser tests mount them: the entry on the tree and the note
-// it opens, served by Vite from the sources and driven in Chromium and WebKit. `open` mounts the room with the options
-// a test gives it, and the reads below are what more than one of those files asks of the page.
+// it opens, served by Vite from the sources and driven in Chromium and WebKit. From 744px an owner's entry is the last row
+// of the title menu and a reader's the Guide icon in the row; on phones it is the row below the head, or with `sheet` an
+// owner's Roadmap sheet row. `open` mounts the room with the options a test gives it, and the reads below are what more
+// than one of those files asks of the page.
 
 import { after } from 'node:test';
 import { once } from 'node:events';
@@ -23,6 +25,7 @@ import '/src/products/roadmap/skilltree.css';
 import '/src/products/roadmap/board/board.css';
 import '/src/products/roadmap/sync/sync-notices.css';
 import { RoadmapIdentity } from '/src/products/roadmap/identity/RoadmapIdentity.jsx';
+import { TreeSwitcher } from '/src/products/roadmap/identity/TreeSwitcher.jsx';
 import { GuideEntry } from '/src/products/roadmap/guide/GuideEntry.jsx';
 import { GuideNote } from '/src/products/roadmap/guide/GuideNote.jsx';
 import { useRoomGuide } from '/src/products/roadmap/guide/useGuide.js';
@@ -56,19 +59,22 @@ window.mount = (options = {}) => {
     // what it held as it mounted.
     const mountedAbove = useRef(guide?.above);
     useEffect(() => { if (guide && guide.above !== mountedAbove.current) window.aboveTaken = true; }, [guide?.above]);
-    const entry = guide && React.createElement(GuideEntry, { guide, band, view: 'graph' });
+    // A sub-roadmap has no title menu, so its owner's guide is an icon after the title, as a reader's is.
+    const menu = owner && !phone && !options.subtree;
+    const entry = guide && React.createElement(GuideEntry, { guide, band, view: 'graph', door: menu ? 'menu' : 'icon' });
     const sheet = useMemo(() => ({ current: { id: 'sail', title: 'Learn to sail', done: 3, total: 8 }, listTrees: async () => [] }), []);
+    const switcher = menu ? React.createElement(TreeSwitcher, { current: sheet.current, listTrees: sheet.listTrees, onNew() {}, guide: entry }) : null;
     const sheetEntry = guide && React.createElement(GuideEntry, { guide, band, view: 'graph', door: 'sheet' });
     const door = holder ? (treeId, by) => { window.entered.push([treeId, by]); return true; } : null;
     return React.createElement(TreeDoor.Provider, { value: door }, React.createElement('div', { className: 'st-root' },
       React.createElement('button', { type: 'button', id: 'step', style: { position: 'absolute', right: 24, bottom: 24 } }, 'Read the wind'),
       options.sheet
         ? React.createElement(React.Fragment, null,
-          React.createElement(RoadmapIdentity, { band, view: 'tree', role: owner ? 'owner' : 'reader', title: 'Learn to sail', sheet: owner ? sheet : null, sheetGuide: owner ? sheetEntry : null, guide: !phone ? entry : null, guideOpen: Boolean(guide?.opened) }),
+          React.createElement(RoadmapIdentity, { band, view: 'tree', role: owner ? 'owner' : 'reader', title: 'Learn to sail', sheet: owner ? sheet : null, sheetGuide: owner ? sheetEntry : null, switcher, guide: !phone && !owner ? entry : null, guideOpen: Boolean(guide?.opened) }),
           phone && !owner ? entry : null)
         : phone
         ? React.createElement('div', { className: 'st-board st-board--phone', style: { paddingTop: 112 } }, entry)
-        : React.createElement(RoadmapIdentity, { band, view: 'tree', role: owner ? 'owner' : 'reader', title: 'Learn to sail', progress: { done: 3, total: 8 }, onSwitchView: () => {}, guide: entry }),
+        : React.createElement(RoadmapIdentity, { band, view: 'tree', role: owner ? 'owner' : 'reader', title: 'Learn to sail', progress: { done: 3, total: 8 }, onSwitchView: () => {}, switcher, guide: menu ? null : entry }),
       guide?.opened && React.createElement(GuideNote, { guide, band, view: 'graph' })));
   }
   flushSync(() => root.render(React.createElement(Room)));
@@ -140,6 +146,14 @@ export const settled = (page) => page.evaluate(async () => {
     .map((animation) => animation.finished.catch(() => {})));
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 });
+// The title the owner's guide row hangs under from 744px, and the guide row itself once the title menu stands open.
+export const titleMenu = (page) => page.locator('.st-roadmap-switcher [aria-haspopup="menu"]');
+export async function guideRow(page) {
+  if (await titleMenu(page).getAttribute('aria-expanded') !== 'true') await titleMenu(page).click();
+  const row = page.locator('.st-guide-menu-row');
+  await row.waitFor();
+  return row;
+}
 export const events = (page) => page.evaluate(() => (window.events ?? []).filter(({ name }) => name === 'roadmap_guide').map(({ props }) => props));
 export const prose = (page) => page.locator('.st-guide-prose');
 export const field = (page) => page.locator('.st-guide-field');

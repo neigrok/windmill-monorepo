@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
-import { ELSEWHERE, GUIDE, complaintsOf, events, field, hostGuideSurfaces, issues, open, origin, settled } from './guideSurfacesHost.js';
+import { ELSEWHERE, GUIDE, complaintsOf, events, field, guideRow, hostGuideSurfaces, issues, open, origin, settled } from './guideSurfacesHost.js';
+
+// The room has taken the owner's loss: from 744px the reader's Guide icon stands, on phones the row names Author's note.
+const demoted = (page) => page.waitForFunction(() => document.querySelector('.st-guide-icon')
+  || document.querySelector('.st-guide-row')?.getAttribute('aria-label').startsWith('Author’s note'));
 
 hostGuideSurfaces({ cache: 'guide-feedback-test' });
 
@@ -15,7 +19,7 @@ test('a clipboard refusal explains the failed copy and keeps the exact draft and
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       writeText: async () => { throw new DOMException('Private draft sentence', 'NotAllowedError'); },
     } }));
-    await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+    await (await guideRow(page)).click();
     await page.getByRole('button', { name: 'Edit guide' }).click();
     await field(page).fill(`${GUIDE}\n Exact draft.  `);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -121,11 +125,11 @@ for (const width of [320, 390, 744, 1024, 1440]) for (const theme of ['light', '
           if (window.copied.length === 1) throw new DOMException('Denied', 'NotAllowedError');
         } } });
       }, theme);
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (phone ? page.getByRole('button', { name: 'Guide: One step a week.' }) : await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await field(page).fill(`${GUIDE}\n  Exact draft.  `);
       await page.evaluate(() => window.setRoom({ owner: false }));
-      await page.waitForFunction(() => document.querySelector('.st-guide-entry, .st-guide-row')?.getAttribute('aria-label').startsWith('Author’s note'));
+      await demoted(page);
       await page.keyboard.press('Meta+Enter');
       await page.getByRole('button', { name: 'Copy draft' }).waitFor();
       await settled(page);
@@ -179,11 +183,11 @@ for (const outcome of ['copied', 'failed']) for (const action of ['edit', 'loadL
           writeText: (text) => new Promise((resolve, reject) => window.copies.push({ text, resolve, reject })),
         } });
       });
-      await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+      await (await guideRow(page)).click();
       await page.getByRole('button', { name: 'Edit guide' }).click();
       await field(page).fill('First private draft.  ');
       await page.evaluate(() => window.setRoom({ owner: false }));
-      await page.waitForFunction(() => document.querySelector('.st-guide-entry, .st-guide-row')?.getAttribute('aria-label').startsWith('Author’s note'));
+      await demoted(page);
       await page.keyboard.press('Meta+Enter');
       await page.getByRole('button', { name: 'Copy draft' }).click();
       if (action === 'edit') {
@@ -202,7 +206,7 @@ for (const outcome of ['copied', 'failed']) for (const action of ['edit', 'loadL
         await page.getByRole('button', { name: 'Edit guide' }).click();
         await field(page).fill('Next edit.  ');
         await page.evaluate(() => window.setRoom({ owner: false }));
-        await page.waitForFunction(() => document.querySelector('.st-guide-entry, .st-guide-row')?.getAttribute('aria-label').startsWith('Author’s note'));
+        await demoted(page);
         await page.keyboard.press('Meta+Enter');
       } else if (action === 'unmount') {
         await page.evaluate(() => window.setRoom({ shared: true }));
@@ -236,11 +240,11 @@ test('a copy that settles while Discard draft is open keeps focus and inertness 
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       writeText: () => new Promise(resolve => { window.finishCopy = resolve; }),
     } }));
-    await page.getByRole('button', { name: 'Guide: One step a week.' }).click();
+    await (await guideRow(page)).click();
     await page.getByRole('button', { name: 'Edit guide' }).click();
     await field(page).fill('A private draft.  ');
     await page.evaluate(() => window.setRoom({ owner: false }));
-    await page.waitForFunction(() => document.querySelector('.st-guide-entry, .st-guide-row')?.getAttribute('aria-label').startsWith('Author’s note'));
+    await demoted(page);
     await page.keyboard.press('Meta+Enter');
     await page.getByRole('button', { name: 'Copy draft' }).click();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();

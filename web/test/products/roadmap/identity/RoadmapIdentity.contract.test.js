@@ -12,21 +12,8 @@ for (const band of ['phone', 'tablet', 'desktop']) {
   const act = () => {};
   const props = {
     band, view: 'board', title: 'Learn to sail', progress: { done: 3, total: 8 },
-    onSwitchView: act, onAskAI: act, onShare: act, onNewStep: act, onExport: act,
-    onSettings: act, onShortcuts: act, onFork: act, sheet: {},
+    onSwitchView: act, sheet: {},
   };
-
-  test(`RoadmapIdentity contract: ${band} Activity does not change a closed overlay or call its action during render`, () => {
-    let calls = 0;
-    for (const role of ['owner', 'reader', 'demo']) {
-      const expected = renderToStaticMarkup(React.createElement(RoadmapIdentity, { ...props, role }));
-      const actual = renderToStaticMarkup(React.createElement(RoadmapIdentity, {
-        ...props, role, onActivity: () => { calls += 1; },
-      }));
-      assert.equal(actual, expected);
-    }
-    assert.equal(calls, 0);
-  });
 
   test(`RoadmapIdentity contract: ${band} demo adds exactly one sample badge to the reader presentation`, () => {
     const reader = renderToStaticMarkup(React.createElement(RoadmapIdentity, { ...props, role: 'reader' }));
@@ -44,7 +31,7 @@ for (const band of ['phone', 'tablet', 'desktop']) {
   const act = () => {};
   const props = {
     band, role: 'owner', view: 'board', title: 'Learn to sail', progress: { done: 3, total: 8 },
-    onSwitchView: act, onNewStep: act, sheet: {},
+    onSwitchView: act, sheet: {},
   };
 
   test(`RoadmapIdentity contract: ${band} the way back adds only itself, named by the tree the person came from, and a direct link shows none`, () => {

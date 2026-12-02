@@ -302,7 +302,6 @@ function BoardView({
                   pinned={motion.pinned}
                   onComplete={preview ? undefined : onComplete}
                   onDelete={editable && !preview ? selection.deleteFromKey : undefined}
-                  onStandColumn={(column) => { if (breakpoint === 'tablet') setRailed((current) => railToReveal(current, column)); }}
                   band={breakpoint}
                   railed={railed}
                   onShowRail={() => setRailed(swapRail)}
