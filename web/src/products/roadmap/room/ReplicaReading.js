@@ -404,7 +404,8 @@ export class ReplicaReading {
     const list = this.observe(RoadmapScopes.account);
     const listed = new Map(list.drawn.filter((record) => record.t === Roadmap.type).map((record) => [String(record.id), record]));
     const ids = this.treeId === null || listed.has(this.treeId) ? [...listed.keys()] : this.lineage();
-    const held = ids.map((id) => this.holding(id, listed.get(id) ?? null));
+    const rows = this.engine.readDeviceRows('roadmap');
+    const held = ids.map((id) => this.holding(id, listed.get(id) ?? null, Object.hasOwn(rows, RoadmapScopes.made(id))));
     const listRead = list.firstPullComplete && list.loaded;
     if (this.last && this.last.listRead === listRead && same(this.last.held, held)) return this.last.roadmap;
     this.last = { listRead, held, roadmap: new ReplicaRoadmap(this.engine.registry, this.treeId, held, { listRead }) };
@@ -445,18 +446,19 @@ export class ReplicaReading {
   // What the replica holds of one roadmap, its tree scope subscribed, the same holding while its records are the same. It
   // holds the server's whole copy once the first pull of its tree scope has ended and, for one of the person's own, of
   // their overlay of it too, where the owner's marks are. The engine pulls the person's own roadmaps for their list; any
-  // other it pulls only once it has taken the reading's subscription, and reads as pulled and empty before.
-  holding(id, record) {
+  // other it pulls only once it has taken the reading's subscription, and reads as pulled and empty before. `made` says
+  // the device holds its row saying it made the roadmap.
+  holding(id, record, made) {
     this.subscribeTo(RoadmapScopes.tree(id));
     const tree = this.observe(RoadmapScopes.tree(id));
     const overlay = this.observe(RoadmapScopes.overlay(id));
     const whole = (scope) => scope.firstPullComplete && scope.loaded;
     const read = record === null ? !this.subscribing.has(RoadmapScopes.tree(id)) && whole(tree) : whole(tree) && whole(overlay);
     const known = this.holdings.get(id);
-    if (known && known.record === record && known.read === read && same(known.tree, tree.drawn) && same(known.stored, tree.stored)
-      && same(known.overlay, overlay.drawn) && same(known.queued, overlay.pending)) return known.held;
-    const held = new HeldRoadmap({ id, record, tree: tree.drawn, stored: tree.stored, overlay: overlay.drawn, queued: overlay.pending, read });
-    this.holdings.set(id, { record, read, tree: tree.drawn, stored: tree.stored, overlay: overlay.drawn, queued: overlay.pending, held });
+    if (known && known.record === record && known.read === read && known.made === made && same(known.tree, tree.drawn)
+      && same(known.stored, tree.stored) && same(known.overlay, overlay.drawn) && same(known.queued, overlay.pending)) return known.held;
+    const held = new HeldRoadmap({ id, record, tree: tree.drawn, stored: tree.stored, overlay: overlay.drawn, queued: overlay.pending, read, made });
+    this.holdings.set(id, { record, read, made, tree: tree.drawn, stored: tree.stored, overlay: overlay.drawn, queued: overlay.pending, held });
     return held;
   }
 

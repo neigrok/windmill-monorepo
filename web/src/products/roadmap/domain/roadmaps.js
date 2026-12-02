@@ -105,9 +105,10 @@ export const RoadmapMeta = new EntityType({
 // records an entry the device still queues changes. `listed` is its record in the person's own list, null where it is
 // not theirs, and says whether it is present and where it sits; without it the meta says where. `read` says the device
 // holds the server's whole copy of the roadmap: the first pull of every scope it is read through has ended. Before that
-// it is read only where it holds records of it and the server has sent none of them, nor of its overlay (none carries
-// the server's `ru`): a roadmap the device made, which the server does not hold yet. A pull under way leaves it unread,
-// whatever it has brought.
+// it is read only where it holds records of it and the device made it: it notes the roadmaps it made (`made`, its
+// `made:<tree>` row), or the server has sent none of the records it holds, nor of its overlay (none carries the
+// server's `ru`). A roadmap the device made reads as read while each of its scopes boots, whatever order they boot in;
+// of any other, a pull under way leaves it unread, whatever it has brought.
 // §5 Dates: the server has received a mark once no entry the device queues still changes it, and its time is its
 // record's `ru`, the server's; a mark an entry still changes is the device's, timed by its stamp. A roadmap was last
 // changed when the server last received a record of it: the newest `ru` among its record, its tree scope's and its
@@ -115,9 +116,9 @@ export const RoadmapMeta = new EntityType({
 // orders a roadmap no server has received.
 /**
  * @param {string} id
- * @param {{ listed?: ReceivedRecord | null, tree: Reader, overlay?: Reader | null, queued?: { t: string, id: import('../../../platform/domain-kit/entities.js').RecordID }[], read?: boolean }} held
+ * @param {{ listed?: ReceivedRecord | null, tree: Reader, overlay?: Reader | null, queued?: { t: string, id: import('../../../platform/domain-kit/entities.js').RecordID }[], read?: boolean, made?: boolean }} held
  */
-export function readRoadmap(id, { listed = null, tree, overlay = null, queued = [], read = true }) {
+export function readRoadmap(id, { listed = null, tree, overlay = null, queued = [], read = true, made = false }) {
   const steps = readTree(id, tree);
   const records = /** @type {ReceivedRecord[]} */ ([...tree.views.drawn.values()]);
   const overlaid = /** @type {ReceivedRecord[]} */ (overlay ? [...overlay.views.drawn.values()] : []);
@@ -131,7 +132,7 @@ export function readRoadmap(id, { listed = null, tree, overlay = null, queued = 
     .flatMap((record) => (record === null ? [] : [record.born, record.life?.[1], ...Object.values(record.f ?? {}).map(([, stamp]) => stamp)]))
     .reduce((latest, stamp) => (typeof stamp === 'string' && (latest === null || Stamp.parse(stamp).ms > latest) ? Stamp.parse(stamp).ms : latest),
       /** @type {number | null} */ (null));
-  const madeHere = records.length > 0 && [...records, ...overlaid].every((record) => typeof record.ru !== 'number');
+  const madeHere = records.length > 0 && (made || [...records, ...overlaid].every((record) => typeof record.ru !== 'number'));
   return new RoadmapTree({
     id,
     present: listed === null || alive(listed),
@@ -163,8 +164,9 @@ export function readRoadmap(id, { listed = null, tree, overlay = null, queued = 
 
 // §5 Create a roadmap: the `tree` record, then its tree scope with the title, its kinds and the first steps, in chunks
 // when the steps are many. Its kinds are the genesis kinds, or a legend of its own in its order (a pasted plan's or a
-// quest's), each checked as a kind made is and none wearing a hue a kind before it wears. The engine drops the tree's
-// intents when the record is refused. Its Undo is `roadmap.undoCreateRoadmap`, while the record, the tree and the
+// quest's), each checked as a kind made is and none wearing a hue a kind before it wears. The device notes that it made
+// the roadmap in its `made:<tree>` row, which `readRoadmap` reads. The engine drops the tree's intents when the record is
+// refused. Its Undo is `roadmap.undoCreateRoadmap`, while the record, the tree and the
 // owner's overlay of it are as it left them; each tree segment is journaled as that Undo's evidence, so its receipts
 // prove the tree unchanged.
 export class CreateRoadmap {
@@ -202,6 +204,7 @@ export class CreateRoadmap {
     const imported = new StepsImport(this.steps, new RoadmapTree({ id: String(id.record) }), null).planned(moment, ids, scope);
     const account = new Plan();
     account.create(new Valid(new RoadmapValue(id), moment));
+    account.device(RoadmapScopes.made(String(id.record)), {});
     account.undoBy(UndoRecipe.command('roadmap.undoCreateRoadmap', { tree: String(id.record) },
       { unchangedCreatedRecords: [{ id, scope: null }], unchangedCreatedScopes: [scope] }));
     const opening = new Plan();
@@ -242,8 +245,8 @@ export class CreateRoadmap {
 }
 
 // §5 Delete a roadmap: held nine seconds, and permanent once the hold ends (R-7). A subtree goes with the step
-// that owns it, so only a root's record is deleted here. The device's notes (§6) of the roadmap and of every subtree
-// under it go at once, and an Undo within the hold does not bring them back. Roadmap Coach §9: the conversations about
+// that owns it, so only a root's record is deleted here. The device's rows of the roadmap and of every subtree under it,
+// its notes (§6) and that it made them, go at once, and an Undo within the hold does not bring them back. Roadmap Coach §9: the conversations about
 // the roadmap and about every subtree under it, and the proposals about them, go in the same hold; the server's rule
 // takes their messages and write fates. The photos those conversations kept on this device go at once, as the notes do.
 export class DeleteRoadmap {
@@ -280,7 +283,7 @@ export class DeleteRoadmap {
       const conversations = about(CoachThread);
       return {
         roadmap: account.repository(Roadmap).find(this.id, 'drawn'),
-        notes: under.map(RoadmapScopes.landing).filter((key) => account.device(key) !== null),
+        rows: under.flatMap((tree) => [RoadmapScopes.landing(tree), RoadmapScopes.made(tree)]).filter((key) => account.device(key) !== null),
         conversations,
         messages: conversations.flatMap((thread) => account.repository(CoachMessage).children(thread, 'threadId', 'stored')),
         proposals: about(CoachProposal),
@@ -289,13 +292,13 @@ export class DeleteRoadmap {
   }
 
   /** @param {ReturnType<DeleteRoadmap['load']>} loaded */
-  decide({ roadmap, notes, conversations, messages, proposals }) {
+  decide({ roadmap, rows, conversations, messages, proposals }) {
     if (roadmap === null) return ActDecision.unchanged(null);
     if (roadmap.parent !== null) return ActDecision.refuse(RoadmapRefusals.ofRefused(new Refused('not-a-root', this.id.ref, null, 'predicted')));
     const plan = new Plan();
     plan.remove(this.id);
     for (const id of [...conversations, ...proposals]) plan.remove(id);
-    for (const key of notes) plan.device(key, null);
+    for (const key of rows) plan.device(key, null);
     forgetPictures(plan, messages);
     return writeIn(RoadmapScopes.account, plan, null);
   }
@@ -423,7 +426,7 @@ export class SetVisibility {
 }
 
 // §4 `roadmap.createSubtree`, predicted so a subtree is made with no connection: the subtree's record, its meta
-// and genesis kinds, and the step's `branch`. A step this device holds as deleted, or knows only by its spent id, is
+// and genesis kinds, and the step's `branch`; the device notes that it made the subtree, as it notes a roadmap. A step this device holds as deleted, or knows only by its spent id, is
 // revived first, and noted (§6); of the latter the device knows no subtree, so the server answers any it owns.
 export class CreateSubtree {
   /**
@@ -478,6 +481,7 @@ export class CreateSubtree {
       unchangedCreatedRecords: [{ id: new Id(subtree, Roadmap), scope: null }],
       unchangedCreatedScopes: [scope],
     }));
+    command.device(RoadmapScopes.made(subtree), {});
     const connected = new ScopedPlan(RoadmapScopes.account, command);
     const created = { subtree, root: meta.root ?? this.tree, revived: held.absent };
     if (note === null) return ActDecision.write(new ActPlan([connected]), created);

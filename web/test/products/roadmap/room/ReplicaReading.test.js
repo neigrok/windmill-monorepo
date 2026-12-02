@@ -394,6 +394,22 @@ test('a device that holds none of a roadmap opens it once it holds the server’
     assert.deepEqual((await made.read({ signal: new AbortController().signal })).seed.nodes.map((step) => step.label), ['Grip the oars'],
       'a roadmap the device made, of which the server has sent nothing, opens from the device at once');
     made.close();
+
+    while (await b.senderStep());
+    while (await page([RoadmapScopes.account, RoadmapScopes.tree(own)]));
+    const booted = (scope) => {
+      const hold = b.engine.observe(scope);
+      const { firstPullComplete } = hold.getSnapshot();
+      hold.release();
+      return firstPullComplete;
+    };
+    const between = new ReplicaReading({ treeId: own, timers: b.env.timers, session: { getSnapshot: () => snapshot, subscribe: () => () => {} },
+      repository: { loadActivity: async () => [] } });
+    const steps = (await between.read({ signal: new AbortController().signal })).seed.nodes.map((step) => step.label);
+    assert.deepEqual({ tree: booted(RoadmapScopes.tree(own)), overlay: booted(RoadmapScopes.overlay(own)), state: between.roadmap().state, steps },
+      { tree: true, overlay: false, state: 'open', steps: ['Grip the oars'] },
+      'it stays read while the server’s rows of its tree land before its overlay’s: the device notes it made it');
+    between.close();
   } finally {
     a.close();
   }

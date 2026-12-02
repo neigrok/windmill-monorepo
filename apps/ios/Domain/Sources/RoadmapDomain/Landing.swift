@@ -60,8 +60,8 @@ public struct LandingRead: Sendable {
 
 // §6 Once told, the device clears what it told from its note, and with it each entry that has landed and can say nothing
 // more. The note of a roadmap gone from the person's list, deleted there or no longer in it once the device has read the
-// list, goes whole: nothing of it is told again. The note is the device's, not the roadmap's, so the act writes it through
-// the account's scope, which a roadmap's end leaves writable.
+// list, goes whole: nothing of it is told again; and with it the device's row saying it made the roadmap. The rows are the
+// device's, not the roadmap's, so the act writes them through the account's scope, which a roadmap's end leaves writable.
 public struct ClearLanding: ActAction {
   public let tree: ID<RoadmapEntry>
   // What the person was told: the device's steps and links, and the steps its changes brought back.
@@ -76,23 +76,26 @@ public struct ClearLanding: ActAction {
     self.revived = revived
   }
 
-  // The note the device holds, and the note as a write of it takes it, nil where the roadmap is gone from the person's list.
-  public func load(_ read: ActReader) throws -> (held: LandingNote, settled: LandingNote?) {
-    let listed = try read.inScope(RoadmapEntry.scope) { (account: Reader) throws -> (held: LandingNote, gone: Bool) in
-      (try LandingNote(of: tree, in: account),
+  // The note the device holds and whether it holds its row saying it made the roadmap, and the note as a write of it takes
+  // it, nil where the roadmap is gone from the person's list.
+  public func load(_ read: ActReader) throws -> (held: LandingNote, made: Bool, settled: LandingNote?) {
+    let listed = try read.inScope(RoadmapEntry.scope) { (account: Reader) throws -> (held: LandingNote, made: Bool, gone: Bool) in
+      (try LandingNote(of: tree, in: account), try account.device(tree.made) != nil,
        try account.firstPullComplete() && account.repository(RoadmapEntry.self).record(tree, in: .drawn)?.life?.isAlive != true)
     }
-    guard !listed.gone else { return (listed.held, nil) }
-    return (listed.held, try read.inScope(tree.tree) { (scope: Reader) throws -> LandingNote in
+    guard !listed.gone else { return (listed.held, listed.made, nil) }
+    return (listed.held, listed.made, try read.inScope(tree.tree) { (scope: Reader) throws -> LandingNote in
       try LandingNote(settledOver: DrawnSteps(of: tree, in: scope), in: scope)
     })
   }
 
-  public func decide(_ loaded: (held: LandingNote, settled: LandingNote?), ids: ActIDSource) -> ActDecision<Void, RoadmapRefusal> {
+  public func decide(_ loaded: (held: LandingNote, made: Bool, settled: LandingNote?), ids: ActIDSource) -> ActDecision<Void, RoadmapRefusal> {
     let left = loaded.settled?.clearing(nodes: nodes, edges: edges, revived: revived) ?? LandingNote()
-    guard left.json != loaded.held.json else { return .unchanged(()) }
+    let unmade = loaded.settled == nil && loaded.made
+    guard left.json != loaded.held.json || unmade else { return .unchanged(()) }
     var plan = Plan()
-    plan.note(left, of: tree)
+    if left.json != loaded.held.json { plan.note(left, of: tree) }
+    if unmade { plan.device(tree.made, nil) }
     return .write(plan, in: RoadmapEntry.scope, ())
   }
 }

@@ -8,7 +8,7 @@ import { parse } from 'acorn';
 import { transformWithEsbuild } from 'vite';
 
 const PUBLIC = new Set(['observe', 'observeEngine', 'getSnapshot', 'onEvent', 'subscribe', 'unsubscribe', 'commit', 'commitAct', 'undo',
-  'requestInverse', 'readInverseResult', 'releaseReversibleAct', 'newGestureId', 'freshness', 'registry']);
+  'requestInverse', 'readInverseResult', 'releaseReversibleAct', 'newGestureId', 'freshness', 'registry', 'readDeviceRows']);
 const INTERNALS = new Set(['activeReplica', 'confirmedRows', 'loadedCaches', 'openScopes', 'deviceRows', 'cursorOf']);
 
 // Each reach past the API in one source: a member of an `engine` (or `this.engine`) the API does not name, and any
