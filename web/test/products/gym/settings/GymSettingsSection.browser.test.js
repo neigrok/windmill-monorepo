@@ -178,7 +178,7 @@ test('Chromium: signed in, Default rest and Rest sound sit between Units and Not
   const phone = await account(t);
   const page = await visit(t, phone, { signedIn: true });
   assert.deepEqual(await rows(page), ['Units kg lb', 'Default rest For movements on Default 2:00', 'Rest sound A tone and a buzz when rest is up',
-    'Notes What you write for Coach. Open']);
+    'Notes what you write for Coach Open']);
   const rest = page.getByRole('combobox', { name: 'Default rest', exact: true });
   assert.equal(await page.getByRole('switch', { name: 'Rest sound', exact: true }).isChecked(), true);
 
@@ -240,7 +240,7 @@ test('Chromium: signed in, the section draws nothing while the first pull runs, 
   release();
   await page.getByText('Rest sound', { exact: true }).waitFor();
   assert.deepEqual(await rows(page), ['Units A backfill, a correction, a routine target — typed in kg. kg lb', 'Default rest For movements on Default 2:00',
-    'Rest sound A tone and a buzz when rest is up', 'Notes What you write for Coach. Open']);
+    'Rest sound A tone and a buzz when rest is up', 'Notes what you write for Coach Open']);
   assert.deepEqual([await page.getByRole('radiogroup', { name: 'Weight units' }).getByRole('radio', { name: 'lb', exact: true }).getAttribute('aria-checked'),
     await page.evaluate(() => window.unit())], ['true', 'lb']);
 });

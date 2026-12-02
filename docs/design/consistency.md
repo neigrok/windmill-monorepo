@@ -107,6 +107,8 @@ matching the container does not establish that its inherited text is current.
     where S.02 names the first; under it the row keeps its privacy line (the email names the tree and up to three steps,
     which can surface on a lock screen) and, while on, the timezone it sends on.
   - *Saved* stands in its row with an olive check in secondary ink; the boards do not draw the outcome line.
+  - Notes reads the line the Notes screen heads itself with, *what you write for Coach*, where S.02 draws *What you
+    write for Coach.*
   - A connected tool's scope reads as `scopes.js` writes it, lower case (*roadmaps: read, write*), where S.02 capitalises.
   - The confirm's Cancel takes the focus as it opens and shows its focus ring, which S.04c and S.05b/c do not draw.
   For the designer: draw the narrow head with one verb, the outcome line, and the reminder row's privacy line.

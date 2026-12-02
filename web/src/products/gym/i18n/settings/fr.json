@@ -11,6 +11,5 @@
   "gym.settings.restSoundMeta": "Un son et une vibration à la fin du repos",
   "gym.settings.saved": "Enregistré.",
   "gym.settings.purpose": "Les unités et les repos de ton carnet d’entraînement.",
-  "gym.settings.open": "Ouvrir",
-  "gym.settings.notesLine": "Ce que tu écris pour Coach."
+  "gym.settings.open": "Ouvrir"
 }

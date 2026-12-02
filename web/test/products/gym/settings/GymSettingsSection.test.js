@@ -48,7 +48,7 @@ test('the section draws Units, Default rest, Rest sound and the Notes door, and 
   const { screen, words, select, toggle, units } = await section(t, { units: 'kg', restSeconds: 135, restSound: false });
   assert.deepEqual({ id: screen.tree.props.id, purpose: screen.tree.props.purpose }, { id: 'gym', purpose: 'How the training log counts and rests.' });
   assert.deepEqual(words(), ['Units', 'Default rest · For movements on Default', 'Rest sound · A tone and a buzz when rest is up',
-    'Notes · What you write for Coach.']);
+    'Notes · what you write for Coach']);
   assert.deepEqual({ label: units().label, value: units().value, options: units().options.map((option) => option.label) },
     { label: 'Weight units', value: 'kg', options: ['kg', 'lb'] });
   assert.equal(elementsOf(screen.tree).find((item) => item.props.href)?.props.href, '/app/gym#/gym/notes', 'Notes opens in the gym\'s room');
@@ -87,7 +87,7 @@ test('Rest sound writes the sound alone and says Saved. under its own row', asyn
   assert.deepEqual(await stored(), { units: 'lb', restSeconds: 120, restSound: false, confirmHaptic: true, confirmSound: true });
   assert.equal(toggle().checked, false);
   assert.deepEqual(words(), ['Units · A backfill, a correction, a routine target — typed in kg.', 'Default rest · For movements on Default',
-    'Rest sound · A tone and a buzz when rest is up · Saved.', 'Notes · What you write for Coach.']);
+    'Rest sound · A tone and a buzz when rest is up · Saved.', 'Notes · what you write for Coach']);
 });
 
 test('a default the browser cannot store returns to the stored rest and says so under its row until the next change', async (t) => {
@@ -181,7 +181,7 @@ test('while a signed-in copy’s first pull runs, the section draws nothing and 
   }, ['self/gym']);
   await settle();
   assert.deepEqual([words(), weightUnit()], [['Units · A backfill, a correction, a routine target — typed in kg.', 'Default rest · For movements on Default',
-    'Rest sound · A tone and a buzz when rest is up', 'Notes · What you write for Coach.'], 'lb']);
+    'Rest sound · A tone and a buzz when rest is up', 'Notes · what you write for Coach'], 'lb']);
 });
 
 test('signed out, the section runs on the browser’s own copy and leaves the account’s Notes out', async (t) => {

@@ -99,7 +99,9 @@ test('Back and Escape share return behavior in both chrome modes, including focu
     for (const action of ['click', 'escape']) {
       navigate('/app/connect');
       const view = renderHook(t, () => AccountChrome({ bare }), { context: { status: 'ghost', user: null } });
-      const back = elementsOf(view.tree).find((item) => item.props.className === 'wm-account-back');
+      const link = elementsOf(view.tree).find((item) => item.type?.name === 'BackLink');
+      const back = link.type(link.props);
+      assert.equal(back.props.className, 'wm-back');
       assert.equal(back.props.href, '/app/gym?week=2#/gym/session/session-17');
       document.activeElement = { tagName: 'INPUT', type: 'radio' };
       const event = { type: 'keydown', key: 'Escape', button: 0, preventDefault() { this.defaultPrevented = true; } };

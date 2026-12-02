@@ -10,7 +10,7 @@ import { failureReason } from '../errors.js';
 import { useGymApi } from '../gymRuntime.js';
 import { t } from '../i18n/settings/index.js';
 import { clockOf } from '../log.js';
-import { NOTES_TITLE } from '../notes/notes.js';
+import { HEAD_LINE, NOTES_TITLE } from '../notes/notes.js';
 import { LB, spellWeightsIn, UNITS, unitSymbol } from '../units.js';
 import { useDomainRead } from '../useDomainRead.js';
 
@@ -97,7 +97,7 @@ export function GymSettingsSection({ id, title }) {
           control={<Switch labelledBy={`${ids}-sound`} checked={shown.restSound}
             onChange={(restSound) => change('restSound', restSound, () => api.saveRestSetting({ restSound }))} />} />
 
-        {signedIn && <Row href={NOTES} label={NOTES_TITLE} description={t('gym.settings.notesLine')} control={<Value chevron="right">{t('gym.settings.open')}</Value>} />}
+        {signedIn && <Row href={NOTES} label={NOTES_TITLE} description={HEAD_LINE} control={<Value chevron="right">{t('gym.settings.open')}</Value>} />}
       </Group>
     </Section>
   );
