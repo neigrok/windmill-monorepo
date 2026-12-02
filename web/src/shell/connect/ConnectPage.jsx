@@ -1,199 +1,255 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+// Connect AI tools: the setup page for the AI tools that reach the account through MCP. One row per client with its one
+// action (copy the address or the command, or install where the client takes a link) and its steps, which open in place;
+// the client last opened is kept in the address (/app/connect#claude), and an address that names one opens it. Then a key
+// for a tool that cannot sign in, what to try when a tool does not connect, three things to ask, and the way to Settings,
+// which lists the connected tools and keys and revokes them. Signed out every row and step stands and Copy works, since
+// the address is public; the page says to sign in first, and a key asked for is created once the person has signed in.
+
+import React, { useEffect, useId, useState } from 'react';
+import { ChevronDown, ChevronUp, ExternalLink, KeyRound, LifeBuoy, LogIn } from 'lucide-react';
+import { Button, useMediaQuery } from '../../design-system';
+import { track } from '../../telemetry/beacon.js';
+import { BackLink, useEscapeBack } from '../account/AccountChrome.jsx';
 import { useAuth } from '../auth/AuthProvider.jsx';
+import { listGrants } from '../auth/OAuthClient.js';
 import { useSignInDoor } from '../auth/SignInDoor.jsx';
-import { AccountChrome } from '../account/AccountChrome.jsx';
+import { readNavigation, replaceLocation } from '../navigation.js';
+import { relativeTime } from '../settings/format.js';
+import { CLIENTS, clientOfGrant } from './clients.js';
+import { CodeBlock, CopyButton, CopyCard } from './Copy.jsx';
 import { KeyCreate } from './KeyCreate.jsx';
 import { t } from '../i18n/index.js';
+import './connect.css';
 
-const MCP_URL = 'https://windmill.works/mcp';
-const JSON_TEXT = `{\n  "mcpServers": {\n    "windmill": { "url": "${MCP_URL}" }\n  }\n}`;
-const CLIENTS = [
-  {
-    id: 'chatgpt', name: 'ChatGPT', guide: 'https://developers.openai.com/plugins/deploy/connect-chatgpt',
-    guideLabel: t('shell.connect.chatgpt.guide'), note: t('shell.connect.chatgpt.note'), title: 'ChatGPT · OpenAI', label: t('shell.connect.chatgpt.label'), copy: MCP_URL,
-    steps: [
-      t('shell.connect.chatgpt.stepDeveloperMode'),
-      t('shell.connect.chatgpt.stepCreate'),
-      t('shell.connect.chatgpt.stepOAuth'),
-      t('shell.connect.chatgpt.stepSelect'),
-    ],
-  },
-  {
-    id: 'desktop', name: 'Claude Desktop', label: t('shell.connect.desktop.label'), copy: MCP_URL,
-    steps: [t('shell.connect.desktop.stepOpen'), t('shell.connect.desktop.stepAdd'), t('shell.connect.desktop.stepApprove')],
-  },
-  {
-    id: 'code', name: 'Claude Code', label: t('shell.connect.code.label'),
-    copy: `claude mcp add --transport http windmill ${MCP_URL}`,
-    steps: [t('shell.connect.code.stepRun'), t('shell.connect.code.stepApprove')],
-  },
-  {
-    id: 'cursor', name: 'Cursor', label: '~/.cursor/mcp.json', copy: JSON_TEXT,
-    steps: [t('shell.connect.cursor.stepSave'), t('shell.connect.cursor.stepApprove')],
-  },
-  {
-    id: 'codex', name: 'Codex', label: '~/.codex/config.toml',
-    copy: `[mcp_servers.windmill]\nurl = "${MCP_URL}"`,
-    steps: [
-      t('shell.connect.codex.stepAdd'),
-      t('shell.connect.codex.stepLogin'),
-      t('shell.connect.codex.stepRestart'),
-    ],
-    guide: 'https://learn.chatgpt.com/docs/extend/mcp', guideLabel: t('shell.connect.codex.guide'),
-  },
-  {
-    id: 'any', name: t('shell.connect.any.name'), label: 'mcpServers JSON', copy: JSON_TEXT,
-    steps: [t('shell.connect.any.stepClient'), t('shell.connect.any.stepAdd')],
-    note: t('shell.connect.any.note'),
-  },
-];
+const PROMPTS = [t('shell.connect.ask.roadmap'), t('shell.connect.ask.log'), t('shell.connect.ask.plan')];
 
-export function ConnectPage({ inShell = false }) {
+export function ConnectPage() {
   const { user, status } = useAuth();
   const signedIn = status === 'signed-in' && Boolean(user);
   const openSignInDoor = useSignInDoor();
-  const [active, setActive] = useState('chatgpt');
-  const [copyStatus, setCopyStatus] = useState('idle');
-  const [advOpen, setAdvOpen] = useState(false);
-  const copyRequest = useRef(0);
-  const id = useId();
-  const client = CLIENTS.find((item) => item.id === active);
-  const isChatGPT = active === 'chatgpt';
-  const isUrl = client.copy === MCP_URL;
-
-  useEffect(() => {
-    if (copyStatus !== 'copied') return undefined;
-    const timer = setTimeout(() => setCopyStatus('idle'), 1400);
-    return () => clearTimeout(timer);
-  }, [copyStatus]);
-
-  useEffect(() => () => { copyRequest.current += 1; }, []);
-
-  const onCopy = async () => {
-    if (!signedIn) { openSignInDoor(); return; }
-    const request = ++copyRequest.current;
-    setCopyStatus('pending');
-    try {
-      await navigator.clipboard.writeText(client.copy);
-      if (request === copyRequest.current) setCopyStatus('copied');
-    } catch {
-      if (request === copyRequest.current) setCopyStatus('failed');
-    }
-  };
+  const compact = useMediaQuery('(max-width: 743px)');
+  const connections = useConnections(signedIn);
+  const [open, toggle] = useOpenClients();
+  useEscapeBack();
 
   return (
-    <AccountChrome width={560} bare={inShell}>
-      <style>{CSS}</style>
-      <div className="wm-cn">
+    <div className="wm-cn" style={{ flex: '1 0 auto' }}>
+      <header className="wm-cn-head">
+        <BackLink />
         <h1>{t('shell.connect.title')}</h1>
-        <p className="wm-cn-intro">{t('shell.connect.intro')}</p>
+        <p>{t('shell.connect.lede')}</p>
+      </header>
 
-        <fieldset className="wm-cn-tools">
-          <legend>{t('shell.connect.chooseTool')}</legend>
-          <div className="wm-cn-options">
-            {CLIENTS.map((item) => (
-              <label key={item.id} className="wm-cn-option">
-                <input type="radio" name={`${id}-tool`} value={item.id} checked={item.id === active}
-                  onChange={() => { copyRequest.current += 1; setActive(item.id); setCopyStatus('idle'); }} />
-                <span>{item.name}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        <section className="wm-cn-setup" aria-labelledby={`${id}-setup`}>
-          <h2 id={`${id}-setup`}>{client.title || client.name}</h2>
-          {isChatGPT && (
-            <dl className="wm-cn-settings">
-              <div><dt>{t('shell.connect.settingName')}</dt><dd>Windmill</dd></div>
-              <div><dt>{t('shell.connect.settingAuthentication')}</dt><dd>{t('shell.connect.oauth')}</dd></div>
-            </dl>
-          )}
-          <div className="wm-cn-well">
-            <div className="wm-cn-wellhead">
-              <span className="wm-cn-lang">{client.label}</span>
-              <button type="button" className="wm-cn-copy" disabled={copyStatus === 'pending'} onClick={onCopy}>
-                {copyStatus === 'copied' ? t('shell.connect.copied') : copyStatus === 'pending' ? t('shell.connect.copying') : isUrl ? t('shell.connect.copyUrl') : t('shell.connect.copy')}
-              </button>
-            </div>
-            <pre className="wm-cn-pre"><code>{client.copy}</code></pre>
-          </div>
-          <p className="wm-cn-feedback" role="status" aria-live="polite">
-            {copyStatus === 'copied' ? t('shell.connect.copiedNote') : copyStatus === 'failed' ? t('shell.connect.copyFailed') : ''}
-          </p>
-          <ol className="wm-cn-steps">{client.steps.map((step) => <li key={step}>{step}</li>)}</ol>
-          <p className="wm-cn-note">
-            {client.note || t('shell.connect.oauthNote')}
-            {client.guide && <> <a href={client.guide} target="_blank" rel="noreferrer">{client.guideLabel} ↗</a></>}
-          </p>
-        </section>
-
-        <div className="wm-cn-advanced">
-          <button type="button" className="wm-cn-summary" aria-expanded={advOpen} aria-controls={`${id}-keys`}
-            onClick={() => setAdvOpen((open) => !open)}>
-            <span aria-hidden="true">{advOpen ? '−' : '+'}</span>{' '}{t('shell.apiKeys.title')}
-            <span className="wm-cn-fallback">{t('shell.connect.fallback')}</span>
-          </button>
-          <div id={`${id}-keys`} hidden={!advOpen}>
-            {advOpen && <>
-              <p className="wm-cn-note">{t('shell.connect.keyNote')}</p>
-              <KeyCreate door="connect" signedIn={signedIn} onRequireSignIn={openSignInDoor} />
-              <a className="wm-cn-manage" href="/app/settings#ai">{t('shell.connect.manageKeys')}</a>
-            </>}
-          </div>
+      {status !== 'loading' && !signedIn && (
+        <div className="wm-cn-group wm-cn-note" role="note">
+          <span className="wm-cn-mark" aria-hidden="true"><LogIn size={16} /></span>
+          <span className="wm-cn-text">
+            <span className="wm-cn-name">{t('shell.connect.signInFirst')}</span>
+            <span className="wm-cn-facts">{t('shell.connect.signInWhy')}</span>
+          </span>
+          <Button variant="secondary" size="sm" onClick={() => openSignInDoor()}>{t('shell.auth.signIn')}</Button>
         </div>
+      )}
+
+      <ul className="wm-cn-group wm-cn-clients">
+        {CLIENTS.map((client) => (
+          <ClientRow key={client.id} client={client} connection={connections?.get(client.id) ?? null} compact={compact}
+            open={open.has(client.id)} onToggle={() => toggle(client.id)} />
+        ))}
+      </ul>
+
+      <div className="wm-cn-group">
+        <Disclosure mark={KeyRound} label={t('shell.connect.keys.title')} description={t('shell.connect.keys.description')}>
+          <KeyCreate door="connect" signedIn={signedIn} onRequireSignIn={openSignInDoor} />
+          <a className="wm-cn-link" href="/app/settings#ai">{t('shell.connect.keys.manage')}</a>
+        </Disclosure>
+        <Disclosure mark={LifeBuoy} label={t('shell.connect.trouble.title')}>
+          <Steps list="ul" steps={[
+            { phrase: t('shell.connect.trouble.signIn'), detail: t('shell.connect.trouble.signInDetail') },
+            { phrase: t('shell.connect.trouble.transport'), detail: t('shell.connect.trouble.transportDetail') },
+            { phrase: t('shell.connect.trouble.restart') },
+            { phrase: t('shell.connect.trouble.network'), detail: t('shell.connect.trouble.networkDetail') },
+          ]} />
+        </Disclosure>
       </div>
-    </AccountChrome>
+
+      <section className="wm-cn-ask" aria-labelledby="connect-ask">
+        <h2 id="connect-ask">{t('shell.connect.ask.title')}</h2>
+        <div className="wm-cn-prompts">
+          {PROMPTS.map((prompt) => <CopyCard key={prompt} text={prompt} onCopied={() => track('connect_copied', { what: 'prompt' })} />)}
+        </div>
+      </section>
+
+      <p className="wm-cn-cross">
+        {t('shell.connect.settingsLine', { settings: <a href="/app/settings#ai">{t('shell.connect.settingsLink')}</a> })}
+      </p>
+    </div>
   );
 }
 
 export default ConnectPage;
 
-const CSS = `
-  .wm-cn { font-size:13px; line-height:1.55; }
-  .wm-cn h1 { font-family:var(--font-text); font-size:24px; line-height:1.2; margin:14px 0 6px; }
-  .wm-cn h2 { font-size:15px; line-height:1.4; margin:0 0 12px; }
-  .wm-cn-intro { color:var(--text-secondary); margin:0 0 20px; }
-  .wm-cn a { color:var(--text-link); text-underline-offset:3px; }
-  .wm-cn-tools { border:0; padding:0; margin:0 0 22px; min-width:0; }
-  .wm-cn-tools legend { font-size:12px; font-weight:800; color:var(--text-secondary); margin-bottom:8px; }
-  .wm-cn-options { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
-  .wm-cn-option { position:relative; cursor:pointer; min-width:0; }
-  .wm-cn-option input { position:absolute; opacity:0; width:1px; height:1px; }
-  .wm-cn-option span { min-height:44px; box-sizing:border-box; display:flex; justify-content:center; align-items:center;
-    padding:7px 8px; text-align:center; font-size:12px; font-weight:700; border:1px solid var(--border-subtle);
-    border-radius:var(--radius-pill); background:var(--surface-canvas); color:var(--text-secondary);
-    transition:background 150ms var(--ease-standard), border-color 150ms var(--ease-standard); }
-  .wm-cn-option:hover span { color:var(--text-primary); border-color:var(--text-tertiary); }
-  .wm-cn-option input:checked + span { background:var(--surface-card); color:var(--text-primary); border-color:var(--text-primary); }
-  .wm-cn-option input:focus-visible + span, .wm-cn button:focus-visible, .wm-cn a:focus-visible {
-    outline:2px solid var(--text-link); outline-offset:3px; }
-  .wm-cn-settings { display:flex; flex-wrap:wrap; gap:12px 36px; margin:0 0 12px; }
-  .wm-cn-settings div { display:flex; gap:8px; }
-  .wm-cn-settings dt { color:var(--text-secondary); }
-  .wm-cn-settings dd { margin:0; font-weight:700; }
-  .wm-cn-well { background:var(--neutral-900); border-radius:var(--radius-surface); overflow:hidden; }
-  .wm-cn-wellhead { display:flex; gap:8px; align-items:center; padding:6px 8px 0 14px; }
-  .wm-cn-lang { flex:1; overflow-wrap:anywhere; font-family:var(--font-text); font-size:11px; color:var(--neutral-300); }
-  .wm-cn-copy { flex:none; font-family:var(--font-text); font-size:12px; font-weight:800; color:var(--neutral-50);
-    background:color-mix(in srgb, var(--neutral-50) 12%, transparent); border:0; border-radius:var(--radius-pill);
-    min-height:44px; padding:6px 14px; cursor:pointer; }
-  .wm-cn-copy:hover { background:color-mix(in srgb, var(--neutral-50) 22%, transparent); }
-  .wm-cn-copy:disabled { cursor:wait; opacity:.7; }
-  .wm-cn-pre { margin:0; padding:10px 14px 16px; font-family:var(--font-code); font-size:12px; line-height:1.65;
-    color:var(--neutral-50); white-space:pre-wrap; overflow-wrap:anywhere; }
-  .wm-cn-pre code { font:inherit; }
-  .wm-cn-feedback { font-size:12px; color:var(--text-secondary); margin:6px 0 0; }
-  .wm-cn-feedback:empty { margin:0; }
-  .wm-cn-steps { padding-left:24px; margin:16px 0; color:var(--text-secondary); }
-  .wm-cn-steps li { padding-left:3px; margin-bottom:10px; }
-  .wm-cn-steps li::marker { color:var(--text-primary); font-weight:800; }
-  .wm-cn-note { color:var(--text-secondary); font-size:12px; margin:12px 0; }
-  .wm-cn-advanced { border-top:1px solid var(--border-subtle); margin-top:22px; padding-top:8px; }
-  .wm-cn-summary { display:flex; align-items:center; flex-wrap:wrap; gap:8px; width:100%; min-height:44px; border:0; padding:8px 0;
-    background:none; color:var(--text-primary); font:inherit; font-weight:800; text-align:left; cursor:pointer; }
-  .wm-cn-fallback { margin-left:auto; font-size:12px; font-weight:400; color:var(--text-tertiary); }
-  .wm-cn-manage { display:inline-block; margin-top:12px; font-size:12px; }
-  @media (max-width:380px) { .wm-cn-options { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
-  @media (prefers-reduced-motion:reduce) { .wm-cn-option span { transition:none; } }
-`;
+// A client's row: its mark, its name and what the account knows of it (connected and when it was last used) or what kind of
+// tool it is, its one action, and the disclosure whose steps open under it. The whole head opens it but the action. A
+// clipboard that refuses the action's Copy opens the steps, where the same text stands to copy.
+function ClientRow({ client, connection, compact, open, onToggle }) {
+  const ids = useId();
+  const Mark = client.mark;
+  return (
+    <li id={client.id} className={open ? 'wm-cn-client is-open' : 'wm-cn-client'}>
+      <div className="wm-cn-row">
+        <span className="wm-cn-mark" aria-hidden="true"><Mark size={16} /></span>
+        <span className="wm-cn-text">
+          <span id={`${ids}-name`} className="wm-cn-name">{client.name}</span>
+          {connection
+            ? <span className="wm-cn-facts is-connected"><span className="wm-cn-dot" aria-hidden="true" />
+              {connection.lastUsedMs ? t('shell.connect.connectedUsed', { used: relativeTime(connection.lastUsedMs) }) : t('shell.connect.connectedUnused')}</span>
+            : <span className="wm-cn-facts">{client.kind}</span>}
+        </span>
+        <span className="wm-cn-action">
+          {client.action.kind === 'install'
+            ? <Button variant="secondary" size="sm" href={client.action.href} onClick={() => track('connect_install_opened', { client: client.id })}>
+              {t('shell.connect.install')}
+            </Button>
+            : <CopyButton text={client.action.text} compact={compact}
+              label={client.action.what === 'url' ? t('shell.connect.copyUrl') : t('shell.connect.copyCommand')}
+              onCopied={() => track('connect_copied', { client: client.id, what: client.action.what })}
+              onRefused={() => { if (!open) onToggle(); }} />}
+        </span>
+        <button type="button" className="wm-cn-toggle" aria-expanded={open} aria-controls={`${ids}-steps`}
+          aria-labelledby={`${ids}-name`} onClick={onToggle}>
+          {open ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
+        </button>
+      </div>
+      <div id={`${ids}-steps`} className="wm-cn-body" hidden={!open}>
+        {open && <>
+          {client.blocks.map((block, index) => <StepBlock key={index} client={client} block={block} />)}
+          {client.guide && (
+            <a className="wm-cn-link" href={client.guide} target="_blank" rel="noopener noreferrer">
+              {t('shell.connect.guide', { name: client.name })}<ExternalLink size={14} aria-hidden="true" />
+            </a>
+          )}
+        </>}
+      </div>
+    </li>
+  );
+}
+
+function StepBlock({ client, block }) {
+  switch (block.kind) {
+    case 'steps': return <Steps list="ol" steps={block.steps} />;
+    case 'install': return (
+      <div className="wm-cn-install">
+        <Button variant="primary" size="sm" href={client.action.href} onClick={() => track('connect_install_opened', { client: client.id })}>
+          {block.label}
+        </Button>
+        <span>{block.note}</span>
+      </div>
+    );
+    case 'heading': return <h3 className="wm-cn-subhead">{block.text}</h3>;
+    case 'code': return (
+      <CodeBlock label={block.label} code={block.text} command={block.command}
+        copyLabel={block.what === 'url' ? t('shell.connect.copyUrl') : undefined}
+        onCopied={() => track('connect_copied', { client: client.id, what: block.what })} />
+    );
+    case 'line': return <p className="wm-cn-line">{block.text}</p>;
+    default: return null;
+  }
+}
+
+// Numbered steps, each a phrase in the primary ink and its detail under it; a `ul` where the items are not an order.
+function Steps({ list: List, steps }) {
+  return (
+    <List className="wm-cn-steps">
+      {steps.map(({ phrase, detail }) => (
+        <li key={phrase}>
+          <span className="wm-cn-phrase">{phrase}</span>
+          {detail && <span className="wm-cn-detail">{detail}</span>}
+        </li>
+      ))}
+    </List>
+  );
+}
+
+// A row of the framed group under the clients that opens what it holds in place, saying Show or Hide.
+function Disclosure({ mark: Mark, label, description = null, children }) {
+  const ids = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={open ? 'wm-cn-disclosure is-open' : 'wm-cn-disclosure'}>
+      <button type="button" className="wm-cn-row is-pressable" aria-expanded={open} aria-controls={`${ids}-body`}
+        onClick={() => setOpen((was) => !was)}>
+        <span className="wm-cn-mark" aria-hidden="true"><Mark size={16} /></span>
+        <span className="wm-cn-text">
+          <span className="wm-cn-name">{label}</span>
+          {description && <span className="wm-cn-facts">{description}</span>}
+        </span>
+        <span className="wm-cn-show">
+          {open ? t('shell.connect.hide') : t('shell.connect.show')}
+          {open ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
+        </span>
+      </button>
+      <div id={`${ids}-body`} className="wm-cn-body" hidden={!open}>{open && children}</div>
+    </div>
+  );
+}
+
+// The account's connected tools by the client each one is, the most recently used where several are: read for a signed-in
+// account, and again whenever the window takes the focus, as a person comes back from connecting one. A read that fails
+// leaves the rows saying what kind of tool each is; Settings is where a failure to list them is said.
+function useConnections(signedIn) {
+  const [connections, setConnections] = useState(null);
+  useEffect(() => {
+    if (!signedIn) {
+      setConnections(null);
+      return undefined;
+    }
+    let alive = true;
+    const read = () => listGrants().then((grants) => {
+      if (!alive) return;
+      const byClient = new Map();
+      for (const grant of grants) {
+        const { id } = clientOfGrant(grant);
+        if ((grant.lastUsedMs ?? 0) >= (byClient.get(id)?.lastUsedMs ?? 0)) byClient.set(id, grant);
+      }
+      setConnections(byClient);
+    }).catch(() => {});
+    read();
+    window.addEventListener('focus', read);
+    return () => {
+      alive = false;
+      window.removeEventListener('focus', read);
+    };
+  }, [signedIn]);
+  return connections;
+}
+
+// Which clients stand open. An address that names a client (/app/connect#codex) opens it and brings it into view; opening
+// one writes its name into the address, in place, and tells connect_client_opened; closing the one the address names takes
+// it out again.
+function useOpenClients() {
+  const [landed] = useState(() => {
+    const id = readNavigation().hash.slice(1);
+    return CLIENTS.some((client) => client.id === id) ? id : null;
+  });
+  const [open, setOpen] = useState(() => new Set(landed ? [landed] : []));
+  useEffect(() => { if (landed) document.getElementById(landed)?.scrollIntoView({ block: 'start' }); }, [landed]);
+
+  const toggle = (id) => {
+    const opening = !open.has(id);
+    setOpen((was) => {
+      const next = new Set(was);
+      if (opening) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+    const { pathname, search, hash } = readNavigation();
+    if (opening) {
+      track('connect_client_opened', { client: id });
+      replaceLocation(`${pathname}${search}#${id}`);
+    } else if (hash === `#${id}`) {
+      replaceLocation(`${pathname}${search}`);
+    }
+  };
+  return [open, toggle];
+}

@@ -1,5 +1,7 @@
 /* The AI-tool parts both account pages draw (Copy.jsx, KeyCreate.jsx): the Copy pill, the code block it copies from, and
-   the key's form and its one showing. Every value is a token, but the library's Small (13/18). */
+   the key's form and its one showing; then the Connect page itself (ConnectPage.jsx) in the Instrument look: one centred
+   column of framed groups with inset hairlines. Every value is a token, but the library's Small (13/18) and the room
+   title (32/40, 28/36 under 744), which the type scale does not name. */
 
 .wm-copy {
   flex: none;
@@ -24,6 +26,7 @@
 .wm-copy.is-copied > svg { color: var(--color-success); }
 .wm-copy:hover { background: var(--surface-hover); }
 .wm-copy:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.wm-copy.is-glyph { width: 36px; padding: 0; justify-content: center; }
 .wm-copy-status {
   position: absolute;
   width: 1px;
@@ -64,16 +67,18 @@
   overflow-wrap: anywhere;
 }
 .wm-code-prompt { flex: none; color: var(--text-tertiary); user-select: none; }
+.wm-code .wm-code-refused { padding: 0 14px 12px; }
 .wm-code-refused {
   margin: 0;
-  padding: 0 14px 12px;
   color: var(--color-danger);
   font-family: var(--font-text);
   font-size: 13px;
   line-height: 18px;
 }
 
-/* The form and the shown key sit flush with the text around them; a settings group insets them as it does its rows. */
+/* The form and the shown key sit flush with the text around them; a settings group insets them as it does its rows. On
+   Connect what a key reaches leads them. */
+.wm-key-create { display: flex; flex-direction: column; }
 .wm-key-form,
 .wm-key-shown {
   display: flex;
@@ -100,3 +105,243 @@
   overflow-wrap: anywhere;
 }
 .wm-key-failed { color: var(--color-danger); }
+
+/* ---- The Connect page ---- */
+
+.wm-cn {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 712px;
+  margin: 0 auto;
+  padding: 24px 16px 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  font-family: var(--font-text);
+  color: var(--text-primary);
+}
+
+.wm-cn-head { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.wm-cn-head h1 {
+  margin: 0;
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 500;
+  letter-spacing: -0.022em;
+}
+.wm-cn-head p,
+.wm-cn-ask h2 {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.wm-cn-ask h2 { font-weight: 500; }
+
+/* A framed group: the signed-out note, the clients, and the key and trouble disclosures under them. */
+.wm-cn-group {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-frame);
+}
+.wm-cn-group > * { position: relative; }
+.wm-cn-group > :not(:last-child)::after,
+.wm-cn-group .is-open > .wm-cn-row::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--border-subtle);
+}
+.wm-cn-group > :first-child > .wm-cn-row {
+  border-top-left-radius: calc(var(--radius-frame) - 1px);
+  border-top-right-radius: calc(var(--radius-frame) - 1px);
+}
+.wm-cn-group > :last-child:not(.is-open) > .wm-cn-row {
+  border-bottom-left-radius: calc(var(--radius-frame) - 1px);
+  border-bottom-right-radius: calc(var(--radius-frame) - 1px);
+}
+
+.wm-cn-note { display: flex; align-items: center; gap: 14px; padding: 14px 16px; }
+
+/* A row: mark, name and facts, then its action. A client's whole row opens its steps through its disclosure, whose ::after
+   covers the row beneath the action. */
+.wm-cn-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 64px;
+  box-sizing: border-box;
+  padding: 12px 12px 12px 16px;
+  font-family: var(--font-text);
+  text-align: left;
+  color: var(--text-primary);
+}
+.wm-cn-row:has(> .wm-cn-toggle:hover),
+.wm-cn-row.is-pressable:hover { background: var(--surface-hover); }
+.wm-cn-row.is-pressable {
+  min-height: 60px;
+  padding: 14px 16px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.wm-cn-row.is-pressable:focus-visible { outline: 2px solid var(--text-link); outline-offset: -2px; }
+
+.wm-cn-mark {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-mark);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+}
+.wm-cn-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.wm-cn-name { font-size: var(--text-sm); line-height: var(--leading-sm); }
+.wm-cn-facts,
+.wm-cn-line,
+.wm-cn-install > span,
+.wm-cn-detail,
+.wm-cn-cross {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 18px;
+}
+.wm-cn-facts.is-connected { display: block; }
+.wm-cn-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 6px 1px 0;
+  border-radius: 50%;
+  background: var(--color-success);
+}
+
+.wm-cn-action { position: relative; z-index: 1; flex: none; display: flex; }
+/* The library's small button stands 35px; every action on the page stands 36. */
+.wm-cn-action > a,
+.wm-cn-install > a { min-height: 36px; }
+.wm-cn-toggle {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-mark);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.wm-cn-toggle::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.wm-cn-toggle:focus-visible { outline: none; }
+.wm-cn-toggle:focus-visible::after { outline: 2px solid var(--text-link); outline-offset: -2px; }
+
+.wm-cn-show {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+/* What a row opens: its steps and blocks, under the name. */
+.wm-cn-body:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  padding: 12px 16px 16px 62px;
+}
+
+.wm-cn-steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: flex; flex-direction: column; gap: 12px; }
+.wm-cn-steps > li {
+  position: relative;
+  counter-increment: step;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 34px;
+}
+.wm-cn-steps > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: -1px;
+  width: 22px;
+  height: 22px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-default);
+  border-radius: 50%;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.wm-cn-phrase { font-size: var(--text-sm); line-height: var(--leading-sm); }
+
+.wm-cn-install { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.wm-cn-subhead {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: 500;
+}
+
+.wm-cn-link,
+.wm-cn-cross a { color: var(--text-link); text-underline-offset: 2px; }
+.wm-cn-link {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 18px;
+  text-decoration: none;
+}
+.wm-cn-link:hover,
+.wm-cn-cross a:hover { color: var(--text-link-hover); text-decoration: underline; }
+.wm-cn-cross a { text-decoration: none; }
+.wm-cn-link:focus-visible,
+.wm-cn-cross a:focus-visible { outline: 2px solid var(--text-link); outline-offset: 2px; border-radius: var(--radius-mark); }
+
+/* Things to ask: three prompts, each with its Copy. */
+.wm-cn-ask { display: flex; flex-direction: column; gap: 12px; }
+.wm-cn-prompts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.wm-copy-card {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-surface);
+  background: var(--surface-sunken);
+}
+.wm-copy-card > p { margin: 0; font-size: var(--text-sm); line-height: var(--leading-sm); }
+.wm-copy-card > p.wm-code-refused { font-size: 13px; line-height: 18px; }
+
+@media (max-width: 743px) {
+  .wm-cn-head h1 { font-size: 28px; line-height: 36px; }
+  .wm-cn-body:not([hidden]) { padding-left: 16px; }
+  .wm-cn-prompts { grid-template-columns: minmax(0, 1fr); }
+}

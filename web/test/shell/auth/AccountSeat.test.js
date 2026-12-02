@@ -79,7 +79,7 @@ test('signed in, the same radiogroup sits between the identity and the menu', as
     width: 'min(272px, calc(100vw - 24px))',
     label: 'Appearance',
     radios: [['Light', false], ['Dark', false], ['System', true]],
-    menus: [['Connect your LLM tools', 'Settings', 'Sign out']],
+    menus: [['Connect AI tools', 'Settings', 'Sign out']],
     order: ['radiogroup', 'menu'],
   });
   const identity = elementsOf(popover.props.children).map(textOf).join(' ');
@@ -94,7 +94,7 @@ test('a member sees each row product sessions offer, as its label and count, aft
   const told = [];
   const offered = [{ label: 'Kept here', count: 4, onSelect: () => told.push('kept') }];
   const { popover, seat } = await openSeat(t, { status: 'signed-in', user, offered, onConnect() {}, onSettings() {}, onSignOut() {} });
-  assert.deepEqual(shape(popover).menus, [['Kept here · 4', 'Connect your LLM tools', 'Settings', 'Sign out']]);
+  assert.deepEqual(shape(popover).menus, [['Kept here · 4', 'Connect AI tools', 'Settings', 'Sign out']]);
   seat().ref.current = { focus: () => told.push('seat') };
   const row = elementsOf(popover.props.children).find((each) => each.props.role === 'menuitem' && textOf(each) === 'Kept here · 4');
   row.props.onClick();
