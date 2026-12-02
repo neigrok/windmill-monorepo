@@ -465,9 +465,11 @@ function trimmed(text, start, end) {
   return { start: from, end: to };
 }
 
+// How many characters in a row from `at` are `char`: one character, or a test each must pass.
 function runLength(text, at, end, char) {
+  const holds = typeof char === 'function' ? char : (each) => each === char;
   let stop = at;
-  while (stop < end && text[stop] === char) stop += 1;
+  while (stop < end && holds(text[stop])) stop += 1;
   return stop - at;
 }
 
@@ -510,7 +512,7 @@ function itemOf(text, line, indent) {
   let at = indent.at;
   const ordered = isDigit(text[at]);
   if (ordered) {
-    const digits = runLengthOf(text, at, line.end, isDigit);
+    const digits = runLength(text, at, line.end, isDigit);
     if (digits > 9 || (text[at + digits] !== '.' && text[at + digits] !== ')')) return null;
     at += digits + 1;
   } else if (text[at] === '-' || text[at] === '*' || text[at] === '+') {
@@ -522,12 +524,6 @@ function itemOf(text, line, indent) {
   const words = trimmed(text, at, line.end);
   if (words.start === words.end) return null;
   return { kind: 'item', at: indent.at, markerEnd: at, indent: indent.width, ordered, start: ordered ? Number(text.slice(indent.at, at - 1)) : null, words };
-}
-
-function runLengthOf(text, at, end, test) {
-  let stop = at;
-  while (stop < end && test(text[stop])) stop += 1;
-  return stop - at;
 }
 
 // The next run of exactly `length` backticks, or -1.
