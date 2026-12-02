@@ -115,6 +115,20 @@ test('Chromium: the note edits in place as its source; Done, Escape, ⌘↵ and 
   } finally { await page.context().close(); }
 });
 
+test('Chromium: an untouched source closing never writes over a note changed elsewhere meanwhile', async () => {
+  await host.start();
+  const errors = [];
+  const page = await open(1440, filled, { errors });
+  try {
+    await page.locator('.st-step-note-text').click();
+    await page.evaluate((space) => window.setWorkspace('wind', { ...space, note: 'Changed on another device.' }), filled);
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Note', exact: true }).waitFor({ state: 'detached' });
+    assert.deepEqual([await writes(page), await page.locator('.st-step-note-text').innerText()], [[], 'Changed on another device.']);
+    assert.deepEqual(errors, []);
+  } finally { await page.context().close(); }
+});
+
 test('Chromium 390: Add note opens an empty source; leaving the page with it open keeps what was written', async () => {
   await host.start();
   const errors = [];

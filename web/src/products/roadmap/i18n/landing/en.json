@@ -94,5 +94,8 @@
   "roadmap.scene.subtaskCourse": "Hold a steady course",
   "roadmap.scene.subtaskCross": "Cross the wind",
   "roadmap.scene.subtaskChain": "Chain a dozen tacks",
-  "roadmap.scene.stepNote": "Look where you want to go. The boat follows your eyes."
+  "roadmap.scene.stepNote": "Look where you want to go. The boat follows your eyes.",
+  "roadmap.step.myWorkspace": "My workspace",
+  "roadmap.step.opensCount": "{count, plural, one {# step} other {# steps}}",
+  "roadmap.step.requiresDone": "{done} of {total} done"
 }

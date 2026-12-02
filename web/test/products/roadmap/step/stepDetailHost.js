@@ -61,6 +61,7 @@ window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds =
     const [linkPrefix, setLinkPrefix] = useState(linked ? 'https://windmill.test/t/sail#?step=' : null);
     const [refusal, setRefusal] = useState(null);
     window.setLinkPrefix = setLinkPrefix;
+    window.setWorkspace = (nodeId, space) => setSpaces((current) => ({ ...current, [nodeId]: space }));
     window.refuseSync = () => setRefusal({ code: 'server-error', count: 1, onRetry: () => setRefusal(null), onDiscard: () => setRefusal(null) });
     const [query, setQuery] = useState(() => new BoardQuery({ kinds }));
     const [quiet, setQuiet] = useState(0);

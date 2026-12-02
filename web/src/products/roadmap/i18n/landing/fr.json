@@ -94,5 +94,8 @@
   "roadmap.scene.subtaskCourse": "Tenir un cap régulier",
   "roadmap.scene.subtaskCross": "Passer le lit du vent",
   "roadmap.scene.subtaskChain": "Enchaîner une douzaine de virements",
-  "roadmap.scene.stepNote": "Regarde là où tu veux aller. Le bateau suit ton regard."
+  "roadmap.scene.stepNote": "Regarde là où tu veux aller. Le bateau suit ton regard.",
+  "roadmap.step.myWorkspace": "Mon espace de travail",
+  "roadmap.step.opensCount": "{count, plural, one {# étape} many {# d’étapes} other {# étapes}}",
+  "roadmap.step.requiresDone": "terminées : {done} sur {total}"
 }

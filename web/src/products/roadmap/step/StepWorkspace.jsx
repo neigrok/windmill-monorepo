@@ -24,7 +24,9 @@ export function StepWorkspace({ nodeId, workspace, actions, editable, onEditing,
   const links = (workspace?.links ?? []).filter((link) => SAFE_URL.test(link.url));
   const headingId = useId();
   const focus = useContext(DetailFocusContext);
+  // The note as it stood when its source opened: only a change of that is saved, never an untouched source over a newer note.
   const [noteDraft, setNoteDraft] = useState(null);
+  const noteOpened = useRef(null);
   const [noted, setNoted] = useState(false);
   const [addingTask, setAddingTask] = useState(false);
   const [taskDraft, setTaskDraft] = useState('');
@@ -36,7 +38,7 @@ export function StepWorkspace({ nodeId, workspace, actions, editable, onEditing,
 
   // A note left open as the page leaves keeps what was written, as a press away from it would.
   const pending = useRef(null);
-  pending.current = noteDraft !== null && noteDraft !== note && editable ? () => {
+  pending.current = noteDraft !== null && noteDraft !== noteOpened.current && editable ? () => {
     actions.onSetNote(nodeId, noteDraft);
     workspaceEvent('noteSave');
   } : null;
@@ -44,6 +46,7 @@ export function StepWorkspace({ nodeId, workspace, actions, editable, onEditing,
   useEffect(() => { if (addingTask) taskInput.current?.focus(); }, [addingTask]);
 
   const openNote = () => {
+    noteOpened.current = note;
     setNoteDraft(note);
     onEditing(true);
     onEditNote();
