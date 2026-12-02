@@ -123,7 +123,9 @@ A render failure in the Board reports `roadmap-board` and shows the Graph with f
 view; choosing Board tries again. Without WebGL2 it shows the design-system crash screen with Reload. A failure
 in the row reports `roadmap-identity` and leaves `ViewSwitch` at
 the row's position with focus on it: the Shell carries the way home, the camera group is separate, and the
-fallback's measured bottom feeds the same insets. The step and the composer close on their own failures.
+fallback's measured bottom feeds the same insets. Display ⌄ on the row has a boundary of its own: its failure reports
+`roadmap-display`, draws no Display and leaves the row, and the view's next showing draws it again. The step and the
+composer close on their own failures.
 [`OBSERVABILITY.md`](../../../OBSERVABILITY.md) tables every event and failure.
 
 ## Loading a roadmap

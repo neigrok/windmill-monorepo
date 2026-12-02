@@ -78,6 +78,41 @@ hostTest('Chromium: asking for a thrown Board again retries it, and a second thr
   } finally { await page.close(); }
 });
 
+for (const width of [1440, 744]) {
+  hostTest(`Chromium: a thrown Display leaves the row, its title and the Board standing at ${width}px, and reports once`, async () => {
+    const { page, errors } = await openHost({ width, surface: 'board', displayCrash: true, legend: true });
+    try {
+      const row = page.locator('.st-roadmap-identity');
+      await page.locator('.st-view-layer--board.is-active .st-board-card[data-step-id="wind"]').waitFor();
+      assert.deepEqual(await row.evaluate((element) => ({
+        view: element.dataset.view, title: element.querySelector('.st-roadmap-context').textContent,
+        views: element.querySelectorAll('[role="radio"]').length, display: element.querySelectorAll('.st-display-open').length,
+      })), { view: 'board', title: 'Learn to sail', views: 2, display: 0 });
+      await page.locator('.st-view-layer--board.is-active .st-board-card[data-step-id="wind"]').click();
+      await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.issues), [{ operation: 'roadmap-display', stack: true }]);
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+}
+
+hostTest('Chromium: a Board query that fails while the Board stands at 1440px takes the Board and Display down, each reporting its own, and leaves the row with its title on the Graph', async () => {
+  const { page, errors } = await openHost({ width: 1440, surface: 'board', runtimeBoardCrash: true, legend: true });
+  try {
+    await page.locator('.st-roadmap-identity .st-display-open').waitFor();
+    await page.evaluate(() => { window.boardFailure = true; });
+    await page.getByRole('searchbox', { name: 'Find a step' }).fill('wind');
+    await page.waitForFunction(() => document.querySelector('.st-roadmap-identity')?.dataset.view === 'tree');
+    await page.waitForFunction(() => window.issues.length === 2);
+    assert.deepEqual({
+      issues: await page.evaluate(() => window.issues.map(({ operation }) => operation).sort()),
+      row: await page.locator('.st-roadmap-identity').evaluate((row) => [row.querySelector('.st-roadmap-context').textContent,
+        row.querySelectorAll('.st-roadmap-progress').length, row.querySelectorAll('.st-display-open').length]),
+    }, { issues: ['roadmap-board', 'roadmap-display'], row: ['Learn to sail', 1, 1] });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 function activeLabel(page) {
   return page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
 }

@@ -123,11 +123,13 @@ for (const width of [1440, 1024, 744, 390]) {
   });
 }
 
-hostTest('Chromium: no WebGL2 Board crash keeps the Reload fallback and reports roadmap-board', async () => {
+hostTest('Chromium: no WebGL2 Board crash keeps the Reload fallback and reports roadmap-board, and Display, which reads the same query, its own failure', async () => {
   const { page, errors } = await openHost({ noWebgl2: true, crashBoard: true });
   try {
     await page.getByRole('button', { name: 'Reload', exact: true }).waitFor();
-    assert.deepEqual(await page.evaluate(() => window.issues), [{ operation: 'roadmap-board', stack: true }]);
+    await page.waitForFunction(() => window.issues.length === 2);
+    assert.deepEqual(await page.evaluate(() => window.issues.map(({ operation, stack }) => `${operation} ${stack}`).sort()), ['roadmap-board true', 'roadmap-display true']);
+    assert.equal(await page.locator('.st-roadmap-identity .st-roadmap-progress').count(), 1);
     assert.equal(await page.locator('.st-roadmap-identity').getAttribute('data-view'), 'board');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }

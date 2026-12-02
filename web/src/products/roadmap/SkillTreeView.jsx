@@ -558,9 +558,13 @@ export function SkillTreeView({ treeId, demo = false, replica = false }) {
             graphUnavailable={graphUnavailable}
             onGraphUnavailable={explainGraphUnavailable}
             find={!phone && boardFacts.loaded && !boardFacts.empty ? verbs.identityFind : null}
-            display={phone || !boardFacts.loaded || boardFacts.empty ? null : boardActive
-              ? <BoardDisplay query={boardQuery} worn={kindsWorn} onQuery={setBoardQuery} />
-              : <GraphDisplay kinds={kindsInUse} highlighted={highlightedKindId} onHighlight={highlightKind} overlays={overlays} band={breakpoint} />}
+            display={phone || !boardFacts.loaded || boardFacts.empty ? null : (
+              <ErrorBoundary key={boardActive ? 'board' : 'graph'} fallback={null} onCrash={(error) => reportRoadmapFailure('roadmap-display', error)}>
+                {boardActive
+                  ? <BoardDisplay query={boardQuery} worn={kindsWorn} onQuery={setBoardQuery} />
+                  : <GraphDisplay kinds={kindsInUse} highlighted={highlightedKindId} onHighlight={highlightKind} overlays={overlays} band={breakpoint} />}
+              </ErrorBoundary>
+            )}
             sheet={phone && owner && boardFacts.loaded && !inSubtree ? verbs.identitySheet : null}
             onBottom={setTopbarBottom}
           />

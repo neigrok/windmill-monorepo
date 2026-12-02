@@ -668,6 +668,7 @@ function. A report's `route` is a family (`#/app`, `#/settings`), never an addre
 |---|---|---|
 | `roadmap-board` | The Board's render | The Graph, focus on the switch; choosing Board tries again |
 | `roadmap-identity` | The identity row's render | `ViewSwitch` at the row's position |
+| `roadmap-display` | The render of Display ⌄ on the row, the Board's or the Graph's | Display is not drawn and the row stands; the view's next showing draws it again |
 | `roadmap-board-step` | The shared step document's render | The step closes |
 | `roadmap-board-composer` | The composer's render | The composer closes |
 | `roadmap-board-create` | A create exception, its toast's Undo failing, or no session on an editable surface of a room that reads roadmap's own sync (a room on the replica has none to find) | The draft and its Retry stay; the failed Undo's toast closes |
