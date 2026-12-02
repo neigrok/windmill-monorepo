@@ -171,7 +171,13 @@ test('a room that lays out as a tablet beside Coach docked in a 1280 window keep
   await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Graph', exact: true }).click();
   await page.locator('.st-canvas').focus();
-  await page.evaluate(() => window.scene.select('solo'));
+  // Delete acts on what the room has selected, so it is pressed once the room has taken the pick and told the scene; a
+  // press in the same moment as the pick finds nothing selected.
+  await page.evaluate(() => {
+    window.scene.setSelection = (id) => { window.sceneSelection = id; };
+    window.scene.select('solo');
+  });
+  await page.waitForFunction(() => window.sceneSelection === 'solo');
   await page.keyboard.press('Delete');
   await page.waitForFunction(() => !window.scene.nodesById.has('solo'));
   const deleted = await editor();
@@ -179,6 +185,7 @@ test('a room that lays out as a tablet beside Coach docked in a 1280 window keep
   await page.waitForFunction(() => window.scene.nodesById.has('solo'));
   const undone = await editor();
   await page.keyboard.press('ControlOrMeta+a');
+  await page.locator('.st-selection-count').waitFor();
   const everyStep = await editor();
 
   await page.locator('.st-coach-input').focus();
