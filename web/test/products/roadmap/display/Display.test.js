@@ -165,6 +165,27 @@ test('Chromium: a kind filtered stands as one removable chip per kind between Fi
   } finally { await page.close(); }
 });
 
+test('Chromium: from 744px a sort other than Roadmap order leaves a dot on the closed Display, which names it', async () => {
+  const page = await openRoom();
+  try {
+    await withBrowserErrors(page, async () => {
+      const opener = () => page.locator('.st-display-open').evaluate((button) => [button.getAttribute('aria-label'), button.querySelectorAll('.st-display-dot').length]);
+      assert.deepEqual(await opener(), [null, 0]);
+      await display(page).click();
+      await menu(page).getByRole('menuitemradio', { name: 'Created · oldest' }).click();
+      await page.keyboard.press('Escape');
+      assert.deepEqual(await opener(), ['Display, sorted oldest first', 1]);
+      await page.getByRole('button', { name: 'Display, sorted oldest first', exact: true }).click();
+      await menu(page).getByRole('menuitemradio', { name: 'Created · newest' }).click();
+      assert.deepEqual(await opener(), ['Display, sorted newest first', 1]);
+      await menu(page).getByRole('menuitemradio', { name: 'Roadmap order' }).click();
+      await menu(page).getByRole('menuitemcheckbox', { name: 'Sky' }).click();
+      await page.keyboard.press('Escape');
+      assert.deepEqual(await opener(), [null, 0], 'a kind filtered shows as its chip');
+    });
+  } finally { await page.close(); }
+});
+
 test('Chromium: All also drops a kind no row offers, so it cannot come back on its own', async () => {
   const page = await openRoom();
   try {
@@ -265,9 +286,9 @@ test('Chromium: the phone dock\'s second row is Find a step, Display and a label
       ]);
       await page.keyboard.press('Escape');
       assert.deepEqual([await page.getByRole('dialog').count(), await page.evaluate(() => document.activeElement.getAttribute('aria-label')),
-        await opener.locator('.st-display-tool-dot').count(),
+        await page.locator('.st-display-tool .st-display-tool-dot').count(),
         await page.locator('.st-board-chip').evaluateAll((all) => all.map((chip) => chip.getAttribute('aria-label')))],
-      [0, 'Display', 1, ['Remove filter: Milestone', 'Remove Created · newest']]);
+      [0, 'Display, sorted newest first, filtered by kind', 1, ['Remove filter: Milestone', 'Remove Created · newest']]);
       await page.getByRole('button', { name: 'New step', exact: true }).click();
       assert.deepEqual([await page.evaluate(() => window.created), await events(page)], [1, [
         'roadmap_board_menu {"menu":"sortFilter"}',

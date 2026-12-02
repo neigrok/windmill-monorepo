@@ -426,6 +426,11 @@ export function removeChip({ label }) {
   return t('roadmap.board.removeChip', { label });
 }
 
+// Display's name while it narrows the Board: its sort, and on the phone whether a kind is filtered too.
+export function displayNamed({ sort, filtered = false }) {
+  return t('roadmap.display.named', { sort, filtered: filtered ? 'yes' : 'no' });
+}
+
 export function removeFilter({ kind }) {
   return t('roadmap.display.removeFilter', { kind });
 }

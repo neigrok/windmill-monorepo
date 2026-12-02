@@ -29,6 +29,14 @@
   flex: none;
 }
 
+.st-display-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-brand);
+}
+
 .st-display-open.is-open {
   background: var(--surface-hover);
 }

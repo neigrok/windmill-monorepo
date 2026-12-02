@@ -9,7 +9,7 @@ import { ChevronDown, SlidersHorizontal, X } from 'lucide-react';
 import { track } from '../../../telemetry/beacon.js';
 import { BOARD_SORTS } from '../board/Board.js';
 import { Sheet, sortBy, toggleKind } from '../board/BoardControls.jsx';
-import { DISPLAY, LABELS, ROADMAP_ORDER_DETAIL, SORT_LABELS, removeFilter } from '../copy.js';
+import { DISPLAY, LABELS, ROADMAP_ORDER_DETAIL, SORT_LABELS, displayNamed, removeFilter } from '../copy.js';
 import { KIND_CSS } from '../theme.js';
 import { MenuList, RoomMenu } from '../RoomMenu.jsx';
 import './display.css';
@@ -57,12 +57,15 @@ function graphSections({ kinds, highlighted, onHighlight, overlays }) {
   return sections;
 }
 
-function DisplayMenu({ sections, onOpen }) {
+// `sort` other than Roadmap order leaves a dot on the closed opener and goes into its name.
+function DisplayMenu({ sections, onOpen, sort = 'roadmap' }) {
+  const sorted = sort !== 'roadmap';
   return (
     <RoomMenu label={DISPLAY.title} sections={sections} onOpen={onOpen} opener={({ open, ...wiring }) => (
-      <button type="button" className={`st-display-open${open ? ' is-open' : ''}`} {...wiring}>
+      <button type="button" className={`st-display-open${open ? ' is-open' : ''}`} aria-label={sorted ? displayNamed({ sort }) : undefined} {...wiring}>
         <SlidersHorizontal size={16} strokeWidth={1.33333} aria-hidden />
         <span>{DISPLAY.title}</span>
+        {sorted && <span className="st-display-dot" aria-hidden />}
         <ChevronDown size={14} strokeWidth={1.33333} aria-hidden />
       </button>
     )} />
@@ -95,7 +98,7 @@ export function BoardDisplay({ query: asked, worn, onQuery }) {
           <X size={14} strokeWidth={1.33333} aria-hidden />
         </button>
       ))}
-      <DisplayMenu sections={boardSections({ query, worn, onQuery })} onOpen={() => track('roadmap_board_menu', { menu: 'sortFilter' })} />
+      <DisplayMenu sections={boardSections({ query, worn, onQuery })} sort={query.sort} onOpen={() => track('roadmap_board_menu', { menu: 'sortFilter' })} />
     </div>
   );
 }
@@ -110,7 +113,8 @@ export function GraphDisplay({ kinds, highlighted, onHighlight, overlays, band }
   );
 }
 
-// The phone dock's Display: a dot while the Board is narrowed or sorted, and the Board's rows in a sheet over the Board.
+// The phone dock's Display: a dot while the Board is narrowed or sorted, which its name says, and the Board's rows in a
+// sheet over the Board.
 export function PhoneDisplay({ query: asked, worn, onQuery }) {
   const query = asked.among(worn.map((kind) => kind.hue));
   const opener = useRef(null);
@@ -122,7 +126,8 @@ export function PhoneDisplay({ query: asked, worn, onQuery }) {
   };
   return (
     <>
-      <button ref={opener} type="button" className="st-display-tool" aria-label={DISPLAY.title} aria-haspopup="dialog" aria-expanded={host !== null}
+      <button ref={opener} type="button" className="st-display-tool" aria-label={displayNamed({ sort: query.sort, filtered: query.kinds.length > 0 })}
+        aria-haspopup="dialog" aria-expanded={host !== null}
         onClick={() => {
           track('roadmap_board_menu', { menu: 'sortFilter' });
           setHost(opener.current.closest('.st-board'));

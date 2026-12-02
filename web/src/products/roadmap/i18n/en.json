@@ -225,6 +225,7 @@
   "roadmap.display.highlight": "Highlight",
   "roadmap.display.legend": "Legend",
   "roadmap.display.minimap": "Minimap",
+  "roadmap.display.named": "{sort, select, newest {Display, sorted newest first} oldest {Display, sorted oldest first} other {Display}}{filtered, select, yes {, filtered by kind} other {}}",
   "roadmap.display.removeFilter": "Remove filter: {kind}",
   "roadmap.display.show": "Show",
   "roadmap.display.title": "Display",
