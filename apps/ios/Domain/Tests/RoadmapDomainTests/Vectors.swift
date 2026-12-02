@@ -269,7 +269,7 @@ extension ActivityRead {
 }
 
 extension ListedRoadmap {
-  var form: JSON { ["id": .string(id), "title": .of(title), "counts": counts?.form ?? .null, "updatedAt": .of(updatedAt)] }
+  var form: JSON { ["id": .string(id), "title": .of(title), "counts": counts?.form ?? .null, "updatedAt": .of(updatedAt), "hue": .of(hue)] }
 }
 
 extension LegendRead {

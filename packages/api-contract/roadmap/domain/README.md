@@ -49,7 +49,7 @@ ID byte order.
 | `openings` (`replica.json`) | One tree's openings as `account` reads them, without reading every tree, with what a read elsewhere tells (`told`) | no |
 | `progress` (`replica.json`) | `progress` with what a read elsewhere tells (`told`) | no |
 | `list` (`replica.json`) | The person's own roots that stand, newest first by `updatedAt`, or by `stampedAt` where no server has received any record of the roadmap, one with neither last, ID byte ties | no |
-| `listing` (`replica.json`) | One roadmap that stands, whoever owns it, as a list shows it, null for one that does not stand | no |
+| `listing` (`replica.json`) | One roadmap that stands, whoever owns it, as a list shows it, null for one that does not stand: `{id, title, counts, updatedAt, hue}`, `hue` the hue most of its present steps wear as the server's `GET /v1/trees` names it (`dominantKind`), a tie to the hue of the present step of the smallest id, null with no present step or while the device has not read it; `list` rows are the same | no |
 
 `readRoadmap` (`roadmaps.js`) reads one roadmap from a device's replica: its tree scope's steps and links as
 `readTree` reads them, absent ones kept, each step with its `rc`, `ru` and the stamp of the subtree it owns;

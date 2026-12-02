@@ -188,10 +188,10 @@ export class ReplicaRoadmap {
     return { guides: this.account.guides(this.treeId).map((guide) => ({ treeId: guide.tree, title: guide.title, text: guide.text })) };
   }
 
-  // The person's roadmaps as the switcher lists them, in the domain's order. `place` says where they live: `account` for
-  // a replica bound to an account, else this device.
+  // The person's roadmaps as the switcher lists them, in the domain's order, each in the hue most of its steps wear.
+  // `place` says where they live: `account` for a replica bound to an account, else this device.
   list(place) {
-    return this.account.list().map(({ id, title, counts, updatedAt }) => ({ id, title: title ?? '', done: counts?.done, total: counts?.total,
-      updatedAt, ...(place === 'account' ? { origin: 'server' } : { origin: 'device', claimed: false }) }));
+    return this.account.list().map(({ id, title, counts, updatedAt, hue }) => ({ id, title: title ?? '', done: counts?.done, total: counts?.total,
+      updatedAt, ...(hue === null ? {} : { dominantKind: hue }), ...(place === 'account' ? { origin: 'server' } : { origin: 'device', claimed: false }) }));
   }
 }

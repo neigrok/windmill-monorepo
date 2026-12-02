@@ -349,8 +349,10 @@ With the switch on, every room reads through `ReplicaReading`, the demo's among 
   card and the landing keep what they held, so the cache stands and nothing overwrites it, and the landing's chrome
   waits on the copy as it waits on the server's list with the switch off, signed out too, until the copy lists the roadmaps, does not open within
   `FIRST_COPY_MS`, or cannot open at all; a copy that opens after its bound is listed then. The demo's coach reads the
-  copy's list to know whether a person signed in owns a roadmap. Its rows carry no `dominantKind`, so each surface draws
-  a roadmap in its default hue (Open work).
+  copy's list to know whether a person signed in owns a roadmap. Each row carries the hue most of its roadmap's steps
+  wear as `dominantKind` (the domain's `listing`, as `GET /v1/trees` names it), none while the device has not read it.
+  The rows run newest first by the server's last receipt of each roadmap or, of one the server has received nothing of,
+  as every one signed out, by the newest stamp the browser holds of it (`stampedAt`).
 - **Writes.** `ReplicaReading` is the room's write door: the kit's `ActionRunner` over the engine, and
   `room/ReplicaSession.js` over it, which on the person's own roadmap stands in `sessionRef` where roadmap's own session
   stands and takes the slice of its calls the room's write paths make. The owner's screens and events are those of the room with the
@@ -1661,8 +1663,3 @@ row, which hands no control, it is a dialog.
   latency budget beyond the tuck ceiling.
 - The unlinked-node reconnect tag, activity burst coalescing and narrow activity-dock collapse are not built.
   Design gaps belong in the [consistency ledger](../../../../docs/design/consistency.md).
-- Where the room reads the device's copy, the person's list (the domain's `list`, `ReplicaRoadmap.list`) carries no
-  `dominantKind`, the most-worn hue `GET /v1/trees` sends with the switch off, so the home card's and the landing's dot, the switcher's
-  ring and the sheet's hue draw every roadmap in the default hue. A roadmap the server has received nothing of, as every
-  one is signed out, is ordered by the newest stamp the browser holds of it (`stampedAt`), so the home card and the
-  landing offer back the newest.
