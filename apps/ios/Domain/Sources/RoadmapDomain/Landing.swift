@@ -100,6 +100,24 @@ public struct ClearLanding: ActAction {
   }
 }
 
+// The seat changes: every row saying this phone made a roadmap goes, as the account's copy of what they name may go with
+// the seat and be pulled again whole, and a roadmap read again so must wait for each of its scopes (the web drops the
+// same rows through its engine as an account changes).
+public struct ForgetMade: ActAction {
+  public init() {}
+
+  public func load(_ read: ActReader) throws -> [String] {
+    try read.inScope(RoadmapEntry.scope) { (account: Reader) throws -> [String] in try account.devices(prefix: "made:").members.map(\.key) }
+  }
+
+  public func decide(_ made: [String], ids: ActIDSource) -> ActDecision<Void, RoadmapRefusal> {
+    guard !made.isEmpty else { return .unchanged(()) }
+    var plan = Plan()
+    for key in made { plan.device(key, nil) }
+    return .write(plan, in: RoadmapEntry.scope, ())
+  }
+}
+
 // §6 The one list of what cannot land, from the engine's notices of roadmap: each with its reason, whether it made its
 // subject or changed one that stood, and what the person wrote, to copy or discard. Every other notice is no refusal a
 // person is shown; `unexpected` names it for the failure report.

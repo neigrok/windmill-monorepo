@@ -1,5 +1,6 @@
 // The person's roadmaps as the device's copy holds them, one row each leading into it (flow 51), listed once the device can
-// say what each is, however late its copy opens; until then the page is its title alone. A deletion of the open
+// say what each is, however late its copy opens; until then the page is its title alone, and a copy that does not open
+// within its bound, or cannot open, is told as a room tells it (`roadmap_load`). A deletion of the open
 // roadmap lands here with its Undo standing for the rest of its nine-second hold, with no countdown and a polite word
 // that moves no focus; Undo returns the person to the roadmap, which says the deletion was undone.
 
@@ -26,7 +27,7 @@ export function YourRoadmaps() {
     const reading = new ReplicaReading({ treeId: null });
     readingRef.current = reading;
     let first = true;
-    reading.followRoadmaps({ signal: wanted.signal, onUnread: () => {}, onList: (list) => {
+    reading.followRoadmaps({ signal: wanted.signal, onUnread: (outcome) => reading.unshown(outcome), onList: (list) => {
       setRows(list);
       if (!first) return;
       first = false;

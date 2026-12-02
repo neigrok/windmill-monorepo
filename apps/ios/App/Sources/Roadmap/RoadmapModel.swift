@@ -1293,9 +1293,11 @@ final class RoadmapModel {
   }
 
   // The account changes or leaves the phone: the room keeps nothing in memory of the account before, and shows each
-  // roadmap only once it reads it again.
+  // roadmap only once it reads it again, so the phone's rows saying it made a roadmap go while the account's replica is
+  // still the active one.
   func forgetAccount() {
     landed.forget()
+    if let written = write(ForgetMade(), as: "forgetMade").committed { forget(written.receipt.gestureId) }
   }
 
   // The engine keeps nothing more of an act the room offers no Undo of, or offers one of no longer.

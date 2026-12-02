@@ -107,9 +107,10 @@ export function readStanding(copies, { listRead = true, ownerMarks = new Map() }
  * @returns {Required<Standing>}
  */
 export function readReached(read, treeId) {
-  const { listed, listRead } = read.inScope(RoadmapScopes.account, (account) => ({
+  const { listed, listRead, made } = read.inScope(RoadmapScopes.account, (account) => ({
     listed: new Map([...account.views.drawn.values()].filter((record) => record.t === Roadmap.type).map((record) => [String(record.id), record])),
     listRead: account.firstPullComplete(),
+    made: new Set(Object.keys(account.devices('made:')).map((key) => key.slice('made:'.length))),
   }));
   /** @param {string} scope @param {readonly ViewRecord[]} drawn @param {readonly ViewRecord[]} stored */
   const reader = (scope, drawn, stored) => new Reader(Views.ofRecords(read.registry, { drawn: [...drawn], stored: [...stored] }), scope, read.moment);
@@ -123,7 +124,7 @@ export function readReached(read, treeId) {
       read: scope.firstPullComplete() }));
     const overlay = read.inScope(RoadmapScopes.overlay(id), (scope) => ({ drawn: [...scope.views.drawn.values()], read: scope.firstPullComplete() }));
     const copy = { id, listed: record, tree: reader(RoadmapScopes.tree(id), tree.drawn, tree.stored),
-      overlay: reader(RoadmapScopes.overlay(id), overlay.drawn, overlay.drawn), read: listRead && tree.read && overlay.read };
+      overlay: reader(RoadmapScopes.overlay(id), overlay.drawn, overlay.drawn), read: listRead && tree.read && overlay.read, made: made.has(id) };
     copies.set(id, copy);
     const roadmap = readRoadmap(id, copy);
     pending.push(...[roadmap.parent?.tree, roadmap.meta?.root, ...roadmap.nodes.map((node) => node.branch), ...[...roadmap.pointers.values()].map((pointer) => pointer.opens)]

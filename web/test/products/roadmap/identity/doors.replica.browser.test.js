@@ -108,7 +108,7 @@ async function opened(door) {
   return { context, page, failures };
 }
 
-test('Your roadmaps keeps its title alone while the device’s copy has not opened past its bound, and lists the roadmaps once it opens', async () => {
+test('Your roadmaps keeps its title alone while the device’s copy has not opened past its bound, telling why, and lists the roadmaps once it opens', async () => {
   const { context, page, failures } = await opened('roadmaps');
   try {
     await page.waitForTimeout(10_500);
@@ -120,23 +120,25 @@ test('Your roadmaps keeps its title alone while the device’s copy has not open
       waiting: { opened: false, title: 'Your roadmaps', rows: 0 },
       rows: ['Learn to row', 'Learn to sail'],
       failures: [],
-      events: [['roadmap_your_roadmaps', { step: 'shown', count: '2-5' }]],
+      events: [['roadmap_load', { outcome: 'unopened' }], ['roadmap_your_roadmaps', { step: 'shown', count: '2-5' }]],
     });
   } finally {
     await context.close();
   }
 });
 
-test('the bare roadmap door stays while the device’s copy has not opened past its bound, telling why, and goes to the newest roadmap once it opens', async () => {
+test('the bare roadmap door stays while the device’s copy has not opened past its bound, telling why, and goes to the newest roadmap once it opens, in place of its own entry', async () => {
   const { context, page, failures } = await opened('bare');
   try {
     await page.waitForTimeout(10_500);
+    const entries = await page.evaluate(() => history.length);
     const waiting = { opened: await page.evaluate(() => window.copyOpened === true), hash: new URL(page.url()).hash };
     await page.waitForURL((url) => url.hash !== '#/app');
-    assert.deepEqual({ waiting, hash: new URL(page.url()).hash, failures,
+    assert.deepEqual({ waiting, hash: new URL(page.url()).hash, added: await page.evaluate(() => history.length) - entries, failures,
       events: await page.evaluate(() => window.events.map(({ name, props }) => [name, props])) }, {
       waiting: { opened: false, hash: '#/app' },
       hash: `#/app/${ROW}`,
+      added: 0,
       failures: [],
       events: [['roadmap_load', { outcome: 'unopened' }]],
     });

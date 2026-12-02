@@ -966,7 +966,7 @@
     }
   },
   {
-    "name": "A roadmap the device made reads as read while its scopes boot, in whatever order: its tree scope has brought the server's rows and its overlay's first pull has not ended, which on a device that did not make it reads as unread",
+    "name": "A roadmap the device made reads as read while its scopes boot, in whatever order: its tree scope has brought the server's rows and its overlay's first pull has not ended, which on a device that did not make it, or that has changed account since, reads as unread",
     "input": {
       "operation": "roadmap",
       "id": "t_00000000000000f6",

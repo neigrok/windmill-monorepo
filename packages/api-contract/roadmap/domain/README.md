@@ -61,7 +61,8 @@ says where. A roadmap is read once the device holds the server's whole copy of i
 scope it is read through has ended), or where it holds records of its tree scope and the device made it: it holds the
 `made:<T>` row (`made`), or the server has sent none of the records, nor of its overlay (none carries an `ru`). A
 roadmap the device made so reads as read while its scopes boot, in whatever order; of any other, a pull under way leaves
-it unread, whatever rows it has brought. §5 Dates: the server has received a mark once no entry the device queues (held, ready, sent or
+it unread, whatever rows it has brought. A device lets every `made:<T>` row go at each account change (the web through its
+engine's `dropDeviceRows`, the iPhone through `ForgetMade`), as the account's copy may then be pulled again whole. §5 Dates: the server has received a mark once no entry the device queues (held, ready, sent or
 acked) still changes its record, and its `recordedAt` is that record's `ru`; a mark an entry still changes is the
 device's, with no `recordedAt`. Every mark's `deviceAt` is its stamp's milliseconds. `updatedAt` is the newest `ru` among the
 roadmap's record, its tree scope's records and its overlay's. `stampedAt` is the milliseconds of the newest engine stamp
