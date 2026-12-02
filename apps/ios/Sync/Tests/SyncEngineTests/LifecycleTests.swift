@@ -190,7 +190,7 @@ struct LifecycleTests {
   // the engine asks again (`signInChanged`, `signOutChanged`) is answered as the engine's next session asks it. A commit
   // step commits through the engine, and a discard step discards the dormant replica it names. The engine's hello takes
   // an offset sample, which the corpus's step does not, so each replica's offset fields are compared apart; the rest of
-  // the store is compared whole. The anonCount vector reads a planner the engine only answers through a sign-in, so it
+  // the store is compared whole. A cancel step cancels the sign-in it names and checks its token went. The anonCount vector reads a planner the engine only answers through a sign-in, so it
   // runs on the planners and the store alone.
   @Test(arguments: try Self.lineageVectors())
   func aLineageVectorThroughTheEngine(_ vector: CorpusVector) async throws {
@@ -204,9 +204,10 @@ struct LifecycleTests {
     let clock = SimClock(wallMs: 0)
     let ended = EventLog()
     let connectivity = SwitchedConnectivity(online: false)
+    let tokens = InMemoryTokenStore(Dictionary(uniqueKeysWithValues: signedIn.map { ($0, SessionToken("token-\($0)")) }))
     let engine = try SyncEngine(
       config: EngineConfig(appVersion: "1", surface: .ios, drivesLoops: false), bindings: [], store: store, transport: transport,
-      tokens: InMemoryTokenStore(Dictionary(uniqueKeysWithValues: signedIn.map { ($0, SessionToken("token-\($0)")) })),
+      tokens: tokens,
       forkGuard: InMemoryForkGuardStore(forkGuard), clock: clock.engineClock, random: SeededRandomSource(seed: 1),
       identities: try QueuedIdentities(["ids": vector.input["ids"] ?? [], "actors": [.string(ClientSteps.actor)]]),
       connectivity: connectivity, tap: { ended.append($0) })
@@ -257,6 +258,16 @@ struct LifecycleTests {
           session = try await engine.signOut()
           signOut = session
           returns.append(ClientSteps.json(SignOut(complete: false, ready: session.ready, sent: session.sent, counted: session.counted)))
+        }
+      case "cancelSignIn":
+        let account = try step.member("account").asString()
+        tokens.save(SessionToken("t"), for: account)
+        do {
+          try engine.cancelSignIn(account: account)
+          #expect(tokens.token(for: account) == nil, "\(vector)")
+          returns.append(["credential": .string(account)])
+        } catch is TransitionError {
+          returns.append(["throws": true])
         }
       case "discardUnsent":
         let replica = try step.member("replica").asString()
@@ -346,6 +357,89 @@ struct LifecycleTests {
     #expect(try await relaunched.resumeSignIn() == nil)
     #expect(try rig.replicas() == ["anon active entries: 1 new id"])
     try relaunched.cancelSignIn()
+  }
+
+  // §7.12: a write planned under one seat lands in no other. A sign-in that binds the anon replica in place, one into a new
+  // replica and a finished sign-out each throw `ReplicaChanged` before the body runs, and nothing is written; a commit
+  // planned again under the seat now standing lands.
+  @Test func aWritePlannedBeforeASeatChangeThrowsReplicaChangedAndWritesNothing() async throws {
+    let rebound = try Rig()
+    try rebound.commit(Gesture(changes: [Rig.card("card0001", "Offline")], gestureId: "g1"))
+    let anon = rebound.engine.activeBinding()
+    #expect(try await rebound.signIn("A", holds: ["probe": false]).isComplete)
+    #expect(try rebound.replicas() == ["bound(A) active entries: 1 new id"])
+    try Self.expectRefused(rebound, planned: anon)
+    #expect(throws: ReplicaChanged()) {
+      try rebound.engine.commitAct(planned: anon, { _ in
+        Issue.record("the act prepared under a seat that no longer stands")
+        return (ActRequest(scopes: [Rig.scope]), ())
+      }, segment: { _, _, _ in Gesture(changes: [Rig.card("card0003", "Late")]) })
+    }
+    #expect(try rebound.outbox() == ["g1/0 ready"])
+
+    let fresh = try Rig()
+    let empty = fresh.engine.activeBinding()
+    #expect(try await fresh.signIn("A", holds: ["probe": false]).isComplete)
+    try Self.expectRefused(fresh, planned: empty)
+    #expect(try fresh.outbox() == [])
+
+    let signedOut = try Rig(account: "A")
+    signedOut.connectivity.set(online: false)
+    let bound = signedOut.engine.activeBinding()
+    try await signedOut.engine.signOut().finish(.keep)
+    try Self.expectRefused(signedOut, planned: bound)
+    #expect(try signedOut.outbox() == [])
+  }
+
+  // A sign-out that discards A's replica, then a sign-in as A again: the new replica takes the row the discarded one held,
+  // and still a write planned under the first seat is refused (§7.12).
+  @Test func aWritePlannedBeforeADiscardIsRefusedAfterSigningInAgain() async throws {
+    let rig = try Rig()
+    #expect(try await rig.signIn("A", holds: ["probe": false]).isComplete)
+    let planned = rig.engine.activeBinding()
+    let first = try rig.meta().replica
+    rig.connectivity.set(online: false)
+    try await rig.engine.signOut().finish(.discard)
+    rig.connectivity.set(online: true)
+    #expect(try await rig.signIn("A", holds: ["probe": false]).isComplete)
+    #expect(try rig.meta().replica != first)
+    try Self.expectRefused(rig, planned: planned)
+  }
+
+  // A re-identify changes the active replica's id, not its seat: a write planned before a push answered replica-forked
+  // lands (§7.12). A binding is good only to the engine instance that answered it.
+  @Test func aWritePlannedBeforeAReidentifyLandsInTheSameInstanceOnly() async throws {
+    let rig = try Rig(account: "A")
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "One")], gestureId: "g1"))
+    let replica = try rig.meta().replica
+    let planned = rig.engine.activeBinding()
+    rig.transport.willAnswerPush(409, Rig.failure("replica-forked"))
+    #expect(await rig.engine.sender.step() == .again)
+    #expect(try rig.meta().replica != replica)
+    #expect(rig.engine.activeBinding() == planned)
+    let (outcome, _) = try rig.engine.commit(Rig.scope, planned: planned) { _ in (Gesture(changes: [Rig.card("card0002", "Kept")], gestureId: "g2"), ()) }
+    guard case .committed? = outcome else { throw RigError("the planned commit did not land") }
+    #expect(try rig.outbox() == ["g1/0 ready", "g2/0 ready"])
+    let relaunched = try rig.relaunch()
+    #expect(relaunched.activeBinding() != planned)
+  }
+
+  // The commit planned under `planned` throws `ReplicaChanged` without running its body and leaves the active replica as
+  // it was; planned again under the seat standing now, it lands.
+  static func expectRefused(_ rig: Rig, planned: ActiveBinding) throws {
+    let before = try rig.active()
+    #expect(throws: ReplicaChanged()) {
+      try rig.engine.commit(Rig.scope, planned: planned) { _ in
+        Issue.record("the body ran under a seat that no longer stands")
+        return (Gesture(changes: [Rig.card("card0002", "Late")]), ())
+      }
+    }
+    #expect(try rig.active().meta == before.meta)
+    #expect(try rig.active().outbox == before.outbox)
+    let standing = rig.engine.activeBinding()
+    #expect(standing != planned)
+    let (outcome, _) = try rig.engine.commit(Rig.scope, planned: standing) { _ in (nil as Gesture?, ()) }
+    #expect(outcome == nil)
   }
 
   // Answers count for the work the person was shown: a decision left unanswered throws, and work made signed out while
@@ -466,10 +560,9 @@ struct LifecycleTests {
     #expect(try phone.store.read { tx in try tx.replica(tx.activeReplica())!.outbox } == [])
   }
 
-  // §7.10 bind, §6.7: signed out, the person opens the tree of a board their other device has not sent yet; the anonymous
-  // pull answers not-found. The sign-in rebinds the anon replica, which forgets what was not found to the signed-out
-  // principal: signed in as the owner, the open tree is pulled again, draws the title the other device sent, and takes
-  // the next write.
+  // §7.9, §6.7: signed out, the person opens the tree of a board their other device has not sent yet; the anonymous
+  // pull answers not-found. The sign-in rebinds the anon replica with that record, and the board's alive row, pulled as
+  // the owner, clears it: the open tree is pulled again, draws the title the other device sent, and takes the next write.
   @Test func aSignInForgetsTheTreesNotFoundToTheSignedOutPerson() async throws {
     let clock = SimClock(wallMs: Rig.startMs)
     let network = SyncEngineTests.network(clock)

@@ -387,10 +387,7 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
         val matched = storageIO { tokens.token(account) } == token
         val completed = engine.write(EngineOperation.lifecycle) { active ->
             if (active.state == "bound" && active.account == account) return@write true
-            if (matched && engine.device.meta["pendingSignIn"]?.get("account") == Json.of(account)) {
-                engine.device.meta = engine.device.meta.with("pendingSignIn" to null)
-                engine.decisionAsked = false
-            }
+            if (matched && active.state == "anon") engine.dropPendingSignIn(account)
             false
         }
         if (matched && !completed) storageIO { tokens.delete(account) }

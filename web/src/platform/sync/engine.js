@@ -19,7 +19,7 @@ import { cancelSignIn, engineStart, epochChange, signIn, signOut } from '../../.
 import { applyChunk, applyPage, finishPage, onFrame, onPullResponse, pullRequest, settle } from '../../../../packages/api-contract/sync/reference/client/puller.js';
 import { dismiss } from '../../../../packages/api-contract/sync/reference/client/refusal.js';
 import { applyPushResult, hasWorkToSend, nextPush, onHello, onPushResponse, SenderWait, validatePushEnvelope, validatePushReceipts } from '../../../../packages/api-contract/sync/reference/client/sender.js';
-import { Doubts, firstPullComplete, reconcile, subscribe, subscriptionsOf, unsubscribe } from '../../../../packages/api-contract/sync/reference/client/subscriptions.js';
+import { Doubts, firstPullComplete, forgetClosedTrees, reconcile, subscribe, subscriptionsOf, unsubscribe } from '../../../../packages/api-contract/sync/reference/client/subscriptions.js';
 import { viewRecord } from '../../../../packages/api-contract/sync/reference/client/views.js';
 
 function secureDraw(bound) {
@@ -430,13 +430,7 @@ export class BrowserSyncEngine {
   // Reconciles the replica's subscription set (engine.md §7.9), first forgetting the `not-found` of every tree no product
   // holds open and no entry writes: the end a reader's tree leaves. A `gone` ends the account's own tree, and stays.
   reconcileSet(replica, ctx) {
-    const opened = new Set(this.opened());
-    const written = new Set(replica.entries().flatMap((entry) => effectsOf(entry).map(({ scope }) => scope)));
-    for (const [scope, kind] of Object.entries(replica.known)) {
-      const id = scope.split('/').pop();
-      if (kind !== 'not-found' || opened.has(`tree/${id}`) || written.has(`tree/${id}`) || written.has(`self/overlay/${id}`)) continue;
-      delete replica.known[scope];
-    }
+    forgetClosedTrees(replica, this.opened());
     const scopes = this.scopes(replica);
     reconcile(replica, ctx, scopes);
     return scopes;
@@ -1172,15 +1166,6 @@ export class BrowserSyncEngine {
         if (!result.complete) return result;
         onHello(device.activeReplica, ctx, response, timing);
         device.activeReplica.meta.authPaused = false;
-        // An anon replica a sign-in leaves behind another bound one holds no work, only the readable trees a person opened
-        // signed out, which nothing reconciles while it is inactive: they go from the device (engine.md §7.10).
-        const left = device.anonReplica();
-        const held = new Set(left ? ['confirmed', 'spentIds', 'cursors', 'staging', 'known'].flatMap((kind) => Object.keys(left[kind])) : []);
-        for (const scope of held) {
-          if (!['tree', 'overlay'].includes(this.registry.scopeKindOf(scope))) continue;
-          left.forgetScope(scope);
-          delete left.known[scope];
-        }
         // A read told while a sign-in question stood is decided as the seat binds, before the bound replica's first push
         // gives the session a replica this store holds.
         this.markCleared(device, ctx);
@@ -1203,8 +1188,7 @@ export class BrowserSyncEngine {
   // account's credential, which `cleanupCredentials` runs. The anon replica stays active with its work.
   async cancelSignIn(account) {
     await this.write(null, (device) => {
-      cancelSignIn(device, account);
-      device.meta.clearCredential = account;
+      device.meta.clearCredential = cancelSignIn(device, account).credential;
     });
   }
 

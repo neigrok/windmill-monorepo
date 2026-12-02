@@ -79,6 +79,7 @@ internal fun Engine.reidentify(replica: ReplicaState) {
     val id = identities.replicaID()
     require(device.replicas.none { it.id == id })
     store.reidentify(previous, id)
+    renameSeat(previous, id)
     replica.meta = replica.meta.with("replica" to Json.of(id), "nextN" to Json.of(1), "ackThrough" to Json.of(0))
     replica.entries().filter { it.state == "sent" }.forEach { replica.move(it, "reidentify", ended) }
     if (active) activate(previous, replica)
@@ -193,12 +194,32 @@ fun Engine.signIn(account: String, holdsRecords: Map<String, Boolean>, decisions
         Machines.replica.transition("anon", "sign-in", "deleted")
         store.purgeReplica(anon.id); device.replicas.remove(anon)
     }
+    // An anon replica left beside the bound one holds only the readable trees a person opened signed out, which nothing reconciles while
+    // it is inactive: they go, so they do not stay with whoever is at the device next (§7.10).
+    device.replicas.firstOrNull { it.state == "anon" && it !== target }?.let { left ->
+        (left.cursors.keys + left.spent.keys + left.staging.keys + left.known.keys).toSortedSet().map(::ScopeRef).filter { it.tree != null }.forEach { scope ->
+            forgetScope(left, scope)
+            left.known.remove(scope.text)
+        }
+    }
     target.outbox.forEach { it.json = it.json.with("lineage" to Json.of(account)) }
     observe(target, target.entries().flatMap { listOf(it.stamp) + it.deltas.flatMap { delta -> delta.lattice.stamps } })
     target.meta = target.meta.with("authPaused" to Json.of(false))
     serverSchema?.let { target.meta = target.meta.with("serverSchema" to Json.of(it)) }
     device.meta = device.meta.with("pendingSignIn" to null); decisionAsked = false; activate(previous, target)
     Json.objectOf("complete" to Json.of(true), "due" to Json.Arr(due))
+}
+// §7.10 the sign-in as `account` given up: the device records none pending for it, another account's is left as it was, and nothing
+// resumes at the next engine start. It answers the credential the caller deletes, `account`'s. A completed sign-in leaves nothing to cancel.
+fun Engine.cancelSignIn(account: String): Json = write(EngineOperation.lifecycle) { active ->
+    if (active.state != "anon") throw TransitionError()
+    dropPendingSignIn(account)
+    Json.objectOf("credential" to Json.of(account))
+}
+internal fun Engine.dropPendingSignIn(account: String) {
+    if (device.meta["pendingSignIn"]?.get("account") != Json.of(account)) return
+    device.meta = device.meta.with("pendingSignIn" to null)
+    decisionAsked = false
 }
 fun Engine.signOut(choice: String? = null, counted: List<String>? = null,
     pendingDeviceWork: PendingDeviceWork = this.pendingDeviceWork): Json = write(EngineOperation.lifecycle) { bound ->

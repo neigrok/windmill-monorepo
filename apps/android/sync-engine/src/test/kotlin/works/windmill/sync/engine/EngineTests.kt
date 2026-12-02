@@ -340,6 +340,71 @@ class EngineTests {
             }
         }
     }
+    // §7.12: a write planned under one seat lands in no other. A sign-in that binds the anon replica in place, one into a new replica
+    // and a finished sign-out each throw `ReplicaChanged` before the body runs, and nothing is written; planned again, it lands.
+    @Test fun aWritePlannedBeforeASeatChangeThrowsReplicaChangedAndWritesNothing() = runBlocking<Unit> {
+        val events = kotlinx.coroutines.channels.Channel<EngineEvent>(64)
+        engine(EngineTelemetry { events.send(it) }).use { engine ->
+            engine.commit(scope, create("card0001"))
+            val anon = engine.activeBinding()
+            val replica = engine.activeReplica()
+            engine.signIn("A", mapOf("probe" to false))
+            assertEquals(replica, engine.activeReplica())
+            assertRefused(engine, anon)
+            assertThrows(ReplicaChanged::class.java) {
+                engine.commitAct<Unit>({ throw AssertionError("the act prepared under a seat that no longer stands") },
+                    { _: Unit, _, _ -> throw AssertionError("no segment") }, anon)
+            }
+            val bound = engine.activeBinding()
+            engine.signOut("keep")
+            assertRefused(engine, bound)
+            val empty = engine.activeBinding()
+            engine.signIn("B", mapOf("probe" to false))
+            assertRefused(engine, empty)
+            val reported = withTimeout(2_000) {
+                var event = events.receive()
+                while (event.operation != EngineOperation.commit || event.outcome != EngineOutcome.refused) event = events.receive()
+                event
+            }
+            assertEquals(EngineEvent(EngineOperation.commit, EngineOutcome.refused, "not-writable"), reported)
+        }
+    }
+    // A re-identify changes the active replica's id, not its seat: a write planned before it lands (§7.12).
+    @Test fun aWritePlannedBeforeAReidentifyLands() {
+        engine().use { engine ->
+            engine.signIn("A", mapOf("probe" to false))
+            val replica = engine.activeReplica()
+            val planned = engine.activeBinding()
+            engine.reidentify()
+            assertNotEquals(replica, engine.activeReplica())
+            assertEquals(planned, engine.activeBinding())
+            assertTrue(engine.commit(scope, planned) { create("card0001") to Unit }.first is CommitOutcome.Committed)
+        }
+    }
+    // A sign-out that discards A's replica, then a sign-in as A again into a new replica: a write planned under the first seat is
+    // refused. A binding is good only to the engine instance that answered it (§7.12).
+    @Test fun aWritePlannedBeforeADiscardIsRefusedAfterSigningInAgainAndABindingStaysWithItsInstance() {
+        engine().use { engine ->
+            engine.signIn("A", mapOf("probe" to false))
+            val planned = engine.activeBinding()
+            val first = engine.activeReplica()
+            engine.signOut("discard")
+            engine.signIn("A", mapOf("probe" to false))
+            assertNotEquals(first, engine.activeReplica())
+            assertRefused(engine, planned)
+            engine().use { other -> assertNotEquals(engine.activeBinding(), other.activeBinding()) }
+        }
+    }
+    // The commit planned under `planned` throws without running its body and leaves the engine as it was; planned again under the seat
+    // standing now, it lands.
+    private fun assertRefused(engine: Engine, planned: ActiveBinding) {
+        val before = engine.snapshot()
+        assertThrows(ReplicaChanged::class.java) { engine.commit<Unit>(scope, planned) { throw AssertionError("the body ran under a seat that no longer stands") } }
+        assertEquals(before, engine.snapshot())
+        val standing = engine.activeBinding()
+        assertNotEquals(planned, standing)
+        assertNull(engine.commit(scope, standing) { null to Unit }.first)
+    }
     @Test fun advertisedServerSchemaIsDurableAccountLocalAndPublished() = runBlocking {
         engine().use { engine ->
             assertNull(engine.read(scope) { it.serverSchema() })

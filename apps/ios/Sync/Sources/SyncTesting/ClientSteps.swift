@@ -41,6 +41,7 @@ public protocol ClientDevice {
   mutating func reconcile(_ set: SubscriptionSet) throws -> [ScopeRef]
   mutating func signIn(account: String, holdsRecords: [String: Bool], decisions: [String: LineageAnswer],
                        counted: [String: [String]], identities: IdentitySource) throws -> SignIn
+  mutating func cancelSignIn(account: String) throws -> String
   mutating func signOut(choice: SignOutChoice?, counted: [String]?, identities: IdentitySource) throws -> SignOut
   mutating func discardUnsent(_ replica: String) throws
   mutating func reidentify(instance: inout Instance, identities: IdentitySource) throws
@@ -203,6 +204,7 @@ public struct PlannedDevice: ClientDevice {
 
   public mutating func reconcile(_ set: SubscriptionSet) throws -> [ScopeRef] {
     try device.modify(device.active) { replica in
+      lifecycle.forgetClosedTrees(&replica, opened: set.opened)
       let scopes = try lifecycle.subscriptionSet(of: replica, set)
       try lifecycle.reconcile(&replica, subscribed: Set(scopes))
       return scopes
@@ -212,6 +214,10 @@ public struct PlannedDevice: ClientDevice {
   public mutating func signIn(account: String, holdsRecords: [String: Bool], decisions: [String: LineageAnswer],
                               counted: [String: [String]], identities: IdentitySource) throws -> SignIn {
     try lifecycle.signIn(&device, account: account, holdsRecords: holdsRecords, decisions: decisions, counted: counted, identities: identities)
+  }
+
+  public mutating func cancelSignIn(account: String) throws -> String {
+    try lifecycle.cancelSignIn(&device, account: account)
   }
 
   public mutating func signOut(choice: SignOutChoice?, counted: [String]?, identities: IdentitySource) throws -> SignOut {
@@ -393,7 +399,7 @@ public enum ClientSteps {
     case "reconcile":
       if let scopes = step["scopes"] {
         let given = try scopes.asArray().map { try ScopeRef(json: $0) }
-        _ = try device.reconcile(.given(given))
+        _ = try device.reconcile(.given(given, opened: context.opened))
         context.subscribed = given
       } else {
         context.subscribed = try device.reconcile(.own(Subscriptions(products: context.registry.products.map(\.name), opened: context.opened)))
@@ -409,6 +415,8 @@ public enum ClientSteps {
         decisions: decisions, counted: try JSON.map(step["counted"]) { try $0.asArray().map { try $0.asString() } },
         identities: identities)
       return json(signIn)
+    case "cancelSignIn":
+      return ["credential": .string(try device.cancelSignIn(account: try step.member("account").asString()))]
     case "signOut":
       let choice = try step["choice"].map { json -> SignOutChoice in
         guard let choice = SignOutChoice(rawValue: try json.asString()) else { throw VectorError("not a choice") }

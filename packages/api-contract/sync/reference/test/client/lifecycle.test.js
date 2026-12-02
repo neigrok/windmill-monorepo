@@ -59,9 +59,9 @@ test('cancelling an incomplete sign-in drops its record and leaves the anon repl
   const { device, ctx } = setup(false);
   assert.equal(signIn(device, ctx, { account: 'A', holdsRecords: { probe: true } }).complete, false);
   const before = structuredClone(device.toJSON());
-  cancelSignIn(device, 'B');
+  assert.deepEqual(cancelSignIn(device, 'B'), { credential: 'B' });
   assert.deepEqual(device.toJSON(), before);
-  cancelSignIn(device, 'A');
+  assert.deepEqual(cancelSignIn(device, 'A'), { credential: 'A' });
   const { meta, ...unchanged } = before;
   assert.deepEqual({ meta, after: device.toJSON() }, { meta: { pendingSignIn: { account: 'A' } }, after: unchanged });
   assert.equal(signIn(device, ctx, { account: 'A', holdsRecords: { probe: false } }).complete, true);

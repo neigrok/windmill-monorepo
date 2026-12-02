@@ -2,7 +2,7 @@
 // and re-identify, §7.3's engine start, §7.5 step 1's epoch change, and §7.12's `activeReplicaChanged`,
 // which announces every change of `activeReplica()` in `ctx.events`.
 
-import { moveEntry, REPLICA_MACHINE, transition } from '../core/machines.js';
+import { moveEntry, REPLICA_MACHINE, transition, TransitionError } from '../core/machines.js';
 import { hashText } from '../core/encoding.js';
 import { jcs } from '../core/jcs.js';
 import { recordKey, stampsOf } from '../core/rows.js';
@@ -187,6 +187,17 @@ export function signIn(device, ctx, { account, holdsRecords, decisions = {}, cou
   for (const entry of target.outbox) entry.lineage = account;
   observeEntries(target);
   target.meta.authPaused = false;
+  // An anon replica left beside the bound one holds only the readable trees a person opened signed out, which nothing
+  // reconciles while it is inactive: they go, so they do not stay with whoever is at the device next.
+  const left = device.anonReplica();
+  if (left && left !== target) {
+    const held = new Set(['confirmed', 'spentIds', 'cursors', 'staging', 'known'].flatMap((part) => Object.keys(left[part])));
+    for (const scope of held) {
+      if (!['tree', 'overlay'].includes(registry.scopeKindOf(scope))) continue;
+      left.forgetScope(scope);
+      delete left.known[scope];
+    }
+  }
   delete device.meta.pendingSignIn;
   device.activeReplica = target;
   announce(ctx, previous, target.id);
@@ -194,10 +205,12 @@ export function signIn(device, ctx, { account, holdsRecords, decisions = {}, cou
 }
 
 // Cancelling the incomplete sign-in as `account`: its record goes, the anon replica stays active with its work, and
-// nothing resumes at the next engine start. A sign-in that completed leaves nothing to cancel.
+// nothing resumes at the next engine start. It answers the credential the caller deletes, `account`'s, even when
+// another account's sign-in is the one pending. A sign-in that completed leaves nothing to cancel.
 export function cancelSignIn(device, account) {
-  if (device.activeReplica.meta.state !== 'anon') throw new Error('no sign-in is pending');
+  if (device.activeReplica.meta.state !== 'anon') throw new TransitionError('no sign-in is pending');
   if (device.meta.pendingSignIn?.account === account) delete device.meta.pendingSignIn;
+  return { credential: account };
 }
 
 // Sign-out after the caller's flush (at most SIGNOUT_FLUSH_MS). Without a finish (`choice` keep, the

@@ -10,14 +10,14 @@ import { Cursor } from '../../../../../packages/api-contract/sync/reference/core
 import { CommitError, commit } from '../../../../../packages/api-contract/sync/reference/client/commit.js';
 import { commitAct } from '../../../../../packages/api-contract/sync/reference/client/acts.js';
 import { release, releaseAll, releaseDue, undo } from '../../../../../packages/api-contract/sync/reference/client/hold.js';
-import { anonCount, discardUnsent, engineStart, epochChange, reidentify, renewActor, signIn, signOut } from '../../../../../packages/api-contract/sync/reference/client/lifecycle.js';
+import { anonCount, cancelSignIn, discardUnsent, engineStart, epochChange, reidentify, renewActor, signIn, signOut } from '../../../../../packages/api-contract/sync/reference/client/lifecycle.js';
 import { onFrame, onPullResponse, pullRequest } from '../../../../../packages/api-contract/sync/reference/client/puller.js';
 import { dismiss } from '../../../../../packages/api-contract/sync/reference/client/refusal.js';
 import { readInverseResult, requestInverse } from '../../../../../packages/api-contract/sync/reference/client/inverse.js';
 import { releaseReversibleAct } from '../../../../../packages/api-contract/sync/reference/client/journal.js';
 import { Device } from '../../../../../packages/api-contract/sync/reference/client/replica.js';
 import { nextPush, onHello, onPushResponse, ResponseError } from '../../../../../packages/api-contract/sync/reference/client/sender.js';
-import { reconcile, subscribe, subscriptionsOf } from '../../../../../packages/api-contract/sync/reference/client/subscriptions.js';
+import { forgetClosedTrees, reconcile, subscribe, subscriptionsOf } from '../../../../../packages/api-contract/sync/reference/client/subscriptions.js';
 import { capCount, view } from '../../../../../packages/api-contract/sync/reference/client/views.js';
 import { ACTOR, registry } from './fixtures.js';
 
@@ -180,6 +180,7 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
           break;
         case 'pull':
           if (step.scopes === undefined) {
+            forgetClosedTrees(replica, opened);
             reconciled = subscriptionsOf(replica, registry, ['probe'], opened);
             reconcile(replica, ctx, reconciled);
           }
@@ -203,6 +204,7 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
           answer(onFrame(replica, ctx, step.frame, reconciled === null ? undefined : (scope) => reconciled.includes(scope)));
           break;
         case 'reconcile':
+          forgetClosedTrees(replica, opened);
           reconciled = step.scopes === undefined ? subscriptionsOf(replica, registry, ['probe'], opened) : [...step.scopes];
           reconcile(replica, ctx, reconciled);
           answer(null);
@@ -218,6 +220,7 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
         }
         case 'unsubscribe':
           opened.delete(step.scope);
+          forgetClosedTrees(replica, opened);
           reconciled = subscriptionsOf(replica, registry, ['probe'], opened);
           reconcile(replica, ctx, reconciled);
           answer(null);
@@ -227,6 +230,9 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
           break;
         case 'signIn':
           answer(signIn(device, ctx, { account: step.account, holdsRecords: step.holdsRecords, decisions: step.decisions, counted: step.counted }));
+          break;
+        case 'cancelSignIn':
+          answer(cancelSignIn(device, step.account));
           break;
         case 'signOut':
           answer(signOut(device, ctx, { choice: step.choice, counted: step.counted }));

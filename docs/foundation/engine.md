@@ -1612,7 +1612,7 @@ entries and predictions never enter it.
 `opts = {atomic, hold, guard, retire, supersede, cmd, predict, scopedPredict, local, gestureId}`. `commit` is a synchronous
 call on the local store. It MUST NOT be launched from a cancellable UI scope, and never awaits the
 network. It throws only before its local transaction commits, and every client API declares exactly
-three failures, told apart by where they arise (the browser engine's `commit` and `commitAct` add
+three failures, told apart by where they arise (every engine's `commit` and `commitAct` add
 `ReplicaChanged`, a write whose binding changed before it landed, Ordered local acts below):
 - *not writable*: step 1, the replica's state forbids writes;
 - *malformed*, a programming error: every throw of steps 2 to 10, the checks before step 2 included
@@ -1815,15 +1815,17 @@ An act is local atomicity, not server atomicity. Its intents remain separately n
 in order, with the existing dependent-scope rejection rules. A later remote refusal does not reverse
 an earlier admitted intent.
 
-The browser engine's `commitAct(prepare, segment, {binding})` takes the `activeBinding()` (§7.12) its
-caller planned the act under, outside the transaction and across awaits, as a product's multi-step write
-does; without `binding`, and for every `commit`, it takes the one standing when the call is made, so a write
-the page's back/forward cache held while another tab moved the seat is guarded too. In the write
-transaction, before any callback runs, a binding that no longer stands throws `ReplicaChanged`, exported
-beside the engine, and the write lands nothing: a sign-in or a sign-out in between, in this tab or
-another, the sign-in that binds the anon replica in place included. The caller handles it, and the
-engine reports it as no failure and tells its commit's step `not-writable`. The guard is the browser
-engine's; the Swift and Kotlin engines have none.
+A write takes the `activeBinding()` (§7.12) its caller planned it under, outside the transaction and
+across awaits, as a product's multi-step write does: the browser engine's `commitAct(prepare, segment,
+{binding})`, Swift's `commit(_:planned:_:)` and `commitAct(planned:_:segment:)`, and Kotlin's
+`Engine.commit(scope, planned, body)` and `Engine.commitAct(prepare, segment, planned)`. Without one, the
+browser engine takes the binding standing when the call is made, for `commitAct` and every `commit`, so a
+write the page's back/forward cache held while another tab moved the seat is guarded too; a native write
+without one is not guarded, since it plans and commits under the one lock. Holding the writer, before any
+callback runs, a binding that no longer stands throws `ReplicaChanged`, exported beside the engine, and
+the write lands nothing: a sign-in or a sign-out in between, in this tab or another, the sign-in that binds
+the anon replica in place included. The caller handles it, and the engine reports it as no failure and
+tells its commit's step `not-writable`.
 
 ### §7.2 Send order
 
@@ -2317,7 +2319,7 @@ engine stops on any `426`.
      - acked entries of the scope resolve;
      - pending entries stay, and the server refuses them.
    - A subscribe and an alive governing row (§7.9) clear a `not-found` `KnownScope` record, and so does
-     a browser's reconcile once no product holds the tree open (§7.9); nothing clears a `gone` one.
+     a reconcile once no product holds the tree open (§7.9); nothing clears a `gone` one.
    - Every change to the scope's confirmed rows changes `CursorRec.digest`, and every change to its
      staging changes the staging digest (§6.12), in the chunk that makes the change.
    - Every chunk observes the stamps of its rows and updates `admittedHigh`. The last chunk stores
@@ -2666,8 +2668,8 @@ scopes rejoin the subscription set, so the next puller run pulls them (§7.5). A
 pulls only readable trees it opens. Every scope a replica pulls is held in full: a boot sends every
 alive row (§6.7).
 
-In a browser, reconciling the set (below) first deletes the `not-found` records of every tree that no
-product holds open (`subscribe`, in any tab) and no entry writes, in the tree or its overlay. A
+Reconciling the set (below) first deletes the `not-found` records of every tree that no product holds
+open (`subscribe`; on web, in any tab) and no entry writes, either of them in the tree or its overlay. A
 `not-found` is all a tree the person may not read leaves (§6.7), and once the tree is closed nothing
 needs its id on the device: opened again, it is pulled again and answered as before. A `gone` stays,
 since only a tree's owner hears one (§6.7) and it refuses a write into the account's own dead tree
@@ -2757,12 +2759,13 @@ incomplete, `DeviceMeta.pendingSignIn` holds A.
   sign-in is not complete: the
   `anon` replica stays active, no replica changes and nothing is sent. Leaving an incomplete
   sign-in changes nothing more; it resumes, with a new hello and every decision still due, at the
-  next engine start. Cancelling it (Swift `SyncEngine.cancelSignIn()`, store transaction
-  `signInCancel`; Kotlin `SyncRuntime.abandonSignIn`, for the attempt whose credential is still A's;
-  the JS reference's `cancelSignIn(device, A)` and the browser engine's `cancelSignIn(A)`, which
-  record the credential's deletion in the same transaction) clears `pendingSignIn` and deletes A's
-  credential: the `anon` replica stays active and nothing resumes. Once a sign-in completed, there
-  is none to cancel.
+  next engine start. Cancelling it as A (the JS reference's `cancelSignIn(device, A)`; the browser
+  engine's `cancelSignIn(A)`, which records the credential's deletion in the same transaction; Swift
+  `SyncEngine.cancelSignIn(account: A)`, and `cancelSignIn()` for the pending account, store transaction
+  `signInCancel`; Kotlin `Engine.cancelSignIn(A)`, and `SyncRuntime.abandonSignIn`, which runs the same
+  `dropPendingSignIn(A)` in its own transaction for the attempt whose credential is still A's) clears `pendingSignIn` when it names A, leaves another account's as it was, and deletes A's
+  credential: the `anon` replica stays active and nothing resumes. Once a sign-in completed, there is
+  none to cancel, and a cancel refuses.
 - **Adoption boundary:** entries of another account's lineage are never adopted. A `dormant(B)`
   replica stays dormant.
 
@@ -2838,11 +2841,10 @@ Then, in one local transaction:
 - **Account change:** signing in as another account while A is `authPaused` is a sign-out of A,
   then a sign-in.
 
-In a browser, the transaction that completes a sign-in also empties the `anon` replica it leaves beside
-the bound one, which holds no work then, of every tree and overlay scope: their confirmed rows,
-`SpentId` rows, cursors, `KnownScope` rows and staging. They are the readable trees a person opened
-signed out (§7.9), which nothing reconciles while the replica is not active, so they would otherwise
-stay with whoever is at the browser next.
+The transaction that completes a sign-in also empties the `anon` replica it leaves beside the bound
+one of every tree and overlay scope: their confirmed rows, `SpentId` rows, cursors, `KnownScope` rows
+and staging. They are the readable trees a person opened signed out (§7.9), which nothing reconciles
+while the replica is not active, so they would otherwise stay with whoever is at the device next.
 
 The browser engine adds two reads for a product's sweep after a sign-out: `hasReplicaOf(account)`,
 whether a bound or dormant replica of the account remains (a Discard deleted it), and
@@ -2896,11 +2898,15 @@ so whoever holds an id reads `activeReplica()` again at engine start, or keeps a
 its own, such as the gym Coach's `runningTurn` device row (gym Coach §4.5). On web every tab delivers
 it (§7.8).
 
-The browser engine adds `activeBinding()`: an opaque string that changes whenever the active replica or
-the account it is bound to changes, so a switch to another replica, a sign-in (the one that binds the
-anon replica in place, whose id stands, included) and a sign-out each change it, and a re-identify does
-not; null before the engine's first publication. A commit made or an act planned under it lands only while
-it stands (§7.1 Ordered local acts). A pull's answer and its pages land only under the binding the pull was sent
+Every engine exposes `activeBinding()`: an opaque value that changes whenever the active replica or the
+account it is bound to changes, so a switch to another replica, a sign-in (the one that binds the anon
+replica in place, whose id stands, included) and a sign-out each change it, and a re-identify does not. The
+browser's is a string, null before the engine's first publication, read from the store, so it holds across
+tabs. A native binding is good only to the engine instance that answered it, which it names: Swift's counts
+each change of the store's active replica row or its account in that instance, since the store gives a
+deleted replica's row to the next one; Kotlin's names an in-memory seat key per replica, which the instance
+moves with a re-identified id, and the account. A commit made or an act planned under it lands
+only while it stands (§7.1 Ordered local acts). In the browser, a pull's answer and its pages land only under the binding the pull was sent
 under, and the answer only under the replica id it was sent under as well; a frame lands only under the
 binding its live socket opened under, and a change of binding, another tab's included, closes that
 socket and ends every doubt (§7.9), so the socket opens again under the new one. An answer or frame
