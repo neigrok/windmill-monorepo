@@ -28,8 +28,9 @@ struct AccountErasure {
 class PgAuthRepository : public AuthRepository {
 public:
   // `productErasures` name every product's rows the users row's own cascade does not reach; the platform's own are
-  // erased here. A close revokes the account's connected tools through `oauth` and its API keys through `keys`; one
-  // left out is built over the same pool, so no close ever leaves either standing.
+  // erased here. A close revokes the account's connected tools through `oauth` and its API keys through `keys`, either
+  // built over the same pool when left out, so every close revokes both. Neither stores another for the account once
+  // its close commits: a code, token or key insert reads the account open under a lock its close's lock excludes.
   explicit PgAuthRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<PgAccountFootprint> footprint = nullptr,
                             std::vector<AccountErasure> productErasures = {},
                             std::shared_ptr<PgOAuthRepository> oauth = nullptr,

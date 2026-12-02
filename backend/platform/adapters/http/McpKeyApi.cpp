@@ -1,6 +1,7 @@
 #include "platform/adapters/http/McpKeyApi.h"
 
 #include "platform/adapters/http/JsonReply.h"
+#include "platform/adapters/http/WriteRoutes.h"
 
 namespace wm {
 
@@ -9,8 +10,9 @@ McpKeyApi::McpKeyApi(std::shared_ptr<AuthService> auth, std::shared_ptr<McpKeySe
 
 void McpKeyApi::createKey(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
   // Mint a key for the caller and return its secret — the one and only time it is ever shown.
-  std::optional<UserId> caller = SentCaller::of(req, *auth_).account();
-  if (!caller) {
+  const SentCaller caller = SentCaller::of(req, *auth_);
+  const std::optional<UserId> account = caller.account();
+  if (!account) {
     callback(error(drogon::k401Unauthorized, "sign in to create an MCP key"));
     return;
   }
@@ -18,12 +20,19 @@ void McpKeyApi::createKey(const drogon::HttpRequestPtr& req, HttpCallback&& call
   // Tolerate a missing body and a non-string name (an array/object would make asString throw a 500).
   const std::string name = (json && (*json)["name"].isString()) ? (*json)["name"].asString() : "";
 
-  const MintedKey key = service_->mint(*caller, name);
+  const std::optional<MintedKey> key = service_->mint(*account, *caller.credential.session(), name);
+  if (!key) {
+    // The account closed, or this session ended, after the caller was read: answered as a signed-out caller is, and told
+    // apart on the line.
+    if (const auto observation = beginWriteRequest(req)) observation->settleAs("session-ended");
+    callback(error(drogon::k401Unauthorized, "sign in to create an MCP key"));
+    return;
+  }
   Json::Value body(Json::objectValue);
-  body["id"] = key.id;
-  body["name"] = key.name;
-  body["token"] = key.token;
-  body["createdMs"] = static_cast<Json::Int64>(key.createdMs);
+  body["id"] = key->id;
+  body["name"] = key->name;
+  body["token"] = key->token;
+  body["createdMs"] = static_cast<Json::Int64>(key->createdMs);
   callback(jsonResponse(body, drogon::k201Created));
 }
 

@@ -132,7 +132,10 @@ A match closes that account with a 30-day grace, revokes all its sessions, grant
 same database transaction, clears the session cookie, and answers
 `200 { "closingOn": "<ISO UTC>", "closesMs": <epoch ms> }`. A write
 whose request authenticated before the close, such as a sync push in flight, may still commit after
-it; it lands in the closed account, comes back with it or goes with its erasure.
+it; it lands in the closed account, comes back with it or goes with its erasure. An API key, an OAuth
+code or an OAuth token never does: each is stored only while its account is open, read under a lock
+the close's lock on the account excludes, and a key only while the session minting it is live too, so
+a mint that meets a close answers `401` and stores nothing.
 
 #### Recoverable deletion
 

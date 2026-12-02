@@ -8,10 +8,16 @@ namespace wm {
 
 PgMcpKeyRepository::PgMcpKeyRepository(std::shared_ptr<PgPool> pool) : pool_(std::move(pool)) {}
 
-std::string PgMcpKeyRepository::insert(const std::string& tokenDigest, const UserId& user,
-                                       const std::string& name, long long createdMs) {
+std::optional<std::string> PgMcpKeyRepository::insert(const std::string& tokenDigest, const UserId& user,
+    const std::string& name, long long createdMs, const std::string& sessionDigest) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
+  // The account first, as both closes lock it first: a close holding it is waited out and read again once it commits.
+  if (txn.exec_params("SELECT 1 FROM users WHERE id = $1::uuid AND deleted_at IS NULL FOR SHARE", user.str()).empty())
+    return std::nullopt;
+  if (txn.exec_params("SELECT 1 FROM sessions WHERE token_hash = $1 AND user_id = $2::uuid AND expires_ms > $3 FOR SHARE",
+                      sessionDigest, user.str(), createdMs).empty())
+    return std::nullopt;
   pqxx::result rows = txn.exec_params(
       "INSERT INTO mcp_keys (token_hash, user_id, name, created_ms) "
       "VALUES ($1, $2::uuid, $3, $4) RETURNING id::text",

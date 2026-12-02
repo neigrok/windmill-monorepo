@@ -37,7 +37,7 @@ struct ClosureHttp {
     repo.usersByEmail.emplace(user.email.value, user);
     repo.insertSession(tokens.digestOf("s-closure"), account, clock.now + 1000000, "", "", clock.now);
     repo.keys = &keys;
-    keys.insert("closure-key", account, "Laptop", clock.now);
+    keys.insert("closure-key", account, "Laptop", clock.now, tokens.digestOf("s-closure"));
     input["account"] = account.str();
     input["operationId"] = "e2000000-0000-4000-8000-000000000001";
     input["proof"] = std::string(64, 'a');
@@ -232,12 +232,12 @@ TEST(account_deletion_line_counts_the_api_keys_each_close_revoked_and_names_none
   h.clock.now += 1000;
   CHECK(h.repo.reviveUser(h.account, h.clock.now));
   h.repo.insertSession(h.tokens.digestOf("s-restored"), h.account, h.clock.now + 1000000, "", "", h.clock.now);
-  h.keys.insert("restored-key", h.account, "Desktop", h.clock.now);
+  h.keys.insert("restored-key", h.account, "Desktop", h.clock.now, h.tokens.digestOf("s-restored"));
   CHECK_EQ(h.call(true, h.input, "s-restored")->statusCode(), drogon::k200OK);
   CHECK_EQ(h.keys.keys.size(), std::size_t{1});
 
-  h.keys.insert("second-key", h.account, "Phone", h.clock.now);
-  h.keys.insert("third-key", h.account, "Tablet", h.clock.now);
+  h.keys.insert("second-key", h.account, "Phone", h.clock.now, h.tokens.digestOf("s-restored"));
+  h.keys.insert("third-key", h.account, "Tablet", h.clock.now, h.tokens.digestOf("s-restored"));
   Json::Value legacy(Json::objectValue);
   legacy["account"] = h.account.str();
   CHECK_EQ(h.call(true, legacy, "s-restored")->statusCode(), drogon::k200OK);

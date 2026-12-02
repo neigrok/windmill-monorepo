@@ -774,7 +774,7 @@ TEST(close_account_revokes_every_session_and_api_key_and_a_sign_in_within_the_gr
 
   h.requestLink("sam@example.com");                                          // s3/d3
   const std::string otherSession = h.service.completeLink("s3").signedIn->sessionSecret;  // s4/d4
-  const MintedKey old = keys.mint(account, "Laptop");                                  // s5/d5
+  const MintedKey old = *keys.mint(account, "d4", "Laptop");                           // s5/d5
 
   const LegacyCloseResult closed = h.service.closeAccount(account);
   CHECK_EQ(closed.closesAt, h.clock.now + AuthPolicy::closeGraceMs);
@@ -795,7 +795,7 @@ TEST(close_account_revokes_every_session_and_api_key_and_a_sign_in_within_the_gr
   CHECK_FALSE(h.repo.usersById[account.str()].deletedAt.has_value());
   CHECK_FALSE(keys.resolveKey(old.token).has_value());
   CHECK(keys.list(account).empty());
-  const MintedKey fresh = keys.mint(account, "Desktop");                               // s8/d8
+  const MintedKey fresh = *keys.mint(account, "d7", "Desktop");                        // s8/d8
   const std::optional<ToolCaller> caller = keys.resolveKey(fresh.token);
   REQUIRE(caller.has_value());
   CHECK_EQ(caller->user, account);

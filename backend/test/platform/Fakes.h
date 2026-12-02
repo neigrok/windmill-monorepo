@@ -96,9 +96,12 @@ struct FakeMcpKeyRepository : McpKeyRepository {
   };
   std::map<std::string, KeyRow> keys;  // digest -> row
   int nextKeyId = 0;
+  // The account closed, or the minting session ended, before the insert read them; the real one reads both under lock.
+  bool sessionEnded = false;
 
-  std::string insert(const std::string& tokenDigest, const UserId& user, const std::string& name,
-                     long long createdMs) override {
+  std::optional<std::string> insert(const std::string& tokenDigest, const UserId& user, const std::string& name,
+                                    long long createdMs, const std::string&) override {
+    if (sessionEnded) return std::nullopt;
     std::string id = "key" + std::to_string(++nextKeyId);
     keys[tokenDigest] = KeyRow{id, user, name, createdMs, std::nullopt, std::nullopt, ""};
     return id;

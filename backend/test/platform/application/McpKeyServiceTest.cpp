@@ -12,13 +12,13 @@ TEST(mint_returns_a_one_time_token_and_a_distinct_id_per_key) {
   FakeClock clock;
   McpKeyService svc(repo, tokens, clock);
 
-  MintedKey first = svc.mint(UserId{"u1"}, "Laptop");
+  MintedKey first = *svc.mint(UserId{"u1"}, "d-session", "Laptop");
   CHECK_EQ(first.token, std::string("s1"));
   CHECK_EQ(first.name, std::string("Laptop"));
   CHECK_EQ(first.id, std::string("key1"));
   CHECK_EQ(first.createdMs, static_cast<long long>(clock.now));
 
-  MintedKey second = svc.mint(UserId{"u1"}, "Desktop");
+  MintedKey second = *svc.mint(UserId{"u1"}, "d-session", "Desktop");
   CHECK_EQ(second.token, std::string("s2"));
   CHECK_EQ(second.id, std::string("key2"));
   CHECK(first.token != second.token);
@@ -31,11 +31,11 @@ TEST(mint_defaults_a_blank_name_and_caps_a_long_one) {
   FakeClock clock;
   McpKeyService svc(repo, tokens, clock);
 
-  CHECK_EQ(svc.mint(UserId{"u1"}, "").name, std::string("MCP key"));
-  CHECK_EQ(svc.mint(UserId{"u1"}, "   ").name, std::string("MCP key"));  // whitespace-only is blank too
+  CHECK_EQ(svc.mint(UserId{"u1"}, "d-session", "")->name, std::string("MCP key"));
+  CHECK_EQ(svc.mint(UserId{"u1"}, "d-session", "   ")->name, std::string("MCP key"));  // whitespace-only is blank too
 
   const std::string tooLong(80, 'x');
-  MintedKey capped = svc.mint(UserId{"u1"}, tooLong);
+  MintedKey capped = *svc.mint(UserId{"u1"}, "d-session", tooLong);
   CHECK_EQ(capped.name, std::string(60, 'x'));  // capped to 60 characters
 
   bool found = false;
@@ -53,7 +53,7 @@ TEST(resolve_key_returns_the_owner_and_refuses_garbage_and_revoked_keys) {
   FakeClock clock;
   McpKeyService svc(repo, tokens, clock);
 
-  MintedKey key = svc.mint(UserId{"u1"}, "Laptop");  // token s1 / digest d1
+  MintedKey key = *svc.mint(UserId{"u1"}, "d-session", "Laptop");  // token s1 / digest d1
   std::optional<ToolCaller> owner = svc.resolveKey(key.token);
   REQUIRE(owner.has_value());
   CHECK_EQ(owner->user, UserId{"u1"});
@@ -74,9 +74,9 @@ TEST(list_returns_keys_newest_first_without_the_token_and_reflects_a_touch) {
   FakeClock clock;
   McpKeyService svc(repo, tokens, clock);
 
-  MintedKey older = svc.mint(UserId{"u1"}, "Older");
+  MintedKey older = *svc.mint(UserId{"u1"}, "d-session", "Older");
   clock.now += 1000;
-  MintedKey newer = svc.mint(UserId{"u1"}, "Newer");
+  MintedKey newer = *svc.mint(UserId{"u1"}, "d-session", "Newer");
 
   std::vector<McpKeyView> keys = svc.list(UserId{"u1"});
   REQUIRE_EQ(keys.size(), 2u);
@@ -104,7 +104,7 @@ TEST(revoke_is_scoped_to_the_owner_and_stops_resolution) {
   FakeClock clock;
   McpKeyService svc(repo, tokens, clock);
 
-  MintedKey key = svc.mint(UserId{"u1"}, "Laptop");
+  MintedKey key = *svc.mint(UserId{"u1"}, "d-session", "Laptop");
 
   CHECK_FALSE(svc.revoke(UserId{"u2"}, key.id));
   CHECK_FALSE(svc.revoke(UserId{"u1"}, "key-nope"));

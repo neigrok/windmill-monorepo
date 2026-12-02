@@ -44,7 +44,7 @@ struct ClosureDatabase {
     auth.insertSession("closure-other", other, now + 1000000, "", "", now);
     oauth->insertCode("closure-code", {"closure-test-client", account, "https://client.example/callback", "challenge", "resource", "", now + 1000000}, "closure-session", now);
     oauth->insertToken("closure-token", "closure-refresh", {"closure-test-client", account, "resource", "", now + 1000000}, now + 2000000, now);
-    keys->insert("closure-key", account, "Laptop", now);
+    keys->insert("closure-key", account, "Laptop", now, "closure-session");
   }
 
   ~ClosureDatabase() {
@@ -68,6 +68,21 @@ struct ClosureDatabase {
   AccountCloseResult close(PgAuthRepository& repository, const AccountClosure& closure, const std::string& session, UnixMs at) {
     At clock{at};
     return repository.closeWithReceipt(account, closure, session, clock);
+  }
+
+  // Whether `waiters` statements of this database wait for a lock within 10 s.
+  bool lockWaitersReach(long long waiters) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (std::chrono::steady_clock::now() < deadline) {
+      {
+        PgLease connection{*pgTestPool()};
+        pqxx::work tx{*connection};
+        if (tx.exec("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()")[0][0]
+                .as<long long>() >= waiters) return true;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return false;
   }
 
   ClosureReceipt expected() const {
@@ -288,12 +303,20 @@ TEST(pg_account_closure_legacy_close_leaves_no_token_usable_after_restoration) {
   ClosureDatabase h;
   CHECK(h.oauth->insertToken("legacy-late", "legacy-refresh",
       {"closure-test-client", h.account, "resource", "", h.now + 1000000}, h.now + 2000000, h.now));
+  const auto consumed = h.oauth->takeCode("closure-code", h.now);
+  REQUIRE(consumed.has_value());
   CHECK_EQ(h.auth.closeAccount(h.account, h.now, closesAt(h.now)).closesAt, closesAt(h.now));
   CHECK_FALSE(h.oauth->findAccessToken("legacy-late"));
   CHECK_EQ(h.oauth->rotateRefreshToken("legacy-refresh", h.now).outcome, RefreshOutcome::unknown);
   CHECK(h.auth.reviveUser(h.account, h.now + 1000));
   CHECK_FALSE(h.oauth->findAccessToken("legacy-late"));
   CHECK_EQ(h.oauth->rotateRefreshToken("legacy-refresh", h.now + 1000).outcome, RefreshOutcome::unknown);
+  // A code consumed before the close carries the generation the close moved past, so its exchange mints nothing.
+  const StoredToken exchange{consumed->clientId, consumed->user, consumed->resource, consumed->scope,
+                            h.now + 1000000, consumed->accountGeneration};
+  CHECK_FALSE(h.oauth->insertToken("legacy-consumed", "legacy-consumed-refresh", exchange, h.now + 2000000, h.now + 1000));
+  CHECK_FALSE(h.oauth->findAccessToken("legacy-consumed"));
+  CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 0}));
 }
 
 TEST(pg_account_closure_schema_fences_existing_closed_accounts_idempotently) {
@@ -348,15 +371,7 @@ TEST(pg_account_closure_held_at_the_lock_past_the_window_never_commits_after_a_s
   auto held = std::async(std::launch::async, [&] {
     return h.auth.closeWithReceipt(h.account, h.operation, "closure-session", clock);
   });
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-  for (bool waiting = false; !waiting;) {
-    REQUIRE(std::chrono::steady_clock::now() < deadline);
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    PgLease connection{*pgTestPool()};
-    pqxx::work tx{*connection};
-    waiting = tx.exec("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()")[0][0]
-        .as<long long>() > 0;
-  }
+  REQUIRE(h.lockWaitersReach(1));
   clock.ms = h.now + AuthPolicy::closeRequestWindowMs;
   CHECK_EQ(h.auth.closureReceipt(h.account, h.operation, clock.ms), ClosureReceipt{});
   hold.commit();
@@ -392,7 +407,7 @@ TEST(pg_account_closure_takes_every_api_key_and_a_sign_in_within_the_grace_bring
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   ClosureDatabase h;
   AccountDoors doors{h};
-  const MintedKey old = doors.keys.mint(h.account, "Laptop");
+  const MintedKey old = *doors.keys.mint(h.account, "closure-session", "Laptop");
   REQUIRE(doors.keys.resolveKey(old.token).has_value());
 
   const auto closed = doors.auth.closeAccount(h.account);
@@ -403,11 +418,12 @@ TEST(pg_account_closure_takes_every_api_key_and_a_sign_in_within_the_grace_bring
   CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 0}));
 
   doors.clock.ms += 1000;
-  CHECK_EQ(doors.signIn().user.id, h.account);
+  const auto restored = doors.signIn();
+  CHECK_EQ(restored.user.id, h.account);
   CHECK_FALSE(h.auth.findUserById(h.account)->deletedAt.has_value());
   CHECK_FALSE(doors.keys.resolveKey(old.token).has_value());
   CHECK(doors.keys.list(h.account).empty());
-  const MintedKey fresh = doors.keys.mint(h.account, "Desktop");
+  const MintedKey fresh = *doors.keys.mint(h.account, doors.tokens.digestOf(restored.sessionSecret), "Desktop");
   const auto caller = doors.keys.resolveKey(fresh.token);
   REQUIRE(caller.has_value());
   CHECK_EQ(caller->user, h.account);
@@ -418,7 +434,7 @@ TEST(pg_account_closure_receipt_replayed_after_a_sign_in_leaves_the_new_api_key_
   ClosureDatabase h;
   AccountDoors doors{h};
   const auto closing = doors.signIn();
-  const MintedKey old = doors.keys.mint(h.account, "Laptop");
+  const MintedKey old = *doors.keys.mint(h.account, doors.tokens.digestOf(closing.sessionSecret), "Laptop");
   const std::string proof(64, 'c');
   const std::string operation = "a2200000-0000-4000-8000-000000000004";
   const UnixMs requestedAt = doors.clock.ms;
@@ -431,7 +447,7 @@ TEST(pg_account_closure_receipt_replayed_after_a_sign_in_leaves_the_new_api_key_
   doors.clock.ms += 1000;
   const auto restored = doors.signIn();
   CHECK_FALSE(doors.keys.resolveKey(old.token).has_value());
-  const MintedKey fresh = doors.keys.mint(h.account, "Desktop");
+  const MintedKey fresh = *doors.keys.mint(h.account, doors.tokens.digestOf(restored.sessionSecret), "Desktop");
   const auto replay = doors.auth.closeAccount(h.account, operation, proof, requestedAt,
                                               doors.tokens.digestOf(restored.sessionSecret));
   CHECK_EQ(replay.receipt, closed.receipt);
@@ -459,11 +475,89 @@ TEST(pg_account_closure_refused_for_its_clock_its_session_or_its_proof_takes_no_
 
   CHECK_EQ(h.close(h.auth, h.operation, "closure-session", h.now).receipt, h.expected());
   CHECK(h.auth.reviveUser(h.account, h.now + 1000));
-  h.keys->insert("closure-restored-key", h.account, "Desktop", h.now + 1000);
+  h.auth.insertSession("closure-restored", h.account, h.now + 1000000, "", "", h.now + 1000);
+  REQUIRE(h.keys->insert("closure-restored-key", h.account, "Desktop", h.now + 1000, "closure-restored"));
   auto conflicting = h.operation;
   conflicting.proofDigest = std::string(64, 'b');
-  h.auth.insertSession("closure-restored", h.account, h.now + 1000000, "", "", h.now + 1000);
   CHECK_EQ(h.close(h.auth, conflicting, "closure-restored", h.now + 1000).receipt, ClosureReceipt{});
   CHECK(h.keys->findActiveKey("closure-restored-key", h.now + 1000).has_value());
   CHECK_EQ(h.rows(), (std::vector<long long>{1, 0, 0, 0, 1, 1}));
+}
+
+// A key mint authenticated before a close and queued behind it at the account's row, the close held at the account's
+// keys after it locked the account: the mint finds the account closed once the close commits, and stores nothing.
+TEST(pg_account_closure_a_key_mint_queued_behind_a_close_stores_nothing) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
+  for (const bool receipted : {false, true}) {
+    ClosureDatabase h;
+    h.auth.insertSession("closure-second", h.account, h.now + 1000000, "", "", h.now);
+    PgLease blocker{*pgTestPool()};
+    pqxx::work hold{*blocker};
+    hold.exec("SELECT 1 FROM mcp_keys WHERE token_hash = 'closure-key' FOR UPDATE");
+    auto close = std::async(std::launch::async, [&] {
+      if (receipted) return h.close(h.auth, h.operation, "closure-session", h.now).receipt.closesAt;
+      return h.auth.closeAccount(h.account, h.now, closesAt(h.now)).closesAt;
+    });
+    REQUIRE(h.lockWaitersReach(1));
+    auto mint = std::async(std::launch::async, [&] {
+      return h.keys->insert("closure-raced-key", h.account, "Racer", h.now, "closure-second");
+    });
+    REQUIRE(h.lockWaitersReach(2));
+    hold.commit();
+    CHECK_EQ(close.get(), closesAt(h.now));
+    CHECK_FALSE(mint.get().has_value());
+    CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, receipted ? 1 : 0}));
+    CHECK(h.auth.reviveUser(h.account, h.now + 1000));
+    CHECK_FALSE(h.keys->findActiveKey("closure-raced-key", h.now + 1000).has_value());
+  }
+}
+
+// A close and a key mint started together, many times over: whichever commits first, the closed account holds no key.
+TEST(pg_account_closure_and_a_key_mint_started_together_leave_the_account_no_key) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
+  for (const bool receipted : {false, true}) {
+    for (int run = 0; run < 20; ++run) {
+      ClosureDatabase h;
+      h.auth.insertSession("closure-second", h.account, h.now + 1000000, "", "", h.now);
+      std::barrier start{3};
+      auto close = std::async(std::launch::async, [&] {
+        start.arrive_and_wait();
+        if (receipted) return h.close(h.auth, h.operation, "closure-session", h.now).receipt.closesAt;
+        return h.auth.closeAccount(h.account, h.now, closesAt(h.now)).closesAt;
+      });
+      auto mint = std::async(std::launch::async, [&] {
+        start.arrive_and_wait();
+        return h.keys->insert("closure-raced-key", h.account, "Racer", h.now, "closure-second");
+      });
+      start.arrive_and_wait();
+      CHECK_EQ(close.get(), closesAt(h.now));
+      mint.get();
+      CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, receipted ? 1 : 0}));
+    }
+  }
+}
+
+// A legacy close queued behind a receipted close at the account's row waits for it, keeps its deadline and finds
+// nothing left to revoke.
+TEST(pg_account_closure_a_legacy_close_queued_behind_a_receipted_one_keeps_its_deadline) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
+  ClosureDatabase h;
+  h.auth.insertSession("closure-second", h.account, h.now + 1000000, "", "", h.now);
+  PgLease blocker{*pgTestPool()};
+  pqxx::work hold{*blocker};
+  hold.exec_params("SELECT 1 FROM users WHERE id = $1::uuid FOR SHARE", h.account.str());
+  auto receipted = std::async(std::launch::async, [&] { return h.close(h.auth, h.operation, "closure-session", h.now); });
+  REQUIRE(h.lockWaitersReach(1));
+  auto legacy = std::async(std::launch::async, [&] {
+    return h.auth.closeAccount(h.account, h.now + 60000, closesAt(h.now + 60000));
+  });
+  REQUIRE(h.lockWaitersReach(2));
+  hold.commit();
+  CHECK_EQ(receipted.get().receipt, h.expected());
+  const auto queued = legacy.get();
+  CHECK_EQ(queued.closesAt, h.expected().closesAt);
+  CHECK(queued.revoked.sessions.empty());
+  CHECK_EQ(queued.revoked.keys, std::size_t{0});
+  CHECK_EQ(h.auth.findUserById(h.account)->closesAt, std::optional<UnixMs>{h.expected().closesAt});
+  CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 1}));
 }

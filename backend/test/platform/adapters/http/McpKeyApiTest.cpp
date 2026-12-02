@@ -1,4 +1,5 @@
 #include "platform/adapters/http/McpKeyApi.h"
+#include "platform/adapters/http/WriteRoutes.h"
 
 #include "test/platform/Fakes.h"
 #include "test/testing.h"
@@ -79,6 +80,34 @@ TEST(mcp_key_every_route_refuses_a_caller_with_no_session) {
   CHECK_EQ(list(h, "")->getStatusCode(), drogon::k401Unauthorized);
   CHECK_EQ(revoke(h, "", "key1")->getStatusCode(), drogon::k401Unauthorized);
   CHECK(h.keyRepo.keys.empty());
+}
+
+TEST(mcp_key_a_mint_that_meets_a_close_or_a_sign_out_answers_as_signed_out_and_says_so_on_its_line) {
+  Harness h;
+  h.signIn("s-live");
+  struct Lines {
+    std::vector<WriteCompletion> written;
+    Lines() {
+      installWriteSink([this](const WriteCompletion& line) {
+        if (line.operation == "platform.POST.v1.mcp.keys") written.push_back(line);
+      });
+    }
+    ~Lines() { installWriteSink({}); }
+  } lines;
+  h.keyRepo.sessionEnded = true;
+  const drogon::HttpRequestPtr req = request(drogon::Post, "/v1/mcp-keys", R"({"name":"laptop"})", "s-live");
+  drogon::HttpResponsePtr refused;
+  beginWriteRequest(req, WriteRoute{"/v1/mcp-keys", "platform.POST.v1.mcp.keys", "platform", "rest", {drogon::Post}});
+  observeHttpWork(req, [&] { h.api.createKey(req, [&](const drogon::HttpResponsePtr& r) { refused = r; }); });
+  finishWriteRequest(req, refused);
+
+  const drogon::HttpResponsePtr signedOut = create(h, "", R"({"name":"laptop"})");
+  CHECK_EQ(refused->getStatusCode(), drogon::k401Unauthorized);
+  CHECK_EQ(*refused->getJsonObject(), *signedOut->getJsonObject());
+  CHECK(h.keyRepo.keys.empty());
+  REQUIRE_EQ(lines.written.size(), std::size_t{1});
+  CHECK_EQ(lines.written[0].outcome, std::string("session-ended"));
+  CHECK(lines.written[0].severity == WriteSeverity::warn);
 }
 
 TEST(mcp_key_the_secret_is_handed_over_once_and_never_appears_in_the_list) {
