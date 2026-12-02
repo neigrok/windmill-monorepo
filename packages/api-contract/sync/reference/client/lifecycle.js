@@ -187,6 +187,17 @@ export function signIn(device, ctx, { account, holdsRecords, decisions = {}, cou
   for (const entry of target.outbox) entry.lineage = account;
   observeEntries(target);
   target.meta.authPaused = false;
+  // An anon replica left beside the bound one holds only the readable trees a person opened signed out, which nothing
+  // reconciles while it is inactive: they go, so they do not stay with whoever is at the device next.
+  const left = device.anonReplica();
+  if (left && left !== target) {
+    const held = new Set(['confirmed', 'spentIds', 'cursors', 'staging', 'known'].flatMap((part) => Object.keys(left[part])));
+    for (const scope of held) {
+      if (!['tree', 'overlay'].includes(registry.scopeKindOf(scope))) continue;
+      left.forgetScope(scope);
+      delete left.known[scope];
+    }
+  }
   delete device.meta.pendingSignIn;
   device.activeReplica = target;
   announce(ctx, previous, target.id);

@@ -34,6 +34,17 @@ function anonWithWork() {
   ]);
 }
 
+// `replica` as it stands after reading another account's tree signed out, booted empty, and, `denied`, a second tree
+// answered not-found.
+function readerAnon(replica, { denied = true } = {}) {
+  const empty = { cursor: 'eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0', digest: '0'.repeat(64), booted: true };
+  return {
+    ...replica,
+    cursors: { ...replica.cursors, 'tree/b_00000007': empty },
+    ...(denied ? { known: { ...replica.known, 'tree/b_00000008': 'not-found' } } : {}),
+  };
+}
+
 function dormant(id, account, extra = {}) {
   const meta = { ...freshMeta(id, 'dormant', account), ...(extra.meta ?? {}) };
   const replica = replicaAfter({ ...meta, state: 'bound' }, [
@@ -98,6 +109,19 @@ function signIns() {
       device: device(ANON, { meta: freshMeta(ANON, 'anon') }),
       ids: [NEW],
       steps: [{ op: 'signIn', account: 'A', holdsRecords: holds, deviceNow: 4000 }],
+    }),
+    stepsVector('a sign-in into a dormant replica empties the anon replica it leaves of every tree and overlay scope it read signed out', {
+      device: device(ANON, readerAnon({ meta: freshMeta(ANON, 'anon') }), dormant(DORMANT_A, 'A')),
+      steps: [{ op: 'signIn', account: 'A', holdsRecords: holds, deviceNow: 4000 }],
+    }),
+    stepsVector('a sign-in into a new replica empties the anon replica it leaves of every tree and overlay scope it read signed out', {
+      device: device(ANON, readerAnon({ meta: freshMeta(ANON, 'anon') })),
+      ids: [NEW],
+      steps: [{ op: 'signIn', account: 'A', holdsRecords: holds, deviceNow: 4000 }],
+    }),
+    stepsVector('a sign-in that binds the anon replica in place keeps the trees it read: it is the bound replica now', {
+      device: device(ANON, readerAnon(anonWithWork(), { denied: false })),
+      steps: [{ op: 'signIn', account: 'A', holdsRecords: none, deviceNow: 4000 }],
     }),
     stepsVector('a decision pinned to entries that changed since its question is due again with the new count', {
       device: device(ANON, anonWithWork()),

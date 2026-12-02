@@ -661,7 +661,7 @@ function readerSubscriptions() {
     bootedOnProbe().add({ op: 'subscribe', scope: TREE, deviceNow: 5001 }, { op: 'unsubscribe', scope: TREE, deviceNow: 5002 })
       .add({ op: 'subscriptions', deviceNow: 5002 })
       .vector('releasing an explicit tree leaves its owner-derived tree and overlay subscribed'),
-    switched.vector('an open tree is tree-only anonymously and gains only the active bound account’s overlay after each account change'),
+    switched.vector('an open tree is tree-only anonymously and gains only the active bound account’s overlay after each account change; the anon replica each sign-in leaves is emptied of the tree'),
   ];
 }
 

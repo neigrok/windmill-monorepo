@@ -299,6 +299,17 @@ public struct ReplicaLifecycle: Sendable {
       _ = try Machines.replica.transition(from: .anon, .signIn, to: .deleted)
       device.remove(anon.id)
     }
+    // An anon replica left beside the bound one holds only the readable trees a person opened signed out, which nothing
+    // reconciles while it is inactive: they go, so they do not stay with whoever is at the device next (§7.10).
+    if let left = device.anon, !left.id.utf8.elementsEqual(target.utf8) {
+      device.modify(left.id) { left in
+        let held = Set(left.confirmed.keys).union(left.spent.keys).union(left.cursors.keys).union(left.staging.keys).union(left.known.keys)
+        for scope in held.sorted() where scope.tree != nil {
+          left.apply(.forgetScope(scope))
+          left.apply(.deleteKnown(scope))
+        }
+      }
+    }
     device.modify(target) { target in
       target.updateEntries { $0.lineage = account }
       let stamps: [Stamp] = target.outbox.flatMap { (entry: OutboxEntry) -> [Stamp] in

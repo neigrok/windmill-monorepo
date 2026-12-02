@@ -29313,7 +29313,7 @@
     }
   },
   {
-    "name": "an open tree is tree-only anonymously and gains only the active bound account’s overlay after each account change",
+    "name": "an open tree is tree-only anonymously and gains only the active bound account’s overlay after each account change; the anon replica each sign-in leaves is emptied of the tree",
     "input": {
       "device": {
         "active": "rp_00000000000000000000000000000001",
@@ -29820,52 +29820,6 @@
                 "wall": 5001,
                 "mono": 5001,
                 "boot": "boot-1"
-              }
-            },
-            "confirmed": {
-              "tree/b_00000001": [
-                {
-                  "t": "meta",
-                  "id": "meta",
-                  "f": {
-                    "title": [
-                      "Plan",
-                      "1000:0:r_aaaaaaaaaaaa"
-                    ],
-                    "visibility": [
-                      "public",
-                      "1000:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 1,
-                  "rc": 1000,
-                  "ru": 1000
-                },
-                {
-                  "t": "tag",
-                  "id": "oak",
-                  "life": [
-                    "alive",
-                    "1000:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1000:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "label": [
-                      "Oak",
-                      "1000:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 2,
-                  "rc": 2000,
-                  "ru": 2000
-                }
-              ]
-            },
-            "cursors": {
-              "tree/b_00000001": {
-                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                "digest": "2d2d2997eddad2e5a4714adaef701f51aa1271e7426dbd5ce01a27753c769ac5",
-                "booted": true
               }
             }
           },

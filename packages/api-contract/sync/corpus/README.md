@@ -1598,6 +1598,9 @@ the governor mappings. A `creation` leaf is never renamed.
   without it answers the question as it stands.
 - A sign-in clears `authPaused` on the replica it binds. An incomplete one records
   `DeviceMeta.pendingSignIn`; the completing one clears it.
+- A completed sign-in whose bound replica is not the `anon` one leaves the `anon` replica beside it, and empties
+  it of every tree and overlay scope: their confirmed rows, spent ids, cursors, known records and staging. A sign-in
+  that binds the `anon` replica in place keeps them, the replica being the bound one now.
 - `cancelSignIn` gives up the incomplete sign-in it names, so `pendingSignIn` goes and nothing resumes, and answers
   the credential the runner deletes, also when it names an account other than the pending one, whose sign-in it
   leaves pending. Once the sign-in completed, it throws.

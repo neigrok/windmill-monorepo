@@ -1172,15 +1172,6 @@ export class BrowserSyncEngine {
         if (!result.complete) return result;
         onHello(device.activeReplica, ctx, response, timing);
         device.activeReplica.meta.authPaused = false;
-        // An anon replica a sign-in leaves behind another bound one holds no work, only the readable trees a person opened
-        // signed out, which nothing reconciles while it is inactive: they go from the device (engine.md §7.10).
-        const left = device.anonReplica();
-        const held = new Set(left ? ['confirmed', 'spentIds', 'cursors', 'staging', 'known'].flatMap((kind) => Object.keys(left[kind])) : []);
-        for (const scope of held) {
-          if (!['tree', 'overlay'].includes(this.registry.scopeKindOf(scope))) continue;
-          left.forgetScope(scope);
-          delete left.known[scope];
-        }
         // A read told while a sign-in question stood is decided as the seat binds, before the bound replica's first push
         // gives the session a replica this store holds.
         this.markCleared(device, ctx);

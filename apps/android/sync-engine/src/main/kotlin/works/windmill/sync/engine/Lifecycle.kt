@@ -194,6 +194,14 @@ fun Engine.signIn(account: String, holdsRecords: Map<String, Boolean>, decisions
         Machines.replica.transition("anon", "sign-in", "deleted")
         store.purgeReplica(anon.id); device.replicas.remove(anon)
     }
+    // An anon replica left beside the bound one holds only the readable trees a person opened signed out, which nothing reconciles while
+    // it is inactive: they go, so they do not stay with whoever is at the device next (§7.10).
+    device.replicas.firstOrNull { it.state == "anon" && it !== target }?.let { left ->
+        (left.cursors.keys + left.spent.keys + left.staging.keys + left.known.keys).toSortedSet().map(::ScopeRef).filter { it.tree != null }.forEach { scope ->
+            forgetScope(left, scope)
+            left.known.remove(scope.text)
+        }
+    }
     target.outbox.forEach { it.json = it.json.with("lineage" to Json.of(account)) }
     observe(target, target.entries().flatMap { listOf(it.stamp) + it.deltas.flatMap { delta -> delta.lattice.stamps } })
     target.meta = target.meta.with("authPaused" to Json.of(false))
