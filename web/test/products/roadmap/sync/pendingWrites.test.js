@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GENESIS_STAMP } from '../../../../src/products/roadmap/model/Legend.js';
-import { outboxStamps, outboxWrites, pendingGestures, pendingRecordCount, unconfirmedStamps, writeStamps } from '../../../../src/products/roadmap/sync/pendingWrites.js';
+import { outboxStamps, outboxWrites, pendingGestures, pendingRecordCount, unconfirmedStamps, writeStamps } from '../../../../src/products/roadmap/carry/oldFormat/pendingWrites.js';
 
 const key = (section, id, field) => JSON.stringify([section, id, field]);
 

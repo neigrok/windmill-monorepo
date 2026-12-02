@@ -36,7 +36,7 @@ import { Registry } from '${root}../packages/api-contract/sync/reference/core/re
 import { HttpTransport } from '/src/platform/sync/transport.js';
 import { syncSession } from '/src/platform/sync/session.js';
 import { SyncSession } from '/src/products/roadmap/sync/SyncSession.js';
-import { SyncStore } from '/src/products/roadmap/sync/SyncStore.js';
+import { SyncStore } from '/src/products/roadmap/carry/oldFormat/SyncStore.js';
 import { SkillTreeView } from '/src/products/roadmap/SkillTreeView.jsx';
 import { YourRoadmaps } from '/src/products/roadmap/identity/YourRoadmaps.jsx';
 import { RoomActions, useRoomActions } from '/src/shell/roomActions.jsx';

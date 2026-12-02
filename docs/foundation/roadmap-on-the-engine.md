@@ -573,9 +573,10 @@ What changes is built only from boards marked ✅ Ready for dev:
   from the device's copy, one gesture, and sign-in. A budget it misses is fixed in the engine first.
 - **The move** runs against a copy of production in rehearsal, with fixtures for an interrupted run
   and a corrupted row, and the audit of §8.1.
-- **The browser's carry-over** is tested from stores written by the old bundle's own code, roadmap's
-  own sync, as a browser that last loaded before the cutover holds them: a claim cut short, two tabs
-  at once, a tab that never reloaded, and a second run.
+- **The browser's carry-over** is tested from stores the old bundle's own code wrote, roadmap's own
+  sync, captured once from it into fixtures (`web/test/products/roadmap/carry/fixtures/`), as a
+  browser that last loaded before the cutover holds them: a claim cut short, two tabs at once, a tab
+  that never reloaded, and a second run.
 
 ## §11 Observability
 

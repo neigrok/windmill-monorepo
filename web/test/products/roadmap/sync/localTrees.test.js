@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
-import { SyncStore } from '../../../../src/products/roadmap/sync/SyncStore.js';
+import { SyncStore } from '../../../../src/products/roadmap/carry/oldFormat/SyncStore.js';
 import { MissingDeviceTree, bearImportedTree, bearLocalTree, deviceKeepsTrees, loadDeviceTree, renameLocalTree, setLocalGuide, moveLocalTree, deleteLocalTree, forgetDeviceTrees,
   deleteDeviceTree, listDeviceTrees, readDeviceTreeCard, readDeviceTrees, repointDeviceSteps } from '../../../../src/products/roadmap/sync/localTrees.js';
 import { SyncSession } from '../../../../src/products/roadmap/sync/SyncSession.js';
@@ -9,7 +9,7 @@ import { OpenedTrees } from '../../../../src/products/roadmap/model/OpenedTrees.
 import { deleteCost, withDeviceOpeners } from '../../../../src/products/roadmap/identity/deleteCost.js';
 import { LocalTreeRegistry } from '../../../../src/products/roadmap/persistence/LocalTreeRegistry.js';
 import { BoundaryFailure } from '../../../../src/products/roadmap/reportFailure.js';
-import { TreeLattice } from '../../../../src/products/roadmap/sync/lattice.js';
+import { TreeLattice } from '../../../../src/products/roadmap/carry/oldFormat/lattice.js';
 
 const frame = { nodes: [{ id: 'root', createdAt: '1:0:server', label: 'Root', labelAt: '1:0:server' }], edges: [], kinds: [] };
 

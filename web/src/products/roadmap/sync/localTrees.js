@@ -3,11 +3,11 @@
 // the synced path uses.
 
 import { SyncSession } from './SyncSession.js';
-import { CorruptDeviceRecord, SyncStore, failureTags } from './SyncStore.js';
-import { pendingGestures } from './pendingWrites.js';
+import { CorruptDeviceRecord, SyncStore, failureTags } from '../carry/oldFormat/SyncStore.js';
+import { pendingGestures } from '../carry/oldFormat/pendingWrites.js';
 import { materialize } from './materialize.js';
-import { HlcClock, TreeLattice, hlcText } from './lattice.js';
-import { ProgressLattice } from './progressLattice.js';
+import { HlcClock, TreeLattice } from '../carry/oldFormat/lattice.js';
+import { ProgressLattice, hlcText } from '../model/ProgressMarks.js';
 import { LocalTreeRegistry, resolveDeviceOwner, deviceOwner, deviceOwnerAnswered } from '../persistence/LocalTreeRegistry.js';
 import { PlaceStore } from '../persistence/PlaceStore.js';
 import { ProgressStore } from '../persistence/ProgressStore.js';

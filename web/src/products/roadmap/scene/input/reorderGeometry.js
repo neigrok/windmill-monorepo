@@ -1,7 +1,7 @@
 // Pure math for the angular-reorder gesture: siblings sweep an arc about a centre — the world origin under a ring
 // layout, their parent's seat under a bubble — and the cursor's angle about that centre picks the gap the dragged
 // node lands in. `angles` and `siblings` MUST be the siblings in sort order.
-import { keyBetween } from '../../sync/fractionalIndex.js';
+import { between } from '../../../../../../packages/api-contract/sync/reference/core/fracindex.js';
 
 const TAU = Math.PI * 2;
 const ORIGIN = { x: 0, y: 0 };
@@ -62,7 +62,7 @@ function slotAngle(angles, index, slack) {
 }
 
 // siblings: same-parent siblings EXCLUDING the dragged node, in sort order, each with its world position and order
-// key. An equal-key run is stepped over (keyBetween throws on a == b), and '' — an unordered node — is an open
+// key. An equal-key run is stepped over (`between` throws on a == b), and '' — an unordered node — is an open
 // bound, not a key. `centre` is what the siblings sweep around: the world origin under a ring layout, the parent's
 // seat under a bubble. `homeAngle` — the dragged node's own seat about that centre — opens the fan: a drop more
 // than a step past either end belongs to no gap, so the plan is null and the drag writes nothing. Left out, the
@@ -84,5 +84,5 @@ export function reorderPlan(siblings, dropPoint, { centre = ORIGIN, homeAngle = 
   }
   const left = index > 0 ? siblings[index - 1].order : null;
   const right = index < siblings.length ? siblings[index].order : null;
-  return { index, slotAngle: slotAngle(angles, index, arc.slack), key: keyBetween(left || null, right || null) };
+  return { index, slotAngle: slotAngle(angles, index, arc.slack), key: between(left || null, right || null) };
 }

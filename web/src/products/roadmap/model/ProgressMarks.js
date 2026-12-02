@@ -6,9 +6,70 @@
 // tree and this is one account's private overlay. They share a socket, a clock and a stored blob —
 // never a frame.
 
-import { VersionVector, compareHlc, hlcText, parseHlc } from './lattice.js';
+// The stamps the old sync wrote and the owner's marks still arrive in: `<ms>:<counter>:<actor>`, a hybrid logical clock.
+export const UNSET = { ms: 0, counter: 0, actor: '' };
 
-const UNSET = { ms: 0, counter: 0, actor: '' };
+export function parseHlc(text) {
+  if (!text) return { ...UNSET };
+  const first = text.indexOf(':');
+  const second = text.indexOf(':', first + 1);
+  if (first < 0 || second < 0) return { ...UNSET };
+  return {
+    ms: Number(text.slice(0, first)),
+    counter: Number(text.slice(first + 1, second)),
+    actor: text.slice(second + 1),
+  };
+}
+
+export function hlcText(h) {
+  return `${h.ms}:${h.counter}:${h.actor}`;
+}
+
+export function hlcIsSet(h) {
+  return h.ms !== 0 || h.counter !== 0 || h.actor !== '';
+}
+
+// -1 / 0 / 1 for a vs b, ordered by (ms, counter, actor).
+export function compareHlc(a, b) {
+  if (a.ms !== b.ms) return a.ms < b.ms ? -1 : 1;
+  if (a.counter !== b.counter) return a.counter < b.counter ? -1 : 1;
+  if (a.actor !== b.actor) return a.actor < b.actor ? -1 : 1;
+  return 0;
+}
+
+// A causal frontier — the greatest stamp seen per actor; join is pointwise max. It may advance
+// only through content the replica has durably joined.
+export class VersionVector {
+  constructor(marks = new Map()) { this.marks = marks; }
+
+  observe(hlc) {
+    if (!hlcIsSet(hlc)) return;
+    const seen = this.marks.get(hlc.actor);
+    if (seen === undefined || compareHlc(hlc, { ms: seen.ms, counter: seen.counter, actor: hlc.actor }) > 0) {
+      this.marks.set(hlc.actor, { ms: hlc.ms, counter: hlc.counter });
+    }
+  }
+
+  covers(hlc) {
+    if (!hlcIsSet(hlc)) return true;  // the unset sentinel carries nothing to cover
+    const mark = this.marks.get(hlc.actor);
+    return mark !== undefined && compareHlc(hlc, { ms: mark.ms, counter: mark.counter, actor: hlc.actor }) <= 0;
+  }
+
+  join(other) { for (const [actor, m] of other.marks) this.observe({ ms: m.ms, counter: m.counter, actor }); }
+  clone() { return new VersionVector(new Map(this.marks)); }
+  toJSON() { return Object.fromEntries([...this.marks].map(([a, m]) => [a, `${m.ms}:${m.counter}:${a}`])); }  // full stamp: the server parses it with parseHlc
+
+  static fromJSON(obj) {
+    const marks = new Map();
+    for (const [actor, text] of Object.entries(obj ?? {})) {
+      const [ms, counter] = text.split(':');
+      marks.set(actor, { ms: Number(ms), counter: Number(counter) });
+    }
+    return new VersionVector(marks);
+  }
+}
+
 const STATUSES = new Set(['complete', 'none']);
 
 function newMark() {

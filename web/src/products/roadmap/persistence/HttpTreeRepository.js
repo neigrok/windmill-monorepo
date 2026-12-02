@@ -2,7 +2,7 @@
 // lane owns the overlay.
 
 import { Opening, Openings, TreePlace } from '../model/Opening.js';
-import { ProgressLattice } from '../sync/progressLattice.js';
+import { ProgressLattice } from '../model/ProgressMarks.js';
 import { API_BASE } from '../../../shell/apiBase.js';
 import { BoundaryFailure, reportInvalidProgressMark, pageWatching, reportRoadmapFailure } from '../reportFailure.js';
 

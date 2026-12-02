@@ -6,8 +6,9 @@
 // frame — in a record an earlier bundle saved, which stamped a whole act once — and that one alone is cut across
 // frames under its one stamp, as that bundle sent it: stored writes are never stamped again.
 
-import { TREE_REGISTERS, compareHlc, hlcText, parseHlc } from './lattice.js';
-import { writeStamps } from './pendingWrites.js';
+import { TREE_REGISTERS } from '../carry/oldFormat/lattice.js';
+import { compareHlc, hlcText, parseHlc } from '../model/ProgressMarks.js';
+import { writeStamps } from '../carry/oldFormat/pendingWrites.js';
 
 // The most one frame's JSON text weighs: packages/api-contract/roadmap-socket.json, `maxFrameBytes`, a quarter of what
 // the server takes in one message.

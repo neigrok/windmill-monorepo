@@ -4,14 +4,14 @@
 
 import { pageWatching, reportInvalidProgressMark, reportRoadmapFailure } from '../reportFailure.js';
 import { socketUrl } from '../../../shell/apiBase.js';
-import { HlcClock, NODE_REGISTERS, TREE_REGISTERS, TreeLattice, UNWRITTEN_NODE, VersionVector, compareHlc, hlcText, parseHlc } from './lattice.js';
-import { ProgressLattice } from './progressLattice.js';
+import { HlcClock, NODE_REGISTERS, TREE_REGISTERS, TreeLattice, UNWRITTEN_NODE } from '../carry/oldFormat/lattice.js';
+import { ProgressLattice, VersionVector, compareHlc, hlcText, parseHlc } from '../model/ProgressMarks.js';
 import { materialize } from './materialize.js';
 import { MAX_FRAME_BYTES, UNSENDABLE_FROM_BYTES, bytesOf, frameRoom, framesOf, stampedPerFrame, stampsOf } from './frames.js';
 import { UNSENDABLE, isOwnershipRefusal, isSessionRefusal, strandsTheBank } from './refusals.js';
-import { SyncStore } from './SyncStore.js';
+import { SyncStore } from '../carry/oldFormat/SyncStore.js';
 import { buildRetirement } from './retirement.js';
-import { frameWrites, outboxStamps, outboxWrites, pendingGestures, pendingRecordCount, retainedGestures, writeStamps } from './pendingWrites.js';
+import { frameWrites, outboxStamps, outboxWrites, pendingGestures, pendingRecordCount, retainedGestures, writeStamps } from '../carry/oldFormat/pendingWrites.js';
 import { LocalTreeRegistry } from '../persistence/LocalTreeRegistry.js';
 import { ProgressStore } from '../persistence/ProgressStore.js';
 import { GENESIS_STAMP } from '../model/Legend.js';

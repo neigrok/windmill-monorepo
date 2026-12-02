@@ -4,6 +4,7 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { between } from '../../packages/api-contract/sync/reference/core/fracindex.js';
 import { Stamp } from '../../packages/api-contract/sync/reference/core/stamp.js';
 import { authoredOrder } from '../src/products/roadmap/domain/records.js';
 import { BubbleLayoutEngine } from '../src/products/roadmap/layout/BubbleLayoutEngine.js';
@@ -15,7 +16,6 @@ import { domainReading } from '../src/products/roadmap/model/domainReads.js';
 import { CaptionPlacer, captionRankLimit, wrapCaption } from '../src/products/roadmap/scene/captionLayout.js';
 import { bendOf, controlPoint } from '../src/products/roadmap/scene/edgeCurve.js';
 import { fitFrame, focusFrame, minZoom } from '../src/products/roadmap/scene/framing.js';
-import { nKeysBetween } from '../src/products/roadmap/sync/fractionalIndex.js';
 import { CAPTION, NODE_SIZE, PHONE_WORKING_ZOOM, WORKING_ZOOM, nodeTier } from '../src/products/roadmap/theme.js';
 
 const HUES = ['terracotta', 'olive', 'gold', 'brick', 'sky', 'plum'];
@@ -34,7 +34,8 @@ function seededRandom(seed) {
 
 // Rows of [id, label, color, follows] as steps in the domain's authored order, each born a second after the one before.
 function stepsOf(rows) {
-  const ords = nKeysBetween(null, null, rows.length);
+  const ords = [];
+  while (ords.length < rows.length) ords.push(between(ords.at(-1) ?? null, null));
   return rows
     .map(([id, label, color, follows], index) => ({ id, label, ord: ords[index], born: `${BORN_MS + index * 1000}:${index % 3}:phone`, color, follows }))
     .sort(authoredOrder);

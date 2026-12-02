@@ -18,7 +18,7 @@ import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { syncSession } from '../../../platform/sync/session.js';
 import { track as beacon } from '../../../telemetry/beacon.js';
 import { countBucket } from '../../../telemetry/countBucket.js';
-import { CARRY_LOCK, CarryNotes, OldStores } from '../carry/OldStores.js';
+import { CARRY_LOCK, CarryNotes, OldStores } from './OldStores.js';
 import { carryLedgerOf, listedAs } from '../domain/carry.js';
 import { CoachThread } from '../domain/conversation.js';
 import { Roadmap, RoadmapMeta } from '../domain/roadmaps.js';
@@ -27,7 +27,7 @@ import { RoadmapNames } from '../kept/KeptChanges.js';
 import { forgetToldNotices } from '../kept/toldNotices.js';
 import { forgetShareResidue, forgetTreeResidue } from '../persistence/deviceResidue.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
-import { failureTags } from './SyncStore.js';
+import { failureTags } from './oldFormat/SyncStore.js';
 import { t } from '../i18n/index.js';
 
 const META = new Id('meta', RoadmapMeta);

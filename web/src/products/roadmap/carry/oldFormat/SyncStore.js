@@ -2,9 +2,9 @@
 // A transaction joins matching epochs only; a discarded lane can never be revived by an older writer.
 // Where the browser refuses the database the same records live in this document's memory: only offline durability is gone.
 
-import { reportInvalidProgressMark, reportRoadmapFailure } from '../reportFailure.js';
+import { reportInvalidProgressMark, reportRoadmapFailure } from '../../reportFailure.js';
 import { TreeLattice } from './lattice.js';
-import { ProgressLattice } from './progressLattice.js';
+import { ProgressLattice } from '../../model/ProgressMarks.js';
 import { frameWrites, pendingGestures, retainedGestures, unconfirmedStamps, writeStamps } from './pendingWrites.js';
 
 // A device record that does not join as a lattice: its steps cannot be known.

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ProgressLattice } from '../../../../src/products/roadmap/sync/progressLattice.js';
-import { HlcClock, parseHlc } from '../../../../src/products/roadmap/sync/lattice.js';
-import { outboxWrites } from '../../../../src/products/roadmap/sync/pendingWrites.js';
+import { ProgressLattice, parseHlc } from '../../../../src/products/roadmap/model/ProgressMarks.js';
+import { HlcClock } from '../../../../src/products/roadmap/carry/oldFormat/lattice.js';
+import { outboxWrites } from '../../../../src/products/roadmap/carry/oldFormat/pendingWrites.js';
 import { ProgressStore } from '../../../../src/products/roadmap/persistence/ProgressStore.js';
 
 const stamp = (ms, actor = 'r_a') => ({ ms, counter: 0, actor });

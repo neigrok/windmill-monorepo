@@ -1,7 +1,7 @@
 // Each editing gesture becomes a list of stamped writes — a partial subgraph — computed against
 // the current lattice, all sharing one HLC stamp so the gesture is atomic on the wire.
 
-import { hlcText } from './lattice.js';
+import { hlcText } from '../model/ProgressMarks.js';
 import { keyBetween, nKeysBetween } from './fractionalIndex.js';
 
 // The links a delete of `doomedIds` makes on the lattice: a step every prerequisite of which is doomed follows the

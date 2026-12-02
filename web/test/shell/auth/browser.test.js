@@ -39,7 +39,7 @@ const ready = (async () => {
         import { Shell } from '/src/shell/chrome/Shell.jsx';
         import { SignInDoorProvider } from '/src/shell/auth/SignInDoor.jsx';
         import { SyncSession as RoadmapSyncSession } from '/src/products/roadmap/sync/SyncSession.js';
-        import { useRoomSyncNotices } from '/src/products/roadmap/sync/useRoomSyncNotices.js';
+        import { useRoomSaving } from '/src/products/roadmap/room/useRoomSaving.js';
         import '/src/styles/global.css';
         const nothing = () => {};
         window.verifyToken = verifyToken;
@@ -52,7 +52,7 @@ const ready = (async () => {
             current.start().then(() => setSession(current));
             return () => current.close();
           }, []);
-          const { syncSnapshot } = useRoomSyncNotices({ treeId: 't_offline_transition', syncSession: session,
+          const { syncSnapshot } = useRoomSaving({ treeId: 't_offline_transition', syncSession: session,
             owner: true, status, lapsed, phone: false, openSignInDoor: nothing, setBoardQuiet: nothing });
           return React.createElement('output', { id: 'live-room', 'data-phase': syncSnapshot?.phase,
             'data-online': String(syncSnapshot?.online) }, status);

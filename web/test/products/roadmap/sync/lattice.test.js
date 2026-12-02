@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HlcClock, TreeLattice } from '../../../../src/products/roadmap/sync/lattice.js';
+import { HlcClock, TreeLattice } from '../../../../src/products/roadmap/carry/oldFormat/lattice.js';
 import { SkillTree } from '../../../../src/products/roadmap/model/SkillTree.js';
 import { Board } from '../../../../src/products/roadmap/board/Board.js';
 

@@ -66,7 +66,7 @@ import { Registry } from '${root}../packages/api-contract/sync/reference/core/re
 import { HttpTransport } from '/src/platform/sync/transport.js';
 import { syncSession } from '/src/platform/sync/session.js';
 import { SyncSession } from '/src/products/roadmap/sync/SyncSession.js';
-import { SyncStore } from '/src/products/roadmap/sync/SyncStore.js';
+import { SyncStore } from '/src/products/roadmap/carry/oldFormat/SyncStore.js';
 import { roadmapRoutes } from '/src/products/roadmap/routes.js';
 import { readNavigation, subscribeNavigation } from '/src/shell/navigation.js';
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';

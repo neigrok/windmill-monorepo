@@ -13,9 +13,9 @@ import { dirname, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { confirmDeviceOwner } from '../../../../src/products/roadmap/persistence/LocalTreeRegistry.js';
-import { SyncStore } from '../../../../src/products/roadmap/sync/SyncStore.js';
+import { SyncStore } from '../../../../src/products/roadmap/carry/oldFormat/SyncStore.js';
 import { syncSession as platformSession } from '../../../../src/platform/sync/session.js';
-import { useRoomSyncNotices } from '../../../../src/products/roadmap/sync/useRoomSyncNotices.js';
+import { useRoomSaving } from '../../../../src/products/roadmap/room/useRoomSaving.js';
 import { LAPSED_SESSION } from '../../../../src/products/roadmap/copy.js';
 import { BUILD_TARGET, catalogImports } from '../../../../scripts/catalogs.js';
 
@@ -150,7 +150,7 @@ test('a lapsed cold room loads its owned replica and presents the existing signe
   assert.deepEqual({ error: view.tree.loadError, owner: view.tree.treeMine, title: props.room.treeRef.current.title,
     labels: [...props.room.treeRef.current.nodes.values()].map((node) => node.label) },
   { error: false, owner: true, title: 'Kept roadmap', labels: ['Unsynced step'] });
-  const notices = renderHook(t, () => useRoomSyncNotices({ treeId: 't_kept', syncSession: view.tree.syncSession,
+  const notices = renderHook(t, () => useRoomSaving({ treeId: 't_kept', syncSession: view.tree.syncSession,
     owner: view.tree.treeMine, status: 'ghost', lapsed: true, phone: false,
     openSignInDoor() {}, setBoardQuiet() {} }));
   assert.equal(notices.tree.deviceLine.text, LAPSED_SESSION);

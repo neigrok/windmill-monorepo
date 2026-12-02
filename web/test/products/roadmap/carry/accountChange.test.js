@@ -52,7 +52,7 @@ async function device(t, { holdsRoadmaps }) {
 const roadmapDue = (result) => result.due.find((question) => question.product === 'roadmap');
 
 test('signed out, the browser’s roadmaps meet an account that holds roadmaps: the question names each standing one, in the order they were made, and a subtree’s work is its root’s', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const { engine, runner, plant } = await device(t, { holdsRoadmaps: true });
   const sail = await plant('Learn to sail', ['Read the wind']);
   await plant('  ');
@@ -81,7 +81,7 @@ test('signed out, the browser’s roadmaps meet an account that holds roadmaps: 
 });
 
 test('one roadmap is asked of in the singular, and work that changes no roadmap the list holds is added without asking', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const one = await device(t, { holdsRoadmaps: true });
   await one.plant('Learn to sail');
   const asked = roadmapDue(await one.engine.signIn('A'));
@@ -108,7 +108,7 @@ async function answered(runner, tree, question = 'Where do I start?') {
 }
 
 test('signed out, Coach’s conversations beside the browser’s roadmaps: the question counts both in one sentence (10.4), one made and withdrawn is not counted, and each step is told with both counts', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const { engine, runner, plant } = await device(t, { holdsRoadmaps: true });
   const sail = await plant('Learn to sail', ['Read the wind']);
   await plant('Learn to row');
@@ -138,7 +138,7 @@ test('signed out, Coach’s conversations beside the browser’s roadmaps: the q
 });
 
 test('signed out, work that holds conversations and no roadmap of the browser’s own is added without asking (roadmap-on-the-engine §5)', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const { engine, runner } = await device(t, { holdsRoadmaps: true });
   await answered(runner, null, 'What should I learn?');
   const due = roadmapDue(await engine.signIn('A'));
@@ -155,7 +155,7 @@ test('an account that holds no roadmaps takes the browser’s without a question
 });
 
 test('at sign-out the question counts the person’s unsent changes of roadmap’s, one an act, and names each roadmap they change with how many', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const { engine, runner, plant } = await device(t, { holdsRoadmaps: false });
   assert.equal((await engine.signIn('A')).complete, true);
   const sail = await plant('Learn to sail', ['Read the wind']);
@@ -183,7 +183,7 @@ test('at sign-out the question counts the person’s unsent changes of roadmap�
 });
 
 test('a new roadmap is one change, its record and its first words one act, and so is a gesture composed over a roadmap’s steps and its marks', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const { engine, runner, plant } = await device(t, { holdsRoadmaps: false });
   assert.equal((await engine.signIn('A')).complete, true);
   const sail = await plant('Learn to sail', ['Read the wind']);
@@ -206,7 +206,7 @@ test('a new roadmap is one change, its record and its first words one act, and s
 });
 
 test('a sign-out question that counts nothing, or another product’s change, keeps the shell’s words', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const { engine, plant } = await device(t, { holdsRoadmaps: false });
   assert.equal((await engine.signIn('A')).complete, true);
   engine.online = false;
@@ -222,7 +222,7 @@ test('a sign-out question that counts nothing, or another product’s change, ke
 
 for (const choice of ['keep', 'discard']) {
   test(`signing out with ${choice === 'keep' ? 'Keep' : 'Discard'} leaves no landing note, no row saying the device made a roadmap and no told notice on the device`, async (t) => {
-    const { forgetReplicaRoom } = await import('../../../../src/products/roadmap/sync/accountChange.js');
+    const { forgetReplicaRoom } = await import('../../../../src/products/roadmap/carry/accountChange.js');
     const { engine } = await device(t, { holdsRoadmaps: false });
     await engine.signIn('A');
     await engine.write(null, (device) => Object.assign(device.activeReplica.deviceRows('roadmap'), { 'landing:t_0000000000000001': note, 'made:t_0000000000000001': {} }));
@@ -256,13 +256,9 @@ const { Roadmap, RoadmapMeta, SetVisibility } = await import('../../../../src/pr
 const { CarryOver } = await import('../../../../src/products/roadmap/carry/CarryOver.js');
 const { OldStores } = await import('../../../../src/products/roadmap/carry/OldStores.js');
 const { Complete } = await import('../../../../src/products/roadmap/domain/progress.js');
-const { DEFAULT_KINDS } = await import('../../../../src/products/roadmap/model/Legend.js');
-const { addSubtask, emptyWorkspace } = await import('../../../../src/products/roadmap/model/NodeWorkspace.js');
 const { LocalTreeRegistry } = await import('../../../../src/products/roadmap/persistence/LocalTreeRegistry.js');
-const { WorkspaceStore } = await import('../../../../src/products/roadmap/persistence/WorkspaceStore.js');
-const { bearImportedTree } = await import('../../../../src/products/roadmap/sync/localTrees.js');
-const { SyncSession } = await import('../../../../src/products/roadmap/sync/SyncSession.js');
-const { SyncStore } = await import('../../../../src/products/roadmap/sync/SyncStore.js');
+const { plantOldStores } = await import('./oldStoresFixture.js');
+const { SyncStore } = await import('../../../../src/products/roadmap/carry/oldFormat/SyncStore.js');
 
 class Server {
   constructor() {
@@ -354,30 +350,19 @@ const titleOf = (engine, tree) => runnerOf(engine).read(RoadmapScopes.tree(tree)
 
 // The old bundle's room on a roadmap of `owner`'s the server keeps, its graft as the old server sent it, then changes
 // made offline and never sent: a rename, a new step, a deleted step, a mark and a subtask (6 changes as the room counts).
+const EDITED_OFFLINE = { t_00000000000000a1: ['Learn to row', 'A', 'row-a1-of-A'], t_00000000000000a2: ['Learn to dive', 'A', 'dive-a2-of-A'],
+  t_00000000000000b1: ['Learn to knit', 'B', 'knit-b1-of-B'] };
 async function editedOffline(tree, title, owner) {
+  const [plantedTitle, plantedOwner, fixture] = EDITED_OFFLINE[tree];
+  assert.deepEqual([title, owner], [plantedTitle, plantedOwner], 'a roadmap the fixtures hold');
   globalThis.window.wmDeviceConfirmation = { owner };
-  const at = '1700000000000:0:server';
-  const room = new SyncSession({ treeId: tree, title });
-  await room.start();
-  room.receiveState({ t: 'subgraph', intent: 'graft', seq: 4, reach: 'writer', title: { v: title, at },
-    nodes: ['grip', 'stroke', 'turn'].map((id, index) => ({ id, createdAt: at, label: id, labelAt: at, order: `a${index}`, orderAt: at })),
-    edges: [{ from: 'grip', to: 'stroke', addedAt: at }],
-    kinds: DEFAULT_KINDS.map((kind, rank) => ({ id: kind.id, createdAt: at, hue: kind.hue, hueAt: at, label: kind.label, labelAt: at, description: kind.description,
-      descriptionAt: at, rank, rankAt: at })) });
-  room.receiveProgressGraft({ marks: [] });
-  room.dispatch({ kind: 'RenameNode', id: 'grip', label: 'Grip the oars lightly' });
-  room.dispatch({ kind: 'CreateNode', id: 'mile', label: 'Row a mile', prerequisites: ['stroke'] });
-  room.dispatch({ kind: 'DeleteNode', id: 'turn' });
-  room.markProgress(['stroke'], 'complete');
-  await room.persistNow();
-  room.close();
-  new WorkspaceStore().save(tree, { grip: addSubtask(emptyWorkspace(), 'Loosen the wrists') });
+  await plantOldStores(fixture);
 }
 
-// A roadmap the old bundle planted with nobody signed in.
-async function plantedSignedOut(title = 'Learn to sail') {
+// A one-step roadmap the old bundle planted with nobody signed in.
+function plantedSignedOut(title = 'Learn to sail') {
   globalThis.window.wmDeviceConfirmation = { owner: null };
-  return bearImportedTree({ title, kinds: DEFAULT_KINDS, nodes: [{ id: 'wind', label: 'Read the wind', color: 'olive', prerequisites: [] }] });
+  return plantOldStores(`${title.toLowerCase().replaceAll(' ', '-')}-one-step`);
 }
 
 // The old sync database's roadmaps.
@@ -408,7 +393,7 @@ function residue(names) {
 
 for (const answer of ['discard', 'add', 'cancel']) {
   test(`a sign-in answered ${answer === 'cancel' ? 'with Escape' : answer === 'add' ? 'Add' : 'Discard'} ${answer === 'discard' ? 'takes what the browser kept beside the roadmaps its Discard took, once the sign-in completes' : 'keeps what the browser kept beside its roadmaps'}, and leaves every other roadmap’s`, async (t) => {
-    const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+    const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
     const { engine, plant } = await device(t, { holdsRoadmaps: true });
     globalThis.window.localStorage = keyedStorage();
     const sail = await plant('Learn to sail', ['Read the wind']);
@@ -431,7 +416,7 @@ for (const answer of ['discard', 'add', 'cancel']) {
 }
 
 test('at sign-out the question names the account’s roadmaps waiting in the old stores beside its unsent work, and its Discard takes exactly those it counted: what an old tab wrote since, another account’s and the anonymous ones stay', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const disk = oldBrowser(t);
   const server = new Server();
   await editedOffline('t_00000000000000a1', 'Learn to row', 'A');
@@ -449,11 +434,7 @@ test('at sign-out the question names the account’s roadmaps waiting in the old
     items: ['Learn to swim · 1 change', 'Learn to row · 6 changes', 'Learn to dive · 6 changes'],
     note: 'Keep them for your next sign-in. Discard removes them from this browser.',
   });
-  const dive = new SyncSession({ treeId: 't_00000000000000a2', title: 'Learn to dive' });
-  await dive.start();
-  dive.dispatch({ kind: 'RenameNode', id: 'stroke', label: 'Kick slowly' });
-  await dive.persistNow();
-  dive.close();
+  await plantOldStores('dive-a2-renamed-by-an-old-tab', { only: 'records' });
   words.onStep('discard');
   assert.equal((await engine.finishSignOut({ choice: 'discard', counted: question.counted })).complete, true);
   await accountChange.forgetReplicaRoom({ engine, previous: 'A', track: (name, props) => told.push([name, props]) });
@@ -465,7 +446,7 @@ test('at sign-out the question names the account’s roadmaps waiting in the old
 });
 
 test('a sign-out question with nothing unsent in the replica still names the account’s waiting roadmaps, and its Keep takes none of them', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const disk = oldBrowser(t);
   const server = new Server();
   await editedOffline('t_00000000000000a1', 'Learn to row', 'A');
@@ -481,7 +462,7 @@ test('a sign-out question with nothing unsent in the replica still names the acc
 });
 
 test('a Discard its question did not word, in the shell’s words, takes no old store; an account’s closure takes every old roadmap whose row names it', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const disk = oldBrowser(t);
   const server = new Server();
   await editedOffline('t_00000000000000a1', 'Learn to row', 'A');
@@ -505,7 +486,7 @@ test('a Discard its question did not word, in the shell’s words, takes no old 
 
 for (const leaving of ['keep', 'discard', 'closure']) {
   test(`${leaving === 'closure' ? 'an account’s closure' : `a sign-out with ${leaving === 'keep' ? 'Keep' : 'Discard'}`} leaves no legend, ledger, last place or share residue of the account’s roadmaps in localStorage, and the anonymous roadmaps’ stay`, async (t) => {
-    const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+    const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
     const disk = oldBrowser(t);
     const server = new Server();
     const anonymous = await plantedSignedOut();
@@ -532,7 +513,7 @@ for (const leaving of ['keep', 'discard', 'closure']) {
 }
 
 test('signed out, work on another’s public roadmap is named by its changes as this browser showed it, never by the name another account’s replica holds on this shared browser, and the Discard takes what it named', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const disk = oldBrowser(t);
   const server = new Server();
   const phone = await tab(t, { engines: new IDBFactory(), locks: new FakeLocks(), channels: new FakeChannels() }, server, 'C');
@@ -568,7 +549,7 @@ test('signed out, work on another’s public roadmap is named by its changes as 
 });
 
 test('a sign-in’s Discard takes the old stores of each roadmap the carry-over carried into the work it counted, the one deleted since among them, while they hold what the question saw, so no later sign-out brings it back; one an old tab wrote since the question, and one it never counted, stay', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const disk = oldBrowser(t);
   const server = new Server();
   const phone = await tab(t, { engines: new IDBFactory(), locks: new FakeLocks(), channels: new FakeChannels() }, server, 'A');
@@ -599,11 +580,7 @@ test('a sign-in’s Discard takes the old stores of each roadmap the carry-over 
   engine.transport.account = 'A';
   const due = roadmapDue(await engine.signIn('A'));
   const words = await accountChange.signInWords(engine, due, (name, props) => told.push([name, props]), { report: (operation, error, tags) => reported.push({ operation, tags }) });
-  const room = new SyncSession({ treeId: swim, title: 'Learn to swim' });
-  await room.start();
-  room.dispatch({ kind: 'RenameNode', id: 'wind', label: 'Float on your back' });
-  await room.persistNow();
-  room.close();
+  await plantOldStores('learn-to-swim-one-step-renamed-by-an-old-tab', { only: 'records' });
   const forgotten = words.onStep('discard');
   assert.equal((await engine.signIn('A', { decisions: { roadmap: 'discard' }, counted: { roadmap: due.counted } })).complete, true);
   await forgotten;
@@ -666,7 +643,7 @@ async function askedToSignIn(t) {
 }
 
 test('a sign-in’s Discard whose tab closes before its take is done is finished by the next load: the note it leaves names roadmaps by id alone, and no later sign-out brings the roadmap back', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const { disk, server, sail, engine, due, carry } = await askedToSignIn(t);
   const words = await accountChange.signInWords(engine, due, () => {}, { stores: closingStores() });
   words.onStep('discard');
@@ -692,7 +669,7 @@ test('a sign-in’s Discard whose tab closes before its take is done is finished
 });
 
 test('a sign-in’s Discard the page finishes as its own carry-over runs is finished by one of them at a time, under the carry-over’s lock, and told once', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const disk = oldBrowser(t);
   const server = new Server();
   const phone = await tab(t, ownDisk(), server, 'A');
@@ -734,7 +711,7 @@ test('a sign-in’s Discard the page finishes as its own carry-over runs is fini
 
 for (const answer of ['add', 'cancel']) {
   test(`a sign-in’s Discard the person takes back with ${answer === 'add' ? 'Add' : 'Escape'} lets its note go and takes nothing, and so does a note an Add left behind unheard`, async (t) => {
-    const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+    const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
     const { disk, sail, engine, due, settled, tracked } = await askedToSignIn(t);
     const words = await accountChange.signInWords(engine, due, () => {}, { stores: closingStores() });
     words.onStep('discard');
@@ -818,7 +795,7 @@ for (const answer of ['add', 'discard']) {
 }
 
 test('signed out, a conversation beside work on another’s public roadmap: the question counts the browser’s roadmaps, its conversations and the changes to another’s roadmap (10.4)', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const server = new Server();
   const owner = await tab(t, ownDisk(), server, 'C');
   const made = await runnerOf(owner).runAct(new CreateRoadmap('Open water', { steps: [{ key: 'float', label: 'Float' }], links: [] }));
@@ -875,7 +852,7 @@ test('a sign-in’s Discard takes roadmap’s device rows from the browser with 
 });
 
 test('where Coach is on, a sign-out ends each turn the browser marks before it sends what it holds, its finish takes Coach’s rows from the account’s replica, and a browser that keeps none loads nothing of Coach', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/sync/accountChange.js');
+  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const server = new Server();
   const engine = await tab(t, ownDisk(), server, 'A');
   const made = await runnerOf(engine).runAct(new CreateRoadmap('Learn to sail'));

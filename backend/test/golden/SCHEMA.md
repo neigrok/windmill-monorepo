@@ -3,7 +3,7 @@
 Language-neutral fixtures stating the primitive convergence laws that every replica of a Windmill
 tree must reproduce bit-for-bit — the C++ lattice (`products/roadmap/domain/Crdt.h`, `platform/domain/Ids.h`,
 `products/roadmap/domain/Subgraph.h`) and the JS lattice
-(`web/src/products/roadmap/sync/lattice.js`).
+(`web/src/products/roadmap/carry/oldFormat/lattice.js`).
 
 **These fixtures gate nothing.** Neither implementation reads them: `run.mjs` checks them against its
 own reimplementation of the laws, and no build, test suite or workflow runs `run.mjs`. The two
@@ -38,7 +38,7 @@ Each lattice is proven separately and natively, and neither run touches this cor
 - C++: `backend/test/products/roadmap/domain/SubgraphTest.cpp`, `LooseGraphTest.cpp`,
   `LegendTest.cpp` (the `domain` ctest binary).
 - JS: `web/test/products/roadmap/sync/materialize.test.js`, `sync/reorder.test.js` and
-  `paste/graftPlan.test.js` drive `TreeLattice` / `HlcClock` from `sync/lattice.js`.
+  `paste/graftPlan.test.js` drive `TreeLattice` / `HlcClock` from `carry/oldFormat/lattice.js`.
 
 ## Open
 

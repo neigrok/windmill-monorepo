@@ -5,7 +5,7 @@ import { advanceProgress } from '../../../../src/products/roadmap/model/progress
 import { Board, BoardQuery } from '../../../../src/products/roadmap/board/Board.js';
 import { HeldDelete, StepSelection, deletable, editGesture, completionOutcome, creationOutcome } from '../../../../src/products/roadmap/board/acts.js';
 import { domainReading, readEffects } from '../../../../src/products/roadmap/model/domainReads.js';
-import { TreeLattice, HlcClock } from '../../../../src/products/roadmap/sync/lattice.js';
+import { TreeLattice, HlcClock } from '../../../../src/products/roadmap/carry/oldFormat/lattice.js';
 import { materialize } from '../../../../src/products/roadmap/sync/materialize.js';
 
 const progress = { completed: new Set(), completedAt: {} };

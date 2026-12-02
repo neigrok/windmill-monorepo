@@ -37,7 +37,7 @@ import { useBoardActs } from '/src/products/roadmap/board/useBoardActs.js';
 import { BoardQuery } from '/src/products/roadmap/board/Board.js';
 import { SkillTree } from '/src/products/roadmap/model/SkillTree.js';
 import { SyncSession } from '/src/products/roadmap/sync/SyncSession.js';
-import { hlcText } from '/src/products/roadmap/sync/lattice.js';
+import { hlcText } from '/src/products/roadmap/model/ProgressMarks.js';
 import { GRAPH_TOAST, keptStepsToast } from '/src/products/roadmap/copy.js';
 import '/src/styles/global.css';
 const root = createRoot(document.getElementById('root'));

@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TreeLattice, VersionVector, parseHlc } from '../../../../src/products/roadmap/sync/lattice.js';
-import { frameWrites } from '../../../../src/products/roadmap/sync/pendingWrites.js';
+import { TreeLattice } from '../../../../src/products/roadmap/carry/oldFormat/lattice.js';
+import { VersionVector, parseHlc } from '../../../../src/products/roadmap/model/ProgressMarks.js';
+import { frameWrites } from '../../../../src/products/roadmap/carry/oldFormat/pendingWrites.js';
 import { SyncSession } from '../../../../src/products/roadmap/sync/SyncSession.js';
 import { MAX_FRAME_BYTES, UNSENDABLE_FROM_BYTES } from '../../../../src/products/roadmap/sync/frames.js';
 

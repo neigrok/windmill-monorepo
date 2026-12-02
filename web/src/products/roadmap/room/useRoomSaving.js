@@ -4,8 +4,26 @@ import { registerRoomStatus } from '../../../shell/roomStatus.js';
 import { track } from '../../../telemetry/beacon.js';
 import { countBucket } from '../../../telemetry/countBucket.js';
 import { ANONYMOUS_OWNER, ANONYMOUS_OWNER_SHORT, LAPSED_SESSION, LAPSED_SESSION_SHORT, SYNC_OFFLINE_SHORT, SYNC_STATUS } from '../copy.js';
-import { refusalEventCode } from './refusals.js';
-import { deriveSyncStatus, OFFLINE_GRACE_MS, SAVING_DELAY_MS, SAVED_HOLD_MS } from './status.js';
+import { refusalEventCode } from '../sync/refusals.js';
+
+export const OFFLINE_GRACE_MS = 3000;
+export const SAVING_DELAY_MS = 300;
+export const SAVED_HOLD_MS = 2000;
+
+// What the room's status line says of a saving snapshot: offline, saving, saved, or nothing.
+export function deriveSyncStatus(snapshot, now, { lastLiveAt, pendingSince, drainedAt }) {
+  if (!snapshot.online) return 'offline';
+  if (!snapshot.rebaselining && snapshot.phase !== 'live' && now - lastLiveAt >= OFFLINE_GRACE_MS) return 'offline';
+  if (snapshot.refused) return null;
+  const pending = snapshot.structurePending + snapshot.progressPending
+    + snapshot.structureInFlight + snapshot.progressInFlight;
+  if (pending > 0) {
+    if (pendingSince != null && now - pendingSince >= SAVING_DELAY_MS) return 'saving';
+    return null;
+  }
+  if (!snapshot.rebaselining && snapshot.phase === 'live' && drainedAt != null && now - drainedAt < SAVED_HOLD_MS) return 'saved';
+  return null;
+}
 
 const OFFLINE_STATUS = Object.freeze({
   line: SYNC_STATUS.offline, short: SYNC_OFFLINE_SHORT, icon: 'offline', narrow: 'icon', connectivity: 'offline',
@@ -62,7 +80,7 @@ export function useRoadmapSyncStatus(session, clock = SYNC_CLOCK) {
 }
 
 // What a room says about its saving: the device line, the refusal and the Shell's status slot, with the events each emits.
-export function useRoomSyncNotices({ treeId, syncSession, owner, status, lapsed, phone, openSignInDoor, setBoardQuiet }) {
+export function useRoomSaving({ treeId, syncSession, owner, status, lapsed, phone, openSignInDoor, setBoardQuiet }) {
   const { snapshot: syncSnapshot, state: syncState } = useRoadmapSyncStatus(syncSession?.treeId === treeId ? syncSession : null);
   const deviceEligible = status === 'ghost' && owner && syncSession?.treeId === treeId;
   const deviceKind = deviceEligible ? (lapsed ? 'lapsed' : 'anonymous') : null;
