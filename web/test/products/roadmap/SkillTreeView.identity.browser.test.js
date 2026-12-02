@@ -37,8 +37,8 @@ hostTest('Chromium: Focus ⌄ lists one unfinished step, and a completed roadmap
     assert.equal(await page.getByRole('button', { name: 'Up next steps', exact: true }).count(), 1);
     await page.evaluate(() => window.scene.activate('course'));
     const step = page.getByRole('article', { name: 'Choose a course', exact: true });
-    await step.getByRole('button', { name: 'Complete', exact: true }).click();
-    await step.getByRole('button', { name: STEP_DETAIL.close, exact: true }).click();
+    await page.getByRole('button', { name: 'Complete', exact: true }).click();
+    await page.locator('.st-step-bar').getByRole('button', { name: STEP_DETAIL.close, exact: true }).click();
     await step.waitFor({ state: 'detached' });
     await page.locator('.st-roadmap-identity').waitFor();
     await page.waitForFunction(() => document.querySelector('.st-roadmap-progress')?.getAttribute('aria-label') === '1 of 1 step done');
@@ -121,8 +121,8 @@ for (const width of [390, 744]) {
     try {
       await page.locator('.st-board-card[data-step-id="wind"]').click();
       const step = page.getByRole('article', { name: 'Read the wind', exact: true });
-      await step.getByRole('button', { name: 'Complete', exact: true }).click();
-      await step.getByRole('button', { name: STEP_DETAIL.close, exact: true }).click();
+      await page.getByRole('button', { name: 'Complete', exact: true }).click();
+      await page.locator('.st-step-bar').getByRole('button', { name: STEP_DETAIL.close, exact: true }).click();
       await step.waitFor({ state: 'detached' });
       if (width === 744) await page.keyboard.press('a');
       else await chooseInHead(page, ROADMAP_VERBS.activity);
@@ -173,11 +173,10 @@ for (const width of [744, 1024, 1440]) {
       assert.equal(await page.locator('.st-product-canvas').evaluate((node) => node.inert), true);
       assert.equal(await page.locator('.st-roadmap-identity').isVisible(), false);
       assert.equal(await page.locator('.wm-head').evaluate((node) => !node.closest('[inert]')), true);
-      const coach = page.getByRole('button', { name: /^(Expand|Collapse) Coach$/ });
-      assert.equal(await onTop(coach), true);
-      await coach.click();
-      assert.equal(await step.isVisible(), true);
-      await step.getByRole('button', { name: STEP_DETAIL.close, exact: true }).click();
+      assert.equal(await page.getByRole('button', { name: /^(Expand|Collapse) Coach$/ }).count(), 0);
+      const close = page.locator('.st-step-bar').getByRole('button', { name: STEP_DETAIL.close, exact: true });
+      assert.equal(await onTop(close), true);
+      await close.click();
       await step.waitFor({ state: 'detached' });
       assert.equal(await page.locator('.st-product-canvas').evaluate((node) => node.inert), false);
       await headMore(page).click();
