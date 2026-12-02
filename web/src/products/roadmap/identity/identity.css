@@ -133,8 +133,15 @@
   flex-shrink: 0;
 }
 
-.st-roadmap-space {
-  flex: 1;
+/* The tools grow into what the title, the progress and the view switch leave and never below Find, a folded +N and
+   Display ⌄: the kind chips among them take no part in that floor, so they fold before the title gives way. */
+.st-roadmap-tools {
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
 }
 
 .st-roadmap-identity button:focus-visible {

@@ -435,6 +435,11 @@ export function removeFilter({ kind }) {
   return t('roadmap.display.removeFilter', { kind });
 }
 
+// The +N chip the kinds that found no room on the row fold into; `all` when no chip of them is left beside it.
+export function foldedKinds({ count, all }) {
+  return t('roadmap.display.folded', { count, all: all ? 'yes' : 'no' });
+}
+
 // The step page and modal.
 export const STEP_DETAIL = {
   select: t('roadmap.step.select'),

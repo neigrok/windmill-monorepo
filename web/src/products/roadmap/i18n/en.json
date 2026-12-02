@@ -222,6 +222,7 @@
   "roadmap.coach.history.deleted": "Conversation deleted",
   "roadmap.coach.history.notDeleted": "Couldn’t delete the conversation",
   "roadmap.coach.history.stillAnswering": "That conversation is still answering. Delete it once it finishes.",
+  "roadmap.display.folded": "{all, select, yes {{count, plural, one {# kind filtered} other {# kinds filtered}}} other {{count, plural, one {# more kind filtered} other {# more kinds filtered}}}}",
   "roadmap.display.highlight": "Highlight",
   "roadmap.display.legend": "Legend",
   "roadmap.display.minimap": "Minimap",

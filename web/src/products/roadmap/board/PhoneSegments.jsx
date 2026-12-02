@@ -25,6 +25,7 @@ export function PhoneSegments({
 }) {
   const [scrolled, setScrolled] = useState({ locked: false, upNext: false, done: false });
   const tabs = useRef({});
+  const dockDisplay = useRef(null);
   const completedBySwipe = useRef(null);
   const completeStep = useRef(onComplete);
   completeStep.current = onComplete;
@@ -89,7 +90,7 @@ export function PhoneSegments({
   return (
     <div className="st-board-phone">
       {selectionAnnouncement !== null && <span className="st-board-spoken" role="status" aria-live="polite" aria-atomic="true">{selectionAnnouncement}</span>}
-      <ActiveFilters board={board} worn={worn} query={query} onQuery={onQuery} onAnchor={onAnchor} />
+      <ActiveFilters board={board} worn={worn} query={query} onQuery={onQuery} onAnchor={onAnchor} following={dockDisplay} />
       <div className="st-board-phone-panes" ref={roving.ref}
         onFocus={(event) => {
           roving.onFocus(event);
@@ -167,7 +168,7 @@ export function PhoneSegments({
           </div>
           <div className="st-board-phone-tools">
             <FindStep query={query} onQuery={onQuery} phone />
-            <PhoneDisplay query={query} worn={worn} onQuery={onQuery} />
+            <PhoneDisplay query={query} worn={worn} onQuery={onQuery} opener={dockDisplay} />
             {onNewStep && <NewStep variant="dock" onClick={onNewStep} />}
           </div>
         </div>

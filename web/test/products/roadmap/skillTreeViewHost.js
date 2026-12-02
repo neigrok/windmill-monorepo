@@ -24,6 +24,16 @@ const BROAD_NODES = [
   { id: 'charts', label: 'Read the charts', color: 'sky', prerequisites: ['course'] },
 ];
 const COACHED_NODE = { id: 'rigging', label: 'Rig the boat yourself', color: 'terracotta', prerequisites: [] };
+// A roadmap wearing all six hues, under the names a sailing roadmap gives them.
+const SIX_KINDS = [
+  { id: 'safety', hue: 'terracotta', label: 'Safety' },
+  { id: 'navigation', hue: 'olive', label: 'Navigation' },
+  { id: 'seamanship', hue: 'gold', label: 'Seamanship' },
+  { id: 'handling', hue: 'sky', label: 'Boat handling' },
+  { id: 'weather', hue: 'brick', label: 'Weather and tides' },
+  { id: 'racing', hue: 'plum', label: 'Racing tactics' },
+];
+const SIX_KIND_NODES = SIX_KINDS.slice(1).map((kind) => ({ id: kind.id, label: `Practise ${kind.label.toLowerCase()}`, color: kind.hue, prerequisites: ['course'] }));
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -60,6 +70,10 @@ if (params.has('described')) window.fixture.nodes[2].description = ${JSON.string
 if (params.has('allDone')) for (const node of window.fixture.nodes) node.status = 'complete';
 if (params.has('broad')) window.fixture.nodes.push(...${JSON.stringify(BROAD_NODES)});
 if (params.has('coached')) window.fixture.nodes.push(${JSON.stringify(COACHED_NODE)});
+if (params.has('sixKinds')) {
+  window.fixture.kinds = ${JSON.stringify(SIX_KINDS)};
+  window.fixture.nodes.push(...${JSON.stringify(SIX_KIND_NODES)});
+}
 // The Board's query throws wherever it narrows: in the Board's render and in Display's on the row.
 if (params.has('crashBoard') || params.has('runtimeBoardCrash')) {
   const among = BoardQuery.prototype.among;
@@ -329,7 +343,7 @@ export function hostTest(name, run) {
   });
 }
 
-export async function openHost({ browserName = 'chromium', width = 1440, height = 1000, role = 'owner', surface = 'tree', milestone = false, single = false, crash = false, crashBoard = false, runtimeBoardCrash = false, demo = false, clipboardRefused = false, draftNavigation = false, large = false, empty = false, shell = false, legend = false, fixedClock = false, described = false, allDone = false, broad = false, coached = false, manyTrees = false, touch = false, motion = false, appUrl = false, pathOnly = false, storageRefused = false, longTitle = false, noWebgl2 = false, born = false, sceneFailure = false, address = null, auth = null, loadFailure = false, deviceTrees = false, workspace = null, subtree = false, overlays = [], displayCrash = false } = {}) {
+export async function openHost({ browserName = 'chromium', width = 1440, height = 1000, role = 'owner', surface = 'tree', milestone = false, single = false, crash = false, crashBoard = false, runtimeBoardCrash = false, demo = false, clipboardRefused = false, draftNavigation = false, large = false, empty = false, shell = false, legend = false, fixedClock = false, described = false, allDone = false, broad = false, coached = false, manyTrees = false, touch = false, motion = false, appUrl = false, pathOnly = false, storageRefused = false, longTitle = false, noWebgl2 = false, born = false, sceneFailure = false, address = null, auth = null, loadFailure = false, deviceTrees = false, workspace = null, subtree = false, overlays = [], displayCrash = false, sixKinds = false } = {}) {
   await ready;
   const page = await browsers.get(browserName).newPage({ viewport: { width, height }, reducedMotion: motion ? 'no-preference' : 'reduce', hasTouch: touch });
   page.setDefaultTimeout(firstPage ? 15000 : 5000);
@@ -383,6 +397,10 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
       if (allDone) for (const node of data.nodes) node.status = 'complete';
       if (broad) data.nodes.push(...structuredClone(BROAD_NODES));
       if (coached) data.nodes.push(structuredClone(COACHED_NODE));
+      if (sixKinds) {
+        data.kinds = structuredClone(SIX_KINDS);
+        data.nodes.push(...structuredClone(SIX_KIND_NODES));
+      }
       // A sub-roadmap is the one a step of its parent owns, the place its read answers naming that step.
       const place = subtree ? { root: 't_root', parent: { tree: 't_root', step: 'sail' }, path: [{ tree: 't_root', step: 'sail', title: 'Sailing' }], depth: 1 }
         : { root: 't_sail', parent: null, path: [], depth: 0 };
@@ -401,7 +419,7 @@ export async function openHost({ browserName = 'chromium', width = 1440, height 
   if (auth) params.set('auth', auth);
   if (address === '?view') params.set('view', '1');
   if (role === 'reader' && !appUrl) params.set('view', '1');
-  for (const [name, enabled] of Object.entries({ milestone, single, crash, crashBoard, runtimeBoardCrash, displayCrash, demo, clipboardRefused, draftNavigation, large, empty, shell, legend, described, allDone, broad, coached, longTitle, noWebgl2, born, sceneFailure, deviceTrees })) {
+  for (const [name, enabled] of Object.entries({ milestone, single, crash, crashBoard, runtimeBoardCrash, displayCrash, demo, clipboardRefused, draftNavigation, large, empty, shell, legend, described, allDone, broad, coached, longTitle, noWebgl2, born, sceneFailure, deviceTrees, sixKinds })) {
     if (enabled) params.set(name, '1');
   }
   if (noWebgl2) {

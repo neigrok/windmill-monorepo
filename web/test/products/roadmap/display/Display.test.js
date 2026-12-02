@@ -104,7 +104,7 @@ const menu = (page) => page.getByRole('menu', { name: 'Display' });
 const rows = (page) => menu(page).locator('[role^="menuitem"]').evaluateAll((items) => items.map((item) =>
   `${item.textContent}${item.getAttribute('aria-checked') === 'true' ? ' ✓' : ''}`));
 const headings = (page) => menu(page).locator('.st-room-menu-heading').allTextContents();
-const chips = (page) => page.locator('.st-display-chip').evaluateAll((all) => all.map((chip) => chip.getAttribute('aria-label')));
+const chips = (page) => page.locator('.st-display-chips > .st-display-chip').evaluateAll((all) => all.map((chip) => chip.getAttribute('aria-label')));
 const rowNames = (page) => page.locator('.st-roadmap-identity button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent));
 
 test('Chromium: on the Board, Display ⌄ after Find holds Sort and Filter by kind (I.03); a sort or a kind applies at once and the menu stays open', async () => {
@@ -150,9 +150,9 @@ test('Chromium: a kind filtered stands as one removable chip per kind between Fi
         ['Remove filter: Milestone', 'Remove filter: Sky'],
         ['Board', 'Graph', 'Remove filter: Milestone', 'Remove filter: Sky', 'Display'],
       ]);
-      const order = await page.evaluate(() => [...document.querySelectorAll('.st-board-find, .st-display-chip, .st-display-open')].map((element) => element.className.split(' ')[0]));
+      const order = await page.evaluate(() => [...document.querySelectorAll('.st-board-find, .st-display-chips > .st-display-chip, .st-display-open')].map((element) => element.className.split(' ')[0]));
       assert.deepEqual(order, ['st-board-find', 'st-display-chip', 'st-display-chip', 'st-display-open']);
-      assert.deepEqual(await page.locator('.st-display-chip').first().evaluate((chip) => ({ height: chip.getBoundingClientRect().height, text: chip.textContent })),
+      assert.deepEqual(await page.locator('.st-display-chips > .st-display-chip').first().evaluate((chip) => ({ height: chip.getBoundingClientRect().height, text: chip.textContent })),
         { height: 28, text: 'Milestone' });
       await page.getByRole('button', { name: 'Remove filter: Milestone' }).click();
       assert.deepEqual([await chips(page), await page.evaluate(() => document.activeElement.getAttribute('aria-label')), (await columnsOf(page))[1]],
@@ -243,6 +243,31 @@ test('Chromium: on a tablet the Graph\'s Display offers the legend and not the m
     await withBrowserErrors(page, async () => {
       await display(page).click();
       assert.deepEqual(await rows(page), ['All ✓', 'Build', 'Learn', 'Milestone', 'LegendL']);
+    });
+  } finally { await page.close(); }
+});
+
+test('Chromium: at 390 a chip removed over the panes hands focus to the chip that slides into its place, else to the dock\'s Display', async () => {
+  const page = await openRoom({ width: 390, height: 844, breakpoint: 'phone' });
+  try {
+    await withBrowserErrors(page, async () => {
+      await page.getByRole('button', { name: 'Display', exact: true }).click();
+      const sheet = page.getByRole('dialog', { name: 'Display' });
+      await sheet.getByRole('menuitemradio', { name: 'Created · newest' }).click();
+      await sheet.getByRole('menuitemcheckbox', { name: 'Milestone' }).click();
+      await sheet.getByRole('menuitemcheckbox', { name: 'Sky' }).click();
+      await page.keyboard.press('Escape');
+      const phoneChips = () => page.locator('.st-board-chip').evaluateAll((all) => all.map((chip) => chip.getAttribute('aria-label')));
+      const removing = async (name) => {
+        await page.getByRole('button', { name, exact: true }).focus();
+        await page.keyboard.press('Enter');
+        return [await phoneChips(), await page.evaluate(() => document.activeElement.getAttribute('aria-label')
+          ?? document.activeElement.querySelector('.st-board-card-title')?.textContent ?? document.activeElement.tagName)];
+      };
+      assert.deepEqual(await phoneChips(), ['Remove filter: Milestone', 'Remove filter: Sky', 'Remove Created · newest']);
+      assert.deepEqual(await removing('Remove filter: Milestone'), [['Remove filter: Sky', 'Remove Created · newest'], 'Remove filter: Sky']);
+      assert.deepEqual(await removing('Remove Created · newest'), [['Remove filter: Sky'], 'Display, filtered by kind']);
+      assert.deepEqual(await removing('Remove filter: Sky'), [[], 'Display']);
     });
   } finally { await page.close(); }
 });

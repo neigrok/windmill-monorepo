@@ -391,21 +391,43 @@ export function PaneEmpty({ query, onQuery }) {
 }
 
 // Over the phone's panes: the branch in scope, then a removable chip per kind on and for an order other than Roadmap order.
-export function ActiveFilters({ board, worn, query, onQuery, onAnchor }) {
+export function ActiveFilters({ board, worn, query, onQuery, onAnchor, following }) {
+  const chips = useRef(null);
+  const handOff = useFocusHandoff(() => [...(chips.current?.children ?? []), following.current]);
   const on = worn.filter((kind) => query.kinds.includes(kind.hue));
   const sorted = query.sort !== 'roadmap';
   if (board.branch === null && on.length === 0 && !sorted) return null;
+  const removable = [
+    ...on.map((kind) => ({ key: kind.hue, name: removeFilter({ kind: kind.label }), label: kind.label, remove: () => toggleKind(query, onQuery, kind.hue) })),
+    ...(sorted ? [{ key: 'sort', name: removeChip({ label: SORT_LABELS[query.sort] }), label: SORT_LABELS[query.sort], remove: () => sortBy(query, onQuery, 'roadmap') }] : []),
+  ];
   return (
     <div className="st-board-active">
       {board.branch && <BranchScope step={board.branch} onQuery={onQuery} onAnchor={onAnchor} />}
-      {(on.length > 0 || sorted) && (
-        <div className="st-board-active-chips">
-          {on.map((kind) => <RemovableChip key={kind.hue} name={removeFilter({ kind: kind.label })} label={kind.label} onRemove={() => toggleKind(query, onQuery, kind.hue)} />)}
-          {sorted && <RemovableChip name={removeChip({ label: SORT_LABELS[query.sort] })} label={SORT_LABELS[query.sort]} onRemove={() => sortBy(query, onQuery, 'roadmap')} />}
+      {removable.length > 0 && (
+        <div ref={chips} className="st-board-active-chips">
+          {removable.map((chip, index) => (
+            <RemovableChip key={chip.key} name={chip.name} label={chip.label} onRemove={() => {
+              chip.remove();
+              handOff(index);
+            }} />
+          ))}
         </div>
       )}
     </div>
   );
+}
+
+// A removed chip hands focus to what now stands in its place among `after()`: the chip that slid in, else the control
+// after the chips.
+export function useFocusHandoff(after) {
+  const [place, setPlace] = useState(null);
+  useLayoutEffect(() => {
+    if (place === null) return;
+    setPlace(null);
+    after()[place]?.focus();
+  }, [place]);
+  return setPlace;
 }
 
 // The whole 44px row height removes it.

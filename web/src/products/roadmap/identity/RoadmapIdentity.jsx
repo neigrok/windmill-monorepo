@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ChevronDown, ChevronLeft } from 'lucide-react';
 import { track } from '../../../telemetry/beacon.js';
@@ -9,14 +9,19 @@ import { CHOSEN_VIEW } from '../room/useRoomView.js';
 import { DEMO_BYLINE, backTo, formatCount, progressLabel } from '../copy.js';
 import './identity.css';
 
+// The tools at the row's end from 744px, Find then `display`, once they stand on the page. They take only the room the row
+// leaves the title, the progress and the view switch.
+export const RowTools = createContext(null);
+
 // The room's row as I.01 and I.02 draw it: the way `back`, the title, a visitor's `guide`, progress, the view switch, then
-// from 744px Find and `display` (Display ⌄ with the Board's kind chips); the room's verbs are the head's. Below
+// from 744px the tools: Find and `display` (Display ⌄ with the Board's kind chips); the room's verbs are the head's. Below
 // `fullDesktop`, the room's reading of its own width, Find folds to an icon.
 export function RoadmapIdentity({
   band, fullDesktop = false, view, role, title, loading = false, back = null, switcher, recovery = null, progress, onSwitchView,
   graphUnavailable = false, onGraphUnavailable, guide = null, sheetGuide = null, guideOpen = false, find, display = null, sheet, onBottom,
 }) {
   const bar = useRef(null);
+  const [tools, setTools] = useState(null);
   const titleButton = useRef(null);
   const [overlay, setOverlay] = useState(null);
   const phone = band === 'phone';
@@ -120,11 +125,14 @@ export function RoadmapIdentity({
         </span>
       )}
       {onSwitchView && <ViewSwitch view={view} onSwitch={onSwitchView} phone={phone} graphUnavailable={graphUnavailable} onGraphUnavailable={onGraphUnavailable} />}
-      {!phone && <>
-        <div className="st-roadmap-space" />
-        {find && <FindStep {...find} folded={!fullDesktop} tooltip={desktop} onExpand={() => verb('find')} />}
-        {display}
-      </>}
+      {!phone && (
+        <RowTools.Provider value={tools}>
+          <div ref={setTools} className="st-roadmap-tools">
+            {find && <FindStep {...find} folded={!fullDesktop} tooltip={desktop} onExpand={() => verb('find')} />}
+            {display}
+          </div>
+        </RowTools.Provider>
+      )}
       {open === 'sheet' && <RoadmapSheet sheet={sheet} guide={sheetGuide} guideOpen={guideOpen} band={band} onClose={close} />}
     </div>
   );
