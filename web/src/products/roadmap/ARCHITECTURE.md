@@ -1637,7 +1637,8 @@ popover 6px under that control and flush with its right edge (I.07): a modal dia
 its first button, keeps Tab inside, holds the room's keys, and closes on Escape, its ×, a press outside it or the
 control pressed again, handing focus back to the control unless the press took it elsewhere. While a visibility write
 is on its way it holds against all four, as the dialog does, so a refusal is said in it. It closes when its control
-stops being drawn, as a head narrowing past 760px folds the icon into its ⋯, which then takes focus. Chosen from a menu
+stops being drawn, as a head narrowing past 760px folds the icon into its ⋯, which then takes focus; held for a write
+it stands at the window's top right instead, and the next fold after the write answers closes it. Chosen from a menu
 row, which hands no control, it is a dialog.
 
 ## Open work

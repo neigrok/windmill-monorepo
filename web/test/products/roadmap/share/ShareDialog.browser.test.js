@@ -240,6 +240,32 @@ test('Chromium: the popover closes when its Share icon stops being drawn, as a n
   });
 });
 
+test('Chromium: held for a write while its Share icon folds away, the popover moves inside the window at its top right and says the refusal there', async (t) => {
+  await visit(t, { visibility: 'public', mine: true }, async (page) => {
+    await page.evaluate(() => { window.hold = true; });
+    await share(page).click();
+    await popover(page).getByRole('button', { name: 'Make private' }).click();
+    await page.waitForFunction(() => typeof window.release === 'function');
+    const top = await popover(page).evaluate((box) => box.getBoundingClientRect().top);
+    await page.evaluate(() => { document.getElementById('share').style.display = 'none'; });
+    await page.setViewportSize({ width: 700, height: 900 });
+    const inside = () => popover(page).evaluate((box, inset) => {
+      const { left, right, top: at } = box.getBoundingClientRect();
+      return { left: left >= inset, right: Math.round(innerWidth - right), top: at };
+    }, 16);
+    await page.waitForFunction(() => document.querySelector('[aria-modal="true"]').getBoundingClientRect().right <= innerWidth - 16);
+    const held = await inside();
+    await page.evaluate(() => window.release(true));
+    const alert = popover(page).getByRole('alert');
+    await alert.waitFor();
+    assert.deepEqual({ held, refused: await inside(), alert: await alert.textContent(), focus: await popover(page).evaluate((box) => box.contains(document.activeElement)) }, {
+      held: { left: true, right: 16, top }, refused: { left: true, right: 16, top }, alert: 'Private refusal text. Try again.', focus: true,
+    });
+    await page.setViewportSize({ width: 701, height: 900 });
+    await popover(page).waitFor({ state: 'detached' });
+  });
+});
+
 test('Chromium: a press on the Share icon while the popover stands closes it without opening it again, and a press on another control keeps that control', async (t) => {
   await visit(t, { visibility: 'public', mine: true }, async (page) => {
     await share(page).click();
