@@ -10,6 +10,11 @@ matching the container does not establish that its inherited text is current.
 
 ## Shared system
 
+- **Bengali has no brand face.** The apps speak Bengali, but Inter (web) and Caveat (journal ink on iOS) carry no
+  Bengali glyphs, so Bengali text draws in the platform's own Bengali face — Kohinoor Bangla on Apple platforms, the
+  system Bengali face on Android, whatever the OS offers on Windows and Linux. It renders without missing glyphs on
+  macOS web, the iOS simulator and Android API 34; no Figma board draws Bengali. Owner: name a Bengali companion face
+  (self-hosted beside Inter) or accept the platform face as canon.
 - **One typeface (owner ruling, 2026-11-30).** Every surface sets its text in one face: Inter on web, the system face
   on iOS and Android, with tabular figures for gym's numerals; code and keys keep a system mono and the journal keeps
   Caveat (`brand-foundations.md`, Type). The six Figma files draw web and iOS boards in Inter (iOS's SF stand-in) and
