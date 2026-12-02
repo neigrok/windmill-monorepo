@@ -164,6 +164,9 @@ credentials and sample counts remain failures.
 [CI](../../.github/workflows/ios.yml) pins Xcode 27.1 and the iOS 27 SDK. Its packages/builds job checks the
 generated registry, tests `WindmillSync`, `WindmillDomain` and `SyncTestingSurface` with the explicit import check,
 checks the App tools and builds SyncProbe; on main it also builds the App in Release for the simulator's arm64 slice. A
+pull request that changes only the App's own files skips the job: `App/Tools/ci_lanes.py packages` names the App files it
+reads (the App's `project.yml`, its tools and the folders SyncProbe compiles), and runs it when the list of changed files
+came back cut off. A
 pull request runs 16 seeds of the replay fuzz, a push to main 128. The App's Release build compiles every Sync
 library for iOS, and its products check that the App's String Catalogs are current ([Localization](App/README.md#localization)). Over
 WindmillKit's build and main's Release build, and on a pull request over the unit lane's Debug build of the App's, its Live
@@ -194,8 +197,8 @@ each; `App/Tools/ci_lanes.py` says what each lane runs:
 | Main and dispatch | `gym-journal`, the unit tests, then the gym, workout and journal classes; `roadmap-shell`, the shell, offline, onboarding and roadmap classes, then SyncProbe's tests |
 | iOS nightly | main's two lanes, and `nightly`: `NightlyFlowTests` and `GymNightlyFlowTests` with `WM_NIGHTLY_UI=1` |
 
-A pull request's lanes each build the App's tests. On main and nightly one job builds them and hands the products and
-their `.xctestrun` to every lane, which runs them with `test-without-building` once its fresh simulator's first-boot
+A pull request's lanes each build the App with the one test bundle they run, and print the build's timing summary. On
+main and nightly one job builds the App with both bundles and hands the products and their `.xctestrun` to every lane, which runs them with `test-without-building` once its fresh simulator's first-boot
 work has settled (the runner's load under 100, at most 25 minutes). A pull request's run and main's hold at
 most three macOS runners at once; nightly's replay fuzz can overlap its three lanes, four at once for a few minutes. A
 newer push cancels a pull request's run; on main a running full suite finishes, and the newest push waits in its place.
@@ -219,7 +222,7 @@ minutes. The lane turns off Spotlight indexing on the runner and logs the runner
 seconds. The unit tests run first, with the app as their host on the fresh device; the UI tests then start from a new
 install and run serially on that UUID, and a result check requires every selected UI test, each smoke method included,
 to run exactly once and pass, or skip for its one reason in `App/Tools/check_ui_results.py`'s `EXPECTED_SKIPS`, a
-fixture the lane does not run. A lane's budget is 60 minutes on a pull request and 110 on main; inside it the unit tests
+fixture the lane does not run. A lane's budget is 60 minutes on a pull request and 135 on main; inside it the unit tests
 stop at 30 and the UI tests at 20 on a pull request and 75 on main, so a stalled run still reports. A failed lane names
 each failed unit and UI test as an error on the run page, prints each failed UI test's app hierarchy at its failure, and
 retains its result bundles and logs, the unit tests' among them, for three days as the run's artifact
