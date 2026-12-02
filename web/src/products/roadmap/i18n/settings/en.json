@@ -13,7 +13,7 @@
   "roadmap.hue.plum": "Plum",
   "roadmap.hue.sky": "Sky",
   "roadmap.hue.terracotta": "Terracotta",
-  "roadmap.reminders.line": "One email on {schedule}, only when a step is ready.",
+  "roadmap.reminders.line": "One email on {schedule}, only when a step is ready and you haven't opened Windmill in three days.",
   "roadmap.reminders.noTimezone": "This browser won't say which timezone you're in, so we can't pick a decent hour to send. Reminders stay off.",
   "roadmap.reminders.privacy": "The email names the tree and up to three of its ready steps, so those titles ride along in ordinary email — and can surface on a lock screen.",
   "roadmap.reminders.saveFailed": "Couldn't save just now — try again.",

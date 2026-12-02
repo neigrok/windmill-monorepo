@@ -103,8 +103,9 @@ matching the container does not establish that its inherited text is current.
     draws the feedback icon beside the seat.
   - The name and key-name fields are the design system's Input, 44px tall on the card, where the boards draw 36px on the
     canvas; Default rest's trigger is the design system's Select, a surface corner, where S.02 draws a pill.
-  - Weekly reminder keeps its privacy line (the email names the tree and up to three steps, which can surface on a lock
-    screen) and, while on, the timezone it sends on, under the one line of purpose S.02 draws.
+  - Weekly reminder's line names both conditions the server sends on, a step ready and three days away from Windmill,
+    where S.02 names the first; under it the row keeps its privacy line (the email names the tree and up to three steps,
+    which can surface on a lock screen) and, while on, the timezone it sends on.
   - *Saved* stands in its row with an olive check in secondary ink; the boards do not draw the outcome line.
   - A connected tool's scope reads as `scopes.js` writes it, lower case (*roadmaps: read, write*), where S.02 capitalises.
   - The confirm's Cancel takes the focus as it opens and shows its focus ring, which S.04c and S.05b/c do not draw.

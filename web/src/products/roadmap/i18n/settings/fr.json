@@ -13,7 +13,7 @@
   "roadmap.hue.plum": "Prune",
   "roadmap.hue.sky": "Ciel",
   "roadmap.hue.terracotta": "Terre cuite",
-  "roadmap.reminders.line": "Un e-mail {schedule}, seulement quand une étape est prête.",
+  "roadmap.reminders.line": "Un e-mail {schedule}, seulement quand une étape est prête et que tu n’as pas ouvert Windmill depuis trois jours.",
   "roadmap.reminders.noTimezone": "Ce navigateur n’indique pas ton fuseau horaire, nous ne pouvons donc pas choisir une heure convenable pour l’envoi. Les rappels restent désactivés.",
   "roadmap.reminders.privacy": "L’e-mail nomme l’arbre et jusqu’à trois de ses étapes disponibles, ces titres voyagent donc dans un e-mail ordinaire — et peuvent apparaître sur un écran verrouillé.",
   "roadmap.reminders.saveFailed": "Impossible d’enregistrer pour l’instant — réessaie.",

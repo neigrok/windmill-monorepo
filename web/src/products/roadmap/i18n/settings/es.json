@@ -13,7 +13,7 @@
   "roadmap.hue.plum": "Ciruela",
   "roadmap.hue.sky": "Cielo",
   "roadmap.hue.terracotta": "Terracota",
-  "roadmap.reminders.line": "Un correo {schedule}, solo cuando hay un paso disponible.",
+  "roadmap.reminders.line": "Un correo {schedule}, solo cuando hay un paso disponible y no has abierto Windmill en tres días.",
   "roadmap.reminders.noTimezone": "Este navegador no dice en qué zona horaria estás, así que no podemos elegir una hora razonable para enviarlos. Los recordatorios siguen desactivados.",
   "roadmap.reminders.privacy": "El correo nombra el árbol y hasta tres de sus pasos disponibles, así que esos títulos viajan en un correo normal y pueden aparecer en una pantalla bloqueada.",
   "roadmap.reminders.saveFailed": "No se pudo guardar ahora; vuelve a intentarlo.",

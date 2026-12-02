@@ -13,7 +13,7 @@
   "roadmap.hue.plum": "Ameixa",
   "roadmap.hue.sky": "Céu",
   "roadmap.hue.terracotta": "Terracota",
-  "roadmap.reminders.line": "Um e-mail {schedule}, só quando há uma etapa pronta.",
+  "roadmap.reminders.line": "Um e-mail {schedule}, só quando há uma etapa pronta e você não abre o Windmill há três dias.",
   "roadmap.reminders.noTimezone": "Este navegador não informa seu fuso horário, então não conseguimos escolher um horário razoável para enviar. Os lembretes ficam desligados.",
   "roadmap.reminders.privacy": "O e-mail cita a árvore e até três etapas prontas dela, então esses títulos vão num e-mail comum — e podem aparecer numa tela bloqueada.",
   "roadmap.reminders.saveFailed": "Não foi possível salvar agora — tente de novo.",

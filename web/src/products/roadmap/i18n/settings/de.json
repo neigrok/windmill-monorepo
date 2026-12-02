@@ -13,7 +13,7 @@
   "roadmap.hue.plum": "Pflaume",
   "roadmap.hue.sky": "Himmel",
   "roadmap.hue.terracotta": "Terrakotta",
-  "roadmap.reminders.line": "Eine E-Mail, {schedule}, nur wenn ein Schritt ansteht.",
+  "roadmap.reminders.line": "Eine E-Mail, {schedule}, nur wenn ein Schritt ansteht und du Windmill drei Tage nicht geöffnet hast.",
   "roadmap.reminders.noTimezone": "Dieser Browser verrät nicht, in welcher Zeitzone du bist, daher können wir keine passende Uhrzeit zum Senden wählen. Erinnerungen bleiben aus.",
   "roadmap.reminders.privacy": "Die E-Mail nennt den Baum und bis zu drei Schritte, die darin als Nächstes anstehen — diese Titel reisen also in einer gewöhnlichen E-Mail mit und können auf einem Sperrbildschirm erscheinen.",
   "roadmap.reminders.saveFailed": "Speichern hat gerade nicht geklappt — versuch es noch einmal.",

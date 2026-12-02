@@ -13,7 +13,7 @@
   "roadmap.hue.plum": "Plum",
   "roadmap.hue.sky": "Langit",
   "roadmap.hue.terracotta": "Terakota",
-  "roadmap.reminders.line": "Satu email {schedule}, hanya saat ada langkah yang siap.",
+  "roadmap.reminders.line": "Satu email {schedule}, hanya saat ada langkah yang siap dan kamu belum membuka Windmill selama tiga hari.",
   "roadmap.reminders.noTimezone": "Browser ini tidak memberi tahu zona waktumu, jadi kami tidak bisa memilih jam yang pantas untuk mengirim. Pengingat tetap nonaktif.",
   "roadmap.reminders.privacy": "Email itu menyebut nama pohon dan hingga tiga langkahnya yang siap, jadi judul-judul itu ikut terkirim lewat email biasa — dan bisa muncul di layar kunci.",
   "roadmap.reminders.saveFailed": "Tidak bisa menyimpan barusan — coba lagi.",
