@@ -9,7 +9,6 @@ import {
   openTreeLabel,
   treeBand,
   treeLine,
-  openTreeStated,
   treeState,
   treeProgress,
   TREE_TOAST,
@@ -70,7 +69,7 @@ import {
   COMPOSER,
   PICKER,
   WORKSPACE,
-  NOTE_EDITOR,
+  LINK_EDITOR,
   BULK,
   selectedCount,
   selectingAnnouncement,
@@ -240,30 +239,23 @@ test('copy — an emptied column names its way out: the search, the kinds or bot
 });
 
 test('copy — the step page and modal', async () => {
-  const { STEP_DETAIL, prerequisitesTally, backTo } = await import('../../../src/products/roadmap/copy.js');
+  const { STEP_DETAIL, backTo } = await import('../../../src/products/roadmap/copy.js');
   assert.deepEqual(STEP_DETAIL, {
     select: 'Select',
-    sections: { overview: 'Overview', workspace: 'Workspace', history: 'History' },
-    stepLinks: 'Step links',
+    sections: { history: 'History' },
     prerequisites: 'Prerequisites',
     unlocks: 'Unlocks',
     complete: 'Complete',
     reset: 'Reset',
     close: 'Close',
     more: 'More',
-    back: 'Back',
     copyLink: 'Copy link',
     openInGraph: 'Open in Graph',
     deleteStep: 'Delete step',
-    editNote: 'Edit note',
-    viewBranch: 'View branch',
-    subtasks: 'Subtasks',
-    addSubtask: 'Add subtask',
-    subtaskOffer: { body: 'All subtasks done', action: 'Complete step' },
+    subtaskOffer: { body: 'All subtasks done' },
     unnamed: 'Unnamed step',
   });
-  assert.deepEqual([prerequisitesTally({ done: 1, total: 2 }), prerequisitesTally({ done: 1200, total: 3200 }), backTo({ screen: 'Learn to sail' })],
-    ['1 / 2', '1,200 / 3,200', 'Back to Learn to sail']);
+  assert.equal(backTo({ screen: 'Learn to sail' }), 'Back to Learn to sail');
 });
 
 test('copy — delete confirmation and completion name the step', () => {
@@ -378,14 +370,8 @@ test('copy — edit and workspace labels match the wave 5 contract', () => {
     removeLink: 'Remove link',
     removeSubtask: 'Remove subtask',
   });
-  assert.deepEqual(NOTE_EDITOR, {
-    title: 'Edit note',
+  assert.deepEqual(LINK_EDITOR, {
     cancel: 'Cancel',
-    save: 'Save',
-    bold: 'Bold',
-    italic: 'Italic',
-    link: 'Link',
-    list: 'List',
     text: 'Text',
     url: 'URL',
     urlPlaceholder: 'Paste or type URL',
@@ -411,11 +397,9 @@ test('Board shortcuts title is pinned copy', () => {
   assert.equal(SHORTCUTS_TITLE, 'Keyboard shortcuts · Board');
 });
 
-test('approved workspace gaps have one pinned string each', async () => {
-  const { WORKSPACE_EMPTY, NEW_LINK, HISTORY_EMPTY } = await import('../../../src/products/roadmap/copy.js');
-  assert.deepEqual(WORKSPACE_EMPTY, { body: 'Add something for this step.', addNote: 'Add note' });
-  assert.deepEqual(NEW_LINK, { title: 'New link' });
-  assert.equal(HISTORY_EMPTY, 'No changes yet');
+test('an empty note offers one pinned string', async () => {
+  const { WORKSPACE_EMPTY } = await import('../../../src/products/roadmap/copy.js');
+  assert.deepEqual(WORKSPACE_EMPTY, { addNote: 'Add note' });
 });
 
 test('copy — roadmap verbs and sheet labels match the head\'s words (Roadmap I.05, I.06)', () => {
@@ -580,14 +564,6 @@ test('the toast of an attach, a detach and a write that could not be made', () =
     attached: 'Tree attached', detached: 'Tree detached', detachedMarkBack: 'Tree detached · your mark is back',
     failed: 'Couldn’t change the tree. Try again.',
   });
-});
-
-test('the Tree row that goes in is named by what its press does, then what it shows', () => {
-  const { open, complete, empty, loop } = openedTrees();
-  assert.deepEqual([open, complete, empty, loop].map((opening) => openTreeStated(opening, 'My year')), [
-    'Open Learn to sail · 3 of 8 done', 'Open Learn to sail · 12 of 12 done', 'Open Learn to sail · No steps',
-    'Open Learn to sail · 3 of 8 done · opens My year back',
-  ]);
 });
 
 test('where Complete sat: what completes the step, by its column and what its tree has come to', () => {

@@ -37,6 +37,10 @@ export function StepDraftProvider({ dataScope, store: suppliedStore, children })
   const focusState = useRef(null);
   const returnTimer = useRef(null);
   const copyAttempt = useRef(0);
+  // The page's other drafts the leave question guards as it guards the shared field's, such as the note's source: each
+  // `{ dirty(), discard(), focus(), event(step) }`, held while it is open (`holdDraft`).
+  const holds = useRef(new Set());
+  const dirtyHold = () => [...holds.current].find((hold) => hold.dirty()) ?? null;
   const current = () => store.getSnapshot();
   const event = (step, field = current()?.draft.field) => {
     if (!field) return;
@@ -71,9 +75,10 @@ export function StepDraftProvider({ dataScope, store: suppliedStore, children })
       if (control && !control.closest('[inert]')) control.focus({ preventScroll: true });
     });
   };
-  const finishEditor = (token) => {
+  // A field left by a press elsewhere leaves focus where that press put it.
+  const finishEditor = (token, { restore = true } = {}) => {
     const held = current();
-    if (store.clear(token)) restoreLauncher(held);
+    if (store.clear(token) && restore) restoreLauncher(held);
   };
   const openRecovery = (element = document.activeElement) => {
     const held = current();
@@ -100,6 +105,11 @@ export function StepDraftProvider({ dataScope, store: suppliedStore, children })
     pending.current = null;
     setDecision(null);
     held?.cancel?.();
+    if (held?.mode === 'hold') {
+      held.hold.event('keep');
+      requestAnimationFrame(() => held.hold.focus());
+      return;
+    }
     if (held?.mode === 'retained') recoverEvent('keep');
     else event('keep');
     requestAnimationFrame(() => { if (current()?.token === held?.slotToken) restoreField(); });
@@ -109,6 +119,12 @@ export function StepDraftProvider({ dataScope, store: suppliedStore, children })
     if (!held) return;
     pending.current = null;
     setDecision(null);
+    if (held.mode === 'hold') {
+      held.hold.discard();
+      held.hold.event('discard');
+      held.proceed?.();
+      return;
+    }
     const valid = store.clear(held.slotToken);
     if (!valid) { held.cancel?.(); return; }
     setRecovery(null);
@@ -129,12 +145,20 @@ export function StepDraftProvider({ dataScope, store: suppliedStore, children })
   useLayoutEffect(() => registerNavigationGuard({
     blocked: (context) => {
       const held = current();
-      return held?.mode === 'active' || (held?.mode === 'retained' && context.kind === 'sign-out');
+      return held?.mode === 'active' || (held?.mode === 'retained' && context.kind === 'sign-out') || dirtyHold() !== null;
     },
     onBlocked: ({ token, context, proceed, cancel }) => {
       const held = current();
-      if (!held) { proceed(); return; }
-      if (held.mode === 'active' && !held.draft.dirty) { store.clear(held.token); proceed(); return; }
+      if (!held || (held.mode === 'active' && !held.draft.dirty)) {
+        if (held) store.clear(held.token);
+        const hold = dirtyHold();
+        if (!hold) { proceed(); return; }
+        const next = { token, hold, mode: 'hold', context, proceed, cancel };
+        pending.current = next;
+        setDecision(next);
+        hold.event('guard');
+        return;
+      }
       captureField();
       if (held.mode === 'retained') focusState.current = { element: document.activeElement };
       const next = { token, slotToken: held.token, field: held.draft.field, mode: held.mode, context, proceed, cancel };
@@ -155,7 +179,7 @@ export function StepDraftProvider({ dataScope, store: suppliedStore, children })
   }), [store]);
 
   useEffect(() => {
-    if (scope.phase === 'ready' && slot) return;
+    if (scope.phase === 'ready' && (slot || pending.current?.mode === 'hold')) return;
     pending.current?.cancel?.();
     pending.current = null;
     setDecision(null);
@@ -170,7 +194,7 @@ export function StepDraftProvider({ dataScope, store: suppliedStore, children })
   useEffect(() => {
     const leave = (event) => {
       const held = current();
-      if (!held || (!held.draft.dirty && held.mode !== 'retained')) return;
+      if ((!held || (!held.draft.dirty && held.mode !== 'retained')) && !dirtyHold()) return;
       event.preventDefault(); event.returnValue = '';
     };
     window.addEventListener('beforeunload', leave);
@@ -254,6 +278,10 @@ export function StepDraftProvider({ dataScope, store: suppliedStore, children })
       } });
     },
     finish: finishEditor,
+    holdDraft: (hold) => {
+      holds.current.add(hold);
+      return () => holds.current.delete(hold);
+    },
     adopt: (token, returnToken) => {
       if (!store.adopt(token, returnToken)) return false;
       clearTimeout(returnTimer.current);
@@ -272,7 +300,7 @@ export function StepDraftProvider({ dataScope, store: suppliedStore, children })
     {children}
     {slot && recovery === slot.token && <DraftRecovery theme={theme} slot={slot} copyState={copyState} returnState={returnState} onClose={closeRecovery}
       onCopy={copy} onDiscard={askDiscard} onReturn={returnToStep} covered={!!decision} />}
-    {slot && decision?.slotToken === slot.token && <DraftDecision theme={theme} retained={decision.mode === 'retained'} onKeep={keep} onDiscard={discard} />}
+    {decision && (decision.mode === 'hold' || decision.slotToken === slot?.token) && <DraftDecision theme={theme} retained={decision.mode === 'retained'} onKeep={keep} onDiscard={discard} />}
   </DraftContext.Provider>;
 }
 

@@ -100,9 +100,11 @@ hostTest('Chromium: Graph document completion and Undo recover focus to their st
   try {
     await page.evaluate(() => window.scene.activate('wind'));
     await page.getByRole('button', { name: 'Complete', exact: true }).click();
-    await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await page.waitForFunction(() => document.activeElement?.matches('.st-board-step-status'));
-    assert.equal(await page.locator('.st-board-step-status-label').textContent(), 'Up next');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.locator('.st-board-step-status--upNext').waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches('.st-board-step-status'));
+    assert.equal(await page.locator('.st-board-step-status').textContent(), 'Up next');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

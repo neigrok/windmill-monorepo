@@ -19,7 +19,7 @@ for (const width of [320, 390, 744, 1024, 1440]) {
         assert.equal(await page.locator('.st-product-canvas').evaluate((element) => element.inert), true);
         assert.equal(await step.getAttribute('aria-modal'), null);
         assert.equal(await step.getByRole('tablist').count(), 0);
-        assert.equal(await page.locator('.st-board-workspace').count(), role === 'owner' ? 1 : 0);
+        assert.equal(await page.locator('.st-step-private').count(), role === 'owner' ? 1 : 0);
         await step.focus();
         await page.keyboard.press('Escape');
         await step.waitFor({ state: 'detached' });
@@ -32,7 +32,7 @@ for (const width of [320, 390, 744, 1024, 1440]) {
   }
 }
 
-hostTest('Chromium: Enter belongs to the selected Graph canvas; Shell and Coach retain their own keyboard', async () => {
+hostTest('Chromium: Enter belongs to the selected Graph canvas; the Shell keeps its own keyboard, and the page draws no Coach slot', async () => {
   const { page, errors } = await openHost({ width: 1440, shell: true });
   try {
     await page.evaluate(() => window.scene.select('wind'));
@@ -40,13 +40,11 @@ hostTest('Chromium: Enter belongs to the selected Graph canvas; Shell and Coach 
     await page.keyboard.press('Enter');
     const step = page.getByRole('article', { name: 'Read the wind', exact: true });
     await step.waitFor();
-    const coach = page.getByRole('button', { name: 'Collapse Coach' });
-    await coach.focus();
+    await page.getByRole('link', { name: 'Home', exact: true }).focus();
     await page.keyboard.press('Escape');
     assert.equal(await step.count(), 1);
-    await page.keyboard.press('Enter');
-    await page.getByRole('button', { name: 'Expand Coach' }).waitFor();
     assert.equal(await page.locator('.wm-shell').evaluate((shell) => shell.closest('[inert]') === null), true);
+    assert.equal(await page.locator('.st-step-coach, .st-step-phone-coach, [aria-label="Collapse Coach"], [aria-label="Expand Coach"]').count(), 0);
     assert.equal(await page.locator('article').count(), 1);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
@@ -58,7 +56,7 @@ hostTest('Chromium: Graph document keeps the complete edit contract and held del
     await page.evaluate(() => window.scene.activate('wind'));
     await page.getByRole('button', { name: 'Edit name', exact: true }).click();
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Read gusts');
-    await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+    await page.getByRole('textbox', { name: 'Name', exact: true }).press('Enter');
     await page.getByRole('article', { name: 'Read gusts', exact: true }).waitFor();
     await page.getByRole('button', { name: STEP_DETAIL.more, exact: true }).click();
     await page.getByRole('menuitem', { name: STEP_DETAIL.deleteStep, exact: true }).click();
@@ -113,7 +111,7 @@ for (const surface of ['tree', 'board']) {
         windmillHistory: { chain: entry.state.windmillHistory.chain, position: 0, entryId: entry.state.windmillHistory.entryId },
       };
       assert.deepEqual(entry.state, expectedState);
-      await step.getByRole('button', { name: STEP_DETAIL.close, exact: true }).click();
+      await page.getByRole('button', { name: STEP_DETAIL.close, exact: true }).click();
       await step.waitFor({ state: 'detached' });
       await page.waitForFunction(() => document.activeElement?.matches('.st-roadmap-identity'));
       assert.deepEqual(await page.evaluate(() => [location.hash, history.state, history.length]),
@@ -123,7 +121,7 @@ for (const surface of ['tree', 'board']) {
   });
 }
 
-hostTest('Chromium: a delayed copy result cannot announce on a later step or steal Coach focus', async () => {
+hostTest('Chromium: a delayed copy result cannot announce on a later step or steal focus', async () => {
   const { page, errors } = await openHost({ width: 1440 });
   try {
     await page.evaluate(() => {
@@ -132,13 +130,14 @@ hostTest('Chromium: a delayed copy result cannot announce on a later step or ste
     });
     await page.getByRole('button', { name: STEP_DETAIL.more, exact: true }).click();
     await page.getByRole('menuitem', { name: STEP_DETAIL.copyLink, exact: true }).click();
-    await page.locator('.st-board-step-row').filter({ hasText: 'Leave the dock' }).click();
+    await page.getByRole('button', { name: /^Opens/ }).click();
+    await page.getByRole('link', { name: /^Leave the dock,/ }).click();
     await page.getByRole('article', { name: 'Leave the dock', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Collapse Coach' }).focus();
+    await page.getByRole('button', { name: STEP_DETAIL.openInGraph, exact: true }).focus();
     await page.evaluate(() => window.finishCopy());
     await page.waitForFunction(() => window.events.some(({ name, props }) => name === 'roadmap_board_step_action' && props.action === 'copyLink' && props.outcome === 'ok'));
     assert.equal(await page.locator('.st-graph-toast').count(), 0);
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Collapse Coach');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), STEP_DETAIL.openInGraph);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -157,11 +156,11 @@ for (const options of [
       await page.evaluate(() => window.scene.activate('wind'));
       const step = page.getByRole('article', { name: 'Read the wind', exact: true });
       await step.waitFor();
-      assert.equal(await step.locator('.st-board-workspace').count(), 0);
+      assert.equal(await page.locator('.st-step-private').count(), 0);
       assert.equal(await step.getByRole('button', { name: 'Edit name', exact: true }).count(), 0);
       assert.equal(await page.getByText('Private preparation note', { exact: true }).count(), 0);
       assert.equal(await page.getByText('Private task', { exact: true }).count(), 0);
-      assert.equal(await step.locator('.st-step-history-section').count(), 1);
+      assert.equal(await step.locator('.st-step-relations').count(), 1);
       assert.deepEqual(requests.filter((path) => path.endsWith('/guides')), []);
       assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_board_workspace')), []);
       assert.equal(await page.evaluate(() => JSON.stringify([window.events, window.issues]).includes('Private')), false);
@@ -176,7 +175,8 @@ hostTest('Chromium: reader history describes a completion snapshot without attri
   try {
     await page.evaluate(() => window.scene.activate('course'));
     await page.getByRole('article', { name: 'Choose a course', exact: true }).waitFor();
-    assert.deepEqual(await page.locator('.st-board-workspace-event > span:not(.st-event-avatar)').allTextContents(), ['Choose a course completed']);
+    await page.getByRole('button', { name: /^History/ }).click();
+    assert.deepEqual(await page.locator('.st-step-history-sentence').allTextContents(), ['Choose a course completed']);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -186,15 +186,17 @@ hostTest('Chromium: demotion revokes completion Undo without a progress write or
   try {
     await page.evaluate(() => window.scene.activate('wind'));
     await page.getByRole('button', { name: 'Complete', exact: true }).click();
-    await page.locator('.st-board-step-undo').waitFor();
+    const undo = page.locator('.st-board-toast-undo');
+    await undo.waitFor();
     await page.evaluate(() => {
       window.progressWrites = [];
       const mark = window.session.markProgress.bind(window.session);
       window.session.markProgress = (...args) => { window.progressWrites.push(args); return mark(...args); };
       window.dispatchEvent(new CustomEvent('wm-edit-forbidden', { detail: { code: 'not-yours' } }));
     });
-    await page.locator('.st-board-step-undo').waitFor({ state: 'detached' });
-    assert.equal(await page.getByRole('button', { name: 'Reset', exact: true }).count(), 0);
+    await page.getByRole('button', { name: 'Reset', exact: true }).waitFor({ state: 'detached' });
+    await undo.click();
+    await undo.waitFor({ state: 'detached' });
     assert.deepEqual(await page.evaluate(() => window.progressWrites), []);
     assert.deepEqual(await page.evaluate(() => window.events.filter(({ name, props }) => name === 'roadmap_board_step_action' && props.action === 'undo')), []);
     assert.deepEqual(errors, []);
@@ -207,10 +209,10 @@ hostTest('Chromium: demotion closes private note editing while preserving stored
   try {
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('windmill:workspace:t_sail'))), workspace);
     await page.evaluate(() => window.scene.activate('wind'));
-    await page.locator('.st-board-workspace-note-heading').getByRole('button', { name: 'Edit', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Note', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Edit note', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Note', exact: true }).fill('Written as the owner, then demoted');
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('wm-edit-forbidden', { detail: { code: 'not-yours' } })));
-    await page.locator('.st-board-workspace, .st-board-note-editor').waitFor({ state: 'detached' });
+    await page.locator('.st-step-private').waitFor({ state: 'detached' });
     assert.equal(await page.getByText('Private preparation note', { exact: true }).count(), 0);
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('windmill:workspace:t_sail'))), workspace);
     await page.getByRole('article').focus();
@@ -226,24 +228,19 @@ for (const width of [390, 744, 1440]) {
     const { page, errors } = await openHost({ width, shell: true });
     try {
       await page.evaluate(() => window.scene.activate('wind'));
-      const attach = page.getByRole('button', { name: 'Attach a tree', exact: true });
-      await attach.click();
+      await page.getByRole('button', { name: STEP_DETAIL.more, exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Attach a tree', exact: true }).click();
       const picker = page.getByRole('dialog', { name: 'Attach a tree', exact: true });
       await picker.waitFor();
       assert.equal(await page.locator('.wm-head').evaluate((node) => !!node.closest('[inert]')), true);
-      if (width > 390) {
-        assert.equal(await page.locator('.st-step-coach').evaluate((node) => !!node.closest('[inert]')), true);
-        await assert.rejects(page.locator('.st-step-coach button').click({ timeout: 500 }), /Timeout/);
-      }
+      await assert.rejects(page.locator('.st-step-back').click({ timeout: 500 }), /Timeout/);
       await page.keyboard.press('Tab');
       assert.equal(await picker.evaluate((node) => node.contains(document.activeElement)), true);
       await page.keyboard.press('Escape');
       await picker.waitFor({ state: 'detached' });
-      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Attach a tree');
+      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More');
       assert.equal(await page.locator('.wm-head').evaluate((node) => !!node.closest('[inert]')), false);
       assert.equal(await page.locator('.st-product-canvas').evaluate((node) => node.inert), true);
-      if (width > 390) assert.equal(await page.locator('.st-step-coach').evaluate((node) => !!node.closest('[inert]')), false);
-      assert.deepEqual(await page.evaluate(() => window.events.filter(({ props }) => props.action === 'collapseCoach' || props.action === 'expandCoach')), []);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
@@ -262,16 +259,17 @@ hostTest('Chromium: the first tablet node tap after remove-link mode opens the s
   } finally { await page.close(); }
 });
 
-hostTest('Chromium: Open in Graph focuses its canvas and View branch reveals the existing Board filter', async () => {
+hostTest('Chromium: Open in Graph focuses its canvas and Show on Board reveals the existing Board filter', async () => {
   const { page, errors } = await openHost({ width: 1440, surface: 'board', broad: true });
   try {
     await page.locator('.st-board-card[data-step-id="wind"]').click();
-    await page.locator('.st-step-toolbar').getByRole('button', { name: STEP_DETAIL.openInGraph, exact: true }).click();
+    await page.locator('.st-step-bar').getByRole('button', { name: STEP_DETAIL.openInGraph, exact: true }).click();
     await page.getByRole('article').waitFor({ state: 'detached' });
     await page.waitForFunction(() => document.activeElement?.matches('canvas[data-graph-focus]'));
     assert.equal(await page.locator('.st-roadmap-identity').getAttribute('data-view'), 'tree');
     await page.keyboard.press('Enter');
-    await page.getByRole('button', { name: STEP_DETAIL.viewBranch, exact: true }).click();
+    await page.getByRole('button', { name: /^Branch/ }).click();
+    await page.getByRole('button', { name: 'Show on Board', exact: true }).click();
     await page.getByRole('article').waitFor({ state: 'detached' });
     await page.locator('.st-roadmap-identity[data-view="board"]').waitFor();
     await page.locator('.st-board-card[data-step-id="knots"]').waitFor({ state: 'detached' });

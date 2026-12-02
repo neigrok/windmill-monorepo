@@ -94,5 +94,8 @@
   "roadmap.scene.subtaskCourse": "স্থির পথ ধরে রাখা",
   "roadmap.scene.subtaskCross": "বাতাস পেরোনো",
   "roadmap.scene.subtaskChain": "পরপর বারোবার দিক বদল",
-  "roadmap.scene.stepNote": "যেদিকে যেতে চান সেদিকে তাকান। নৌকা আপনার চোখকে অনুসরণ করে।"
+  "roadmap.scene.stepNote": "যেদিকে যেতে চান সেদিকে তাকান। নৌকা আপনার চোখকে অনুসরণ করে।",
+  "roadmap.step.myWorkspace": "আমার কাজের জায়গা",
+  "roadmap.step.opensCount": "{count, plural, one {#টি ধাপ} other {#টি ধাপ}}",
+  "roadmap.step.requiresDone": "{total}টির মধ্যে {done}টি সম্পন্ন"
 }

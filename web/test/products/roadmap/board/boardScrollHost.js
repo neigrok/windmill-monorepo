@@ -95,22 +95,25 @@ function inView(scroller) {
 }
 
 // Moves the scroller to top, then watches every frame for a second: the most any card in view moved between two frames,
-// how often the rendered cards changed, which is the window settling, and how far each run then stood off its place.
+// how often the rendered cards changed from those before the move, which is the window following the view and settling,
+// and how far each run then stood off its place.
 window.holdStill = async (top) => {
   const scroller = window.scrollers()[0];
+  const renderedCards = () => [...scroller.querySelectorAll('.st-board-card')].map((card) => card.dataset.stepId).join();
+  let renderedBefore = renderedCards();
   scroller.scrollTop = top;
   await frame();
   const from = scroller.scrollTop;
   let last = inView(scroller);
   let worst = 0;
-  let changes = 0;
-  let renderedBefore = [...scroller.querySelectorAll('.st-board-card')].map((card) => card.dataset.stepId).join();
+  let changes = renderedCards() === renderedBefore ? 0 : 1;
+  renderedBefore = renderedCards();
   for (let count = 0; count < 60; count += 1) {
     await frame();
     const now = inView(scroller);
     for (const [id, at] of now) if (last.has(id)) worst = Math.max(worst, Math.abs(at - last.get(id)));
     last = now;
-    const rendered = [...scroller.querySelectorAll('.st-board-card')].map((card) => card.dataset.stepId).join();
+    const rendered = renderedCards();
     if (rendered !== renderedBefore) changes += 1;
     renderedBefore = rendered;
   }

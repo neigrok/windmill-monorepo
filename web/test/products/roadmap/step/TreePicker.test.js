@@ -168,16 +168,24 @@ const calls = (page) => page.evaluate(() => window.calls ?? []);
 const events = (page) => page.evaluate(() => (window.events ?? []).filter((line) => line.startsWith('roadmap_tree_attach')));
 const reports = (page) => page.evaluate(() => window.reports ?? []);
 const focused = (page) => page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent.trim().slice(0, 40));
-const treeSection = (page) => page.evaluate(() => {
-  const section = document.querySelector('.st-board-step-relations--tree');
-  if (!section) return null;
-  return {
-    heading: [...section.querySelectorAll('h3 > span')].map((part) => part.textContent),
-    controls: [...section.querySelectorAll('.st-board-step-icon-button')].map((button) => button.getAttribute('aria-label')),
-    row: section.querySelector('.st-board-step-tree-title')?.textContent ?? null,
-    rule: section.querySelector('.st-board-step-tree-rule')?.textContent ?? null,
-  };
-});
+// The tree a step opens as its page says it: the meta line's count, the step's verb, and the tree's rows in ⋯.
+const treeSection = async (page) => {
+  const parts = await page.evaluate(() => ({
+    count: document.querySelector('.st-step-count')?.textContent ?? null,
+    verb: document.querySelector('.st-step-verb')?.textContent ?? null,
+  }));
+  const more = page.getByRole('button', { name: 'More', exact: true });
+  if (await more.count() === 0) return { ...parts, menu: null };
+  await more.click();
+  const menu = (await page.getByRole('menuitem').allTextContents()).filter((item) => /tree/i.test(item));
+  await page.keyboard.press('Escape');
+  await page.getByRole('menu').waitFor({ state: 'detached' });
+  return { ...parts, menu };
+};
+const treeMenu = async (page, item) => {
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: item, exact: true }).click();
+};
 const picker = (page) => page.evaluate(() => {
   const region = document.querySelector('.st-board-tree-picker');
   if (!region) return null;
@@ -192,7 +200,7 @@ const picker = (page) => page.evaluate(() => {
     commit: [...region.querySelectorAll('.st-board-picker-actions .st-board-step-action--primary')].map((button) => `${button.textContent}${button.disabled ? ' (disabled)' : ''}`),
   };
 });
-const attachATree = (page) => page.getByRole('button', { name: 'Attach a tree' }).click();
+const attachATree = (page) => treeMenu(page, 'Attach a tree');
 const listed = (page) => page.locator('.st-board-tree-picker [role="radio"]').first().waitFor();
 const SAIL_ROWS = ['○ Learn to sail · 3 of 8 done', '○ Reading list · 12 of 12 done', '○ Untitled roadmap · No steps'];
 const FORK_LINE = ['Someone else’s roadmap? Fork it first — the copy is yours.'];
@@ -200,10 +208,10 @@ const FORK_LINE = ['Someone else’s roadmap? Fork it first — the copy is your
 for (const viewport of [DESKTOP, PHONE]) {
   const band = viewport === PHONE ? 'phone' : 'desktop';
 
-  test(`${band}: the holder’s ordinary step says Tree · None with a +; its picker lists their other trees, one choice, and Attach sets the tree`, async () => {
+  test(`${band}: the holder’s ordinary step offers Attach a tree in ⋯; its picker lists their other trees, one choice, and Attach sets the tree`, async () => {
     const errors = [];
     const page = await openStep(viewport, {}, errors);
-    assert.deepEqual(await treeSection(page), { heading: ['Tree', 'None'], controls: ['Attach a tree'], row: null, rule: null });
+    assert.deepEqual(await treeSection(page), { count: null, verb: 'Reset', menu: ['Attach a tree'] });
 
     await attachATree(page);
     await listed(page);
@@ -225,15 +233,15 @@ for (const viewport of [DESKTOP, PHONE]) {
 
     await page.getByRole('button', { name: 'Attach', exact: true }).click();
     await page.locator('.st-board-tree-picker').waitFor({ state: 'detached' });
-    await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Tree actions');
-    assert.deepEqual(await treeSection(page), { heading: ['Tree'], controls: ['Tree actions'], row: 'Learn to sail', rule: 'Done when every step in Learn to sail is done.' });
+    await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More');
+    assert.deepEqual(await treeSection(page), { count: '3 of 8 done', verb: 'Open tree', menu: ['Change tree', 'Detach tree'] });
     assert.deepEqual(await calls(page), ['list', 'set sail t_sail']);
     assert.deepEqual(await events(page), [`roadmap_tree_attach {"step":"open","band":"${band}","view":"board","place":"account"}`]);
     assert.deepEqual(errors, []);
     await page.context().close();
   });
 
-  test(`${band}: Escape, Cancel and a press beside the modal leave the picker before the step, and focus returns to the +`, async () => {
+  test(`${band}: Escape, Cancel and a press beside the modal leave the picker before the step, and focus returns to ⋯`, async () => {
     const errors = [];
     const page = await openStep(viewport, {}, errors);
 
@@ -241,14 +249,14 @@ for (const viewport of [DESKTOP, PHONE]) {
     await listed(page);
     await page.keyboard.press('Escape');
     await page.locator('.st-board-tree-picker').waitFor({ state: 'detached' });
-    await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Attach a tree');
+    await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More');
     assert.equal(await page.locator('.st-board-step-layer').count(), 1);
 
     await attachATree(page);
     await listed(page);
     await page.getByRole('button', { name: band === 'phone' ? 'Cancel' : 'Back to Learn to sail' }).click();
     await page.locator('.st-board-tree-picker').waitFor({ state: 'detached' });
-    await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Attach a tree');
+    await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More');
     if (band === 'desktop') {
       await attachATree(page);
       await listed(page);
@@ -258,7 +266,7 @@ for (const viewport of [DESKTOP, PHONE]) {
       await listed(page);
       await page.mouse.click(20, 400);
       await page.locator('.st-board-tree-picker').waitFor({ state: 'detached' });
-      await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Attach a tree');
+      await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More');
       assert.equal(await page.locator('.st-board-step-layer').count(), 1);
     }
     assert.deepEqual((await calls(page)).filter((line) => line !== 'list'), []);
@@ -270,30 +278,12 @@ for (const viewport of [DESKTOP, PHONE]) {
     await page.context().close();
   });
 
-  test(`${band}: the Tree heading’s ⋯ changes the tree from the picker with the current one chosen, and detaches with nothing asked`, async () => {
+  test(`${band}: ⋯ changes the tree from the picker with the current one chosen, and detaches with nothing asked`, async () => {
     const errors = [];
     const page = await openStep(viewport, { steps: myYear({ opens: 't_sail' }), opens: opened('t_sail') }, errors);
-    assert.deepEqual(await treeSection(page), { heading: ['Tree'], controls: ['Tree actions'], row: 'Learn to sail', rule: 'Done when every step in Learn to sail is done.' });
+    assert.deepEqual(await treeSection(page), { count: '3 of 8 done', verb: 'Open tree', menu: ['Change tree', 'Detach tree'] });
 
-    await page.getByRole('button', { name: 'Tree actions' }).click();
-    const rows = band === 'phone' ? page.locator('.st-board-sheet--tree .st-board-tree-sheet-row') : page.getByRole('menuitem');
-    assert.deepEqual(await rows.allTextContents(), ['Change tree', 'Detach tree']);
-    assert.equal(await page.locator(band === 'phone' ? '.st-board-tree-sheet-footnote' : '.st-board-step-tree-footnote').textContent(),
-      'Learn to sail stays. This step becomes ordinary; your Done mark returns.');
-    if (band === 'phone') {
-      assert.equal(await page.getByRole('dialog', { name: 'Learn to sail' }).locator('.st-board-tree-sheet-eyebrow').textContent(), 'Tree');
-    } else {
-      assert.equal(await focused(page), 'Change tree');
-      await page.keyboard.press('ArrowDown');
-      assert.equal(await focused(page), 'Detach tree');
-    }
-    await page.keyboard.press('Escape');
-    await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Tree actions');
-    assert.equal(await rows.count(), 0);
-    assert.equal(await page.locator('.st-board-step-layer').count(), 1, 'Escape closed the menu, not the step');
-
-    await page.getByRole('button', { name: 'Tree actions' }).click();
-    await rows.filter({ hasText: 'Change tree' }).click();
+    await treeMenu(page, 'Change tree');
     await listed(page);
     assert.deepEqual({ rows: (await picker(page)).rows, commit: (await picker(page)).commit, lines: (await picker(page)).lines }, {
       rows: ['● Learn to sail · 3 of 8 done', '○ Reading list · 12 of 12 done', '○ Untitled roadmap · No steps'], commit: ['Attach (disabled)'],
@@ -302,12 +292,11 @@ for (const viewport of [DESKTOP, PHONE]) {
     await page.getByRole('radio', { name: /Reading list/ }).click();
     await page.getByRole('button', { name: 'Attach', exact: true }).click();
     await page.locator('.st-board-tree-picker').waitFor({ state: 'detached' });
-    assert.equal((await treeSection(page)).row, 'Reading list');
+    assert.equal((await treeSection(page)).count, '12 of 12 done');
 
-    await page.getByRole('button', { name: 'Tree actions' }).click();
-    await rows.filter({ hasText: 'Detach tree' }).click();
-    await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Attach a tree');
-    assert.deepEqual(await treeSection(page), { heading: ['Tree', 'None'], controls: ['Attach a tree'], row: null, rule: null });
+    await treeMenu(page, 'Detach tree');
+    await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More');
+    assert.deepEqual(await treeSection(page), { count: null, verb: 'Reset', menu: ['Attach a tree'] });
     assert.deepEqual(await calls(page), ['list', 'set sail t_7ead000000000002', 'set sail none']);
     assert.deepEqual(await events(page), [`roadmap_tree_attach {"step":"open","band":"${band}","view":"board","place":"account"}`]);
     assert.deepEqual(errors, []);
@@ -578,8 +567,8 @@ for (const viewport of [DESKTOP, PHONE]) {
     await page.getByRole('button', { name: 'Attach', exact: true }).dblclick();
     await page.waitForTimeout(600);
 
-    assert.deepEqual({ calls: await calls(page), step: await page.locator('.st-board-step-layer').count(), row: (await treeSection(page)).row },
-      { calls: ['list', 'set sail t_sail'], step: 1, row: 'Learn to sail' });
+    assert.deepEqual({ calls: await calls(page), step: await page.locator('.st-board-step-layer').count(), count: (await treeSection(page)).count },
+      { calls: ['list', 'set sail t_sail'], step: 1, count: '3 of 8 done' });
     await page.getByRole('button', { name: 'Open tree', exact: true }).click();
     assert.deepEqual((await calls(page)).at(-1), 'tree sail step', 'a single press after the double one acts as ever');
     assert.deepEqual(errors, []);
@@ -587,7 +576,7 @@ for (const viewport of [DESKTOP, PHONE]) {
   });
 }
 
-test('a step with no mark has no hand-mark line, and its ⋯ footnote says only that the step becomes ordinary', async () => {
+test('a step with no mark has no hand-mark line', async () => {
   const errors = [];
   const page = await openStep(DESKTOP, { completed: ['plan'] }, errors);
   await attachATree(page);
@@ -595,9 +584,8 @@ test('a step with no mark has no hand-mark line, and its ⋯ footnote says only 
   await page.getByRole('radio', { name: /Learn to sail/ }).click();
   assert.deepEqual((await picker(page)).lines, []);
   await page.getByRole('button', { name: 'Attach', exact: true }).click();
-
-  await page.getByRole('button', { name: 'Tree actions' }).click();
-  assert.equal(await page.locator('.st-board-step-tree-footnote').textContent(), 'Learn to sail stays. This step becomes ordinary.');
+  await page.locator('.st-board-tree-picker').waitFor({ state: 'detached' });
+  assert.deepEqual(await treeSection(page), { count: '3 of 8 done', verb: 'Open tree', menu: ['Change tree', 'Detach tree'] });
   assert.deepEqual(errors, []);
   await page.context().close();
 });
@@ -620,45 +608,39 @@ test('an attach the session would not take leaves the picker open for another tr
   await page.context().close();
 });
 
-test('where the person can detach, a loop and a missing tree say the way out; a tree not read yet keeps its heading and ⋯ with no row', async () => {
+test('the meta line says how far a tree is, a loop and a missing tree included, and the holder changes or detaches it from ⋯; a tree not read yet says nothing', async () => {
   const errors = [];
   const loop = { sail: { treeId: 't_sail', title: 'Learn to sail', state: 'open', done: 3, total: 8, loop: true } };
   const looped = await openStep(DESKTOP, { steps: myYear({ opens: 't_sail' }), opens: loop }, errors);
-  assert.equal((await treeSection(looped)).rule, 'A loop with My year: this never completes. Detach one side.');
+  assert.deepEqual(await treeSection(looped), { count: '3 of 8 done · opens My year back', verb: 'Open tree', menu: ['Change tree', 'Detach tree'] });
   await looped.context().close();
 
   const missing = await openStep(DESKTOP, { steps: myYear({ opens: 't_gone' }), opens: { sail: { treeId: 't_gone', missing: true } } }, errors);
-  assert.deepEqual(await treeSection(missing), { heading: ['Tree'], controls: ['Tree actions'], row: 'Tree not found', rule: 'This tree can’t be found. Choose another, or detach it.' });
-  await missing.getByRole('button', { name: 'Tree actions' }).click();
-  assert.equal(await missing.locator('.st-board-step-tree-footnote').textContent(), 'This step becomes ordinary; your Done mark returns.');
+  assert.deepEqual(await treeSection(missing), { count: 'Nothing at the other end', verb: null, menu: ['Change tree', 'Detach tree'] });
   await missing.context().close();
 
   const unread = await openStep(DESKTOP, { steps: myYear({ opens: 't_unread' }) }, errors);
-  assert.deepEqual(await treeSection(unread), { heading: ['Tree'], controls: ['Tree actions'], row: null, rule: null });
+  assert.deepEqual(await treeSection(unread), { count: null, verb: 'Open tree', menu: ['Change tree', 'Detach tree'] });
   await unread.context().close();
   assert.deepEqual(errors, []);
 });
 
-test('nobody but the holder has the +, the ⋯ or the way out in words: a reader’s step has no Tree section, and a tree shown without them is as it was', async () => {
+test('nobody but the holder attaches, changes or detaches a tree; the meta line says how far it is to them too', async () => {
   const errors = [];
   for (const who of [{ holder: false }, { editable: false }]) {
+    const menu = who.editable === false ? null : [];
     const ordinary = await openStep(DESKTOP, who, errors);
-    assert.equal(await treeSection(ordinary), null);
-    assert.equal(await ordinary.getByRole('button', { name: 'Attach a tree' }).count(), 0);
+    assert.deepEqual((await treeSection(ordinary)).menu, menu);
     await ordinary.context().close();
 
     const loop = { sail: { treeId: 't_sail', title: 'Learn to sail', state: 'open', done: 3, total: 8, loop: true } };
     const looped = await openStep(DESKTOP, { ...who, steps: myYear({ opens: 't_sail' }), opens: loop }, errors);
-    assert.deepEqual(await treeSection(looped), { heading: ['Tree'], controls: [], row: 'Learn to sail', rule: 'A loop with My year: this never completes.' });
+    assert.deepEqual(await treeSection(looped), { count: '3 of 8 done · opens My year back', verb: who.editable === false ? null : 'Open tree', menu });
     await looped.context().close();
 
     const missing = await openStep(DESKTOP, { ...who, steps: myYear({ opens: 't_gone' }), opens: { sail: { treeId: 't_gone', missing: true } } }, errors);
-    assert.deepEqual(await treeSection(missing), { heading: ['Tree'], controls: [], row: 'Tree not found', rule: 'This tree can’t be found.' });
+    assert.deepEqual(await treeSection(missing), { count: 'Nothing at the other end', verb: null, menu });
     await missing.context().close();
-
-    const unread = await openStep(DESKTOP, { ...who, steps: myYear({ opens: 't_unread' }) }, errors);
-    assert.equal(await treeSection(unread), null);
-    await unread.context().close();
   }
   assert.deepEqual(errors, []);
 });

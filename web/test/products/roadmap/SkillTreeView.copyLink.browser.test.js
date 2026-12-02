@@ -11,14 +11,15 @@ for (const browserName of ['chromium', 'webkit']) {
       try {
         await page.evaluate(() => window.scene.activate('wind'));
         const step = page.getByRole('article', { name: 'Read the wind', exact: true });
-        await step.getByRole('button', { name: 'Complete', exact: true }).tap();
+        await page.getByRole('button', { name: 'Complete', exact: true }).tap();
+        await page.clock.runFor(300);
         await page.evaluate(() => {
           session.inFlight.set('first-refusal', session.lattice.toFrame());
           session.receiveReject({ frameId: 'first-refusal', code: 'server-error' });
         });
         const alert = step.getByRole('alert');
         await alert.waitFor();
-        await step.getByRole('button', { name: 'More', exact: true }).tap();
+        await page.getByRole('button', { name: 'More', exact: true }).tap();
         await page.getByRole('menuitem', { name: 'Copy link', exact: true }).tap();
         const recovery = page.getByRole('region', { name: 'Couldn’t copy link', exact: true });
         await recovery.getByRole('button', { name: 'Show link', exact: true }).tap();
@@ -42,17 +43,19 @@ for (const browserName of ['chromium', 'webkit']) {
         assert.deepEqual(controls, ['Close', 'Step link', 'Try again', 'Select link'].map((name) => ({ name, height: 44, full: true, hit: [true, true, true] })));
         assert.deepEqual(await recovery.evaluate((node) => {
           const card = node.getBoundingClientRect();
-          const article = node.closest('article');
-          const toolbar = article.querySelector('.st-step-toolbar').getBoundingClientRect();
-          const footer = article.querySelector('.st-step-pinned-actions').getBoundingClientRect();
-          return { belowRefusal: card.top >= article.querySelector('[role="alert"]').getBoundingClientRect().bottom,
-            aboveFooter: card.bottom <= footer.top, toolbarVisible: toolbar.top === 52,
-            footerVisible: footer.bottom <= innerHeight, coachHeight: article.querySelector('.st-step-phone-coach').clientHeight };
-        }), { belowRefusal: true, aboveFooter: true, toolbarVisible: true, footerVisible: true, coachHeight: 0 });
-        assert.deepEqual(await step.locator('.st-step-refusal button, .st-board-step-undo').evaluateAll((buttons) => buttons.map((node) => {
+          const bar = document.querySelector('.st-step-bar').getBoundingClientRect();
+          const band = document.querySelector('.st-step-reach-band').getBoundingClientRect();
+          return { aboveRefusal: card.bottom <= document.querySelector('[role="alert"]').getBoundingClientRect().top,
+            barUnderHead: bar.top === 52, bandInView: Math.round(band.bottom) === innerHeight };
+        }), { aboveRefusal: true, barUnderHead: true, bandInView: true });
+        assert.deepEqual(await page.locator('.st-step-refusal button').evaluateAll((buttons) => buttons.map((node) => {
+          node.focus();
+          return { name: node.textContent, reachable: node === document.activeElement && !node.closest('[inert]') };
+        })), [{ name: 'Discard change', reachable: true }, { name: 'Retry', reachable: true }]);
+        assert.equal(await page.locator('.st-board-toast-undo').evaluate((node) => {
           const box = node.getBoundingClientRect();
-          return { name: node.textContent, hit: node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) };
-        })), [{ name: 'Discard change', hit: true }, { name: 'Retry', hit: true }, { name: 'Undo', hit: true }]);
+          return node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        }), true);
 
         const field = recovery.getByRole('textbox', { name: 'Step link', exact: true });
         const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
@@ -81,10 +84,13 @@ for (const browserName of ['chromium', 'webkit']) {
         await alert.waitFor({ state: 'detached' });
         await page.setViewportSize({ width: 568, height: 844 });
         await page.clock.runFor(100);
-        await page.waitForFunction(() => document.querySelector('.st-step-copy-recovery').getBoundingClientRect().height === 244, null, { polling: 50, timeout: 3000 });
-        assert.deepEqual(await recovery.evaluate((node) => ({ height: node.getBoundingClientRect().height,
-          footerGap: node.closest('article').querySelector('.st-step-pinned-actions').getBoundingClientRect().top - node.getBoundingClientRect().bottom,
-          coachHeight: node.closest('article').querySelector('.st-step-phone-coach').clientHeight })), { height: 244, footerGap: 12, coachHeight: 64 });
+        // The card stands in the page's flow, so it scrolls with the page: brought back into view it stands whole.
+        assert.deepEqual(await recovery.evaluate((node) => {
+          node.scrollIntoView({ block: 'nearest' });
+          const card = node.getBoundingClientRect();
+          const bar = document.querySelector('.st-step-bar').getBoundingClientRect();
+          return { inView: card.top >= bar.bottom && card.bottom <= innerHeight, gutters: [Math.round(card.left), Math.round(innerWidth - card.right)] };
+        }), { inView: true, gutters: [16, 16] });
         await page.setViewportSize({ width: 568, height: 320 });
         await page.evaluate(() => {
           session.inFlight.set('second-refusal', session.lattice.toFrame());
@@ -94,7 +100,7 @@ for (const browserName of ['chromium', 'webkit']) {
         await alert.waitFor({ state: 'detached' });
         await page.waitForFunction(() => !session.discardPending && session.rebaselining?.has('structure'));
         await page.evaluate(() => session.receiveState({ ...window.serverTree, seq: 2 }));
-        await step.getByRole('button', { name: 'Undo', exact: true }).tap();
+        await page.locator('.st-board-toast-undo').tap();
         assert.equal(await page.evaluate(() => session.progress.overlay().completed.has('wind')), false);
         if (input === 'keyboard') {
           await field.focus();
@@ -105,7 +111,7 @@ for (const browserName of ['chromium', 'webkit']) {
           await recovery.getByRole('button', { name: 'Close', exact: true }).tap();
         }
         await recovery.waitFor({ state: 'detached' });
-        assert.equal(await step.getByRole('button', { name: 'More', exact: true }).evaluate((node) => node === document.activeElement), true);
+        assert.equal(await page.getByRole('button', { name: 'More', exact: true }).evaluate((node) => node === document.activeElement), true);
         assert.deepEqual(errors, []);
       } finally { await page.close(); }
     });
@@ -136,19 +142,25 @@ for (const browserName of ['chromium', 'webkit']) {
         await page.evaluate(() => window.scene.activate('wind'));
         const step = page.getByRole('article', { name: 'Read the wind', exact: true });
         await step.waitFor();
-        await step.getByRole('button', { name: 'More', exact: true }).click();
         const shareable = options.visibility === 'public' && !options.demo;
-        assert.deepEqual(await page.getByRole('menuitem').allTextContents(), [
-          ...(shareable ? ['Copy link'] : []), 'Open in Graph', ...(options.role === 'owner' ? ['Delete step'] : []),
-        ]);
+        const owner = options.role === 'owner';
+        const opener = owner ? 'More' : 'Copy link';
+        if (owner) {
+          await page.getByRole('button', { name: 'More', exact: true }).click();
+          assert.deepEqual(await page.getByRole('menuitem').allTextContents(), [...(shareable ? ['Copy link'] : []), 'Attach a tree', 'Delete step']);
+          if (shareable) await page.getByRole('menuitem', { name: 'Copy link', exact: true }).click();
+          else await page.keyboard.press('Escape');
+        } else {
+          assert.deepEqual([await page.getByRole('button', { name: 'More', exact: true }).count(), await page.getByRole('button', { name: 'Copy link', exact: true }).count()], [0, shareable ? 1 : 0]);
+          if (shareable) await page.getByRole('button', { name: 'Copy link', exact: true }).click();
+        }
         if (shareable) {
-          await page.getByRole('menuitem', { name: 'Copy link', exact: true }).click();
           const recovery = page.getByRole('region', { name: 'Couldn’t copy link', exact: true });
           await recovery.getByRole('button', { name: 'Show link', exact: true }).click();
           assert.equal(await recovery.getByRole('textbox', { name: 'Step link', exact: true }).inputValue(), `${new URL(page.url()).origin}/t/t_sail#?step=wind`);
           await page.keyboard.press('Escape');
           await recovery.waitFor({ state: 'detached' });
-          assert.equal(await step.getByRole('button', { name: 'More', exact: true }).evaluate((control) => control === document.activeElement), true);
+          assert.equal(await page.getByRole('button', { name: opener, exact: true }).evaluate((control) => control === document.activeElement), true);
           assert.deepEqual(await page.evaluate(() => window.events.filter(({ name, props }) => name === 'roadmap_board_step_action' && props.action.startsWith('copyLink'))), [
             { name: 'roadmap_board_step_action', props: { surface: 'document', action: 'copyLink', outcome: 'failed' } },
             { name: 'roadmap_board_step_action', props: { surface: 'document', action: 'copyLinkRecovery', step: 'shown' } },
@@ -157,7 +169,7 @@ for (const browserName of ['chromium', 'webkit']) {
           ]);
           assert.deepEqual(await page.evaluate(() => window.issues), []);
         }
-        assert.equal(await step.locator('.st-board-workspace').count(), options.role === 'owner' ? 1 : 0);
+        assert.equal(await page.locator('.st-step-private').count(), owner ? 1 : 0);
         assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('windmill:workspace:t_sail'))), workspace);
         assert.deepEqual(errors, []);
       } finally { await page.close(); }
