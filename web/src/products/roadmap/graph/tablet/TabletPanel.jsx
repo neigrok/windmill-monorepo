@@ -15,7 +15,7 @@ const shellBase = {
   padding: 'var(--space-2) var(--space-3)',
   background: 'var(--surface-card)',
   border: '1px solid var(--border-subtle)',
-  borderRadius: 'var(--radius-xl)',
+  borderRadius: 'var(--radius-frame)',
   boxShadow: 'var(--shadow-lg)',
 };
 
@@ -36,7 +36,7 @@ const pill = {
   minHeight: 44,
   padding: '0 var(--space-4)',
   flexShrink: 0,
-  borderRadius: 'var(--radius-md)',
+  borderRadius: 'var(--radius-pill)',
   fontFamily: 'var(--font-text)',
   fontSize: 'var(--text-sm)',
   fontWeight: 700,
@@ -52,7 +52,7 @@ const iconButton = {
   flexShrink: 0,
   padding: 0,
   border: 0,
-  borderRadius: 'var(--radius-md)',
+  borderRadius: 'var(--radius-pill)',
   background: 'none',
   color: 'var(--color-bark)',
   cursor: 'pointer',
@@ -133,7 +133,7 @@ const bulkShell = {
   padding: 'var(--space-3)',
   background: 'var(--surface-card)',
   border: '1px solid var(--border-subtle)',
-  borderRadius: 'var(--radius-xl)',
+  borderRadius: 'var(--radius-frame)',
   boxShadow: 'var(--shadow-lg)',
 };
 
@@ -154,7 +154,7 @@ const doneButton = {
   padding: '0 var(--space-4)',
   flexShrink: 0,
   border: '1.5px solid var(--border-default)',
-  borderRadius: 'var(--radius-md)',
+  borderRadius: 'var(--radius-pill)',
   background: 'var(--surface-card)',
   color: 'var(--color-bark)',
   fontFamily: 'var(--font-text)',
@@ -172,7 +172,7 @@ const deleteButton = {
   minHeight: 44,
   padding: '0 var(--space-3)',
   border: '1.5px solid var(--color-bark)',
-  borderRadius: 'var(--radius-md)',
+  borderRadius: 'var(--radius-pill)',
   background: 'var(--color-bark)',
   color: 'var(--surface-card)',
   fontFamily: 'var(--font-text)',

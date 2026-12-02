@@ -11,7 +11,7 @@ export class ArrivalChevron {
     this.pill.style.cssText = [
       'position:absolute', 'left:0', 'top:0', 'z-index:12',
       'display:flex', 'align-items:center', 'gap:5px',
-      'padding:5px 10px', 'border-radius:999px',
+      'padding:5px 10px', 'border-radius:var(--radius-pill)',
       'border:1px solid rgba(240,180,41,0.55)',
       'box-shadow:0 0 14px rgba(240,180,41,0.35)',
       'font-size:11px', 'font-weight:600', 'line-height:1', 'white-space:nowrap',

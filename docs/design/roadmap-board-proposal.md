@@ -60,8 +60,8 @@ land on Board, visitors on Graph.
 **Tablet.** Locked and Up next take the columns; Done folds into a rail of stacked cards with
 *Show*. Showing a rail swaps which column folds (05.02, 05.03).
 
-**Desktop.** Columns run in flow order, **Locked · Up next · Done**. Up next is weighted: a tinted
-column, an accent dot and a filled count. Each heading carries its count. The verbs row holds
+**Desktop.** Columns run in flow order, **Locked · Up next · Done**, each a hairline frame with no fill
+(Instrument I.01). Up next is marked by its accent dot and its count alone. Each heading carries its count. The verbs row holds
 *Find a step* (`/`), *Ask AI* (⌘K), Share, **New step** and More (Export, Settings, Keyboard
 shortcuts). The filter strip holds *All* and one chip per used kind, with *Roadmap order* on the
 right. Graph wears the same row and adds **Next · N** with a compass glyph, never a bell or a badge.
@@ -72,9 +72,11 @@ switched-to state.
 
 ## Cards
 
-- A 4px kind rail on the leading edge, a neutral border, the title, the reason line, and a two-line
-  excerpt of the authored description on every card at every size. Done cards have no reason line.
-- Locked cards sit at the dimmed tier. No trailing glyph; every card opens its step.
+- A kind dot before the title, the title, the reason line, and a two-line excerpt of the authored
+  description on every card at every size, at radius/surface 4px inside its column (🧩 Instrument · Step
+  card). Done cards have no reason line.
+- Up next and Done cards are filled surfaces; Locked cards are outlines that hold 3:1 on the canvas. Only
+  Up next titles take the primary ink. No trailing glyph; every card opens its step.
 - Card states are drawn on the state sheets, light and dark (353:5571, 353:5686), with the 320px
   truncation specimen (353:5801). Focus is a 2px `:focus-visible` ring with 2px offset in the brand colour.
 - Accessible names: the view switch is a two-option group named *View* with `aria-pressed` on the
@@ -183,8 +185,9 @@ This must be true for a roadmap at its cap of 10,000 steps:
 - The Board scrolls as one: from 744px one scroller holds the three columns, no column scrolls on its own, each
   heading stays pinned to the top and shows a divider once the Board scrolls, and the frames run to the tallest
   column's length (owner, 2026-12-01). On a phone the shown column is the one scroll.
-- Render the visible window plus 10 cards of overscan per column. Card height is measured, not
-  assumed (72–122px). A card settling above the view moves no card in view, in any column.
+- Render the visible window plus a view's height either side per column, never less than 600px. Card
+  height is measured, not assumed (46px for a title alone, up to 178px). A card settling above the view
+  moves no card in view, in any column.
 - Counts come from the model, never from rendered rows. Search and kind filters run on the model
   before the window.
 - The Board keeps its scroll offset across Board ⇄ Graph, the shared document and regroup ceremonies.

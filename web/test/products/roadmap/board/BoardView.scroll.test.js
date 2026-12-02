@@ -100,3 +100,38 @@ test('Chromium 390: the shown column is the one scroll, virtualized the same way
     await page.close();
   }
 });
+
+// A fast notch of the wheel moves the view farther in one frame than a window laid out a card at a time would reach; the
+// window reaches far enough past the view that every column still shows cards in the frames before it is laid out again.
+test('Chromium 1440: fast wheel notches land among cards already drawn in every column', async () => {
+  const { page } = await host.openCap({ width: 1440, height: 900 }, 'desktop');
+  try {
+    await withBrowserErrors(page, async () => {
+      await page.getByRole('button', { name: 'Show all 4,000' }).click();
+      await page.evaluate(() => window.settle());
+      await page.mouse.move(720, 500);
+      await page.evaluate(() => {
+        const scroller = window.scrollers()[0];
+        window.blank = { locked: 0, upNext: 0, done: 0 };
+        window.watching = true;
+        const watch = () => {
+          if (!window.watching) return;
+          const view = scroller.getBoundingClientRect();
+          for (const column of scroller.querySelectorAll('[data-column]')) {
+            const shows = [...column.querySelectorAll('.st-board-card')].some((card) => card.getBoundingClientRect().bottom > view.top + 50 && card.getBoundingClientRect().top < view.bottom);
+            if (!shows) window.blank[column.dataset.column] += 1;
+          }
+          requestAnimationFrame(watch);
+        };
+        requestAnimationFrame(watch);
+      });
+      for (let notch = 0; notch < 6; notch += 1) await page.mouse.wheel(0, 1500);
+      await page.evaluate(() => window.settle());
+      const scrolled = await page.evaluate(() => Math.round(window.scrollers()[0].scrollTop));
+      assert.deepEqual({ scrolled, blank: await page.evaluate(() => { window.watching = false; return window.blank; }) },
+        { scrolled: 9000, blank: { locked: 0, upNext: 0, done: 0 } });
+    });
+  } finally {
+    await page.close();
+  }
+});

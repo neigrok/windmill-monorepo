@@ -16,7 +16,7 @@
 .st-board-skeleton-filter > span {
   flex: 0 0 auto;
   height: 36px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: var(--surface-sunken);
 }
 .st-board-skeleton-filter > :nth-child(1) { width: 62px; }
@@ -26,23 +26,29 @@
 .st-board-skeleton-filter > :nth-child(5) { width: 61px; }
 
 .st-board-skeleton-deck {
-  --st-board-rail: var(--surface-sunken);
+  --st-board-kind: var(--surface-sunken);
 }
 
-/* ---- Skeleton card: a still card outline, with no motion, at the desktop's card radius from 744px. ---- */
+/* ---- Skeleton card: a still card in the card's look and measure (its dot, title and meta lines), with no motion. Locked's
+   are outlines, as its cards are. ---- */
 .st-board-skeleton-card {
   flex-shrink: 0;
   display: flex;
   align-items: flex-start;
-  gap: var(--space-3);
+  gap: 10px;
   box-sizing: border-box;
   width: 100%;
-  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
+  padding: 12px 14px;
 }
-.st-board-skeleton-rail {
+.st-board-columns-column > .st-board-skeleton-card + .st-board-skeleton-card {
+  margin-top: 4px;
+}
+.st-board-skeleton-dot {
   flex-shrink: 0;
-  width: 4px;
-  border-radius: 2px;
+  width: 6px;
+  height: 6px;
+  margin-top: 7px;
+  border-radius: 50%;
 }
 .st-board-skeleton-lines {
   flex: 1;
@@ -54,7 +60,7 @@
 .st-board-skeleton-line {
   height: 10px;
   max-width: 100%;
-  border-radius: 5px;
+  border-radius: var(--radius-pill);
 }
 .st-board-skeleton-line:first-child {
   height: 14px;
@@ -63,18 +69,21 @@
 .st-board-skeleton-card--reason,
 .st-board-skeleton-card--plain {
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
 }
+.st-board-columns-column--locked > .st-board-skeleton-card {
+  border-color: var(--st-board-outline);
+  background: transparent;
+}
 .st-board-skeleton-card--reason {
-  height: 94px;
+  height: 88px;
 }
 .st-board-skeleton-card--plain {
-  height: 72px;
+  height: 66px;
 }
-.st-board-skeleton-card--reason .st-board-skeleton-rail,
-.st-board-skeleton-card--plain .st-board-skeleton-rail {
-  align-self: stretch;
+.st-board-skeleton-card--reason .st-board-skeleton-dot,
+.st-board-skeleton-card--plain .st-board-skeleton-dot {
   background: var(--surface-sunken);
 }
 .st-board-skeleton-card--reason .st-board-skeleton-lines,
@@ -92,9 +101,6 @@
 .st-board-skeleton-card--reason .st-board-skeleton-line:nth-child(3) { width: 260px; }
 .st-board-skeleton-card--plain .st-board-skeleton-line:nth-child(1) { width: 180px; }
 .st-board-skeleton-card--plain .st-board-skeleton-line:nth-child(2) { width: 240px; }
-.st-board-columns .st-board-skeleton-card--plain {
-  border-radius: 20px;
-}
 .st-board-columns .st-board-skeleton-card--plain .st-board-skeleton-line:nth-child(2) {
   width: 100%;
   max-width: 240px;

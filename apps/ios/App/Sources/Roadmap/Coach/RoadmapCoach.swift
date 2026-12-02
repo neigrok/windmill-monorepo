@@ -194,6 +194,10 @@ import WindmillPlatform
   @ObservationIgnored var seatChanges = 0
   // The kinds of failure a settling Undo's read has reported, once each while the room lives.
   @ObservationIgnored var followFailures: Set<String> = []
+  #if DEBUG && targetEnvironment(simulator)
+  // The service a Debug launch plays (`-coach-play`), told of each Stop, since a round it holds runs until then.
+  @ObservationIgnored var played: PlayedAiService?
+  #endif
 
   init(runner: ActionRunner, engine: Engine, profile: CoachProfile, telemetry: any EventTelemetry, seat: @escaping @MainActor () throws -> Agent.Seat,
        installation: @escaping @MainActor () async throws -> Void, online: @escaping @MainActor () -> Bool,
@@ -416,6 +420,9 @@ import WindmillPlatform
   func stop(_ cause: StopCause = .person) {
     guard running != nil else { return }
     engine.turn.stop()
+    #if DEBUG && targetEnvironment(simulator)
+    played?.stopped()
+    #endif
     telemetry.event("roadmap_coach_stopped", properties: ["cause": cause.rawValue])
   }
 
@@ -897,11 +904,11 @@ extension RoadmapCoach {
     let ports = CoachTelemetry(telemetry: telemetry, truncated: { [weak host] in host?.lastEnd?.truncated ?? false },
                                door: { [weak host] in host?.door ?? "room" })
     #if DEBUG && targetEnvironment(simulator)
-    let played: (any AiTransport)? = PlayedAiService.asked()
+    let played = PlayedAiService.asked()
     #else
     let played: (any AiTransport)? = nil
     #endif
-    let transport = try played ?? Self.network(runtime.settings.baseURL)
+    let transport: any AiTransport = try played ?? Self.network(runtime.settings.baseURL)
     let engine = runtime.engine
     let credentials = { @MainActor (seat: Agent.Seat) throws -> AiCredentials in
       let installation = try runtime.installation.credentials.read()
@@ -914,6 +921,9 @@ extension RoadmapCoach {
     let coach = RoadmapCoach(runner: runtime.roadmapRunner, engine: Engine(turn: turn, client: client, host: host), profile: profile, telemetry: telemetry,
                              seat: seat, installation: { if played == nil { _ = try await runtime.installation.credential() } }, online: { engine.status.online },
                              freshness: { (try? engine.read(CoachThread.scope) { try $0.freshness() }) ?? SyncFreshness() })
+    #if DEBUG && targetEnvironment(simulator)
+    coach.played = played
+    #endif
     runtime.roadmapBinding.coach = coach
     return coach
   }

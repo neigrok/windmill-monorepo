@@ -304,8 +304,8 @@ test('a subtask under the pointer takes the room\'s wash, by day and at night', 
     assert.deepEqual(errors, []);
   }
   assert.deepEqual(washes.map(({ colorScheme, rest, hovered }) => [colorScheme, rest[0], hovered]), [
-    ['light', '0', ['1', washes[0].surfaceHover, '-7px -8px', '8px', '0.15s']],
-    ['dark', '0', ['1', 'rgb(34, 34, 36)', '-7px -8px', '8px', '0.15s']],
+    ['light', '0', ['1', washes[0].surfaceHover, '-7px -8px', '5px', '0.15s']],
+    ['dark', '0', ['1', 'rgb(34, 34, 36)', '-7px -8px', '5px', '0.15s']],
   ]);
 });
 

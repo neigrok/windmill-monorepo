@@ -56,7 +56,7 @@ export const BROWSE_CARD_CSS = `
 
   .wm-br-forkbtn { position:relative; font-family:var(--font-text); font-size:11.5px; font-weight:800;
                    color:var(--text-on-accent); background:var(--color-brand); border:none;
-                   border-radius:var(--radius-full); padding:6px 14px; cursor:pointer;
+                   border-radius:var(--radius-pill); padding:6px 14px; cursor:pointer;
                    transition:background 150ms var(--ease-standard); }
   .wm-br-forkbtn:hover { background:var(--color-brand-hover); }
   .wm-br-forkbtn:disabled { background:var(--neutral-300); cursor:default; }

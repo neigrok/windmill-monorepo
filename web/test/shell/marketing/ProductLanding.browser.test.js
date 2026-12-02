@@ -74,6 +74,9 @@ async function visit(product, width, { waitFor, noJs = null }) {
   await page.goto(`${origin}/?product=${product}`);
   await page.locator('h1').waitFor({ timeout: 30000 });
   if (waitFor) await page.locator(waitFor).first().waitFor({ timeout: 30000 });
+  if (waitFor === PICTURE_SELECTOR) {
+    await page.waitForFunction(() => [...document.querySelectorAll('.front-picture-stage')].every((stage) => stage.firstElementChild !== null), null, { timeout: 30000 });
+  }
   await page.evaluate(() => document.fonts.ready);
   const seen = await page.evaluate((html) => {
     const outline = (rootElement) => [...rootElement.querySelectorAll('h1, h2, h3, p, a, dt, dd')].filter((element) => !element.closest('figure'))

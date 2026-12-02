@@ -196,7 +196,7 @@
   width: 40px;
   height: 40px;
   flex-shrink: 0;
-  border-radius: var(--radius-full);
+  border-radius: 50%;
   background: var(--surface-sunken);
   color: var(--text-primary);
 }
@@ -215,7 +215,7 @@
   color: var(--text-primary);
   text-align: left;
   border: 1.5px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-surface);
 }
 .st-step-name {
   background: none;
@@ -325,7 +325,7 @@
   width: 100%;
   padding: var(--space-2) var(--space-3);
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-mark);
   background: none;
   font: inherit;
   font-size: var(--text-sm);
@@ -449,7 +449,7 @@
   font-weight: 600;
   color: var(--neutral-50);
   background: var(--surface-inverse);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-surface);
   box-shadow: 0 6px 20px rgb(var(--shadow-ink) / 0.32);
   animation: wm-fade-in-up var(--duration-base) var(--ease-soft);
 }
@@ -483,7 +483,7 @@
   gap: var(--space-4);
 }
 .st-toast--expanded {
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   max-width: min(430px, calc(100vw - 32px));
 }
 .st-toast-why {
@@ -578,7 +578,7 @@
   white-space: nowrap;
   color: var(--text-on-accent);
   background: var(--accent-brick-600);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-mark);
   box-shadow: var(--shadow-sm);
 }
 .st-connect-tip--on {
@@ -666,7 +666,7 @@
   height: 0;
   border: 1.5px dashed var(--color-bark);
   background: color-mix(in srgb, var(--color-brand-soft) 60%, transparent);
-  border-radius: 3px;
+  border-radius: var(--radius-mark);
   opacity: 0;
   will-change: transform, width, height;
 }
@@ -767,7 +767,7 @@
   padding: 2px;
   background: var(--surface-sunken);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
 }
 .st-sc-toggle button {
   position: relative;
@@ -780,7 +780,7 @@
   color: var(--text-tertiary);
   background: transparent;
   border: none;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
@@ -891,7 +891,7 @@
   background: var(--surface-card);
   border: 1px solid var(--border-default);
   border-bottom: 2.5px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-mark);
 }
 .st-gesture {
   display: inline-flex;
@@ -905,7 +905,7 @@
   color: var(--text-secondary);
   background: var(--surface-sunken);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
@@ -927,7 +927,7 @@
   flex-direction: column;
   background: var(--surface-card);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-frame);
   box-shadow: var(--shadow-md);
   overflow: hidden;
 }
@@ -949,7 +949,7 @@
   letter-spacing: 0;
   color: var(--neutral-600);
   background: var(--neutral-100);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   padding: 1px 7px;
   margin-right: auto;
 }
@@ -992,7 +992,7 @@
   box-sizing: border-box;
   padding: var(--space-2);
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-mark);
   background: none;
   text-align: left;
   font-family: var(--font-text);
@@ -1146,14 +1146,14 @@
 .st-tree-bar {
   display: block;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-pill);
   background: var(--border-default);
   overflow: hidden;
 }
 .st-tree-bar > span {
   display: block;
   height: 100%;
-  border-radius: 2px;
+  border-radius: var(--radius-pill);
   background: var(--text-secondary);
 }
 .st-state-lockedline {
@@ -1190,7 +1190,7 @@
   padding: 7px 14px 7px 8px;
   color: var(--neutral-50);
   background: var(--surface-inverse);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-surface);
   box-shadow: 0 4px 14px rgb(var(--shadow-ink) / 0.3);
   font-size: var(--text-sm);
   font-weight: 600;
@@ -1269,7 +1269,7 @@
   padding: var(--space-1);
   background: var(--surface-card);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   box-shadow: var(--shadow-md);
   display: flex;
   flex-direction: column;
@@ -1282,7 +1282,7 @@
   width: 100%;
   padding: var(--space-2);
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-mark);
   background: none;
   font: inherit;
   font-size: var(--text-sm);
@@ -1327,7 +1327,7 @@
   gap: var(--space-2);
   padding: 4px 6px;
   margin: 0 -6px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-mark);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard);
 }
@@ -1369,7 +1369,7 @@
   flex-shrink: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--text-tertiary);
   cursor: pointer;
@@ -1402,7 +1402,7 @@
   margin: 2px 0 0 -6px;
   padding: 4px 6px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-mark);
   background: none;
   font: inherit;
   font-size: var(--text-sm);
@@ -1454,7 +1454,7 @@
 .st-note-body {
   padding: 4px 6px;
   margin: 0 -6px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-mark);
   font-size: var(--text-xs);
   line-height: 1.55;
   color: var(--text-secondary);
@@ -1495,7 +1495,7 @@
   box-sizing: border-box;
   padding: var(--space-2) var(--space-3);
   border: 1.5px solid var(--accent-terracotta-400);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
   box-shadow: var(--focus-ring);
   resize: vertical;
@@ -1521,7 +1521,7 @@
   gap: var(--space-2);
   padding: 6px;
   margin: 0 -6px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-mark);
   transition: background var(--duration-fast) var(--ease-standard);
 }
 .st-link-row:hover {
@@ -1554,7 +1554,7 @@
   width: 28px;
   height: 28px;
   flex-shrink: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-mark);
   background: var(--surface-sunken);
   color: var(--text-secondary);
   font-family: var(--font-text);
@@ -1591,7 +1591,7 @@
   flex-shrink: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--text-tertiary);
   cursor: pointer;
@@ -1613,7 +1613,7 @@
   box-sizing: border-box;
   padding: var(--space-2) var(--space-3);
   border: 1.5px dashed var(--border-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   background: none;
   font: inherit;
   font-size: var(--text-sm);
@@ -1709,7 +1709,7 @@
   height: 100%;
   background: var(--surface-card);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-frame);
   box-shadow: var(--shadow-md);
   overflow: hidden;
   font-family: var(--font-text);
@@ -1733,7 +1733,7 @@
   display: inline-flex;
   padding: 4px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-tertiary);
   cursor: pointer;
@@ -1819,7 +1819,7 @@
 .pc-name input {
   padding: 6px 8px;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
   color: var(--text-primary);
   font-family: var(--font-text);
@@ -1858,7 +1858,7 @@
   gap: 5px;
   padding: 3px 8px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   font-size: var(--text-xs);
   font-weight: 700;
   color: var(--text-secondary);
@@ -1867,7 +1867,7 @@
 .pc-chip i {
   width: 9px;
   height: 9px;
-  border-radius: var(--radius-full);
+  border-radius: 50%;
 }
 .pc-quiet {
   flex-shrink: 0;
@@ -1908,7 +1908,7 @@
 }
 .pc-imperfect {
   padding: 2px 8px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--accent-gold-500) 14%, transparent);
   font-size: var(--text-xs);
   font-weight: 700;
@@ -1924,7 +1924,7 @@
   font-weight: 800;
   padding: 10px 20px;
   border: none;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: var(--color-brand);
   color: var(--text-on-accent);
   box-shadow: var(--shadow-sm);
@@ -1965,7 +1965,7 @@
   flex: none;
   max-height: 30vh;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
 }
 .pc--sheet .pc-name,
 .pc--sheet .pc-legend {
@@ -2004,7 +2004,7 @@
   inset: var(--space-4);
   z-index: 30;
   border: 2px dashed var(--accent-terracotta-400);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-frame);
   pointer-events: none;
   animation: wm-fade-in-up var(--duration-fast) var(--ease-soft);
 }
@@ -2275,7 +2275,7 @@ button.st-graph-step-title {
   padding: 8px 8px 16px 16px;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
-  border-radius: 20px;
+  border-radius: var(--radius-frame);
   background: var(--surface-card);
   box-shadow: var(--shadow-lg);
 }

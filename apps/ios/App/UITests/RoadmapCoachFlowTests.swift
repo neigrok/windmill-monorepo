@@ -165,7 +165,9 @@ import XCTest
     let words = element("roadmap-coach-words", in: app)
     XCTAssertTrue(words.waitForExistence(timeout: 30))
     XCTAssertTrue(app.staticTexts["Reefing or heaving to? Each is a step of its own."].waitForExistence(timeout: 10))
-    XCTAssertEqual(element("roadmap-coach-field", in: app).placeholderValue, "Reply to Coach")
+    // The composer asks for a reply once the turn has ended, so the next question is sent, not held behind a running turn.
+    let reply = XCTNSPredicateExpectation(predicate: NSPredicate(format: "placeholderValue == %@", "Reply to Coach"), object: element("roadmap-coach-field", in: app))
+    XCTAssertEqual(XCTWaiter.wait(for: [reply], timeout: 10), .completed)
     ask("How do I practise reefing?", in: app)
     XCTAssertTrue(element("roadmap-coach-close", in: app).waitForExistence(timeout: 30))
     XCTAssertTrue(app.staticTexts["Learn to sail · New Step"].waitForExistence(timeout: 10))
@@ -173,7 +175,8 @@ import XCTest
   }
 
   // 05.12, 05.15: while Coach writes only Create is off; the form closed stops the turn, and History lists the form's
-  // conversation under the form's tag, the stopped turn reading Stopped.
+  // conversation under the form's tag, the stopped turn reading Stopped. The played fill waits for the Stop, so Discard always
+  // lands on a running turn.
   func testTheFormsConversationIsTaggedInHistoryAndItsStoppedTurnSaysSo() {
     let app = launch()
     newStep(named: "Reefing basics", in: app)

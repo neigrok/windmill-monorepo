@@ -17,8 +17,8 @@ import WindmillPlatform
 // roadmap's first steps. Asked from the New step form (05.9 to 05.15), whose draft the turn is told: "reefing" fills its
 // name, description, kind and requires, and "draft this step" its description, kind, requires and opens, each with no
 // words; "something for stronger wind" asks a question back; "make it need and open read the wind" is refused and says
-// why; "how do i practise reefing" answers past three lines; and "make it open leave the dock" fills its opens six
-// seconds late, slowly enough to Stop.
+// why; "how do i practise reefing" answers past three lines; and "make it open leave the dock" fills its opens only once
+// the turn is stopped, so a Stop or the form closed always lands while it runs.
 @MainActor final class PlayedAiService: AiTransport {
   enum Allowance: String {
     case ok, spent, capacity
@@ -26,6 +26,9 @@ import WindmillPlatform
 
   let allowance: Allowance
   let pace: Duration
+
+  // The rounds held until their turn is stopped, each to go on once it is.
+  var held: [CheckedContinuation<Void, Never>] = []
 
   init(allowance: Allowance, pace: Duration = .milliseconds(40)) {
     self.allowance = allowance; self.pace = pace
@@ -120,7 +123,7 @@ import WindmillPlatform
     let pieces = words.split(separator: " ").map(String.init)
     let deltas = slow ? Array(repeating: "Still reading your roadmap. ", count: 60)
       : pieces.enumerated().map { $0.offset == pieces.count - 1 ? $0.element : $0.element + " " }
-    return events(callId: callId, deltas: deltas, ending: .completed, after: slow ? 250 : 0, lead: slow ? 6_000 : 0)
+    return events(callId: callId, deltas: deltas, ending: .completed, after: slow ? 250 : 0, lead: slow ? .after(.seconds(6)) : .none)
   }
 
   // What a part of the first content tells after its lead, none for the question.
@@ -132,31 +135,31 @@ import WindmillPlatform
   }
 
   // A round of a turn asked from the New step form, by its story: a fill with no words after it, a question back, a fill
-  // refused and then why, words too long for the form's band slot, or a fill slow enough to Stop.
+  // refused and then why, words too long for the form's band slot, or a fill held until the turn is stopped.
   func drafting(_ callId: String, _ question: String, answered: Bool, refused: Bool, treeId: String, kinds: [JSON], step: (String?) -> String) -> AiResponse {
     let said = { (words: String) -> AiResponse in
       let pieces = words.split(separator: " ").map(String.init)
       return self.events(callId: callId, deltas: pieces.enumerated().map { $0.offset == pieces.count - 1 ? $0.element : $0.element + " " }, ending: .completed, after: 0)
     }
-    let fill = { (input: JSON, lead: Int) -> AiResponse in
+    let fill = { (input: JSON, lead: Lead) -> AiResponse in
       self.events(callId: callId, deltas: [], ending: .tool(name: "draft_step", input: input), after: 0, lead: lead)
     }
     let learn = (kinds.first { (try? $0.member("label").asString()) == "Learn" }).flatMap { try? $0.member("id").asString() } ?? ""
     let about = "How to reduce sail area safely in stronger wind."
     if question.contains("make it need and open") {
-      guard answered else { return fill(["treeId": .string(treeId), "requires": [.string(step("Read the wind"))], "opens": [.string(step("Read the wind"))]], 0) }
+      guard answered else { return fill(["treeId": .string(treeId), "requires": [.string(step("Read the wind"))], "opens": [.string(step("Read the wind"))]], .none) }
       return said(refused ? "Read the wind can’t come both before and after this step, so nothing changed. Pick one side for it." : "")
     }
     if answered { return said("") }
     if question.contains("draft this step") {
       return fill(["treeId": .string(treeId), "description": .string(about), "kind": .string(learn), "requires": [.string(step("Read the wind"))],
-                   "opens": [.string(step("Leave the dock"))]], 0)
+                   "opens": [.string(step("Leave the dock"))]], .none)
     }
     if question.contains("reefing") && !question.contains("practise") {
       return fill(["treeId": .string(treeId), "label": "Reefing basics", "description": .string(about), "kind": .string(learn),
-                   "requires": [.string(step("Read the wind"))]], 0)
+                   "requires": [.string(step("Read the wind"))]], .none)
     }
-    if question.contains("make it open leave the dock") { return fill(["treeId": .string(treeId), "opens": [.string(step("Leave the dock"))]], 6_000) }
+    if question.contains("make it open leave the dock") { return fill(["treeId": .string(treeId), "opens": [.string(step("Leave the dock"))]], .untilStopped) }
     if question.contains("stronger wind") { return said("Reefing or heaving to? Each is a step of its own.") }
     if question.contains("practise reefing") {
       return said("Start on a calm day at the mooring, then reef under way in a light breeze. Practise the slab reef first: ease the vang, lower the "
@@ -198,8 +201,15 @@ import WindmillPlatform
             "Sail solo comes soon after your first triangle, which is a big jump. Add a supervised sail first, and rewrite Rig the boat’s description.")
   }
 
-  // A round's events, each `pauseMs` after the one before, and the first words `leadMs` after the round began.
-  func events(callId: String, deltas: [String], ending: Ending, after pauseMs: Int, lead leadMs: Int = 0) -> AiResponse {
+  // When a round's first words or call come: at once, a while after the round began, or only once its turn is stopped.
+  enum Lead {
+    case none
+    case after(Duration)
+    case untilStopped
+  }
+
+  // A round's events, each `pauseMs` after the one before, and the first after its lead.
+  func events(callId: String, deltas: [String], ending: Ending, after pauseMs: Int, lead: Lead = .none) -> AiResponse {
     var played: [(String, JSON)] = [("started", ["callId": .string(callId), "served": "medium", "maxTokens": 2_000])]
     played += deltas.map { ("text", ["delta": .string($0)]) }
     let text = deltas.joined()
@@ -220,7 +230,7 @@ import WindmillPlatform
     let bytes = AsyncThrowingStream<[UInt8], Error> { continuation in
       let task = Task {
         for (index, (name, data)) in played.enumerated() {
-          if index == 1 && leadMs > 0 { try? await Task.sleep(for: .milliseconds(leadMs)) }
+          if index == 1 { await self.wait(lead) }
           if index > 0 { try? await Task.sleep(for: pace) }
           continuation.yield(Array("id: \(index + 1)\nevent: \(name)\ndata: \(data.jcsText)\n\n".utf8))
         }
@@ -230,6 +240,23 @@ import WindmillPlatform
     }
     return AiResponse(status: 200, contentType: "text/event-stream", bytes: bytes)
   }
+
+  func wait(_ lead: Lead) async {
+    switch lead {
+    case .none: return
+    case .after(let delay): try? await Task.sleep(for: delay)
+    case .untilStopped: await withCheckedContinuation { held.append($0) }
+    }
+  }
+
+  // A turn stopped (`RoadmapCoach.stop`), or every request dropped as the seat changes: the rounds held until then go on.
+  func stopped() {
+    let released = held
+    held = []
+    released.forEach { $0.resume() }
+  }
+
+  func cancel() { stopped() }
 
   // The photo a Debug launch hands Choose File in place of the system's importer (`-coach-photo`): a page of lines, as a
   // photographed syllabus reads (11.16b, 11.16c).

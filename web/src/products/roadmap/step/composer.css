@@ -34,7 +34,7 @@
   width: 600px;
   height: 722px;
   max-height: calc(100dvh - 48px);
-  border-radius: 24px;
+  border-radius: var(--radius-frame);
   padding: 20px;
   display: flex;
   flex-direction: column;
@@ -86,7 +86,7 @@
   width: 100%;
   padding: 16px;
   border: 1px solid var(--border-default);
-  border-radius: 16px;
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
   color: var(--text-primary);
   font: 400 16px/24px var(--font-text);
@@ -136,7 +136,7 @@
   font: 400 14px/20px var(--font-text);
   text-align: left;
   cursor: pointer;
-  border-radius: 12px;
+  border-radius: var(--radius-surface);
   flex-shrink: 0;
 }
 
@@ -164,7 +164,7 @@
   flex-direction: column;
   gap: 4px;
   padding: 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-surface);
   background: var(--surface-sunken);
   flex-shrink: 0;
 }
@@ -211,7 +211,7 @@
   min-height: 44px;
   box-sizing: border-box;
   padding: 12px 16px;
-  border-radius: 16px;
+  border-radius: var(--radius-surface);
   background: var(--color-danger-bg);
   font-size: 13px;
   font-weight: 700;
@@ -238,7 +238,7 @@
   max-height: calc(100dvh - max(158px, 50dvh - 227px) - 24px);
   padding: 16px;
   border: 1px solid var(--border-subtle);
-  border-radius: 20px;
+  border-radius: var(--radius-frame);
   box-shadow: var(--shadow-lg);
 }
 
@@ -261,7 +261,7 @@
   padding-left: 14px;
   padding-right: 14px;
   border: 1px solid var(--border-default);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-card);
   color: var(--text-secondary);
 }
@@ -316,7 +316,7 @@
   font: 400 12px var(--font-text);
   border: 1px solid var(--border-default);
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-mark);
   background: var(--surface-sunken);
 }
 
@@ -335,7 +335,7 @@
   min-height: 44px;
   padding: 0 10px 0 14px;
   border: 1px solid var(--border-default);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-card);
   color: var(--text-primary);
   font: 700 14px/20px var(--font-text);
@@ -381,7 +381,7 @@
   min-height: 52px;
   padding: 8px 14px 8px 16px;
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
+  border-radius: var(--radius-surface);
   background: var(--surface-card);
   color: var(--text-primary);
   text-align: left;
@@ -418,7 +418,7 @@
   width: 24px;
   flex-shrink: 0;
   border: 2px solid var(--border-strong);
-  border-radius: 7px;
+  border-radius: var(--radius-mark);
 }
 
 .st-board-picker-row[aria-checked="true"] .st-board-picker-checkbox {
@@ -484,7 +484,7 @@
 .st-board-discard {
   width: 420px;
   padding: 28px;
-  border-radius: 24px;
+  border-radius: var(--radius-frame);
   box-shadow: var(--shadow-lg);
 }
 
@@ -604,7 +604,7 @@
 }
 
 .st-board-picker--phone .st-board-picker-search {
-  border-radius: 12px;
+  border-radius: var(--radius-pill);
   flex: 1;
   padding: 0 12px;
 }
@@ -639,7 +639,7 @@
 .is-phone .st-board-discard {
   width: 100%;
   padding: 24px 16px calc(24px + env(safe-area-inset-bottom, 0px));
-  border-radius: 24px 24px 0 0;
+  border-radius: var(--radius-frame) var(--radius-frame) 0 0;
   text-align: center;
 }
 
@@ -673,7 +673,7 @@
   gap: 8px;
   min-height: 48px;
   padding: 0 16px;
-  border-radius: 12px;
+  border-radius: var(--radius-pill);
   background: var(--surface-sunken);
   color: var(--text-primary);
 }
@@ -707,7 +707,7 @@
   flex-shrink: 0;
   padding: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-primary);
   cursor: pointer;
@@ -847,7 +847,7 @@
   width: 20px;
   height: 20px;
   border: 2px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: 50%;
 }
 .st-board-tree-picker-line {
   margin: 0;
@@ -900,7 +900,7 @@
   padding: 10px 16px calc(16px + env(safe-area-inset-bottom, 0px));
 }
 .st-board-tree-picker.st-board-picker--phone .st-board-picker-search {
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 .st-board-picker--phone .st-board-step-action {
   min-height: 44px;

@@ -36,10 +36,10 @@ function cardMarkup(id, props = {}) {
   return renderToStaticMarkup(React.createElement(StepCard, { card, onSelect: () => {}, ...props }));
 }
 
-test('StepCard — a Locked card sits at the dimmed tier and names what it needs and how many steps are left', () => {
+test('StepCard — a Locked card names what it needs and how many steps are left', () => {
   assert.equal(cardMarkup('dock'), [
-    '<button type="button" class="st-board-card st-board-card--locked" style="--st-board-rail:var(--kind-terracotta)" data-step-id="dock" tabindex="0">',
-    '<span class="st-board-card-rail" aria-hidden="true"></span>',
+    '<button type="button" class="st-board-card st-board-card--locked" style="--st-board-kind:var(--kind-terracotta)" data-step-id="dock" tabindex="0">',
+    '<span class="st-board-card-dot" aria-hidden="true"></span>',
     '<span class="st-board-card-content">',
     '<span class="st-board-card-title">Leave the dock</span>',
     '<span class="st-board-card-reason">Needs Read the wind · 1 to go</span>',
@@ -50,8 +50,8 @@ test('StepCard — a Locked card sits at the dimmed tier and names what it needs
 
 test('StepCard — several missing prerequisites name the first and count the rest; no description means no excerpt', () => {
   assert.equal(cardMarkup('solo'), [
-    '<button type="button" class="st-board-card st-board-card--locked" style="--st-board-rail:var(--kind-gold)" data-step-id="solo" tabindex="0">',
-    '<span class="st-board-card-rail" aria-hidden="true"></span>',
+    '<button type="button" class="st-board-card st-board-card--locked" style="--st-board-kind:var(--kind-gold)" data-step-id="solo" tabindex="0">',
+    '<span class="st-board-card-dot" aria-hidden="true"></span>',
     '<span class="st-board-card-content">',
     '<span class="st-board-card-title">Sail solo</span>',
     '<span class="st-board-card-reason">Needs Tie a bowline +1 · 4 to go</span>',
@@ -61,8 +61,8 @@ test('StepCard — several missing prerequisites name the first and count the re
 
 test('StepCard — an Up next card names the step it opens', () => {
   assert.equal(cardMarkup('wind'), [
-    '<button type="button" class="st-board-card st-board-card--upNext" style="--st-board-rail:var(--kind-sky)" data-step-id="wind" tabindex="0">',
-    '<span class="st-board-card-rail" aria-hidden="true"></span>',
+    '<button type="button" class="st-board-card st-board-card--upNext" style="--st-board-kind:var(--kind-sky)" data-step-id="wind" tabindex="0">',
+    '<span class="st-board-card-dot" aria-hidden="true"></span>',
     '<span class="st-board-card-content">',
     '<span class="st-board-card-title">Read the wind</span>',
     '<span class="st-board-card-reason">Unlocks Leave the dock</span>',
@@ -73,8 +73,8 @@ test('StepCard — an Up next card names the step it opens', () => {
 
 test('StepCard — an Up next card that opens nothing has no reason line', () => {
   assert.equal(cardMarkup('bowline'), [
-    '<button type="button" class="st-board-card st-board-card--upNext" style="--st-board-rail:var(--kind-olive)" data-step-id="bowline" tabindex="0">',
-    '<span class="st-board-card-rail" aria-hidden="true"></span>',
+    '<button type="button" class="st-board-card st-board-card--upNext" style="--st-board-kind:var(--kind-olive)" data-step-id="bowline" tabindex="0">',
+    '<span class="st-board-card-dot" aria-hidden="true"></span>',
     '<span class="st-board-card-content">',
     '<span class="st-board-card-title">Tie a bowline</span>',
     '<span class="st-board-card-excerpt">Tie a secure loop that is easy to undo.</span>',
@@ -84,8 +84,8 @@ test('StepCard — an Up next card that opens nothing has no reason line', () =>
 
 test('StepCard — a Done card keeps its excerpt, drops the reason line and marks itself when selected', () => {
   assert.equal(cardMarkup('rig', { selected: true }), [
-    '<button type="button" class="st-board-card st-board-card--done" style="--st-board-rail:var(--kind-terracotta)" data-step-id="rig" tabindex="0" aria-current="true">',
-    '<span class="st-board-card-rail" aria-hidden="true"></span>',
+    '<button type="button" class="st-board-card st-board-card--done" style="--st-board-kind:var(--kind-terracotta)" data-step-id="rig" tabindex="0" aria-current="true">',
+    '<span class="st-board-card-dot" aria-hidden="true"></span>',
     '<span class="st-board-card-content">',
     '<span class="st-board-card-title">Rig the boat</span>',
     '<span class="st-board-card-excerpt">Set the sails and check the boat before launch.</span>',
@@ -103,7 +103,7 @@ test('StepCard — a click selects the card’s step', () => {
 
 test('StepCard — a step that just arrived wakes by class, and a card off the roving stop leaves the tab order', () => {
   assert.equal(cardMarkup('dock', { arrived: true, tabIndex: -1 }).split('>')[0],
-    '<button type="button" class="st-board-card st-board-card--locked is-arrived" style="--st-board-rail:var(--kind-terracotta)" data-step-id="dock" tabindex="-1"');
+    '<button type="button" class="st-board-card st-board-card--locked is-arrived" style="--st-board-kind:var(--kind-terracotta)" data-step-id="dock" tabindex="-1"');
 });
 
 
@@ -209,9 +209,9 @@ test('StepCard — under a preview a card wears its step\'s mark and says it und
   const marked = (mark) => cardMarkup('dock', { mark })
     .replace('<span class="st-board-card-reason">Needs Read the wind · 1 to go</span><span class="st-board-card-excerpt">Cast off safely and steer clear of the dock.</span>', '');
   assert.deepEqual(['added', 'removed', 'changed', 'kept'].map(marked), [
-    '<button type="button" class="st-board-card st-board-card--locked is-proposed is-proposed-added" style="--st-board-rail:var(--kind-terracotta)" data-step-id="dock" tabindex="0" aria-disabled="true"><span class="st-board-card-rail" aria-hidden="true"></span><span class="st-board-card-content"><span class="st-board-card-title">Leave the dock</span><span class="st-board-card-proposed"><span class="st-board-card-proposed-dot" aria-hidden="true"></span>New step</span></span></button>',
-    '<button type="button" class="st-board-card st-board-card--locked is-proposed is-proposed-removed" style="--st-board-rail:var(--kind-terracotta)" data-step-id="dock" tabindex="0" aria-disabled="true"><span class="st-board-card-rail" aria-hidden="true"></span><span class="st-board-card-content"><span class="st-board-card-title">Leave the dock</span><span class="st-board-card-proposed"><span class="st-board-card-proposed-dot" aria-hidden="true"></span>Remove step</span></span></button>',
-    '<button type="button" class="st-board-card st-board-card--locked is-proposed is-proposed-changed" style="--st-board-rail:var(--kind-terracotta)" data-step-id="dock" tabindex="0" aria-disabled="true"><span class="st-board-card-rail" aria-hidden="true"></span><span class="st-board-card-content"><span class="st-board-card-title">Leave the dock</span><span class="st-board-card-proposed"><span class="st-board-card-proposed-dot" aria-hidden="true"></span>Changed</span></span></button>',
-    '<button type="button" class="st-board-card st-board-card--locked is-proposed is-proposed-kept" style="--st-board-rail:var(--kind-terracotta)" data-step-id="dock" tabindex="0" aria-disabled="true"><span class="st-board-card-rail" aria-hidden="true"></span><span class="st-board-card-content"><span class="st-board-card-title">Leave the dock</span></span></button>',
+    '<button type="button" class="st-board-card st-board-card--locked is-proposed is-proposed-added" style="--st-board-kind:var(--kind-terracotta)" data-step-id="dock" tabindex="0" aria-disabled="true"><span class="st-board-card-dot" aria-hidden="true"></span><span class="st-board-card-content"><span class="st-board-card-title">Leave the dock</span><span class="st-board-card-proposed"><span class="st-board-card-proposed-dot" aria-hidden="true"></span>New step</span></span></button>',
+    '<button type="button" class="st-board-card st-board-card--locked is-proposed is-proposed-removed" style="--st-board-kind:var(--kind-terracotta)" data-step-id="dock" tabindex="0" aria-disabled="true"><span class="st-board-card-dot" aria-hidden="true"></span><span class="st-board-card-content"><span class="st-board-card-title">Leave the dock</span><span class="st-board-card-proposed"><span class="st-board-card-proposed-dot" aria-hidden="true"></span>Remove step</span></span></button>',
+    '<button type="button" class="st-board-card st-board-card--locked is-proposed is-proposed-changed" style="--st-board-kind:var(--kind-terracotta)" data-step-id="dock" tabindex="0" aria-disabled="true"><span class="st-board-card-dot" aria-hidden="true"></span><span class="st-board-card-content"><span class="st-board-card-title">Leave the dock</span><span class="st-board-card-proposed"><span class="st-board-card-proposed-dot" aria-hidden="true"></span>Changed</span></span></button>',
+    '<button type="button" class="st-board-card st-board-card--locked is-proposed is-proposed-kept" style="--st-board-kind:var(--kind-terracotta)" data-step-id="dock" tabindex="0" aria-disabled="true"><span class="st-board-card-dot" aria-hidden="true"></span><span class="st-board-card-content"><span class="st-board-card-title">Leave the dock</span></span></button>',
   ]);
 });

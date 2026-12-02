@@ -11,7 +11,7 @@ const { StepPanel, ReadOnlyStateChip } = await import('../../../../src/products/
 test('StepPanel — the available reader chip uses Up next with the same open state glyph', () => {
   const chip = React.createElement(ReadOnlyStateChip, { state: 'available', hue: { ring: 'var(--kind-olive-ring)' } });
   assert.equal(renderToStaticMarkup(chip),
-    '<span style="display:inline-flex;align-items:center;gap:var(--space-2);padding:4px 11px;border-radius:var(--radius-full);font-size:var(--text-sm);font-weight:700;white-space:nowrap;background:transparent;border:1.5px solid var(--kind-olive-ring);color:var(--kind-olive-ring)"><span style="width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--kind-olive-ring);flex-shrink:0" aria-hidden="true"></span>Up next</span>');
+    '<span style="display:inline-flex;align-items:center;gap:var(--space-2);padding:4px 11px;border-radius:var(--radius-pill);font-size:var(--text-sm);font-weight:700;white-space:nowrap;background:transparent;border:1.5px solid var(--kind-olive-ring);color:var(--kind-olive-ring)"><span style="width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--kind-olive-ring);flex-shrink:0" aria-hidden="true"></span>Up next</span>');
 });
 
 

@@ -36,14 +36,14 @@ test('estimatedHeight — an unmeasured card counts its frame and, for each of i
   const board = learnToSailBoard();
   const byId = new Map(board.columns.flatMap((column) => column.cards).map((card) => [card.id, card]));
   const estimate = (width) => ['dock', 'solo', 'bowline', 'rig'].map((id) => estimatedHeight(byId.get(id), width));
-  assert.deepEqual([estimate(420), estimate(200)], [[96, 72, 74, 74], [134, 90, 94, 94]]);
+  assert.deepEqual([estimate(420), estimate(200)], [[88, 66, 68, 68], [126, 84, 88, 88]]);
 });
 
 test('estimatedHeight — a card that opens a tree counts its pill’s row, and none where nothing was read of the tree', () => {
   const card = (opening) => ({ step: { label: 'Learn to sail', description: 'Feel confident sailing on my own.' }, needs: null, unlocks: null, opening });
   const read = Opening.fromWire({ treeId: 't_sail', title: 'Learn to sail', state: 'open', done: 3, total: 8, loop: false });
 
-  assert.deepEqual([card(null), card(read), card(Opening.unread('t_sail'))].map((each) => estimatedHeight(each, 420)), [74, 104, 74]);
+  assert.deepEqual([card(null), card(read), card(Opening.unread('t_sail'))].map((each) => estimatedHeight(each, 420)), [68, 100, 68]);
 });
 
 test('CardStack — the range holds every card any part of which lies in view, the gap counted between cards', () => {
@@ -55,13 +55,13 @@ test('CardStack — the range holds every card any part of which lies in view, t
   assert.deepEqual(new CardStack([], 10).rangeIn(0, 500), { first: 0, last: -1 });
 });
 
-test('CardStack — the window widens the range by the overscan, keeps each pinned card and spans every skipped stretch with one spacer', () => {
+test('CardStack — the window keeps the range and each pinned card, and spans every skipped stretch with one spacer', () => {
   const stack = new CardStack(Array.from({ length: 40 }, () => 80), 8);
-  assert.deepEqual(stack.window({ first: 20, last: 22 }, 2, [0, 39]), [
+  assert.deepEqual(stack.window({ first: 18, last: 24 }, [0, 39]), [
     0, { spacer: 17 * 88 - 8, from: 1 }, 18, 19, 20, 21, 22, 23, 24, { spacer: 14 * 88 - 8, from: 25 }, 39,
   ]);
-  assert.deepEqual(stack.window({ first: 0, last: 3 }, 10, []), [...Array.from({ length: 14 }, (_, index) => index), { spacer: 26 * 88 - 8, from: 14 }]);
-  assert.deepEqual(stack.window({ first: 0, last: 1 }, 1, [7, -1, 40]), [0, 1, 2, { spacer: 4 * 88 - 8, from: 3 }, 7, { spacer: 32 * 88 - 8, from: 8 }]);
+  assert.deepEqual(stack.window({ first: 0, last: 13 }, []), [...Array.from({ length: 14 }, (_, index) => index), { spacer: 26 * 88 - 8, from: 14 }]);
+  assert.deepEqual(stack.window({ first: 0, last: 2 }, [7, -1, 40]), [0, 1, 2, { spacer: 4 * 88 - 8, from: 3 }, 7, { spacer: 32 * 88 - 8, from: 8 }]);
 });
 
 function knotsDone(count) {
@@ -73,18 +73,18 @@ function knotsDone(count) {
 
 function runMarkup(board, props) {
   return renderToStaticMarkup(React.createElement(ColumnCards, { onSelect: () => {}, onExpandDone: () => {}, ...props }))
-    .replace(/<span class="st-board-card-rail"[^]*?<\/button>/g, '</button>')
+    .replace(/<span class="st-board-card-dot"[^]*?<\/button>/g, '</button>')
     .replace(/<svg[^]*?<\/svg>/g, '<svg/>');
 }
 
-test('ColumnCards — a folded Done paints its twelve newest, then the Show all row, which holds the roving stop', () => {
+test('ColumnCards — a folded Done paints its twelve newest, then Show all, which holds the roving stop', () => {
   const board = knotsDone(14);
-  const card = (n, tabIndex = -1) => `<button type="button" class="st-board-card st-board-card--done" style="--st-board-rail:var(--kind-plum)" data-step-id="knot${n}" tabindex="${tabIndex}"></button>`;
+  const card = (n, tabIndex = -1) => `<button type="button" class="st-board-card st-board-card--done" style="--st-board-kind:var(--kind-plum)" data-step-id="knot${n}" tabindex="${tabIndex}"></button>`;
   assert.equal(runMarkup(board, { shown: board.shownCards('done'), stopId: SHOW_ALL }), [
     '<div class="st-board-cards">',
     ...[13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((n) => card(n)),
     '</div>',
-    '<button type="button" tabindex="0" class="st-board-show-all">Show all 14<svg/></button>',
+    '<button type="button" tabindex="0" class="st-board-show-all">Show all 14</button>',
   ].join(''));
 });
 
@@ -95,7 +95,7 @@ test('ColumnCards — a long column first paints the top of its run, the roving 
     .map(([, n, tabIndex, spacer]) => (spacer ? `spacer ${spacer}` : `${n}${tabIndex === '0' ? ' stop' : ''}`));
   assert.deepEqual(rendered, [
     ...Array.from({ length: 26 }, (_, index) => String(199 - index)),
-    'spacer 1326', '150 stop', 'spacer 1674', '120', 'spacer 6894', '0',
+    'spacer 1146', '150 stop', 'spacer 1446', '120', 'spacer 5946', '0',
   ]);
 });
 

@@ -20,7 +20,7 @@
 .rmTree .ndlabel--dim { font-weight: 600; color: var(--neutral-500); }
 
 .rmTree .plq { position: absolute; left: 17px; top: 15px; z-index: 6; display: flex; align-items: center; gap: 9px;
-               padding: 8px 14px 8px 11px; border: 1px solid var(--border-subtle); border-radius: var(--look-radius-inner);
+               padding: 8px 14px 8px 11px; border: 1px solid var(--border-subtle); border-radius: var(--radius-surface);
                background: var(--surface-card); box-shadow: var(--shadow-sm); }
 .rmTree .plq .kdot { width: 10px; height: 10px; border-radius: 50%; background: var(--kind-terracotta); }
 .rmTree .plq .tn { font-family: var(--font-text); font-size: 14.5px; font-weight: 700; line-height: 1.15; color: var(--text-primary); }

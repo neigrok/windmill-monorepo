@@ -14,13 +14,13 @@ export function ProgressBar({ value, max = 100, label, tone = 'brand' }) {
           <span>{Math.round(pct)}%</span>
         </div>
       )}
-      <div style={{ height: 10, borderRadius: 'var(--radius-full)', background: 'var(--surface-sunken)', overflow: 'hidden' }}>
+      <div style={{ height: 10, borderRadius: 'var(--radius-pill)', background: 'var(--surface-sunken)', overflow: 'hidden' }}>
         <div
           style={{
             height: '100%',
             width: `${pct}%`,
             background: fill,
-            borderRadius: 'var(--radius-full)',
+            borderRadius: 'var(--radius-pill)',
             transition: 'width var(--duration-slow) var(--ease-soft)',
           }}
         />

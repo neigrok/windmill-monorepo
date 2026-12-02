@@ -296,14 +296,14 @@ async function plantImportedLocally(plan) {
 }
 
 const shell = { position: 'fixed', inset: 0, background: 'var(--surface-canvas)', fontFamily: 'var(--font-text)', color: 'var(--text-primary)' };
-const plaque = { position: 'absolute', top: 'var(--space-6)', left: 'var(--space-6)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-2) var(--space-3)', background: 'color-mix(in srgb, var(--surface-card) 88%, transparent)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-full)', boxShadow: 'var(--shadow-sm)' };
+const plaque = { position: 'absolute', top: 'var(--space-6)', left: 'var(--space-6)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-2) var(--space-3)', background: 'color-mix(in srgb, var(--surface-card) 88%, transparent)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-pill)', boxShadow: 'var(--shadow-sm)' };
 const plaqueLink = { display: 'flex', alignItems: 'center', gap: 'var(--space-2)', textDecoration: 'none', color: 'inherit' };
 const stage = { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', padding: 'var(--space-6)' };
 const title = { fontFamily: 'var(--font-text)', fontWeight: 700, fontSize: 'var(--text-xl)' };
 const sub = { fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', margin: 0 };
 const nameInput = { width: 'min(420px, 80vw)', textAlign: 'center', border: 'none', outline: 'none', background: 'transparent', fontFamily: 'var(--font-text)', fontWeight: 700, fontSize: '26px', color: 'var(--text-primary)' };
 const hint = { fontSize: 'var(--text-sm)', color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', gap: 6 };
-const kbd = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 18, height: 18, padding: '0 5px', border: '1px solid var(--border-default)', borderBottomWidth: 2, borderRadius: 5, background: 'var(--surface-card)', fontFamily: 'var(--font-text)', fontSize: 10, color: 'var(--text-primary)' };
+const kbd = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 18, height: 18, padding: '0 5px', border: '1px solid var(--border-default)', borderBottomWidth: 2, borderRadius: 'var(--radius-mark)', background: 'var(--surface-card)', fontFamily: 'var(--font-text)', fontSize: 10, color: 'var(--text-primary)' };
 
 const CSS = `
   .birth-bud { width:46px; height:46px; border-radius:50%; box-sizing:border-box;
