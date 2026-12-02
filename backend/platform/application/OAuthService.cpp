@@ -118,8 +118,6 @@ void OAuthService::disconnect(const UserId& user, const std::string& clientId) {
   repo_.revokeGrant(user, clientId);
 }
 
-void OAuthService::disconnectAll(const UserId& user) { repo_.revokeAllGrants(user); }
-
 OAuthService::TokenResult OAuthService::mintPair(StoredToken grant, UnixMs now, std::optional<UnixMs> grantAt) {
   const MintedToken access = tokens_.mint();
   const MintedToken refresh = tokens_.mint();

@@ -88,7 +88,6 @@ struct OAuthRepository {
   virtual std::vector<GrantView> listGrants(const UserId& user) = 0;
   // Drops its tokens, codes, and grant for this user, never its content.
   virtual void revokeGrant(const UserId& user, const std::string& clientId) = 0;
-  virtual void revokeAllGrants(const UserId& user) = 0;
 };
 
 }

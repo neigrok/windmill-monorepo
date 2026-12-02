@@ -83,6 +83,61 @@ struct FakeEmail : EmailSender {
   }
 };
 
+// findActiveKey models the digest→(user, scope, id, name) + expiry gate; the real deleted_at JOIN is SQL-only.
+struct FakeMcpKeyRepository : McpKeyRepository {
+  struct KeyRow {
+    std::string id;
+    UserId user;
+    std::string name;
+    long long createdMs = 0;
+    std::optional<long long> lastUsedMs;
+    std::optional<long long> expiresMs;
+    std::string scope;  // '' — the mint endpoint asks for none, so every key is account-wide
+  };
+  std::map<std::string, KeyRow> keys;  // digest -> row
+  int nextKeyId = 0;
+
+  std::string insert(const std::string& tokenDigest, const UserId& user, const std::string& name,
+                     long long createdMs) override {
+    std::string id = "key" + std::to_string(++nextKeyId);
+    keys[tokenDigest] = KeyRow{id, user, name, createdMs, std::nullopt, std::nullopt, ""};
+    return id;
+  }
+  std::vector<McpKeyRow> list(const UserId& user) override {
+    std::vector<McpKeyRow> out;
+    for (const auto& [digest, row] : keys)
+      if (row.user == user) out.push_back(McpKeyRow{row.id, row.name, row.createdMs, row.lastUsedMs});
+    std::sort(out.begin(), out.end(),
+              [](const McpKeyRow& a, const McpKeyRow& b) { return a.createdMs > b.createdMs; });
+    return out;
+  }
+  bool revoke(const UserId& user, const std::string& id) override {
+    for (auto it = keys.begin(); it != keys.end(); ++it) {
+      if (it->second.id == id && it->second.user == user) {
+        keys.erase(it);
+        return true;
+      }
+    }
+    return false;
+  }
+  std::optional<ActiveKey> findActiveKey(const std::string& tokenDigest, long long nowMs) override {
+    auto it = keys.find(tokenDigest);
+    if (it == keys.end()) return std::nullopt;
+    if (it->second.expiresMs && *it->second.expiresMs <= nowMs) return std::nullopt;
+    return ActiveKey{it->second.user, it->second.scope, it->second.id, it->second.name};
+  }
+  // What an account close takes, as PgMcpKeyRepository::revokeAll does.
+  std::size_t revokeAll(const UserId& user) {
+    return std::erase_if(keys, [&](const auto& key) { return key.second.user == user; });
+  }
+  void touchUsed(const std::string& tokenDigest, long long nowMs, long long throttleMs) override {
+    auto it = keys.find(tokenDigest);
+    if (it == keys.end()) return;
+    if (!it->second.lastUsedMs || *it->second.lastUsedMs < nowMs - throttleMs)
+      it->second.lastUsedMs = nowMs;
+  }
+};
+
 struct FakeAuthRepository : AuthRepository {
   struct LinkRow {
     Email email;
@@ -119,6 +174,8 @@ struct FakeAuthRepository : AuthRepository {
   bool refuseTakeOver = false;
   int nextUserId = 0;
   int nextSessionId = 0;
+  // The keys a close revokes with the account's sessions; none without it. The fake models no connected tool.
+  FakeMcpKeyRepository* keys = nullptr;
 
   std::optional<User> findUserByEmail(const Email& email) override {
     auto it = usersByEmail.find(email.value);
@@ -142,11 +199,12 @@ struct FakeAuthRepository : AuthRepository {
     it->second.name = name;
     usersByEmail[it->second.email.value].name = name;
   }
-  UnixMs markUserDeleted(const UserId& userId, UnixMs now, UnixMs deadline) override {
+  LegacyCloseResult closeAccount(const UserId& userId, UnixMs now, UnixMs deadline) override {
+    RevokedCredentials revoked{revokeAllSessions(userId), keys ? keys->revokeAll(userId) : 0};
     const auto user = findUserById(userId);
-    if (user && user->closesAt) return *user->closesAt;
+    if (user && user->closesAt) return {*user->closesAt, std::move(revoked)};
     setDeleted(userId, now, deadline);
-    return deadline;
+    return {deadline, std::move(revoked)};
   }
   ClosureReceipt closureReceipt(const UserId& userId, const AccountClosure& operation, UnixMs now) override {
     if (failClosure) throw std::runtime_error("private closure storage failure");
@@ -169,10 +227,9 @@ struct FakeAuthRepository : AuthRepository {
     if (!user || user->deletedAt || !session || session->user != userId || now >= session->expiresAt)
       return {{ClosureOutcome::unauthorized}, {}};
     ClosureReceipt receipt{ClosureOutcome::closed, closesAt(now), now + AuthPolicy::closeReceiptLifetimeMs};
-    auto revoked = revokeAllSessions(userId);
-    markUserDeleted(userId, now, receipt.closesAt);
+    LegacyCloseResult closed = closeAccount(userId, now, receipt.closesAt);
     closures.emplace(operation.operationId, CloseRow{userId, operation, receipt});
-    return {receipt, std::move(revoked)};
+    return {receipt, std::move(closed.revoked)};
   }
   bool reviveUser(const UserId& userId, UnixMs now) override {
     auto it = usersById.find(userId.str());
@@ -438,57 +495,6 @@ struct FakeSessionRevocations : SessionRevocations {
   void revoked(const std::vector<std::string>& revoked) override { digests.insert(digests.end(), revoked.begin(), revoked.end()); }
 };
 
-// findActiveKey models the digest→(user, scope, id, name) + expiry gate; the real deleted_at JOIN is SQL-only.
-struct FakeMcpKeyRepository : McpKeyRepository {
-  struct KeyRow {
-    std::string id;
-    UserId user;
-    std::string name;
-    long long createdMs = 0;
-    std::optional<long long> lastUsedMs;
-    std::optional<long long> expiresMs;
-    std::string scope;  // '' — the mint endpoint asks for none, so every key is account-wide
-  };
-  std::map<std::string, KeyRow> keys;  // digest -> row
-  int nextKeyId = 0;
-
-  std::string insert(const std::string& tokenDigest, const UserId& user, const std::string& name,
-                     long long createdMs) override {
-    std::string id = "key" + std::to_string(++nextKeyId);
-    keys[tokenDigest] = KeyRow{id, user, name, createdMs, std::nullopt, std::nullopt, ""};
-    return id;
-  }
-  std::vector<McpKeyRow> list(const UserId& user) override {
-    std::vector<McpKeyRow> out;
-    for (const auto& [digest, row] : keys)
-      if (row.user == user) out.push_back(McpKeyRow{row.id, row.name, row.createdMs, row.lastUsedMs});
-    std::sort(out.begin(), out.end(),
-              [](const McpKeyRow& a, const McpKeyRow& b) { return a.createdMs > b.createdMs; });
-    return out;
-  }
-  bool revoke(const UserId& user, const std::string& id) override {
-    for (auto it = keys.begin(); it != keys.end(); ++it) {
-      if (it->second.id == id && it->second.user == user) {
-        keys.erase(it);
-        return true;
-      }
-    }
-    return false;
-  }
-  std::optional<ActiveKey> findActiveKey(const std::string& tokenDigest, long long nowMs) override {
-    auto it = keys.find(tokenDigest);
-    if (it == keys.end()) return std::nullopt;
-    if (it->second.expiresMs && *it->second.expiresMs <= nowMs) return std::nullopt;
-    return ActiveKey{it->second.user, it->second.scope, it->second.id, it->second.name};
-  }
-  void touchUsed(const std::string& tokenDigest, long long nowMs, long long throttleMs) override {
-    auto it = keys.find(tokenDigest);
-    if (it == keys.end()) return;
-    if (!it->second.lastUsedMs || *it->second.lastUsedMs < nowMs - throttleMs)
-      it->second.lastUsedMs = nowMs;
-  }
-};
-
 struct FakeOAuthRepository : OAuthRepository {
   std::map<std::string, OAuthClient> clients;
   std::map<std::string, StoredCode> codes;
@@ -594,14 +600,6 @@ struct FakeOAuthRepository : OAuthRepository {
     grants.erase({user.str(), clientId});
     eraseTokens([&](const StoredToken& t) { return t.user == user && t.clientId == clientId; });
     eraseCodes([&](const StoredCode& c) { return c.user == user && c.clientId == clientId; });
-  }
-  void revokeAllGrants(const UserId& user) override {
-    for (auto it = grants.begin(); it != grants.end();) {
-      if (it->first.first == user.str()) it = grants.erase(it);
-      else ++it;
-    }
-    eraseTokens([&](const StoredToken& t) { return t.user == user; });
-    eraseCodes([&](const StoredCode& c) { return c.user == user; });
   }
 
   template <typename Pred>

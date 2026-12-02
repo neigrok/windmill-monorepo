@@ -1,6 +1,11 @@
+#include "platform/adapters/crypto/OpenSslTokenGenerator.h"
 #include "platform/adapters/postgres/PgAuthRepository.h"
+#include "platform/adapters/postgres/PgMcpKeyRepository.h"
 #include "platform/adapters/postgres/PgRetentionStore.h"
+#include "platform/application/AuthService.h"
+#include "platform/application/McpKeyService.h"
 #include "test/PgTestPool.h"
+#include "test/platform/Fakes.h"
 #include "test/testing.h"
 
 #include <atomic>
@@ -16,7 +21,8 @@ using namespace wm;
 namespace {
 struct ClosureDatabase {
   std::shared_ptr<PgOAuthRepository> oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
-  PgAuthRepository auth{pgTestPool(), nullptr, {}, oauth};
+  std::shared_ptr<PgMcpKeyRepository> keys = std::make_shared<PgMcpKeyRepository>(pgTestPool());
+  PgAuthRepository auth{pgTestPool(), nullptr, {}, oauth, keys};
   UserId account{"a1100000-0000-4000-8000-000000000001"};
   UserId other{"a1100000-0000-4000-8000-000000000002"};
   UnixMs now = 1700000000000;
@@ -29,6 +35,7 @@ struct ClosureDatabase {
     tx.exec("DROP FUNCTION IF EXISTS closure_test_fault()");
     tx.exec_params("DELETE FROM account_closures WHERE account_id IN ($1::uuid,$2::uuid)", account.str(), other.str());
     tx.exec_params("DELETE FROM users WHERE id IN ($1::uuid,$2::uuid)", account.str(), other.str());
+    tx.exec("DELETE FROM magic_links WHERE email='closure-pg@example.com'");
     tx.exec_params("INSERT INTO users(id,email) VALUES($1::uuid,'closure-pg@example.com'),($2::uuid,'other-closure-pg@example.com')",
         account.str(), other.str());
     tx.exec("INSERT INTO oauth_clients(client_id,redirect_uris) VALUES('closure-test-client',ARRAY['https://client.example/callback']) ON CONFLICT DO NOTHING");
@@ -37,6 +44,7 @@ struct ClosureDatabase {
     auth.insertSession("closure-other", other, now + 1000000, "", "", now);
     oauth->insertCode("closure-code", {"closure-test-client", account, "https://client.example/callback", "challenge", "resource", "", now + 1000000}, "closure-session", now);
     oauth->insertToken("closure-token", "closure-refresh", {"closure-test-client", account, "resource", "", now + 1000000}, now + 2000000, now);
+    keys->insert("closure-key", account, "Laptop", now);
   }
 
   ~ClosureDatabase() {
@@ -46,6 +54,7 @@ struct ClosureDatabase {
     tx.exec("DROP FUNCTION IF EXISTS closure_test_fault()");
     tx.exec_params("DELETE FROM account_closures WHERE account_id IN ($1::uuid,$2::uuid)", account.str(), other.str());
     tx.exec_params("DELETE FROM users WHERE id IN ($1::uuid,$2::uuid)", account.str(), other.str());
+    tx.exec("DELETE FROM magic_links WHERE email='closure-pg@example.com'");
     tx.exec("DELETE FROM oauth_clients WHERE client_id='closure-test-client'");
     tx.commit();
   }
@@ -73,6 +82,7 @@ struct ClosureDatabase {
         "(SELECT count(*) FROM oauth_tokens WHERE user_id=$1::uuid),"
         "(SELECT count(*) FROM oauth_codes WHERE user_id=$1::uuid),"
         "(SELECT count(*) FROM oauth_grants WHERE user_id=$1::uuid),"
+        "(SELECT count(*) FROM mcp_keys WHERE user_id=$1::uuid),"
         "(SELECT count(*) FROM account_closures WHERE account_id=$1::uuid)", account.str());
     std::vector<long long> result;
     for (const auto& field : rows[0]) result.push_back(field.as<long long>());
@@ -86,20 +96,22 @@ TEST(pg_account_closure_is_atomic_and_a_new_repository_recovers_the_same_result)
   ClosureDatabase h;
   const auto first = h.close(h.auth, h.operation, "closure-session", h.now);
   CHECK_EQ(first.receipt, h.expected());
-  CHECK_EQ(first.revokedSessions, (std::vector<std::string>{"closure-session"}));
-  CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 1}));
+  CHECK_EQ(first.revoked.sessions, (std::vector<std::string>{"closure-session"}));
+  CHECK_EQ(first.revoked.keys, std::size_t{1});
+  CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 1}));
   CHECK_EQ(h.auth.findUserById(h.account)->closesAt, std::optional<UnixMs>{h.expected().closesAt});
   CHECK(h.auth.findSession("closure-other").has_value());
-  PgAuthRepository restarted{pgTestPool(), nullptr, {}, h.oauth};
+  PgAuthRepository restarted{pgTestPool(), nullptr, {}, h.oauth, h.keys};
   CHECK_EQ(restarted.closureReceipt(h.account, h.operation, h.now + 10000), h.expected());
   const auto retry = h.close(restarted, h.operation, "closure-session", h.now + 10000);
   CHECK_EQ(retry.receipt, h.expected());
-  CHECK(retry.revokedSessions.empty());
+  CHECK(retry.revoked.sessions.empty());
+  CHECK_EQ(retry.revoked.keys, std::size_t{0});
   auto conflicting = h.operation;
   conflicting.proofDigest = std::string(64, 'b');
   CHECK_EQ(h.close(restarted, conflicting, "closure-session", h.now).receipt, ClosureReceipt{});
   CHECK_EQ(restarted.closureReceipt(h.other, h.operation, h.now), ClosureReceipt{});
-  CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 1}));
+  CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 1}));
 }
 
 TEST(pg_account_closure_failure_rolls_back_receipt_credentials_and_account_together) {
@@ -116,7 +128,7 @@ TEST(pg_account_closure_failure_rolls_back_receipt_credentials_and_account_toget
   try { h.close(h.auth, h.operation, "closure-session", h.now); }
   catch (const pqxx::sql_error&) { failed = true; }
   CHECK(failed);
-  CHECK_EQ(h.rows(), (std::vector<long long>{1, 1, 1, 1, 0}));
+  CHECK_EQ(h.rows(), (std::vector<long long>{1, 1, 1, 1, 1, 0}));
   CHECK_FALSE(h.auth.findUserById(h.account)->deletedAt.has_value());
   CHECK_EQ(h.auth.closureReceipt(h.account, h.operation, h.now), ClosureReceipt{});
   {
@@ -150,21 +162,23 @@ TEST(pg_account_closure_serializes_pre_authenticated_operations_without_extendin
   CHECK_EQ(firstWon ? two.receipt : one.receipt, (ClosureReceipt{ClosureOutcome::unauthorized}));
   const auto winner = firstWon ? one.receipt : two.receipt;
   CHECK_EQ(h.auth.findUserById(h.account)->closesAt, std::optional<UnixMs>{winner.closesAt});
-  CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 1}));
-  CHECK_EQ(h.auth.markUserDeleted(h.account, h.now + 2000, closesAt(h.now + 2000)), winner.closesAt);
+  CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 1}));
+  CHECK_EQ(h.auth.closeAccount(h.account, h.now + 2000, closesAt(h.now + 2000)).closesAt, winner.closesAt);
   CHECK_EQ(h.auth.findUserById(h.account)->closesAt, std::optional<UnixMs>{winner.closesAt});
 }
 
 TEST(pg_account_closure_legacy_first_preserves_deadline_and_refuses_a_second_operation) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   ClosureDatabase h;
-  h.auth.revokeAllSessions(h.account);
-  h.oauth->revokeAllGrants(h.account);
-  CHECK_EQ(h.auth.markUserDeleted(h.account, h.now, closesAt(h.now)), closesAt(h.now));
+  const auto first = h.auth.closeAccount(h.account, h.now, closesAt(h.now));
+  CHECK_EQ(first.closesAt, closesAt(h.now));
+  CHECK_EQ(first.revoked.sessions, (std::vector<std::string>{"closure-session"}));
+  CHECK_EQ(first.revoked.keys, std::size_t{1});
+  CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 0}));
   CHECK_EQ(h.close(h.auth, h.operation, "closure-session", h.now + 1000).receipt,
       (ClosureReceipt{ClosureOutcome::unauthorized}));
-  CHECK_EQ(h.auth.markUserDeleted(h.account, h.now + 2000, closesAt(h.now + 2000)), closesAt(h.now));
-  CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0}));
+  CHECK_EQ(h.auth.closeAccount(h.account, h.now + 2000, closesAt(h.now + 2000)).closesAt, closesAt(h.now));
+  CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 0}));
 }
 
 TEST(pg_account_closure_historical_receipt_does_not_reclose_a_restored_account_and_survives_erasure) {
@@ -204,7 +218,7 @@ TEST(pg_account_closure_expiry_and_retention_never_admit_an_old_operation_again)
   CHECK_EQ(h.close(h.auth, h.operation, "closure-restored", expiredAt + 1).receipt, ClosureReceipt{});
   CHECK_FALSE(h.auth.findUserById(h.account)->deletedAt.has_value());
   CHECK(h.auth.findSession("closure-restored").has_value());
-  CHECK_EQ(h.rows(), (std::vector<long long>{1, 0, 0, 0, 0}));
+  CHECK_EQ(h.rows(), (std::vector<long long>{1, 0, 0, 0, 0, 0}));
 }
 
 TEST(pg_account_closure_rejects_consumed_oauth_code_and_refresh_even_after_restoration) {
@@ -224,7 +238,7 @@ TEST(pg_account_closure_rejects_consumed_oauth_code_and_refresh_even_after_resto
   CHECK(h.auth.reviveUser(h.account, h.now + 1000));
   CHECK_FALSE(h.oauth->insertToken("late-code", "late-code-refresh", exchange, h.now + 2000000, h.now + 1000));
   CHECK_FALSE(h.oauth->insertToken("late-refresh", "late-refresh-refresh", *refresh.grant, h.now + 2000000));
-  CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 1}));
+  CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 1}));
   CHECK_FALSE(h.oauth->findAccessToken("late-code"));
   CHECK_FALSE(h.oauth->findAccessToken("late-refresh"));
   CHECK_EQ(h.oauth->rotateRefreshToken("late-code-refresh", h.now + 1000).outcome, RefreshOutcome::unknown);
@@ -240,7 +254,7 @@ TEST(pg_account_closure_rejects_consumed_oauth_code_and_refresh_even_after_resto
   const auto token = h.oauth->findAccessToken("new-token");
   REQUIRE(token.has_value());
   CHECK_EQ(token->accountGeneration, newCode->accountGeneration);
-  CHECK_EQ(h.rows(), (std::vector<long long>{1, 1, 0, 1, 1}));
+  CHECK_EQ(h.rows(), (std::vector<long long>{1, 1, 0, 1, 0, 1}));
 }
 
 TEST(pg_account_closure_and_concurrent_oauth_insert_leave_no_usable_late_token) {
@@ -262,21 +276,19 @@ TEST(pg_account_closure_and_concurrent_oauth_insert_leave_no_usable_late_token) 
   start.arrive_and_wait();
   CHECK_EQ(close.get().receipt, h.expected());
   mint.get();
-  CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 1}));
+  CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 1}));
   CHECK_FALSE(h.oauth->findAccessToken("concurrent-token"));
   CHECK(h.auth.reviveUser(h.account, h.now + 1000));
   CHECK_FALSE(h.oauth->findAccessToken("concurrent-token"));
   CHECK_EQ(h.oauth->rotateRefreshToken("concurrent-refresh", h.now + 1000).outcome, RefreshOutcome::unknown);
 }
 
-TEST(pg_account_closure_generation_guards_legacy_race_rows_after_restoration) {
+TEST(pg_account_closure_legacy_close_leaves_no_token_usable_after_restoration) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   ClosureDatabase h;
-  h.auth.revokeAllSessions(h.account);
-  h.oauth->revokeAllGrants(h.account);
   CHECK(h.oauth->insertToken("legacy-late", "legacy-refresh",
       {"closure-test-client", h.account, "resource", "", h.now + 1000000}, h.now + 2000000, h.now));
-  CHECK_EQ(h.auth.markUserDeleted(h.account, h.now, closesAt(h.now)), closesAt(h.now));
+  CHECK_EQ(h.auth.closeAccount(h.account, h.now, closesAt(h.now)).closesAt, closesAt(h.now));
   CHECK_FALSE(h.oauth->findAccessToken("legacy-late"));
   CHECK_EQ(h.oauth->rotateRefreshToken("legacy-refresh", h.now).outcome, RefreshOutcome::unknown);
   CHECK(h.auth.reviveUser(h.account, h.now + 1000));
@@ -350,6 +362,108 @@ TEST(pg_account_closure_held_at_the_lock_past_the_window_never_commits_after_a_s
   hold.commit();
   CHECK_EQ(held.get().receipt, ClosureReceipt{});
   CHECK_EQ(h.close(h.auth, h.operation, "closure-session", clock.ms).receipt, ClosureReceipt{});
-  CHECK_EQ(h.rows(), (std::vector<long long>{1, 1, 1, 1, 0}));
+  CHECK_EQ(h.rows(), (std::vector<long long>{1, 1, 1, 1, 1, 0}));
   CHECK_FALSE(h.auth.findUserById(h.account)->deletedAt.has_value());
+}
+
+namespace {
+// The account service and the key service over this database, as main.cpp composes them, with the mail a sign-in
+// link is read back from.
+struct AccountDoors {
+  ClosureDatabase& h;
+  ClosureDatabase::At clock{h.now};
+  OpenSslTokenGenerator tokens;
+  fake::FakeEmail email;
+  fake::FakeAccountFootprint footprint;
+  fake::FakeSessionRevocations revocations;
+  AuthService auth{h.auth, email, tokens, clock, footprint, revocations, "https://windmill.example.com"};
+  McpKeyService keys{*h.keys, tokens, clock};
+
+  // A person signing in by the link their mail carries; within the grace it brings a closed account back.
+  AuthService::SignedIn signIn() {
+    auth.requestLink("closure-pg@example.com", "", std::nullopt, "", [](AuthService::RequestResult) {});
+    const std::string& url = email.sent.back().url;
+    return *auth.completeLink(url.substr(url.find("token=") + 6)).signedIn;
+  }
+};
+}
+
+TEST(pg_account_closure_takes_every_api_key_and_a_sign_in_within_the_grace_brings_none_back) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
+  ClosureDatabase h;
+  AccountDoors doors{h};
+  const MintedKey old = doors.keys.mint(h.account, "Laptop");
+  REQUIRE(doors.keys.resolveKey(old.token).has_value());
+
+  const auto closed = doors.auth.closeAccount(h.account);
+  CHECK_EQ(closed.closesAt, closesAt(h.now));
+  CHECK_EQ(closed.revoked.keys, std::size_t{2});
+  CHECK_EQ(doors.revocations.digests, (std::vector<std::string>{"closure-session"}));
+  CHECK_FALSE(doors.keys.resolveKey(old.token).has_value());
+  CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 0}));
+
+  doors.clock.ms += 1000;
+  CHECK_EQ(doors.signIn().user.id, h.account);
+  CHECK_FALSE(h.auth.findUserById(h.account)->deletedAt.has_value());
+  CHECK_FALSE(doors.keys.resolveKey(old.token).has_value());
+  CHECK(doors.keys.list(h.account).empty());
+  const MintedKey fresh = doors.keys.mint(h.account, "Desktop");
+  const auto caller = doors.keys.resolveKey(fresh.token);
+  REQUIRE(caller.has_value());
+  CHECK_EQ(caller->user, h.account);
+}
+
+TEST(pg_account_closure_receipt_replayed_after_a_sign_in_leaves_the_new_api_key_working) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
+  ClosureDatabase h;
+  AccountDoors doors{h};
+  const auto closing = doors.signIn();
+  const MintedKey old = doors.keys.mint(h.account, "Laptop");
+  const std::string proof(64, 'c');
+  const std::string operation = "a2200000-0000-4000-8000-000000000004";
+  const UnixMs requestedAt = doors.clock.ms;
+  const auto closed = doors.auth.closeAccount(h.account, operation, proof, requestedAt,
+                                              doors.tokens.digestOf(closing.sessionSecret));
+  REQUIRE_EQ(closed.receipt.outcome, ClosureOutcome::closed);
+  CHECK_EQ(closed.revoked.keys, std::size_t{2});
+  CHECK_FALSE(doors.keys.resolveKey(old.token).has_value());
+
+  doors.clock.ms += 1000;
+  const auto restored = doors.signIn();
+  CHECK_FALSE(doors.keys.resolveKey(old.token).has_value());
+  const MintedKey fresh = doors.keys.mint(h.account, "Desktop");
+  const auto replay = doors.auth.closeAccount(h.account, operation, proof, requestedAt,
+                                              doors.tokens.digestOf(restored.sessionSecret));
+  CHECK_EQ(replay.receipt, closed.receipt);
+  CHECK(replay.revoked.sessions.empty());
+  CHECK_EQ(replay.revoked.keys, std::size_t{0});
+  CHECK_FALSE(h.auth.findUserById(h.account)->deletedAt.has_value());
+  const auto caller = doors.keys.resolveKey(fresh.token);
+  REQUIRE(caller.has_value());
+  CHECK_EQ(caller->user, h.account);
+  CHECK_EQ(doors.keys.list(h.account).size(), std::size_t{1});
+}
+
+TEST(pg_account_closure_refused_for_its_clock_its_session_or_its_proof_takes_no_api_key) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
+  ClosureDatabase h;
+  auto ahead = h.operation;
+  ahead.requestedAt = h.now + AuthPolicy::closeRequestWindowMs;
+  CHECK_EQ(h.close(h.auth, ahead, "closure-session", h.now).receipt, (ClosureReceipt{ClosureOutcome::clockAhead}));
+  auto stale = h.operation;
+  stale.requestedAt = h.now - AuthPolicy::closeRequestWindowMs;
+  CHECK_EQ(h.close(h.auth, stale, "closure-session", h.now).receipt, (ClosureReceipt{ClosureOutcome::unavailable}));
+  CHECK_EQ(h.close(h.auth, h.operation, "closure-other", h.now).receipt, (ClosureReceipt{ClosureOutcome::unauthorized}));
+  CHECK_EQ(h.rows(), (std::vector<long long>{1, 1, 1, 1, 1, 0}));
+  CHECK(h.keys->findActiveKey("closure-key", h.now).has_value());
+
+  CHECK_EQ(h.close(h.auth, h.operation, "closure-session", h.now).receipt, h.expected());
+  CHECK(h.auth.reviveUser(h.account, h.now + 1000));
+  h.keys->insert("closure-restored-key", h.account, "Desktop", h.now + 1000);
+  auto conflicting = h.operation;
+  conflicting.proofDigest = std::string(64, 'b');
+  h.auth.insertSession("closure-restored", h.account, h.now + 1000000, "", "", h.now + 1000);
+  CHECK_EQ(h.close(h.auth, conflicting, "closure-restored", h.now + 1000).receipt, ClosureReceipt{});
+  CHECK(h.keys->findActiveKey("closure-restored-key", h.now + 1000).has_value());
+  CHECK_EQ(h.rows(), (std::vector<long long>{1, 0, 0, 0, 1, 1}));
 }

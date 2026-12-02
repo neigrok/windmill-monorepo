@@ -8,9 +8,11 @@
 namespace wm {
 
 PgAuthRepository::PgAuthRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<PgAccountFootprint> footprint,
-                                   std::vector<AccountErasure> productErasures, std::shared_ptr<PgOAuthRepository> oauth)
+                                   std::vector<AccountErasure> productErasures, std::shared_ptr<PgOAuthRepository> oauth,
+                                   std::shared_ptr<PgMcpKeyRepository> keys)
     : pool_(std::move(pool)), footprint_(std::move(footprint)), productErasures_(std::move(productErasures)),
-      oauth_(std::move(oauth)) {}
+      oauth_(oauth ? std::move(oauth) : std::make_shared<PgOAuthRepository>(pool_)),
+      keys_(keys ? std::move(keys) : std::make_shared<PgMcpKeyRepository>(pool_)) {}
 
 namespace {
 // A users row → User, carrying the close and the instant it turns final (null deleted_at → a live account).
@@ -73,22 +75,32 @@ void PgAuthRepository::updateName(const UserId& userId, const std::string& name)
   txn.commit();
 }
 
-UnixMs PgAuthRepository::markUserDeleted(const UserId& userId, UnixMs now, UnixMs closesAt) {
+RevokedCredentials PgAuthRepository::revokeCredentials(pqxx::work& txn, const UserId& userId) {
+  const auto sessions = txn.exec_params("DELETE FROM sessions WHERE user_id = $1::uuid RETURNING token_hash", userId.str());
+  oauth_->revokeAllGrants(txn, userId);
+  const std::size_t keys = keys_->revokeAll(txn, userId);
+  return {digestsOf(sessions), keys};
+}
+
+LegacyCloseResult PgAuthRepository::closeAccount(const UserId& userId, UnixMs now, UnixMs closesAt) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
+  // Locked first, as the receipted close locks it, so the two closes queue at the row and never at each other's
+  // sessions.
+  if (txn.exec_params("SELECT 1 FROM users WHERE id = $1::uuid FOR UPDATE", userId.str()).empty())
+    throw std::runtime_error("Account closure unavailable");
+  RevokedCredentials revoked = revokeCredentials(txn, userId);
   const auto rows = txn.exec_params("UPDATE users SET deleted_at = coalesce(deleted_at, to_timestamp($2::double precision / 1000.0)), "
                   "closes_at = coalesce(closes_at, to_timestamp($3::double precision / 1000.0)), "
                   "oauth_generation = oauth_generation + CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END WHERE id = $1::uuid "
                   "RETURNING (extract(epoch from closes_at) * 1000)::bigint",
                   userId.str(), static_cast<long long>(now), static_cast<long long>(closesAt));
-  if (rows.empty()) throw std::runtime_error("Account closure unavailable");
   txn.commit();
-  return rows[0][0].as<UnixMs>();
+  return {rows[0][0].as<UnixMs>(), std::move(revoked)};
 }
 
 AccountCloseResult PgAuthRepository::closeWithReceipt(const UserId& userId, const AccountClosure& operation,
     const std::string& sessionDigest, Clock& clock) {
-  if (!oauth_) throw std::logic_error("Account closure requires OAuth revocation");
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   const auto account = txn.exec_params("SELECT deleted_at IS NULL AS live FROM users WHERE id = $1::uuid FOR UPDATE", userId.str());
@@ -116,13 +128,12 @@ AccountCloseResult PgAuthRepository::closeWithReceipt(const UserId& userId, cons
       "VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6) ON CONFLICT (operation_id) DO NOTHING",
       operation.operationId, userId.str(), operation.proofDigest, operation.requestedAt, deadline, expires);
   if (inserted.affected_rows() == 0) return {};
-  const auto sessions = txn.exec_params("DELETE FROM sessions WHERE user_id = $1::uuid RETURNING token_hash", userId.str());
-  oauth_->revokeAllGrants(txn, userId);
+  RevokedCredentials revoked = revokeCredentials(txn, userId);
   txn.exec_params("UPDATE users SET deleted_at = to_timestamp($2::double precision / 1000.0), "
                  "closes_at = to_timestamp($3::double precision / 1000.0), oauth_generation = oauth_generation + 1 WHERE id = $1::uuid", userId.str(), now, deadline);
   txn.commit();
   markCurrentWrite();
-  return {{ClosureOutcome::closed, deadline, expires}, digestsOf(sessions)};
+  return {{ClosureOutcome::closed, deadline, expires}, std::move(revoked)};
 }
 
 ClosureReceipt PgAuthRepository::closureReceipt(const UserId& userId, const AccountClosure& operation, UnixMs now) {

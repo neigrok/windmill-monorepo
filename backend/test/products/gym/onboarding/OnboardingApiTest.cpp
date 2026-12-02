@@ -15,11 +15,9 @@ struct HttpHarness {
   Harness h;
   fake::FakeAuthRepository accounts;
   fake::FakeEmail email;
-  fake::FakeOAuthRepository oauthRepository;
-  OAuthService oauth{oauthRepository,h.tokens,h.clock};
   fake::FakeAccountFootprint footprint;
   fake::FakeSessionRevocations revocations;
-  std::shared_ptr<AuthService> auth=std::make_shared<AuthService>(accounts,email,h.tokens,h.clock,oauth,footprint,revocations,"http://localhost");
+  std::shared_ptr<AuthService> auth=std::make_shared<AuthService>(accounts,email,h.tokens,h.clock,footprint,revocations,"http://localhost");
   fake::FakeEntitlementCopy subscriptions;
   fake::FakeAiUsageRepository usage;
   std::shared_ptr<Entitlements> entitlements=std::make_shared<Entitlements>(subscriptions,h.clock,usage,Allowlists{},h.budgets);

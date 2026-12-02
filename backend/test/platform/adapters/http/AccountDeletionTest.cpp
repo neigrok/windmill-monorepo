@@ -19,15 +19,14 @@ struct ClosureHttp {
       if (fail) throw std::runtime_error("private postcommit notification fault");
     }
   };
+  FakeMcpKeyRepository keys;
   FakeAuthRepository repo;
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  FakeOAuthRepository grants;
-  OAuthService oauth{grants, tokens, clock};
   FakeAccountFootprint footprint;
   Revocations revoked;
-  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(repo, email, tokens, clock, oauth, footprint, revoked, "https://windmill.works");
+  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(repo, email, tokens, clock, footprint, revoked, "https://windmill.works");
   AuthApi api{auth, nullptr, false, SessionCookieScopes{"", ""}};
   UserId account{"e1000000-0000-4000-8000-000000000001"};
   Json::Value input{Json::objectValue};
@@ -37,6 +36,8 @@ struct ClosureHttp {
     repo.usersById.emplace(account.str(), user);
     repo.usersByEmail.emplace(user.email.value, user);
     repo.insertSession(tokens.digestOf("s-closure"), account, clock.now + 1000000, "", "", clock.now);
+    repo.keys = &keys;
+    keys.insert("closure-key", account, "Laptop", clock.now);
     input["account"] = account.str();
     input["operationId"] = "e2000000-0000-4000-8000-000000000001";
     input["proof"] = std::string(64, 'a');
@@ -60,7 +61,8 @@ struct ClosureHttp {
       else api.deletionResult(request, capture);
     });
     finishWriteRequest(request, response);
-    CHECK_EQ(response->getHeader("cache-control"), std::string("private, no-store"));
+    if (!close || body.isMember("operationId"))
+      CHECK_EQ(response->getHeader("cache-control"), std::string("private, no-store"));
     return response;
   }
 };
@@ -173,6 +175,7 @@ TEST(account_deletion_validation_and_clock_refusals_do_not_close_or_revoke) {
   CHECK(h.auth->revalidate(h.auth->digestOf("s-closure")).has_value());
   CHECK(h.repo.closures.empty());
   CHECK(h.revoked.digests.empty());
+  CHECK_EQ(h.keys.keys.size(), std::size_t{1});
 }
 
 TEST(account_deletion_storage_failure_stays_unknown_and_preserves_the_operation_for_recovery) {
@@ -217,5 +220,37 @@ TEST(account_deletion_postcommit_failure_recovers_and_observes_only_static_metad
       {"platform.DELETE.v1.me", "failed"}, {"auth.account.closure.read", "ok"}}));
   for (const auto& secret : {h.account.str(), h.input["operationId"].asString(), h.input["proof"].asString(),
       std::string("closure@example.com"), std::string("s-closure"), std::string("private postcommit notification fault")})
+    CHECK_EQ(serialized.find(secret), std::string::npos);
+}
+
+TEST(account_deletion_line_counts_the_api_keys_each_close_revoked_and_names_none) {
+  ClosureHttp h;
+  ClosureObservation observations;
+  CHECK_EQ(h.call(true, h.input, "s-closure")->statusCode(), drogon::k200OK);
+  CHECK(h.keys.keys.empty());
+
+  h.clock.now += 1000;
+  CHECK(h.repo.reviveUser(h.account, h.clock.now));
+  h.repo.insertSession(h.tokens.digestOf("s-restored"), h.account, h.clock.now + 1000000, "", "", h.clock.now);
+  h.keys.insert("restored-key", h.account, "Desktop", h.clock.now);
+  CHECK_EQ(h.call(true, h.input, "s-restored")->statusCode(), drogon::k200OK);
+  CHECK_EQ(h.keys.keys.size(), std::size_t{1});
+
+  h.keys.insert("second-key", h.account, "Phone", h.clock.now);
+  h.keys.insert("third-key", h.account, "Tablet", h.clock.now);
+  Json::Value legacy(Json::objectValue);
+  legacy["account"] = h.account.str();
+  CHECK_EQ(h.call(true, legacy, "s-restored")->statusCode(), drogon::k200OK);
+  CHECK(h.keys.keys.empty());
+
+  std::vector<std::pair<std::string, std::string>> counted;
+  std::string serialized;
+  for (const auto& line : observations.lines) {
+    serialized += writeCompletionJson(line);
+    if (line.operation == "platform.DELETE.v1.me") counted.emplace_back(line.outcome, line.metadata.at("revoked_keys"));
+  }
+  CHECK_EQ(counted, (std::vector<std::pair<std::string, std::string>>{{"ok", "1"}, {"ok", "0"}, {"ok", "2-5"}}));
+  for (const auto& secret : {std::string("Laptop"), std::string("Desktop"), std::string("closure-key"),
+      std::string("restored-key"), std::string("\"key1\""), h.account.str()})
     CHECK_EQ(serialized.find(secret), std::string::npos);
 }

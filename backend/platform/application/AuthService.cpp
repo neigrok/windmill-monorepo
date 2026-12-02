@@ -6,10 +6,9 @@
 namespace wm {
 
 AuthService::AuthService(AuthRepository& repo, EmailSender& email, TokenGenerator& tokens, Clock& clock,
-                         OAuthService& oauth, AccountFootprint& footprint, SessionRevocations& revocations,
-                         std::string appBaseUrl)
-    : repo_(repo), email_(email), tokens_(tokens), clock_(clock), oauth_(oauth), footprint_(footprint),
-      revocations_(revocations), appBaseUrl_(std::move(appBaseUrl)) {}
+                         AccountFootprint& footprint, SessionRevocations& revocations, std::string appBaseUrl)
+    : repo_(repo), email_(email), tokens_(tokens), clock_(clock), footprint_(footprint), revocations_(revocations),
+      appBaseUrl_(std::move(appBaseUrl)) {}
 
 void AuthService::requestLink(const std::string& rawEmail, const std::string& forkSource,
                               const std::optional<ForkDescription>& forkDescription,
@@ -368,18 +367,18 @@ void AuthService::signOutEverywhere(const UserId& userId, const std::string& cur
   LOG_INFO << "auth: signed out everywhere user=" << userId.str();
 }
 
-UnixMs AuthService::closeAccount(const UserId& userId) {
+LegacyCloseResult AuthService::closeAccount(const UserId& userId) {
   const UnixMs now = clock_.nowMs();
-  revocations_.revoked(repo_.revokeAllSessions(userId));  // every device signed out
-  oauth_.disconnectAll(userId);                           // every connected tool disconnected (drops its tokens)
-  return repo_.markUserDeleted(userId, now, closesAt(now));
+  LegacyCloseResult result = repo_.closeAccount(userId, now, closesAt(now));
+  if (!result.revoked.sessions.empty()) revocations_.revoked(result.revoked.sessions);
+  return result;
 }
 
 AccountCloseResult AuthService::closeAccount(const UserId& userId, const std::string& operationId,
     const std::string& proof, UnixMs requestedAt, const std::string& sessionDigest) {
   const AccountClosure operation{operationId, tokens_.digestOf("account-closure:" + proof), requestedAt};
   auto result = repo_.closeWithReceipt(userId, operation, sessionDigest, clock_);
-  if (!result.revokedSessions.empty()) revocations_.revoked(result.revokedSessions);
+  if (!result.revoked.sessions.empty()) revocations_.revoked(result.revoked.sessions);
   return result;
 }
 

@@ -66,7 +66,7 @@ struct Accounts {
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth =
-      std::make_shared<AuthService>(*repo, email, tokens, *clock, *oauth, footprint, revocations, "https://windmill.works");
+      std::make_shared<AuthService>(*repo, email, tokens, *clock, footprint, revocations, "https://windmill.works");
   UserId ann = seat("ann", {"s-ann", "s-ann-phone"});
   UserId bob = seat("bob", {"s-bob"});
 

@@ -1,7 +1,6 @@
 #include "products/roadmap/routes.h"
 
 #include "platform/adapters/http/WriteRoutes.h"
-#include "platform/application/OAuthService.h"
 #include "products/roadmap/adapters/ws/Collab.h"
 #include "test/platform/Fakes.h"
 #include "test/products/roadmap/Fakes.h"
@@ -66,11 +65,9 @@ TEST(roadmap_routes_where_the_rooms_serve_mount_every_room_route_and_the_collab_
     FakeEmail email;
     FakeTokens tokens;
     FakeClock clock;
-    FakeOAuthRepository oauthRepo;
-    OAuthService oauth{oauthRepo, tokens, clock};
     FakeAccountFootprint footprint;
     FakeSessionRevocations revocations;
-    AuthService auth{authRepo, email, tokens, clock, oauth, footprint, revocations, "https://windmill.works"};
+    AuthService auth{authRepo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
     PresenceHub presence{bus};
   };
   const auto rooms = std::make_shared<Rooms>();

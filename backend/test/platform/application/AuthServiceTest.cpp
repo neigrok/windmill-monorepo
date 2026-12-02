@@ -1,5 +1,6 @@
 #include "platform/application/AuthService.h"
 #include "platform/application/LiveSessions.h"
+#include "platform/application/McpKeyService.h"
 #include "platform/application/WriteObservation.h"
 #include "test/platform/Fakes.h"
 #include "test/testing.h"
@@ -16,14 +17,12 @@ using namespace wm::fake;
 namespace {
 struct Harness {
   FakeAuthRepository repo;
-  FakeOAuthRepository oauthRepo;
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  OAuthService oauth{oauthRepo, tokens, clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
-  AuthService service{repo, email, tokens, clock, oauth, footprint, revocations, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
 
   AuthService::RequestResult requestLink(
       const std::string& email, const std::string& forkSource = "",
@@ -171,14 +170,12 @@ TEST(authenticated_refresh_logs_only_a_committed_update_or_failure) {
       types.push_back(type);
     }
   };
-  FakeOAuthRepository oauthRepo;
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  OAuthService oauth{oauthRepo, tokens, clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
-  AuthService service{repo, email, tokens, clock, oauth, footprint, revocations, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
   const User user = repo.createUser(*parseEmail("private@example.com"), "PRIVATE_ACCOUNT_NAME");
   repo.insertSession("d1", user.id, sessionExpiry(clock.now), "", "", clock.now);
 
@@ -404,14 +401,12 @@ TEST(linking_tells_the_callers_revoked_sessions_before_a_fold_that_then_fails) {
   struct UndeletableRepo : FakeAuthRepository {
     std::vector<std::string> deleteUser(const UserId&) override { throw std::runtime_error("foreign_key_violation"); }
   } repo;
-  FakeOAuthRepository oauthRepo;
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  OAuthService oauth{oauthRepo, tokens, clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
-  AuthService service{repo, email, tokens, clock, oauth, footprint, revocations, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
   service.requestLink("sam@example.com", "", std::nullopt, "", [](AuthService::RequestResult) {});   // s1/d1
   service.completeLink("s1");                                                                         // s2/d2
   const AuthService::SignedIn phone = service.completeProvider(appleId("a-1", kRelay))->signedIn;    // s3/d3
@@ -546,14 +541,12 @@ TEST(complete_link_loses_the_race_when_a_concurrent_verify_already_spent_it) {
   struct LostRaceRepo : FakeAuthRepository {
     bool consumeLink(const std::string&, UnixMs) override { return false; }
   } repo;
-  FakeOAuthRepository oauthRepo;
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  OAuthService oauth{oauthRepo, tokens, clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
-  AuthService service{repo, email, tokens, clock, oauth, footprint, revocations, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
   repo.insertLink("d1", "", Email{"sam@example.com"}, clock.now, clock.now + AuthPolicy::linkLifetimeMs, "");
 
   AuthService::Completion done = service.completeLink("s1");  // digestOf("s1") == "d1"
@@ -764,13 +757,16 @@ TEST(revalidate_refuses_a_session_whose_account_is_closed) {
   const std::string session = done.signedIn->sessionSecret;  // s2/d2
   CHECK(h.service.revalidate(h.service.digestOf(session)).has_value());
 
-  h.repo.markUserDeleted(done.signedIn->user.id, h.clock.now, closesAt(h.clock.now));
+  h.repo.setDeleted(done.signedIn->user.id, h.clock.now, closesAt(h.clock.now));  // the close stamped, its sessions left
   CHECK_FALSE(h.service.revalidate(h.service.digestOf(session)).has_value());
   CHECK_EQ(h.repo.sessions.size(), 1u);
 }
 
-TEST(close_account_drops_every_session_disconnects_tools_and_returns_the_grace_end) {
+TEST(close_account_revokes_every_session_and_api_key_and_a_sign_in_within_the_grace_brings_no_key_back) {
   Harness h;
+  FakeMcpKeyRepository keyRows;
+  h.repo.keys = &keyRows;
+  McpKeyService keys{keyRows, h.tokens, h.clock};
   h.requestLink("sam@example.com");                                          // s1/d1
   AuthService::Completion first = h.service.completeLink("s1");                       // s2/d2
   const UserId account = first.signedIn->user.id;
@@ -778,18 +774,31 @@ TEST(close_account_drops_every_session_disconnects_tools_and_returns_the_grace_e
 
   h.requestLink("sam@example.com");                                          // s3/d3
   const std::string otherSession = h.service.completeLink("s3").signedIn->sessionSecret;  // s4/d4
+  const MintedKey old = keys.mint(account, "Laptop");                                  // s5/d5
 
-  h.oauthRepo.recordGrant(account, "client-abc", h.clock.now, "");
-  CHECK_EQ(h.oauth.listGrants(account).size(), 1u);
-
-  const UnixMs closesMs = h.service.closeAccount(account);
-  CHECK_EQ(closesMs, h.clock.now + AuthPolicy::closeGraceMs);
+  const LegacyCloseResult closed = h.service.closeAccount(account);
+  CHECK_EQ(closed.closesAt, h.clock.now + AuthPolicy::closeGraceMs);
+  CHECK_EQ(closed.revoked.sessions, (std::vector<std::string>{"d2", "d4"}));
+  CHECK_EQ(closed.revoked.keys, std::size_t{1});
   CHECK_EQ(h.repo.sessions.size(), 0u);
   CHECK_FALSE(h.service.revalidate(h.service.digestOf(staleSession)).has_value());
   CHECK_FALSE(h.service.revalidate(h.service.digestOf(otherSession)).has_value());
-  CHECK_EQ(h.oauth.listGrants(account).size(), 0u);
+  CHECK_FALSE(keys.resolveKey(old.token).has_value());
   CHECK(h.repo.usersById[account.str()].deletedAt.has_value());
   CHECK_EQ(h.revocations.digests, (std::vector<std::string>{"d2", "d4"}));
+
+  h.clock.now += 1000;
+  h.requestLink("sam@example.com");                                          // s6/d6
+  const AuthService::Completion restored = h.service.completeLink("s6");               // s7/d7
+  REQUIRE(restored.signedIn.has_value());
+  CHECK_EQ(restored.signedIn->user.id, account);
+  CHECK_FALSE(h.repo.usersById[account.str()].deletedAt.has_value());
+  CHECK_FALSE(keys.resolveKey(old.token).has_value());
+  CHECK(keys.list(account).empty());
+  const MintedKey fresh = keys.mint(account, "Desktop");                               // s8/d8
+  const std::optional<ToolCaller> caller = keys.resolveKey(fresh.token);
+  REQUIRE(caller.has_value());
+  CHECK_EQ(caller->user, account);
 }
 
 TEST(a_within_grace_magic_link_sign_in_revives_the_account_and_reissues_a_session) {
@@ -937,14 +946,12 @@ TEST(an_account_that_will_not_erase_is_reported_once_and_holds_back_no_other) {
       writes.push_back(operation + " " + product + " " + door + " " + outcome);
     }
   };
-  FakeOAuthRepository oauthRepo;
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  OAuthService oauth{oauthRepo, tokens, clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
-  AuthService service{repo, email, tokens, clock, oauth, footprint, revocations, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
   const UserId stuck = repo.createUser(Email{"stuck@example.com"}, "").id;
   const UserId gone = repo.createUser(Email{"gone@example.com"}, "").id;
   repo.stuck = stuck.str();
@@ -1105,14 +1112,12 @@ TEST(complete_code_loses_the_race_when_a_concurrent_verify_already_spent_the_row
   struct LostRaceRepo : FakeAuthRepository {
     bool consumeLink(const std::string&, UnixMs) override { return false; }
   } repo;
-  FakeOAuthRepository oauthRepo;
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  OAuthService oauth{oauthRepo, tokens, clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
-  AuthService service{repo, email, tokens, clock, oauth, footprint, revocations, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
   repo.insertLink("d1", "d83201", Email{"sam@example.com"}, clock.now,
                   clock.now + AuthPolicy::linkLifetimeMs, "");
 
@@ -1166,14 +1171,12 @@ namespace {
 template <typename Repo = FakeAuthRepository>
 struct LiveHarness {
   Repo repo;
-  FakeOAuthRepository oauthRepo;
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  OAuthService oauth{oauthRepo, tokens, clock};
   FakeAccountFootprint footprint;
   LiveSessions live;
-  AuthService service{repo, email, tokens, clock, oauth, footprint, live, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, footprint, live, "https://windmill.works"};
   std::vector<std::string> closed;
 
   // The session `secret` of `account`, with a live connection opened on it.

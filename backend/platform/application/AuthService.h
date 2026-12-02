@@ -1,6 +1,5 @@
 #pragma once
 
-#include "platform/application/OAuthService.h"
 #include "platform/domain/Auth.h"
 #include "platform/ports/AccountFootprint.h"
 #include "platform/ports/AuthRepository.h"
@@ -35,13 +34,12 @@ struct SessionView {
 
 // Holds no policy of its own: lifetimes, limits, the name cap and the close grace live in
 // domain/Auth. Every session it revokes is told to `revocations` once its row is gone. A close is
-// revived by a sign-in within its grace; past it, the account is erased, by the sign-in that meets
-// it first or by eraseFinalCloses.
+// revived by a sign-in within its grace, without the credentials the close revoked; past it, the
+// account is erased, by the sign-in that meets it first or by eraseFinalCloses.
 class AuthService {
 public:
   AuthService(AuthRepository& repo, EmailSender& email, TokenGenerator& tokens, Clock& clock,
-              OAuthService& oauth, AccountFootprint& footprint, SessionRevocations& revocations,
-              std::string appBaseUrl);
+              AccountFootprint& footprint, SessionRevocations& revocations, std::string appBaseUrl);
 
   enum class RequestResult { sent, invalidEmail, rateLimited, unreachable };
 
@@ -147,8 +145,9 @@ public:
   // Every session but the caller's own current one.
   void signOutEverywhere(const UserId& userId, const std::string& currentDigest);
 
-  // Drops every session and disconnects every tool. Returns the instant the account finally closes.
-  UnixMs closeAccount(const UserId& userId);
+  // Both closes revoke every session, connected tool and API key with the close (RevokedCredentials).
+  // A legacy close answers the instant the account finally closes.
+  LegacyCloseResult closeAccount(const UserId& userId);
   AccountCloseResult closeAccount(const UserId& userId, const std::string& operationId,
       const std::string& proof, UnixMs requestedAt, const std::string& sessionDigest);
   ClosureReceipt closureReceipt(const UserId& userId, const std::string& operationId,
@@ -176,7 +175,6 @@ private:
   EmailSender& email_;
   TokenGenerator& tokens_;
   Clock& clock_;
-  OAuthService& oauth_;
   AccountFootprint& footprint_;
   SessionRevocations& revocations_;
   std::string appBaseUrl_;

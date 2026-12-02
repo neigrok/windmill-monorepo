@@ -50,6 +50,10 @@ bool PgMcpKeyRepository::revoke(const UserId& user, const std::string& id) {
   return !rows.empty();
 }
 
+std::size_t PgMcpKeyRepository::revokeAll(pqxx::work& txn, const UserId& user) {
+  return txn.exec_params("DELETE FROM mcp_keys WHERE user_id = $1::uuid", user.str()).affected_rows();
+}
+
 std::optional<ActiveKey> PgMcpKeyRepository::findActiveKey(const std::string& tokenDigest, long long nowMs) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};

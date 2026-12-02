@@ -1,7 +1,6 @@
 #include "platform/adapters/http/SyncApi.h"
 
 #include "platform/adapters/http/AuthApi.h"
-#include "platform/application/OAuthService.h"
 #include "platform/domain/sync/Jcs.h"
 #include "products/probe/ProbeRegistry.h"
 #include "test/DrogonLoopback.h"
@@ -64,11 +63,9 @@ struct Harness {
   FakeEmail email;
   FakeTokens tokens;
   std::shared_ptr<FakeClock> clock = std::make_shared<FakeClock>();
-  FakeOAuthRepository oauthRepo;
-  OAuthService oauth{oauthRepo, tokens, *clock};
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
-  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(*authRepo, email, tokens, *clock, oauth, footprint, revocations, "https://windmill.works");
+  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(*authRepo, email, tokens, *clock, footprint, revocations, "https://windmill.works");
   sync::test::FakeWorld world;
   sync::Admission admission{world.catalog(), world.store(), world.feed, world.clock(), world.failures};
   std::shared_ptr<sync::SyncService> service =
