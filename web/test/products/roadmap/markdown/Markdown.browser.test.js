@@ -19,27 +19,37 @@ const SPECIMEN = [
   '[Chart symbols primer](https://example.org/chart-symbols)\nhttps://example.org/tides\n[Work out the tides](?step=tides)',
   '<b>bold</b>\n![chart](https://example.org/c.png)\n| Light | Period |',
 ].join('\n\n');
+// Text that turns direction inside a strong and inside a link's words, before words that must still read in order.
+const BIDI = 'See **x\u202E** then pay the fee here.\n\n[\u202Eelgoog.com](https://example.org/a) then pay the fee here.';
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { Markdown } from '/src/products/roadmap/markdown/Markdown.jsx';
+import { Markdown, useMarkdownText } from '/src/products/roadmap/markdown/Markdown.jsx';
 import '/src/styles/global.css';
 document.documentElement.dataset.theme = 'light';
 document.documentElement.dataset.brand = 'roadmap';
 Object.assign(window, { opened: [], issues: [] });
 const e = React.createElement;
 const step = { canOpen: (id) => id === 'tides', open: (id) => window.opened.push(id) };
+const Plain = ({ source }) => e('span', null, useMarkdownText(source));
 const column = { style: { maxWidth: '36rem', margin: '0 auto', font: '400 17px/28px var(--font-text)', color: 'var(--text-primary)' } };
 createRoot(document.getElementById('root')).render(e(React.Fragment, null,
   e('main', { ...column, id: 'specimen' }, e(Markdown, { source: ${JSON.stringify(SPECIMEN)}, step })),
-  e('main', { ...column, id: 'broken' }, e(Markdown, { source: 'Plan **the passage**\\nTHROW <b>here</b>' }))));
+  e('main', { ...column, id: 'broken' }, e(Markdown, { source: 'Plan **the passage**\\nTHROW <b>here</b>' })),
+  e('main', { ...column, id: 'plain' }, e(Plain, { source: 'Plan **the passage**\\nTHROW  <b>here</b>' })),
+  e('main', { ...column, id: 'bidi' }, e(Markdown, { source: ${JSON.stringify(BIDI)} }))));
 window.entryReady = true;
 `;
 const throwing = `
-import { parseMarkdown as read } from '/src/products/roadmap/markdown/markdown.js';
+import * as reader from '/src/products/roadmap/markdown/markdown.js';
+export const { STEP_LINK, opensApart } = reader;
 export function parseMarkdown(source) {
   if (source.includes('THROW')) throw new Error('the words ' + source);
-  return read(source);
+  return reader.parseMarkdown(source);
+}
+export function markdownText(source) {
+  if (source.includes('THROW')) throw new Error('the words ' + source);
+  return reader.markdownText(source);
 }
 `;
 let server, browser, origin;
@@ -153,18 +163,44 @@ test('Chromium: the specimen draws every element of the subset at its type role,
   });
 });
 
-test('Chromium: a text whose reading throws shows as written, line by line, and reports roadmap-markdown-parse without its words', async (t) => {
+test('Chromium: a text whose reading throws shows as written, line by line or as one line of words, and each reports roadmap-markdown-parse without its words', async (t) => {
   await ready;
   const page = await browser.newPage();
   page.setDefaultTimeout(30000);
   t.after(() => page.close());
   await withBrowserErrors(page, async () => {
     await page.goto(`${origin}/markdown-test`);
-    await page.waitForFunction(() => window.issues.length > 0);
+    await page.waitForFunction(() => window.issues.length > 1);
     const shown = await page.locator('#broken .md').evaluate((md) => md.innerHTML);
+    const plain = await page.locator('#plain span').evaluate((span) => span.innerHTML);
     const issues = await page.evaluate(() => window.issues);
-    assert.deepEqual({ shown, issues: issues.map(([product, operation]) => [product, operation]) },
-      { shown: '<p>Plan **the passage**<br>THROW &lt;b&gt;here&lt;/b&gt;</p>', issues: [['roadmap', 'roadmap-markdown-parse']] });
+    assert.deepEqual({ shown, plain, issues: issues.map(([product, operation]) => [product, operation]) }, {
+      shown: '<p>Plan **the passage**<br>THROW &lt;b&gt;here&lt;/b&gt;</p>', plain: 'Plan **the passage** THROW &lt;b&gt;here&lt;/b&gt;',
+      issues: [['roadmap', 'roadmap-markdown-parse'], ['roadmap', 'roadmap-markdown-parse']],
+    });
     assert.equal(issues.flat().some((given) => /THROW|passage|the words/.test(given)), false);
+  });
+});
+
+test('Chromium: a character that turns direction inside a strong or a link turns nothing after it, and a link\'s words lose it', async (t) => {
+  await ready;
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(30000);
+  t.after(() => page.close());
+  await withBrowserErrors(page, async () => {
+    await page.goto(`${origin}/markdown-test`);
+    await page.waitForFunction(() => window.entryReady && document.querySelector('#bidi .md'));
+    const read = await page.locator('#bidi .md').evaluate((md) => [...md.querySelectorAll('p')].map((paragraph) => {
+      const after = [...paragraph.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.includes('then pay'));
+      const leftOf = (at) => {
+        const range = document.createRange();
+        range.setStart(after, at);
+        range.setEnd(after, at + 1);
+        return range.getBoundingClientRect().left;
+      };
+      const words = after.textContent;
+      return { element: paragraph.firstElementChild?.textContent ?? null, inOrder: leftOf(words.indexOf('then')) < leftOf(words.length - 1) };
+    }));
+    assert.deepEqual(read, [{ element: 'x\u202E', inOrder: true }, { element: 'elgoog.com', inOrder: true }]);
   });
 });

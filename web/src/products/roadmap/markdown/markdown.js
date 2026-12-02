@@ -5,15 +5,18 @@
 // Every scan moves forward over the text once, so 16,000 characters read in a few milliseconds whatever they hold, and
 // nesting is capped: quotes and lists two deep, words five.
 
-import { SAFE_URL } from '../domain/roadmapRules.js';
-
-const STEP_LINK = '?step=';
+export const STEP_LINK = '?step=';
 const QUOTE_DEPTH = 2;
+const LIST_DEPTH = 2;
 const WORDS_DEPTH = 5;
 const PUNCTUATION = '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~';
 const WHITESPACE = /\s/;
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 const WEB_ADDRESS = /^https?:\/\//i;
+const OPENS_APART = /^(https?:\/\/|mailto:)/i;
+const CONTROL = /[\u0000-\u001F\u007F-\u009F]/;
+const DIRECTION_CONTROL = /[\u202A-\u202E\u2066-\u2069]/;
+const DIRECTION_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/g;
 const BEFORE_ADDRESS = '(*_~';
 const AFTER_ADDRESS = '.,:;!?\'"*_~';
 
@@ -26,7 +29,7 @@ export function parseMarkdown(source) {
 }
 
 // The text with its marks taken out, as one line: link words kept, blocks joined by a space. The Board card's excerpt, the
-// clamps and any name that quotes the text read this.
+// Graph's About and any name that quotes the text read this.
 export function markdownText(source) {
   const words = [];
   const say = (blocks) => {
@@ -43,7 +46,8 @@ export function markdownText(source) {
 
 // The text cut where its syntax starts and stops: joining every `text` gives the source back exactly, and `marker` is
 // true for the characters a reader does not see at rest (`#` and its space, bullets and numbers, `**`, `*`, `_`, `~~`,
-// backticks and fences, `>`, rules, a link's `[`, `](`, address and `)`, escaping backslashes).
+// backticks and fences, `>`, rules, a link's `[`, `](`, address, title and `)` and the direction characters its words
+// lose, an angle address's `<` and `>`, escaping backslashes).
 export function sourceSegments(source) {
   const { text, markers } = new Reading(source);
   const segments = [];
@@ -54,6 +58,13 @@ export function sourceSegments(source) {
     from = at;
   }
   return segments;
+}
+
+// Whether a link's address opens apart: `http://`, `https://` or `mailto:` in any case, holding no control character and no
+// character that turns the direction of text. `SAFE_URL` alone would let `https:/path` and `https:host` resolve against
+// the app's own origin.
+export function opensApart(href) {
+  return OPENS_APART.test(href) && !CONTROL.test(href) && !DIRECTION_CONTROL.test(href);
 }
 
 function inlineText(inlines) {
@@ -77,48 +88,53 @@ class Reading {
   constructor(source) {
     this.text = typeof source === 'string' ? source : '';
     this.markers = new Uint8Array(this.text.length);
-    this.blocks = this.blocksOf(linesOf(this.text), 0);
+    this.blocks = this.blocksOf(linesOf(this.text), 0, 0);
   }
 
   mark(start, end) {
     this.markers.fill(1, start, end);
   }
 
-  blocksOf(lines, depth) {
+  // `quotes` and `lists` count the quotes and the lists the lines stand in.
+  blocksOf(lines, quotes, lists) {
     const blocks = [];
     let at = 0;
     while (at < lines.length) {
-      const opening = this.openingOf(lines[at], depth);
+      const opening = this.openingOf(lines[at], quotes, lists);
       if (opening?.kind === 'blank') {
         at += 1;
         continue;
       }
-      const { block, next } = this.blockAt(opening, lines, at, depth);
+      const { block, next } = this.blockAt(opening, lines, at, quotes, lists);
       blocks.push(block);
       at = next;
     }
     return blocks;
   }
 
-  blockAt(opening, lines, at, depth) {
+  blockAt(opening, lines, at, quotes, lists) {
     switch (opening?.kind) {
       case 'fence': return this.code(lines, at, opening);
       case 'heading': return this.heading(opening, at);
       case 'rule': return this.rule(lines[at], opening, at);
-      case 'quote': return this.quote(lines, at, depth);
-      case 'item': return this.list(lines, at, opening, depth);
-      default: return this.paragraph(lines, at, depth);
+      case 'quote': return this.quote(lines, at, quotes, lists);
+      case 'item': return this.list(lines, at, opening, quotes, lists + 1);
+      default: return this.paragraph(lines, at, quotes, lists);
     }
   }
 
   // What a line opens, read past up to three spaces of indent: `blank`, `fence`, `heading`, `rule`, `quote` or `item`;
-  // null where it holds words that continue or start a paragraph.
-  openingOf(line, depth) {
+  // null where it holds words that continue or start a paragraph. Inside a second-level list an item is words, and a line
+  // that would end a paragraph above it (`interrupting`) opens a numbered list only at 1, so a year starting a line stays
+  // words.
+  openingOf(line, quotes, lists, { interrupting = false } = {}) {
     const indent = indentOf(this.text, line);
     if (indent.at === line.end) return { kind: 'blank' };
     if (indent.width > 3) return null;
+    const item = lists < LIST_DEPTH ? itemOf(this.text, line, indent) : null;
     return fenceOf(this.text, line, indent) ?? headingOf(this.text, line, indent) ?? ruleOf(this.text, line, indent)
-      ?? (depth < QUOTE_DEPTH && this.text[indent.at] === '>' ? { kind: 'quote' } : null) ?? itemOf(this.text, line, indent);
+      ?? (quotes < QUOTE_DEPTH && this.text[indent.at] === '>' ? { kind: 'quote' } : null)
+      ?? (item && !(interrupting && item.ordered && item.start !== 1) ? item : null);
   }
 
   // A fenced block: its lines as written up to a fence of at least as many backticks, or to the end of the text. Each
@@ -153,7 +169,7 @@ class Reading {
   }
 
   // The run of lines that start with `>`, each without it and one space after it, read again as blocks a level deeper.
-  quote(lines, at, depth) {
+  quote(lines, at, quotes, lists) {
     const inner = [];
     let next = at;
     for (; next < lines.length; next += 1) {
@@ -164,38 +180,53 @@ class Reading {
       const start = indent.at + 1 < line.end && this.text[indent.at + 1] === ' ' ? indent.at + 2 : indent.at + 1;
       inner.push(new Line(start, line.end));
     }
-    return { block: { type: 'quote', blocks: this.blocksOf(inner, depth + 1) }, next };
+    return { block: { type: 'quote', blocks: this.blocksOf(inner, quotes + 1, lists) }, next };
   }
 
-  // A list from its first item: items of the same kind, an item indented two or more past the first one's a level
-  // deeper (and anything deeper flattened to that level), a line of words the last item's next line. A blank line ends
-  // the list unless the next line with words is one of its items; a line that opens another block ends it.
-  list(lines, at, first, depth) {
-    const list = new ListDraft(first);
+  // A list of one kind from its first item, at `level` 1 or 2. An item holds the words after its marker and the lines that
+  // follow: each line indented to those words' column, a blank line before such a line, and a line of words straight after
+  // another of its lines that opens nothing; its lines are read again as its blocks, so a paragraph, a fence or a list
+  // inside it stays inside it. A line indented less that opens an item of the same kind starts the next item; any other line ends the
+  // list, as does a blank line that the item's next line or the list's next item does not follow. In a second-level list
+  // every item, however far it is indented, is one more of its own: lists go two deep.
+  list(lines, at, first, quotes, level) {
+    const items = [];
+    let item = null;
     let next = at;
+    const blank = (line) => indentOf(this.text, line).at === line.end;
+    const sibling = (line) => {
+      const opened = this.itemIn(line);
+      if (opened === null || opened.ordered !== first.ordered) return null;
+      return item === null || level === LIST_DEPTH || opened.indent < item.column ? opened : null;
+    };
+    const inside = (line) => item !== null && indentOf(this.text, line).width >= item.column;
     while (next < lines.length) {
       const line = lines[next];
-      const indent = indentOf(this.text, line);
-      if (indent.at === line.end) {
+      if (blank(line)) {
         let ahead = next + 1;
-        while (ahead < lines.length && indentOf(this.text, lines[ahead]).at === lines[ahead].end) ahead += 1;
-        if (ahead === lines.length || !list.continuedBy(this.itemIn(lines[ahead]))) break;
+        while (ahead < lines.length && blank(lines[ahead])) ahead += 1;
+        if (ahead === lines.length || (sibling(lines[ahead]) === null && !inside(lines[ahead]))) break;
+        if (sibling(lines[ahead]) === null) item.lines.push(...lines.slice(next, ahead));
         next = ahead;
         continue;
       }
-      const item = this.itemIn(line);
-      if (item) {
-        if (!list.continuedBy(item)) break;
-        this.mark(item.at, item.markerEnd);
-        list.add(item);
-      } else if (this.openingOf(line, depth) !== null) {
-        break;
+      const opened = sibling(line);
+      if (opened) {
+        this.mark(opened.at, opened.markerEnd);
+        item = { column: opened.indent + (opened.words.start - opened.at), lines: [new Line(opened.words.start, line.end)] };
+        items.push(item);
+      } else if (inside(line) || (!blank(lines[next - 1]) && this.itemIn(line) === null
+        && this.openingOf(line, quotes, level - 1, { interrupting: true }) === null)) {
+        item.lines.push(outdented(this.text, line, item.column));
       } else {
-        list.continueWith(trimmed(this.text, line.start, line.end));
+        break;
       }
       next += 1;
     }
-    return { block: list.block(this), next };
+    return {
+      block: { type: 'list', ordered: first.ordered, start: first.start, items: items.map((each) => this.blocksOf(each.lines, quotes, level)) },
+      next,
+    };
   }
 
   // The item a line inside a list opens, at any indent, or null; a rule is never an item.
@@ -206,10 +237,10 @@ class Reading {
   }
 
   // Lines of words up to a blank line or a line that opens another block, each line's words a break apart.
-  paragraph(lines, at, depth) {
+  paragraph(lines, at, quotes, lists) {
     const words = [trimmed(this.text, lines[at].start, lines[at].end)];
     let next = at + 1;
-    while (next < lines.length && this.openingOf(lines[next], depth) === null) {
+    while (next < lines.length && this.openingOf(lines[next], quotes, lists, { interrupting: true }) === null) {
       words.push(trimmed(this.text, lines[next].start, lines[next].end));
       next += 1;
     }
@@ -222,15 +253,16 @@ class Reading {
 
   // One line's words: its tokens, then its delimiter runs paired, then the inlines they make.
   inlinesOf({ start, end }) {
-    const parens = parensOf(this.text, start, end);
-    return new Words(this, this.tokensOf(start, end, parens, false)).inlines;
+    return new Words(this, this.tokensOf(start, end, new LineIndex(this.text, start, end), false)).inlines;
   }
 
-  // The words of [start, end) as tokens, left to right: an escape, a code span, an image (kept as written), a link, a web
-  // address, a run of `*`, `_` or `~`, or text. Inside a link's words there are no links and no addresses.
-  tokensOf(start, end, parens, inLink) {
+  // The words of [start, end) as tokens, left to right: an escape, a code span, an image (kept as written), a link, an
+  // address in angle brackets, a bare web address, a run of `*`, `_` or `~`, or text. Inside a link's words there are no
+  // links and no addresses.
+  tokensOf(start, end, index, inLink) {
     const text = this.text;
     const tokens = [];
+    const ticks = new TickRuns(text, start, end);
     let plain = start;
     const flush = (at) => {
       if (at > plain) pushText(tokens, text.slice(plain, at));
@@ -248,7 +280,7 @@ class Reading {
       }
       if (char === '`') {
         const length = runLength(text, at, end, '`');
-        const close = codeClose(text, at + length, end, length);
+        const close = ticks.after(at + length, length);
         if (close !== -1) {
           flush(at);
           this.mark(at, at + length);
@@ -262,16 +294,28 @@ class Reading {
         continue;
       }
       if (char === '!' && at + 1 < end && text[at + 1] === '[') {
-        const image = linkAt(text, at + 1, end, parens);
+        const image = linkAt(text, at + 1, end, index);
         at = image ? image.end : at + 1;
         continue;
       }
       if (char === '[' && !inLink) {
-        const link = linkAt(text, at, end, parens);
+        const link = linkAt(text, at, end, index);
         if (link) {
           flush(at);
-          tokens.push(this.linkToken(link, parens));
+          tokens.push(this.linkToken(link, index));
           at = link.end;
+          plain = at;
+          continue;
+        }
+      }
+      if (char === '<' && !inLink) {
+        const address = angledAt(text, at, end);
+        if (address) {
+          flush(at);
+          this.mark(at, at + 1);
+          this.mark(at + 1 + address.length, at + 2 + address.length);
+          tokens.push({ kind: 'inline', inline: { type: 'link', href: address, children: [{ type: 'text', text: address.replace(WEB_ADDRESS, '') }] } });
+          at += address.length + 2;
           plain = at;
           continue;
         }
@@ -302,58 +346,16 @@ class Reading {
     return tokens;
   }
 
-  // A link's marks are syntax whether or not it opens anything: an address the room does not open leaves its words.
-  linkToken(link, parens) {
+  // A link's marks are syntax whether or not it opens anything: an address the room does not open leaves its words. A
+  // link's words lose any character that turns the direction of text, so they cannot read as another address.
+  linkToken(link, index) {
     this.mark(link.at, link.at + 1);
     this.mark(link.close, link.end);
-    const children = new Words(this, this.tokensOf(link.at + 1, link.close, parens, true)).inlines;
-    if (SAFE_URL.test(link.href) || link.href.startsWith(STEP_LINK)) return { kind: 'inline', inline: { type: 'link', href: link.href, children } };
-    return { kind: 'inlines', inlines: children };
-  }
-}
-
-// The items of a list as they are read, a level deeper under the item they follow.
-class ListDraft {
-  constructor(first) {
-    this.ordered = first.ordered;
-    this.start = first.start;
-    this.indent = first.indent;
-    this.items = [];
-  }
-
-  // Whether an item belongs to this list: a deeper one always does, one at the first level where it is of the same kind.
-  continuedBy(item) {
-    if (!item) return false;
-    return this.deeper(item) || item.ordered === this.ordered;
-  }
-
-  deeper(item) {
-    return this.items.length > 0 && item.indent >= this.indent + 2;
-  }
-
-  add(item) {
-    if (!this.deeper(item)) {
-      this.items.push({ words: [item.words], lists: [] });
-      return;
-    }
-    const lists = this.items.at(-1).lists;
-    if (lists.at(-1)?.ordered !== item.ordered) lists.push({ ordered: item.ordered, start: item.start, items: [] });
-    lists.at(-1).items.push({ words: [item.words] });
-  }
-
-  continueWith(words) {
-    const last = this.items.at(-1);
-    (last.lists.at(-1)?.items.at(-1) ?? last).words.push(words);
-  }
-
-  block(reading) {
-    const paragraph = (item) => ({ type: 'paragraph', inlines: reading.linesOfWords(item.words) });
-    return {
-      type: 'list', ordered: this.ordered, start: this.start,
-      items: this.items.map((item) => [paragraph(item), ...item.lists.map((list) => ({
-        type: 'list', ordered: list.ordered, start: list.start, items: list.items.map((deeper) => [paragraph(deeper)]),
-      }))]),
-    };
+    const words = new Words(this, this.tokensOf(link.at + 1, link.close, index, true)).inlines;
+    if (!opensApart(link.href) && !link.href.startsWith(STEP_LINK)) return { kind: 'inlines', inlines: words };
+    for (let at = link.at + 1; at < link.close; at += 1) if (DIRECTION_CONTROL.test(this.text[at])) this.mark(at, at + 1);
+    const children = withoutDirectionControls(words);
+    return children.length > 0 ? { kind: 'inline', inline: { type: 'link', href: link.href, children } } : { kind: 'inlines', inlines: [] };
   }
 }
 
@@ -466,6 +468,17 @@ function trimmed(text, start, end) {
 }
 
 // How many characters in a row from `at` are `char`: one character, or a test each must pass.
+// A line less up to `column` of its indent: the part of it an item holds, read from the item's own column.
+function outdented(text, line, column) {
+  let start = line.start;
+  let width = 0;
+  while (start < line.end && width < column && isSpace(text[start])) {
+    width += text[start] === '\t' ? 4 : 1;
+    start += 1;
+  }
+  return new Line(start, line.end);
+}
+
 function runLength(text, at, end, char) {
   const holds = typeof char === 'function' ? char : (each) => each === char;
   let stop = at;
@@ -507,13 +520,14 @@ function ruleOf(text, line, indent) {
   return count >= 3 ? { kind: 'rule', at: indent.at } : null;
 }
 
-// `-`, `*` or `+`, or up to nine digits and `.` or `)`, then a space and words. A task item's `[ ]` is among its words.
+// `-`, `*` or `+`, or up to five digits and `.` or `)`, then a space and words: a longer number would draw outside the
+// text. A task item's `[ ]` is among its words.
 function itemOf(text, line, indent) {
   let at = indent.at;
   const ordered = isDigit(text[at]);
   if (ordered) {
     const digits = runLength(text, at, line.end, isDigit);
-    if (digits > 9 || (text[at + digits] !== '.' && text[at + digits] !== ')')) return null;
+    if (digits > 5 || (text[at + digits] !== '.' && text[at + digits] !== ')')) return null;
     at += digits + 1;
   } else if (text[at] === '-' || text[at] === '*' || text[at] === '+') {
     at += 1;
@@ -526,48 +540,115 @@ function itemOf(text, line, indent) {
   return { kind: 'item', at: indent.at, markerEnd: at, indent: indent.width, ordered, start: ordered ? Number(text.slice(indent.at, at - 1)) : null, words };
 }
 
-// The next run of exactly `length` backticks, or -1.
-function codeClose(text, from, end, length) {
-  let at = from;
-  for (;;) {
-    const tick = text.indexOf('`', at);
-    if (tick === -1 || tick >= end) return -1;
-    const found = runLength(text, tick, end, '`');
-    if (found === length) return tick;
-    at = tick + found;
+// The runs of backticks in a stretch of words, by length, read once, so the run that closes a code span is found without
+// scanning ahead again for every run that opens one.
+class TickRuns {
+  constructor(text, start, end) {
+    this.byLength = new Map();
+    this.passed = new Map();
+    for (let at = text.indexOf('`', start); at !== -1 && at < end;) {
+      const length = runLength(text, at, end, '`');
+      if (!this.byLength.has(length)) this.byLength.set(length, []);
+      this.byLength.get(length).push(at);
+      at = text.indexOf('`', at + length);
+    }
+  }
+
+  // The first run of exactly `length` backticks at or after `from`, or -1; `from` only moves forward.
+  after(from, length) {
+    const runs = this.byLength.get(length) ?? [];
+    let index = this.passed.get(length) ?? 0;
+    while (index < runs.length && runs[index] < from) index += 1;
+    this.passed.set(length, index);
+    return index < runs.length ? runs[index] : -1;
   }
 }
 
-// Each `(` of a line by the `)` that closes it, where no white space stands between them: an address holds none.
-function parensOf(text, start, end) {
-  const closes = new Map();
-  const open = [];
-  for (let at = start; at < end; at += 1) {
-    const char = text[at];
-    if (char === '(') open.push(at);
-    else if (char === ')') {
-      if (open.length > 0) closes.set(open.pop(), at);
-    } else if (WHITESPACE.test(char)) open.length = 0;
+// Inlines with every character that turns the direction of text taken out, and any text left empty dropped.
+function withoutDirectionControls(inlines) {
+  return inlines.flatMap((inline) => {
+    if (inline.type === 'text' || inline.type === 'code') {
+      const text = inline.text.replace(DIRECTION_CONTROLS, '');
+      return text === '' ? [] : [{ ...inline, text }];
+    }
+    return inline.children ? [{ ...inline, children: withoutDirectionControls(inline.children) }] : [inline];
+  });
+}
+
+// What a line's links are found by, read once: each `(` by the `)` that closes it where no white space stands between
+// them, where the next white space stands from each place, and the quotes a title looked for and did not find.
+class LineIndex {
+  constructor(text, start, end) {
+    this.text = text;
+    this.start = start;
+    this.end = end;
+    this.closes = new Map();
+    this.spaces = new Int32Array(end - start + 1);
+    const open = [];
+    this.spaces[end - start] = end;
+    for (let at = end - 1; at >= start; at -= 1) this.spaces[at - start] = WHITESPACE.test(text[at]) ? at : this.spaces[at - start + 1];
+    for (let at = start; at < end; at += 1) {
+      const char = text[at];
+      if (char === '(') open.push(at);
+      else if (char === ')') {
+        if (open.length > 0) this.closes.set(open.pop(), at);
+      } else if (WHITESPACE.test(char)) open.length = 0;
+    }
+    this.unquoted = new Map();
   }
-  return closes;
+
+  // Where the first white space at or after `at` stands, or the line's end.
+  spaceFrom(at) {
+    return this.spaces[at - this.start];
+  }
+
+  // The next `quote` on the line at or after `at`, or -1.
+  quoteFrom(quote, at) {
+    if (at >= (this.unquoted.get(quote) ?? Infinity)) return -1;
+    const found = this.text.indexOf(quote, at);
+    if (found !== -1 && found < this.end) return found;
+    this.unquoted.set(quote, at);
+    return -1;
+  }
 }
 
 // `[words](address)` from the `[` at `at`: words with no unescaped bracket and something besides spaces, then an address
-// with no white space whose parentheses balance. Null where the text does not hold one.
-function linkAt(text, at, end, parens) {
+// with no white space whose parentheses balance, and after it perhaps white space and a title in quotes, which is
+// dropped. Null where the text does not hold one.
+function linkAt(text, at, end, index) {
   let close = at + 1;
   while (close < end && text[close] !== ']') {
     if (text[close] === '[') return null;
     close += text[close] === '\\' && close + 1 < end && PUNCTUATION.includes(text[close + 1]) ? 2 : 1;
   }
   if (close + 1 >= end || text[close + 1] !== '(' || trimmed(text, at + 1, close).start === close) return null;
-  const last = parens.get(close + 1);
-  if (last === undefined || last >= end || last === close + 2) return null;
-  return { at, close, href: text.slice(close + 2, last), end: last + 1 };
+  const from = close + 2;
+  const last = index.closes.get(close + 1);
+  if (last !== undefined && last < end) return last === from ? null : { at, close, href: text.slice(from, last), end: last + 1 };
+  const addressEnd = index.spaceFrom(from);
+  let quote = addressEnd;
+  while (quote < end && isSpace(text[quote])) quote += 1;
+  if (addressEnd === from || quote >= end || (text[quote] !== '"' && text[quote] !== "'")) return null;
+  const titleEnd = index.quoteFrom(text[quote], quote + 1);
+  if (titleEnd === -1 || titleEnd >= end) return null;
+  let paren = titleEnd + 1;
+  while (paren < end && isSpace(text[paren])) paren += 1;
+  return paren < end && text[paren] === ')' ? { at, close, href: text.slice(from, addressEnd), end: paren + 1 } : null;
+}
+
+// An address in angle brackets from the `<` at `at`, `<https://example.org>`, under the rule a link's address keeps, or
+// null: what is between holds no white space and no other bracket, and more than its scheme.
+function angledAt(text, at, end) {
+  let close = at + 1;
+  while (close < end && text[close] !== '>' && text[close] !== '<' && !WHITESPACE.test(text[close])) close += 1;
+  if (close >= end || text[close] !== '>') return null;
+  const address = text.slice(at + 1, close);
+  return opensApart(address) && address.replace(OPENS_APART, '') !== '' ? address : null;
 }
 
 // A bare `http://` or `https://` address at the start of the words, after white space or one of `(*_~`, up to the
-// next white space, `<` or `>`, less the punctuation that ends a sentence and a `)` it does not open.
+// next white space, `<`, `>`, control character or character that turns the direction of text, less the punctuation that
+// ends a sentence and a `)` it does not open.
 function addressAt(text, at, start, end) {
   if (at > start && !WHITESPACE.test(text[at - 1]) && !BEFORE_ADDRESS.includes(text[at - 1])) return null;
   const scheme = WEB_ADDRESS.exec(text.slice(at, at + 8));
@@ -575,7 +656,8 @@ function addressAt(text, at, start, end) {
   let stop = at + scheme[0].length;
   let opened = 0;
   let closed = 0;
-  while (stop < end && !WHITESPACE.test(text[stop]) && text[stop] !== '<' && text[stop] !== '>') {
+  while (stop < end && !WHITESPACE.test(text[stop]) && text[stop] !== '<' && text[stop] !== '>' && !CONTROL.test(text[stop])
+    && !DIRECTION_CONTROL.test(text[stop])) {
     if (text[stop] === '(') opened += 1;
     if (text[stop] === ')') closed += 1;
     stop += 1;

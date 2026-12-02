@@ -315,14 +315,58 @@
     }
   },
   {
-    "name": "A bullet needs a space and words, and a number at most nine digits",
-    "input": {"source": "-Rocks\n- \n1234567890. Ten digits\n123456789. Nine digits"},
+    "name": "A bullet needs a space and words, and a number at most five digits, so a longer one draws inside the text",
+    "input": {"source": "-Rocks\n- \n123456. Six digits\n\n12345. Five digits"},
     "expect": {
       "blocks": [
-        {"type":"paragraph","inlines":[{"type":"text","text":"-Rocks"},{"type":"break"},{"type":"text","text":"-"},{"type":"break"},{"type":"text","text":"1234567890. Ten digits"}]},
-        {"type":"list","ordered":true,"start":123456789,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Nine digits"}]}]]}
+        {"type":"paragraph","inlines":[{"type":"text","text":"-Rocks"},{"type":"break"},{"type":"text","text":"-"},{"type":"break"},{"type":"text","text":"123456. Six digits"}]},
+        {"type":"list","ordered":true,"start":12345,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Five digits"}]}]]}
       ],
-      "text": "-Rocks - 1234567890. Ten digits Nine digits"
+      "text": "-Rocks - 123456. Six digits Five digits"
+    }
+  },
+  {
+    "name": "A number opens a list after words only at 1, so a year starting a line stays words, while a bullet always does",
+    "input": {"source": "We set off in\n2024. It rained all week.\n- A bullet starts a list\n\nThe steps:\n1. A list at 1 starts after words"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"We set off in"},{"type":"break"},{"type":"text","text":"2024. It rained all week."}]},
+        {"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"A bullet starts a list"}]}]]},
+        {"type":"paragraph","inlines":[{"type":"text","text":"The steps:"}]},
+        {"type":"list","ordered":true,"start":1,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"A list at 1 starts after words"}]}]]}
+      ],
+      "text": "We set off in 2024. It rained all week. A bullet starts a list The steps: A list at 1 starts after words"
+    }
+  },
+  {
+    "name": "An item holds a fence indented to its words, its lines as written",
+    "input": {"source": "1. Create the file:\n\n    ```js\n    function f(a_b) {\n        return a*b*c;\n    }\n    ```\n\n2. Run it\n- Run:\n    ```\n    npm ci\n    ```"},
+    "expect": {
+      "blocks": [
+        {"type":"list","ordered":true,"start":1,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Create the file:"}]},{"type":"code","text":"function f(a_b) {\n    return a*b*c;\n}"}],[{"type":"paragraph","inlines":[{"type":"text","text":"Run it"}]}]]},
+        {"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Run:"}]},{"type":"code","text":"npm ci"}]]}
+      ],
+      "text": "Create the file: function f(a_b) { return a*b*c; } Run it Run: npm ci"
+    }
+  },
+  {
+    "name": "An item holds a paragraph indented to its words after a blank line, and the list goes on",
+    "input": {"source": "1. **Rig**\n\n   Set the sails.\n\n2. **Launch**\n\n   Push off."},
+    "expect": {
+      "blocks": [
+        {"type":"list","ordered":true,"start":1,"items":[[{"type":"paragraph","inlines":[{"type":"strong","children":[{"type":"text","text":"Rig"}]}]},{"type":"paragraph","inlines":[{"type":"text","text":"Set the sails."}]}],[{"type":"paragraph","inlines":[{"type":"strong","children":[{"type":"text","text":"Launch"}]}]},{"type":"paragraph","inlines":[{"type":"text","text":"Push off."}]}]]}
+      ],
+      "text": "Rig Set the sails. Launch Push off."
+    }
+  },
+  {
+    "name": "An item holds a quote indented to its words",
+    "input": {"source": "- Tip\n\n  > Check the chart first."},
+    "expect": {
+      "blocks": [
+        {"type":"list","ordered":false,"start":null,"items":[[{"type":"paragraph","inlines":[{"type":"text","text":"Tip"}]},{"type":"quote","blocks":[{"type":"paragraph","inlines":[{"type":"text","text":"Check the chart first."}]}]}]]}
+      ],
+      "text": "Tip Check the chart first."
     }
   },
   {
@@ -399,6 +443,56 @@
         {"type":"paragraph","inlines":[{"type":"link","href":"https://example.org/chart-symbols","children":[{"type":"text","text":"Chart symbols primer"}]},{"type":"text","text":", "},{"type":"link","href":"mailto:harbour@example.com","children":[{"type":"text","text":"mail"}]},{"type":"text","text":" and "},{"type":"link","href":"?step=tides","children":[{"type":"text","text":"Work out the tides"}]}]}
       ],
       "text": "Chart symbols primer, mail and Work out the tides"
+    }
+  },
+  {
+    "name": "A link drops its title, and a title left open is no link",
+    "input": {"source": "[Chart](https://example.org/c \"The chart\") and [b](https://example.org/(y) 'T') but [c](mailto:harbour@example.com \"open) stays as written"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"link","href":"https://example.org/c","children":[{"type":"text","text":"Chart"}]},{"type":"text","text":" and "},{"type":"link","href":"https://example.org/(y)","children":[{"type":"text","text":"b"}]},{"type":"text","text":" but [c](mailto:harbour@example.com \"open) stays as written"}]}
+      ],
+      "text": "Chart and b but [c](mailto:harbour@example.com \"open) stays as written"
+    }
+  },
+  {
+    "name": "An address in angle brackets links under the rule a link keeps",
+    "input": {"source": "<https://example.org/tides> <mailto:harbour@example.com> <javascript:alert(1)> <https://> <b>"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"link","href":"https://example.org/tides","children":[{"type":"text","text":"example.org/tides"}]},{"type":"text","text":" "},{"type":"link","href":"mailto:harbour@example.com","children":[{"type":"text","text":"mailto:harbour@example.com"}]},{"type":"text","text":" <javascript:alert(1)> <https://> <b>"}]}
+      ],
+      "text": "example.org/tides mailto:harbour@example.com <javascript:alert(1)> <https://> <b>"
+    }
+  },
+  {
+    "name": "A link address opens with http:// or https:// or mailto:, so a path or a host with no slashes is words",
+    "input": {"source": "[a](https:/v1/x) [b](https:?step=x) [c](https:) [d](https:evil.example) [e](HTTP://example.org) [f](mailto:harbour@example.com)"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"a b c d "},{"type":"link","href":"HTTP://example.org","children":[{"type":"text","text":"e"}]},{"type":"text","text":" "},{"type":"link","href":"mailto:harbour@example.com","children":[{"type":"text","text":"f"}]}]}
+      ],
+      "text": "a b c d e f"
+    }
+  },
+  {
+    "name": "A bare address ends at a control or a direction character, and a link address holding one is words",
+    "input": {"source": "See https://example.org/\u202Eabc then pay, https://example.org/a\u0000b and [c](https://example.org/\u0007d) [d](https://example.org/\u2066e)"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"text","text":"See "},{"type":"link","href":"https://example.org/","children":[{"type":"text","text":"example.org/"}]},{"type":"text","text":"\u202Eabc then pay, "},{"type":"link","href":"https://example.org/a","children":[{"type":"text","text":"example.org/a"}]},{"type":"text","text":"\u0000b and c d"}]}
+      ],
+      "text": "See example.org/\u202Eabc then pay, example.org/a\u0000b and c d"
+    }
+  },
+  {
+    "name": "Link words lose the characters that turn the direction of text, and a link left with no words is dropped",
+    "input": {"source": "[\u202Eelgoog.com](https://example.org/a) [a\u2066b\u2069](https://example.org/b) [\u202E](https://example.org/c) [**\u202Ebold**](https://example.org/d)"},
+    "expect": {
+      "blocks": [
+        {"type":"paragraph","inlines":[{"type":"link","href":"https://example.org/a","children":[{"type":"text","text":"elgoog.com"}]},{"type":"text","text":" "},{"type":"link","href":"https://example.org/b","children":[{"type":"text","text":"ab"}]},{"type":"text","text":"  "},{"type":"link","href":"https://example.org/d","children":[{"type":"strong","children":[{"type":"text","text":"bold"}]}]}]}
+      ],
+      "text": "elgoog.com ab bold"
     }
   },
   {

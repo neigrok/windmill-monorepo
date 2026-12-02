@@ -35,6 +35,17 @@
   font-weight: 500;
 }
 
+/* Each inline element keeps its own direction, so a character that turns the direction of text inside it turns nothing
+   after it. */
+.md a,
+.md strong,
+.md em,
+.md del,
+.md code,
+.md .md-step-link {
+  unicode-bidi: isolate;
+}
+
 .md strong {
   font-weight: 500;
 }
@@ -53,14 +64,8 @@
 .md ul {
   list-style-type: disc;
 }
-.md li + li,
-.md li > ul,
-.md li > ol {
+.md li + li {
   margin-top: 0.35em;
-}
-.md li > ul,
-.md li > ol {
-  margin-bottom: 0;
 }
 .md li::marker {
   color: var(--text-secondary);
@@ -130,4 +135,11 @@
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
   border-radius: var(--radius-mark);
+}
+
+/* What an item holds after its first words, a list a level deeper among it, stands 6px below them and ends the item. Last,
+   so it takes over the margins every block sets above. */
+.md li > * {
+  margin-top: 0.35em;
+  margin-bottom: 0;
 }

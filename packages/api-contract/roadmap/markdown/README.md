@@ -12,8 +12,8 @@ Run from `web`: `node --test test/products/roadmap/markdown/markdown.test.js`.
 ## The tree
 
 A block is `{type: "paragraph", inlines}`, `{type: "heading", level: 1 | 2, inlines}`,
-`{type: "list", ordered, start, items}` (each item an array of blocks: its paragraph, then any list a level deeper;
-`start` is the first number written, `null` for bullets), `{type: "quote", blocks}`, `{type: "code", text}` or
+`{type: "list", ordered, start, items}` (each item an array of the blocks it holds, its first words first; `start` is the
+first number written, `null` for bullets), `{type: "quote", blocks}`, `{type: "code", text}` or
 `{type: "rule"}`. An inline is `{type: "text", text}` (adjacent text is one), `{type: "strong" | "em" | "strike",
 children}`, `{type: "code", text}`, `{type: "link", href, children}` or `{type: "break"}`. Nothing else is ever read:
 raw HTML, images, tables and task boxes stay the words they were written as.
@@ -34,13 +34,19 @@ of indent; a line indented further holds words.
 - **Rule.** Three or more `-`, or three or more `*`, with only spaces and tabs between them. A rule is never a list item.
 - **Quote.** A run of lines starting with `>`; each loses the `>` and one space after it, and the lines are read again as
   blocks. Quotes go two deep: inside the second, `>` is a word. A line without `>` ends the quote.
-- **List item.** `-`, `*` or `+`, or one to nine digits and `.` or `)`, then a space or tab and words. A list holds items
-  of one kind, bullets or numbers; an item of the other kind starts a new list. An item indented two or more past the
-  list's first item is a level deeper, under the item before it, and any deeper item is at that level. A line of words
-  continues the last item, a break apart. A blank line ends the list unless the next line with words is one of its
-  items, and a fence, heading, rule or quote ends it.
+- **List item.** `-`, `*` or `+`, or one to five digits and `.` or `)`, then a space or tab and words. Its column is
+  where those words begin. A list holds items of one kind, bullets or numbers; an item of the other kind ends it.
+  - An item holds its words and the lines that follow it: a line indented to its column or further, a blank line before
+    such a line, and a line of words straight after another of its lines that opens no block and no item. It holds them
+    less its column of indent, read again as blocks, so a paragraph, a fence, a quote or a list indented under it is
+    inside it.
+  - A line indented less than the item's column that opens an item of the list's kind starts the next item; any other
+    line ends the list. A blank line ends it unless the next line with words is the item's or the list's next item.
+  - Lists go two deep: inside a second-level list every item, however far it is indented, is that list's next item, and
+    inside its items an item's marker is a word.
 - **Paragraph.** Lines of words up to a blank line or a line that opens any block above, each line's words a break
-  apart. Spaces and tabs around a line are not words.
+  apart. A numbered item opens a list after a paragraph's line only where its number is 1, so a year starting a line
+  stays words; a bullet always does. Spaces and tabs around a line are not words.
 
 ## Words
 
@@ -51,12 +57,18 @@ Each line's words are read alone, so no mark spans two lines. Left to right:
   with no partner is words.
 - **Image.** `!` before a link is the whole link, as written, a word: nothing is fetched.
 - **Link.** `[words](address)`: words with no unescaped `[` and more than white space, then an address with no white
-  space, not empty, whose parentheses balance. It is a link where the address starts with `http:`, `https:` or `mailto:`
-  in any case (`roadmap-link-urls.json`), or with `?step=`; otherwise its words stand alone. A link's words hold no link
-  and no bare address.
+  space, not empty, whose parentheses balance, and perhaps white space and a title in `"` or `'` quotes, which is
+  dropped. It is a link where the address opens apart, or starts with `?step=`; otherwise its words stand alone. An
+  address opens apart where it starts with `http://`, `https://` or `mailto:` in any case and holds no control character
+  (U+0000–U+001F, U+007F–U+009F) and no character that turns the direction of text (U+202A–U+202E, U+2066–U+2069), so
+  `https:/path` and `https:host` are words. A link's words hold no link and no bare address, and lose every character
+  that turns the direction of text; a link left with no words is dropped. A surface draws a web link only where its
+  platform reads the address as a URL too (`http://javascript:alert(1)` opens apart by the rule and reads as none).
+- **Address in angle brackets.** `<address>` with no white space and no other bracket inside, where the address opens
+  apart and holds more than its scheme. Its words are the address, less an `http://` or `https://` scheme.
 - **Bare address.** `http://` or `https://` in any case, at the start of the words or after white space or one of
-  `(*_~`, up to the next white space, `<` or `>`, less any of `.,:;!?'"*_~` at its end and a `)` it does not open. Its
-  words are the address without its scheme.
+  `(*_~`, up to the next white space, `<`, `>`, control character or character that turns the direction of text, less any
+  of `.,:;!?'"*_~` at its end and a `)` it does not open. Its words are the address without its scheme.
 - **Marks.** A run of `*` one to three long, a single `_` and `~~` are marks; any other run is words. A mark opens when
   words follow it and closes when words come before it; `_` also needs no letter or digit outside it. A closing mark
   pairs with the nearest open mark of the same character and length, and the marks left open between them are words.
@@ -67,5 +79,5 @@ Each line's words are read alone, so no mark spans two lines. Left to right:
 
 `sourceSegments(source)` (web) cuts the source where its syntax starts and stops, for an editor that draws the marks in
 a lighter ink: the `#`s and the space after them, the bullet or number, the paired marks, backticks, fences, `>`, a
-rule, a link's `[`, `](`, address and `)`, and escaping backslashes. The web's tests check that the pieces join back
-into the source.
+rule, a link's `[`, `](`, address, title and `)` and the direction characters its words lose, an angle address's `<` and
+`>`, and escaping backslashes. The web's tests check that the pieces join back into the source.

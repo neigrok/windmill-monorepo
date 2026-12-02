@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { markdownText, parseMarkdown, sourceSegments } from '../../../../src/products/roadmap/markdown/markdown.js';
-import { SAFE_URL } from '../../../../src/products/roadmap/domain/roadmapRules.js';
+import { markdownText, opensApart, parseMarkdown, sourceSegments } from '../../../../src/products/roadmap/markdown/markdown.js';
 
 // The shape of every node the reader may give a renderer: its type and exactly these keys.
 const BLOCK_KEYS = {
@@ -34,7 +33,8 @@ function inlineOffences(inlines, path) {
     const keys = INLINE_KEYS[inline.type];
     if (!keys) return [`${at}: inline ${inline.type}`];
     if (Object.keys(inline).sort().join() !== keys.join()) return [`${at}: keys ${Object.keys(inline).sort()}`];
-    if (inline.type === 'link' && !SAFE_URL.test(inline.href) && !inline.href.startsWith('?step=')) return [`${at}: href ${inline.href}`];
+    if (inline.type === 'link' && !opensApart(inline.href) && !inline.href.startsWith('?step=')) return [`${at}: href ${inline.href}`];
+    if (inline.type === 'link' && /[\u202A-\u202E\u2066-\u2069]/.test(JSON.stringify(inline.children))) return [`${at}: words turn direction`];
     return inline.children ? inlineOffences(inline.children, `${at}.children`) : [];
   });
 }
@@ -50,7 +50,8 @@ function generatedTexts(count) {
   };
   const pieces = ['*', '**', '***', '_', '~~', '~', '`', '```', '[', ']', '(', ')', '](', '!', '\\', '#', '# ', '### ', '> ', '>',
     '- ', '* ', '+ ', '1. ', '2) ', '  ', '    ', '\n', '\n\n', '\r\n', '\t', 'tide', 'é', '😀', ' ', 'https://example.org/a',
-    '?step=wind', 'javascript:alert(1)', 'data:text/html,x', '<b>', '|', '---', '[ ] ', 'mailto:a@example.org', '%E0%A4%A'];
+    '?step=wind', 'javascript:alert(1)', 'data:text/html,x', '<b>', '|', '---', '[ ] ', 'mailto:a@example.org', '%E0%A4%A',
+    '"', "'", ' "Title"', '<', '>', '<https://example.org/b>', '\u202E', '\u2066', '\u0000', 'https:/v1', '12345. ', '123456. ', '2024. '];
   return Array.from({ length: count }, () => Array.from({ length: Math.floor(next() * 60) }, () => pieces[Math.floor(next() * pieces.length)]).join(''));
 }
 
@@ -87,13 +88,13 @@ test('over every shared case and 3,000 generated texts: the pieces join back int
   }
 });
 
-test('a link opens only an address SAFE_URL allows or a step: javascript:, data:, vbscript:, any case and an escaped entity stay words', () => {
+test('a link opens only an address that opens apart or a step: javascript:, data:, vbscript:, any case, an escaped entity and a scheme with no slashes stay words', () => {
   const links = (source) => parseMarkdown(source).flatMap((block) => block.inlines).filter((inline) => inline.type === 'link').map((inline) => inline.href);
   assert.deepEqual([
     '[a](javascript:alert(1))', '[a](JAVASCRIPT:alert(1))', '[a](JaVaScRiPt:alert(1))', '[a](data:text/html,<script>alert(1)</script>)',
     '[a](vbscript:msgbox(1))', '[a](&#106;avascript:alert(1))', '[a](&#x6A;avascript:alert(1))', '[a](java&#115;cript:x)',
     '[a](%6Aavascript:alert(1))', '[a](\\javascript:alert(1))', '[a](//example.org)', '[a](/local)', '[a](ftp://example.org)',
-    'javascript:alert(1)', 'data:text/html,x',
+    'javascript:alert(1)', 'data:text/html,x', '[a](https:/v1/x)', '[a](https:evil.example)', '<javascript:alert(1)>',
   ].map((source) => [source, links(source), markdownText(source)]), [
     ['[a](javascript:alert(1))', [], 'a'], ['[a](JAVASCRIPT:alert(1))', [], 'a'], ['[a](JaVaScRiPt:alert(1))', [], 'a'],
     ['[a](data:text/html,<script>alert(1)</script>)', [], 'a'], ['[a](vbscript:msgbox(1))', [], 'a'],
@@ -101,9 +102,10 @@ test('a link opens only an address SAFE_URL allows or a step: javascript:, data:
     ['[a](%6Aavascript:alert(1))', [], 'a'], ['[a](\\javascript:alert(1))', [], 'a'], ['[a](//example.org)', [], 'a'],
     ['[a](/local)', [], 'a'], ['[a](ftp://example.org)', [], 'a'],
     ['javascript:alert(1)', [], 'javascript:alert(1)'], ['data:text/html,x', [], 'data:text/html,x'],
+    ['[a](https:/v1/x)', [], 'a'], ['[a](https:evil.example)', [], 'a'], ['<javascript:alert(1)>', [], '<javascript:alert(1)>'],
   ]);
-  assert.deepEqual(links('[a](HTTPS://example.org) [b](mailto:a@example.org) [c](?step=wind) https://example.org/x'),
-    ['HTTPS://example.org', 'mailto:a@example.org', '?step=wind', 'https://example.org/x']);
+  assert.deepEqual(links('[a](HTTPS://example.org) [b](mailto:a@example.org) [c](?step=wind) https://example.org/x <https://example.org/y>'),
+    ['HTTPS://example.org', 'mailto:a@example.org', '?step=wind', 'https://example.org/x', 'https://example.org/y']);
 });
 
 test('raw HTML, images and tables are words as written, never elements', () => {

@@ -22,6 +22,14 @@ test('a 16,000-character description written in every mark reads in under 10 ms'
   assert.ok(median < 10, `median ${median.toFixed(2)} ms`);
 });
 
+test('a 64,000-character line of backtick runs, each a new length left open, reads in under 25 ms: the runs are read once', () => {
+  const runs = [];
+  for (let length = 1; runs.join('').length < 64000; length += 1) runs.push(`${'`'.repeat(length)} `);
+  const line = runs.join('').slice(0, 64000);
+  const median = medianMs(line);
+  assert.ok(median < 25, `median ${median.toFixed(2)} ms`);
+});
+
 test('no text of 16,000 code points reads in more than 25 ms, however its marks are stacked', () => {
   const adversarial = {
     'one run of stars': '*'.repeat(16000), 'open brackets': '['.repeat(16000), 'a 16,000-deep quote': '>'.repeat(16000),
