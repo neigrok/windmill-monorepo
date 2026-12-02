@@ -193,6 +193,7 @@ test('Chromium: a focused or selected card the query hides leaves focus whole; T
       assert.equal(await focused(page), 'Sail solo');
 
       await page.evaluate(() => setKinds([]));
+      await page.getByRole('button', { name: 'Clear filters' }).waitFor({ state: 'detached' });
       await page.getByRole('button', { name: 'After the Board' }).focus();
       await page.keyboard.press('Shift+Tab');
       assert.deepEqual([await focused(page), await page.locator('.st-board-card[aria-current="true"] .st-board-card-title').textContent()], ['Sail solo', 'Read the wind']);
