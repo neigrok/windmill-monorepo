@@ -162,7 +162,7 @@ test('Chromium: tablet Board loading holds an inert name placeholder without gue
   }
 });
 
-test('Chromium: tablet identity, filter placeholders and loading rail align under the row', async () => {
+test('Chromium: tablet identity and the loading rail align under the row, with no filter strip between them', async () => {
   const page = await openRow(744, { band: 'tablet', view: 'board', role: 'reader', loading: true, board: true, boardLoading: true, noFind: true });
   try {
     await page.evaluate(() => window.patch({ title: undefined, progress: null }));
@@ -174,11 +174,11 @@ test('Chromium: tablet identity, filter placeholders and loading rail align unde
       };
       return {
         identity: rect('.st-roadmap-title-skeleton'),
-        filter: rect('.st-board-skeleton-filter'),
+        row: Math.round(document.querySelector('.st-roadmap-identity').getBoundingClientRect().bottom),
         rail: rect('.st-board-columns-rail--done').slice(0, 3),
         deck: [...document.querySelectorAll('.st-board-columns-deck-card')].map((node) => Math.round(node.getBoundingClientRect().height)),
       };
-    }), { identity: [24, 65, 128, 24], filter: [24, 108, 696, 36], rail: [584, 160, 136], deck: [48, 48, 52] });
+    }), { identity: [24, 65, 128, 24], row: 104, rail: [584, 104, 136], deck: [48, 48, 52] });
   } finally {
     await page.close();
   }
