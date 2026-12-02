@@ -158,7 +158,8 @@ def kept_warnings(roots, sources):
     for path in files:
         for diagnostic in diagnostics(path):
             source = Path(diagnostic.file).resolve()
-            ours = any(source.is_relative_to(directory) for directory in sources)
+            # A restored build keeps the diagnostics of a source deleted since, which no build would report again.
+            ours = source.exists() and any(source.is_relative_to(directory) for directory in sources)
             if ours and diagnostic.severity == SEVERITY_WARNING and diagnostic.group not in KEPT_GROUPS:
                 found.add(diagnostic)
     return len(files), sorted(found)

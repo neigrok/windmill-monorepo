@@ -78,6 +78,12 @@ class WarningGateTests(unittest.TestCase):
         status, output = self.run_gate("--sources", self.root / "App", self.build)
         self.assertEqual((0, "No warning kept from our sources, in 1 diagnostics files.\n"), (status, output))
 
+    def test_a_restored_build_s_diagnostics_of_a_deleted_source_do_not_count(self):
+        self.compile("App/Sources/Ours.swift")
+        (self.root / "App/Sources/Ours.swift").unlink()
+        status, output = self.run_gate("--sources", self.root / "App", self.build)
+        self.assertEqual((0, "No warning kept from our sources, in 1 diagnostics files.\n"), (status, output))
+
     def test_a_folder_without_diagnostics_is_refused(self):
         status, output = self.run_gate(self.build)
         self.assertEqual((f"No serialized diagnostics under {self.build}.", ""), (status, output))
