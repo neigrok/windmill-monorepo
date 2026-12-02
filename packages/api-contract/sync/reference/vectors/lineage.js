@@ -34,14 +34,14 @@ function anonWithWork() {
   ]);
 }
 
-// `replica` as it stands after reading another account's tree signed out, booted empty, and, `denied`, a second tree
-// answered not-found.
-function readerAnon(replica, { denied = true } = {}) {
+// `replica` as it stands after reading another account's tree signed out, booted empty, and a second tree answered
+// not-found.
+function readerAnon(replica) {
   const empty = { cursor: 'eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0', digest: '0'.repeat(64), booted: true };
   return {
     ...replica,
     cursors: { ...replica.cursors, 'tree/b_00000007': empty },
-    ...(denied ? { known: { ...replica.known, 'tree/b_00000008': 'not-found' } } : {}),
+    known: { ...replica.known, 'tree/b_00000008': 'not-found' },
   };
 }
 
@@ -119,8 +119,8 @@ function signIns() {
       ids: [NEW],
       steps: [{ op: 'signIn', account: 'A', holdsRecords: holds, deviceNow: 4000 }],
     }),
-    stepsVector('a sign-in that binds the anon replica in place keeps the trees it read: it is the bound replica now', {
-      device: device(ANON, readerAnon(anonWithWork(), { denied: false })),
+    stepsVector('a sign-in that binds the anon replica in place keeps the trees it read and its not-found records: it is the bound replica now', {
+      device: device(ANON, readerAnon(anonWithWork())),
       steps: [{ op: 'signIn', account: 'A', holdsRecords: none, deviceNow: 4000 }],
     }),
     stepsVector('a decision pinned to entries that changed since its question is due again with the new count', {

@@ -541,10 +541,9 @@ struct LifecycleTests {
     #expect(try phone.store.read { tx in try tx.replica(tx.activeReplica())!.outbox } == [])
   }
 
-  // §7.10 bind, §6.7: signed out, the person opens the tree of a board their other device has not sent yet; the anonymous
-  // pull answers not-found. The sign-in rebinds the anon replica, which forgets what was not found to the signed-out
-  // principal: signed in as the owner, the open tree is pulled again, draws the title the other device sent, and takes
-  // the next write.
+  // §7.9, §6.7: signed out, the person opens the tree of a board their other device has not sent yet; the anonymous
+  // pull answers not-found. The sign-in rebinds the anon replica with that record, and the board's alive row, pulled as
+  // the owner, clears it: the open tree is pulled again, draws the title the other device sent, and takes the next write.
   @Test func aSignInForgetsTheTreesNotFoundToTheSignedOutPerson() async throws {
     let clock = SimClock(wallMs: Rig.startMs)
     let network = SyncEngineTests.network(clock)

@@ -3935,7 +3935,7 @@
     }
   },
   {
-    "name": "a sign-in that binds the anon replica in place keeps the trees it read: it is the bound replica now",
+    "name": "a sign-in that binds the anon replica in place keeps the trees it read and its not-found records: it is the bound replica now",
     "input": {
       "device": {
         "active": "rp_000000000000000000000000000000a0",
@@ -4158,6 +4158,9 @@
                 "digest": "0000000000000000000000000000000000000000000000000000000000000000",
                 "booted": true
               }
+            },
+            "known": {
+              "tree/b_00000008": "not-found"
             }
           }
         ]
@@ -4207,6 +4210,9 @@
                 "digest": "0000000000000000000000000000000000000000000000000000000000000000",
                 "booted": true
               }
+            },
+            "known": {
+              "tree/b_00000008": "not-found"
             },
             "outbox": [
               {

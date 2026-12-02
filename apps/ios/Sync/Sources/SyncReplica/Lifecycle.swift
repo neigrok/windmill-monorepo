@@ -368,8 +368,7 @@ public struct ReplicaLifecycle: Sendable {
   }
 
   // Step 2: a dormant replica of the account is rebound with every cursor null; otherwise the anon replica, when
-  // entries are left in it, forgetting what was not found to the signed-out principal, since the account may read it
-  // (§6.7); a scope known gone stays gone. Otherwise a new bound replica. The bound replica's id.
+  // entries are left in it, its known scopes as they were. Otherwise a new bound replica. The bound replica's id.
   func bind(_ account: String, in device: inout LoadedDevice, identities: IdentitySource) throws -> String {
     if let dormant = device.dormant(of: account) {
       _ = try Machines.replica.transition(from: .dormant, .signIn, to: .bound)
@@ -386,9 +385,6 @@ public struct ReplicaLifecycle: Sendable {
         replica.update { meta in
           meta.state = .bound
           meta.account = account
-        }
-        for (scope, kind) in replica.known.sorted(by: { $0.key < $1.key }) where kind == .notFound {
-          replica.apply(.deleteKnown(scope))
         }
       }
       return anon.id
