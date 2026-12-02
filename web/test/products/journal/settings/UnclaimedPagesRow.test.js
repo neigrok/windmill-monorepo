@@ -11,6 +11,8 @@ import { elementsOf, loadScreen, renderHook, textOf } from '../../gym/harness.mj
 const { UnclaimedPagesRow } = await loadScreen('products/journal/settings/UnclaimedPagesRow.jsx');
 const page = { day: '2026-09-27', body: 'private unsent words', mood: null, energy: null, source: 'typed', stamp: '' };
 const buttons = (run) => elementsOf(run.tree).filter((element) => typeof element.props.onClick === 'function');
+// What the row says, as a person reads it: its description's lines, then the line its last act left.
+const said = (run) => [textOf(run.tree.props.description), run.tree.props.note && textOf(run.tree.props.note.props.children)].filter(Boolean).join(' ');
 const claims = (engine) => engine.device.activeReplica.entries(SCOPE).flatMap((each) => (each.intent.cmd ? [each.intent.cmd.args] : []));
 
 // The browser's storage holding `pages` where the bundle before the engine kept the pages it could not attribute, and an
@@ -49,8 +51,8 @@ test('no unattributed pages draws nothing', async (t) => {
 for (const action of ['restored', 'discarded']) {
   test(`pages ${action} in another tab are no longer offered or claimed as still here`, async (t) => {
     const { env, engine, run } = await setup(t);
-    assert.match(textOf(run.tree), /2026-09-27 · 3 words/);
-    assert.doesNotMatch(textOf(run.tree), /private unsent words/);
+    assert.match(said(run), /2026-09-27 · 3 words/);
+    assert.doesNotMatch(said(run), /private unsent words/);
     const other = await BrowserSyncEngine.open(env.options);
     t.after(() => other.close());
     if (action === 'restored') assert.equal(await restoreUnclaimedPages('A', { engine: other, track: () => {} }), 1);
@@ -60,7 +62,7 @@ for (const action of ['restored', 'discarded']) {
 
     await buttons(run)[0].props.onClick();
 
-    assert.equal(textOf(run.tree), 'These pages are no longer waiting to be restored. Another tab may have restored or discarded them.');
+    assert.equal(said(run), 'These pages are no longer waiting to be restored. Another tab may have restored or discarded them.');
     assert.deepEqual(buttons(run), []);
     assert.deepEqual(unclaimedPages(), []);
     assert.equal(claims(engine).length, owed);
@@ -70,7 +72,7 @@ for (const action of ['restored', 'discarded']) {
 test('restoring pages shows the receipt and removes the stale offer', async (t) => {
   const { engine, data, run } = await setup(t);
   await buttons(run)[0].props.onClick();
-  assert.equal(textOf(run.tree), 'Restored 1 page into your journal.');
+  assert.equal(said(run), 'Restored 1 page into your journal.');
   assert.deepEqual(buttons(run), []);
   assert.deepEqual(unclaimedPages(), []);
   assert.equal(data.size, 0);
@@ -81,7 +83,7 @@ test('discarding pages shows the receipt, removes the stale offer and writes not
   const { engine, data, run } = await setup(t);
   const revision = engine.revision;
   await buttons(run)[1].props.onClick();
-  assert.equal(textOf(run.tree), 'Deleted from this browser.');
+  assert.equal(said(run), 'Deleted from this browser.');
   assert.deepEqual(buttons(run), []);
   assert.equal(data.size, 0);
   assert.equal(engine.revision, revision);
@@ -93,7 +95,7 @@ test('discarding deletes the pages the row listed and leaves a page that arrived
   const arrived = { ...page, day: '2026-09-28', body: 'arrived since' };
   data.set('wm.journal.v2.pages.unclaimed.0123456789abcdef', JSON.stringify({ [arrived.day]: { page: arrived, needsPush: true, read: false } }));
   await buttons(run)[1].props.onClick();
-  assert.equal(textOf(run.tree), 'Deleted from this browser.');
+  assert.equal(said(run), 'Deleted from this browser.');
   assert.deepEqual(unclaimedPages().map(({ day, body }) => ({ day, body })), [{ day: arrived.day, body: arrived.body }]);
 });
 
@@ -102,13 +104,13 @@ test('a failed restore keeps the pages and offers a retry', async (t) => {
   const transact = engine.store.transact;
   engine.store.transact = async () => { throw new Error('storage denied'); };
   await buttons(run)[0].props.onClick();
-  assert.equal(textOf(run.tree).endsWith('The pages could not be restored just now. Try again.'), true);
+  assert.equal(said(run).endsWith('The pages could not be restored just now. Try again.'), true);
   assert.equal(unclaimedPages().length, 1);
   assert.equal(data.size, 1);
   assert.equal(buttons(run)[0].props.disabled, false);
   engine.store.transact = transact;
   await buttons(run)[0].props.onClick();
-  assert.equal(textOf(run.tree), 'Restored 1 page into your journal.');
+  assert.equal(said(run), 'Restored 1 page into your journal.');
 });
 
 test('a restore another tab finishes meanwhile writes nothing twice and says the pages no longer wait', async (t) => {
@@ -123,7 +125,7 @@ test('a restore another tab finishes meanwhile writes nothing twice and says the
 
   await buttons(run)[0].props.onClick();
 
-  assert.equal(textOf(run.tree), 'These pages are no longer waiting to be restored. Another tab may have restored or discarded them.');
+  assert.equal(said(run), 'These pages are no longer waiting to be restored. Another tab may have restored or discarded them.');
   assert.deepEqual(unclaimedPages(), []);
   await engine.refresh();
   assert.equal(claims(engine).length, 1);

@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { elementsOf, loadScreen, renderHook, textOf } from '../../products/gym/harness.mjs';
+import { navigationBrowser } from '../navigationBrowser.mjs';
 
 // A window whose one timer the test fires, and a fetch that keeps what the beacon sends.
 const sent = [];
@@ -231,8 +232,13 @@ test('signed in, the seat stands where Sign in stood and the pill opens the last
   page.links.forEach((link) => link.props.onClick());
   assert.deepEqual(told(), SIGNED_OUT_LINKS.map(([, , props]) => ({ name: 'front_link', props: { page: 'front', ...props } })));
 
+  // The seat's Settings goes to the page by its /app path, through the app's navigation over a browser of its own.
+  const { browser } = navigationBrowser(t, { href: '/', install: false });
+  const stub = globalThis.window;
+  globalThis.window = Object.assign(browser, { setTimeout: stub.setTimeout });
   seat.props.onSettings();
-  assert.equal(window.location.hash, '#/settings');
+  globalThis.window = stub;
+  assert.equal(browser.location.pathname, '/app/settings');
   seat.props.onSignOut();
   assert.deepEqual(page.doors, ['sign-out']);
   assert.deepEqual(told(), [{ name: 'front_control', props: { page: 'front', control: 'settings' } }, { name: 'front_control', props: { page: 'front', control: 'sign_out' } }]);

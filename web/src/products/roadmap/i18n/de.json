@@ -787,7 +787,6 @@
   "roadmap.verb.export": "Exportieren",
   "roadmap.verb.fork": "Kopieren",
   "roadmap.verb.keyboardShortcuts": "Tastaturkürzel",
-  "roadmap.verb.roadmapSettings": "Roadmap-Einstellungen",
   "roadmap.verb.shareRoadmap": "Roadmap teilen",
   "roadmap.viewSwitch.board": "Board",
   "roadmap.viewSwitch.graph": "Graph",
@@ -908,5 +907,6 @@
   "roadmap.accountChoice.keepLead": "{count, plural, one {{shown} Änderung hat dein Konto noch nicht erreicht.} other {{shown} Änderungen haben dein Konto noch nicht erreicht.}}",
   "roadmap.accountChoice.changedRoadmap": "{name} · {count, plural, one {{shown} Änderung} other {{shown} Änderungen}}",
   "roadmap.accountChoice.keepNote": "{count, plural, one {Behalte sie für deine nächste Anmeldung. „Verwerfen“ entfernt sie aus diesem Browser.} other {Behalte sie für deine nächste Anmeldung. „Verwerfen“ entfernt sie aus diesem Browser.}}",
-  "roadmap.quests.attribution": "Drei der Entwicklerpfade sind nach den Community-Karten von roadmap.sh adaptiert (CC BY-SA)."
+  "roadmap.quests.attribution": "Drei der Entwicklerpfade sind nach den Community-Karten von roadmap.sh adaptiert (CC BY-SA).",
+  "roadmap.verb.settings": "Einstellungen"
 }

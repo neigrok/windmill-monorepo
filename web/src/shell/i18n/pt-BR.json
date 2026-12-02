@@ -60,7 +60,7 @@
   "shell.oauth.notYou": "Não é você?",
   "shell.oauth.nothing": "Nada — este pedido não cita nenhuma parte da sua conta",
   "shell.oauth.preparing": "Preparando sua conexão…",
-  "shell.oauth.redirectNote": "Permitir leva você de volta a {host}. Só conceda acesso a ferramentas em que você confia — desconecte quando quiser nas configurações da conta.",
+  "shell.oauth.redirectNote": "Permitir leva você de volta a {host}. Só conceda acesso a ferramentas em que você confia — revogue quando quiser em Configurações.",
   "shell.oauth.returning": "Voltando para {client}…",
   "shell.oauth.review": "Revise o acesso que esta ferramenta está pedindo.",
   "shell.oauth.takingBack": "Levando você de volta…",

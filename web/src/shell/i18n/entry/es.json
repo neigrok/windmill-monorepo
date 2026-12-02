@@ -65,7 +65,6 @@
   "shell.landingHead.what": "Un registro de entrenamiento, un árbol de habilidades y un diario nativos de IA.",
   "shell.list.pair": "{first} y {last}",
   "shell.list.series": "{first}, {rest}",
-  "shell.settings.title": "Ajustes de la cuenta",
   "shell.signIn.checkEmail": "Revisa tu correo",
   "shell.signIn.differentEmail": "Usar otro correo",
   "shell.signIn.emailPlaceholder": "tu@ejemplo.com",

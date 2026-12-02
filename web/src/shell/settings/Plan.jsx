@@ -1,0 +1,162 @@
+// Plan, as rows of Account: a plain statement of what the account holds, with each store's Manage or Update payment as its
+// row's control. No row buys or upgrades: the paid line is closed (AGENTS.md).
+
+import React, { useEffect, useRef } from 'react';
+import { track } from '../../telemetry/beacon.js';
+import { useEntitlements } from '../billing/EntitlementsProvider.jsx';
+import {
+  APPLE_REFUND_URL,
+  hasProductionAppStoreRefundLink,
+  isRenewalSlack,
+  manageUrlFor,
+  planTelemetry,
+  telemetryStore,
+} from '../billing/subscription.js';
+import { t } from '../i18n/settings/index.js';
+import { formatMoney, shortDayMonth, storeDisplayName } from './format.js';
+import { ExternalLink, RetryButton, Row, Tag, Value } from './Section.jsx';
+
+function statusTag(environment, state, windmillOne) {
+  if (state === 'on_hold') return <Tag>{t('shell.plan.tagOnHold')}</Tag>;
+  if (state === 'paused') return <Tag>{t('shell.plan.tagPaused')}</Tag>;
+  if (state === 'active' || state === 'grace' || windmillOne) {
+    if (environment === 'sandbox') return <Tag>{t('shell.plan.tagSandbox')}</Tag>;
+    return <Tag tone="good">{t('shell.plan.tagActive')}</Tag>;
+  }
+  return null;
+}
+
+function singleStatusMeta(governing, now) {
+  if (governing.state === 'active') {
+    if (governing.autoRenew === false) {
+      const ends = governing.currentPeriod?.end ? shortDayMonth(governing.currentPeriod.end) : '';
+      return ends ? t('shell.plan.renewalOffEnds', { date: ends }) : t('shell.plan.renewalOff');
+    }
+    if (isRenewalSlack(governing, now)) {
+      const due = governing.nextChargeAt ?? governing.currentPeriod?.end;
+      return due ? t('shell.plan.renewalDue', { date: shortDayMonth(due) }) : null;
+    }
+    const amount = governing.nextCharge ? formatMoney(governing.nextCharge.amount, governing.nextCharge.currency) : '';
+    const date = governing.nextChargeAt ? shortDayMonth(governing.nextChargeAt) : '';
+    if (amount && date) return t('shell.plan.nextCharge', { amount, date });
+    if (date) return t('shell.plan.renewalDue', { date });
+    return null;
+  }
+  if (governing.state === 'grace') {
+    const until = governing.graceEndsAt ? shortDayMonth(governing.graceEndsAt) : '';
+    return until ? t('shell.plan.paymentRetryingUntil', { date: until }) : t('shell.plan.paymentRetrying');
+  }
+  if (governing.state === 'on_hold') {
+    const failed = governing.paymentFailedAt ? shortDayMonth(governing.paymentFailedAt) : '';
+    return failed ? t('shell.plan.paymentFailedOn', { date: failed }) : t('shell.plan.paymentFailed');
+  }
+  if (governing.state === 'paused') {
+    const resumes = governing.resumesAt ? shortDayMonth(governing.resumesAt) : '';
+    return resumes ? t('shell.plan.until', { date: resumes }) : null;
+  }
+  return null;
+}
+
+function billedByMeta(entry, includeCharge) {
+  const since = entry.startedAt ? shortDayMonth(entry.startedAt) : '';
+  if (!includeCharge) return since ? t('shell.plan.since', { date: since }) : null;
+  const amount = entry.nextCharge ? formatMoney(entry.nextCharge.amount, entry.nextCharge.currency) : '';
+  const date = entry.nextChargeAt ? shortDayMonth(entry.nextChargeAt) : '';
+  if (since && amount && date) return t('shell.plan.sinceAndNextCharge', { since, amount, date });
+  if (since) return t('shell.plan.since', { date: since });
+  if (amount && date) return t('shell.plan.nextChargeShort', { amount, date });
+  return null;
+}
+
+function BilledByRow({ subscription, entry, includeCharge }) {
+  const url = manageUrlFor(subscription, entry);
+  const needsPayment = entry.state === 'grace' || entry.state === 'on_hold';
+  const reason = needsPayment ? 'update_payment' : 'manage';
+  const meta = billedByMeta(entry, includeCharge);
+  return (
+    <Row label={t('shell.plan.billedBy', { store: storeDisplayName(entry.store) })} description={meta} control={url && (
+      <ExternalLink
+        href={url}
+        onClick={() => track('subscription_manage_opened', { store: telemetryStore(entry.store), from: 'plan', reason })}
+      >
+        {needsPayment ? t('shell.plan.updatePayment') : t('shell.plan.manage')}
+      </ExternalLink>
+    )} />
+  );
+}
+
+// Apple's refund page, a row of its own under the store that bills.
+function RefundsRow() {
+  return (
+    <Row label={
+      <ExternalLink href={APPLE_REFUND_URL} onClick={() => track('subscription_refund_help_opened', { store: 'app_store' })}>
+        {t('shell.plan.refunds')}
+      </ExternalLink>
+    } />
+  );
+}
+
+export function PlanRows() {
+  const { subscription = null, subscriptionStatus = 'loading', refresh } = useEntitlements();
+  const reportedRef = useRef(null);
+  const now = Date.now();
+  const telemetry = subscriptionStatus === 'loading' ? null : planTelemetry(subscriptionStatus, subscription, now);
+  const telemetryKey = telemetry
+    ? `${telemetry.state}|${telemetry.store}|${telemetry.environment}|${telemetry.twice}`
+    : null;
+
+  useEffect(() => {
+    if (!telemetry || reportedRef.current === telemetryKey) return;
+    reportedRef.current = telemetryKey;
+    track('plan_viewed', telemetry);
+  }, [telemetryKey]);
+
+  const retry = () => {
+    track('plan_retry', { section: 'plan' });
+    refresh?.({ pending: true });
+  };
+
+  const plan = t('shell.plan.title');
+  if (subscriptionStatus === 'loading') return <Row label={plan} control={<Value>{t('shell.common.checking')}</Value>} />;
+
+  if (subscriptionStatus === 'error' || !subscription) {
+    return <Row label={plan} description={t('shell.plan.unavailable')} control={<RetryButton onClick={retry}>{t('shell.common.retry')}</RetryButton>} />;
+  }
+
+  const { governing, others = [], environment } = subscription;
+  if (!governing) return <Row label={plan} control={<Value>{t('shell.plan.free')}</Value>} />;
+
+  const showRefunds = hasProductionAppStoreRefundLink(subscription);
+
+  if (others.length > 0) {
+    const entries = [governing, ...others];
+    return <>
+      <Row label={plan} description={t('shell.plan.multipleSubscriptions', { count: entries.length })}
+        control={<>{statusTag(environment, governing.state, subscription.windmillOne)}<Value>{t('shell.plan.windmillOne')}</Value></>} />
+      {entries.map((entry, index) => (
+        <BilledByRow key={entry.subscriptionId ?? index} subscription={subscription} entry={entry} includeCharge />
+      ))}
+      {showRefunds && <RefundsRow />}
+    </>;
+  }
+
+  if (governing.state === 'expired' || governing.state === 'revoked') {
+    const endedLabel = governing.state === 'revoked' && governing.endReason === 'refunded'
+      ? t('shell.plan.tagRefunded')
+      : t('shell.plan.tagEnded');
+    const endedAt = governing.endedAt ? shortDayMonth(governing.endedAt) : null;
+    return <>
+      <Row label={plan} control={<Value>{t('shell.plan.free')}</Value>} />
+      <Row label={t('shell.plan.windmillOne')} description={endedAt} control={<Tag>{endedLabel}</Tag>} />
+    </>;
+  }
+
+  return <>
+    <Row label={plan} description={singleStatusMeta(governing, now)}
+      control={<>{statusTag(environment, governing.state, subscription.windmillOne)}<Value>{t('shell.plan.windmillOne')}</Value></>} />
+    <BilledByRow subscription={subscription} entry={governing} includeCharge={false} />
+    {showRefunds && <RefundsRow />}
+  </>;
+}
+
+export default PlanRows;

@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import { useSignInDoor } from '../auth/SignInDoor.jsx';
 import { AccountChrome } from '../account/AccountChrome.jsx';
-import { McpKeyPanel } from './McpKeyPanel.jsx';
+import { KeyCreate } from './KeyCreate.jsx';
 import { t } from '../i18n/index.js';
 
 const MCP_URL = 'https://windmill.works/mcp';
@@ -137,8 +137,8 @@ export function ConnectPage({ inShell = false }) {
           <div id={`${id}-keys`} hidden={!advOpen}>
             {advOpen && <>
               <p className="wm-cn-note">{t('shell.connect.keyNote')}</p>
-              <McpKeyPanel door="connect" signedIn={signedIn} onRequireSignIn={openSignInDoor} />
-              <a className="wm-cn-manage" href="#/settings">{t('shell.connect.manageKeys')}</a>
+              <KeyCreate door="connect" signedIn={signedIn} onRequireSignIn={openSignInDoor} />
+              <a className="wm-cn-manage" href="/app/settings#ai">{t('shell.connect.manageKeys')}</a>
             </>}
           </div>
         </div>

@@ -131,8 +131,8 @@ async function pendingAccount(context, label) {
   await saved(page, `pending ${label}`);
   await page.waitForFunction(() => journal.syncSession.engine.device.activeReplica.entries('self/journal').length === 1);
   await page.getByRole('button', { name: `Account — Journal ${label}`, exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Account settings', exact: true }).click();
-  await page.getByRole('heading', { name: 'Sessions & devices', exact: true }).waitFor();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await page.getByRole('heading', { name: 'Account', exact: true }).waitFor();
   return { page, id, email, secret };
 }
 try {
@@ -186,7 +186,7 @@ try {
         await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
         await page.getByRole('heading', { name: 'Settings', exact: true, level: 1 }).waitFor();
       };
-      const journal = page.locator('section', { has: page.getByRole('heading', { name: 'Your journal', exact: true }) });
+      const journal = page.locator('section', { has: page.getByRole('heading', { name: 'Journal', exact: true }) });
       await page.goto(`${origin}/app/journal`); await ready(page);
       await settingsFromSeat();
       await journal.getByText('No pages to export yet.', { exact: true }).waitFor();
@@ -195,7 +195,7 @@ try {
       await page.getByRole('textbox', { name: 'Write today' }).fill('written signed out'); await saved(page, 'written signed out');
       await settingsFromSeat();
       const [download] = await Promise.all([page.waitForEvent('download'),
-        journal.getByRole('button', { name: 'Export my pages', exact: true }).click()]);
+        journal.getByRole('button', { name: 'Export pages', exact: true }).click()]);
       assert.equal(download.suggestedFilename(), 'windmill-journal.md');
       assert.equal(readFileSync(await download.path(), 'utf8'), `# Windmill journal\n\n## ${today}\n\nwritten signed out\n`);
       await journal.getByText('Exported 1 page to windmill-journal.md.', { exact: true }).waitFor();
@@ -295,7 +295,7 @@ try {
       await page.reload(); await ready(page); await converged(page, owed);
     } finally { await context.close(); }
   });
-  for (const choice of ['Keep', 'Discard']) await check(`revoke this session → Cancel → ${choice} → completed sign-out`, async () => {
+  for (const choice of ['Keep', 'Discard']) await check(`sign out from Settings → Cancel → ${choice} → completed sign-out`, async () => {
     const context = await browser.newContext();
     let release, page;
     try {
@@ -303,9 +303,12 @@ try {
       page = fixture.page;
       const { id } = fixture;
       const settings = page.url();
-      const sessions = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Sessions & devices', exact: true }) });
-      const revoke = sessions.getByRole('button', { name: /^Revoke / });
-      await revoke.click();
+      // This browser's session is signed out from the account menu, which Settings' Sessions leaves it to.
+      const signOutHere = async () => {
+        await page.getByRole('button', { name: `Account — Journal ${choice.toLowerCase()}`, exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
+      };
+      await signOutHere();
       const question = page.getByRole('dialog');
       await question.waitFor();
       assert.equal(await question.getByText('Sign out?', { exact: true }).count(), 1);
@@ -320,7 +323,7 @@ try {
       await page.route('**/v1/auth/logout', async (route) => { await finishing; await route.continue(); });
       const logout = page.waitForRequest((request) => request.url() === `${backend}/v1/auth/logout`);
       logout.catch(() => {});
-      await revoke.click(); await question.waitFor();
+      await signOutHere(); await question.waitFor();
       const signedOut = signOuts();
       await question.getByRole('button', { name: choice, exact: true }).click();
       await logout;

@@ -19,7 +19,7 @@ import { PasteComposer } from '/src/products/roadmap/paste/PasteComposer.jsx';
 import { parsePlan } from '/src/products/roadmap/paste/planGrammar.js';
 import { renameTree, deleteTree } from '/src/products/roadmap/persistence/TreeRegistry.js';
 import { QuestShelf } from '/src/products/roadmap/quests/QuestShelf.jsx';
-import { YourDataSection } from '/src/products/roadmap/settings/YourDataSection.jsx';
+import { RoadmapSettingsSection } from '/src/products/roadmap/settings/RoadmapSettingsSection.jsx';
 import { fetchTending, startTend, fetchRun } from '/src/products/roadmap/tending/tendingClient.js';
 import { BoundaryFailure, reportRoadmapFailure, reportUnexpectedFailure } from '/src/products/roadmap/reportFailure.js';
 import { ReplicaChanged } from '/src/platform/sync/engine.js';
@@ -36,7 +36,7 @@ const doors = {
     onTextChange() {}, onKindsChange() {}, onClose() {}, onPlant() {},
   }),
   quests: () => React.createElement(QuestShelf),
-  data: () => React.createElement(YourDataSection),
+  data: () => React.createElement(RoadmapSettingsSection, { id: 'roadmap', title: 'Roadmap' }),
 };
 window.issues = [];
 window.events = [];
@@ -272,8 +272,11 @@ test('Ask AI reports a failed or lost request and an unreadable answer under one
 
 const TWO_ROADMAPS = json({ trees: [{ id: 't_a', title: 'Learn to sail', updatedAt: 2 }, { id: 't_b', title: 'Bake bread', updatedAt: 1 }] });
 const TREE_B = json({ data: { id: 't_b', title: 'Bake bread', nodes: [{ id: 'n', label: 'Knead', prerequisites: [] }], kinds: [] }, root: 't_b', parent: null, path: [], depth: 0, visibility: 'private', mine: true });
+// Settings' Roadmap section signed in, its reminder and its AI requests dark, as production's server keeps them.
 const exportAnswers = (treeA, progressB = json({ marks: [] })) => ({
   'GET /v1/me': json({ error: 'nope' }, 401),
+  'GET /v1/reminders': json({ armed: false, enabled: false }),
+  'GET /v1/tending': json({ enabled: false, runs: [] }),
   'GET /v1/trees': TWO_ROADMAPS,
   'GET /v1/trees/t_a': treeA,
   'GET /v1/trees/t_a/progress': json({ marks: [] }),
@@ -287,10 +290,10 @@ async function exportAll(page) {
     const click = HTMLAnchorElement.prototype.click;
     HTMLAnchorElement.prototype.click = function clicked() { if (this.download) window.downloads.push(this.download); else click.call(this); };
   });
-  await page.getByRole('button', { name: 'Export my trees' }).click();
+  await page.getByRole('button', { name: 'Export trees' }).click();
   await page.waitForFunction(() => window.events.length > 0);
   return page.evaluate(() => ({
-    note: document.querySelector('#fixture p')?.textContent, downloads: window.downloads, issues: window.issues, events: window.events,
+    note: document.querySelector('#fixture .wm-settings-note')?.textContent, downloads: window.downloads, issues: window.issues, events: window.events,
   }));
 }
 

@@ -1,0 +1,86 @@
+// AI & connections: the account's one AI allowance meter, then the tools that reach the account, connected through sign-in
+// or holding a key, each revoked on its own. Where the server runs no allowance the meter is absent, never $0.
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { track } from '../../telemetry/beacon.js';
+import { useAuth } from '../auth/AuthProvider.jsx';
+import { fetchAllowance } from '../billing/allowance.js';
+import { ApiKeys } from './ApiKeys.jsx';
+import { ConnectedTools } from './ConnectedTools.jsx';
+import { Group, RetryButton, Row, Section, Value } from './Section.jsx';
+import { formatMoney, shortDayMonth } from './format.js';
+import { t } from '../i18n/settings/index.js';
+
+export function AiSection() {
+  const allowance = useAllowance();
+  return (
+    <Section id="ai" title={t('shell.settings.ai')}
+      purpose={t('shell.settings.aiPurpose', { allowance: allowance.status === 'disabled' ? 'absent' : 'shown' })}>
+      {allowance.status !== 'disabled' && <Group><AllowanceMeter allowance={allowance} /></Group>}
+      <ConnectedTools />
+      <ApiKeys />
+    </Section>
+  );
+}
+
+export default AiSection;
+
+// The allowance as the server reads it for the account the page draws: read again whenever the window takes focus, and
+// `loading` again while it reads for another account.
+function useAllowance() {
+  const { user, account } = useAuth();
+  const accountId = user?.id ?? (typeof account === 'string' ? account : account?.id) ?? null;
+  const [state, setState] = useState({ status: 'loading', allowance: null, settledFor: undefined });
+  const request = useRef(0);
+
+  const load = useCallback(async ({ pending = false } = {}) => {
+    const id = ++request.current;
+    if (pending) setState({ status: 'loading', allowance: null, settledFor: undefined });
+    const result = await fetchAllowance();
+    if (id === request.current) setState({ ...result, settledFor: accountId });
+  }, [accountId]);
+
+  useEffect(() => {
+    load();
+    const onFocus = () => load();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      request.current += 1;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [load]);
+
+  const retry = () => {
+    track('plan_retry', { section: 'allowance' });
+    load({ pending: true });
+  };
+  if (state.settledFor !== accountId || state.status === 'loading') return { status: 'loading', retry };
+  if (state.status === 'disabled') return { status: 'disabled', retry };
+  if (state.status === 'error' || !state.allowance) return { status: 'error', retry };
+  return { status: 'ready', allowance: state.allowance, retry };
+}
+
+function AllowanceMeter({ allowance: { status, allowance, retry } }) {
+  const title = t('shell.allowance.title');
+  if (status === 'loading') return <Row label={title} control={<Value>{t('shell.common.checking')}</Value>} />;
+  if (status === 'error') {
+    return <Row label={title} description={t('shell.allowance.unavailable')} control={<RetryButton onClick={retry}>{t('shell.common.retry')}</RetryButton>} />;
+  }
+
+  const remaining = Math.max(0, Number(allowance.remaining));
+  const limit = Math.max(0, Number(allowance.limit));
+  const percent = limit > 0 ? Math.max(0, Math.min(100, (remaining / limit) * 100)) : 0;
+  const value = t('shell.allowance.leftOf', { remaining: formatMoney(remaining, allowance.currency), limit: formatMoney(limit, allowance.currency) });
+  const date = Number.isSafeInteger(allowance.resetsAtMs) ? shortDayMonth(allowance.resetsAtMs) : '';
+  const note = !date ? t('shell.allowance.neverSpent')
+    : allowance.period === 'billing_period' ? t('shell.allowance.until', { date }) : t('shell.allowance.resets', { date });
+
+  return (
+    <div className="wm-settings-meter" role="meter" aria-label={title} aria-valuenow={remaining} aria-valuemin={0}
+      aria-valuemax={limit} aria-valuetext={value}>
+      <div className="wm-settings-meter-top"><span>{title}</span><span>{value}</span></div>
+      <div className="wm-settings-track" aria-hidden="true"><div className="wm-settings-fill" style={{ width: `${percent}%` }} /></div>
+      <span className="wm-settings-meter-note">{note}</span>
+    </div>
+  );
+}

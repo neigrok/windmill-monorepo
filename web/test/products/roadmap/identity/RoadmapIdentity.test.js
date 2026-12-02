@@ -515,7 +515,7 @@ test('Chromium: the phone owner\'s title shows its ⌄ and opens the roadmap she
       await title.click();
       const sheet = page.getByRole('dialog', { name: 'Roadmap' });
       await sheet.waitFor();
-      for (const verb of [ROADMAP_VERBS.askAI, ROADMAP_VERBS.shareRoadmap, ROADMAP_VERBS.export, ROADMAP_VERBS.roadmapSettings, ROADMAP_VERBS.activity]) {
+      for (const verb of [ROADMAP_VERBS.askAI, ROADMAP_VERBS.shareRoadmap, ROADMAP_VERBS.export, ROADMAP_VERBS.settings, ROADMAP_VERBS.activity]) {
         assert.equal(await sheet.getByRole('button', { name: verb }).count(), 0, `${verb} is the head's`);
       }
     });

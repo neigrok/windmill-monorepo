@@ -10,6 +10,7 @@ import { AccountSeat } from '../auth/AccountSeat.jsx';
 import { useSignInDoor, useSignInDoorHost } from '../auth/SignInDoor.jsx';
 import { pendingMagicLink } from '../auth/AuthClient.js';
 import { FeedbackDialog } from '../feedback/FeedbackDialog.jsx';
+import { navigate } from '../navigation.js';
 import { PageFrame } from '../PageFrame.jsx';
 import { PRODUCTS, homeHash } from '../products.js';
 import { useAppearance } from '../useAppearance.js';
@@ -215,7 +216,7 @@ export function SiteHeader({ page, night }) {
                 size={28}
                 display="glyph"
                 appearance={false}
-                onSettings={() => { used(page, 'settings'); window.location.hash = '#/settings'; }}
+                onSettings={() => { used(page, 'settings'); navigate('/app/settings'); }}
                 onSignOut={() => { used(page, 'sign_out'); signOut(); }}
               />
             </span>

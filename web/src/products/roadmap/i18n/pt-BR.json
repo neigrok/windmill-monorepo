@@ -787,7 +787,6 @@
   "roadmap.verb.export": "Exportar",
   "roadmap.verb.fork": "Copiar",
   "roadmap.verb.keyboardShortcuts": "Atalhos de teclado",
-  "roadmap.verb.roadmapSettings": "Configurações do roteiro",
   "roadmap.verb.shareRoadmap": "Compartilhar roteiro",
   "roadmap.viewSwitch.board": "Quadro",
   "roadmap.viewSwitch.graph": "Mapa",
@@ -908,5 +907,6 @@
   "roadmap.accountChoice.keepLead": "{count, plural, one {{shown} alteração ainda não chegou à sua conta.} many {{shown} de alterações ainda não chegaram à sua conta.} other {{shown} alterações ainda não chegaram à sua conta.}}",
   "roadmap.accountChoice.changedRoadmap": "{name} · {count, plural, one {{shown} alteração} many {{shown} de alterações} other {{shown} alterações}}",
   "roadmap.accountChoice.keepNote": "{count, plural, one {Mantenha para o seu próximo login. Descartar remove deste navegador.} many {Mantenha para o seu próximo login. Descartar remove deste navegador.} other {Mantenha para o seu próximo login. Descartar remove deste navegador.}}",
-  "roadmap.quests.attribution": "Três das trilhas para desenvolvedores foram adaptadas dos mapas da comunidade roadmap.sh (CC BY-SA)."
+  "roadmap.quests.attribution": "Três das trilhas para desenvolvedores foram adaptadas dos mapas da comunidade roadmap.sh (CC BY-SA).",
+  "roadmap.verb.settings": "Configurações"
 }

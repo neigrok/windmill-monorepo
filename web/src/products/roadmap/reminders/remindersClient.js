@@ -13,7 +13,7 @@ export async function fetchReminders() {
   }
 }
 
-// True on the 204, false on anything else.
+// The status the server answered, 204 once saved; 0 where the request never reached it.
 export async function saveReminders(patch) {
   try {
     const response = await fetch(`${API_BASE}/v1/reminders`, {
@@ -22,9 +22,9 @@ export async function saveReminders(patch) {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(patch),
     });
-    return response.ok;
+    return response.status;
   } catch {
-    return false;
+    return 0;
   }
 }
 

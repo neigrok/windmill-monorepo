@@ -1,5 +1,4 @@
 {
-  "gym.settings.title": "আপনার ট্রেনিং লগ",
   "gym.settings.typedInKg": "আগের ওয়ার্কআউট যোগ, সংশোধন, রুটিনের লক্ষ্য — সব kg-তে লেখা হয়।",
   "gym.settings.units": "একক",
   "gym.settings.unitsLabel": "ওজনের একক",
@@ -10,5 +9,7 @@
   "gym.settings.restDefaultFollowed": "যেসব ব্যায়াম ডিফল্টে আছে, সেগুলোর জন্য · {workout} এটি মেনে চলে",
   "gym.settings.restSound": "বিশ্রামের শব্দ",
   "gym.settings.restSoundMeta": "বিশ্রাম শেষ হলে একটি টোন আর একটি কম্পন",
-  "gym.settings.saved": "সেভ হয়েছে।"
+  "gym.settings.saved": "সেভ হয়েছে",
+  "gym.settings.purpose": "আপনার ট্রেনিং লগের একক আর বিশ্রাম।",
+  "gym.settings.open": "খুলুন"
 }

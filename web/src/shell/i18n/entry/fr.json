@@ -65,7 +65,6 @@
   "shell.landingHead.what": "Un carnet d’entraînement, un arbre de compétences et un journal pensés avec l’IA.",
   "shell.list.pair": "{first} et {last}",
   "shell.list.series": "{first}, {rest}",
-  "shell.settings.title": "Paramètres du compte",
   "shell.signIn.checkEmail": "Consulte tes e-mails",
   "shell.signIn.differentEmail": "Utiliser une autre adresse e-mail",
   "shell.signIn.emailPlaceholder": "toi@exemple.com",

@@ -60,7 +60,7 @@
   "shell.oauth.notYou": "Nicht du?",
   "shell.oauth.nothing": "Nichts — diese Anfrage nennt keinen Teil deines Kontos",
   "shell.oauth.preparing": "Deine Verbindung wird vorbereitet…",
-  "shell.oauth.redirectNote": "„Erlauben“ schickt dich zurück zu {host}. Erlaube nur Tools, denen du vertraust — trennen kannst du jederzeit in den Kontoeinstellungen.",
+  "shell.oauth.redirectNote": "„Erlauben“ schickt dich zurück zu {host}. Erlaube nur Tools, denen du vertraust — widerrufen kannst du jederzeit in den Einstellungen.",
   "shell.oauth.returning": "Zurück zu {client}…",
   "shell.oauth.review": "Prüfe den Zugriff, den dieses Tool anfragt.",
   "shell.oauth.takingBack": "Du wirst zurückgebracht…",

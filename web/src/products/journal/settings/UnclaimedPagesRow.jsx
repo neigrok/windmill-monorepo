@@ -5,7 +5,7 @@
 
 import React, { useState } from 'react';
 import { Button } from '../../../design-system';
-import { styles } from '../../../shell/settings/Section.jsx';
+import { Note, Row } from '../../../shell/settings/Section.jsx';
 import { dropUnclaimedPages, restoreUnclaimedPages, unclaimedPages } from '../carry.js';
 import { t } from '../i18n/settings/index.js';
 
@@ -46,32 +46,23 @@ export function UnclaimedPagesRow({ account }) {
     }
   };
 
+  const outcome = note && <Note tone={phase === 'error' ? 'failed' : 'saved'}>{note}</Note>;
+  if (!waiting.length) return <Row label={t('journal.settings.unsentTitle')} note={outcome} />;
   return (
-    <div style={{ marginTop: 14 }}>
-      {waiting.length > 0 && <>
-        <p style={{ ...styles.fieldLabel, margin: '0 0 5px' }}>{t('journal.settings.unsentTitle')}</p>
-        <p style={styles.calmLine}>{t('journal.settings.unsentBody', { count: waiting.length })}</p>
-        <ul style={{ listStyle: 'none', padding: 0, margin: '8px 0 0' }}>
-          {waiting.map((page) => (
-            <li key={page.key} style={{ ...styles.metaText, marginTop: 2 }}>
-              {t('journal.settings.unsentPage', { day: page.day, count: wordCount(page.body) })}
-            </li>
-          ))}
+    <Row label={t('journal.settings.unsentTitle')} note={outcome}
+      description={<>
+        <span>{t('journal.settings.unsentBody', { count: waiting.length })}</span>
+        <ul className="wm-settings-list">
+          {waiting.map((page) => <li key={page.key}>{t('journal.settings.unsentPage', { day: page.day, count: wordCount(page.body) })}</li>)}
         </ul>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
-          <Button variant="secondary" size="sm" disabled={!account || phase === 'working'} onClick={restore}>
-            {phase === 'working' ? t('journal.settings.restoring') : t('journal.settings.restore')}
-          </Button>
-          <Button variant="ghost" size="sm" disabled={phase === 'working'} onClick={discard}>{t('journal.settings.discard')}</Button>
-        </div>
-        {!account && <p style={{ ...styles.metaText, marginTop: 6 }}>{t('journal.settings.signInToRestore')}</p>}
+        {!account && <span>{t('journal.settings.signInToRestore')}</span>}
       </>}
-      {note && (
-        <p style={{ ...styles.metaText, color: phase === 'error' ? 'var(--color-danger)' : 'var(--accent-olive-600)', marginTop: 6 }}>
-          {note}
-        </p>
-      )}
-    </div>
+      control={<>
+        <Button variant="secondary" size="sm" disabled={!account || phase === 'working'} onClick={restore}>
+          {phase === 'working' ? t('journal.settings.restoring') : t('journal.settings.restore')}
+        </Button>
+        <Button variant="ghost" size="sm" disabled={phase === 'working'} onClick={discard}>{t('journal.settings.discard')}</Button>
+      </>} />
   );
 }
 

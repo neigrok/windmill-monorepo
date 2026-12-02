@@ -65,7 +65,6 @@
   "shell.landingHead.what": "An AI-native workout log, skill tree and journal.",
   "shell.list.pair": "{first} and {last}",
   "shell.list.series": "{first}, {rest}",
-  "shell.settings.title": "Account settings",
   "shell.signIn.checkEmail": "Check your email",
   "shell.signIn.differentEmail": "Use a different email",
   "shell.signIn.emailPlaceholder": "you@example.com",

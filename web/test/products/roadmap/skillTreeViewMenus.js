@@ -44,8 +44,8 @@ export function menuCases({ browserType, width }) {
         await headMore(page)[input]();
         assert.deepEqual(await page.getByRole('menu').locator('[role="menuitem"], [role="separator"]').evaluateAll((rows) => rows.map((row) => (row.getAttribute('role') === 'separator' ? '—' : row.textContent))),
           width < 760
-            ? ['New step', ROADMAP_VERBS.askAI, ROADMAP_VERBS.shareRoadmap, '—', ROADMAP_VERBS.activity, ROADMAP_VERBS.export, ROADMAP_VERBS.roadmapSettings, ...(fine ? [ROADMAP_VERBS.keyboardShortcuts] : [])]
-            : [`${ROADMAP_VERBS.activity}A`, ROADMAP_VERBS.export, ROADMAP_VERBS.roadmapSettings, ...(fine ? [`${ROADMAP_VERBS.keyboardShortcuts}?`] : [])]);
+            ? ['New step', ROADMAP_VERBS.askAI, ROADMAP_VERBS.shareRoadmap, '—', ROADMAP_VERBS.activity, ROADMAP_VERBS.export, ROADMAP_VERBS.settings, ...(fine ? [ROADMAP_VERBS.keyboardShortcuts] : [])]
+            : [`${ROADMAP_VERBS.activity}A`, ROADMAP_VERBS.export, ROADMAP_VERBS.settings, ...(fine ? [`${ROADMAP_VERBS.keyboardShortcuts}?`] : [])]);
         await page.keyboard.press('Escape');
         await page.getByRole('menu').waitFor({ state: 'detached' });
         if (width < 760) {
@@ -88,7 +88,7 @@ export function menuCases({ browserType, width }) {
           { name: 'roadmap_export', props: { outcome: 'done', door: 'more' } },
         ]);
 
-        await pick('settings', ROADMAP_VERBS.roadmapSettings);
+        await pick('settings', ROADMAP_VERBS.settings);
         await page.waitForFunction(() => location.pathname === '/app/settings' && location.hash === '#roadmap');
         assert.deepEqual(await page.evaluate(() => window.events.filter(({ name, props }) => name === 'roadmap_verb' && props.door === 'more')),
           verbs.map((verb) => ({ name: 'roadmap_verb', props: { verb, door: 'more', view: 'graph', band: width === 744 ? 'tablet' : 'desktop' } })));

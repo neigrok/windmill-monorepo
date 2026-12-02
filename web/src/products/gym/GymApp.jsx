@@ -106,7 +106,7 @@ function Chrome({ inShell, user, status, onSignIn, onSignOut }) {
           status={status}
           onSignIn={onSignIn}
           onSignOut={onSignOut}
-          onSettings={() => { window.location.hash = '#/settings'; }}
+          onSettings={() => navigate('/app/settings')}
           onConnect={() => { window.location.hash = '#/connect'; }}
         />
       </div>

@@ -354,7 +354,6 @@
   "gym.coach.moreOptions": "Weitere Coach-Optionen",
   "gym.coach.notes": "Notizen",
   "gym.coach.connectedLog": "Verbundenes Protokoll",
-  "gym.coach.account": "Konto",
   "gym.coach.newChat": "Neuer Chat",
   "gym.coach.subtitle": "Liest dein Protokoll · hilft beim Planen",
   "gym.coach.stopping": "Wird gestoppt…",
@@ -764,5 +763,6 @@
   "gym.logbook.repsCell": "{movement}, Satz {ordinal}, Wiederholungen",
   "gym.logbook.setNotAddedPlain": "Der Satz wurde nicht hinzugefügt.",
   "gym.logbook.noWeighInsIn": "{date}: keine Gewichtseinträge.",
-  "gym.finish.backToLog": "Protokoll"
+  "gym.finish.backToLog": "Protokoll",
+  "gym.coach.settings": "Einstellungen"
 }

@@ -702,7 +702,7 @@ async function scenarios(mode, browser, { secret, second, session, intake, empty
         assert.ok(await a.storeUntil((store) => [sail, knot, row].every((tree) => rowsOf(store, 'confirmed', `tree/${tree}`).some((each) => each.t === 'node'))),
           'the device holds every roadmap of the account');
         await a.page.goto(`${origin}/app/settings`);
-        const exportAll = a.page.getByRole('button', { name: 'Export my trees', exact: true });
+        const exportAll = a.page.getByRole('button', { name: 'Export trees', exact: true });
         await exportAll.waitFor();
         await a.offline();
         const [download] = await Promise.all([a.page.waitForEvent('download'), exportAll.click()]);

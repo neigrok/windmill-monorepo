@@ -60,7 +60,7 @@
   "shell.oauth.notYou": "Bukan kamu?",
   "shell.oauth.nothing": "Tidak ada — permintaan ini tidak menyebut bagian mana pun dari akunmu",
   "shell.oauth.preparing": "Menyiapkan koneksimu…",
-  "shell.oauth.redirectNote": "Mengizinkan akan mengirimmu kembali ke {host}. Berikan akses hanya ke alat yang kamu percaya — putuskan kapan saja di pengaturan akun.",
+  "shell.oauth.redirectNote": "Mengizinkan akan mengirimmu kembali ke {host}. Berikan akses hanya ke alat yang kamu percaya — cabut kapan saja di Pengaturan.",
   "shell.oauth.returning": "Kembali ke {client}…",
   "shell.oauth.review": "Tinjau akses yang diminta alat ini.",
   "shell.oauth.takingBack": "Mengantarmu kembali…",
