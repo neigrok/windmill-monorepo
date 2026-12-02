@@ -156,9 +156,10 @@ is less than five minutes from the server clock, read once the account row is lo
 held at the lock behind a stale answer is stale too. A known matching receipt can be read throughout
 its retention period regardless of that admission window.
 
-Closure, the immutable receipt and the revocation of all its sessions, grants (with their OAuth codes
-and tokens) and API keys commit in one database transaction. The session is rechecked under the account lock; a second request
-authenticated before revocation cannot close it again, including with a different operation id.
+Closure, the immutable receipt and the revocation of all the account's sessions, grants (with their
+OAuth codes and tokens) and API keys commit in one database transaction. The session is rechecked
+under the account lock; a second request authenticated before revocation cannot close it again,
+including with a different operation id.
 The legacy close also preserves the first active close deadline. Only an explicit restoration
 clears that deadline and permits a later, newly confirmed operation.
 
