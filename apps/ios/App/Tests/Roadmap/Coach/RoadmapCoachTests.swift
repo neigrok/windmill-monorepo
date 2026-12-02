@@ -49,11 +49,13 @@ import WindmillPlatform
     let host = RoadmapTurnHost(runner: runner, profile: profile, seat: seat, textEvery: .zero)
     let ports = CoachTelemetry(telemetry: telemetry, truncated: { [weak host] in host?.lastEnd?.truncated ?? false },
                                door: { [weak host] in host?.door ?? "room" })
-    let client = ServiceAiClient(transport: PlayedAiService(allowance: allowance, pace: .zero), clock: AiSystemClock(), diagnostics: ports,
+    let played = PlayedAiService(allowance: allowance, pace: .zero)
+    let client = ServiceAiClient(transport: played, clock: AiSystemClock(), diagnostics: ports,
                                  credentials: { _ in AiCredentials(session: "session") }, connection: { online })
     let turn = Turn(host: host, client: client, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: NoLease(), expired: {}))
     let coach = RoadmapCoach(runner: runner, engine: .init(turn: turn, client: client, host: host), profile: profile, telemetry: telemetry,
                              seat: seat, installation: installation, online: { online }, freshness: { SyncFreshness() })
+    coach.played = played
     coach.room = room
     room.coach = coach
     let planted = try RoadmapFixture.plantLearnToSail(runner, done: ["choose", "parts"])
