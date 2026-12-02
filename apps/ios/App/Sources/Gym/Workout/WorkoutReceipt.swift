@@ -59,8 +59,10 @@ import SyncCore
     let unbegun = (session.plan?.entries ?? []).map(\.exerciseId).filter { !logged.contains($0) }.map { (exerciseId: $0, reading: String(localized: "not started")) }
     return begun + unbegun
   }
+  // The server reviews the workout it holds, so the review is read once the log has answered its finish, the last sets
+  // landed before it.
   @MainActor func loadReview(_ gym: GymModel) async {
-    guard !gym.isAnonymous, !readingReview, review == nil else { return }
+    guard !gym.isAnonymous, !gym.queuedFinishes.contains(session.id), !readingReview, review == nil else { return }
     readingReview = true; reviewFailed = false; defer { readingReview = false }
     do {
       let data = try await gym.rest.request("/v1/gym/sessions/\(session.id.record)/review")
@@ -277,7 +279,7 @@ struct WorkoutReceipt: View {
         gym.workout.handoff = .detail(nil); dismiss()
       }
       .onAppear { gym.telemetry.event("gym_screen_viewed", properties: ["screen": "receipt"]) }
-      .task { await receipt.loadReview(gym) }
+      .task(id: gym.queuedFinishes.contains(receipt.session.id)) { await receipt.loadReview(gym) }
   }
 
   // PLAN CHANGES (03.32): every edit of this workout's plan against its routine — the lifter's and applied Coach changes

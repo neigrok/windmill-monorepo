@@ -121,6 +121,17 @@ nonisolated struct WorkoutWalk: Equatable, Sendable {
   }
 }
 
+extension Reader {
+  // The workouts whose `gym.finish` the log holds unanswered: the finish this phone predicted, or one an earlier build
+  // queued without its prediction.
+  nonisolated func queuedFinishes() throws -> Set<ID<Session>> {
+    Set(try commands().compactMap { queued in
+      guard queued.command.name == Gym.Commands.finish, let id = queued.command.args["sessionId"] else { return nil }
+      return try? ID(RecordID(json: id))
+    })
+  }
+}
+
 struct KeepWorkoutWalk: Action {
   let sessionId: ID<Session>
   let walk: WorkoutWalk
@@ -203,7 +214,7 @@ struct LogWorkoutSet: Action {
   }
   func load(_ read: Reader) throws -> (TrainingState, WorkoutActivityRecord?, String, WorkoutWalk, Bool, Bool) {
     (try TrainingState(read), try read.device(WorkoutActivityRecord.key).map(WorkoutActivityRecord.init), read.replica,
-     try WorkoutWalk(read.device(WorkoutWalk.key(session.id))), try read.commands().contains { $0.command.name == Gym.Commands.finish && $0.command.args["sessionId"] == session.id.json }, read.isAnonymous)
+     try WorkoutWalk(read.device(WorkoutWalk.key(session.id))), try read.queuedFinishes().contains(session.id), read.isAnonymous)
   }
   func decide(_ input: (TrainingState, WorkoutActivityRecord?, String, WorkoutWalk, Bool, Bool), ids: IDSource) throws(Violation) -> Decision<ID<TrainingSet>, GymRefusal> {
     let loaded = input.0
@@ -280,6 +291,8 @@ struct LogWorkoutSet: Action {
   // Finish was taken: its receipt is owed until the log shows the finish, at once for the finish this phone predicts and
   // at the server's confirmation for one queued without its prediction.
   @ObservationIgnored var receiptOwed = false
+  // The finish this phone predicted that the log has not answered yet.
+  @ObservationIgnored var predictedFinish: ID<Session>?
   var handoff: WorkoutHandoff?
   // The rack is being edited while the reps wheel is up or the load is typed in: the Live Activity's offer is revoked for
   // as long as it is, and comes back with the rack's next write. It is read from the two, so a typed load lands with the
@@ -413,14 +426,14 @@ struct LogWorkoutSet: Action {
     do {
       restored = try gym.runner.read(Gym.scope) { read in
         (try WorkoutWalk(read.device(WorkoutWalk.key(open.id))),
-         try read.commands().contains { $0.command.name == Gym.Commands.finish && $0.command.args["sessionId"] == open.id.json })
+         try read.queuedFinishes().contains(open.id))
       }
     }
     catch {
       finishQueued = true; message = Self.orderUnread
       gym.failRead(error); return
     }
-    if sessionId != open.id { drafts = [:]; receipt = nil; receiptOwed = false; handoff = nil }
+    if sessionId != open.id { drafts = [:]; receipt = nil; receiptOwed = false; predictedFinish = nil; handoff = nil }
     sessionId = open.id; (walk, finishQueued) = restored
     if messageCause == .orderUnread { message = nil }
     walk.merge(session: open, sets: sets)
@@ -434,7 +447,7 @@ struct LogWorkoutSet: Action {
     do {
       (walk, finishQueued) = try gym.runner.read(Gym.scope) { read in
         (try WorkoutWalk(read.device(WorkoutWalk.key(session.id))),
-         try read.commands().contains { $0.command.name == Gym.Commands.finish && $0.command.args["sessionId"] == session.id.json })
+         try read.queuedFinishes().contains(session.id))
       }
     } catch {
       finishQueued = true; gym.failRead(error); return
@@ -450,6 +463,17 @@ struct LogWorkoutSet: Action {
       let pending = rackBase.map { _ in Prefill(weightKg: weightKg, reps: reps) }
       prefill()
       if let pending { editRack(weightKg: pending.weightKg, reps: pending.reps) }
+    }
+    // The log answered the finish this phone predicted. A refusal gives the workout back as the log holds it, without the
+    // receipt or the way out that finish offered.
+    if predictedFinish == session.id, !finishQueued {
+      predictedFinish = nil
+      if session.closedBy != "finish" {
+        receiptOwed = false
+        if receipt?.session.id == session.id { receipt = nil }
+        if handoff == .detail(session.id) || handoff == .keep(session.id) { handoff = nil }
+        gym.telemetry.event("gym_session_finished", properties: ["screen": "workout", "outcome": "refused", "trigger": "sync"])
+      }
     }
     if awaitingReceipt && session.closedBy == "finish" { completeFinish(session) }
   }
@@ -593,7 +617,7 @@ struct LogWorkoutSet: Action {
     let pending: Bool
     do {
       pending = try gym.runner.read(Gym.scope) { read in
-        try read.commands().contains { $0.command.name == Gym.Commands.finish && $0.command.args["sessionId"] == session.id.json }
+        try read.queuedFinishes().contains(session.id)
       }
     } catch { message = String(localized: "The workout could not be read. Try Finish again."); gym.report("gym_read", error); return }
     // A finish already queued stands, and its receipt shows once the log shows it.
@@ -603,6 +627,7 @@ struct LogWorkoutSet: Action {
         gym.telemetry.event("gym_session_finished", properties: ["screen": "workout", "outcome": "refused"])
         return
       }
+      predictedFinish = session.id
     }
     receiptOwed = true
     reconcile()
@@ -615,12 +640,16 @@ struct LogWorkoutSet: Action {
     message = nil
     gym.telemetry.event("gym_session_finished", properties: ["screen": "workout", "outcome": "ok"])
   }
-  func closeReceipt() { receipt = nil; if handoff == nil { handoff = .detail(sessionId) }; message = nil }
+  // Only a receipt on screen closes into its detail: one a refused finish took down leaves no way out behind it.
+  func closeReceipt() {
+    guard receipt != nil else { return }
+    receipt = nil; if handoff == nil { handoff = .detail(sessionId) }; message = nil
+  }
   func accountChanged() {
     gym.coachUnavailable = false
     sessionId = nil; walk = WorkoutWalk(); drafts = [:]; offerSession = nil; offerSets = []
     restoreRack(weightKg: Prefill.emptyBarKg, reps: Prefill.emptyBarReps); paging = false
-    receipt = nil; receiptOwed = false; handoff = nil; message = nil; finishQueued = false; restore()
+    receipt = nil; receiptOwed = false; predictedFinish = nil; handoff = nil; message = nil; finishQueued = false; restore()
   }
 }
 

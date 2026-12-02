@@ -319,9 +319,9 @@ import SyncTesting
     #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_session_finished" }.count } == 1)
   }
 
-  // The engine sends in commit order, so a set still unsent when Finish is taken is numbered, and admitted, before the
-  // finish that follows it.
-  @Test func anUnsentSetIsNumberedAndAdmittedBeforeTheFinishThatFollowsIt() async throws {
+  // The engine sends in commit order, so a set still unsent when Finish is taken is numbered and sent before the finish
+  // that follows it.
+  @Test func anUnsentSetIsNumberedAndSentBeforeTheFinishThatFollowsIt() async throws {
     let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.engine
     let identity = fault.model.identity(email: "finish-after-set@example.com")
     #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
@@ -1524,7 +1524,7 @@ import SyncTesting
     #expect(try harness.runner.read(Gym.scope) { try $0.commands().isEmpty })
   }
 
-  @Test func aCorrectionAndARemovalMadeJustBeforeFinishLandWithIt() throws {
+  @Test func aCorrectionAndADeletionMadeJustBeforeFinishLandWithIt() throws {
     let (harness, gym) = try fixture(anonymous: false), workout = try begin(gym)
     #expect(workout.logSet() && workout.logSet())
     harness.sync(); gym.refresh(); workout.reconcile()
@@ -1533,8 +1533,8 @@ import SyncTesting
     #expect(Set(try harness.drawn(TrainingSet.self).map(\.id)) == Set(logged.map(\.id)))
     var corrected = logged[0]; corrected.weightKg = 25
     #expect(gym.run(CorrectSet(corrected))?.receipt != nil)
-    let removal = try #require(gym.run(DeleteSet(logged[1].id))?.receipt)
-    #expect(workout.sets == [corrected] && removal.releaseAt == nil)
+    let deletion = try #require(gym.run(DeleteSet(logged[1].id))?.receipt)
+    #expect(workout.sets == [corrected] && deletion.releaseAt == nil)
     workout.finish()
     #expect(workout.receipt?.sets == [corrected] && workout.session?.closedBy == "finish")
     harness.sync(); gym.refresh(); workout.reconcile()
@@ -1600,15 +1600,35 @@ import SyncTesting
     #expect(!workout.canLog && !workout.isPresented)
   }
 
-  @Test func aFinishTheServerRefusesGivesTheWorkoutBack() throws {
-    let (harness, gym) = try fixture(anonymous: false), workout = try begin(gym)
-    harness.sync(); gym.refresh()
-    harness.server.refuse(code: Gym.Codes.sessionOpen)
-    #expect(gym.run(FinishSession(id: try #require(workout.sessionId)))?.receipt != nil)
-    #expect(workout.session?.closedBy == "finish" && gym.openSession == nil)
+  // A finish the server refuses gives the workout back, its receipt still up or already closed: the receipt and its way
+  // out go, the refusal is reported once, and the next Finish shows its own receipt.
+  @Test(arguments: [false, true]) func aFinishTheServerRefusesGivesTheWorkoutBackToFinishAgain(closedFirst: Bool) throws {
+    let recorder = TelemetryRecorder()
+    let (harness, gym) = try fixture(anonymous: false, telemetry: recorder), workout = try begin(gym)
+    #expect(workout.logSet())
     harness.sync(); gym.refresh(); workout.reconcile()
-    #expect(workout.session?.isOpen == true && workout.receipt == nil && workout.canLog)
+    let id = try #require(workout.sessionId)
+    harness.server.refuse(code: Gym.Codes.badInstant)
+    workout.finish()
+    #expect(workout.receipt?.session.closedBy == "finish" && gym.openSession == nil && gym.queuedFinishes == [id])
+    if closedFirst {
+      workout.closeReceipt()
+      #expect(workout.receipt == nil && workout.handoff == .detail(id) && !workout.isPresented)
+    }
+    harness.sync(); gym.refresh(); workout.reconcile(); workout.reconcile()
+    #expect(workout.session?.isOpen == true && gym.openSession?.id == id && workout.receipt == nil && workout.handoff == nil)
+    #expect(workout.isPresented && workout.canLog && !workout.finishQueued && gym.queuedFinishes.isEmpty && workout.message == nil)
+    let notices = try harness.notices(GymRefusal.self)
+    guard notices.count == 1, case .badInstant = notices[0].refusal else { Issue.record("Refusals: \(notices.map(\.refusal))"); return }
+    workout.finish()
+    let receipt = try #require(workout.receipt)
+    #expect(receipt.session.id == id && receipt.session.closedBy == "finish" && gym.openSession == nil && workout.handoff == nil)
+    harness.sync(); gym.refresh(); workout.reconcile()
+    #expect(workout.receipt === receipt && workout.session?.closedBy == "finish" && gym.queuedFinishes.isEmpty)
     #expect(try harness.notices(GymRefusal.self).count == 1)
+    #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_session_finished" }.map(\.properties) } == [
+      ["screen": "workout", "outcome": "ok"], ["screen": "workout", "outcome": "refused", "trigger": "sync"], ["screen": "workout", "outcome": "ok"],
+    ])
   }
 
   // Canon's heading: fewer than four sets read Ended early., planned or free; the plan does not decide it.

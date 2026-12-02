@@ -64,7 +64,7 @@ struct WorkoutScreen: View {
           }
           ToolbarItem(placement: .confirmationAction) {
             Button("Finish") { workout.finish(); updateAwake() }
-              .disabled(workout.paging || gym.accountTransition || gym.readFailed)
+              .disabled(workout.paging || workout.finishQueued || gym.accountTransition || gym.readFailed)
               .accessibilityIdentifier("workout-finish").tint(GymPalette.accent)
           }
         }
@@ -124,6 +124,7 @@ struct WorkoutScreen: View {
     .onChange(of: gym.openSession?.plan) { (_: SessionPlan?, _: SessionPlan?) in workout.reconcile() }
     .onChange(of: gym.openSession?.id) { (_: ID<Session>?, _: ID<Session>?) in workout.reconcile(); updateAwake() }
     .onChange(of: gym.notices.map(\.id)) { (_: [String], _: [String]) in workout.reconcile() }
+    .onChange(of: gym.queuedFinishes) { (_: Set<ID<Session>>, _: Set<ID<Session>>) in workout.reconcile() }
     .onChange(of: workout.message ?? gym.workoutNotice ?? gym.error) { (_: String?, message: String?) in
       if let message { UIAccessibility.post(notification: .announcement, argument: message) }
     }

@@ -60,6 +60,8 @@ final class GymModel {
   var proposals: [Proposal] = []
   var personalCounts: [String: Int] = [:]
   var workoutHidden = false
+  // The workouts whose `gym.finish` the log holds unanswered.
+  var queuedFinishes: Set<ID<Session>> = []
   var coachUnavailable = false
   var isAnonymous = true
   var account: String?
@@ -255,7 +257,7 @@ final class GymModel {
                       GymPreferences.type: try read.repository(GymPreferences.self).all(in: .stored).count]
         let training = try TrainingLog(read)
         let hidden = try training.open.map { try WorkoutWalk(read.device(WorkoutWalk.key($0.id))).hidden } ?? false
-        return (log: training, catalogue: try Catalogue(read),
+        return (log: training, queuedFinishes: try read.queuedFinishes(), catalogue: try Catalogue(read),
                 routines: Routine.ordered(try read.repository(Routine.self).all(in: .drawn)),
                 notes: try read.repository(Note.self).all(in: .drawn), bodyweight: try Bodyweight(read),
                 preferences: try read.repository(GymPreferences.self).find(ID("prefs"), in: .drawn) ?? GymPreferences(),
@@ -268,6 +270,7 @@ final class GymModel {
       publish(\.bodyweight, snapshot.bodyweight); publish(\.preferences, snapshot.preferences)
       publish(\.restSettings, snapshot.restSettings)
       publish(\.isAnonymous, snapshot.anonymous); publish(\.personalCounts, snapshot.counts); publish(\.workoutHidden, snapshot.hidden)
+      publish(\.queuedFinishes, snapshot.queuedFinishes)
       if snapshot.planUnreadable { report("gym_read", UnreadablePlan()) }
       updateCoachProposals(snapshot.coach)
       if let runtime {

@@ -11,6 +11,7 @@ import SyncSchema
 import SyncEngine
 import SyncStore
 import SyncTesting
+import Synchronization
 
 // Every view of a type under a view, the view itself included.
 @MainActor func views<V: UIView>(_ view: UIView, _ type: V.Type) -> [V] {
@@ -463,9 +464,15 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     }
   }
 
+  // The longest line the workout says above the rack, its movement order unread, still leaves Log set in reach.
   func testWorkoutWarningLeadsTheRackAtLargestText() async throws {
-    let (_, gym) = try fixture()
-    gym.workout.message = "The workout could not be read. Try Finish again."
+    let fault = GymStoreFault(), runtime = try GymModelTests().runtime(failing: fault)
+    let gym = GymModel(runner: runtime.runner, runtime: runtime); models.append(gym)
+    XCTAssertNotNil(gym.startWorkout(following: ID("back-squat")))
+    fault.point.withLock { $0 = .read }
+    defer { fault.point.withLock { $0 = nil } }
+    gym.workout.restore()
+    XCTAssertEqual(gym.workout.message, WorkoutState.orderUnread)
     let window = try host(WorkoutScreen(gym: gym).environment(\.dynamicTypeSize, .accessibility5), appearance: .light)
     defer { window.isHidden = true; window.rootViewController = nil }
     try await Task.sleep(for: .milliseconds(450))
@@ -480,7 +487,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
       (view as? UIScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls)
     }
     let unscrolled = try visibleText()
-    for phrase in ["could not be read", "log set"] {
+    for phrase in ["workout is saved", "log set"] {
       XCTAssertTrue(unscrolled.contains(phrase), "The warning hid ‘\(phrase)’ before any scroll: \(unscrolled)")
     }
     var rendered = unscrolled
@@ -492,9 +499,46 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
         rendered += " " + (try visibleText())
       }
     }
-    for phrase in ["try finish again"] {
+    for phrase in ["movement order", "could not be read"] {
       XCTAssertTrue(rendered.contains(phrase), "The warning never showed ‘\(phrase)’: \(rendered)")
     }
+  }
+
+  // The server reviews the workout it holds, so a receipt shown while its finish waits on the network asks for nothing;
+  // once the log answers the finish, the receipt asks once and shows the record.
+  func testAReceiptAsksForItsReviewOnceTheLogAnswersItsFinish() async throws {
+    let fault = WorkoutFaultTransport(), runtime = try WorkoutStateTests.faultRuntime(fault, drivesLoops: true), engine = runtime.engine
+    let identity = fault.model.identity(email: "receipt-review@example.com")
+    let admission = try await engine.signIn(account: identity.account, token: identity.token)
+    XCTAssertTrue(admission.isComplete)
+    ReviewWire.paths.withLock { $0 = [] }
+    let wire = URLSessionConfiguration.ephemeral; wire.protocolClasses = [ReviewWire.self]
+    let gym = GymModel(runner: runtime.runner, runtime: runtime,
+                       rest: GymRESTClient(runtime: runtime, telemetry: NoopTelemetry(), session: URLSession(configuration: wire)))
+    models.append(gym)
+    let id = try XCTUnwrap(gym.startWorkout(following: ID("back-squat"))), workout = gym.workout
+    await engine.flushOnLeave(); gym.refresh(); workout.reconcile()
+    fault.failure.withLock { $0 = 0 }
+    XCTAssertTrue(workout.logSet())
+    workout.finish()
+    let receipt = try XCTUnwrap(workout.receipt)
+    XCTAssertEqual(gym.queuedFinishes, [id])
+    let window = try host(WorkoutReceipt(gym: gym, receipt: receipt), appearance: .light)
+    defer { window.isHidden = true; window.rootViewController = nil }
+    try await Task.sleep(for: .milliseconds(450))
+    XCTAssertEqual(ReviewWire.paths.withLock { $0 }, [])
+    XCTAssertNil(receipt.review)
+    XCTAssertFalse(receipt.readingReview || receipt.reviewFailed)
+    fault.failure.withLock { $0 = nil }
+    await engine.flushOnLeave(); await engine.start()
+    try await waitUntil { gym.refresh(); return receipt.review != nil }
+    XCTAssertEqual(gym.queuedFinishes, [])
+    XCTAssertEqual(receipt.review?.record?.value, 116.7)
+    try await Task.sleep(for: .milliseconds(450))
+    window.layoutIfNeeded()
+    let words = try recognizedWords(in: window, attachment: "receipt-review").map(\.text).joined(separator: " ").lowercased()
+    XCTAssertTrue(words.contains("personal record"), "The record never showed: \(words)")
+    XCTAssertEqual(ReviewWire.paths.withLock { $0 }, ["/v1/gym/sessions/\(id.record)/review"])
   }
 
   // A wide load keeps its unit beside it: at large text the numeral's full size would push the unit past the rack's edge,
@@ -601,4 +645,18 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     try await Task.sleep(for: .milliseconds(150))
     XCTAssertEqual(UIApplication.shared.isIdleTimerDisabled, prior)
   }
+}
+
+// The receipt's review route: each path asked, answered with a review that holds a record.
+nonisolated final class ReviewWire: URLProtocol, @unchecked Sendable {
+  static let paths = Mutex<[String]>([])
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+  override func startLoading() {
+    Self.paths.withLock { $0.append(request.url?.path ?? "") }
+    let review = #"{"record":{"kind":"e1rm","exerciseId":"back-squat","value":116.7,"weightKg":100,"reps":5,"previous":110.8,"previousAt":1790000000000}}"#
+    client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+    client?.urlProtocol(self, didLoad: Data(review.utf8)); client?.urlProtocolDidFinishLoading(self)
+  }
+  override func stopLoading() {}
 }
