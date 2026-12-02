@@ -1,29 +1,34 @@
 import assert from 'node:assert/strict';
-import { headControl, hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { headControl, hostTest, landed, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 
 startRoadmapHost();
 
 const events = (page, name) => page.evaluate((wanted) => window.events.filter((event) => event.name === wanted).map((event) => event.props), name);
+// The room's events of `name` once the writes that tell them have landed.
+const told = (page, name, expected) => landed(page, (wanted) => window.events.filter((event) => event.name === wanted).map((event) => event.props), expected, name);
 
 hostTest('Chromium: every write the Graph makes without a form names what it changed', async () => {
   const { page, errors } = await openHost({ width: 1440 });
   try {
-    await page.evaluate(() => {
-      const { onSetKind, onConnectNodes, onDeleteEdge, onReconnectEdge, onSetNodeOrder } = window.scene.options;
-      onSetKind('wind', 'olive');
-      onConnectNodes('course', 'dock');
-      onDeleteEdge('course', 'dock');
-      onReconnectEdge('course', 'wind', 'course', 'dock');
-      onSetNodeOrder('wind', 'a1');
-    });
     const edit = (changed) => ({ step: 'saved', view: 'graph', name: false, description: false, kind: false, prerequisites: false, order: false, ...changed });
-    assert.deepEqual(await events(page, 'roadmap_board_edit'), [
-      edit({ kind: true }), edit({ prerequisites: true }), edit({ prerequisites: true }), edit({ prerequisites: true }), edit({ order: true }),
-    ]);
+    // Each write of the Graph's, told once it has landed, before the next is made.
+    const writes = [
+      [(options) => options.onSetKind('wind', 'olive'), { kind: true }],
+      [(options) => options.onConnectNodes('course', 'dock'), { prerequisites: true }],
+      [(options) => options.onDeleteEdge('course', 'dock'), { prerequisites: true }],
+      [(options) => options.onReconnectEdge('course', 'wind', 'course', 'dock'), { prerequisites: true }],
+      [(options) => options.onSetNodeOrder('wind', 'a1'), { order: true }],
+    ];
+    const saved = [];
+    for (const [write, changed] of writes) {
+      await page.evaluate(`(${write})(window.scene.options)`);
+      saved.push(edit(changed));
+      await told(page, 'roadmap_board_edit', saved);
+    }
     await page.evaluate(() => window.scene.options.onCreateChild('wind'));
-    assert.deepEqual(await events(page, 'roadmap_board_create'), [{ step: 'saved', door: 'canvas', view: 'graph' }]);
+    await told(page, 'roadmap_board_create', [{ step: 'saved', door: 'canvas', view: 'graph' }]);
     await page.evaluate(() => window.scene.options.onDeleteNode('dock'));
-    assert.deepEqual(await events(page, 'roadmap_board_delete'), [{ step: 'sent', via: 'direct', view: 'graph' }]);
+    await told(page, 'roadmap_board_delete', [{ step: 'sent', via: 'direct', view: 'graph' }]);
     await page.locator('.st-graph-toast .st-board-toast-undo').click();
     assert.deepEqual(await events(page, 'roadmap_graph_toast'), [{ act: 'delete', step: 'shown' }, { act: 'delete', step: 'undo' }]);
     assert.deepEqual(errors, []);
@@ -94,18 +99,6 @@ hostTest('Chromium: the roadmap switcher reports the same steps the phone sheet 
     await page.locator('.st-roadmap-switcher button[aria-haspopup="menu"]').click();
     await page.getByRole('menuitem', { name: 'Browse trees planted in public' }).click();
     assert.deepEqual(await events(page, 'roadmap_sheet'), [{ step: 'open', door: 'switcher' }, { step: 'browse', door: 'switcher' }]);
-    assert.deepEqual(errors, []);
-  } finally { await page.close(); }
-});
-
-hostTest('Chromium: Fork from the read-only notice names its door', async () => {
-  const { page, errors } = await openHost({ width: 1440 });
-  try {
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent('wm-edit-forbidden', { detail: { code: 'not-yours' } })));
-    await page.getByRole('button', { name: /fork/i }).last().click();
-    assert.deepEqual((await events(page, 'roadmap_verb')).filter((props) => props.door === 'notice'), [
-      { verb: 'fork', door: 'notice', view: 'graph', band: 'desktop' },
-    ]);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

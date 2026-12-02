@@ -14,7 +14,7 @@ import { roadmapRegistry } from '../domain/vectors.js';
 import { ActionRunner, EngineReplica } from '../../../../src/platform/domain-kit/runner.js';
 import { FixedZone } from '../../../../src/platform/domain-kit/time.js';
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
-import { CreateRoadmap, CreateSubtree, SetVisibility, WriteRoadmap } from '../../../../src/products/roadmap/domain/roadmaps.js';
+import { CreateRoadmap, CreateSubtree, DeleteRoadmap, SetVisibility, WriteRoadmap } from '../../../../src/products/roadmap/domain/roadmaps.js';
 import { ChangeStep, CreateStep, DeleteStep } from '../../../../src/products/roadmap/domain/steps.js';
 import { Complete, SetPointer } from '../../../../src/products/roadmap/domain/progress.js';
 import { AddStepLink, AddSubtask } from '../../../../src/products/roadmap/domain/workspace.js';
@@ -764,6 +764,35 @@ test('the bare roadmap door and Your roadmaps read the person’s list once the 
     await unkept.followRoadmaps({ signal: new AbortController().signal, onList: () => assert.fail('nothing is listed'), onUnread: (outcome) => unkept.unshown(outcome) });
     assert.deepEqual({ list: unkept.list(), card: unkept.card(sail), told }, { list: null, card: null, told: [['roadmap_load', { outcome: 'unkept' }]] });
     unkept.close();
+  } finally {
+    a.close();
+  }
+});
+
+test('a room on a roadmap the person’s list does not hold, as a load error’s, still lists their roadmaps for its switcher', async () => {
+  const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
+  try {
+    const plant = async (title) => {
+      const { tree } = committed(await a.runner.runAct(new CreateRoadmap(title)));
+      for (const scope of [RoadmapScopes.tree(tree), RoadmapScopes.overlay(tree)]) a.observe(scope);
+      await a.sync();
+      return tree;
+    };
+    const sail = await plant('Learn to sail');
+    await a.advance(1000);
+    const row = await plant('Learn to row');
+    const gone = await plant('Learn to knit');
+    committed(await a.runner.runAct(new DeleteRoadmap(gone)));
+    await a.advance(CONSTANTS.HOLD_MS);
+    await a.sync();
+    const snapshot = { engine: a.engine, ready: true, online: true, error: false };
+    const told = [];
+    const missing = new ReplicaReading({ treeId: gone, timers: a.env.timers, track: (name, props) => told.push([name, props]),
+      session: { getSnapshot: () => snapshot, subscribe: () => () => {} }, repository: { loadActivity: async () => [] } });
+    assert.deepEqual({ read: await missing.read({ signal: new AbortController().signal }), told }, { read: null, told: [['roadmap_load', { outcome: 'missing' }]] });
+    assert.deepEqual({ list: missing.list().map(({ id, title }) => [id, title]), card: missing.card(row)?.title ?? null },
+      { list: [[row, 'Learn to row'], [sail, 'Learn to sail']], card: 'Learn to row' });
+    missing.close();
   } finally {
     a.close();
   }

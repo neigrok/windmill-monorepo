@@ -19,7 +19,7 @@ for (const width of phones) {
       const sheet = await openSheet(page);
       assert.equal(await sheet.locator('.st-roadmap-sheet-tree[aria-current="true"] .st-roadmap-sheet-tree-name').textContent(), 'Learn to sail');
       await sheet.getByRole('button', { name: /^Spanish basics/ }).click();
-      await page.waitForFunction(() => location.hash === '#/app/t_other');
+      await page.waitForFunction(() => location.hash === '#/app/t_0e5f000000000001');
       await (await openSheet(page)).getByRole('button', { name: ROADMAP_SHEET.newRoadmap, exact: true }).click();
       await page.waitForFunction(() => location.hash === '#/app/new');
       await (await openSheet(page)).getByRole('button', { name: ROADMAP_SHEET.plantedInPublic, exact: true }).click();
