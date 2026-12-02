@@ -52,7 +52,7 @@ function RoomStatus({ status }) {
 
   const icon = status?.icon === 'offline' ? <CloudOff size={16} aria-hidden="true" /> : null;
   return (
-    <div ref={root} className={`wm-room-status${status?.narrow ? ` wm-room-status--${status.narrow}` : ''}`}>
+    <div ref={root} className={`wm-room-status${status ? '' : ' wm-room-status--empty'}${status?.narrow ? ` wm-room-status--${status.narrow}` : ''}`}>
       <span className="wm-room-status-announcement" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
       <span className="wm-room-status-full" aria-hidden="true">{line}</span>
       <span className="wm-room-status-compact" aria-hidden="true">{icon}{status?.short ?? line}</span>
@@ -156,10 +156,16 @@ export function Shell({ location, acceptedPathname = location.pathname, neutral 
     restoreBrowserChrome();
   }, []);
 
-  // A phone's tabs scroll where they do not fit: the current room's stands in view as the room or the head's end changes.
+  // A phone's tabs scroll where they do not fit: the current room's stands in view as the room, the head's end or the
+  // tabs' own width changes.
   const tabs = useRef(null);
   useLayoutEffect(() => {
-    tabs.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const nav = tabs.current;
+    const current = () => nav?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    current();
+    const resized = new ResizeObserver(current);
+    if (nav) resized.observe(nav);
+    return () => resized.disconnect();
   }, [room.kind, room.product?.id, Boolean(roomStatus), roomActions.length, signIn]);
 
   useEffect(() => {

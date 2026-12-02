@@ -149,7 +149,9 @@ async function headParts(page) {
       const { left, right, top, bottom } = element.getBoundingClientRect();
       return { left, right, top, bottom };
     };
-    const parts = [box('.wm-head-mark'), box('.wm-switch'), box('.wm-room-status'), box('.wm-head-actions'), box('.wm-head-seat')].filter(Boolean);
+    // A part that draws nothing here, as a phone's idle status, has no box to keep apart.
+    const parts = [box('.wm-head-mark'), box('.wm-switch'), box('.wm-room-status'), box('.wm-head-actions'), box('.wm-head-seat')]
+      .filter((part) => part && part.right > part.left);
     return {
       mark: box('.wm-head-mark') !== null,
       parts: parts.length,
@@ -186,6 +188,60 @@ for (const width of [390, 320]) {
   });
 }
 
+// Each room's phone head as its people meet it, idle: what it leases, the status it holds and whether its seat is signed in.
+const gymLease = [
+  { id: 'share', label: 'Share log', icon: 'Share2' },
+  { id: 'add', label: 'Add past workout', icon: 'Plus', labelled: true },
+];
+const PHONE_HEADS = [
+  ['a signed-in roadmap owner', '?room=roadmap', null, 'owner'],
+  ['a signed-out roadmap owner of a device roadmap', '?ghost&room=roadmap', { narrow: 'device' }, 'owner'],
+  ['a signed-in reader', '?room=roadmap', null, 'visitor'],
+  ['a signed-out reader', '?ghost&room=roadmap', null, 'visitor'],
+  ['gym, signed in', '?room=gym', undefined, 'gym'],
+  ['gym, signed out', '?ghost&room=gym', undefined, 'gym'],
+  ['home', '?room=home', undefined, null],
+];
+
+for (const width of [320, 360, 375, 390]) {
+  for (const [who, query, status, lease] of PHONE_HEADS) {
+    test(`at ${width} the head shows ${who} all four room tabs whole, beside its other parts`, async (t) => {
+      await visit(t, width, async (page) => {
+        if (lease) await page.evaluate((actions) => window.publishActions(actions), { owner: ownerLease, visitor: visitorLease, gym: gymLease }[lease]);
+        if (status !== undefined) await page.evaluate((held) => window.publish(held), status);
+        if (lease) await page.getByRole('button', { name: 'More actions', exact: true }).waitFor();
+        const head = await headParts(page);
+        assert.deepEqual({ apart: head.apart, inside: head.inside, overflow: head.overflow, tabs: await page.locator('.wm-switch').evaluate((nav) => {
+          const box = nav.getBoundingClientRect();
+          return {
+            scrolls: nav.scrollWidth > nav.clientWidth,
+            whole: [...nav.querySelectorAll('.wm-switch-btn')].map((tab) => {
+              const own = tab.getBoundingClientRect();
+              return own.left >= box.left && own.right <= box.right;
+            }),
+          };
+        }) }, { apart: true, inside: true, overflow: false, tabs: { scrolls: false, whole: [true, true, true, true] } });
+      }, query);
+    });
+  }
+}
+
+test('the current room\'s tab stands in view as a window narrows from wide to 320 while its tabs must scroll', async (t) => {
+  await visit(t, 1440, async (page) => {
+    await page.evaluate((actions) => window.publishActions(actions), visitorLease);
+    await page.evaluate((held) => window.publish(held), offline);
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.wm-head-actions-narrow')).display !== 'none');
+    await page.waitForTimeout(100);
+    assert.deepEqual(await page.locator('.wm-switch').evaluate((nav) => {
+      const box = nav.getBoundingClientRect();
+      const current = nav.querySelector('[aria-current="page"]').getBoundingClientRect();
+      // A scroll position is whole pixels, so the tab may stand a fraction of one past the edge it was scrolled to.
+      return { scrolls: nav.scrollWidth > nav.clientWidth, current: Math.round(current.left) >= Math.round(box.left) && Math.round(current.right) <= Math.round(box.right) };
+    }), { scrolls: true, current: true });
+  }, '?ghost&room=gym');
+});
+
 const ownerLease = [
   { id: 'share', label: 'Share roadmap', icon: 'Share2' },
   { id: 'ask', label: 'Ask AI', icon: 'Sparkles' },
@@ -201,8 +257,9 @@ for (const width of [390, 360, 320]) {
         await page.evaluate((status) => window.publish(status), status);
         await page.locator('.wm-room-status').waitFor({ state: 'attached' });
         const head = await headParts(page);
+        // The device's line is said below a phone's head, so its status draws nothing there; offline draws its slot.
         assert.deepEqual({ ...head, seatRight: head.seatRight - (width - head.padding) }, {
-          mark: false, parts: 4, apart: true, inside: true, overflow: false, seatRight: 0, padding: 12,
+          mark: false, parts: status === offline ? 4 : 3, apart: true, inside: true, overflow: false, seatRight: 0, padding: 12,
         });
         assert.equal(await page.locator('.wm-switch-btn[aria-current="page"]').evaluate((tab) => {
           const nav = tab.parentElement.getBoundingClientRect();
@@ -229,20 +286,6 @@ for (const width of [760, 1024]) {
     });
   }
 }
-
-test('a phone\'s tabs scroll where they do not fit beside the mark and the ⋯, the current room\'s in view', async (t) => {
-  await visit(t, 320, async (page) => {
-    await page.evaluate((lease) => window.publishActions(lease), ownerLease);
-    await page.getByRole('button', { name: 'More actions', exact: true }).waitFor();
-    const head = await headParts(page);
-    assert.deepEqual({ mark: head.mark, apart: head.apart, inside: head.inside, overflow: head.overflow }, { mark: true, apart: true, inside: true, overflow: false });
-    assert.deepEqual(await page.locator('.wm-switch').evaluate((nav) => {
-      const box = nav.getBoundingClientRect();
-      const current = nav.querySelector('[aria-current="page"]').getBoundingClientRect();
-      return { scrolls: nav.scrollWidth > nav.clientWidth, current: current.left >= box.left && current.right <= box.right };
-    }), { scrolls: true, current: true });
-  }, '?room=gym');
-});
 
 for (const room of ['home', 'roadmap', 'journal', 'gym']) {
   test(`from 744 ${room} shows its mark at the left edge and its tabs at the head's centre`, async (t) => {
@@ -401,7 +444,7 @@ test('the longest device line and account seat fit together at 744', async (t) =
 
 
 for (const width of [390, 320]) {
-  test(`registered idle, saving, saved and offline states keep the same phone chrome at ${width}`, async (t) => {
+  test(`registered idle, saving and saved keep the same phone chrome, drawing no slot, and offline draws its slot beside the tabs at ${width}`, async (t) => {
     await visit(t, width, async (page) => {
       await page.evaluate(() => window.publish(null));
       await page.getByRole('status').waitFor({ state: 'attached' });
@@ -417,12 +460,16 @@ for (const width of [390, 320]) {
       });
       const idle = await geometry();
       assert.equal(idle.mark, 'none');
-      assert.equal(idle.slot.width, width < 360 ? 44 : 72);
+      assert.equal(idle.slot.width, 0);
       await page.evaluate(() => { window.originalRegion = document.querySelector('[role="status"]'); });
       for (const status of [{ line: SYNC_STATUS.saving, narrow: 'announce' }, { line: SYNC_STATUS.saved, narrow: 'announce' }, null, offline, null]) {
         await page.evaluate((status) => window.publish(status), status);
         await page.waitForFunction((line) => document.querySelector('[role="status"]')?.textContent === line, status?.line ?? '');
-        assert.deepEqual(await geometry(), idle);
+        const now = await geometry();
+        if (status === offline) {
+          assert.deepEqual({ slot: now.slot.width, apart: now.nav.x + now.nav.width <= now.slot.x && now.slot.x + now.slot.width <= now.seat.x },
+            { slot: width < 360 ? 44 : 72, apart: true });
+        } else assert.deepEqual(now, idle);
         assert.equal(await page.evaluate(() => window.originalRegion === document.querySelector('[role="status"]')), true);
       }
     });
