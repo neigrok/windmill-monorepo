@@ -71,9 +71,10 @@ export function StepDraftProvider({ dataScope, store: suppliedStore, children })
       if (control && !control.closest('[inert]')) control.focus({ preventScroll: true });
     });
   };
-  const finishEditor = (token) => {
+  // A field left by a press elsewhere leaves focus where that press put it.
+  const finishEditor = (token, { restore = true } = {}) => {
     const held = current();
-    if (store.clear(token)) restoreLauncher(held);
+    if (store.clear(token) && restore) restoreLauncher(held);
   };
   const openRecovery = (element = document.activeElement) => {
     const held = current();

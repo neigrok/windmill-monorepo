@@ -24,7 +24,7 @@ import { Openings } from '/src/products/roadmap/model/Opening.js';
 import { TreeDoor } from '/src/products/roadmap/room/useTreeVisit.js';
 import { BoardQuery } from '/src/products/roadmap/board/Board.js';
 import { advanceProgress } from '/src/products/roadmap/model/progress.js';
-import { toggleSubtask } from '/src/products/roadmap/model/NodeWorkspace.js';
+import * as workspace from '/src/products/roadmap/model/NodeWorkspace.js';
 import { BoardToast } from '/src/products/roadmap/board/BoardToast.jsx';
 import { useRoadmapToast } from '/src/products/roadmap/room/useRoadmapToast.js';
 
@@ -96,8 +96,11 @@ window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds =
         tree, completed: progress.completed, completedAt: progress.completedAt, address, breakpoint, roadmapTitle: 'Learn to sail',
         editable, deletable: deletable(tree, [address.id]), stepLink: linkPrefix ? linkPrefix + address.id : null, refusal,
         workspace: spaces[address.id] ?? { subtasks: [], note: '', links: [] },
-        workspaceActions: { onToggleSubtask: (nodeId, subtaskId) => setSpaces((current) => ({ ...current, [nodeId]: toggleSubtask(current[nodeId], subtaskId) })),
-          onAddSubtask: noop, onEditSubtask: noop, onDeleteSubtask: noop, onSetNote: (nodeId) => call('note ' + nodeId), onAddLink: noop, onDeleteLink: noop },
+        workspaceActions: Object.fromEntries(Object.entries({ onToggleSubtask: 'toggleSubtask', onAddSubtask: 'addSubtask', onDeleteSubtask: 'deleteSubtask', onSetNote: 'setNote', onAddLink: 'addLink', onDeleteLink: 'deleteLink' })
+          .map(([action, operation]) => [action, (nodeId, value) => {
+            (window.writes ??= []).push({ action, nodeId, value });
+            setSpaces((current) => ({ ...current, [nodeId]: workspace[operation](current[nodeId] ?? workspace.emptyWorkspace(), value) }));
+          }])),
         history, kindLabel: kindNames[tree.nodesById.get(address.id).color],
         inlineEditor: editingEnabled ? inlineEditor : null,
         onOpenStep: (id) => address.open(id, 'step'),

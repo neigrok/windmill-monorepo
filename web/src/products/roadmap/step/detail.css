@@ -523,9 +523,6 @@ button.st-step-count:hover {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.st-step-history-times::before {
-  content: ' ';
-}
 .st-step-history-row .st-event-obj--dead {
   color: inherit;
   font-weight: inherit;

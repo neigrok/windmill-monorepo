@@ -241,3 +241,6 @@
 }
 @keyframes st-draft-appear { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .st-draft-modal-layer { animation: none; } }
+.is-phone .st-inline-field--color .st-step-menu-item {
+  min-height: 44px;
+}

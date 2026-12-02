@@ -11,7 +11,7 @@ import { PickerSearch } from './PrerequisitePicker.jsx';
 import { fieldValue, sameFieldValue } from './InlineStepDraft.js';
 import { fieldLabel, useStepDraft } from './StepDraftProvider.jsx';
 import { useComposerViewport } from './composerFocus.js';
-import { SourceField } from './SourceField.jsx';
+import { SourceField, useLeaving } from './SourceField.jsx';
 
 export function useInlineStepEditor({ treeId, tree, owner, loading, readAuthority, acts, legend, completed, stepId }) {
   const host = useStepDraft();
@@ -63,7 +63,8 @@ export function useInlineStepEditor({ treeId, tree, owner, loading, readAuthorit
     host.change(active.token, next, display(next.field, next.draftValue));
     if (['color', 'prerequisites'].includes(draft.field)) host.event('change');
   };
-  const save = () => {
+  // `restore` returns focus to the field's launcher once saved: not for a field left by a press elsewhere.
+  const save = ({ restore = true } = {}) => {
     const held = host.store.getSnapshot();
     if (!held || held.token !== active?.token || held.draft !== draft) return;
     const authority = readAuthority();
@@ -77,12 +78,12 @@ export function useInlineStepEditor({ treeId, tree, owner, loading, readAuthorit
     try { request = draft.request(conflict || problem?.kind === 'conflict' ? currentValue : draft.baselineValue); }
     catch { setFailure({ token: held.token, revision: draft.draftRevision, kind: 'name' }); host.event('invalid'); host.input.current?.focus(); return; }
     if (sameFieldValue(draft.field, request.value, draft.baselineValue)) {
-      host.event('unchanged'); host.finish(held.token); return;
+      host.event('unchanged'); host.finish(held.token, { restore }); return;
     }
     if (problem?.kind === 'save') host.event('retry');
     const result = acts.edit(request);
     if (!request.matches(host.store.getSnapshot()?.draft)) return;
-    if (result.ok) { host.event('saved'); host.finish(held.token); return; }
+    if (result.ok) { host.event('saved'); host.finish(held.token, { restore }); return; }
     if (result.reason === 'unavailable') { host.store.update(held.token, { unavailable: true }); host.event('unavailable'); return; }
     if (result.reason === 'conflict') { setFailure({ token: held.token, revision: draft.draftRevision, kind: 'conflict' }); return; }
     if (result.reason === 'stale') return;
@@ -99,7 +100,7 @@ export function useInlineStepEditor({ treeId, tree, owner, loading, readAuthorit
   };
   return { host, active, draft, fieldFocus, unavailable, conflict: authority.ready && (conflict || problem?.kind === 'conflict'),
     currentValue,
-    problem, display, change, save, loadLatest, legend, tree, completed, savingBlocked: !authority.ready || authority.savingBlocked,
+    problem, display, change, save: () => save(), saveAway: () => save({ restore: false }), loadLatest, legend, tree, completed, savingBlocked: !authority.ready || authority.savingBlocked,
     start: (step, field, element) => host.start(step, field, treeId, element),
   };
 }
@@ -117,6 +118,7 @@ export function InlineField({ editor, field, anchor = null }) {
   const [chosen, setChosen] = useState(null);
   const { draft, host } = editor;
   const shown = draft?.field === field;
+  const leaveName = useLeaving(root, () => { if (shown && field === 'label') editor.saveAway(); });
   useLayoutEffect(() => {
     if (!shown) return;
     editor.fieldFocus.current = null;
@@ -174,15 +176,15 @@ export function InlineField({ editor, field, anchor = null }) {
 
   if (field === 'description') {
     return <div ref={root} className="st-inline-field st-inline-field--description" onFocusCapture={remember}>
-      <SourceField value={draft.draftValue} label={fieldLabel(field)} onChange={editor.change} onFinish={editor.save}>{notices}</SourceField>
+      <SourceField value={draft.draftValue} label={fieldLabel(field)} onChange={editor.change}
+        onFinish={(how) => (how === 'away' ? editor.saveAway() : editor.save())}>{notices}</SourceField>
     </div>;
   }
   if (field === 'label') {
-    return <div ref={root} className="st-inline-field st-inline-field--label" onFocusCapture={remember} onKeyDown={escape}>
+    return <div ref={root} className="st-inline-field st-inline-field--label" onFocusCapture={remember} onKeyDown={escape} onBlur={leaveName}>
       <form onSubmit={(event) => { event.preventDefault(); editor.save(); }}>
         <input id={id} className="st-inline-title" value={draft.draftValue} autoComplete="off" aria-label={fieldLabel(field)} aria-invalid={editor.problem?.kind === 'name'}
-          aria-describedby={editor.problem?.kind === 'name' ? `${id}-error` : undefined} onChange={(event) => editor.change(event.target.value)}
-          onBlur={(event) => { if (document.hasFocus() && !root.current?.contains(event.relatedTarget)) editor.save(); }} />
+          aria-describedby={editor.problem?.kind === 'name' ? `${id}-error` : undefined} onChange={(event) => editor.change(event.target.value)} />
       </form>
       {notices}
     </div>;

@@ -3,37 +3,47 @@ import { hostTest, openHost, startRoadmapHost } from '../skillTreeViewHost.js';
 
 startRoadmapHost();
 
+// The description opens from its pencil, or from its Add row while it is empty.
+const openDescription = (page) => page.getByRole('button', { name: /^(Edit description|Add a description)$/ }).click();
+const openRequirements = async (page) => {
+  await page.getByRole('button', { name: /^Requires/ }).click();
+  await page.getByRole('button', { name: 'Edit requirements', exact: true }).click();
+};
+
 for (const width of [320, 390, 744, 1024, 1440]) {
   hostTest(`inline fields preserve sparse saves and their focus targets at ${width}px`, async () => {
     const { page, errors } = await openHost({ width, shell: true });
     try {
       await page.evaluate(() => window.scene.activate('wind'));
       await page.getByRole('button', { name: 'Edit name', exact: true }).waitFor();
-      assert.deepEqual(await page.locator('[data-step-field]').evaluateAll((nodes) => nodes.map((node) => ({ field: node.dataset.stepField, target: node.getBoundingClientRect().width >= 44 && node.getBoundingClientRect().height >= 44 }))), ['color', 'label', 'description', 'prerequisites'].map((field) => ({ field, target: true })));
+      assert.deepEqual(await page.locator('[data-step-field]').evaluateAll((nodes) => nodes.map((node) => node.dataset.stepField)), ['label', 'color', 'description']);
       await page.getByRole('button', { name: 'Edit name', exact: true }).click();
-      await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Read gusts');
+      const name = page.getByRole('textbox', { name: 'Name', exact: true });
+      await name.fill('Read gusts');
       if (process.env.WM_INLINE_SCREENSHOTS) await page.screenshot({ path: `${process.env.WM_INLINE_SCREENSHOTS}/inline-light-${width}-name.png` });
       await page.evaluate(() => window.session.dispatch({ kind: 'EditNode', id: 'wind', description: 'Peer description', color: 'plum' }));
-      await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+      await name.press('Enter');
       await page.getByRole('button', { name: 'Edit name', exact: true }).waitFor();
       assert.deepEqual(await page.evaluate(() => { const node = window.session.lattice.toTreeData().nodes.find((node) => node.id === 'wind'); return { label: node.label, description: node.description, color: node.color, prerequisites: node.prerequisites }; }),
         { label: 'Read gusts', description: 'Peer description', color: 'plum', prerequisites: ['course'] });
       await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Edit name');
-      await page.getByRole('button', { name: 'Edit description', exact: true }).click();
+      await openDescription(page);
       await page.getByRole('textbox', { name: 'Description', exact: true }).fill('');
-      await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+      await page.getByRole('textbox', { name: 'Description', exact: true }).waitFor({ state: 'detached' });
       assert.equal(await page.evaluate(() => window.session.lattice.toTreeData().nodes.find((node) => node.id === 'wind').description ?? ''), '');
-      await page.getByRole('button', { name: 'Edit kind', exact: true }).click();
-      await page.getByRole('radio', { name: 'Sky', exact: true }).click();
-      assert.equal(await page.locator('.st-step-read-tags .st-board-step-status-label').count(), 0);
-      assert.deepEqual(await page.getByRole('radio').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height >= 44)), Array(6).fill(true));
+      await page.getByRole('button', { name: /^Kind: / }).click();
+      const kinds = page.getByRole('menuitemradio');
+      assert.deepEqual(await kinds.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height >= (innerWidth < 744 ? 44 : 36))), Array(6).fill(true));
       if (process.env.WM_INLINE_SCREENSHOTS && width === 390) await page.screenshot({ path: `${process.env.WM_INLINE_SCREENSHOTS}/inline-light-390-kind.png` });
-      assert.equal(await page.evaluate(() => window.session.lattice.toTreeData().nodes.find((node) => node.id === 'wind').color), 'plum');
-      await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
-      await page.getByRole('button', { name: 'Edit prerequisites', exact: true }).click();
+      await page.getByRole('menuitemradio', { name: 'Sky', exact: true }).click();
+      await kinds.first().waitFor({ state: 'detached' });
+      assert.equal(await page.evaluate(() => window.session.lattice.toTreeData().nodes.find((node) => node.id === 'wind').color), 'sky');
+      await openRequirements(page);
       await page.getByRole('checkbox', { name: /Choose a course/ }).click();
       assert.deepEqual(await page.evaluate(() => window.session.lattice.toTreeData().nodes.find((node) => node.id === 'wind').prerequisites), ['course']);
-      await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await page.getByRole('checkbox', { name: /Choose a course/ }).waitFor({ state: 'detached' });
       assert.deepEqual(await page.evaluate(() => window.session.lattice.toTreeData().nodes.find((node) => node.id === 'wind').prerequisites), []);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
@@ -44,7 +54,7 @@ hostTest('same-field conflict preserves draft, renews consent, and Load latest u
   const { page, errors } = await openHost({ width: 1440, shell: true });
   try {
     await page.evaluate(() => window.scene.activate('wind'));
-    await page.getByRole('button', { name: 'Edit description', exact: true }).click();
+    await openDescription(page);
     await page.getByRole('textbox', { name: 'Description', exact: true }).fill('My text');
     await page.evaluate(() => window.session.dispatch({ kind: 'EditNode', id: 'wind', description: 'Peer one' }));
     await page.getByText('Latest: Peer one', { exact: true }).waitFor();
@@ -53,8 +63,8 @@ hostTest('same-field conflict preserves draft, renews consent, and Load latest u
     assert.equal(await page.getByRole('textbox', { name: 'Description', exact: true }).inputValue(), 'My text');
     await page.getByRole('button', { name: 'Load latest', exact: true }).click();
     assert.equal(await page.getByRole('textbox', { name: 'Description', exact: true }).inputValue(), 'Peer two');
-    await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
-    assert.equal(await page.locator('.st-inline-field').count(), 0);
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.locator('.st-inline-field').waitFor({ state: 'detached' });
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -77,7 +87,7 @@ hostTest('dirty navigation keeps caret, then admits captured departure once; del
     await page.evaluate(() => { window.fixtureSignOut(); window.fixtureSignOut(); });
     await page.getByRole('button', { name: 'Discard', exact: true }).click();
     await page.waitForFunction(() => window.signOuts === 1);
-    await page.getByRole('button', { name: 'Edit prerequisites', exact: true }).click();
+    await openRequirements(page);
     await page.evaluate(() => window.session.dispatch({ kind: 'BulkDelete', nodeIds: ['course'] }));
     await page.getByText('Selection updated', { exact: true }).waitFor();
     assert.deepEqual(await page.evaluate(() => window.draftStore.getSnapshot().draft.draftValue), []);
@@ -116,9 +126,9 @@ hostTest('field switching admits once, blank names refuse, retry stays sparse, a
     await page.evaluate(() => window.scene.activate('wind'));
     await page.getByRole('button', { name: 'Edit name', exact: true }).click();
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('   ');
-    await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+    await page.getByRole('textbox', { name: 'Name', exact: true }).press('Enter');
     await page.getByText('Give this step a name.', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Edit description', exact: true }).click();
+    await openDescription(page);
     await page.getByRole('button', { name: 'Discard', exact: true }).click();
     const input = page.getByRole('textbox', { name: 'Description', exact: true });
     await input.fill('Sparse retry');
@@ -131,45 +141,42 @@ hostTest('field switching admits once, blank names refuse, retry stays sparse, a
         return dispatch(gesture);
       };
     });
-    await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
     await page.getByText('Couldn’t save this change. Your draft is kept. Try again.', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
     await page.getByRole('button', { name: 'Edit description', exact: true }).waitFor();
     assert.deepEqual(await page.evaluate(() => window.editWrites), Array(2).fill({ kind: 'EditNode', id: 'wind', description: 'Sparse retry' }));
     assert.deepEqual(await page.evaluate(() => window.issues.map(({ operation }) => operation)), ['roadmap-board-edit']);
     assert.equal(await page.evaluate(() => JSON.stringify([window.events, window.issues]).includes('Private failure message')), false);
     await page.getByRole('button', { name: 'Edit name', exact: true }).click();
-    await page.getByRole('button', { name: 'Cancel', exact: true }).filter({ visible: true }).click();
+    await page.getByRole('textbox', { name: 'Name', exact: true }).press('Escape');
     await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Edit name');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
 
 for (const width of [320, 390, 744, 1024, 1440]) {
-  hostTest(`dark ${width}px: input, caret and scroll survive Coach and resize with visible actions`, async () => {
+  hostTest(`dark ${width}px: the source in place keeps its text and caret across a resize, its Done in view`, async () => {
     const { page, errors } = await openHost({ width, height: 700, shell: true });
     try {
       await page.evaluate(() => { window.fixtureTheme('dark'); window.scene.activate('wind'); });
-      await page.getByRole('button', { name: 'Edit description', exact: true }).click();
+      await openDescription(page);
       const input = page.getByRole('textbox', { name: 'Description', exact: true });
-      await input.fill('Description retained while the document changes shape.\n'.repeat(8));
-      await input.evaluate((node) => { node.setSelectionRange(8, 16); node.scrollTop = 48; });
-      const before = await input.evaluate((node) => [node.value, node.selectionStart, node.selectionEnd, node.scrollTop]);
-      if (width >= 744) {
-        const coach = page.getByRole('button', { name: /^(Expand|Collapse) Coach$/ });
-        await coach.click();
-        await coach.click();
-      }
+      await input.fill('Description retained while the page changes shape.\n'.repeat(8));
+      await input.evaluate((node) => node.setSelectionRange(8, 16));
+      const before = await input.evaluate((node) => [node.value, node.selectionStart, node.selectionEnd, node.scrollHeight <= node.clientHeight]);
       await page.setViewportSize({ width: width === 320 ? 390 : 320, height: 700 });
-      await page.locator('.st-step-read-shell.is-phone').waitFor();
+      await page.locator('.st-step-page.is-phone').waitFor();
       await page.setViewportSize({ width, height: 700 });
-      await page.locator(`.st-step-read-shell${width < 744 ? '.is-phone' : ':not(.is-phone)'}`).waitFor();
-      assert.deepEqual(await input.evaluate((node) => [node.value, node.selectionStart, node.selectionEnd, node.scrollTop]), before);
-      const controls = page.getByRole('button', { name: /^(Save|Cancel)$/ }).filter({ visible: true });
-      assert.deepEqual(await controls.evaluateAll((nodes) => nodes.map((node) => {
+      await page.locator(`.st-step-page${width < 744 ? '.is-phone' : ':not(.is-phone)'}`).waitFor();
+      assert.deepEqual(await input.evaluate((node) => [node.value, node.selectionStart, node.selectionEnd, node.scrollHeight <= node.clientHeight]), before);
+      assert.equal(before[3], true);
+      const done = page.getByRole('button', { name: 'Done', exact: true });
+      await done.scrollIntoViewIfNeeded();
+      assert.equal(await done.evaluate((node) => {
         const bounds = node.getBoundingClientRect();
-        return bounds.width >= 44 && bounds.height >= 44 && bounds.bottom <= innerHeight;
-      })), [true, true]);
+        return bounds.height >= 32 && bounds.bottom <= innerHeight && node.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
+      }), true);
       if (process.env.WM_INLINE_SCREENSHOTS) await page.screenshot({ path: `${process.env.WM_INLINE_SCREENSHOTS}/inline-dark-${width}.png` });
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
@@ -177,61 +184,79 @@ for (const width of [320, 390, 744, 1024, 1440]) {
 }
 
 for (const action of ['Add step', 'Connect']) {
-  hostTest(`tablet ${action} waits for the dirty draft decision before changing the Graph`, async () => {
+  hostTest(`tablet ${action}: a name being written is saved by the press on ⋯, and ${action} then changes the Graph`, async () => {
     const { page, errors } = await openHost({ width: 744, shell: true });
     try {
       await page.evaluate(() => window.scene.activate('wind'));
       await page.getByRole('button', { name: 'Edit name', exact: true }).click();
-      await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Keep before tablet action');
+      await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Saved before tablet action');
       const before = await page.evaluate(() => window.session.lattice.toTreeData().nodes.length);
       await page.getByRole('button', { name: 'More', exact: true }).click();
+      assert.deepEqual(await page.evaluate(() => [window.draftStore.getSnapshot(), window.session.lattice.toTreeData().nodes.find((node) => node.id === 'wind').label]),
+        [null, 'Saved before tablet action']);
       await page.getByRole('menuitem', { name: action, exact: true }).click();
-      await page.getByRole('button', { name: 'Keep editing', exact: true }).waitFor();
-      assert.equal(await page.evaluate(() => window.session.lattice.toTreeData().nodes.length), before);
-      await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
-      assert.equal(await page.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Keep before tablet action');
-      assert.equal(await page.getByRole('group', { name: 'Choose a step to connect', exact: true }).count(), 0);
-      await page.getByRole('button', { name: 'More', exact: true }).click();
-      await page.getByRole('menuitem', { name: action, exact: true }).click();
-      await page.getByRole('button', { name: 'Discard', exact: true }).click();
       await page.getByRole('article').waitFor({ state: 'detached' });
       if (action === 'Add step') assert.equal(await page.evaluate(() => window.session.lattice.toTreeData().nodes.length), before + 1);
       else await page.getByRole('group', { name: 'Choose a step to connect', exact: true }).waitFor();
+      assert.equal(await page.locator('.st-draft-decision').count(), 0);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
 }
 
 
-for (const field of ['kind', 'prerequisites']) {
-  hostTest(`Keep editing restores the current choice in ${field}`, async () => {
-    const { page, errors } = await openHost({ width: 744, shell: true });
-    try {
-      await page.evaluate(() => window.scene.activate('wind'));
-      await page.getByRole('button', { name: `Edit ${field}`, exact: true }).click();
-      const choice = field === 'kind' ? page.getByRole('radio', { name: 'Sky', exact: true }) : page.getByRole('checkbox', { name: /Choose a course/ });
-      await choice.click();
-      const before = await page.evaluate(() => window.draftStore.getSnapshot().draft.draftValue);
-      await page.evaluate(() => { window.fixtureSignOut(); });
-      await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
-      await page.waitForFunction(() => !document.querySelector('.st-draft-decision'));
-      await page.evaluate(() => new Promise(requestAnimationFrame));
-      assert.equal(await choice.evaluate((node) => document.activeElement === node), true);
-      assert.deepEqual(await page.evaluate(() => window.draftStore.getSnapshot().draft.draftValue), before);
-      assert.equal(await page.evaluate(() => window.signOuts ?? 0), 0);
-      assert.deepEqual(errors, []);
-    } finally { await page.close(); }
-  });
-}
+hostTest('Keep editing restores the current choice in prerequisites', async () => {
+  const { page, errors } = await openHost({ width: 744, shell: true });
+  try {
+    await page.evaluate(() => window.scene.activate('wind'));
+    await openRequirements(page);
+    const choice = page.getByRole('checkbox', { name: /Choose a course/ });
+    await choice.click();
+    const before = await page.evaluate(() => window.draftStore.getSnapshot().draft.draftValue);
+    await page.evaluate(() => { window.fixtureSignOut(); });
+    await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector('.st-draft-decision'));
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    assert.equal(await choice.evaluate((node) => document.activeElement === node), true);
+    assert.deepEqual(await page.evaluate(() => window.draftStore.getSnapshot().draft.draftValue), before);
+    assert.equal(await page.evaluate(() => window.signOuts ?? 0), 0);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+hostTest('a kind chosen from the meta line saves at once; Escape and a press away leave the kind as it was', async () => {
+  const { page, errors } = await openHost({ width: 744, shell: true });
+  const color = () => page.evaluate(() => window.session.lattice.toTreeData().nodes.find((node) => node.id === 'wind').color);
+  try {
+    await page.evaluate(() => window.scene.activate('wind'));
+    const kind = page.getByRole('button', { name: /^Kind: / });
+    await kind.click();
+    assert.deepEqual([await kind.getAttribute('aria-expanded'), await page.evaluate(() => document.activeElement.getAttribute('aria-checked'))], ['true', 'true']);
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.dataset.stepField === 'color');
+    await kind.click();
+    await page.locator('.st-step-article').click({ position: { x: 4, y: 4 } });
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    await kind.click();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    assert.notEqual(await color(), 'terracotta');
+    assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_step_edit').map(({ props }) => props.step)),
+      ['open', 'cancel', 'open', 'cancel', 'open', 'change', 'saved']);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
 
 hostTest('one conflict event describes each newly displayed peer value, including a synchronous save refusal', async () => {
   const { page, errors } = await openHost({ width: 390, shell: true });
   try {
     await page.evaluate(() => window.scene.activate('wind'));
-    await page.getByRole('button', { name: 'Edit description', exact: true }).click();
+    await openDescription(page);
     await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Local content');
     await page.evaluate(() => {
-      const save = [...document.querySelectorAll('button')].find((node) => node.textContent === 'Save' && node.getClientRects().length);
+      const save = [...document.querySelectorAll('button')].find((node) => node.textContent === 'Done' && node.getClientRects().length);
       window.session.dispatch({ kind: 'EditNode', id: 'wind', description: 'Peer one' });
       save.click();
     });
@@ -253,11 +278,11 @@ hostTest('one conflict event describes each newly displayed peer value, includin
   } finally { await page.close(); }
 });
 
-hostTest('phone field actions intersect the keyboard viewport while preserving Shell, refusal and selection', async () => {
+hostTest('phone: the source in place rides the keyboard with its Done, under the Shell and a refusal, keeping its selection', async () => {
   const { page, errors } = await openHost({ width: 390, height: 844, shell: true });
   try {
     await page.evaluate(() => window.scene.activate('wind'));
-    await page.getByRole('button', { name: 'Edit description', exact: true }).click();
+    await openDescription(page);
     const field = page.getByRole('textbox', { name: 'Description', exact: true });
     await field.fill('Typing with a keyboard');
     await field.evaluate((node) => node.setSelectionRange(3, 8));
@@ -267,23 +292,20 @@ hostTest('phone field actions intersect the keyboard viewport while preserving S
       window.session.receiveReject({ frameId: 'keyboard-refusal', code: 'server-error' });
     });
     await page.getByRole('alert').waitFor();
-    const before = await page.locator('.st-step-read-shell').boundingBox();
+    const before = await page.locator('.st-step-page').boundingBox();
     await page.evaluate(() => {
       Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => 450 });
       visualViewport.dispatchEvent(new Event('resize'));
     });
     await page.evaluate(() => new Promise(requestAnimationFrame));
-    const geometry = await page.locator('.st-step-document').evaluate((node) => {
-      const box = (selector) => node.querySelector(selector).getBoundingClientRect();
-      const toolbar = box('.st-step-toolbar'); const refusal = box('[role="alert"]');
-      const scroll = box('.st-step-document-scroll'); const actions = box('.st-inline-actions--pinned');
-      return { top: toolbar.top, ordered: toolbar.bottom <= refusal.top && refusal.bottom <= scroll.top && scroll.bottom <= actions.top, saveVisible: actions.bottom <= visualViewport.offsetTop + visualViewport.height, scrollable: scroll.height > 0 };
+    const geometry = await page.locator('.st-step-page').evaluate((layer) => {
+      const box = (selector) => layer.querySelector(selector).getBoundingClientRect();
+      const bar = box('.st-step-bar');
+      const done = [...layer.querySelectorAll('button')].find((node) => node.textContent === 'Done').getBoundingClientRect();
+      const band = layer.querySelector('.st-step-reach-band');
+      return { top: bar.top, doneVisible: done.top >= bar.bottom && done.bottom <= visualViewport.offsetTop + visualViewport.height, band: band ? getComputedStyle(band).display : 'none' };
     });
-    assert.deepEqual(geometry, { top: before.y, ordered: true, saveVisible: true, scrollable: true });
-    assert.equal(await field.evaluate((node) => {
-      const field = node.getBoundingClientRect(); const scroll = node.closest('.st-step-document-scroll').getBoundingClientRect();
-      return field.top >= scroll.top && field.bottom <= scroll.bottom;
-    }), true);
+    assert.deepEqual(geometry, { top: before.y, doneVisible: true, band: 'none' });
     assert.deepEqual(await field.evaluate((node) => [node.value, node.selectionStart, node.selectionEnd]), ['Typing with a keyboard', 3, 8]);
     if (process.env.WM_INLINE_SCREENSHOTS) await page.screenshot({ path: `${process.env.WM_INLINE_SCREENSHOTS}/fix-keyboard-inline.png` });
     await page.evaluate(() => {
@@ -291,29 +313,30 @@ hostTest('phone field actions intersect the keyboard viewport while preserving S
       visualViewport.dispatchEvent(new Event('resize'));
     });
     await page.evaluate(() => new Promise(requestAnimationFrame));
-    assert.deepEqual(await page.locator('.st-step-read-shell').boundingBox(), before);
+    assert.deepEqual(await page.locator('.st-step-page').boundingBox(), before);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
 
 
-hostTest('nested link recovery and private note Escape leave the dirty shared field intact', async () => {
+hostTest('a press on ⋯ saves the shared field first; the copy recovery and the note then close on Escape alone', async () => {
   const { page, errors } = await openHost({ width: 390, shell: true, clipboardRefused: true });
   try {
     await page.evaluate(() => window.scene.activate('wind'));
-    await page.getByRole('button', { name: 'Edit description', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Keep this shared field');
+    await openDescription(page);
+    await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Saved by a press away');
     await page.getByRole('button', { name: 'More', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Copy link', exact: true }).click();
     await page.locator('.st-step-copy-recovery').waitFor();
+    assert.deepEqual(await page.evaluate(() => [window.draftStore.getSnapshot(), window.session.lattice.toTreeData().nodes.find((node) => node.id === 'wind').description]),
+      [null, 'Saved by a press away']);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('.st-step-copy-recovery').count(), 0);
-    assert.equal(await page.locator('.st-draft-decision').count(), 0);
-    await page.getByRole('button', { name: /My workspace/ }).click();
-    await page.getByRole('button', { name: /note/i }).first().click();
+    await page.getByRole('button', { name: 'Add note', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Note', exact: true }).waitFor();
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('.st-draft-decision').count(), 0);
-    assert.equal(await page.evaluate(() => window.draftStore.getSnapshot().draft.draftValue), 'Keep this shared field');
+    await page.getByRole('textbox', { name: 'Note', exact: true }).waitFor({ state: 'detached' });
+    assert.deepEqual([await page.locator('.st-draft-decision').count(), await page.getByRole('article', { name: 'Read the wind' }).count()], [0, 1]);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -322,28 +345,25 @@ hostTest('an active draft blocks a stale Save while authority is unready and sti
   const { page, errors } = await openHost({ width: 390, shell: true });
   try {
     await page.evaluate(() => window.scene.activate('wind'));
-    await page.getByRole('button', { name: 'Edit description', exact: true }).click();
+    await openDescription(page);
     await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Keep my pending words');
     await page.evaluate(() => {
       window.writeAttempts = [];
       const dispatch = window.session.dispatch.bind(window.session);
       window.session.dispatch = (gesture) => { window.writeAttempts.push(gesture); return dispatch(gesture); };
       window.session.ready = false;
-      const save = [...document.querySelectorAll('button')].find((node) => node.textContent === 'Save' && node.getClientRects().length);
-      save.click();
+      const done = [...document.querySelectorAll('button')].find((node) => node.textContent === 'Done' && node.getClientRects().length);
+      done.click();
       window.session.phase = 'syncing';
       window.session.emitStatus();
     });
-    const save = page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true });
-    await page.waitForFunction(() => [...document.querySelectorAll('button')]
-      .find((node) => node.textContent === 'Save' && node.getClientRects().length)?.disabled === true, null, { timeout: 5000 });
-    assert.equal(await save.isDisabled(), true);
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
     assert.deepEqual(await page.evaluate(() => window.writeAttempts), []);
     assert.equal(await page.evaluate(() => Boolean(window.draftStore.getSnapshot().unavailable)), false);
     assert.equal(await page.getByRole('textbox', { name: 'Description', exact: true }).inputValue(), 'Keep my pending words');
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('wm-edit-forbidden', { detail: { code: 'not-yours' } })));
     await page.getByText('Editing is unavailable. Copy your draft or discard it.', { exact: true }).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Done', exact: true }).count(), 0);
     await page.getByRole('button', { name: 'Copy draft', exact: true }).click();
     await page.waitForFunction(() => window.copied.length === 1);
     assert.deepEqual(await page.evaluate(() => window.copied), ['Keep my pending words']);
@@ -373,7 +393,7 @@ for (const code of ['no-such-tree', 'sign-in-required']) {
         claimed: window.fixtureRegistry.get('t_sail').claimed, writes: window.deviceWrites })),
       { owner: { kind: 'anonymous' }, reach: 'reader', claimed: false, writes: [] });
       await input.fill('Read local gusts');
-      await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+      await input.press('Enter');
       await page.getByRole('article', { name: 'Read local gusts', exact: true }).waitFor();
       assert.deepEqual(await page.evaluate(async () => {
         await window.session.persistNow();
@@ -410,11 +430,10 @@ for (const loss of ['claim', 'device owner', 'permission']) {
         if (loss === 'claim') window.fixtureRegistry.attribute(['t_sail'], 'u_fixture');
         if (loss === 'device owner') window.fixtureRegistry.record('t_sail', 'Learn to sail', 'u_other');
         if (loss === 'permission') window.dispatchEvent(new CustomEvent('wm-edit-forbidden', { detail: { code: 'not-yours' } }));
-        const save = [...document.querySelectorAll('button')].find((node) => node.textContent === 'Save' && node.getClientRects().length);
-        save.click();
+        document.querySelector('.st-inline-title').form.requestSubmit();
       }, loss);
       await page.getByText('Editing is unavailable. Copy your draft or discard it.', { exact: true }).waitFor();
-      assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).count(), 0);
+      assert.equal(await page.locator('.st-inline-title').count(), 0);
       assert.deepEqual(await page.evaluate(() => window.deviceWrites), []);
       assert.equal(await page.evaluate(() => window.session.lattice.toTreeData().nodes.find((node) => node.id === 'wind').label), 'Read the wind');
       await page.getByRole('button', { name: 'Copy draft', exact: true }).click();

@@ -145,7 +145,8 @@ function History({ log, nodeId, now }) {
                 <ActorAvatar event={event} size={20} />
                 <span className="st-step-history-sentence">
                   <EventSentence event={event} node={null} />
-                  {count > 1 && <span className="st-step-history-times">{t('roadmap.step.historyTimes', { count, shown: formatCount(count) })}</span>}
+                  {count > 1 && ' '}
+                  {count > 1 && <span>{t('roadmap.step.historyTimes', { count, shown: formatCount(count) })}</span>}
                 </span>
                 <time dateTime={event.at == null ? undefined : new Date(event.at).toISOString()}>{relativeTime(event.at, now)}</time>
               </li>
