@@ -38,6 +38,7 @@ import { effectsOf } from '../../../../../packages/api-contract/sync/reference/c
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner.js';
 import { FixedZone } from '../../../platform/domain-kit/time.js';
+import { Violation } from '../../../platform/domain-kit/values.js';
 import { ReplicaChanged } from '../../../platform/sync/engine.js';
 import { syncSession } from '../../../platform/sync/session.js';
 import { track as trackEvent } from '../../../telemetry/beacon.js';
@@ -426,8 +427,9 @@ export class CarryOver {
 
   // What a refused creation's notice holds that the act placing its roadmap again writes too, each as its own part: the
   // roadmap's own records (`edits`), and the Coach records about it (`coach`). `settles` says whether the notice may go
-  // once both are written: not while it holds Coach records of another roadmap that only it holds, nor records of the
-  // roadmap it cannot tell from a subtree's. Each of those is reported once, as the run places the roadmap.
+  // once both are written: not while it holds records of the roadmap it cannot tell from a subtree's (`subtree`), nor
+  // Coach records of another roadmap that only it holds (`otherRoadmap`); `write` reports each of those once, as the act
+  // that places the roadmap commits.
   noticed(engine, runner, roadmap, fate, opened) {
     const { notice: id, tree, landed } = fate.refused;
     const notice = engine.device.activeReplica.notices.find((each) => each.id === id);
@@ -435,18 +437,19 @@ export class CarryOver {
     const refused = RefusedRoadmap.of(notice, tree, roadmap.roadmap().steps.map((step) => step.id), landed);
     const carried = CarriedConversations.of(notice, tree, landed);
     const unheld = runner.read(RoadmapScopes.account, (read) => carried.unheld(read));
-    if (refused.unscoped) this.report('roadmap-carry-write', new Error('a refused creation’s notice holds a subtree made under its roadmap'), { stage: 'edits', refusal: 'subtree' });
-    if (unheld > 0) this.report('roadmap-carry-write', new Error('a refused creation’s notice holds Coach records of another roadmap'), { stage: 'coach', refusal: 'otherRoadmap' });
-    return { settles: unheld === 0 && !refused.unscoped,
-      acts: [{ stage: 'edits', act: new CarryRefusedRoadmap(refused, fate.to, opened) }, { stage: 'coach', act: new CarryConversations(carried, tree, fate.to) }] };
+    return { settles: unheld === 0 && !refused.unscoped, acts: [
+      new NoticedPart('edits', new CarryRefusedRoadmap(refused, fate.to, opened), refused.unscoped ? 'subtree' : null),
+      new NoticedPart('coach', new CarryConversations(carried, tree, fate.to), unheld > 0 ? 'otherRoadmap' : null),
+    ] };
   }
 
   // The parts, what a refused creation's notice holds (`noticed`) and the ledger's entry as one composed act, the ledger
   // last, which the engine commits only while the run's binding stands. A part the domain refuses is set aside, kept for
   // the one list where its reason is one, and the rest written again; an act the engine holds is released at once, and the
   // engine keeps no Undo of it. What the notice holds never blocks the roadmap: a part of it the domain refuses, or that
-  // throws where the act without it does not (the last of them left out first), is reported under its stage and left out,
-  // and the ledger then names a refusal whose notice stays, holding its records. Answers what each written part counted as
+  // throws as it loads or decides, is reported under its own stage and left out, the others written all the same, and
+  // the ledger then names a refusal whose notice stays, holding its records. What a part leaves in the notice is reported
+  // once the act commits. Answers what each written part counted as
   // (each of the roadmap's own records the notice held a change), how many records were set aside and how many
   // conversations it wrote again.
   async write(engine, runner, binding, old, parts, entry, noticed = []) {
@@ -461,9 +464,9 @@ export class CarryOver {
       try {
         outcome = await runner.runComposed(acts, { binding });
       } catch (error) {
-        if (carrying.length === 0 || error instanceof ReplicaChanged) throw error;
-        thrown.push({ stage: carrying.at(-1).stage, error });
-        carrying = carrying.slice(0, -1);
+        if (!(error instanceof NoticedPartThrew)) throw error;
+        thrown.push({ stage: error.part.stage, error: error.cause });
+        carrying = carrying.filter((each) => each !== error.part);
         continue;
       }
       const refusedNoticed = carrying[outcome.kind === 'refused' ? outcome.part - standing.length : -1];
@@ -481,6 +484,11 @@ export class CarryOver {
         continue;
       }
       for (const { stage, error } of thrown) this.report('roadmap-carry-write', error, { stage, ...failureTags(error) });
+      if (outcome.kind === 'committed') {
+        for (const { stage, leaves } of carrying.filter((each) => each.leaves !== null)) {
+          this.report('roadmap-carry-write', new Error('a refused creation’s notice keeps records the carry-over cannot write again'), { stage, refusal: leaves });
+        }
+      }
       if (outcome.kind === 'committed' && engine.activeBinding() === binding) await this.settle(engine, runner, outcome.receipt);
       const written = (stage) => {
         const at = carrying.findIndex((each) => each.stage === stage);
@@ -495,5 +503,36 @@ export class CarryOver {
   async settle(engine, runner, receipt) {
     if (receipt.releaseAt !== null) for (const segment of receipt.segments) for (const localId of segment.localIds) await engine.release(localId);
     await runner.release(receipt.gestureId);
+  }
+}
+
+// One part of the act that places a refused roadmap again that writes what the refusal's notice holds, under its stage
+// (`edits` or `coach`), and what it leaves in the notice (`leaves`: `subtree`, `otherRoadmap` or null). It is the act it
+// wraps, but that a throw as the act loads or decides names this part (`NoticedPartThrew`), so the write leaves out the
+// part that threw and no other.
+class NoticedPart {
+  constructor(stage, act, leaves) {
+    this.stage = stage;
+    this.act = this;
+    this.wrapped = act;
+    this.leaves = leaves;
+    this.refusals = act.refusals;
+    Object.freeze(this);
+  }
+
+  load(read) {
+    try { return this.wrapped.load(read); } catch (error) { throw NoticedPartThrew.of(this, error); }
+  }
+
+  decide(loaded, ids) {
+    try { return this.wrapped.decide(loaded, ids); } catch (error) { throw NoticedPartThrew.of(this, error); }
+  }
+}
+
+// A throw of a `NoticedPart`'s act; a violation is no throw, but the domain's refusal, and passes as it is.
+class NoticedPartThrew extends Error {
+  static of(part, error) {
+    if (error instanceof Violation) return error;
+    return Object.assign(new NoticedPartThrew(`${part.stage} threw`, { cause: error }), { part });
   }
 }

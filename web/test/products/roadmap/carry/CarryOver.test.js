@@ -15,7 +15,7 @@ import { push } from '../../../../../packages/api-contract/sync/reference/server
 import { RoadmapProduct } from '../../../../../packages/api-contract/sync/reference/roadmap/product.js';
 import { FakeChannels, FakeLocks } from '../../../platform/sync/fakes.js';
 import { roadmapRegistry } from '../domain/vectors.js';
-import { CarriedIds, CarriedRoadmap, CarryConversations, CarryLedger, CarryRoadmap, carryLedgerOf } from '../../../../src/products/roadmap/domain/carry.js';
+import { CarriedIds, CarriedRoadmap, CarryConversations, CarryLedger, CarryRefusedRoadmap, CarryRoadmap, carryLedgerOf } from '../../../../src/products/roadmap/domain/carry.js';
 import { CoachMessage, CoachProposal, CoachThread, Conversation, EndTurn, MintProposal, OpenTurn, WithdrawTurn } from '../../../../src/products/roadmap/domain/conversation.js';
 import { RoadmapKind } from '../../../../src/products/roadmap/domain/kinds.js';
 import { StepMark, StepPointer } from '../../../../src/products/roadmap/domain/progress.js';
@@ -959,6 +959,50 @@ test('a Coach act that throws never blocks the roadmap: it is placed again witho
   assert.deepEqual({ held: holding(engine, id), coach: coachOf(engine), notices: noticeCodes(engine), reported },
     { held: SAILED, coach: { conversations: [ASKED(id).conversations[0]], proposals: [] }, notices: ['id-taken'],
       reported: [{ operation: 'roadmap-carry-write', tags: { stage: 'coach', name: 'other' } }] });
+});
+
+test('the roadmap’s own records the refusal’s notice holds that throw never block the Coach records: those are written again, the notice keeps the rest, and the throw is reported as the edits’ write alone', async (t) => {
+  const decide = CarryRefusedRoadmap.prototype.decide;
+  let thrown = false;
+  CarryRefusedRoadmap.prototype.decide = function (...args) {
+    if (thrown) return decide.apply(this, args);
+    thrown = true;
+    throw new Error('a fault');
+  };
+  t.after(() => { CarryRefusedRoadmap.prototype.decide = decide; });
+  const { engine, id, carry, reported } = await refusedAtSignIn(t, { limits: { PUSH_MAX_INTENTS: 1 }, before: askedAbout });
+  await signedInAdding(engine, carry);
+  await sent(engine);
+  assert.deepEqual({ held: holding(engine, id), coach: coachOf(engine), notices: noticeCodes(engine), reported },
+    { held: SAILED, coach: ASKED(id), notices: ['id-taken'], reported: [{ operation: 'roadmap-carry-write', tags: { stage: 'edits', name: 'other' } }] });
+});
+
+test('a refusal’s notice that holds a subtree and Coach records of another roadmap is reported once, as the roadmap is placed, not on each run that waits for its first pull', async (t) => {
+  const disk = browser(t);
+  const server = new Server();
+  const id = await plantedSignedOut();
+  await servedAs(t, server, 'A', id, 'Learn to sail');
+  const engine = await tab(t, disk, server, 'A');
+  const at = `${Date.now()}:0:r_aaaaaaaaaaaa`;
+  const made = (t, record, f) => ({ t, id: record, born: at, life: ['alive', at], f: Object.fromEntries(Object.entries(f).map(([name, value]) => [name, [value, at]])) });
+  await engine.write(null, (device) => {
+    device.activeReplica.deviceRows('roadmap')[CarryLedger.key(id)] = new CarryLedger({ to: id, created: true }).json;
+    device.activeReplica.notices.push({ id: 'notice:g9/0', scope: RoadmapScopes.account, code: 'id-taken', at: Date.now(), content: { d: [made('tree', id, {})], dependents: [
+      { cmd: { name: 'roadmap.createSubtree', args: { tree: id, root: id, step: 'solo', subtree: 't_00000000000000ee' } }, scope: RoadmapScopes.account,
+        predictions: [{ scope: RoadmapScopes.account, d: [made('tree', 't_00000000000000ee', {})] }] },
+      { d: [made('node', 'deep', { label: 'Deep water' })] },
+      { d: [made('coachThread', 'thread0002', { treeId: 't_00000000000000bb', stepId: null, title: 'Elsewhere' })] },
+    ] } });
+  });
+  const { carry, reported } = carryOver(disk);
+  const pulled = carry.pulled.bind(carry);
+  let waits = 2;
+  carry.pulled = (engine, scopes) => (scopes.includes(RoadmapScopes.tree(id)) && waits-- > 0 ? Promise.resolve(false) : pulled(engine, scopes));
+  for (let run = 0; run < 3; run += 1) await carry.run(engine);
+  assert.deepEqual({ waits, listed: holding(engine, id).listed, reported }, { waits: -1, listed: true, reported: [
+    { operation: 'roadmap-carry-write', tags: { stage: 'edits', refusal: 'subtree' } },
+    { operation: 'roadmap-carry-write', tags: { stage: 'coach', refusal: 'otherRoadmap' } },
+  ] });
 });
 
 // A carry the account's change interrupts: `change` runs as the carry-over asks the server of `tree`, its first await.
