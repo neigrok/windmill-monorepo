@@ -39,7 +39,7 @@ const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { SyncSession } from '/src/products/roadmap/sync/SyncSession.js';
-import { SyncStore } from '/src/products/roadmap/sync/SyncStore.js';
+import { SyncStore } from '/src/products/roadmap/carry/oldFormat/SyncStore.js';
 import { LocalTreeRegistry } from '/src/products/roadmap/persistence/LocalTreeRegistry.js';
 import { BoardQuery } from '/src/products/roadmap/board/Board.js';
 import { LABELS } from '/src/products/roadmap/copy.js';

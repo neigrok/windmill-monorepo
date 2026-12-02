@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
-import { SyncStore } from '../../../../src/products/roadmap/sync/SyncStore.js';
+import { SyncStore } from '../../../../src/products/roadmap/carry/oldFormat/SyncStore.js';
 import { SyncSession } from '../../../../src/products/roadmap/sync/SyncSession.js';
-import { outboxWrites } from '../../../../src/products/roadmap/sync/pendingWrites.js';
-import { TreeLattice, VersionVector, hlcText, parseHlc } from '../../../../src/products/roadmap/sync/lattice.js';
+import { outboxWrites } from '../../../../src/products/roadmap/carry/oldFormat/pendingWrites.js';
+import { TreeLattice } from '../../../../src/products/roadmap/carry/oldFormat/lattice.js';
+import { VersionVector, hlcText, parseHlc } from '../../../../src/products/roadmap/model/ProgressMarks.js';
 
 const baseline = { nodes: [{ id: 'root', createdAt: '1:0:server', label: 'Root', labelAt: '1:0:server' }], edges: [], kinds: [] };
 const progress = { marks: [{ node: 'root', status: 'none', at: '2:0:server', markedAt: 2 }] };

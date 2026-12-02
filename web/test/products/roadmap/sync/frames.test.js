@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HlcClock, compareHlc, parseHlc } from '../../../../src/products/roadmap/sync/lattice.js';
+import { HlcClock } from '../../../../src/products/roadmap/carry/oldFormat/lattice.js';
+import { compareHlc, parseHlc } from '../../../../src/products/roadmap/model/ProgressMarks.js';
 import { UNSENDABLE_FROM_BYTES, frameRoom, framesOf, stampedPerFrame, stampsOf } from '../../../../src/products/roadmap/sync/frames.js';
 
 const bytesOf = (value) => new TextEncoder().encode(JSON.stringify(value)).length;

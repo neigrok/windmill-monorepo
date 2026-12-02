@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SyncSession } from '../../../../src/products/roadmap/sync/SyncSession.js';
-import { pendingRecordCount, unconfirmedStamps, writeStamps } from '../../../../src/products/roadmap/sync/pendingWrites.js';
+import { pendingRecordCount, unconfirmedStamps, writeStamps } from '../../../../src/products/roadmap/carry/oldFormat/pendingWrites.js';
 
 function populatedSession() {
   const session = new SyncSession({ treeId: 'tree', registry: null, store: { save: async () => {} } });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TreeLattice, HlcClock } from '../../../../src/products/roadmap/sync/lattice.js';
+import { TreeLattice, HlcClock } from '../../../../src/products/roadmap/carry/oldFormat/lattice.js';
 import { materialize } from '../../../../src/products/roadmap/sync/materialize.js';
 import { keyBetween } from '../../../../src/products/roadmap/sync/fractionalIndex.js';
 import { SkillTree } from '../../../../src/products/roadmap/model/SkillTree.js';

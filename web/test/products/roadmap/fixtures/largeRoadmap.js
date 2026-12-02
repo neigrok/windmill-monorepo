@@ -1,7 +1,7 @@
 // Synthetic roadmaps of a chosen size and shape, for layout benchmarks and stress tests. Deterministic: the same
 // (count, shape) always yields the same nodes, labels and order keys.
 
-import { nKeysBetween } from '../../../../src/products/roadmap/sync/fractionalIndex.js';
+import { between } from '../../../../../packages/api-contract/sync/reference/core/fracindex.js';
 
 export const ROADMAP_SHAPES = ['mixed', 'broad', 'deep', 'multiroot'];
 
@@ -13,7 +13,8 @@ export function largeRoadmap(count, shape = 'mixed') {
   const subjects = ['Foundations', 'Practice', 'Feedback', 'Experiments', 'Reflection', 'Next steps'];
   const roots = shape === 'multiroot' ? Math.min(8, count) : 1;
   const nodes = [];
-  const orders = nKeysBetween(null, null, count);
+  const orders = [];
+  while (orders.length < count) orders.push(between(orders.at(-1) ?? null, null));
 
   for (let index = 0; index < count; index++) {
     const id = `probe-${shape}-${String(index).padStart(5, '0')}`;

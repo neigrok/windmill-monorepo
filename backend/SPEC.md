@@ -1326,14 +1326,14 @@ What the counts beside `engine` do not measure, because it is not in `trees` or 
 - **The on-device store.** The web keeps each tree it holds, and the whole of every tree born signed
   out, in the browser's IndexedDB database `windmill-sync`, store `trees`: one record per tree with
   the structure lattice (each node's `opens` and `opensAt`), the confirmed baseline, the progress lane
-  and the unsent gestures (`web/src/products/roadmap/sync/SyncStore.js`). The trees born signed out
+  and the unsent gestures (`web/src/products/roadmap/carry/oldFormat/SyncStore.js`). The trees born signed out
   are indexed in localStorage under `windmill:device-trees` (`persistence/LocalTreeRegistry.js`,
   `sync/localTrees.js`) and reach the server only when claimed (`sync/claimLocalTrees.js`: `POST
   /v1/trees`, then the lattice through the socket); `repointDeviceSteps` moves the device's steps to a
   tree's new id when a claim mints one. Only web code running in that browser reaches this store, or
   the server door its writes arrive at.
 - **Queued edits held in browsers.** A record's registers newer than its confirmed baseline are the
-  browser's outbox (`sync/pendingWrites.js`), a node's `opens` among them. They arrive as socket
+  browser's outbox (`carry/oldFormat/pendingWrites.js`), a node's `opens` among them. They arrive as socket
   `subgraph` frames, from whatever bundle the tab is running, and the room holds `opens` to its length
   alone (Model). localStorage may also hold marks under `windmill:progress:<tree>`, which
   `persistence/ProgressStore.js` drains into the progress lane; they are marks, never a pointer.

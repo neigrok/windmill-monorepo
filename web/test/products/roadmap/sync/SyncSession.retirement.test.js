@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SyncSession } from '../../../../src/products/roadmap/sync/SyncSession.js';
 import { BuildRetirement } from '../../../../src/products/roadmap/sync/retirement.js';
-import { SyncStore } from '../../../../src/products/roadmap/sync/SyncStore.js';
+import { SyncStore } from '../../../../src/products/roadmap/carry/oldFormat/SyncStore.js';
 
 class Timers {
   constructor() {

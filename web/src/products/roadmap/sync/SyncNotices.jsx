@@ -1,5 +1,5 @@
 import React from 'react';
-import { CircleAlert, ChevronRight } from 'lucide-react';
+import { CircleAlert } from 'lucide-react';
 import { Button } from '../../../design-system/core/Button.jsx';
 import { isCapacityRefusal } from './refusals.js';
 import { REFUSED_SYNC, REFUSED_CAPACITY, refusedSyncBody, discardChanges } from '../copy.js';
@@ -29,14 +29,5 @@ export function RefusedSync({ band, code, count = 1, onRetry, onDiscard, disable
         )}
       </div>
     </div>
-  );
-}
-
-export function DeviceLine({ text, onSignIn }) {
-  return (
-    <button type="button" className="board-device-line" onClick={onSignIn}>
-      <span>{text}</span>
-      <ChevronRight size={16} aria-hidden="true" />
-    </button>
   );
 }

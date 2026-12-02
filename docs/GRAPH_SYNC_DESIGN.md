@@ -249,7 +249,7 @@ complete graft and produce one redundant resend per reconnect. Aligning this tie
 | Server state, vectors and deltas | `backend/products/roadmap/domain/{LooseGraph,Legend,Subgraph}.*` |
 | Server wire codec | `backend/products/roadmap/adapters/json/SubgraphJson.cpp` |
 | Admission, acknowledgement and broadcasts | `backend/products/roadmap/adapters/ws/Collab.cpp`, `WsPresenceBus.cpp` |
-| Browser state and gesture materialization | `web/src/products/roadmap/sync/lattice.js`, `materialize.js` |
+| Browser state and gesture materialization | `web/src/products/roadmap/carry/oldFormat/lattice.js`, `sync/materialize.js` |
 | Browser connection and coverage | `web/src/products/roadmap/sync/SyncSession.js` |
-| Browser storage | `web/src/products/roadmap/sync/SyncStore.js` |
-| Private lane and refusal handling | `web/src/products/roadmap/sync/progressLattice.js`, `refusals.js` |
+| Browser storage | `web/src/products/roadmap/carry/oldFormat/SyncStore.js` |
+| Private lane and refusal handling | `web/src/products/roadmap/model/ProgressMarks.js`, `sync/refusals.js` |

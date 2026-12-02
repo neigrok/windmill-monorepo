@@ -20,10 +20,10 @@ import { localStorageOrNothing } from '../persistence/browserStorage.js';
 import { LocalTreeRegistry } from '../persistence/LocalTreeRegistry.js';
 import { ProgressStore } from '../persistence/ProgressStore.js';
 import { WorkspaceStore } from '../persistence/WorkspaceStore.js';
-import { TreeLattice } from '../sync/lattice.js';
-import { frameWrites, unconfirmedStamps, writeStamps } from '../sync/pendingWrites.js';
-import { ProgressLattice } from '../sync/progressLattice.js';
-import { CorruptDeviceRecord, SyncStore } from '../sync/SyncStore.js';
+import { TreeLattice } from './oldFormat/lattice.js';
+import { frameWrites, unconfirmedStamps, writeStamps } from './oldFormat/pendingWrites.js';
+import { ProgressLattice } from '../model/ProgressMarks.js';
+import { CorruptDeviceRecord, SyncStore } from './oldFormat/SyncStore.js';
 
 const STEP_FIELDS = ['label', 'icon', 'color', 'description', 'links'];
 

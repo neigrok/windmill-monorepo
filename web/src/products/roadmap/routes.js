@@ -18,7 +18,7 @@ const StepDraftNotice = lazy(() => import('./step/StepDraftProvider.jsx').then((
 const RoadmapSession = lazy(() => import('./RoadmapSession.jsx').then((m) => ({ default: m.RoadmapSession })));
 
 // Roadmap's part in a sign-in, a sign-out and an account change, loaded when one comes.
-const accountChange = () => import('./sync/accountChange.js');
+const accountChange = () => import('./carry/accountChange.js');
 
 const importSkillTreeApp = () => import('./index.js').then((m) => ({ default: m.SkillTreeApp }));
 const SkillTreeApp = lazy(importSkillTreeApp);

@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { circularInsertionIndex, reorderPlan } from '../../../../../src/products/roadmap/scene/input/reorderGeometry.js';
-import { nKeysBetween } from '../../../../../src/products/roadmap/sync/fractionalIndex.js';
+import { between } from '../../../../../../packages/api-contract/sync/reference/core/fracindex.js';
 
 // Four valid ascending fractional keys, k[0] < k[1] < k[2] < k[3].
-const k = nKeysBetween(null, null, 4);
+const k = [between(null, null)];
+while (k.length < 4) k.push(between(k.at(-1), null));
 // A full root ring: four siblings evenly at π/4, 3π/4, 5π/4, 7π/4 in sort order.
 const ring = [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4];
 const sib = (order, angle) => ({ id: order, order, x: Math.cos(angle), y: Math.sin(angle) });
@@ -58,7 +59,7 @@ test('reorderPlan: null when there is nothing to reorder against', () => {
   assert.equal(reorderPlan([], { x: 1, y: 0 }), null);
 });
 
-// An equal-key run would make keyBetween throw, so the plan lands just past the run.
+// An equal-key run would make `between` throw, so the plan lands just past the run.
 test('reorderPlan: an equal-key run is stepped over, never split', () => {
   const sibs = [sib(k[0], ring[0]), sib(k[1], ring[1]), { id: 'dup', order: k[1], x: Math.cos(ring[2]), y: Math.sin(ring[2]) }, sib(k[3], ring[3])];
   const plan = reorderPlan(sibs, { x: Math.cos(Math.PI), y: Math.sin(Math.PI) }); // lands between the two equal keys

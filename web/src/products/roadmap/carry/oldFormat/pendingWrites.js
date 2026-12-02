@@ -1,6 +1,6 @@
-import { TREE_REGISTERS, compareHlc, parseHlc } from './lattice.js';
-import { progressStamp } from './progressLattice.js';
-import { GENESIS_STAMP } from '../model/Legend.js';
+import { compareHlc, parseHlc, progressStamp } from '../../model/ProgressMarks.js';
+import { TREE_REGISTERS } from './lattice.js';
+import { GENESIS_STAMP } from '../../model/Legend.js';
 
 const SECTIONS = ['nodes', 'edges', 'kinds', 'marks'];
 

@@ -30,7 +30,7 @@ import { addSubtask, emptyWorkspace } from '../../../../src/products/roadmap/mod
 import { LocalTreeRegistry } from '../../../../src/products/roadmap/persistence/LocalTreeRegistry.js';
 import { ProgressStore } from '../../../../src/products/roadmap/persistence/ProgressStore.js';
 import { WorkspaceStore } from '../../../../src/products/roadmap/persistence/WorkspaceStore.js';
-import { SyncStore } from '../../../../src/products/roadmap/sync/SyncStore.js';
+import { SyncStore } from '../../../../src/products/roadmap/carry/oldFormat/SyncStore.js';
 import { oldStoresOf, plantOldStores } from './oldStoresFixture.js';
 
 // Roadmap's binding of the reference model server, one state every browser and device of a test reaches.

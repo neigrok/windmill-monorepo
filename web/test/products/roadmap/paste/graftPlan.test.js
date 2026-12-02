@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parsePlan } from '../../../../src/products/roadmap/paste/planGrammar.js';
 import { graftPlan, graftedStepCount } from '../../../../src/products/roadmap/paste/graftPlan.js';
-import { TreeLattice, HlcClock } from '../../../../src/products/roadmap/sync/lattice.js';
+import { TreeLattice, HlcClock } from '../../../../src/products/roadmap/carry/oldFormat/lattice.js';
 import { materialize } from '../../../../src/products/roadmap/sync/materialize.js';
 
 const LIVE_KINDS = [
